@@ -27,7 +27,7 @@ unsafe fn active_threat(
     config: Config,
     remaining: f32,
     budget: &mut usize,
-    air: Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>,
+    air: [Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>; 2],
 ) -> AttackScan {
     let mut scan = AttackScan::default();
     let Some(mask) = super::hitboxes::situation_mask(situation) else {
@@ -60,7 +60,7 @@ unsafe fn active_threat(
             continue;
         };
         if let Some(contact) =
-            policy::incoming_contact(config, origin, own_velocity, hitbox, remaining, air)
+            policy::incoming_contact_with_air(config, origin, own_velocity, hitbox, remaining, air)
         {
             scan.contact = Some(scan.contact.map_or(contact, |old| old.min(contact)));
         }
@@ -78,23 +78,13 @@ pub(super) unsafe fn attacker_poses(
 ) -> [Option<(u32, i32, u64, f32)>; 16] {
     let mut poses = [None; 16];
     let team = reads.team(own);
-    for (slot, id) in reads.roster().into_iter().flatten().flatten().enumerate() {
-        if slot >= poses.len() {
-            break;
-        }
-        if id == own_id
-            || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            || !game::is_active(id)
-        {
+    for (slot, id) in poses.iter_mut().zip(reads.roster().into_iter().flatten().flatten()) {
+        let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
             continue;
-        }
-        let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) {
-            continue;
-        }
+        };
         let pose = (id, reads.status_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy));
         if pose.2 != 0 && pose.3.is_finite() && pose.3 >= 0. {
-            poses[slot] = Some(pose);
+            *slot = Some(pose);
         }
     }
     poses
@@ -156,7 +146,7 @@ pub(super) unsafe fn observe(
     if !can_special {
         return Some((config, context, None));
     }
-    let Some(geometry_config) = kirby_assist_core::policies::defense_response::scaled_body(config, game::scale(own)) else {
+    let Some(geometry_config) = kirby_assist_core::policies::defense_response::scaled_body(config, reads.scale(own)) else {
         return Some((config, context, None));
     };
     let origin = [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)];
@@ -169,48 +159,46 @@ pub(super) unsafe fn observe(
         return Some((config, context, None));
     }
     let air = (situation == kirby_assist_core::fighters::native_states::situation::AIR)
-        .then(|| super::observations::native_air_physics(own))
+        .then(|| reads.air_physics(own, false))
         .flatten();
     let team = reads.team(own);
     let mut best: Option<Threat> = None;
+    let mut estimated: Option<Threat> = None;
     // Bound expensive transforms/contact solves even in crowded multihit scenes.
     let mut geometry_budget = 64;
     let roster = reads
         .roster()
         .unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
-    let distance = |id: Option<u32>| -> f32 {
-        let Some(id) = id.filter(|id| *id != own_id && game::is_active(*id)) else {
-            return f32::INFINITY;
+    let mut ranked = roster.map(|id| id.map(|id| (0., id)));
+    // A duel fits in the geometry budget without reading either fighter's root
+    // for admission. In crowded fights, read likely contacts early enough to
+    // inspect their slots before reaching the cap.
+    if roster.iter().flatten().count() > 8 {
+        ranked = roster.map(|id| {
+            let id = id?;
+            let enemy = reads.hostile_fighter(id, own_id, team)?;
+            let distance = kirby_assist_core::shared::observations::battle_objects::distance_squared(
+                [origin[0], origin[1]], [reads.pos_x(enemy), reads.pos_y(enemy)],
+            );
+            Some((if distance.is_finite() { distance } else { f32::INFINITY }, id))
+        });
+        ranked.sort_unstable_by(|a, b| {
+            let (a_distance, a_id) = a.unwrap_or((f32::INFINITY, u32::MAX));
+            let (b_distance, b_id) = b.unwrap_or((f32::INFINITY, u32::MAX));
+            a_distance.total_cmp(&b_distance).then_with(|| a_id.cmp(&b_id))
+        });
+    }
+    for (_, id) in ranked.into_iter().flatten() {
+        let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
+            continue;
         };
-        let object = game::module_accessor(id);
-        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
-            return f32::INFINITY;
-        }
-        let dx = reads.pos_x(object) - origin[0];
-        let dy = reads.pos_y(object) - origin[1];
-        let distance = dx * dx + dy * dy;
-        if distance.is_finite() { distance } else { f32::INFINITY }
-    };
-    let mut ranked = roster.map(|id| (distance(id), id));
-    ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    for id in ranked.into_iter().filter_map(|(_, id)| id) {
-        if id == own_id
-            || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            || !game::is_active(id)
-        {
-            continue;
-        }
-        let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
-            continue;
-        }
-        if !reads.hostile_to(enemy, team) {
-            continue;
-        }
         let enemy_motion = reads.motion_kind(enemy);
         let enemy_status = reads.status_kind(enemy);
         let enemy_frame = reads.motion_frame(enemy);
         let stopped = reads.is_stop(enemy);
+        let enemy_air = (!stopped && reads.situation_kind(enemy)
+            == kirby_assist_core::fighters::native_states::situation::AIR)
+            .then(|| reads.air_physics(enemy, false)).flatten();
         let velocity = if stopped {
             [0.; 2]
         } else {
@@ -233,27 +221,19 @@ pub(super) unsafe fn observe(
             geometry_config,
             horizon,
             &mut geometry_budget,
-            air,
+            [air, enemy_air],
         );
-        let attack = scan.contact.map(|in_frames| Threat {
-            id,
-            motion: enemy_motion,
-            status: enemy_status,
-            frame: enemy_frame,
-            in_frames,
-        }).or_else(|| {
-            // Frozen animation cannot advance toward a catalog startup. Active
-            // geometry remains observable, including our motion into a frozen hit.
-            if stopped || scan.active {
-                return None;
-            }
-            policy::predicted_attack(geometry_config, origin, own_velocity,
+        if let Some(in_frames) = scan.contact {
+            let attack = Threat { id, motion: enemy_motion, status: enemy_status, frame: enemy_frame, in_frames };
+            best = policy::prefer_incoming(config, best, attack);
+        } else if !stopped && !scan.active {
+            // Keep startup estimates available only if no live capsule threatens.
+            if let Some(attack) = policy::predicted_attack(geometry_config, origin, own_velocity,
                 [reads.pos_x(enemy), reads.pos_y(enemy), game::pos_z(enemy)], velocity,
                 reads.fighter_kind(enemy), id, enemy_motion, enemy_status, enemy_frame,
-                reads.motion_rate(enemy))
-        });
-        if let Some(threat) = attack {
-            best = policy::prefer_incoming(config, best, threat);
+                reads.motion_rate(enemy)) {
+                estimated = policy::prefer_incoming(config, estimated, attack);
+            }
         }
     }
     // Counter admission depends on incoming hostile geometry, not owner distance.
@@ -294,11 +274,11 @@ pub(super) unsafe fn observe(
             geometry_config,
             config.horizon(),
             &mut geometry_budget,
-            air,
+            [air, None],
         ).contact {
             best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));
         }
     }
     // An unreadable unrelated source must not veto a known incoming contact.
-    Some((config, context, best))
+    Some((config, context, best.or(estimated)))
 }

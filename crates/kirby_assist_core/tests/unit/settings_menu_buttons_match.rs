@@ -113,21 +113,18 @@ fn editor_back_keeps_owned_buttons_quarantined_until_their_release() {
 }
 
 #[test]
-fn l_press_does_not_cancel_or_reset_when_autopilot_is_already_on() {
+fn l_press_arms_ledge_trap_without_resetting_menu_state() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
-    m.auto_ledge = true;
     m.menu_hidden = false;
     let consumed = m.input(MAPPER_L, &p);
     assert!(!m.cancel_pending);
-    assert!(m.ledge_mode());
     assert!(m.ledge_held(MAPPER_L));
     assert_ne!(consumed & MAPPER_L, 0);
     m.input(0, &p);
-    assert!(!m.cancel_pending && m.ledge_mode());
+    assert!(!m.cancel_pending);
     assert!(!m.ledge_held(0));
-    m.auto_ledge = false;
     m.input(MAPPER_L, &p);
     assert!(!m.cancel_pending); // Visible-menu L navigation preserves the active tools.
     m.input(MAPPER_L, &p);
@@ -243,12 +240,13 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
 }
 #[test]
 fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
-    fn flags(m: &MenuSelection) -> [bool; 5] {
+    fn flags(m: &MenuSelection) -> [bool; 6] {
         [
             m.roll_rules,
             m.out_of_shield,
             m.grab_dodge,
-            m.auto_ledge,
+            !m.held_ledge_disabled,
+            !m.spacing_disabled,
             m.auto_tech,
         ]
     }
@@ -256,7 +254,8 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
         MenuRow::RollRules,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
-        MenuRow::AutoLedge,
+        MenuRow::HeldLedge,
+        MenuRow::AutoSpacing,
         MenuRow::AutoTech,
     ];
     let p = configured();
@@ -341,10 +340,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
         } else {
             MenuRow::LedgePage
         });
-        m.row = MenuRow::ALL
-            .into_iter()
-            .find(|r| r.slot() == Some(slot))
-            .unwrap();
+        m.row = MenuSelection::QUICK_ROWS[slot as usize];
         m.input_with_editing(0, &p, false);
         m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
         let chosen = m.choice(&p, slot, m.choices[slot as usize]).unwrap();
@@ -388,60 +384,31 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
 }
 
 #[test]
-fn unified_ledge_autopilot_keeps_menu_navigation_separate_from_gameplay_dpad() {
+fn held_ledge_trap_distinguishes_menu_navigation_from_gameplay_dpad() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
-    m.auto_ledge = true;
-    m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
     assert!(!m.cancel_pending);
-    assert!(m.autopilot_held(MAPPER_L | DPAD_DOWN));
+    assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
     let row = m.row;
     m.input_with_editing(0, &p, false);
     let consumed = m.input_with_editing(DPAD_DOWN, &p, false);
     assert_eq!(m.row, row);
     assert_eq!(consumed & DPAD_DOWN, 0);
-    assert!(!m.autopilot_held(DPAD_DOWN));
+    assert!(!m.ledge_held(DPAD_DOWN));
     m.input_with_editing(0, &p, false);
-    assert!(m.autopilot_held(0));
-    m.auto_ledge = false;
-    assert!(!m.autopilot_held(0));
-}
-
-#[test]
-fn match_autopilot_stays_active_for_consumed_menu_dpad_but_not_hidden_gameplay_dpad() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_MINUS, &p, false);
-    m.input_with_editing(0, &p, false);
-    m.auto_ledge = true;
-    assert!(m.autopilot_held(0));
-    assert!(!m.autopilot_held(DPAD_DOWN));
-    assert!(!m.menu_hidden);
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
-    assert!(!m.cancel_pending);
-    assert!(m.autopilot_held(MAPPER_L | DPAD_DOWN));
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(DPAD_DOWN, &p, false);
-    assert!(!m.autopilot_held(DPAD_DOWN));
-    m.input_with_editing(0, &p, false);
+    assert!(!m.ledge_held(0));
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    assert!(
-        m.autopilot_held(MAPPER_L | MENU_STICK_CLICK),
-        "row={:?}, cancel={}, auto_ledge={}",
-        m.row,
-        m.cancel_pending,
-        m.auto_ledge
-    );
+    assert!(m.ledge_held(MAPPER_L | MENU_STICK_CLICK));
+    assert!(!m.l_spacing_selected());
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(m.menu_hidden);
-    assert!(m.autopilot_held(MAPPER_MINUS));
-    m.auto_ledge = false;
-    assert!(!m.autopilot_held(0));
+    assert!(!m.ledge_held(MAPPER_MINUS));
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
+    assert!(!m.ledge_held(MAPPER_L | DPAD_DOWN));
 }

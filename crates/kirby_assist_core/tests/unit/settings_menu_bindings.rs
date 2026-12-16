@@ -302,7 +302,9 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
 }
 #[test]
 fn legacy_default_mode_keeps_saved_sequences_and_starts_on_first_regular_recipe() {
-    let text="[yoshi.x.recipe]\ndefault=false\nstart_delay=0\nactions=short_hop_nair:4\n[yoshi.x.old_mode]\ndefault=true\nmode=out_of_shield\nactivation=toggle\n";
+    let text = "[yoshi.x.recipe]\ndefault=false\nstart_delay=0\nactions=short_hop_nair:4\n\
+        [yoshi.x.old_mode]\ndefault=true\nmode=out_of_shield\nactivation=toggle\n\
+        [yoshi.x.old_ledge]\nmode=ledge_trap\nactivation=toggle\n";
     let (p, mut m) = setup(text, 5);
     assert_eq!(p.list(PresetSlot::X).options.len(), 1);
     assert_eq!(p.list(PresetSlot::X).options[0].id, "recipe");

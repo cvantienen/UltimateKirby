@@ -551,7 +551,8 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
             rate: 1.,
             position: [10., 0.],
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity_x: 0.,
+            velocity: [0.; 2],
+            air_physics: None,
             vulnerable_in: Some(0.),
             actionable_in: Some(120.),
         };
@@ -603,7 +604,8 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
             rate: 1.,
             position: [10., 0.],
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity_x: 0.,
+            velocity: [0.; 2],
+            air_physics: None,
             vulnerable_in: None,
             actionable_in: None,
         });

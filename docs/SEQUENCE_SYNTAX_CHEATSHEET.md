@@ -1,82 +1,17 @@
-# Sequence text-file syntax cheat sheet
+# Sequence syntax
 
-[Open the searchable / printable HTML version](SEQUENCE_SYNTAX_CHEATSHEET.html).
-Source-parser reference: controller inputs/checks, never native physics, hitbox or move-data edits.
+Recipes describe ordered controller inputs and checks. Use [Controls and editor](CONTROLS.md#edit-and-save-a-recipe) to author them in-game or edit the fighter TOML directly.
 
-## Read this notation first
-
-Uppercase `F`, `DIR` and `BUTTONS` are placeholders: replace with real values.
-Square brackets in syntax rows mean optional suffixes, not action characters;
-actual section headers do use brackets. Colons divide parameters, commas divide
-actions, `+` forms one simultaneous chord. Actions execute in order. Ordinary
-property order is independent in TOML. Save UTF-8 TOML; quote string-valued
-properties (`name`, `actions`, `reaction`, `builtin`, `mode`, `activation`).
-Removed `auto_tilt` is rejected. Numbers and booleans stay unquoted. `#` starts comments outside
-strings, but the runtime rejects `#` and newlines inside string values.
-
-[First edit](SEQUENCE_FILES.md#your-first-edit-without-learning-rust). Installed
-values can differ from the supplied snapshot and Rust defaults. Absent shared
-keys use Rust defaults; neither `config.txt` nor `sequences.txt` is read.
-Table examples below show action/property values; quote strings when pasting into TOML.
-
-## Most-used copy/paste examples
-
-| Want to… | Paste into the sequence |
-| --- | --- |
-| Hold shield for exactly four input frames | `actions = "shield:4"` |
-| Hold Grab for four input frames | `actions = "press:r:4"` |
-| Wait four frames | `actions = "wait:4"` |
-| Immediately cancel unless within this fighter's grab reach, then Grab | `actions = "grab:fighter_range_instant"` |
-| Immediately require enemy within 20 horizontal units | `actions = "check:enemy_within:20:0, press:r:4"` |
-| Turn away from opponent | `actions = "face:away_from_opponent"` |
-| Up-B followed by 69 input frames of full opponent-directed drift | `actions = "up_b:4, drift:opponent:1:69"` |
-| Run to 15 units inward from the opponent's ledge | `actions = "run_to_ledge:15:1:1:6:180"` |
-| React to an enemy roll within 40 X / 12 Y | `reaction = "auto_roll:40:12"` |
-
-**Important:** `grab:4` means **range-check 4 horizontal units, then send one
-frame of Grab**. It does not hold Grab for four frames. Use `press:r:4`,
-`hold:r:4` or `input:r:0:0:4` for a four-frame input hold.
-
-## File layout and basic rules
-
-| Location / syntax | Meaning |
-| --- | --- |
-| `deployment/ultimate/kirby_assist/fighters/bowser.toml` | Bowser-only sections; use the corresponding fighter file for each character |
-| `deployment/ultimate/kirby_assist/configs.toml` | Shared settings, menu appearance and generic editor templates |
-| Independent documents | No assembled bundle, runtime include/import or legacy fallback |
-| `[bowser.neutral.my_option]` | `[FIGHTER.SLOT.UNIQUE_ID]`; use the fighter's file ID, such as `bowser`, `yoshi`, `lucina` |
-| `[bowser.settings]` | Fighter-specific policy values; exactly one settings section per fighter |
-| `[settings]` | Shared startup settings in `configs.toml`; at most one |
-| `[menu]` | Appearance preferences in `configs.toml`; at most one |
-| `[template.my_starter]` | Named inert Training-editor starter; not automatically executed |
-| `# comment` | Whole-line or trailing comment; runtime rejects `#` inside a string value |
-| `actions = "ACTION, ACTION, ACTION"` | One line, in execution order; no empty items or trailing comma |
-
-Use lowercase canonical spelling and `true` / `false`. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. The central file accepts only
-`[settings]`, `[menu]` and `[template.id]`; fighter sections belong only in their
-fighter file. No runtime include/import syntax exists; files remain independently owned.
-Old `config.toml`, `config.txt`, `menu.json` and `[universal.settings]` are unsupported;
-there is no read fallback or automatic migration.
-
-**SLOT values:** `neutral`, `jump`, `roll`, `attack`, `drop`, `x`, `y`,
-`dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `l3`, `r3`.
-Aliases: `neutral_getup`, `jump_getup`, `roll_getup`, `getup_attack`, `ledge_drop`,
-`button_x`, `button-x`, `button_y`, `button-y`.
-L/R/ZL/ZR (including LZ/RZ aliases) section bindings and old universal X/Y binding sections are retired
-and rejected; they are not additional active button slots.
-
-```ini
-[bowser.neutral.example]
-name = "Example ledge response"
-default = false
+```toml
+[kirby.neutral.practice_nair]
+name = "Practice Nair"
 start_delay = 0
-timeout = 120
-spatial_timeout = 60
-ground_only = false
-while_held = false
-actions = "shield:4, grab:fighter_range_instant"
+actions = "short_hop:1, wait:5, nair:4"
 ```
+
+Place fighter sections in `fighters/<profile>.toml` using the exact [profile ID](FIGHTERS.md#roster). Manual ledge rows are `neutral`, `jump`, `roll`, `attack`, and `drop`. Button rows are `x`, `y`, `l3`, `r3`, `dpad_up`, `dpad_down`, `dpad_left`, and `dpad_right`. Keep `actions` on one quoted line with comma-separated tokens. Use nonempty action tokens and keep `#` outside values.
+
+A press followed by the same held button is one continuous press unless a release separates them. For two distinct presses, use `press:a:1, wait:1, press:a:1`. Holds spend native progress and they do not encode move startup or recovery.
 
 ## Sequence properties
 
@@ -90,17 +25,11 @@ actions = "shield:4, grab:fighter_range_instant"
 | `spatial_timeout` | Integer 1–3600; 60 | Timeout for supported spatial/range steps |
 | `ground_only` | `true` / `false`; false | Stop when airborne; automatic direct Up-B has its existing tracking exception |
 | `while_held` | `true` / `false`; false | Supported held-button playback; Auto-react responses are one committed execution |
-| `reaction` | Only `EVENT:MAX_X:MAX_Y` for the six automatic events below or `off`; omit for a manual recipe | Observation trigger and distance limits |
-| `builtin` | See built-in roles below | Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay |
-| `mode`, `activation` | Compatibility-only; see final section | Not a current way to bind automatic helpers to gameplay buttons |
+| `reaction` | `EVENT:MAX_X:MAX_Y` for a supported event. Omit for a manual recipe | Observation trigger and distance limits |
+| `builtin` | See button assignments below | Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay |
+| `mode`, `activation` | Compatibility metadata | Use current button built-ins or authored actions |
 
-Do not repeat properties in one section. Builtins do not require `start_delay`;
-if supplied it must be 0. Each document is limited to 512 KiB; startup aggregate is 4 MiB. The catalog limit is 2432
-parsed sequence/template entries, including at most 64 generic templates. Menu capacity is bounded per fighter/slot;
-each document is limited to 512 KiB and startup reads to 4 MiB aggregate.
-An editor Empty step has no text execution token; remove unused steps.
-
-## Parameters, directions and button names
+## Parameters
 
 | Parameter | Meaning / valid values |
 | --- | --- |
@@ -114,18 +43,7 @@ An editor Empty step has no text execution token; remove unused steps.
 | `REF` | `screen`, `facing`, `opponent`; changes horizontal reference only |
 | `BUTTONS` | `a`, `b`, `x`, `y`, `l`, `r`, `zl`, `zr`; combine with `+`, e.g. `a+x` |
 
-Button aliases: `attack` = A; `special` = B; `jump` = X; `grab` = R;
-`shield` = ZR; `none` / `0` = no buttons. These are the mod's canonical
-controller inputs; your native controller mapping still matters.
-
-Direction aliases: `enemy`, `toward`, `towards`, `toward_opponent`, `towards_opponent`, `toward_enemy`,
-`towards_enemy` = `opponent`; `away`, `away_from_enemy` =
-`away_from_opponent`; `forward` = `facing`; `back` = `backward`;
-`toward_saved_ledge` = `saved_ledge`; `away_from_saved_ledge` = `away_from_ledge`.
-Ledge-relative directions require an acquired ledge anchor and are rejected
-inside onstage reaction recipes. Opponent/facing directions are suitable there.
-
-## Literal inputs, holds, release and repeated presses
+## Literal inputs
 
 | Syntax | Example | Behavior |
 | --- | --- | --- |
@@ -145,18 +63,9 @@ inside onstage reaction recipes. Opponent/facing directions are suitable there.
 | `shield_until_manual` | `actions = "shield_until_manual"` | Grounded shield until manual takeover |
 | `shield_until_block:F` | `actions = "shield_until_block:90"` | Hold shield for the hit/block handoff, bounded by F |
 
-`wait_4`, `wait_4_frame`, `wait_4_frames` are aliases for `wait:4`.
-Unlimited hold syntax is separate: `input:...:0` and `shield:0` are invalid.
-`hold:BUTTONS` without F also parses as a one-frame hold; write F explicitly for
-clarity. Compatibility `4_frames` / `4_frame` / `until_motion_frame_4` still means duration,
-not an animation deadline. Float suffixes `_units`/`_unit`/`_percent` remain accepted;
-prefer plain distances and `50%` strengths.
+Left and right stick horizontal references are independent. A zero-frame literal shield hold in compatibility input uses its existing until-manual behavior. Use the named `shield_until_manual` action for a new recipe.
 
-## Attack, special, jump and dodge shortcuts
-
-Unless stated otherwise, append `[:F[:S]]`; default F=1 and S=1, S range 0–1.
-Directional shortcuts use facing-relative X. Native game state and input mapping
-determine the actual move; these are not forced move commands.
+## Attacks, jumps, and dodges
 
 | Canonical action and aliases | Example | Input / restriction |
 | --- | --- | --- |
@@ -190,12 +99,7 @@ determine the actual move; these are not forced move commands.
 | `short_hop_neutral_air`, `short_hop_forward_air`, `short_hop_back_air`, `short_hop_up_air`, `short_hop_down_air` | `actions = "short_hop_neutral_air:4"` | Long-name paired aliases; `shorthop_` prefix is also accepted |
 | `turnaround_ACTION` / `turn_around_ACTION` | `actions = "turnaround_short_hop_nair:4"` | Prepends `face:backward` to a supported shortcut; consumes another expanded step |
 
-Examples of strength scaling: `actions = "side_special:4:50%"`.
-Use `press:a+x:F` or `controller_input` for explicit simultaneous combinations.
-Turnaround prefixes belong to the shortcut family, not arbitrary tokens such as
-`turnaround_walk`. Plain `grab` is the separate range syntax below.
-
-## Facing, movement and range
+## Facing, movement, and range
 
 | Syntax | Example | Limits / behavior |
 | --- | --- | --- |
@@ -217,12 +121,7 @@ Turnaround prefixes belong to the shortcut family, not arbitrary tokens such as
 | `grab:fighter_range` | `actions = "grab:fighter_range"` | Waiting fighter-range check, then one-frame R |
 | `grab:fighter_range_instant` | `actions = "grab:fighter_range_instant"` | Immediate fighter-range check, then one-frame R |
 
-Grab aliases: `grab:no_range_check`, `grab:unverified`, `grab_no_range_check`
-= unchecked; `grab:range_verified`, `grab:verified`, `grab_range_verified`
-= waiting fighter-range check. Numeric/fighter-range checks do not themselves
-prove vulnerability, front-facing geometry or native grab availability.
-
-## Instant conditions and explicit condition waits
+## Conditions and waits
 
 | Syntax | Example | Meaning |
 | --- | --- | --- |
@@ -231,14 +130,9 @@ prove vulnerability, front-facing geometry or native grab availability.
 | `check:enemy_outside:DISTANCE[:WAIT]` | `actions = "check:enemy_outside:20:0, shield:4"` | Horizontal separation at least DISTANCE; 0–100 (inclusive) |
 | `require:CONDITION[:WAIT]` | `actions = "require:self_grounded:0, shield:4"` | Alias for check; distance conditions keep the distance argument |
 
-Boolean CONDITION values: `self_grounded`, `self_airborne`, `enemy_grounded`,
-`enemy_airborne`, `enemy_shielding`, `enemy_not_shielding`, `enemy_in_front`,
-`enemy_behind`. Distance conditions: `enemy_within`, `enemy_outside`.
-With WAIT=0, failure cancels the remaining sequence immediately; success continues
-in that observation. A positive WAIT deliberately waits up to that many native
-frames. Example: `actions = "check:enemy_shielding:8, press:r:4"`.
+Boolean conditions are `self_grounded`, `self_airborne`, `enemy_grounded`, `enemy_airborne`, `enemy_shielding`, `enemy_not_shielding`, `enemy_in_front`, and `enemy_behind`. A failed immediate check cancels the remaining tape. A positive wait spends up to the specified native frames.
 
-## Facing conditionals: no turning or decision-wait frames
+## Facing branches
 
 | Token | Meaning |
 | --- | --- |
@@ -249,281 +143,52 @@ frames. Example: `actions = "check:enemy_shielding:8, press:r:4"`.
 | `else_facing` | Optional opposite branch; at most one per block |
 | `end_facing` | Required closing token |
 
-```ini
-[bowser.neutral.facing_example]
-start_delay = 0
+Use one optional else per block. Blocks cannot nest. Branches choose inputs without turning the fighter. Use `face:DIR` for an explicit turn.
+
+```toml
 actions = "if_facing_opponent, press:r:4, else_facing, up_b:4, end_facing"
 ```
 
-Blocks cannot nest. Opponent-facing conditions use the current opponent when
-evaluated; ledge-facing conditions retain their sequence-start reference.
-These choose a branch; `face:DIR` is the separate action that actually turns.
+## Reaction recipes
 
-## Current automatic reactions
+Add `reaction = "EVENT:MAX_X:MAX_Y"` to associate one tape with a supported automatic event. See [reaction rules](ASSISTS.md#reaction-rules) for the six events and their admission. Omit `reaction` for manual choices.
 
-Use `reaction = "EVENT:MAX_X:MAX_Y"`. Distances are 0–100 world units.
-MAX_Y is the absolute vertical difference **between the fighters**, not height
-above stage. Equal-height platforms can therefore have a difference of 0;
-MAX_Y=0 does not prove that either fighter is grounded.
-
-| EVENT | Example | Controlled by / meaning |
-| --- | --- | --- |
-| `auto_roll` | `reaction = "auto_roll:40:12"` | Auto react; enemy forward/back roll |
-| `auto_spot_dodge` | `reaction = "auto_spot_dodge:35:12"` | Auto react; enemy spot dodge |
-| `auto_air_dodge` | `reaction = "auto_air_dodge:40:24"` | Auto react; enemy air dodge |
-| `auto_shield_grab` | `reaction = "auto_shield_grab:25:10"` | Automatic grabs; shielded front grab against vulnerable/grabbable target |
-| `auto_grab_dodged` | `reaction = "auto_grab_dodged:35:12"` | Grab avoidance; follow-up after the assisted grab dodge |
-| `auto_shield_backup` | `reaction = "auto_shield_backup:25:15"` | Automatic grabs; configured shield backup when the grab does not qualify |
-
-```ini
-[bowser.roll.auto_roll_example]
-name = "Roll punish example"
+```toml
+[bowser.roll.practice_reaction]
+name = "Practice roll response"
 start_delay = 0
-timeout = 240
 reaction = "auto_roll:40:12"
 actions = "up_b:4, drift:opponent:1:69"
 ```
 
-`auto_grab` is retired and is not an accepted reaction event. Automatic grabs
-start only while shielding (`GUARD_ON` with grab readiness, or `GUARD`) against
-a qualifying front target; no unshielded approach is started.
+The editor exposes the selected event's maximum X distance, height, and response tape. Legacy priority, side, minimum-range, and long-form reaction fields are rejected.
 
-Only one recipe per automatic event per fighter. The slot stores the recipe;
-the reaction field establishes its trigger. Other fighters need their own
-roll/spot/air-dodge and grab-dodge follow-up recipes; no Bowser template is
-implicitly inherited. A missing shield backup means no backup attack.
-Ledge-trap activation disables ordinary automatic punishes. Safety, native
-readiness, target validity and the single committed-input owner still apply.
-Raw recipe inputs retain their native character/move restrictions.
+## Button assignments and templates
 
-## Retired reaction syntax
+```toml
+[yoshi.x.practice_hop]
+name = "Short hop"
+start_delay = 0
+actions = "short_hop:1"
+default = true
+```
 
-Reaction grammar is always `EVENT:MAX_X:MAX_Y`: the six `auto_*` events above
-and `off` are supported. `off:30:12` parses as disabled; bare `off` is rejected.
-Old trigger tokens, seven/eight-field reactions (including long forms of
-`auto_*`) and SpotPunish bindings are rejected. Omit `reaction` for a manual
-recipe. Saving a disabled recipe omits `reaction`. The automatic-event editor
-keeps its event fixed and edits maximum range and height; it has no
-RollRead/SpotPunish rows or reaction-toggle controls.
+A button recipe can set `while_held = true` to repeat its tape. For a built-in, use `builtin = "normal"`, `"ledge_trump"`, `"l_mode_swap"`, or `"counter_hold"`. Default uses stable ID `__normal_button`. Omit actions and active reaction/loop settings from a built-in entry. Older compatible `ledge_assist`, `turbo_teabag`, and `counter_toggle` entries still load. [Controls](CONTROLS.md#controller-layouts)
 
-There are no reaction minimum-range, own-state, enemy-side, numeric-priority or
-toggle controls. Old files are not automatically converted. Reauthor meaningful
-actions, checks and explicit condition branches in a supported recipe; old
-crossing/vulnerability semantics have no lossless automatic conversion.
+Put generic recipe starters in `configs.toml`. Use **Step tools → Copy recipe / use template…** to apply one to a fighter. Templates can hold timings, actions and `ground_only`. Keep default, mode, built-in, active reaction, and held-loop out of a template.
 
-## Generic Training templates and built-in button roles
-
-```ini
+```toml
 [template.quick_shield]
 name = "Four-frame shield"
 start_delay = 0
 actions = "shield:4"
 ```
 
-Templates may contain actions, timings and `ground_only`. No active reaction, `default=true`,
-mode, builtin or `while_held=true`. They appear in the Training editor's generic
-template picker; choosing one copies its recipe into your fighter's sequence.
-
-```ini
-[yoshi.x.short_hop_button]
-name = "Short hop button"
-start_delay = 0
-actions = "short_hop:1"
-default = true
-```
-
-Current visible built-ins are **Default**, **Ledge trump**, **L mode swap** and
-**Counter** (Lucina-only admission). Serialized tokens are `normal`,
-`ledge_trump`, `l_mode_swap` and `counter_hold`; `__normal_button` is the
-stable Default identity, not a short-hop tape. R3 defaults to L mode swap and
-other empty slots to Default, after saved defaults/manual recipes resolve.
-
-Known retired built-ins `short_hop`, `auto_defense_hold`,
-`auto_defense_toggle`, `auto_spacing` and `auto_spacing_toggle` are
-rejected. Use `actions = "short_hop:1"` for literal jump input and L mode swap
-for spacing. Universal held-defense is dormant; active ledge guard/OOS are
-separate. `Builtin::AutoSpacing` and `AutoSpacingToggle` variants were removed;
-active L-selected spacing is unchanged. Loadable but not fresh picker choices: `ledge_assist`, `turbo_teabag`,
-`counter_toggle`. Saved-name rejection does not remove every corresponding API field.
-
-`mode`/`activation` remains compatibility-only, not generic live button-to-mode
-admission. Trigger/universal X/Y headers are rejected;
-[migrate explicitly](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
-Do not combine builtins with actions or infer native move acceptance from a label.
-
-## Fighter-setting keys
-
-Place under `[FIGHTER.settings]`; omit a key to retain its default. Numbers here
-are ordinary decimal numbers, **not percentage strings**. Booleans use true/false.
-Detailed meanings and fighter restrictions: [fighter settings](FIGHTER_SETTINGS.md).
-Seven retired punish/roll keys are rejected in saved fighter settings, despite
-reserved schema positions. Remove them explicitly; tune current recipes through
-`reaction = "auto_*:X:Y"` instead.
-
-```ini
-[yoshi.settings]
-grab_dodge_default = true
-out_of_shield_default = true
-```
-
-The table is cross-checked against the parser by `sequence_syntax_reference`.
-For defaults, prerequisites and interpretation, use the canonical
-[fighter reference](FIGHTER_SETTINGS.md#tuning-schema-and-accepted-keys).
-Auto Walk has one startup toggle and separate 0–100 manual movement caps.
-Attacks and authored recipes bypass it.
-
-| Key | Values | Menu meaning / scope |
-| --- | --- | --- |
-| `auto_walk_default` | `true` / `false` | Auto Walk at startup; all fighters |
-| `auto_walk_ledge_percent` | 0–100 | Auto Walk: ledge stick cap %; all fighters |
-| `auto_walk_spacing_percent` | 0–100 | Auto Walk: spacing stick cap %; all fighters |
-| `grab_range` | 1–60 | Grab reach estimate; all fighters |
-| `stand_distance` | 1–150 | Auto Walk: ledge stop distance; all fighters |
-| `grab_dodge_default` | `true` / `false` | Grab avoidance at startup; all fighters |
-| `out_of_shield_default` | `true` / `false` | Automatic grabs at startup; all fighters |
-| `grab_dodge_lookahead` | 1–8 | Grab dodge forecast frames; all fighters |
-| `shield_warning_x` | 0–100 | Shield: warning X; all fighters |
-| `shield_warning_y` | 0–100 | Shield: warning Y; all fighters |
-| `shield_body_half_width` | 0–40 | Shield: body half-width; all fighters |
-| `shield_body_height` | 0–60 | Shield: body height; all fighters |
-| `shield_body_half_depth` | 0–40 | Shield: body half-depth; all fighters |
-| `shield_forecast` | 0–10 | Shield: forecast frames; all fighters |
-| `shield_hold` | 0–20 | Shield: release-tail frames; all fighters |
-| `grab_dodge_padding` | 0–30 | Grab dodge: body padding; all fighters |
-| `grab_dodge_height` | 0–60 | Grab dodge: height tolerance; all fighters |
-| `tech_half_width` | 0–30 | Tech probes: half-width; all fighters |
-| `tech_floor_origin` | 0–40 | Tech probes: floor origin Y; all fighters |
-| `tech_wall_low` | 0–40 | Tech probes: low wall Y; all fighters |
-| `tech_wall_mid` | 0–40 | Tech probes: middle wall Y; all fighters |
-| `tech_wall_high` | 0–60 | Tech probes: high wall Y; all fighters |
-| `tech_ceiling_origin` | 0–60 | Tech probes: ceiling origin Y; all fighters |
-| `tech_floor_padding` | 0–15 | Tech probes: floor extra reach; all fighters |
-| `tech_ceiling_padding` | 0–15 | Tech probes: ceiling extra reach; all fighters |
-| `crouch_range` | 0–150 | Kirby crouch: proximity X; Kirby only |
-| `crouch_height` | 0–100 | Kirby crouch: proximity Y; Kirby only |
-| `shield_scan_x` | 1–300 | Shield: scan X cutoff; all fighters |
-| `shield_scan_y` | 1–300 | Shield: scan Y cutoff; all fighters |
-| `auto_grab_close_range` | 0–150 | Automatic grab: shielded range; all fighters |
-| `reflect_default` | `true` / `false` | Auto-reflect at startup; Game & Watch only |
-| `reflect_startup` | 6–30 | Reflect: startup frames; Game & Watch only |
-| `reflect_margin` | 0–8 | Reflect: early margin; Game & Watch only |
-| `reflect_max_hold` | 6–120 | Reflect: maximum hold frames; Game & Watch only |
-| `reflect_half_width` | 1–30 | Reflect: body half-width; Game & Watch only |
-| `reflect_height` | 1–60 | Reflect: body height; Game & Watch only |
-| `reflect_half_depth` | 1–30 | Reflect: body half-depth; Game & Watch only |
-| `tilt_turn_down` | `true` / `false` | Tilt face: down; all fighters |
-| `tilt_turn_forward` | `true` / `false` | Tilt face: forward; all fighters |
-| `tilt_turn_up` | `true` / `false` | Tilt face: up; all fighters |
-| `counter_startup` | 1–30 | Counter: startup frames; Lucina only |
-| `counter_margin` | 0–10 | Counter: early margin; Lucina only |
-| `counter_half_width` | 1–30 | Counter: body half-width; Lucina only |
-| `counter_height` | 1–60 | Counter: body height; Lucina only |
-| `counter_half_depth` | 1–30 | Counter: body half-depth; Lucina only |
-| `counter_aim_after_activation` | `true` / `false` | Counter: aim after activation; Lucina only |
-| `auto_spacing_minimum_distance` | 0–150 | Spacing: retreat below this gap; all fighters |
-| `auto_di_default` | `true` / `false` | Auto DI (experimental); all fighters |
-| `auto_sdi_default` | `true` / `false` | Auto SDI (experimental); all fighters |
-| `auto_spacing_engagement_height` | 0–100 | Spacing: attack engagement height |
-| `auto_spacing_engagement_range` | 0–150 | Spacing: attack horizontal gap; all fighters |
-| `auto_spacing_ground_retreat_stick` | 0–1 | Spacing: max ground retreat stick %; all fighters |
-| `auto_spacing_air_retreat_stick` | 0–1 | Spacing: max air retreat stick %; all fighters |
-
-Tilt settings are independent of ledge choices; current Tilt face admission remains separate:
-
-```ini
-[kirby.settings]
-tilt_turn_down = true
-tilt_turn_forward = true
-tilt_turn_up = true
-```
-
-## Shared startup keys
-
-Use `[settings]` for startup preferences, not recipes or fighter
-Auto-react ranges. Compatibility flags do not create active menu bindings.
-
-```ini
-[settings]
-enabled = true
-control_layout = "default"
-auto_tech = true
-```
-
-| Key(s) | Value syntax / accepted bounds |
-| --- | --- |
-| `enabled`, `auto_mash`, `auto_tech`, `takeover` | `true` / `false` |
-| `autopilot_shield`, `down_tilt_trip_smash`, `kirby_fair1_smash` | `true` / `false`; helpers retain their fighter/scope restrictions |
-| `auto_sdi`, `auto_spot_dodge`, `auto_di` | `true` / `false` |
-| `control_layout` | `default` / `brother` |
-| `auto_di_mode` | `survival`, `adaptive`, `escape`; current adaptive shares survival behavior |
-| `auto_di_survival_speed` | Finite 0.1–30; retained legacy threshold, no longer switches adaptive modes |
-| `player_index` | Integer 0–7; selected physical controller (`npad_id` is rejected) |
-| `diagnostic_assistance_enabled`, `diagnostic_menu_enabled`, `diagnostic_master_switch_enabled`, `diagnostic_recording_enabled`, `diagnostic_attack_tracking_enabled` | `true` / `false`; diagnostic-only switches, each defaults to `false` |
-| `decision_trace_enabled` | Boolean. Defaults to `false`. Collects assist decision timing and mapped controller feedback in memory. |
-| `battle_log_enabled` | Boolean; default `true`; records copied callback samples in RAM |
-| `battle_log_max_mib` | Integer 1–24; default `18`; capture-size limit in MiB, including the header |
-| `tech_lookahead_frames` | Finite 1–5 |
-| `tech_cooldown_frames` | Integer 0–65535 |
-| `sequence_input_delay_frames` | Integer 0–120; subtract from sequence acquisition delay without shortening input holds |
-| `auto_turn_tilts_active` | `true` / `false`; retired misspelling is rejected |
-| `auto_turn_tilts_c_stick_tilt_mapping` | `true` / `false`; default `false`; declares that the game's C-stick mapping is Tilt Attack |
-| `auto_turn_tilts` | Comma-separated `down`, `forward`, `up` (or `none`); selects active tilt directions |
-| `ledge_trap`, `ledge_drop_defense`, `auto_walk` | `true` / `false` |
-| `auto_walk_ledge_percent`, `auto_walk_spacing_percent` | Finite 0–100; manual movement caps in the corresponding held mode |
-| `ledge_stand_distance` | Finite 2–15 |
-| `ledge_grab_button` | `R`, `L`, `ZL` |
-| `turbo_walk_strength` | Finite 0.05–0.6; horizontal creep amount for the selected Turbo t-bag built-in |
-
-Known retired shared settings are rejected rather than ignored. This includes
-old mash cadence, combo, duck, D-pad/turbo switches, compiled ledge timing/range
-selectors, `ledge_throw_outward`, `tech_debug` and the misspelled
-`auto_turn_tilit_active`. Use the canonical `auto_turn_tilts_active` key.
-The exact [migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration)
-lists rejected saved names; it does not preserve rich reaction grammar. Unknown
-keys also fail. `config.txt` is not read; absent shared settings use Rust defaults.
-
-## Menu appearance settings
-
-`[menu]` shares `configs.toml` with `[settings]` and templates. Omitted fields
-use Rust defaults. Menu saves update only this table, preserve settings/templates
-and unknown structured menu/template values, and refuse malformed existing TOML.
-External central-file transfers instead replace the entire file. There is no
-separate menu JSON source or menu-only transfer.
-
-```toml
-[menu]
-theme = 0
-scale = 100
-text_size = 16
-anchor = 0
-show_help = true
-```
-
-| Key | Type / accepted bounds |
-| --- | --- |
-| `theme` | Integer 0–4: Teal, Blue, Amber, Violet, High contrast |
-| `scale` | Integer 50–200 |
-| `text_size` | Integer 12–24 |
-| `anchor` | Integer 0–4: top-left, top-right, bottom-left, bottom-right, center |
-| `offset_x`, `offset_y` | Integer 0–40 |
-| `opacity` | Integer 35–100 |
-| `width` | Integer 240–1200 |
-| `height` | Integer 360–680 |
-| `position_x` | Integer 0–800 |
-| `position_y` | Integer 0–360 |
-| `rounding` | Integer 0–24 |
-| `show_help` | Boolean |
-
-Numeric menu values are clamped to these bounds. `compact` is not a current
-setting: it is ignored as an unknown extension and is not generated by saves.
-Do not put appearance keys in `[settings]` or fighter settings.
-
-## Validate before uploading
+## Validate a file
 
 ```sh
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.toml
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
 
-The second validates the independent central and fighter documents. Neither
-command builds/uploads the Switch mod; parser success is not native acceptance, a hit or correct match timing.
+The first checks one fighter. The second checks the central file and fighter catalog with the same parser. Use [Settings](SETTINGS_REFERENCE.md) for shared, fighter, and appearance keys.

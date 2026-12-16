@@ -124,10 +124,9 @@ impl ShieldUpB {
             lc.input_delay.is_finite()
                 && (0.0..=120.0).contains(&lc.input_delay)
                 && super::simple::timing_feasible(e, startup)
-                && startup.is_none_or(|frames| super::simple::projected_within_range(c, lc, e, range, height, frames))
-                && e.vulnerable
+                && startup.is_some_and(|frames| super::simple::projected_within_range(c, lc, e, range, height, frames))
+                && super::can_be_vulnerable(e)
                 && super::automatic_shield_target_status(e.status)
-                && super::target_within_range(c.position, e.position, range, height)
         };
         let enemy = if let Some(id) = self.target {
             super::locked_enemy(Some(id), follow, &targets).filter(|e| {

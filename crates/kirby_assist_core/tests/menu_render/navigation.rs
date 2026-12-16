@@ -819,18 +819,18 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
 }
 
 #[test]
-fn parry_hint_shares_the_header_and_respects_help_visibility() {
+fn auto_shield_hint_shares_the_header_and_respects_help_visibility() {
     let profiles = profiles();
     let profile = profiles.profile(6).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.set_training_category(2);
-    menu.row = MenuRow::AutoParry;
+    menu.row = MenuRow::AutoShield;
     menu.menu_hidden = false;
     let heights = [false, true].map(|help| {
         menu.appearance.show_help = help;
         let snapshot = view::build(profile, &menu, false, 0).unwrap();
         let text = draw(&snapshot, false);
-        assert_eq!(text.iter().any(|s| s.contains("Manual guard stays held")), help);
+        assert_eq!(text.iter().any(|s| s.contains("Ledge defense has its own setting")), help);
         TRACE.with(|t| t.borrow().window_size[1])
     });
     assert_eq!(heights[0], heights[1]);

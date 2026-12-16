@@ -302,7 +302,8 @@ pub fn update_tuning(
     }
     let mut document = super::document(source)?;
     let table = table_mut(&mut document, &path)?;
-    use crate::fighters::fighter_tuning::{Tuning, KEYS};
+    use crate::fighters::fighter_tuning::{Tuning, KEYS, RETIRED_KEYS};
+    table.retain(|key, _| !RETIRED_KEYS.iter().any(|old| key.eq_ignore_ascii_case(old)));
     for (i, key) in KEYS.iter().enumerate() {
         let value = tuning.0[i];
         if let Some(value) = value {

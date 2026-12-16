@@ -76,6 +76,35 @@ fn battle_fallback_reserves_l_in_both_layouts_without_eating_normal_actions() {
 }
 
 #[test]
+fn reserved_counter_and_spacing_keys_do_not_count_as_manual_attacks_or_jumps() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::manual_controls::ManualTakeover;
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        let held = MAPPER_L | MAPPER_X;
+        let reserved = menu_button_reservation(true, 0, layout.binding_ownership(held));
+        let mut manual = ManualTakeover::default();
+        manual.sample(layout.takeover_buttons(layout.unreserved_buttons(held, reserved)), [0.; 4]);
+        assert!(manual.stationary_assist(status::WAIT));
+        let (attack, _, aim) = spacing_air_controls(
+            layout, layout.unreserved_buttons(held, reserved), MAPPER_A, [-1., 0.], [1., 0.],
+        );
+        assert_eq!((attack, aim), (MAPPER_A, [1., 0.]));
+
+        let held_with_jump = held | layout.physical_buttons(MAPPER_Y);
+        let (attack, _, aim) = spacing_air_controls(
+            layout, layout.unreserved_buttons(held_with_jump, reserved), MAPPER_A, [-1., 0.], [1., 0.],
+        );
+        assert_eq!((attack, aim), (0, [0.; 2]));
+        let held_with_special = held | MAPPER_B;
+        manual.sample(
+            layout.takeover_buttons(layout.unreserved_buttons(held_with_special, reserved)),
+            [0.; 4],
+        );
+        assert!(!manual.stationary_assist(status::WAIT));
+    }
+}
+
+#[test]
 fn raw_attack_tap_preserves_manual_jump_and_releases_without_rewriting_history() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let jump = layout.physical_buttons(MAPPER_X);
@@ -208,7 +237,7 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
 }
 
 #[test]
-fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_special() {
+fn spacing_delivery_drifts_in_air_and_preserves_manual_ground_input() {
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::auto_spacing::Config;
@@ -265,7 +294,11 @@ fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_
                             layout.physical_owned_buttons(out.controller.owned),
                         );
                         assert!(!out.attack);
-                        let selected = [-if direction[0] < 0. { -1. } else { 1. }, 0.];
+                        let selected = if airborne {
+                            [-if direction[0] < 0. { -1. } else { 1. }, 0.]
+                        } else {
+                            [side, -1.]
+                        };
                         assert_eq!(raw.stick, selected);
                         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
                         assert_eq!(
@@ -297,12 +330,12 @@ fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_
 }
 
 #[test]
-fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
+fn aerial_spacing_drift_delivers_exact_percentage() {
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::auto_spacing::Config;
     use kirby_assist_core::policies::auto_spacing::Spacing;
-    for airborne in [false, true] {
+    for airborne in [true] {
         for side in [-1., 1.] {
             for strength in [0., 0.25, 0.5, 1.] {
                 let c = GameplayContext {
@@ -319,7 +352,6 @@ fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
                 };
                 let cfg = Config {
                     minimum_distance: 30.,
-                    ground_retreat_stick: strength,
                     air_retreat_stick: strength,
                     ..Default::default()
                 };

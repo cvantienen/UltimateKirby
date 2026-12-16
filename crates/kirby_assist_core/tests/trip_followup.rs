@@ -5,7 +5,7 @@ use kirby_assist_core::shared::native_input::MAPPER_A;
 
 
 fn context(tilt: i32) -> TripContext {
-    let mut targets = [None; 8];
+    let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
     targets[0] = Some(TripTarget {
         id: 2, status: 0x88, previous_status: 0,
         relative_position: [-8.0, 0.0], grounded: true, hit_confirmed: true,
@@ -69,7 +69,7 @@ fn target_loss_recovery_replacement_range_and_facing_changes_cancel_without_resu
         assert_eq!(tool.sample(true, pressed).requested, MAPPER_A);
         let mut invalid = pressed;
         match case {
-            0 => invalid.targets = [None; 8],
+            0 => invalid.targets = Default::default(),
             1 => invalid.targets[0].as_mut().unwrap().status = 0,
             2 => invalid.targets[0].as_mut().unwrap().id = 3,
             3 => invalid.targets[0].as_mut().unwrap().relative_position[0] = -30.0,

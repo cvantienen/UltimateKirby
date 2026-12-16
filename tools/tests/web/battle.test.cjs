@@ -451,6 +451,16 @@ test('v8 local mapper packets expose unknown association and original read times
   assert.doesNotMatch(h.$('controller').textContent, /update 0/);
 });
 
+test('v8 associated controller packets show their separate post-map timestamp', async t => {
+  const {logSummary, logRows} = availableReadFixture();
+  for (const row of logRows) row.controllers[0].mapped_time_us = String(row.time_us + 6);
+  const h = await setup(false, {...logSummary, version: 8}, logRows);t.after(() => h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('controller').textContent, /timestamp 0 µs.*Post-map timestamp 6 µs/);
+  h.$('next').click();await h.flush();
+  assert.match(h.$('controller').textContent, /Post-map timestamp 250006 µs/);
+});
+
 test('v6 copied geometry retains availability provenance and bounded scope safely',async t=>{
   const logRows = rows.map(row=>({...row,geometry:[{kind:'attack',availability:'available',coordinate_space:'local',source:'already_read_native',object:42,update:row.update,time_us:String(row.time_us),args:['0','0'],values:{node:'<unsafe>',radius:0}},
     {kind:'cliff',availability:'absent',coordinate_space:'world',values:null}],geometry_coverage:{scope:'Already-read details only',dropped:2,deduplicated:3,unavailable:1}}));

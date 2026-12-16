@@ -286,12 +286,9 @@ fn legacy_combo_binding_is_hidden_and_y_passes_through_without_a_recipe() {
     m.input(0, &p);
     assert_eq!(m.input(MAPPER_Y, &p) & MAPPER_Y, 0);
     m.modes_menu = true;
-    assert!(MenuRow::ALL
+    assert!(m.display_rows()
         .iter()
-        .all(|row| row.label() != "Y native mode"));
-    assert!(MenuRow::ALL
-        .iter()
-        .all(|row| row.label() != "Jab+Grab followup"));
+        .all(|row| !matches!(row.label(), "Y native mode" | "Jab+Grab followup")));
 }
 
 #[test]
@@ -530,7 +527,7 @@ fn training_category_rows_keep_all_existing_training_options() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.show();
-    assert_eq!(m.display_rows(), &MenuRow::ALL);
+    assert_eq!(m.display_rows(), &MenuSelection::LEDGE_ROWS);
 
     for (category, expected) in [
         (0, MenuRow::Neutral),
@@ -550,9 +547,6 @@ fn training_category_rows_keep_all_existing_training_options() {
             assert!(m.row_visible(m.row));
         }
     }
-    assert!(MenuSelection::ASSIST_ROWS
-        .iter()
-        .all(|row| MenuRow::ALL.contains(row)));
 }
 
 #[test]
@@ -587,27 +581,28 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     assert_eq!(m.row, MenuRow::Jump);
     m.set_training_category(2);
     assert_eq!(m.row, MenuRow::RollRules);
-    m.row = MenuRow::AutoShield;
+    m.row = MenuRow::ShieldBackup;
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.row, MenuRow::AutoParry);
+    assert_eq!(m.row, MenuRow::GrabDodge);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.row, MenuRow::AutoLedge, "Kirby has no reflect option");
+    assert_eq!(m.row, MenuRow::AutoShield);
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_eq!(m.row, MenuRow::HeldLedge, "Kirby has no reflect option");
     assert!(!m.row_visible(MenuRow::AutoReflect));
     assert!(!m.row_visible(MenuRow::XSequence));
-    let enabled = m.auto_ledge;
+    let was_disabled = m.held_ledge_disabled;
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
     m.input(MAPPER_L, &p);
-    assert_eq!(m.auto_ledge, !enabled);
+    assert_eq!(m.held_ledge_disabled, !was_disabled);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    for expected in [MenuRow::HeldLedge, MenuRow::AutoSpacing] {
-        assert_eq!(m.row, expected);
-        m.input(0, &p);
-        m.input(MAPPER_L | DPAD_DOWN, &p);
-    }
+    assert_eq!(m.row, MenuRow::AutoSpacing);
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::AutoTech);
     m.set_training_category(2);
     assert!(m.row_visible(MenuRow::AutoTech));
@@ -827,14 +822,14 @@ fn menu_starts_hidden_and_minus_preserves_choices_in_every_scene() {
     assert!(!m.cancel_pending);
     assert_eq!(m.row, row_before_l);
     m.input_with_editing(0, &p, false);
-    m.auto_ledge = true;
+    m.held_ledge_disabled = true;
     m.row = MenuRow::Jump;
     let revision = m.content_revision;
     let cancel_pending = m.cancel_pending;
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(m.menu_hidden);
     assert_eq!(m.row, MenuRow::Jump);
-    assert!(m.auto_ledge);
+    assert!(m.held_ledge_disabled);
     assert_eq!(m.content_revision, revision);
     assert_eq!(m.cancel_pending, cancel_pending);
     for _ in 0..20 {
@@ -845,7 +840,7 @@ fn menu_starts_hidden_and_minus_preserves_choices_in_every_scene() {
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(!m.menu_hidden);
     assert_eq!(m.row, MenuRow::Jump);
-    assert!(m.auto_ledge);
+    assert!(m.held_ledge_disabled);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(m.menu_hidden);
@@ -929,10 +924,7 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
     for slot in PresetSlot::BUTTONS {
         let mut m = MenuSelection::new(&p);
         m.show_quick();
-        m.row = MenuRow::ALL
-            .into_iter()
-            .find(|row| row.slot() == Some(slot))
-            .unwrap();
+        m.row = MenuSelection::QUICK_ROWS[slot as usize];
         m.input(0, &p);
         let custom = p.list(slot).options.len() + PresetSlot::BUTTON_CUSTOM_OFFSET;
         for _ in 0..slot.templates() {
@@ -948,7 +940,10 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
         assert!(m.recipe_editing && m.editor.is_some());
         m.input(MAPPER_L | DPAD_DOWN, &p);
         m.input(0, &p);
-        action(&mut m, &p, "Change focused field", true);
+        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        m.input(MAPPER_L, &p);
+        m.input(MAPPER_L | DPAD_RIGHT, &p); // Jumps group.
+        action(&mut m, &p, "Confirm focused item", true);
         m.input(0, &p);
         let sequence = m.recipe_snapshot(&p, slot, custom).unwrap();
         assert!(sequence.len > 0 && sequence.builtin.is_none());
@@ -972,7 +967,7 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
             restored.recipe_snapshot(&reloaded, slot, restored.choices[slot as usize]),
             Some(sequence)
         );
-        m.complete_saved_snapshot(&p, slot, custom, false, Some(sequence), Some("My sequence"));
+        m.complete_recipe_save(&p, slot, custom, sequence, Some("My sequence"));
         m.show_quick();
         let choice = m.choice(&p, slot, custom).unwrap();
         assert_eq!(choice.name, "My sequence");

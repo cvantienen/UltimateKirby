@@ -1,7 +1,19 @@
 //! Mapped-output finalization, delivery receipts, and physical controller restoration.
 use super::*;
-/// Feedback recorded after native mapping: which manual and automatic actions actually reached the final buttons.
-/// Captures delivered actions for state-machine acknowledgment after mapping.
+
+fn physical_held(config: &Config, trace: ButtonTrace, button: u32) -> bool {
+    trace.held & config.control_layout.physical_buttons(button) != 0
+}
+/// A submitted grab can wait for native Catch even after its raw pulse ends.
+#[derive(Clone, Copy)]
+struct GrabDelivery {
+    tick: i64,
+    owner: Option<Owner>,
+    submitted: bool,
+    eligible: bool,
+}
+
+/// Describes what the final controller report can acknowledge after mapping.
 #[derive(Clone, Copy, Default)]
 pub(super) struct MapperDeliveryFeedback {
     /// Whether a manual jump was delivered.
@@ -15,8 +27,7 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) reflector_tick: Option<i64>,
     /// Automatic-grab target and delivery tick.
     pub(super) auto_grab: Option<(i64, u32)>,
-    /// Grab-handoff delivery receipt with owner and eligibility flags.
-    pub(super) grab_handoff: Option<(i64, Option<Owner>, bool, bool)>,
+    grab_handoff: Option<GrabDelivery>,
     /// Target id for a delivered dodge-punish grab.
     pub(super) dodge_punish_grab: Option<(i64, u32)>,
     /// Target id for a delivered automatic dodge.
@@ -25,7 +36,6 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) auto_up_special: Option<(i64, u32, Owner)>,
     /// Whether the native mapper applied a tech action.
     pub(super) tech_applied: bool,
-    pub(super) auto_guard: bool,
 }
 
 /// Records a manual jump input for the given state and mapped inputs, updating the manual jump fence if applicable.
@@ -83,12 +93,12 @@ pub(super) fn record_mapped_reflector(
         state.delivery.action_owner.release(Owner::Reflect);
     }
 }
-/// Records mapped grab inputs for the given state and mapped inputs, handling automatic grabs and grab handoff events.
-pub(super) fn record_mapped_grabs(
+/// Acknowledge automatic Grab and update the shared Catch handoff.
+fn record_mapped_grabs(
     state: &mut State,
     mapped: &MappedInputs,
     auto_grab: Option<(i64, u32)>,
-    grab_handoff: Option<(i64, Option<Owner>, bool, bool)>,
+    grab_handoff: Option<GrabDelivery>,
 ) {
     if let Some((tick, target)) = auto_grab {
         state
@@ -96,13 +106,13 @@ pub(super) fn record_mapped_grabs(
             .oos
             .acknowledge_mapped_grab(tick, target, mapped.buttons);
     }
-    if let Some((tick, owner, grab, eligible)) = grab_handoff {
+    if let Some(receipt) = grab_handoff {
         state.combat.grab_handoff.mapped(
-            tick,
-            owner,
-            grab,
+            receipt.tick,
+            receipt.owner,
+            receipt.submitted,
             mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_CATCH != 0,
-            eligible,
+            receipt.eligible,
         );
     }
 }
@@ -210,7 +220,6 @@ fn record_mapped_delivery(
             }
         }
     }
-    state.survival.mapped_auto_guard = guard && feedback.auto_guard;
     state.delivery.last_mapped_guard = guard;
     state.delivery.last_mapped_stick =
         Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
@@ -231,17 +240,14 @@ pub(super) fn plan_delivery_feedback(
         winner,
         selected,
         receipts,
+        grab_eligible,
+        tech_press,
         ..
     } = *arbitration;
-    let configured_c_stick = samples.posture.configured_c_stick;
+    let tilt_stick = samples.posture.right_stick.filter(|_| winner == Some(Owner::Posture));
     let feedback = &mut prep.feedback;
-    let posture_side = if winner == Some(Owner::Posture) {
-        configured_c_stick.and_then(|(_, right)| (right[0] != 0.0).then_some(right[0]))
-    } else {
-        None
-    };
-    let vertical_tilt = winner == Some(Owner::Posture)
-        && configured_c_stick.is_some_and(|(_, right)| right[1].abs() > right[0].abs());
+    let posture_side = tilt_stick.map(|right| right[0]).filter(|x| *x != 0.0);
+    let vertical_tilt = tilt_stick.is_some_and(|right| right[1].abs() > right[0].abs());
     let modified = if vertical_tilt {
         state
             .combat
@@ -269,12 +275,13 @@ pub(super) fn plan_delivery_feedback(
             kirby_assist_core::shared::native_input::MAPPER_B,
         );
     let tick = state.delivery.raw_tick;
-    // Passive defense has no committed owner. Attribute the mapped shield
-    // to the winning report only when the player supplied no guard alias.
-    feedback.auto_guard = winner == Some(Owner::Defense)
-        && selected.requested == MAPPER_ZR
-        && physical_held(config, modified, MAPPER_ZR)
-        && !physical_held(config, frame.physical, kirby_assist_core::shared::native_input::SEQUENCE_GUARD_INPUTS);
+    feedback.grab_handoff = Some(GrabDelivery {
+        tick,
+        owner: winner,
+        submitted: r_delivered,
+        eligible: grab_eligible,
+    });
+    feedback.tech_applied = tech_press;
     feedback.reflector_tick = receipts.reflect.then_some(tick);
     let delivered = receipts.with_raw_delivery(r_delivered, b_delivered);
     feedback.reflect = delivered.reflect;

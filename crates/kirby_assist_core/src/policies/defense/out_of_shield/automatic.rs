@@ -109,7 +109,6 @@ struct Sample<'a> {
     startup: Option<f32>,
     settings: AssistSettings,
     config: AutomaticConfig<'a>,
-    fastest: bool,
 }
 impl Sample<'_> {
     fn backup_timing(&self) -> Option<super::shield_up_b::Timing> {
@@ -118,7 +117,7 @@ impl Sample<'_> {
 }
 
 impl OutOfShield {
-    /// Samples the automatic configured.
+    /// Samples configured shield grabs and backup responses in that order.
     pub fn sample_automatic_configured(
         &mut self,
         allowed: bool,
@@ -131,25 +130,6 @@ impl OutOfShield {
         startup: Option<f32>,
         settings: AssistSettings,
         config: AutomaticConfig<'_>,
-    ) -> ControllerOutput {
-        self.sample_automatic_prioritized(
-            allowed, c, context, targets, follow, shielded, close, startup, settings, config, false,
-        )
-    }
-
-    pub fn sample_automatic_prioritized(
-        &mut self,
-        allowed: bool,
-        c: Context,
-        context: GameplayContext,
-        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
-        follow: Option<Opponent>,
-        shielded: bool,
-        close: f32,
-        startup: Option<f32>,
-        settings: AssistSettings,
-        config: AutomaticConfig<'_>,
-        fastest: bool,
     ) -> ControllerOutput {
         self.bind_actor(c);
         if config.backup.is_none()
@@ -176,7 +156,6 @@ impl OutOfShield {
             startup,
             settings,
             config,
-            fastest,
         };
         self.revalidate_grab_wait(&f);
         // Delivered Up-B owns an input-free receipt, not a new shield tail.
@@ -252,20 +231,15 @@ impl OutOfShield {
         if !eligible || !holding {
             self.guard_tail_armed = false;
         }
-        if holding && !native_locked && self.immediate_tail_punish(f) {
-            let mut punish = *f;
-            punish.targets = f.targets.map(|target| target.filter(|e| {
-                e.actionable_in.is_some_and(|last| last.is_finite() && last > 0.)
-            }));
-            punish.follow = f.follow.filter(|e| {
-                e.actionable_in.is_some_and(|last| last.is_finite() && last > 0.)
-            });
-            punish.c.can_grab &= f.startup.is_some() && Self::immediate_grab_recipe(f);
-            if !f.config.backup.is_some_and(|s| s.start_delay == 0
-                && crate::policies::reaction_rules::starts_direct_up_b(s)) {
-                punish.config.backup = None;
+        if holding && !native_locked && !threatened && f.c.shield_ready {
+            // The tail is a safety fallback once the incoming attack is clear.
+            // Run the normal timing/range checks for every configured option.
+            let output = self.sample_response_or_grab(f);
+            if output.owned != 0 || self.configured_response
+                || self.simple.delivery_pending() || self.shield_up_b.receipt_pending()
+            {
+                return Some(output);
             }
-            return Some(self.sample_response_or_grab(&punish));
         }
         if holding
             && !self.simple.delivery_pending()
@@ -300,56 +274,6 @@ impl OutOfShield {
         })
     }
 
-    fn immediate_grab_recipe(f: &Sample) -> bool {
-        f.config.shield_grab.is_none_or(|s| {
-            s.start_delay == 0 && s.actions().first().is_some_and(|a| match a {
-                Action::Input { buttons, stick, frames, .. }
-                | Action::OpponentInput { buttons, stick, frames } =>
-                    *buttons == MAPPER_R && *stick == [0.; 2] && *frames > 0,
-                Action::Controller { buttons, stick, cstick, frames, .. } =>
-                    *buttons == MAPPER_R && *stick == [0.; 2]
-                        && *cstick == [0.; 2] && *frames > 0,
-                _ => false,
-            })
-        })
-    }
-
-    fn immediate_tail_punish(&self, f: &Sample) -> bool {
-        if !f.allowed || !f.context.gameplay || !f.c.grounded
-            || f.context.situation != crate::fighters::native_states::situation::GROUND
-            || !super::ground_grab_state(f.c.status) || !f.c.shield_ready
-            || f.c.stopped || f.context.stopped || f.c.threatened
-            || self.configured_response || self.simple.active() || self.shield_up_b.active()
-        {
-            return false;
-        }
-        let known_window = |e: Opponent| e.actionable_in
-            .is_some_and(|last| last.is_finite() && last > 0.);
-        if f.c.can_grab && Self::immediate_grab_recipe(f) && f.startup.is_some()
-            && nearest_enemy(f.c.position[0], &f.targets, f.follow, |e| {
-                known_window(e)
-                    && simple::target_valid(f.c, f.context, e, f.limits.reach(true, f.startup))
-            }).is_some()
-        {
-            return true;
-        }
-        if !f.config.backup.is_some_and(|s| s.start_delay == 0
-            && crate::policies::reaction_rules::starts_direct_up_b(s)) {
-            return false;
-        }
-        let startup = Self::up_b_startup(f.c.kind)
-            .map(|first| first + f.context.input_delay);
-        f.c.can_up_special && f.context.input_delay.is_finite()
-            && (0.0..=120.0).contains(&f.context.input_delay)
-            && startup.is_some_and(|frames| nearest_enemy(f.c.position[0], &f.targets, f.follow, |e| {
-                known_window(e) && e.vulnerable
-                    && super::automatic_shield_target_status(e.status)
-                    && simple::timing_feasible(e, Some(frames))
-                    && super::target_within_range(f.c.position, e.position, f.limits.backup, f.limits.backup_height)
-                    && simple::projected_within_range(f.c, f.context, e, f.limits.backup, f.limits.backup_height, frames)
-            }).is_some())
-    }
-
     fn sample_response_or_grab(&mut self, f: &Sample) -> ControllerOutput {
         if self.configured_settling {
             return self.settle_grab(f);
@@ -369,26 +293,6 @@ impl OutOfShield {
                 return output;
             }
             fallback_ended = true;
-        }
-        // Prefer a faster direct special only for a verified recovery window.
-        // Preserve existing receipts and authored delays.
-        if f.fastest && !fallback_ended && !self.simple.active() && f.c.can_up_special
-            && Self::immediate_grab_recipe(f)
-            && f.config.backup.is_some_and(|s| s.start_delay == 0
-                && crate::policies::reaction_rules::starts_direct_up_b(s))
-            && Self::up_b_startup(f.c.kind).zip(f.startup).is_some_and(|(b, grab)| b < grab)
-        {
-            let mut fast = *f;
-            fast.c.can_grab = false;
-            let known = |t: f32| t.is_finite() && t > 0.;
-            fast.targets = f.targets.map(|t| t.filter(|e| e.actionable_in.is_some_and(known)));
-            fast.follow = f.follow.filter(|e| e.actionable_in.is_some_and(known));
-            if self.immediate_tail_punish(&fast) {
-                let output = self.sample_backup(&fast);
-                if output.owned != 0 || self.shield_up_b.active() {
-                    return output;
-                }
-            }
         }
         if let Some(output) = self.sample_grab(f, fallback_ended) {
             return output;

@@ -110,22 +110,7 @@ unsafe fn poll_scene_menu() {
     let menu = state
         .presentation.settings_menu
         .get_or_insert_with(super::SettingsMenu::default);
-    let input = super::MenuInput {
-        available: true,
-        gameplay: false,
-        bindings_blocked: true,
-        safety_jump: false,
-        fighter_kind: None,
-        buttons: config.control_layout.policy_buttons(physical),
-        physical,
-        layout: config.control_layout,
-        base: config.assist,
-        mash_default: config.controls.auto_mash,
-        grab_default: config.auto_spot_dodge,
-        tech_default: config.controls.auto_tech,
-        damage_defaults: [config.auto_di.enabled, config.auto_sdi],
-        training: battle && training,
-    };
+    let input = super::MenuInput::from_controller(config, physical, battle && training);
     if battle {
         menu.input_retained_presentation(input);
     } else {

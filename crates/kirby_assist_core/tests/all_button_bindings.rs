@@ -368,7 +368,7 @@ fn builtins_can_be_selected_and_saved_as_default_from_editor() {
 }
 
 #[test]
-fn compact_helpers_keep_their_bindings_and_training_l3_tests_the_hovered_recipe() {
+fn compact_helpers_keep_their_bindings_and_test_action_previews_the_hovered_recipe() {
     let p=presets("[bowser.neutral.test]\nstart_delay=0\nactions=grab:4\n[bowser.x.hop]\nbuiltin=normal\ndefault=true\n");
     let mut training = MenuSelection::new(&p);
     training.show_quick();
@@ -811,9 +811,6 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
                 !m.reserves_automatic_modes() && m.ledge_held(layout.policy_buttons(slot.button())),
                 "first press: {layout:?} {slot:?}"
             );
-            input(&mut m, &p, 0, layout);
-            assert!(!m.reserves_automatic_modes());
-            m.auto_ledge = true;
             assert!(
                 !m.reserves_automatic_modes(),
                 "idle ledge watch must allow automatic responses"
@@ -859,7 +856,8 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
                 owner.set_automatic_suspended(false);
                 assert!(owner.allows(read));
             }
-            m.auto_ledge = false;
+            input(&mut m, &p, 0, layout);
+            assert!(!m.ledge_held(0) && !m.reserves_automatic_modes());
             m.preview_slot = Some(slot);
             assert!(
                 m.reserves_automatic_modes(),

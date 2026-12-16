@@ -63,7 +63,8 @@ fn targets(x: f32) -> [Option<Target>; 8] {
             rate: 1.,
             position: [x, 0.],
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity_x: 0.,
+            velocity: [0.; 2],
+            air_physics: None,
             vulnerable_in: Some(0.),
             actionable_in: Some(60.),
         }),
@@ -81,7 +82,7 @@ fn follow(target: Target) -> Opponent {
         id: target.id,
         status: target.status,
         position: target.position,
-        velocity: [target.velocity_x, 0.],
+        velocity: target.velocity,
         vulnerable: target.vulnerable_in == Some(0.),
         vulnerable_in: target.vulnerable_in,
         actionable_in: target.actionable_in,
@@ -156,7 +157,7 @@ fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observ
     ] {
         let mut o = OutOfShield::new();
         let mut t = targets(x);
-        t[0].as_mut().unwrap().velocity_x = velocity;
+        t[0].as_mut().unwrap().velocity[0] = velocity;
         let out = sample(
             &mut o,
             true,
@@ -538,7 +539,7 @@ fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() 
         ..t
     });
     assert!(
-        !engine.preempt_automatic_grab(true, &rules, lc(1.), &next, None, &mut o, &mut owner),
+        !engine.preempt_automatic_grab(true, &rules, kirby_assist_core::fighters::fighter_kinds::BOWSER, lc(1.), [true; 3], &next, None, &mut o, &mut owner),
         "protect the existing B pulse"
     );
     let proposed = sample(&mut o, true, c(1.), lc(1.), next);
@@ -549,7 +550,7 @@ fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() 
     );
     owner.release(Owner::OutOfShield);
     assert!(
-        engine.preempt_automatic_grab(true, &rules, lc(1.), &next, None, &mut o, &mut owner),
+        engine.preempt_automatic_grab(true, &rules, kirby_assist_core::fighters::fighter_kinds::BOWSER, lc(1.), [true; 3], &next, None, &mut o, &mut owner),
         "new grab still yields before mapping"
     );
     let out = engine.sample_simple(

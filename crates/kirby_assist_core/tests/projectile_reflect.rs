@@ -83,6 +83,25 @@ fn only_explicit_supported_fighter_configuration_enables_projectile_defense() {
 }
 
 #[test]
+fn unavailable_reflector_has_no_toggle_action() {
+    let presets = MenuPresets::default();
+    let mut menu = MenuSelection::new(&presets);
+    menu.y_fighter_kind = GAMEWATCH;
+    menu.tuning = values();
+    menu.show_modes();
+    menu.row = MenuRow::AutoReflect;
+    menu.reflect_unavailable = true;
+    let was_enabled = menu.auto_reflect;
+
+    assert!(menu.row_visible(menu.row));
+    assert!(!menu.menu_actions().contains(&"Change focused field"));
+    menu.input(0, &presets);
+    menu.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, &presets);
+    assert_eq!(menu.auto_reflect, was_enabled);
+    assert!(!menu.cancel_pending);
+}
+
+#[test]
 fn training_assist_toggle_operates_without_changing_other_punishes() {
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);

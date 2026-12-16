@@ -31,7 +31,7 @@ fn reliability_acquisition_uses_live_follow_instead_of_same_actor_snapshot() {
     let stale = ObservedTarget { id: 2, position: [5.0, 0.0],
         status: crate::fighters::native_states::status::ATTACK,
         situation: crate::fighters::native_states::situation::GROUND,
-        motion: 1, frame: 1.0, rate: 1.0, velocity_x: 0.0,
+        motion: 1, frame: 1.0, rate: 1.0, velocity: [0.; 2], air_physics: None,
         vulnerable_in: Some(0.0), actionable_in: Some(10.0) };
     let mut targets = [None; 8];
     targets[0] = Some(stale);
@@ -64,11 +64,70 @@ fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
     assert!(!super::simple::target_valid(c, lc, Opponent { vulnerable_in: None, ..e }, reach));
     assert!(!super::simple::target_valid(c, lc, e, super::simple::Reach { startup: None, ..reach }));
     assert!(super::simple::target_valid(c, lc, Opponent { vulnerable_in: Some(9.), ..e }, reach));
+    assert!(super::simple::target_valid(c, lc,
+        Opponent { vulnerable: false, vulnerable_in: Some(9.), ..e }, reach));
+    assert!(!super::simple::target_valid(c, lc,
+        Opponent { vulnerable: false, vulnerable_in: Some(10.), ..e }, reach));
     assert!(!super::simple::target_valid(c, lc, Opponent { velocity: [0., 2.], ..e }, reach));
+    let approaching = Opponent { position: [15., 0.], velocity: [-1., 0.], ..e };
+    assert!(super::simple::target_valid(c, lc, approaching, reach));
+    assert!(!super::simple::target_valid(c, lc, Opponent { velocity: [-2., 0.], ..approaching }, reach));
     assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: None, ..e }, reach));
     let unknown = super::simple::Reach { startup: None, ..reach };
     assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: None, ..e }, unknown));
     assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: Some(0.), ..e }, unknown));
+}
+
+#[test]
+fn recovered_guard_damage_can_start_an_up_special_without_grab_readiness() {
+    use super::{ground_grab_state, shield_action_status};
+    use crate::fighters::native_states::{situation, status};
+    use crate::fighters::fighter_kinds::BOWSER;
+    use crate::shared::native_input::{MAPPER_B, MAPPER_ZR};
+    let backup = configured_recipe("up_b:4", 0);
+    let settings = AssistSettings { fighter_kind: BOWSER, ..Default::default() };
+    let enemy = Opponent { id: 2, status: status::ATTACK, position: [8., 0.],
+        vulnerable: true, vulnerable_in: Some(0.), actionable_in: Some(30.),
+        ..Default::default() };
+    for stun in [None, Some(-1), Some(1), Some(0)] {
+        let status = shield_action_status(status::GUARD_DAMAGE, stun);
+        let context = Context { object: 1, kind: BOWSER, status, motion: 1,
+            frame: 2., rate: 1., stopped: false, grounded: true, position: [0.; 2],
+            facing: 1., shield_ready: ground_grab_state(status), can_grab: false,
+            can_jump: false, can_up_special: true, threatened: false };
+        let gameplay = GameplayContext { gameplay: true, situation: situation::GROUND, status,
+            motion_kind: 1, motion_frame: 2., motion_rate: 1., facing: 1.,
+            shield_stun_frames: stun, can_act: true, ..Default::default() };
+        let output = OutOfShield::new().sample_automatic_configured(
+            true, context, gameplay, [None; 8], Some(enemy), true, 12., Some(10.),
+            settings, AutomaticConfig { shield_grab: None, backup: Some(&backup) },
+        );
+        assert_eq!(output.requested & MAPPER_B, if stun == Some(0) { MAPPER_B } else { 0 });
+        if stun == Some(0) {
+            assert_ne!(output.requested & MAPPER_ZR, 0);
+        }
+    }
+}
+
+#[test]
+fn shield_punish_uses_copied_airborne_motion_through_startup() {
+    use crate::fighters::native_states::{situation, status};
+    use crate::shared::observations::gameplay::AirPhysics;
+    let target = ObservedTarget {
+        id: 2, position: [8., 16.], status: status::ATTACK_AIR, situation: situation::AIR,
+        motion: 1, frame: 1., rate: 1., velocity: [0., -0.5],
+        air_physics: AirPhysics::new(0.35, 2.),
+        vulnerable_in: Some(0.), actionable_in: Some(20.),
+    };
+    let c = Context { object: 1, kind: 0, grounded: true, status: status::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, situation: situation::GROUND, ..Default::default() };
+    let e = copied_target(&target);
+    assert!(super::simple::projected_within_range(c, lc, e, 10., 8., 7.));
+    let moving_up = copied_target(&ObservedTarget { velocity: [0., 1.], ..target });
+    assert!(!super::simple::projected_within_range(c, lc, moving_up, 10., 8., 7.));
 }
 
 #[test]
@@ -450,7 +509,8 @@ fn copied_target_preserves_common_observation_facts() {
         rate: 1.25,
         position: [2., -3.],
         situation: crate::fighters::native_states::situation::AIR,
-        velocity_x: 0.5,
+        velocity: [0.5, 0.],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(4.),
     });
@@ -485,7 +545,7 @@ fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
     let target = ObservedTarget { id: 2, position: [5., 0.],
         status: crate::fighters::native_states::status::ATTACK,
         situation: crate::fighters::native_states::situation::GROUND,
-        motion: 1, frame: 1., rate: 1., velocity_x: 0.,
+        motion: 1, frame: 1., rate: 1., velocity: [0.; 2], air_physics: None,
         vulnerable_in: Some(0.), actionable_in: Some(6.) };
     let reach = super::simple::Reach { range: 10., height: 10., startup: Some(7.), shielded: true };
     for deadline in [Some(0.), Some(6.), Some(7.), None] {

@@ -636,6 +636,8 @@ function renderControllers(row) {
     node("strong", `Controller ${displayValue(controller.index)} · ${readProvenance(controller)} · verified-current ${displayValue(controller.verified_current)}`, card);
     renderControllerChannel(card, "Physical", controller.physical);
     renderControllerChannel(card, "Mapped", controller.mapped);
+    if (controller.provenance !== "local_mapper_packet" && controller.mapped_time_us != null)
+      node("p", `Post-map timestamp ${displayValue(controller.mapped_time_us)} µs`, card);
     node("p", controller.provenance === "local_mapper_packet"
       ? `Local mapper packet · fighter/sample association unknown · physical timestamp ${displayValue(controller.time_us)} µs · post-map timestamp ${displayValue(controller.mapped_time_us)} µs. Latest-slot capture may omit polls; not remote/CPU physical input.`
       : "Verified-current refers to capture provenance, not inferred input timing. Mapped triggers are unavailable, not zero.", card);

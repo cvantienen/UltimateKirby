@@ -411,6 +411,11 @@ impl Recipe {
             self.kinds[slot],
         )
     }
+    fn changed_steps(&self, next: &Self) -> u32 {
+        (0..usize::from(next.sequence.len))
+            .filter(|&slot| self.step(slot) != next.step(slot))
+            .fold(0, |mask, slot| mask | (1 << slot))
+    }
     /// Sets the step.
     fn set_step(&mut self, slot: usize, (action, delay, kind): (Action, u8, usize)) {
         self.sequence.actions[slot] = action;
@@ -681,7 +686,6 @@ pub(super) struct RecipeEditor {
     modal: Option<commands::Modal>,
     return_modal: Option<commands::Modal>,
     step_clipboard: Option<(Action, u8)>,
-    manage_requested: bool,
     copy_sources: Vec<CopySource>,
     copy_templates: Vec<String>,
     template_apply: Option<usize>,
@@ -790,10 +794,6 @@ impl RecipeEditor {
             self.cursor = cycle(self.cursor, fields(r).len(), down);
         }
     }
-    pub fn picker_field(&self, key: (usize, usize)) -> bool {
-        matches!(self.focused_field(key), Some(Field::Kind(_) | Field::Buttons(_)))
-    }
-
     pub fn repeatable(&self, key: (usize, usize)) -> bool {
         self.focused_field(key).is_some_and(|field| {
             !matches!(
@@ -811,43 +811,54 @@ impl RecipeEditor {
             )
         })
     }
-    pub fn adjust(&mut self, key: (usize, usize), up: bool) -> bool {
-        let Some(r) = self.recipes.get_mut(&key) else {
+    fn commit_edit(&mut self, key: (usize, usize), mut next: Recipe) -> bool {
+        self.limited = next.compile().is_none();
+        if self.limited {
+            return false;
+        }
+        let Some(current) = self.recipes.get_mut(&key) else {
             return false;
         };
-        let mut next = r.clone();
+        next.modified = true;
+        next.edited = current.edited | current.changed_steps(&next);
+        let previous = std::mem::replace(current, next);
+        self.undo = Some(Box::new((key, previous)));
+        true
+    }
+
+    pub fn adjust(&mut self, key: (usize, usize), up: bool) -> bool {
+        let Some(current) = self.recipes.get(&key) else {
+            return false;
+        };
+        let mut next = current.clone();
         let f = focus(&fields(&next), self.cursor);
         let onstage = next.sequence.reaction.active();
         if !adjust_field(&mut next, f, up, onstage) {
             return false;
         }
-        self.limited = next.compile().is_none();
-        if self.limited {
+        if next.sequence == current.sequence
+            && next.before == current.before
+            && next.kinds == current.kinds
+        {
+            self.limited = next.compile().is_none();
             return false;
         }
-        let changed =
-            next.sequence != r.sequence || next.before != r.before || next.kinds != r.kinds;
-        if changed {
-            let mut summary = String::from("Last change: ");
-            if let Some(slot) = field_slot(f) {
-                let _ = write!(summary, "slot {}: ", slot + 1);
-            }
-            let _ = write!(
-                summary,
-                "{} -> {}",
-                field_value(r, f),
-                field_value(&next, f)
-            );
-            self.last_edit = Some(summary);
-            next.modified = true;
-            if let Some(i) = field_slot(f) {
-                next.edited |= 1u32 << i;
-            }
-            let previous = std::mem::replace(r, next);
-            self.undo = Some(Box::new((key, previous)));
-            self.cursor = self.cursor.min(fields(r).len() - 1);
+        let mut summary = String::from("Last change: ");
+        if let Some(slot) = field_slot(f) {
+            let _ = write!(summary, "slot {}: ", slot + 1);
         }
-        changed
+        let _ = write!(
+            summary,
+            "{} -> {}",
+            field_value(current, f),
+            field_value(&next, f)
+        );
+        if !self.commit_edit(key, next) {
+            return false;
+        }
+        self.last_edit = Some(summary);
+        self.cursor = self.cursor.min(fields(&self.recipes[&key]).len() - 1);
+        true
     }
     pub fn panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
         if editing {
@@ -875,7 +886,7 @@ impl RecipeEditor {
             ));
             panel
                 .footer
-                .push("A on move: Categories | ZL+ZR: Tools | ZL/ZR: Jump step".into());
+                .push("Hold L: Up/Down select field, Left/Right edit | R3 actions".into());
         }
         panel
     }

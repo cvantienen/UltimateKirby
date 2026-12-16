@@ -46,7 +46,7 @@ pub(super) unsafe fn collect_combat(p: &Pass) -> CombatFacts {
     let (trip_targets, outward) = if trip_watch || damage_stop {
         combat_targets(reads, object, object_id, trip_watch, damage_stop)
     } else {
-        ([None; 8], 0.0)
+        (Default::default(), 0.0)
     };
     let followup_observation = kirby_followups::Observation {
         object: object_id,
@@ -108,17 +108,12 @@ pub(super) unsafe fn collect_posture(p: &Pass) -> PostureFacts {
                 analysis_settings,
                 ..
             },
-        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, configured, .. },
         tech_obs:
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
-    // Refresh the target for every grounded tilt-turn-eligible observation.
-    // Waiting for the previous mapper poll to report `posture_down` created a
-    // race for a fresh A + left-stick-down input: the attack could arrive
-    // before the target was captured, while C-stick tilt input often had a
-    // directional bit available early enough. This remains limited to the
-    // existing grounded target gate and never emits an attack or facing write.
+    // Capture the target before the first eligible tilt input reaches the mapper.
     let observe_posture_target = (posture_modes.0
         || posture_modes.1
             && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND)
@@ -128,13 +123,13 @@ pub(super) unsafe fn collect_posture(p: &Pass) -> PostureFacts {
             stopped || clatter,
         );
     let posture_opponent = if observe_posture_target {
-        observations::posture_opponent(reads, object, object_id)
+        observations::posture_opponent(reads, object, object_id, configured.sequence_input_delay)
     } else {
         None
     };
     let posture_target = posture_opponent
         .map(|offset| offset[0])
-        .filter(|x| x.abs() > 0.5)
+        .filter(|x| x.is_finite() && x.abs() > 0.5)
         .map(f32::signum);
     // A Down input on a passable platform may drop through. Leave those floors
     // free of automatic Down; walking remains capped on these floors.
@@ -142,8 +137,8 @@ pub(super) unsafe fn collect_posture(p: &Pass) -> PostureFacts {
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && kirby_assist_core::policies::posture::Posture::opponent_near_with(
             posture_opponent,
-            analysis_settings.value(kirby_assist_core::fighters::fighter_tuning::CROUCH_RANGE, 45.),
-            analysis_settings.value(kirby_assist_core::fighters::fighter_tuning::CROUCH_HEIGHT, 20.),
+            analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::CROUCH_RANGE),
+            analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::CROUCH_HEIGHT),
         )
         && !game::passable_ground(object);
     PostureFacts {

@@ -539,7 +539,8 @@ impl ManualOverlay {
         }
         // The physical trigger was read before this call. Remove the D-pad
         // from all four words, including its history, so no taunt edge leaks.
-        let consumed = crate::shared::native_input::physical_button_aliases(extra_consumed);
+        let physical = human.held | human.previous;
+        let consumed = crate::shared::native_input::reserved_button_aliases(extra_consumed, physical);
         let owned_buttons = crate::shared::native_input::physical_button_aliases(owned_buttons);
         let human = remove_consumed(human, consumed);
         // Raw direction bits accompany the normalized stick floats. Without

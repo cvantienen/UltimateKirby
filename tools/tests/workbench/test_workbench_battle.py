@@ -664,10 +664,31 @@ def test_v7_participant_effective_input_coverage_distinguishes_partial_from_comp
         assert participant['effective_input_complete_samples'] == complete
 
 
-def geometry_tlv(kind=1, availability=1, source=1, values=None):
+def geometry_tlv(kind=1, availability=1, source=1, values=None, elapsed=100):
     values = values if values is not None else (1., 2., 3., 4., 5., 6., 7., 8., 0., 1., 1.)
-    return tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, kind, availability, source, 0,
+    return tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, elapsed, kind, availability, source, 0,
                               2, 0, 123, *values, 45, 90, 0, 20, 0))
+
+
+def test_geometry_timestamp_can_set_recording_duration():
+    extension = coverage_tlv() + geometry_tlv(elapsed=160) + tlv(6, bytes(12))
+    data = bytearray(recording_v4(extension, version=8))
+    struct.pack_into('<Q', data, 96, 160)
+    result = decode(bytes(data))
+    assert result['summary']['duration_us'] == 160
+    assert result['records'][0]['time_us'] == 100
+    assert result['records'][0]['geometry'][0]['time_us'] == '160'
+
+
+def test_attached_controller_preserves_later_mapped_timestamp():
+    controller = tlv(2, struct.pack('<iIQQBQ', 0, 42, 10, 120, 43, 160) + bytes(64))
+    extension = controller + coverage_tlv() + tlv(6, bytes(12))
+    data = bytearray(recording_v4(extension, version=8))
+    struct.pack_into('<Q', data, 96, 160)
+    result = decode(bytes(data))
+    assert result['summary']['duration_us'] == 160
+    packet = result['records'][0]['controllers'][0]
+    assert (packet['object'], packet['update'], packet['time_us'], packet['mapped_time_us']) == (42, '10', '120', '160')
 
 
 def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_coverage():

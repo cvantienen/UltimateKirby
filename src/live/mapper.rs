@@ -3,62 +3,30 @@
 //! Plain English: This module safely adds assistance to controller input, then
 //! restores the player's physical input data.
 use super::*;
-#[path = "mapper/admission.rs"]
 mod admission;
-#[path = "mapper/delivery.rs"]
 mod delivery;
-#[path = "mapper/manual_tools.rs"]
 mod manual_tools;
-#[path = "mapper/overlay.rs"]
 mod overlay;
-#[path = "mapper/physical_menu.rs"]
 mod physical_menu;
-#[path = "mapper/proposals.rs"]
 mod proposals;
 
-use admission::pass_monitor_chord;
+use admission::{pass_monitor_chord, MapperAdmission};
+pub(super) use admission::prepare_standalone_menu;
 use delivery::{finish_mapper_overlay, flush_delivery, plan_delivery_feedback, MapperDeliveryFeedback};
-use manual_tools::*;
-use overlay::*;
-use physical_menu::*;
-use proposals::*;
+use manual_tools::{sample_tools, DamageStickSample, PostureSample, ToolSamples};
+use overlay::{apply_manual_overlay, commit_overlay, compose_native_request};
+use physical_menu::{
+    local_route_current, sample_physical_controller, update_mapper_menu_and_input, OverlayFrame,
+};
+use proposals::{arbitrate_owner, poll_gate, Arbitration, PollGate};
 
 use kirby_assist_core::manual_controls::ManualFrame;
 use kirby_assist_core::shared::native_input::ButtonTrace;
 
-/// Mask for the left-stick side-flick bits in the raw button word.
-const LEFT_STICK_SIDE_FLICKS: u32 = (1 << 21) | (1 << 23);
-
-/// Returns `mask` unchanged when its condition is true, otherwise zero.
-fn mask_if(condition: bool, mask: u32) -> u32 {
-    if condition {
-        mask
-    } else {
-        0
-    }
-}
-
-/// Whether `button` (canonical) is held in `trace` once translated to the physical layout.
-fn physical_held(config: &Config, trace: ButtonTrace, button: u32) -> bool {
-    trace.held & config.control_layout.physical_buttons(button) != 0
-}
-/// Result of admitting a mapper callback: the immutable startup config, the
-/// selected physical controller, and the match session this callback belongs to.
-/// Carries validated callback context across the staged overlay pipeline.
-#[derive(Clone, Copy)]
-pub(super) struct MapperAdmission {
-    /// Reference to the immutable published startup settings.
-    pub(super) config: &'static Config,
-    /// Native controller pointer validated against the mapper wrapper.
-    controller: *mut controller::Controller,
-    /// Ready-Go observation copied during callback admission.
-    master_ready_go: Option<bool>,
-    /// Ticket identifying the accepted match-session generation.
-    pub(super) session_ticket: SessionTicket,
-}
-
 #[derive(Default)]
 pub(super) struct MapperPreparation {
+    /// Menu ownership from this physical poll, independent of fighter admission.
+    menu_consumed: u32,
     /// Observation identity captured when this packet was composed.
     publication: Option<(u64, i64, u32)>,
     /// Original controller contents to restore after native mapping.
@@ -95,13 +63,6 @@ impl Poll {
     }
 }
 
-pub(super) unsafe fn prepare_standalone_menu(
-    wrapper: *mut c_void,
-    index: i32,
-) -> Option<ControllerRestore> {
-    admission::prepare_standalone_menu(wrapper, index)
-}
-
 /// Select a single route before the original mapper runs. A missing observation
 /// may still permit the menu, whereas training passthrough must remain untouched.
 pub(super) unsafe fn prepare_poll(
@@ -122,7 +83,7 @@ pub(super) unsafe fn prepare_poll(
     }
     // Apply the previous receipt before this poll changes any policy clocks.
     let Some(slot) = flush_delivery(false) else {
-        return Poll::Pass;
+        return menu();
     };
     if !sampled {
         return menu();
@@ -140,21 +101,25 @@ pub(super) unsafe fn prepare_poll(
         return Poll::Pass;
     }
     let ticket = admission.session_ticket;
-    // This route has already processed (or declined) the menu. Never replay
-    // a failed poll as a second menu input or consume a gameplay shortcut.
+    // A fallback reuses the reservation from this poll's menu decision.
     let Some(mut prep) =
         prepare_mapper_overlay(admission, index, output, training_mode, training_test_mode)
     else {
         return Poll::Pass;
     };
-    if prep.restore.is_none() {
-        return Poll::Pass;
-    }
-    if !feature_activity_allowed() || !game::complete() {
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         if let Some(saved) = prep.restore.take() {
             restore_passthrough(saved, index);
         }
         return Poll::Pass;
+    }
+    if prep.restore.is_none() || !feature_activity_allowed() || !game::complete() {
+        if let Some(saved) = prep.restore.take() {
+            saved.restore();
+        }
+        let reserved = admission.config.control_layout.physical_buttons(prep.menu_consumed);
+        return controller::consume_menu_input(admission.controller, reserved)
+            .map_or(Poll::Pass, Poll::Menu);
     }
     Poll::Assist(ticket, prep, slot)
 }
@@ -165,7 +130,7 @@ pub(super) unsafe fn prepare_poll(
 /// plain passthrough.
 /// # Safety
 /// `admission.controller` must be the live native controller of this callback and `output` the mapper's result buffer.
-pub(super) unsafe fn prepare_mapper_overlay(
+unsafe fn prepare_mapper_overlay(
     admission: MapperAdmission,
     index: i32,
     output: *const c_void,
@@ -191,14 +156,15 @@ pub(super) unsafe fn prepare_mapper_overlay(
     let frame = sample_physical_controller(controller, index, config, physical, training_test_mode);
     // Without Training Modpack, query only the selected controller;
     // with it, reuse the earlier shortcut-policy scene read.
-    if !update_mapper_menu_and_input(&frame, master_ready_go, training_mode) {
+    let Some(menu_consumed) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
         return Some(prep);
-    }
+    };
+    prep.menu_consumed = menu_consumed;
     // Revalidate identity on every refresh; never retain a pointer.
-    physical_menu::refresh_selected_fighter(index);
+    super::refresh_selected_fighter(index);
     if !game::complete() {
-        // No overlay has been written yet: keep this poll's native physical
-        // mapping intact rather than suppressing buttons from an invalid capture.
+        // Fighter automation needs a valid capture. Menu ownership is already
+        // known from this poll's physical input.
         return Some(prep);
     }
     if let Ok(mut state) = STATE.try_lock() {
@@ -252,8 +218,8 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         object,
     ));
     prep.snapshot = state.delivery.evaluated_snapshot;
-    let mut samples = sample_tools(state, frame, &gate);
-    let arbitration = arbitrate_owner(state, &gate, &samples, prep);
+    let samples = sample_tools(state, frame, &gate);
+    let arbitration = arbitrate_owner(state, &gate, &samples);
     state.delivery.trace.set_enabled(frame.config.decision_trace_enabled);
     if let Some(snapshot) = prep.snapshot {
         let record = kirby_assist_core::shared::reliability::DecisionRecord {
@@ -267,49 +233,13 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         prep.decision = Some(record);
     }
 
-    samples.turbo_output.stick = winner_left_stick(&arbitration, &samples);
-    if samples.turbo_output.stick.is_none()
-        && (arbitration.winner == Some(Owner::Counter)
-            || kirby_assist_core::shared::native_input::fully_owned(arbitration.selected.owned))
-    {
-        samples.turbo_output.stick = Some([0.; 2]);
-    }
     state.cancel_non_owner(arbitration.winner);
 
-    let mut request = compose_native_request(state, &gate, &samples, &arbitration, prep);
-    if arbitration.winner == Some(Owner::Spacing)
-        && request.owned & kirby_assist_core::shared::native_input::MAPPER_A != 0
-    {
-        let spacing_controls = if arbitration.situation
-            == kirby_assist_core::fighters::native_states::situation::AIR
-        {
-            kirby_assist_core::shared::native_input::spacing_air_controls
-        } else {
-            kirby_assist_core::shared::native_input::spacing_controls
-        };
-        let (buttons, left, right) = spacing_controls(
-            frame.config.control_layout,
-            frame.physical.held,
-            request.requested,
-            samples.turbo_output.stick.unwrap_or([0.; 2]),
-            request.cancel_stick.unwrap_or([0.; 2]),
-        );
-        request.requested = buttons;
-        samples.turbo_output.stick = Some(left);
-        request.cancel_stick = Some(right);
-    }
-    let manual = apply_manual_overlay(state, frame, &samples, &request);
+    let request = compose_native_request(frame, &gate, &samples, &arbitration, prep);
+    let manual = apply_manual_overlay(state, frame, &request);
     let modified = plan_delivery_feedback(state, frame, &arbitration, &samples, &manual, prep);
 
-    commit_overlay(
-        frame,
-        &samples,
-        &arbitration,
-        &request,
-        &manual,
-        modified,
-        prep,
-    );
+    commit_overlay(frame, &request, &manual, modified, prep);
     if let Some(mut record) = prep.decision {
         record.phase = if prep.restore.is_some() {
             kirby_assist_core::shared::reliability::ActionPhase::Submitted

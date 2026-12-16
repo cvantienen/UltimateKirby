@@ -17,6 +17,125 @@ fn intent(owner: Owner, committed: bool) -> Intent {
 }
 
 #[test]
+fn movement_overlap_replays_turbo_ledge_spacing_and_out_of_shield() {
+    use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+
+    let mut ownership = ActionOwnership::new();
+    let turbo = intent(Owner::Turbo, false);
+    let idle_watch = MovementProposals {
+        eligible: true,
+        ledge_active: true,
+        ledge_observing: Some(true),
+        ledge: ControllerOutput {
+            stick: Some([0.2, 0.0]),
+            ..Default::default()
+        },
+        turbo_active: true,
+        ..Default::default()
+    };
+    let [ledge, spacing] = ownership.movement_intents(idle_watch);
+    assert_eq!(
+        ownership.select(true, &[ledge, spacing, turbo]),
+        Some(Owner::Turbo),
+    );
+
+    ownership.set_ledge_priority(true);
+    let pending = MovementProposals {
+        ledge_pending: true,
+        ..idle_watch
+    };
+    let [ledge, spacing] = ownership.movement_intents(pending);
+    assert_eq!(
+        ownership.select(true, &[ledge, spacing, turbo]),
+        Some(Owner::Ledge),
+    );
+
+    let spacing_held = MovementProposals {
+        spacing_held: true,
+        spacing_requested: true,
+        ..pending
+    };
+    let [ledge, spacing] = ownership.movement_intents(spacing_held);
+    assert!(ledge.present && spacing.present);
+    assert_eq!(
+        ownership.select(true, &[ledge, spacing, turbo]),
+        Some(Owner::Ledge),
+    );
+
+    let completed = MovementProposals {
+        ledge_active: false,
+        ledge_pending: false,
+        ..spacing_held
+    };
+    let [ledge, spacing] = ownership.movement_intents(completed);
+    assert_eq!(
+        ownership.select(true, &[ledge, spacing, turbo]),
+        Some(Owner::Spacing),
+    );
+
+    let [ledge, spacing] = ownership.movement_intents(MovementProposals {
+        out_of_shield_owns_buttons: true,
+        ..completed
+    });
+    assert!(!spacing.present);
+    let oos = intent(Owner::OutOfShield, true);
+    assert_eq!(
+        ownership.select(true, &[ledge, spacing, turbo, oos]),
+        Some(Owner::OutOfShield),
+    );
+}
+
+#[test]
+fn safety_overlap_replays_button_ownership_from_the_selected_phase() {
+    use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
+    use kirby_assist_core::shared::native_input::{
+        MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_STICK_CLICKS, MAPPER_ZR, SEQUENCE_GUARD_INPUTS,
+    };
+    use kirby_assist_core::shared::survival::tech_input::TechOutput;
+
+    let press = TechOutput {
+        press: true,
+        owns_guard: true,
+    };
+    let release = TechOutput { press: false, ..press };
+    let mash = [0.0, 1.0];
+    let di = [1.0, 0.0];
+    let (output, receipt) = safety_output_with_deadline(press, Some(mash), Some(di), None, true);
+    assert_eq!(output.stick, Some(mash));
+    assert_eq!(
+        output.owned,
+        MAPPER_RIGHT_STICK_DIRECTIONS | MAPPER_STICK_CLICKS,
+    );
+    assert_eq!(output.requested, 0);
+    assert_eq!(receipt, None);
+
+    let (output, receipt) = safety_output_with_deadline(press, None, Some(di), None, false);
+    assert_eq!(output.stick, Some(di));
+    assert_eq!((output.owned, output.requested, receipt), (0, 0, None));
+
+    let (output, receipt) = safety_output_with_deadline(press, None, Some(di), None, true);
+    assert_eq!(output.stick, Some([0.0; 2]));
+    assert_eq!(
+        (output.owned, output.requested, receipt),
+        (SEQUENCE_GUARD_INPUTS, MAPPER_ZR, Some(press)),
+    );
+
+    let (output, receipt) = safety_output_with_deadline(release, None, None, None, false);
+    assert_eq!(
+        (output.owned, output.requested, receipt),
+        (SEQUENCE_GUARD_INPUTS, 0, Some(release)),
+    );
+
+    let standalone_press = TechOutput { owns_guard: false, ..press };
+    let (output, receipt) = safety_output_with_deadline(standalone_press, None, None, None, false);
+    assert_eq!(
+        (output.owned, output.requested, receipt),
+        (MAPPER_ZR, MAPPER_ZR, Some(standalone_press)),
+    );
+}
+
+#[test]
 fn suspended_spacing_retains_oos_but_counter_and_ledge_do_not() {
     use kirby_assist_core::shared::controller::mode_rules::LifecycleModes;
     for spacing_held in [false, true] {
@@ -339,7 +458,7 @@ fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
         let mut trip = TripFollowup::default();
         let mut control = ActionOwnership::new();
         let mut overlay = ManualOverlay::default();
-        let mut targets = [None; 8];
+        let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
         targets[0] = Some(TripTarget {
             id: 2,
             status: kirby_assist_core::fighters::native_states::status::SLIP_WAIT,

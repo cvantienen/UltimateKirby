@@ -314,6 +314,9 @@ mod trip_followup {
                 && dy.abs() <= 8.0
         }
     }
+    /// One candidate per fighter object, including partners in eight-player matches.
+    pub type TripTargets =
+        [Option<TripTarget>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
     /// Whether Kirby is performing a tilt capable of feeding the trip follow-up.
     fn trip_tilt(status: i32) -> bool {
         matches!(status, status::ATTACK_S3 | status::ATTACK_LW3)
@@ -343,7 +346,7 @@ mod trip_followup {
         /// Whether Kirby's native animation is stopped.
         pub stopped: bool,
         /// Bounded snapshot of nearby opponents eligible for trip recognition.
-        pub targets: [Option<TripTarget>; 8],
+        pub targets: TripTargets,
     }
     /// State machine for Kirby's confirmed down-tilt trip follow-up.
     #[derive(Default)]
@@ -443,20 +446,27 @@ mod trip_followup {
             if self.queued || self.spent || !ctx.grounded || !trip_tilt(ctx.status) {
                 return false;
             }
-            let target = ctx.targets.iter().flatten().find(|enemy| {
-                enemy.hit_confirmed
-                    && enemy.nearby(ctx.facing)
-                    && tripping(enemy.status)
-                    && self.last.is_some_and(|last| {
-                        last.status == ctx.status
-                            && last.motion == ctx.motion
-                            && last
-                                .targets
-                                .iter()
-                                .flatten()
-                                .any(|old| old.id == enemy.id && !tripping(old.status))
-                    })
-            });
+            let Some(last) = self.last.as_ref().filter(|last| {
+                last.status == ctx.status && last.motion == ctx.motion
+            }) else {
+                return false;
+            };
+            let target = ctx.targets.iter().flatten()
+                .filter(|enemy| {
+                    enemy.hit_confirmed
+                        && enemy.nearby(ctx.facing)
+                        && tripping(enemy.status)
+                        && last.targets.iter().flatten().any(|old| {
+                            old.id == enemy.id && !tripping(old.status)
+                        })
+                })
+                .min_by(|a, b| {
+                    let distance = |target: &TripTarget| {
+                        let [x, y] = target.relative_position;
+                        x * x + y * y
+                    };
+                    distance(a).total_cmp(&distance(b)).then_with(|| a.id.cmp(&b.id))
+                });
             if let Some(target) = target {
                 self.queued = true;
                 self.target = Some(target.id);
@@ -512,7 +522,7 @@ mod trip_followup {
 }
 
 pub use fair_followup::{FairContext, FairFollowup};
-pub use trip_followup::{TripContext, TripFollowup, TripTarget};
+pub use trip_followup::{TripContext, TripFollowup, TripTarget, TripTargets};
 
 // Follow-ups also suppress taunts; Plus/Minus remain available.
 /// Controller buttons owned while a Kirby follow-up is active.

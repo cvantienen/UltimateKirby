@@ -188,7 +188,7 @@ fn track_grabs(
                 window.padding,
                 window.height,
             ) {
-                if threat.is_none_or(|(_, earliest)| contact < earliest) {
+                if threat.is_none_or(|(id, earliest)| (contact, target.id) < (earliest, id)) {
                     threat = Some((target.id, contact));
                 }
             }
@@ -262,7 +262,8 @@ pub fn contact_with_shape(
         || t.last < t.first
         || t.last > 120
         || !t.reach.is_finite()
-        || !(1.0..=60.0).contains(&t.reach)
+        // Authored grab estimates are bounded in fighter units before native scale.
+        || !(0.01..=600.0).contains(&t.reach)
         || !c
             .position
             .iter()

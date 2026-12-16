@@ -37,6 +37,13 @@ mod game_reader {
     }
     observation_status_reads!();
     observation_motion_reads!();
+    pub unsafe fn motion_end_frame(_: *mut Object) -> f32 { 60. }
+    pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 { 45. }
+    pub unsafe fn normal_hit_frame(_: *mut Object, _: u64, _: bool) -> f32 { 0. }
+    pub unsafe fn cancel_enabled(_: *mut Object) -> bool { false }
+    pub unsafe fn hit_status(object: *mut Object, _: i32) -> u64 {
+        actor(object).whole_status as u64
+    }
     observation_identity_reads!();
     pub unsafe fn module_accessor(id: u32) -> *mut Object {
         SOURCES.with(|sources| {
@@ -150,6 +157,105 @@ fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact
     let reads = source_reads();
     assert!(unsafe { observations::grab_targets(&reads, own.object(), 1) }.iter().all(Option::is_none));
     SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
+fn committed_follow_keeps_target_identity_without_a_running_hitstop_clock() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.stopped = true;
+    enemy.velocity = [3., -2.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    for watch_events in [false, true] {
+        let (_, followed) = unsafe {
+            observations::rule_targets(
+                &source_reads(),
+                own.object(),
+                1,
+                observations::RuleTargetQuery {
+                    follow: Some(2),
+                    watch_shield_punish: false,
+                    watch_events,
+                    sequence_follow: true,
+                },
+            )
+        };
+        let followed = followed.unwrap();
+        assert_eq!(followed.id, 2);
+        assert_eq!(followed.velocity, [0.; 2]);
+        let motion = followed.motion.unwrap();
+        assert_eq!(motion.rate, 0.);
+        assert_eq!(motion.remaining, None);
+        assert_eq!(followed.actionable_in, None);
+    }
+}
+
+#[test]
+fn roll_read_observes_native_motion_and_recovery_on_the_first_poll() {
+    use kirby_assist_core::fighters::native_states::status;
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = status::ESCAPE_F;
+    enemy.motion = kirby_assist_core::shared::timing::motion_hash("escape_f");
+    enemy.position = [15., 0., 0.];
+    enemy.velocity = [-1.5, 0.25];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    for stopped in [false, true] {
+        SOURCES.with(|sources| sources.borrow_mut()[0].stopped = stopped);
+        let (targets, _) = unsafe { observations::rule_targets(
+            &source_reads(), own.object(), 1, observations::RuleTargetQuery {
+                follow: None, watch_shield_punish: false, watch_events: true, sequence_follow: false,
+            },
+        ) };
+        let target = targets.into_iter().flatten().next().unwrap();
+        assert_eq!(target.vulnerable_in, Some(0.));
+        assert_eq!(target.velocity, if stopped { [0.; 2] } else { [-1.5, 0.25] });
+        assert_eq!(target.actionable_in.is_some(), !stopped);
+    }
+}
+
+#[test]
+fn native_reaction_collection_reports_each_configured_dodge_family() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (status, situation, event) in [
+        (status::ESCAPE_F, situation::GROUND, 0),
+        (status::PASSIVE_FB, situation::GROUND, 0),
+        (status::DOWN_STAND_FB, situation::GROUND, 0),
+        (status::ESCAPE, situation::GROUND, 1),
+        (status::ESCAPE_AIR, situation::AIR, 2),
+        (status::ESCAPE_AIR_SLIDE, situation::AIR, 2),
+    ] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.status = status;
+        enemy.situation = situation;
+        enemy.position = [10., 0., 0.];
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let (targets, _) = unsafe { observations::rule_targets(
+            &source_reads(), own.object(), 1, observations::RuleTargetQuery {
+                follow: None, watch_shield_punish: false, watch_events: true, sequence_follow: false,
+            },
+        ) };
+        let target = targets.into_iter().flatten().next().unwrap();
+        assert_eq!(kirby_assist_core::policies::reaction_rules::simple_event_for_status(target.status), Some(event));
+        assert_eq!(target.situation, situation);
+    }
+}
+
+#[test]
+fn posture_targets_the_side_after_an_imminent_cross_up() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.position = [2., 0., 0.];
+    enemy.velocity = [-2., 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([-4., 0.]));
+    SOURCES.with(|sources| sources.borrow_mut()[0].stopped = true);
+    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([2., 0.]));
 }
 
 fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::fighters::auto_counter::Threat> {
@@ -319,6 +425,31 @@ fn counter_observer_sees_close_startup_but_not_frozen_animation() {
     SOURCES.with(|s| s.borrow_mut()[0].stopped = true);
     assert!(counter_scan(&mut own).is_none());
     SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
+fn counter_prefers_observed_projectile_contact_to_a_close_startup_guess() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    own.special_enabled = true;
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = kirby_assist_core::fighters::native_states::status::ATTACK_LW3;
+    enemy.active = false;
+    let active = kirby_assist_core::fighters::fighter_data::fighter(enemy.kind)
+        .unwrap().move_for_motion(enemy.motion).unwrap().active[0];
+    enemy.frame = f32::from(active.first) - 1.;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    let estimated = counter_scan(&mut own).unwrap();
+    assert_eq!(estimated.id, 2);
+
+    let mut shot = Box::new(Actor::new(0x1000_0003));
+    shot.geometry.power = 5.;
+    shot.position[0] = 12.;
+    shot.velocity[0] = -1.;
+    SOURCES.with(|sources| sources.borrow_mut().push(shot));
+    let measured = counter_scan(&mut own).unwrap();
+    assert_eq!(measured.id, 0x1000_0003);
+    assert!(measured.in_frames > estimated.in_frames);
 }
 
 #[test]
@@ -686,7 +817,7 @@ fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
         (true, 80., kirby_assist_core::shared::timing::motion_hash("attack_lw3"), status::SPECIAL_S, 1),
         (true, f32::NAN, 0, status::WAIT, 2),
         (false, 0., kirby_assist_core::shared::timing::motion_hash("attack_lw3"), status::WAIT, 3),
-        (false, 0., 0, status::SPECIAL_S, 2),
+        (false, 0., 0, status::SPECIAL_S, 4),
     ] {
         let mut enemy = Box::new(Actor::new(2));
         enemy.active = active;
@@ -700,7 +831,7 @@ fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
                 &reads, own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
             )
         };
-        assert_eq!(assessment.source(), Some(2));
+        assert_eq!(assessment.source(), (expected != 4).then_some(2));
         match expected {
             0 => {
                 assert!(matches!(assessment, IncomingAssessment::ObservedGeometry { hit: true, time: Some(0.), .. }));
@@ -711,7 +842,8 @@ fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
                 assert!(matches!(assessment, IncomingAssessment::WarningOnly { requires_guard: true, .. }));
                 assert!(assessment.contact().is_none());
             }
-            _ => assert!(matches!(assessment, IncomingAssessment::CatalogEstimate { .. })),
+            3 => assert!(matches!(assessment, IncomingAssessment::CatalogEstimate { .. })),
+            _ => assert_eq!(assessment, IncomingAssessment::Clear),
         }
         assert_eq!(unsafe {
             observations::incoming_fighter_attack(
@@ -1093,6 +1225,40 @@ fn native_tech_forecast_sweeps_narrow_platforms_and_rejects_disabled_floor() {
         assess_native_tech(&mut own, Body::default()).contact_in,
         None
     );
+}
+
+#[test]
+fn tech_probes_use_observed_fighter_scale() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::shared::survival::tech_prediction::Body;
+    let mut own = Actor::new(1);
+    own.status = status::DAMAGE_FLY;
+    own.situation = situation::AIR;
+    own.position = [7., 10., 0.];
+    own.velocity = [0., -2.];
+    own.narrow_platform = true;
+    assert!(assess_native_tech(&mut own, Body::default()).contact_in.is_none());
+    own.scale = 2.;
+    assert!(assess_native_tech(&mut own, Body::default()).contact_in.is_some());
+}
+
+#[test]
+fn fighter_air_parameter_cache_keeps_objects_regimes_and_observations_separate() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Actor::new(2);
+    FIGHTER_PARAM_READS.with(|count| count.set(0));
+    let reads = frame::FrameReads::default();
+    let normal = unsafe { reads.air_physics(own.object(), false) }.unwrap();
+    let steep = unsafe { reads.air_physics(own.object(), true) }.unwrap();
+    assert_ne!(normal, steep);
+    assert_eq!(unsafe { reads.air_physics(own.object(), false) }, Some(normal));
+    assert_eq!(unsafe { reads.air_physics(enemy.object(), false) }, Some(normal));
+    assert_eq!(FIGHTER_PARAM_READS.with(std::cell::Cell::get), 6);
+    let next = frame::FrameReads::default();
+    assert_eq!(unsafe { next.air_physics(own.object(), false) }, Some(normal));
+    assert_eq!(FIGHTER_PARAM_READS.with(std::cell::Cell::get), 8);
 }
 
 #[test]
@@ -1479,9 +1645,11 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     sample.fighters[0] = Some(fighter);
     sample.fighters[1] = Some(sampling::FighterSample {
         id: 2,
+        team: 1,
         stopped: true,
         ..fighter
     });
+    assert!(sample.duel_opponent_clock().is_none());
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
     let mut roster = [None; 16];
     roster[0] = Some(1);
@@ -1499,6 +1667,13 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
         "stopped opponents cannot advance guard tails"
     );
     sample.fighters[1].as_mut().unwrap().stopped = false;
+    assert_eq!(sample.duel_opponent_clock().unwrap().id, 2);
+    let mut incomplete_free_for_all = sample;
+    incomplete_free_for_all.roster_ids[2] = Some(3);
+    assert!(incomplete_free_for_all.duel_opponent_clock().is_none());
+    let mut teammate = sample;
+    teammate.fighters[1].as_mut().unwrap().team = fighter.team;
+    assert!(teammate.duel_opponent_clock().is_none());
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
     let fresh = frame::FrameReads::default();
     let (id, clock) = fresh.known_guard_clock(1, Some(2)).unwrap();

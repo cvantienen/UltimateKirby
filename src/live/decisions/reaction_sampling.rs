@@ -12,7 +12,7 @@ pub(super) struct Admission {
 }
 
 /// Applies session, ownership, context, and configuration gates to automatic tools.
-pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, _c: &Collected) -> Admission {
+pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot) -> Admission {
     let DecisionSnapshot {
         policy:
             ObservationPolicySnapshot {
@@ -20,7 +20,6 @@ pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, _c: &Coll
                 ..
             },
         needs: ObservationNeeds { observe_ledge, .. },
-        tech_obs: TechObservation { .. },
         ..
     } = *p;
     let neutral_ledge_completion = state.combat.ledge_active && !p.policy.counter_held
@@ -173,14 +172,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
                 context,
                 targets,
                 dodge_lookahead,
-                analysis_settings.value(
-                    kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_PADDING,
-                    2.,
-                ),
-                analysis_settings.value(
-                    kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_HEIGHT,
-                    8.,
-                ),
+                analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_PADDING),
+                analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_HEIGHT),
             );
             if spacing_held || counter_held {
                 spot.suspend_response();
@@ -290,6 +283,7 @@ pub(super) fn preempt_grab(state: &mut State, p: &DecisionSnapshot, c: &Collecte
         && rules_on
         && !automatic_suspended
         && !clatter
+        && !p.flags.capture_link
         && !file_ledge_timeline
         && !ledge_priority
         && state.survival.spot_dodge.output().owned == 0;
@@ -308,7 +302,9 @@ pub(super) fn preempt_grab(state: &mut State, p: &DecisionSnapshot, c: &Collecte
                     engine.preempt_automatic_grab(
                         true,
                         rules,
+                        p.fighter_kind,
                         context,
+                        c.simple_readiness,
                         &targets,
                         follow,
                         oos,
@@ -346,7 +342,6 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
                 limits:
                     AutoGrabLimits {
                         fallback_grab_range,
-                        ..
                     },
                 ..
             },
@@ -402,7 +397,7 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
         }
         let sequences = settings_menu.as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());
-        state.survival.oos.evaluate(|oos| oos.sample_automatic_prioritized(
+        state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
             oos_allowed,
             context,
             lc,
@@ -413,7 +408,6 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
             Some(f32::from(config.assist.fighter.grab.shield_startup)),
             config.assist,
             sequences,
-            settings_menu.as_ref().is_some_and(|m| m.fastest_punish()),
         ));
     } else {
         state.survival.oos.reset();

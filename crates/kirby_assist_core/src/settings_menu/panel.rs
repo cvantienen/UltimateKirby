@@ -92,7 +92,7 @@ impl MenuSelection {
             ..Default::default()
         };
         for i in (0..fighter_tuning::COUNT).filter(|i| self.tuning_visible(*i)) {
-            let value = self.tuning.0[i].unwrap_or(self.tuning_values[i]);
+            let value = self.resolved_tuning_value(i);
             let (min, max, step) = Tuning::bounds(i);
             let label = fighter_tuning::LABELS[i].to_owned();
             let shown = self.tuning_value(i, value, step);
@@ -129,11 +129,7 @@ impl MenuSelection {
             fighter_tuning::AUTO_WALK_LEDGE_PERCENT | fighter_tuning::AUTO_WALK_SPACING_PERCENT
         ) {
             format!("{value:.0}%")
-        } else if matches!(
-            i,
-            fighter_tuning::AUTO_SPACING_GROUND_RETREAT_STICK
-                | fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK
-        ) {
+        } else if i == fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK {
             format!("{:.0}%", value * 100.0)
         } else if Tuning::frames(i) {
             format!("{value:.decimals$} frames")
@@ -250,10 +246,8 @@ impl MenuSelection {
                 .unwrap_or_else(editor::RecipeEditor::custom);
             editor::RecipeEditor::preview_panel(sequence)
         };
-        if let Some((row, _)) = self.mode_editor_origin.as_ref() {
-            panel
-                .header
-                .insert(0, format!("MODE RESPONSE: {}", row.label()));
+        if self.assist_rule_page() {
+            panel.header.insert(0, "Reaction rule".into());
         }
         if let Some(status) = &self.save_status {
             panel.footer.push(status.clone());
@@ -261,7 +255,7 @@ impl MenuSelection {
         if self.preview_slot.is_some() {
             panel
                 .header
-                .insert(0, "TEST RUNNING | X or a menu change cancels".into());
+                .insert(0, "TEST RUNNING | Select Test / stop sequence to stop".into());
         }
         panel
     }

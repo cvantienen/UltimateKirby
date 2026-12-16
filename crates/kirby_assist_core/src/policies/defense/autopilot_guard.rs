@@ -73,14 +73,13 @@ pub const HOLD_FRAMES: f32 = 4.0;
 /// Represents the warning envelope for detecting approaching attacks.
 /// This envelope defines the scanning and warning regions along the x and y axes, as well as the dimensions and forecast time for detecting incoming attacks.
 /// containss:
-/// - `scan_x` and `scan_y`: The scanning region along the x and y axes.
+/// - `recovery_depth`: Downward warning depth for known recovery startups.
 /// - `warning_x` and `warning_y`: The warning region along the x and y axes.
 /// - `half_width`, `height`, and `half_depth`: The dimensions of the envelope.
 /// - `forecast`: The forecast time for detecting incoming attacks.
 #[derive(Clone, Copy)]
 pub struct Envelope {
-    pub scan_x: f32,
-    pub scan_y: f32,
+    pub recovery_depth: f32,
     pub warning_x: f32,
     pub warning_y: f32,
     pub half_width: f32,
@@ -106,17 +105,20 @@ impl Envelope {
 
 impl Default for Envelope {
     fn default() -> Self {
-        Self {
-            scan_x: 96.,
-            scan_y: 96.,
-            warning_x: 24.,
-            warning_y: 28.,
-            half_width: 6.,
-            height: 18.,
-            half_depth: 6.,
-            forecast: LOOKAHEAD_FRAMES,
-        }
+        Self::BASE
     }
+}
+
+impl Envelope {
+    pub const BASE: Self = Self {
+        recovery_depth: 96.,
+        warning_x: 24.,
+        warning_y: 28.,
+        half_width: 6.,
+        height: 18.,
+        half_depth: 6.,
+        forecast: LOOKAHEAD_FRAMES,
+    };
 }
 
 /// Root positions/velocities are in world units and game frames. Five-frame
@@ -248,7 +250,7 @@ pub fn recovery_warning(
     // velocity and waiting until the rising hitbox is already beside us.
     let mut warning = envelope;
     if enemy[1] < own[1] - warning.warning_y && enemy_velocity[1] >= velocity[1] {
-        warning.warning_y = warning.warning_y.max(warning.scan_y);
+        warning.warning_y = warning.warning_y.max(warning.recovery_depth);
     }
     crate::policies::reaction_rules::automatic_up_b_status(kind, status, previous)
         && approaching_active_attack_with(own, velocity, enemy, enemy_velocity, warning)
@@ -310,6 +312,16 @@ pub fn active_hitbox_contact(
     h: Hitbox,
     e: Envelope,
 ) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
+    active_hitbox_contact_with_air(position, velocity, h, e, [None; 2])
+}
+
+pub fn active_hitbox_contact_with_air(
+    position: [f32; 3],
+    velocity: [f32; 2],
+    h: Hitbox,
+    e: Envelope,
+    air: [Option<crate::shared::observations::gameplay::AirPhysics>; 2],
+) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
     if !position
         .iter()
         .chain(velocity.iter())
@@ -329,7 +341,7 @@ pub fn active_hitbox_contact(
     {
         return None;
     }
-    crate::shared::observations::projectile_geometry::swept_capsule_aabb(
+    crate::shared::observations::projectile_geometry::swept_capsule_with_air(
         h,
         [
             position[0] - e.half_width,
@@ -343,6 +355,7 @@ pub fn active_hitbox_contact(
         ],
         velocity,
         e.forecast,
+        air,
     ).and_then(|time| crate::shared::observations::gameplay::ContactEstimate::new(
         time, crate::shared::observations::gameplay::ContactConfidence::ObservedGeometry,
     ))
@@ -372,7 +385,6 @@ pub struct GuardHold {
     /// Remaining native-frame shield tail after a threat ends.
     remaining: f32,
     ready: bool,
-    release_source: Option<u32>,
 }
 impl GuardHold {
     pub const fn clock_source(&self) -> Option<u32> {
@@ -388,35 +400,7 @@ impl GuardHold {
             previous_enemy: None,
             remaining: 0.,
             ready: false,
-            release_source: None,
         }
-    }
-    /// Only withdraw our own mapped shield on a measured, approaching contact.
-    /// Duplicate observations keep the release until mapped guard goes low.
-    pub fn parry_release(
-        &mut self,
-        eligible: bool,
-        owned_guard: bool,
-        mapped_guard: bool,
-        incoming: IncomingAssessment,
-        delay: f32,
-    ) -> bool {
-        let pending = self.release_source.take();
-        let IncomingAssessment::ObservedGeometry {
-            source: Some(source), time: Some(time), hit: true,
-        } = incoming else { return false };
-        if !eligible || !(0.0..=8.0).contains(&delay)
-            || !time.is_finite() || time < 0.0 || time > delay + 1.0
-        {
-            return false;
-        }
-        let continuing = pending == Some(source);
-        if !continuing && (!owned_guard || !mapped_guard || time <= delay) {
-            return false;
-        }
-        self.remaining = 0.;
-        self.release_source = mapped_guard.then_some(source);
-        true
     }
 
     /// Samples the default four-frame shield tail after an approaching threat.

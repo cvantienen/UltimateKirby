@@ -6,8 +6,11 @@ mod native_params {
     pub const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
     pub const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
     pub const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
+    pub const PARAM_DAMAGE_FLY_TOP_GRAVITY: u64 = 0x1a58828323;
+    pub const PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED: u64 = 0x1d71e21b0b;
 }
 thread_local! {
+    static FIGHTER_PARAM_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CURRENT_SAMPLE: std::cell::Cell<Option<sampling::MatchSample>> = const { std::cell::Cell::new(None) };
     static LINKS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static LINK_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};

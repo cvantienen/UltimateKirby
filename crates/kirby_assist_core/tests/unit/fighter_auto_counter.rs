@@ -474,9 +474,6 @@ fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
         ),
         None
     );
-    assert!(projectile_owner_near([0.0; 3], [40.0, 30.0, 0.0], 5.0));
-    assert!(!projectile_owner_near([0.0; 3], [40.1, 0.0, 0.0], 5.0));
-    assert!(!projectile_owner_near([0.0; 3], [81.0, 0.0, 0.0], 5.0));
 }
 
 #[test]

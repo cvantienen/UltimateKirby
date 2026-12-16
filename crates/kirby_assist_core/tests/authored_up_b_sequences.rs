@@ -140,7 +140,8 @@ fn target(e: Opponent) -> [Option<kirby_assist_core::shared::observations::gamep
         rate: 1.,
         position: e.position,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: e.vulnerable_in,
         actionable_in: e.actionable_in,
     });

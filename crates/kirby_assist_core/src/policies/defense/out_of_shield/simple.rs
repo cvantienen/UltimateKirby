@@ -30,53 +30,29 @@ pub(super) fn target_valid(
         shielded,
         ..
     } = reach;
-    if startup.is_some_and(|frames| !frames.is_finite() || !(0.0..=120.0).contains(&frames) || frames == 0.) {
+    let Some(frames) = startup.filter(|frames| (0.0..=120.0).contains(frames) && *frames > 0.) else {
+        return false;
+    };
+    if !lc.gameplay || !(0.0..=120.0).contains(&lc.input_delay) {
         return false;
     }
-    let startup = startup.map(|frames| frames + lc.input_delay);
-    if startup.is_some_and(|frames| frames > 120.) {
-        return false;
-    }
-    if !lc.input_delay.is_finite() || !(0.0..=120.0).contains(&lc.input_delay) {
-        return false;
-    }
-    let opportunity = startup.and_then(|frames| {
-        crate::shared::observations::gameplay::ContactEstimate::new(
-            frames, crate::shared::observations::gameplay::ContactConfidence::Estimated,
-        )
-    }).map(|contact| {
-        let mut opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
-            e, contact, lc.input_delay,
-        );
-        opportunity.cancel_unless_current(e, lc.gameplay);
-        opportunity
-    });
-    e.vulnerable
+    let frames = frames + lc.input_delay;
+    let offset = projected_offset(c, lc, e, frames);
+    super::can_be_vulnerable(e)
         && super::automatic_grab_target_status_with_shield(e.status, shielded)
         && c.facing.is_finite()
         && c.facing.abs() >= 0.5
-        && super::target_within_range(c.position, e.position, range, height)
         && (e.position[0] - c.position[0]) * c.facing > 0.
-        && opportunity.is_some_and(|opportunity| opportunity.within_known_opening())
-        && {
-            let relative = e.velocity[0] - lc.velocity[0];
-            relative.is_finite()
-                && (relative == 0.0
-                    || startup
-                        .filter(|f| f.is_finite() && *f > 0. && *f <= 120.)
-                        .is_some_and(|frames| {
-                            let projected = e.position[0] - c.position[0] + relative * frames;
-                            projected * c.facing > 0. && projected.abs() <= range
-                        }))
-        }
-        && startup.filter(|f| f.is_finite() && *f > 0. && *f <= 120.)
-            .is_none_or(|frames| {
-                projected_within_range(c, lc, e, range, height, frames)
-            })
+        && offset[0] * c.facing > 0.
+        && super::target_within_range([0.; 2], offset, range, height)
+        && timing_feasible(e, Some(frames))
 }
 
 pub(super) fn timing_feasible(e: Opponent, startup: Option<f32>) -> bool {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
+    if e.motion.is_some_and(|motion| !motion.frame.is_finite() || motion.frame < 0.) {
+        return false;
+    }
     startup.and_then(|frames| ContactEstimate::new(frames, ContactConfidence::Estimated))
         .is_some_and(|contact| crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
             e, contact, 0.,
@@ -91,9 +67,21 @@ pub(super) fn projected_within_range(
     height: f32,
     frames: f32,
 ) -> bool {
-    let own = [c.position[0] + lc.velocity[0] * frames, c.position[1] + lc.velocity[1] * frames];
-    let enemy = [e.position[0] + e.velocity[0] * frames, e.position[1] + e.velocity[1] * frames];
-    super::target_within_range(own, enemy, range, height)
+    super::target_within_range([0.; 2], projected_offset(c, lc, e, frames), range, height)
+}
+
+pub(super) fn projected_offset(c: super::Context, lc: GameplayContext, e: Opponent, frames: f32) -> [f32; 2] {
+    use crate::fighters::native_states::situation::AIR;
+    let rise = |situation, air: Option<crate::shared::observations::gameplay::AirPhysics>, speed| {
+        (situation == AIR).then_some(air).flatten().map_or(speed * frames, |physics| {
+            physics.vertical_offset(speed, frames)
+        })
+    };
+    [
+        e.position[0] - c.position[0] + (e.velocity[0] - lc.velocity[0]) * frames,
+        e.position[1] - c.position[1] + rise(e.situation, e.air_physics, e.velocity[1])
+            - rise(lc.situation, lc.air_physics, lc.velocity[1]),
+    ]
 }
 
 /// Runtime Smash data carried by `Grab`.

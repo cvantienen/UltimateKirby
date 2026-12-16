@@ -122,19 +122,6 @@ fn b_reverse_sequence() -> Sequence {
     sequence
 }
 
-/// What the catalog needs from every reaction rule, accumulated in one scan.
-#[derive(Default)]
-struct RuleScan {
-    has_reactions: bool,
-    shield_grab: bool,
-}
-impl RuleScan {
-    fn add(&mut self, rule: crate::policies::reaction_rules::Rule) {
-        self.shield_grab |=
-            rule.trigger == crate::policies::reaction_rules::Trigger::AutoShieldGrab;
-        self.has_reactions |= rule.active();
-    }
-}
 impl MenuSelection {
     /// Build a fresh session from the owned saved catalog. Only differences
     /// from startup need owned records; unchanged file choices remain borrowed.
@@ -230,11 +217,12 @@ impl MenuSelection {
             for index in self.all_choices(presets, slot) {
                 // An incomplete draft suspends only its own rule. Never run a
                 // stale saved action in its place or disable unrelated rules.
-                let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
+                let Some(sequence) = self.runtime_recipe_snapshot(presets, slot, index) else {
                     continue;
                 };
-                if crate::policies::reaction_rules::validate_response(sequence).is_err()
+                if !sequence.reaction.active()
                     || is_blank(&sequence)
+                    || crate::policies::reaction_rules::validate_response(sequence).is_err()
                 {
                     continue;
                 }
@@ -246,30 +234,6 @@ impl MenuSelection {
             }
         }
         Ok(result)
-    }
-    /// One bounded profile scan on creation/recipe revisions, never idle polls.
-    pub(super) fn refresh_rule_bindings(&mut self, presets: &MenuPresets, _held: u32) {
-        let mut scan = RuleScan::default();
-        if self.catalog.is_none() && self.editor.is_none() {
-            // Normal startup path: borrow only small rule metadata. No choice
-            // Vec, strings, full timeline copies or catalog rebuilding.
-            for choice in presets.lists.iter().flat_map(|list| list.options) {
-                scan.add(choice.sequence.reaction);
-            }
-        } else {
-            for slot in PresetSlot::ALL {
-                for index in self.all_choices(presets, slot) {
-                    let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
-                        continue;
-                    };
-                    if crate::policies::reaction_rules::validate_response(sequence).is_ok() {
-                        scan.add(sequence.reaction);
-                    }
-                }
-            }
-        }
-        self.has_reactions = scan.has_reactions;
-        self.auto_grab_configured = u8::from(scan.shield_grab);
     }
     pub(super) fn draft(&self, slot: PresetSlot, index: usize) -> Option<&catalog::Draft> {
         self.catalog.as_ref()?.drafts.get(&(slot as usize, index))
@@ -405,6 +369,28 @@ impl MenuSelection {
             return editor.compiled(key); // Never replace an invalid draft with old saved data.
         }
         self.source(presets, slot, index).map(|s| s.sequence())
+    }
+
+    pub(super) fn runtime_choice_index(&self, slot: PresetSlot) -> usize {
+        self.mode_editor_origin.as_ref().map_or(self.choices[slot as usize], |origin| {
+            origin.choices[slot as usize]
+        })
+    }
+
+    pub(super) fn runtime_source<'a>(&'a self, presets: &'a MenuPresets, slot: PresetSlot, index: usize) -> Option<Source<'a>> {
+        let source = self.source(presets, slot, index)?;
+        if self.menu_preview_disabled && matches!(source, Source::Draft(draft) if draft.new) {
+            return None;
+        }
+        Some(source)
+    }
+
+    pub(super) fn runtime_recipe_snapshot(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> Option<Sequence> {
+        if self.menu_preview_disabled {
+            self.runtime_source(presets, slot, index).map(|source| source.sequence())
+        } else {
+            self.recipe_snapshot(presets, slot, index)
+        }
     }
     pub fn recipe_preview_timing(
         &self,
@@ -587,95 +573,64 @@ impl MenuSelection {
     pub fn name_override(&self, slot: PresetSlot, index: usize) -> Option<&str> {
         self.draft(slot, index).map(|d| d.name.as_str())
     }
-    /// Editing a different recipe must not make a completed snapshot look stale.
-    pub fn saved_recipe_matches(
-        &self,
+    /// Promote the saved snapshot and report whether it still matches the draft.
+    pub fn complete_recipe_save(
+        &mut self,
         presets: &MenuPresets,
         slot: PresetSlot,
         index: usize,
         sequence: Sequence,
         name: Option<&str>,
     ) -> bool {
-        let current = self.recipe_snapshot(presets, slot, index);
-        let name_matches = if let Some(name) = name {
-            self.name_override(slot, index).or_else(|| {
-                self.source(presets, slot, index)?
-                    .builtin()
-                    .map(|builtin| builtin.label())
-            }) == Some(name)
-        } else {
-            // No explicit rename preserves the existing file name. A promoted
-            // clean baseline may now own that label without being a newer edit.
-            !self.draft(slot, index).is_some_and(|draft| draft.dirty)
-        };
-        current == Some(sequence) && name_matches
-    }
-    /// Marks the recipe saved.
-    pub fn mark_recipe_saved(&mut self, slot: PresetSlot, index: usize) {
-        if let Some(editor) = self.editor.as_mut() {
-            editor.mark_saved((slot as usize, index));
-        }
-        if let Some(draft) = self
-            .catalog
-            .as_mut()
-            .and_then(|c| c.drafts.get_mut(&(slot as usize, index)))
-        {
-            draft.dirty = false;
-        }
-    }
-    pub fn complete_file_save(
-        &mut self,
-        presets: &MenuPresets,
-        slot: PresetSlot,
-        index: usize,
-        deleted: bool,
-    ) {
-        let snapshot = self.recipe_snapshot(presets, slot, index);
-        self.complete_saved_snapshot(presets, slot, index, deleted, snapshot, None);
-    }
-    /// Promote the acknowledged worker snapshot, never a newer unsaved edit or
-    /// the immutable startup recipe. Completion can arrive after leaving Training.
-    pub fn complete_saved_snapshot(
-        &mut self,
-        presets: &MenuPresets,
-        slot: PresetSlot,
-        index: usize,
-        deleted: bool,
-        snapshot: Option<Sequence>,
-        name: Option<&str>,
-    ) {
         let Some(source) = self.source(presets, slot, index) else {
-            return;
+            return false;
         };
-        let original = catalog::Draft {
-            new: false,
-            deleted,
-            ..source.draft()
+        let sequence_matches = self.recipe_snapshot(presets, slot, index) == Some(sequence);
+        let name_matches = match name {
+            Some(name) => {
+                self.name_override(slot, index)
+                    .or_else(|| source.builtin().map(|builtin| builtin.label()))
+                    == Some(name)
+            }
+            None => !self.draft(slot, index).is_some_and(|draft| draft.dirty),
         };
+        let key = (slot as usize, index);
+        let original = source.draft();
         let draft = self
             .catalog_mut()
             .drafts
-            .entry((slot as usize, index))
+            .entry(key)
             .or_insert(original);
         draft.new = false;
-        draft.deleted = deleted;
-        if deleted {
-            self.complete_deletion(presets, slot, index);
-            return;
-        }
-        if let Some(sequence) = snapshot {
-            draft.sequence = sequence;
+        draft.sequence = sequence;
+        if name_matches {
+            draft.dirty = false;
         }
         if !draft.dirty {
             if let Some(name) = name {
                 draft.name = name.into();
             }
         }
+        if sequence_matches {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.mark_saved(key);
+            }
+        }
         // Binding/rule/settings caches must see the committed base even when
         // maintenance consumes completion before input.
         self.bump_recipes();
+        sequence_matches && name_matches
     }
-    fn complete_deletion(&mut self, presets: &MenuPresets, slot: PresetSlot, index: usize) {
+    /// Remove an acknowledged recipe and release its active editor and preview.
+    pub fn complete_recipe_deletion(&mut self, presets: &MenuPresets, slot: PresetSlot, index: usize) {
+        let Some(source) = self.source(presets, slot, index) else {
+            return;
+        };
+        let deleted = catalog::Draft {
+            new: false,
+            deleted: true,
+            ..source.draft()
+        };
         let key = (slot as usize, index);
         // A Custom saved at its template index becomes reusable after deletion.
         let custom_index = presets.list(slot).options.len()
@@ -686,6 +641,8 @@ impl MenuSelection {
             };
         if index == custom_index {
             self.catalog_mut().drafts.remove(&key);
+        } else {
+            self.catalog_mut().drafts.insert(key, deleted);
         }
         // Deleted saved recipes must not remain executable through an editor draft.
         if let Some(editor) = self.editor.as_mut() {
@@ -736,6 +693,23 @@ impl MenuSelection {
             self.editor = Some(editor);
         }
     }
+    pub(super) fn open_rule_rename(&mut self, presets: &MenuPresets) {
+        let Some(slot) = self.row.slot() else { return; };
+        let Some(source) = self.source(presets, slot, self.choices[slot as usize]) else { return; };
+        let name = source.name().to_owned();
+        self.changed();
+        let catalog = self.catalog_mut();
+        catalog.assist = true;
+        catalog.open_rename(&name);
+    }
+
+    pub(super) fn open_rule_delete(&mut self) {
+        self.changed();
+        let catalog = self.catalog_mut();
+        catalog.assist = true;
+        catalog.mode = catalog::Mode::Delete;
+    }
+
     pub(super) fn manage_input(&mut self, presets: &MenuPresets, buttons: u32, pressed: u32) {
         let Some(slot) = self.row.slot() else {
             return;
@@ -773,13 +747,6 @@ impl MenuSelection {
         }
         match event {
             catalog::Event::None => {}
-            catalog::Event::MakeDefault if self.mode_editor_origin.is_some() => {
-                self.save_status = Some(
-                    "Auto reactions use one recipe per event; turn the mode ON in Assist modes"
-                        .into(),
-                );
-                self.catalog_mut().close();
-            }
             catalog::Event::MakeDefault => {
                 self.default_requested = true;
                 self.save_requested = true;
@@ -803,6 +770,9 @@ impl MenuSelection {
                 if draft.id == Source::Custom.id() && draft.new {
                     self.save_status =
                         Some("Custom is a template; choose a saved option to delete".into());
+                } else if assist && draft.new {
+                    self.complete_recipe_deletion(presets, slot, index);
+                    self.save_status = Some("Unsaved rule deleted".into());
                 } else {
                     self.delete_requested = true;
                     self.save_status = Some("Deleting option...".into());
@@ -812,16 +782,6 @@ impl MenuSelection {
     }
     /// Why another option cannot be added to this row, if it cannot.
     fn add_refusal(&self, presets: &MenuPresets, slot: PresetSlot) -> Option<String> {
-        if let Some((row, _)) = self.mode_editor_origin.as_ref() {
-            if self.auto_mode_events(*row).is_some() {
-                return Some("One recipe per event. Use + Add missing event; use Copy recipe inside the editor for templates".into());
-            }
-            if self.mode_entries(presets, *row).len()
-                >= crate::policies::reaction_rules::MAX_RULES_PER_MODE
-            {
-                return Some("Eight rules in this assist; delete one before adding another".into());
-            }
-        }
         let user_choices = self
             .visible_choices(presets, slot)
             .into_iter()
@@ -891,12 +851,6 @@ impl MenuSelection {
         };
         if sequence.builtin.is_some() {
             sequence = editor::RecipeEditor::custom();
-        }
-        if let Some((row, _)) = self.mode_editor_origin.as_ref().filter(|_| !copy) {
-            sequence.reaction = crate::policies::reaction_rules::Rule {
-                trigger: Self::mode_trigger(*row).unwrap(),
-                ..Default::default()
-            };
         }
         let name = if copy {
             let base: String = current

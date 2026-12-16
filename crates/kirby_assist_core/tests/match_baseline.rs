@@ -16,6 +16,7 @@ thread_local! {
     static INVALID_RESOURCES: Cell<bool> = const { Cell::new(false) };
     static POSITION_OVERRIDE: Cell<Option<[f32; 2]>> = const { Cell::new(None) };
     static ATTACK_MODE: Cell<u8> = const { Cell::new(0) };
+    static STATUS_CHANGE_ON_DAMAGE_READ: Cell<Option<(u32, i32)>> = const { Cell::new(None) };
 }
 mod native {
     pub unsafe fn status_changing(_: *mut Object) -> bool { false }
@@ -218,6 +219,12 @@ mod native {
     }
     pub unsafe fn damage_percent(o: *mut Object, _: i32) -> f32 {
         READS.with(|r| r.borrow_mut().push("damage_percent"));
+        STATUS_CHANGE_ON_DAMAGE_READ.with(|change| {
+            if let Some((_, status)) = change.get().filter(|&(id, _)| id == (*o).id) {
+                (*o).status = status;
+                change.set(None);
+            }
+        });
         (*o).damage
     }
     pub unsafe fn speed_x(_: *mut Object, _: i32) -> f32 {
@@ -372,6 +379,7 @@ fn reset() {
     INVALID_RESOURCES.with(|invalid| invalid.set(false));
     POSITION_OVERRIDE.with(|position| position.set(None));
     ATTACK_MODE.with(|mode| mode.set(0));
+    STATUS_CHANGE_ON_DAMAGE_READ.with(|change| change.set(None));
     game_reader::coordinator::invalidate();
     game_reader::objects::clear();
 }
@@ -521,6 +529,24 @@ fn independent_object_tracker_validates_categories_and_removes_inactive_objects(
     assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 1);
     game_reader::objects::clear();
     assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 0);
+}
+
+#[test]
+fn coordinator_rejects_a_local_status_change_during_capture() {
+    use kirby_assist_core::fighters::native_states::status;
+
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_some());
+
+    STATUS_CHANGE_ON_DAMAGE_READ.with(|change| change.set(Some((1, status::DAMAGE))));
+    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::coordinator::latest().is_none());
+
+    let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    assert_eq!(next.fighter(1, Instant::now()).unwrap().status, status::DAMAGE);
 }
 
 #[test]

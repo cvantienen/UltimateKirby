@@ -156,6 +156,32 @@ pub fn physical_button_aliases(mask: u32) -> u32 {
         | bits_if(mask & (MAPPER_R | MAPPER_ZR) != 0, MAPPER_DIGITAL_R)
 }
 
+/// The click bit is shared by the two physical shoulders on each side.
+pub fn reserved_button_aliases(mask: u32, physical: u32) -> u32 {
+    let mut reserved = physical_button_aliases(mask);
+    for (buttons, alias) in [
+        (MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L),
+        (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R),
+    ] {
+        if physical & buttons & !mask != 0 {
+            reserved &= !(alias & !mask);
+        }
+    }
+    reserved
+}
+
+pub fn report_trigger_axes(axes: [f32; 2], mut suppressed: u32, held: u32) -> [f32; 2] {
+    for (buttons, alias) in [
+        (MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L),
+        (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R),
+    ] {
+        if held & buttons & !suppressed != 0 && suppressed & alias == 0 {
+            suppressed &= !(buttons | alias);
+        }
+    }
+    owned_trigger_axes(axes, suppressed)
+}
+
 /// Native analog trigger axes are independent of the button-history words.
 /// Filter only an owned/consumed side, restoring both original axes after mapping.
 pub fn owned_trigger_axes(physical: [f32; 2], suppressed: u32) -> [f32; 2] {
@@ -335,6 +361,11 @@ impl ControlLayout {
             | bits_if(physical & MAPPER_ZR != 0, MAPPER_Y)
     }
 
+    /// Filter physical binding sources before converting shared gameplay roles.
+    pub fn unreserved_buttons(self, physical: u32, menu_reserved: u32) -> u32 {
+        physical & !reserved_button_aliases(self.physical_buttons(menu_reserved), physical)
+    }
+
     /// Full takeovers suppress every raw gameplay button, including buttons
     /// unused by the simulated layout that may still map to shield/jump in-game.
     pub fn physical_owned_buttons(self, canonical: u32) -> u32 {
@@ -360,16 +391,15 @@ impl ControlLayout {
     }
 }
 
-/// Spacing must yield to a physical jump before the game maps the buttons.
-/// Align both sticks for a directional attack, retaining movement on release.
+/// Ground spacing aims with the C-stick and keeps the movement stick neutral.
 pub fn spacing_controls(
     layout: ControlLayout,
     held: u32,
     requested: u32,
-    left: [f32; 2],
+    _left: [f32; 2],
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
-    spacing_packet(layout, held, requested, left, right, false)
+    spacing_packet(layout, held, requested, [0.; 2], right)
 }
 
 /// Airborne C-stick aim must not replace the independently requested retreat drift.
@@ -380,7 +410,7 @@ pub fn spacing_air_controls(
     left: [f32; 2],
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
-    spacing_packet(layout, held, requested, left, right, true)
+    spacing_packet(layout, held, requested, left, right)
 }
 
 fn spacing_packet(
@@ -389,14 +419,13 @@ fn spacing_packet(
     requested: u32,
     left: [f32; 2],
     right: [f32; 2],
-    airborne: bool,
 ) -> (u32, [f32; 2], [f32; 2]) {
     let jumping = held & layout.physical_buttons(SEQUENCE_JUMP_BUTTONS) != 0;
     let directional = right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
     if jumping {
         (requested & !MAPPER_A, left, [0.; 2])
     } else if directional {
-        (requested | MAPPER_A, if airborne { left } else { right.map(|axis| axis * 0.5) }, right)
+        (requested | MAPPER_A, left, right)
     } else {
         (requested, left, [0.; 2])
     }
@@ -409,11 +438,16 @@ pub fn fallback_menu_buttons(
     consumed: u32,
     builtin: u32,
 ) -> u32 {
-    layout.physical_buttons(if battle {
+    layout.physical_buttons(menu_button_reservation(battle, consumed, builtin))
+}
+
+/// Menu ownership is independent of whether a fighter policy can send a report.
+pub fn menu_button_reservation(battle: bool, consumed: u32, builtin: u32) -> u32 {
+    if battle {
         consumed | builtin
     } else {
         consumed & !builtin
-    })
+    }
 }
 
 /// Bind the configured physical controller to its current game mapper slot.
@@ -593,8 +627,66 @@ impl MapperButtonOverlay {
     }
 }
 
-#[path = "../../../../../src/game_reader/controller_route.rs"]
-mod controller_route;
+mod controller_route {
+    //! Pinned controller ownership-chain reads, shared with host-tested input helpers.
+    use super::MAPPER_SLOT_COUNT;
+    /// `MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
+    pub(super) const MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES: usize = 0x48;
+    /// `CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
+    pub(super) const CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES: usize = 0x118;
+    /// `INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
+    pub(super) const INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES: usize = 0x58;
+    /// `CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
+    pub(super) const CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES: usize = 8;
+    /// `INPUT_INDEX_FIELD_OFFSET_BYTES` is a configuration value used by the Smash runtime.
+    pub(super) const INPUT_INDEX_FIELD_OFFSET_BYTES: usize = 8;
+    /// `MINIMUM_NATIVE_POINTER_ADDRESS` is a configuration value used by the Smash runtime.
+    pub(super) const MINIMUM_NATIVE_POINTER_ADDRESS: usize = 0x1000;
+
+    /// Resolve the input-mapper index through the game's controller ownership chain.
+    /// A ControlModule's +8 field is NOT its controller index.
+    /// # Safety
+    /// `accessor` and every non-null pointer in this game-version-specific chain
+    /// must point to live, sufficiently large, aligned native allocations.
+    pub unsafe fn controller_index(accessor: *const u8) -> Option<i32> {
+        if !native_pointer_address(accessor) {
+            return None;
+        }
+        // Each step loads the pointer stored at an offset in the previous object.
+        // add(offset) alone moves an address; read() follows the stored pointer.
+        // A non-null pointer is still not proof of validity: native lifetime/version
+        // checks remain the caller's responsibility, as documented in Safety above.
+        let control = read_native_pointer(
+            accessor,
+            MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES,
+        )?;
+        let first = read_native_pointer(control, CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES)?;
+        let second = read_native_pointer(first, INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES)?;
+        let input = read_native_pointer(second, CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES)?;
+        let index = input
+            .add(INPUT_INDEX_FIELD_OFFSET_BYTES)
+            .cast::<i32>()
+            .read();
+        (0..MAPPER_SLOT_COUNT).contains(&index).then_some(index)
+    }
+
+    /// Follow the pointer stored `offset` bytes into `object`; same safety contract
+    /// as `controller_index`.
+    unsafe fn read_native_pointer(object: *const u8, offset: usize) -> Option<*const u8> {
+        let pointer = object.add(offset).cast::<*const u8>().read();
+        native_pointer_address(pointer).then_some(pointer)
+    }
+
+    // These checks reject null, small sentinel and misaligned addresses. They do
+    // NOT prove mapped memory or object lifetime; callers must validate the live
+    // native callback identity/readiness before entering this chain.
+    /// Checks whether native pointer address.
+    fn native_pointer_address(pointer: *const u8) -> bool {
+        let address = pointer as usize;
+        address >= MINIMUM_NATIVE_POINTER_ADDRESS
+            && address.is_multiple_of(std::mem::align_of::<usize>())
+    }
+}
 pub use controller_route::controller_index;
 
 // Compiled only by cargo test on the host; these assertions are not live

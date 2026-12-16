@@ -588,12 +588,12 @@ fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() 
     menu.input(0, presets);
     menu.input(MAPPER_Y, presets);
     assert!(!menu.ledge_held(MAPPER_Y));
-    assert!(MenuRow::ALL.contains(&MenuRow::AutoWalk));
-    assert!(MenuSelection::TOGGLE_ROWS.contains(&MenuRow::CounterAim));
+    assert!(MenuSelection::ASSIST_ROWS.contains(&MenuRow::AutoWalk));
+    assert!(MenuSelection::ASSIST_ROWS.contains(&MenuRow::CounterAim));
 }
 
 #[test]
-fn minus_is_menu_and_does_not_disable_ledge_autopilot_after_release() {
+fn minus_menu_keeps_hold_l_ledge_activation_available() {
     let profiles = file_profiles();
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
@@ -606,6 +606,7 @@ fn minus_is_menu_and_does_not_disable_ledge_autopilot_after_release() {
     menu.input(MAPPER_L, presets);
     assert!(menu.ledge_held(MAPPER_L)); // Compact selection preserves held-L autopilot.
     menu.input(0, presets);
+    assert!(!menu.ledge_held(0));
     menu.input(MENU_TOGGLE_CHORD, presets); // Modes.
     menu.input(0, presets);
     menu.input(MENU_TOGGLE_CHORD, presets); // Closed.
@@ -737,30 +738,16 @@ fn direct_navigation_edits_saves_and_returns_without_action_or_info_pages() {
     assert!(lines.iter().any(|line| line.contains("> Add blank option")));
     run_menu_action(&mut menu, presets, "Back");
     assert!(!menu.managing());
-    let action = if menu.recipe_editing {
-        "Change focused field"
-    } else {
-        "Edit sequence"
-    };
-    run_menu_action(&mut menu, presets, action);
-    let slot = menu.row.slot().unwrap();
-    let key = (slot as usize, menu.choices[slot as usize]);
-    for _ in 0..100 {
-        if menu.editor.as_ref().unwrap().picker_field(key) {
-            break;
-        }
-        tap(&mut menu, DPAD_DOWN);
-    }
-    assert!(menu.editor.as_ref().unwrap().picker_field(key));
-    run_menu_action(&mut menu, presets, "Confirm focused item");
-    assert!(menu.editor.as_ref().unwrap().command_active());
+    run_menu_action(&mut menu, presets, "Edit sequence");
     tap(&mut menu, DPAD_DOWN);
-    let action = if menu.recipe_editing {
-        "Change focused field"
-    } else {
-        "Edit sequence"
-    };
-    run_menu_action(&mut menu, presets, action);
+    tap(&mut menu, DPAD_RIGHT);
+    assert!(menu.editor.as_ref().unwrap().command_active());
+    assert!(menu.menu_actions().contains(&"Confirm focused item"));
+    assert!(!menu.menu_actions().contains(&"Step tools"));
+    assert!(!menu.menu_actions().contains(&"Manage recipe"));
+    tap(&mut menu, DPAD_DOWN);
+    run_menu_action(&mut menu, presets, "Back");
+    assert!(!menu.editor.as_ref().unwrap().command_active());
 }
 
 #[test]
@@ -1115,24 +1102,45 @@ pub(super) fn select_menu_action(
 fn replay_assistance_switches_are_unique_reachable_and_reversible() {
     use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MR_GAME_AND_WATCH};
     let presets = MenuPresets::EMPTY;
+    let value = |menu: &mut MenuSelection, row| {
+        menu.mode_flag(row).copied().or_else(|| menu.tuning_toggle(row))
+    };
     for kind in [KIRBY, LUCINA, MR_GAME_AND_WATCH] {
-        let mut m = MenuSelection::new(&presets);
-        m.y_fighter_kind = kind;
-        m.show();
-        m.set_training_category(2);
-        let visible: Vec<_> = m.display_rows().iter().copied().filter(|r| m.row_visible(*r)).collect();
-        for (i, row) in visible.iter().copied().enumerate() {
-            assert!(!visible[..i].contains(&row));
-            assert_eq!(m.row, row);
-            if let Some(before) = m.mode_flag(row).copied() {
-                tap_menu(&mut m, &presets, MAPPER_L | DPAD_RIGHT);
-                assert_eq!(m.mode_flag(row).copied(), Some(!before), "{row:?}");
-                tap_menu(&mut m, &presets, MAPPER_L | DPAD_LEFT);
-                assert_eq!(m.mode_flag(row).copied(), Some(before));
+        let mut legacy_order = Vec::new();
+        for training in [false, true] {
+            let mut m = MenuSelection::new(&presets);
+            m.y_fighter_kind = kind;
+            if training {
+                m.show();
+                m.set_training_category(2);
+            } else {
+                m.open_page(MenuRow::ModesPage);
             }
-            tap_menu(&mut m, &presets, MAPPER_L | DPAD_DOWN);
+            let visible: Vec<_> = m.display_rows().iter().copied()
+                .filter(|&row| m.row_visible(row)).collect();
+            if training {
+                assert_eq!(visible, legacy_order, "fighter {kind}");
+            } else {
+                legacy_order.extend(visible.iter().copied().filter(|&row| !MenuSelection::page_link(row)));
+                assert_eq!(&visible[legacy_order.len()..], &[
+                    MenuRow::LedgePage, MenuRow::ButtonsPage, MenuRow::FighterSettings,
+                ]);
+            }
+            for (i, row) in visible.iter().copied().enumerate() {
+                assert!(!visible[..i].contains(&row));
+                assert_eq!(m.row, row);
+                if let Some(before) = value(&mut m, row) {
+                    tap_menu(&mut m, &presets, MAPPER_L | DPAD_RIGHT);
+                    assert_eq!(value(&mut m, row), Some(!before), "{row:?}");
+                    tap_menu(&mut m, &presets, MAPPER_L | DPAD_LEFT);
+                    assert_eq!(value(&mut m, row), Some(before), "{row:?}");
+                } else if row != MenuRow::AutoMash {
+                    assert!(MenuSelection::page_link(row), "{row:?} has no toggle");
+                }
+                tap_menu(&mut m, &presets, MAPPER_L | DPAD_DOWN);
+            }
+            assert_eq!(m.row, visible[0]);
         }
-        assert_eq!(m.row, visible[0]);
     }
 }
 

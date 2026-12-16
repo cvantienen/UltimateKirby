@@ -70,7 +70,8 @@ pub fn stationary_targets(status: i32) -> [Option<Target>; 8] {
         rate: 1.,
         position: [10., 0.],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(120.),
     });

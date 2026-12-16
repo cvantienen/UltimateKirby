@@ -297,14 +297,14 @@ fn aerial_spacing_preserves_retreat_and_jump_handback_for_every_attack_axis() {
 }
 
 #[test]
-fn spacing_respects_raw_jumps_and_aligns_directional_attacks() {
+fn grounded_spacing_preserves_jump_and_aims_without_left_stick_movement() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
             let held = layout.physical_buttons(jump);
             assert_eq!(spacing_controls(layout, held, MAPPER_A, [-1., 0.], [0., 1.]),
-                (0, [-1., 0.], [0.; 2]));
+                (0, [0.; 2], [0.; 2]));
         }
         assert_eq!(spacing_controls(layout, 0, MAPPER_A, [0.; 2], [0., 1.]),
-            (MAPPER_A, [0., 0.5], [0., 1.]));
+            (MAPPER_A, [0.; 2], [0., 1.]));
     }
 }

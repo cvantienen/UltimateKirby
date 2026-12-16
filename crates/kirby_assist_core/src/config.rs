@@ -88,68 +88,11 @@ pub mod button_bindings {
             }
         }
     }
-    /// Runtime Smash data carried by `ModeBinding`.
+    /// Historical mode assignment kept for reading and preserving saved recipes.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct ModeBinding {
         pub mode: Mode,
         pub activation: Activation,
-    }
-    impl ModeBinding {
-        /// `COUNT` is a configuration value used by the Smash runtime.
-        pub const COUNT: usize = Mode::ALL.len() * 2;
-        /// Converts a millisecond offset into a `Duration`.
-        pub fn at(index: usize) -> Option<Self> {
-            Some(Self {
-                mode: *Mode::ALL.get(index / 2)?,
-                activation: if index.is_multiple_of(2) {
-                    Activation::Hold
-                } else {
-                    Activation::Toggle
-                },
-            })
-        }
-        /// Returns the index of the selected entry.
-        pub fn index(self) -> usize {
-            self.mode as usize * 2 + usize::from(self.activation == Activation::Toggle)
-        }
-        /// Returns the display label for the value.
-        pub fn label(self) -> &'static str {
-            /// `LABELS` is a configuration value used by the Smash runtime.
-            const LABELS: [&str; ModeBinding::COUNT] = [
-                "Hold: Ledge trap",
-                "Toggle: Ledge trap",
-                "Hold: Auto-tech",
-                "Toggle: Auto-tech",
-                "Hold: Auto-mash",
-                "Toggle: Auto-mash",
-                "Hold: Idle crouch",
-                "Toggle: Idle crouch",
-                "Hold: Tilt face",
-                "Toggle: Tilt face",
-                "Hold: Out of shield",
-                "Toggle: Out of shield",
-            ];
-            LABELS[self.index()]
-        }
-        /// Returns the stable identifier of the selected choice.
-        pub fn choice_id(self) -> &'static str {
-            /// `IDS` is a configuration value used by the Smash runtime.
-            const IDS: [&str; ModeBinding::COUNT] = [
-                "__mode_ledge_trap_hold",
-                "__mode_ledge_trap_toggle",
-                "__mode_auto_tech_hold",
-                "__mode_auto_tech_toggle",
-                "__mode_auto_mash_hold",
-                "__mode_auto_mash_toggle",
-                "__mode_idle_crouch_hold",
-                "__mode_idle_crouch_toggle",
-                "__mode_tilt_turn_hold",
-                "__mode_tilt_turn_toggle",
-                "__mode_out_of_shield_hold",
-                "__mode_out_of_shield_toggle",
-            ];
-            IDS[self.index()]
-        }
     }
 
     /// Existing native input helpers, assignable without executing a recipe tape.

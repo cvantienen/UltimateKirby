@@ -63,7 +63,8 @@ fn targets(status: i32, x: f32, frame: f32) -> [Option<Target>; 8] {
         rate: 1.,
         position: [x, 0.],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(60.),
     });
@@ -465,6 +466,26 @@ fn stopped_or_missing_clock_samples_cannot_be_charged_to_a_queued_grab() {
     h.observe_enemy_progress(context, None);
     h.observe_enemy_progress(context, Some(enemy(0, 10., 32.)));
     assert!(h.pending());
+}
+
+#[test]
+fn a_frozen_opponent_clock_rebases_a_pending_grab_when_motion_resumes() {
+    let context = c(kirby_assist_core::fighters::native_states::GUARD, 0.);
+    let mut handoff = GrabHandoff::new();
+    handoff.observe_native(true, Some(context));
+    handoff.mapped(0, None, false, true, true);
+    for frame in 0..24 {
+        handoff.observe_enemy_progress(context, Some(enemy(0, 10., frame as f32)));
+    }
+    let mut frozen = enemy(0, 10., 24.);
+    frozen.motion.as_mut().unwrap().rate = 0.;
+    handoff.observe_enemy_progress(context, Some(frozen));
+    handoff.observe_enemy_progress(context, Some(enemy(0, 10., 25.)));
+    assert!(handoff.pending());
+    for frame in 26..=49 {
+        handoff.observe_enemy_progress(context, Some(enemy(0, 10., frame as f32)));
+    }
+    assert!(!handoff.pending());
 }
 
 #[test]

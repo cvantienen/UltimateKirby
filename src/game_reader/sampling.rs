@@ -190,6 +190,44 @@ impl MatchSample {
         Some(roster)
     }
 
+    /// A duel can time a pending input from the other fighter even when all
+    /// automatic target watches are off. Do not infer a duel from missing
+    /// samples in a larger match or from a teammate's animation.
+    pub(crate) fn duel_opponent_clock(
+        &self,
+    ) -> Option<kirby_assist_core::shared::observations::gameplay::Opponent> {
+        use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
+
+        let mut others = self.roster_ids.iter().flatten().copied().filter(|&id| id != self.local);
+        let opponent = others.next()?;
+        if others.next().is_some() {
+            return None;
+        }
+        let local = self.fighter_ref(self.local, self.captured)?;
+        let enemy = self.fighter_ref(opponent, self.captured)?;
+        if !local.has_combat_state()
+            || !enemy.has_combat_state()
+            || local.team == u64::MAX
+            || enemy.team == u64::MAX
+            || local.team == enemy.team
+            || enemy.stopped
+            || !kirby_assist_core::shared::timing::clock_known(enemy.motion, enemy.frame, enemy.rate)
+        {
+            return None;
+        }
+        Some(Opponent {
+            id: enemy.id,
+            status: enemy.status,
+            motion: Some(MotionTiming {
+                kind: enemy.motion,
+                frame: enemy.frame,
+                rate: enemy.rate,
+                remaining: None,
+            }),
+            ..Opponent::default()
+        })
+    }
+
     pub fn fighter(&self, id: u32, now: Instant) -> Option<FighterSample> {
         self.fighter_ref(id, now).copied()
     }

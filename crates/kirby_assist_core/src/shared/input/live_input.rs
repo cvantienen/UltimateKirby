@@ -338,6 +338,22 @@ pub struct LiveConfig {
     pub lookahead: f32,
 }
 
+impl LiveConfig {
+    /// Resolves the legacy startup directions and per-fighter overrides in one place.
+    pub fn auto_tilt_settings(
+        &self,
+        fighter: Option<(i32, crate::fighters::fighter_tuning::Tuning)>,
+    ) -> crate::policies::posture::TiltSettings {
+        let startup = self.auto_turn_tilts_active.then_some(self.auto_turn_tilts)
+            .filter(|settings| settings.any());
+        match (fighter, startup) {
+            (Some((_, tuning)), Some(defaults)) => tuning.tilt_turn_with_defaults(defaults),
+            (Some((kind, tuning)), None) => tuning.tilt_turn(kind),
+            (None, startup) => startup.unwrap_or_default(),
+        }
+    }
+}
+
 impl Default for LiveConfig {
     /// Returns the default value for this type.
     fn default() -> Self {

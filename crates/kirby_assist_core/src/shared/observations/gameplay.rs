@@ -179,6 +179,13 @@ impl AirPhysics {
             terminal_speed,
         })
     }
+
+    /// Vertical displacement over a short forecast, retaining measured fast-fall speed.
+    pub(crate) fn vertical_offset(self, speed: f32, frames: f32) -> f32 {
+        let terminal = self.terminal_speed.max(-speed);
+        let fall = frames.min(((speed + terminal) / self.gravity).max(0.));
+        (speed - 0.5 * self.gravity * fall) * fall - terminal * (frames - fall)
+    }
 }
 
 /// Return time to the earlier animation end or native cancel deadline.
@@ -259,7 +266,8 @@ pub struct ObservedOpponent {
     pub frame: f32,
     pub rate: f32,
     pub position: [f32; 2],
-    pub velocity_x: f32,
+    pub velocity: [f32; 2],
+    pub air_physics: Option<AirPhysics>,
     pub vulnerable_in: Option<f32>,
     pub actionable_in: Option<f32>,
 }
@@ -270,13 +278,14 @@ impl ObservedOpponent {
     }
 
     /// Adds the caller's situation and recovery clock to the copied facts.
-    pub(crate) fn opponent(&self, situation: i32, remaining: Option<f32>) -> Opponent {
+    pub fn opponent(&self, situation: i32, remaining: Option<f32>) -> Opponent {
         Opponent {
             id: self.id,
             status: self.status,
             situation,
             position: self.position,
-            velocity: [self.velocity_x, 0.],
+            velocity: self.velocity,
+            air_physics: self.air_physics,
             motion: Some(MotionTiming {
                 kind: self.motion,
                 frame: self.frame,

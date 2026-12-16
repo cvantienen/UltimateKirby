@@ -90,7 +90,7 @@ pub fn prefer_incoming(config: Config, best: Option<Threat>, candidate: Threat) 
     {
         return best;
     }
-    if best.is_none_or(|old| candidate.in_frames < old.in_frames) {
+    if best.is_none_or(|old| (candidate.in_frames, candidate.id) < (old.in_frames, old.id)) {
         Some(candidate)
     } else {
         best
@@ -323,91 +323,38 @@ pub fn active_melee_contact(
     hitbox: crate::policies::autopilot_guard::Hitbox,
     remaining: f32,
 ) -> Option<f32> {
-    if !config.valid() || !remaining.is_finite() || remaining < 0.0 {
-        return None;
-    }
-    crate::shared::observations::projectile_geometry::swept_capsule_aabb(
-        hitbox,
-        [
-            origin[0] - config.half_width,
-            origin[1],
-            origin[2] - config.half_depth,
-        ],
-        [
-            origin[0] + config.half_width,
-            origin[1] + config.height,
-            origin[2] + config.half_depth,
-        ],
-        own_velocity,
-        remaining.min(config.horizon()),
-    )
+    incoming_contact(config, origin, own_velocity, hitbox, remaining, None)
 }
 
-/// Sweeps each half-frame of the defender's falling path against the translated
-/// live capsule. This estimates current motion, not future attack poses or landings.
-/// Observed fast-fall speed is never slowed to the ordinary terminal speed.
 pub fn incoming_contact(
     config: Config,
-    mut origin: [f32; 3],
-    mut velocity: [f32; 2],
-    mut hitbox: crate::policies::autopilot_guard::Hitbox,
+    origin: [f32; 3],
+    velocity: [f32; 2],
+    hitbox: crate::policies::autopilot_guard::Hitbox,
     remaining: f32,
     air: Option<crate::shared::observations::gameplay::AirPhysics>,
 ) -> Option<f32> {
-    let Some(air) = air else {
-        return active_melee_contact(config, origin, velocity, hitbox, remaining);
-    };
-    let air =
-        crate::shared::observations::gameplay::AirPhysics::new(air.gravity, air.terminal_speed)?;
-    if !config.valid()
-        || !remaining.is_finite()
-        || remaining < 0.0
-        || !origin.iter().chain(velocity.iter()).all(|v| v.is_finite())
-    {
-        return None;
-    }
-    let horizon = remaining.min(config.horizon());
-    let terminal = air.terminal_speed.max(-velocity[1]);
-    let mut elapsed = 0.0;
-    // Config::valid caps the horizon at 40 frames: at most 80 swept segments.
-    loop {
-        let dt = (horizon - elapsed).min(0.5);
-        let accelerating = dt.min(((velocity[1] + terminal) / air.gravity).max(0.0));
-        let next_y = (velocity[1] - air.gravity * dt).max(-terminal);
-        let displacement_y = velocity[1] * accelerating
-            - 0.5 * air.gravity * accelerating * accelerating
-            - terminal * (dt - accelerating);
-        let segment_velocity = [
-            velocity[0],
-            if dt > 0.0 {
-                displacement_y / dt
-            } else {
-                velocity[1]
-            },
-        ];
-        if let Some(contact) = active_melee_contact(config, origin, segment_velocity, hitbox, dt) {
-            return Some(elapsed + contact);
-        }
-        if elapsed + dt >= horizon {
-            return None;
-        }
-        for axis in 0..2 {
-            origin[axis] += segment_velocity[axis] * dt;
-            hitbox.start[axis] += hitbox.velocity[axis] * dt;
-            hitbox.end[axis] += hitbox.velocity[axis] * dt;
-        }
-        velocity[1] = next_y;
-        elapsed += dt;
-    }
+    incoming_contact_with_air(config, origin, velocity, hitbox, remaining, [air, None])
 }
 
-/// Projectiles must have a positively identified nearby owner, independently of
-/// their own contact geometry. Melee disjoints do not use this distance gate.
-pub fn projectile_owner_near(origin: [f32; 3], owner: [f32; 3], half_depth: f32) -> bool {
-    origin.iter().chain(owner.iter()).all(|v| v.is_finite())
-        && half_depth.is_finite()
-        && half_depth > 0.0
-        && (owner[0] - origin[0]).abs() <= 40.0
-        && (owner[1] - origin[1]).abs() <= 40.0
-        && (owner[2] - origin[2]).abs() <= half_depth + 4.0
+/// Estimates contact with a live capsule using both fighters' current air kinetics.
+pub fn incoming_contact_with_air(
+    config: Config,
+    origin: [f32; 3],
+    velocity: [f32; 2],
+    hitbox: crate::policies::autopilot_guard::Hitbox,
+    remaining: f32,
+    air: [Option<crate::shared::observations::gameplay::AirPhysics>; 2],
+) -> Option<f32> {
+    if !config.valid() || !remaining.is_finite() || remaining < 0. {
+        return None;
+    }
+    crate::shared::observations::projectile_geometry::swept_capsule_with_air(
+        hitbox,
+        [origin[0] - config.half_width, origin[1], origin[2] - config.half_depth],
+        [origin[0] + config.half_width, origin[1] + config.height, origin[2] + config.half_depth],
+        velocity,
+        remaining.min(config.horizon()),
+        air,
+    )
 }

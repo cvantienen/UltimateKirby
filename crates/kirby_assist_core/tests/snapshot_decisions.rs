@@ -79,6 +79,9 @@ mod frame {
         pub(crate) fn capture_link(&self, _: *mut super::game::Object) -> bool {
             panic!("native capture reads are forbidden during evaluation")
         }
+        pub(crate) fn scale(&self, _: *mut super::game::Object) -> f32 {
+            panic!("native scale reads are forbidden during evaluation")
+        }
     }
 }
 // Remaining carriers belong to native collection modules, not evaluation.
@@ -275,10 +278,6 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 trip_watch: false,
                 limits: AutoGrabLimits {
                     fallback_grab_range: 10.,
-                    range: 10.,
-                    shield_height: 10.,
-                    backup_range: 10.,
-                    backup_height: 10.,
                 },
             },
             own: NativeObservationBasics {
@@ -312,6 +311,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 },
             },
             known_statuses: [None; 16],
+            grab_clock_opponent: None,
             guard_clock: None,
         },
         facts: Collected {
@@ -325,7 +325,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 guard_context: None,
             },
             combat: CombatFacts {
-                trip_context: kirby_followups::trip_context(&observation, false, [None; 8]),
+                trip_context: kirby_followups::trip_context(&observation, false, Default::default()),
                 fair_context: kirby_followups::fair_context(&observation, false, || {
                     panic!("no native hit read")
                 }),
@@ -637,6 +637,44 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
 }
 
 #[test]
+fn pending_grab_expires_in_a_duel_with_no_target_watches() {
+    use kirby_assist_core::fighters::native_states::{status, situation::GROUND};
+    use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
+
+    let config = Config::default();
+    let (mut state, mut publication) = ready_state();
+    state.combat.grab_handoff.mapped(4, None, false, true, true);
+    let mut step = snapshot(&config);
+    step.context.own.native.status = status::GUARD;
+    step.context.own.native.situation = GROUND;
+    step.context.own.native.motion_rate = 0.;
+    step.context.tech_obs.derived.assessment.status = status::GUARD;
+    assert!(step.facts.rule_observation.is_none());
+
+    for frame in 0..=24 {
+        state.delivery.raw_tick = 5 + frame;
+        state.delivery.raw_seen = Some(Instant::now());
+        publication.tick = 5 + frame;
+        publication.snapshot.update = BASELINE.update + frame as u64;
+        step.provenance.input_tick = publication.tick;
+        step.provenance.id = publication.snapshot;
+        step.context.grab_clock_opponent = Some(Opponent {
+            id: 8,
+            status: status::ATTACK,
+            motion: Some(MotionTiming {
+                kind: 2,
+                frame: frame as f32,
+                rate: 1.,
+                remaining: None,
+            }),
+            ..Opponent::default()
+        });
+        decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+        assert_eq!(state.combat.grab_handoff.pending(), frame < 24);
+    }
+}
+
+#[test]
 fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
     use kirby_assist_core::policies::autopilot_guard::GuardClock;
@@ -847,7 +885,7 @@ fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
 }
 
 #[test]
-fn replay_parry_requires_passive_guard_delivery_and_yields_to_manual_shield() {
+fn replay_auto_shield_holds_through_imminent_contact() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, GUARD};
     use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
     use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
@@ -855,52 +893,49 @@ fn replay_parry_requires_passive_guard_delivery_and_yields_to_manual_shield() {
     use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
     use kirby_assist_core::settings_menu::{MenuSelection, MenuRow};
     let config = Config::default();
-    for (delivered, human) in [(false, false), (true, true), (true, false)] {
-        let (mut state, publication) = guard_state(&config);
-        state.combat.ledge_active = false;
-        let menu = state.presentation.settings_menu.as_mut().unwrap();
-        let mut tap = |buttons| {
-            for buttons in [buttons, 0] {
-                menu.input(settings_menu::MenuInput {
-                    available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-                    fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
-                    base: config.assist, mash_default: false, grab_default: false, tech_default: false,
-                    damage_defaults: [false; 2], training: true,
-                });
-            }
-        };
-        tap(MAPPER_MINUS);
-        // Pages cycle Ledge -> Buttons -> Fighter -> Assistance.
-        for _ in 0..3 {
-            tap(MAPPER_L | MAPPER_ZR);
+    let (mut state, publication) = guard_state(&config);
+    state.combat.ledge_active = false;
+    let menu = state.presentation.settings_menu.as_mut().unwrap();
+    let mut tap = |buttons| {
+        for buttons in [buttons, 0] {
+            menu.input(settings_menu::MenuInput {
+                available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+                fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
+                base: config.assist, mash_default: false, grab_default: false, tech_default: false,
+                damage_defaults: [false; 2], training: true,
+            });
         }
-        for row in MenuSelection::TOGGLE_ROWS {
-            if matches!(row, MenuRow::AutoShield | MenuRow::AutoParry) {
-                tap(MAPPER_L | DPAD_RIGHT);
-            }
-            if row == MenuRow::AutoParry { break; }
-            tap(MAPPER_L | DPAD_DOWN);
-        }
-        tap(MAPPER_MINUS);
-        assert!(menu.auto_parry());
-        let mut step = snapshot(&config);
-        step.context.own.native.status = GUARD;
-        step.context.tech_obs.derived.assessment.status = GUARD;
-        step.context.tech_obs.derived.assessment.situation = GROUND;
-        step.facts.ledge.guard_context = Some(GameplayContext {
-            status: GUARD, situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
-            ..Default::default()
-        });
-        step.facts.ledge.guard_ready = true;
-        step.facts.ledge.guard_threat = true;
-        step.facts.ledge.guard_assessment = IncomingAssessment::ObservedGeometry {
-            source: Some(8), time: Some(1.), hit: true,
-        };
-        state.delivery.action_owner.observe_manual(if human { MAPPER_ZR } else { 0 }, [0.; 4]);
-        state.delivery.last_mapped_guard = true;
-        state.survival.autopilot_guarding = true;
-        state.survival.mapped_auto_guard = delivered;
-        decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
-        assert_eq!(state.survival.guard_output.requested == 0, delivered && !human);
+    };
+    tap(MAPPER_MINUS);
+    // Pages cycle Ledge -> Buttons -> Fighter -> Assistance.
+    for _ in 0..3 {
+        tap(MAPPER_L | MAPPER_ZR);
     }
+    for row in MenuSelection::ASSIST_ROWS {
+        if row == MenuRow::AutoShield {
+            tap(MAPPER_L | DPAD_RIGHT);
+            break;
+        }
+        tap(MAPPER_L | DPAD_DOWN);
+    }
+    tap(MAPPER_MINUS);
+    assert!(menu.auto_shield_active(false, false));
+
+    let mut step = snapshot(&config);
+    step.context.own.native.status = GUARD;
+    step.context.tech_obs.derived.assessment.status = GUARD;
+    step.context.tech_obs.derived.assessment.situation = GROUND;
+    step.facts.ledge.guard_context = Some(GameplayContext {
+        status: GUARD, situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
+        ..Default::default()
+    });
+    step.facts.ledge.guard_ready = true;
+    step.facts.ledge.guard_threat = true;
+    step.facts.ledge.guard_assessment = IncomingAssessment::ObservedGeometry {
+        source: Some(8), time: Some(1.), hit: true,
+    };
+    state.delivery.last_mapped_guard = true;
+    state.survival.autopilot_guarding = true;
+    decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+    assert_eq!(state.survival.guard_output.requested, MAPPER_ZR);
 }

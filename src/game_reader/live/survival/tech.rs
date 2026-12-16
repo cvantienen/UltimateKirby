@@ -235,7 +235,7 @@ pub(super) unsafe fn assess_tech(
         remaining_stop,
         surfaces_enabled: [floor_enabled, wall_enabled, ceiling_enabled],
     };
-    let contact_in = native_motion.predicted_contact(horizon, body, |probe| {
+    let contact_in = native_motion.predicted_contact(horizon, body.scaled(reads.scale(object)), |probe| {
         let origin = game::Vector2 { x: probe.origin[0], y: probe.origin[1] };
         let delta = game::Vector2 { x: probe.delta[0], y: probe.delta[1] };
         game::ray_check(object, &origin, &delta, probe.passable) != 0

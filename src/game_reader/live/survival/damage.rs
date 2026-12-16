@@ -58,26 +58,7 @@ pub(super) unsafe fn observe(
         // Native damage-fly-top uses its own gravity/fall-speed parameters.
         // The original upward launch sector selects this mode, before DI.
         let top = launch.iter().all(|v| v.is_finite()) && (70.0..=110.0).contains(&angle);
-        let physics = kirby_assist_core::shared::observations::gameplay::AirPhysics::new(
-            game::param_float(
-                object,
-                if top {
-                    super::native_params::PARAM_DAMAGE_FLY_TOP_GRAVITY
-                } else {
-                    super::native_params::PARAM_AIR_ACCEL_Y
-                },
-                0,
-            ),
-            game::param_float(
-                object,
-                if top {
-                    super::native_params::PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED
-                } else {
-                    super::native_params::PARAM_AIR_SPEED_Y_STABLE
-                },
-                0,
-            ),
-        )?;
+        let physics = reads.air_physics(object, top)?;
         Some(Trajectory {
             position,
             blast,

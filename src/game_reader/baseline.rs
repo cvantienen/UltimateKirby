@@ -77,8 +77,8 @@ unsafe fn collect(id: u32, capture_surfaces: bool, preserve_identity: bool) -> O
         };
     }
     let situation = read!(situation_kind, object);
-    if preserve_identity && situation < 0 {
-        return identity_only();
+    if situation < 0 {
+        return if preserve_identity { identity_only() } else { None };
     }
     let stopped = read!(is_stop, object);
     let damage_stop = stopped && read!(is_damage_stop, object);
@@ -184,7 +184,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool, preserve_identity: bool) -> O
             )
         }),
     };
-    if !same_object() || preserve_identity && read!(status_kind, object) != status {
+    if !same_object() || read!(status_kind, object) != status {
         return None;
     }
     if !f

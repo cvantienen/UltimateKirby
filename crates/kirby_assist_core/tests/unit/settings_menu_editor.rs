@@ -113,19 +113,6 @@ fn tap(
         MAPPER_X => Some("Test / stop sequence"),
         MAPPER_Y => Some("Save sequence"),
         MAPPER_ZR => Some("Next step"),
-        DPAD_RIGHT
-            if menu.recipe_editing
-                && !menu
-                    .editor
-                    .as_ref()
-                    .is_some_and(|editor| editor.command_active()) =>
-        {
-            let slot = menu.row.slot().unwrap() as usize;
-            menu.editor
-                .as_ref()
-                .is_some_and(|editor| !editor.repeatable((slot, menu.choices[slot])))
-                .then_some("Change focused field")
-        }
         _ => None,
     };
     if let Some(action) = action {
@@ -151,7 +138,7 @@ fn copy_menu_can_template_a_button_into_ledge_without_changing_source_or_name() 
     tap(&mut m, &p, MENU_STICK_CLICK);
     let before = m.editor.as_ref().unwrap().compiled((0, 0)).unwrap();
     tap(&mut m, &p, MAPPER_A);
-    for _ in 0..8 {
+    for _ in 0..7 {
         tap(&mut m, &p, crate::policies::ledge_trap::DPAD_DOWN);
     }
     tap(&mut m, &p, MAPPER_A);
@@ -201,7 +188,7 @@ fn copy_picker_visits_stick_click_recipes_and_templates_without_aliasing() {
         m.show();
         tap(&mut m, &p, MENU_STICK_CLICK);
         tap(&mut m, &p, MAPPER_ZL | MAPPER_ZR);
-        for _ in 0..8 {
+        for _ in 0..7 {
             tap(&mut m, &p, DPAD_DOWN);
         }
         tap(&mut m, &p, MAPPER_A);
@@ -251,7 +238,7 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     tap(&mut menu, &p, MAPPER_Y);
     assert!(
         menu.save_requested,
-        "Y saves the current recipe from tools too"
+        "Save sequence works from tools too"
     );
     tap(&mut menu, &p, MAPPER_B); // Close tools first.
     assert!(menu.recipe_editing);
@@ -262,12 +249,15 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     let mask = tap(&mut menu, &p, MAPPER_ZR);
     assert_ne!(mask & MENU_STICK_CLICK, 0);
     assert!(menu.recipe_panel(&p).header.join(" ").contains("STEP 1 /"));
+    assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    menu.input(0, &p);
+    assert_ne!(menu.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
     assert_ne!(
         menu.input(MAPPER_ZR, &p) & MAPPER_ZR,
         0,
-        "held direct editor shoulder remains quarantined until release"
+        "a held page shoulder remains quarantined until release"
     );
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
@@ -661,7 +651,7 @@ fn numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state() {
     assert!(!e.lines(key).join("\n").contains("01  Short hop *"));
 }
 
-/// Saves the wait consumes inputs without hidden edits or held save replay.
+/// Save waits preserve gameplay inputs and avoid replaying held menu commands.
 #[test]
 fn save_wait_consumes_inputs_without_hidden_edits_or_held_save_replay() {
     let p = presets();
@@ -673,8 +663,8 @@ fn save_wait_consumes_inputs_without_hidden_edits_or_held_save_replay() {
     assert!(menu.save_requested);
     let revision = menu.recipe_revision;
     for _ in 0..10 {
-        let buttons = MAPPER_Y | DPAD_RIGHT;
-        assert_eq!(menu.wait_for_save(buttons), buttons);
+        let buttons = MAPPER_L | MAPPER_Y | DPAD_RIGHT;
+        assert_eq!(menu.wait_for_save(buttons), MAPPER_L | DPAD_RIGHT);
         assert!(!menu.save_requested);
         assert!(!menu.delete_requested);
         assert_eq!(menu.recipe_revision, revision);
@@ -871,9 +861,11 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
     menu.choices[0] = p.lists[0].options.len();
     tap(&mut menu, &p, MENU_STICK_CLICK);
     tap(&mut menu, &p, DPAD_DOWN); // slot 1 type
-    for _ in 0..1 {
-        tap(&mut menu, &p, DPAD_RIGHT);
-    } // short hop
+    tap(&mut menu, &p, DPAD_RIGHT);
+    for _ in 0..4 {
+        tap(&mut menu, &p, crate::manual_controls::DPAD_LEFT);
+    }
+    tap(&mut menu, &p, MAPPER_A); // Short hop.
     let k = (0, menu.choices[0]);
     {
         let e = menu.editor.as_mut().unwrap();
@@ -882,9 +874,11 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
             .position(|f| matches!(f, Field::Kind(1)))
             .unwrap();
     }
-    for _ in 0..3 {
-        tap(&mut menu, &p, DPAD_RIGHT);
-    } // neutral A
+    tap(&mut menu, &p, DPAD_RIGHT);
+    for _ in 0..5 {
+        tap(&mut menu, &p, crate::manual_controls::DPAD_LEFT);
+    }
+    tap(&mut menu, &p, MAPPER_A); // Neutral A.
     {
         let e = menu.editor.as_mut().unwrap();
         e.cursor = fields(&e.recipes[&k])

@@ -52,6 +52,11 @@ impl GrabHandoff {
     pub fn pending(&self) -> bool {
         self.pending
     }
+
+    /// New receipts require a known grounded state that can buffer a grab.
+    pub fn can_queue(status: i32, situation: i32) -> bool {
+        status >= 0 && !receipt_ends(status, situation)
+    }
     /// Admission must retain a queued Grab from another owner. Discarding its
     /// receipt can turn a new ledge Special into a throw when Catch arrives late.
     pub fn reserve_ledge_inputs(&self) -> bool {
@@ -115,7 +120,10 @@ impl GrabHandoff {
         }
         let sample = enemy
             .and_then(|e| e.motion.map(|m| (e, m)))
-            .filter(|_| !c.stopped);
+            .filter(|(_, motion)| {
+                !c.stopped
+                    && crate::shared::timing::clock_known(motion.kind, motion.frame, motion.rate)
+            });
         let Some((enemy, motion)) = sample else {
             self.track_enemy(None);
             return;

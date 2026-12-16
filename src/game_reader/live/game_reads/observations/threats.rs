@@ -1,6 +1,7 @@
 //! Incoming attack geometry and threat assessment.
 use super::*;
 use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
+use kirby_assist_core::shared::observations::gameplay::AirPhysics;
 
 /// Rejects self, unsupported object categories, and inactive attack sources.
 /// # Safety
@@ -19,31 +20,6 @@ unsafe fn should_skip_attack_source_id(id: u32, own_id: u32) -> bool {
 
     // SAFETY: The caller guarantees that the native game API is available.
     unsafe { !game::is_active(id) }
-}
-
-/// Tests whether a target is within the attack scan range based on position, velocity, and envelope.
-fn is_within_attack_scan_range(
-    position: [f32; 2],
-    velocity: [f32; 2],
-    target: [f32; 2],
-    target_velocity: [f32; 2],
-    envelope: kirby_assist_core::policies::autopilot_guard::Envelope,
-) -> bool {
-    // Early exit if the position or velocity data is not finite.
-    if !target
-        .iter()
-        .chain(target_velocity.iter())
-        .all(|value| value.is_finite())
-    {
-        return false;
-    }
-
-    let x_limit = envelope.scan_x.max(envelope.warning_x)
-        + (target_velocity[0] - velocity[0]).abs() * envelope.forecast;
-    let y_limit = envelope.scan_y.max(envelope.warning_y)
-        + (target_velocity[1] - velocity[1]).abs() * envelope.forecast;
-
-    (target[0] - position[0]).abs() <= x_limit && (target[1] - position[1]).abs() <= y_limit
 }
 
 /// Rejects missing, recycled, or friendly attack-source accessors.
@@ -66,6 +42,7 @@ unsafe fn should_skip_attack_source(
 /// Checks one object's active hitboxes, sharing the scan budget and own-depth cache.
 /// An exhausted geometry budget conservatively reports a threat.
 struct HitboxScan<'a> {
+    reads: &'a super::super::frame::FrameReads,
     own: *mut game::Object,
     position: [f32; 2],
     velocity: [f32; 2],
@@ -75,6 +52,7 @@ struct HitboxScan<'a> {
     own_z: &'a mut Option<f32>,
     own_scale: &'a mut Option<f32>,
     nearby_warning: bool,
+    air: [Option<AirPhysics>; 2],
     observed_active: &'a mut bool,
 }
 
@@ -110,7 +88,7 @@ unsafe fn object_has_active_hitbox_threat(
             }
             continue;
         }
-        let own_scale = *scan.own_scale.get_or_insert_with(|| game::scale(scan.own));
+        let own_scale = *scan.own_scale.get_or_insert_with(|| scan.reads.scale(scan.own));
         let Some(envelope) = scan.envelope.scaled_body(own_scale) else {
             return warning(true);
         };
@@ -124,8 +102,8 @@ unsafe fn object_has_active_hitbox_threat(
         if !z.is_finite() || !scan.position.iter().chain(scan.velocity.iter()).all(|v| v.is_finite()) {
             return result.merge(warning(true));
         }
-        if let Some(contact) = kirby_assist_core::policies::autopilot_guard::active_hitbox_contact(
-            [scan.position[0], scan.position[1], z], scan.velocity, hitbox, envelope,
+        if let Some(contact) = kirby_assist_core::policies::autopilot_guard::active_hitbox_contact_with_air(
+            [scan.position[0], scan.position[1], z], scan.velocity, hitbox, envelope, scan.air,
         ) {
             result = result.merge(IncomingAssessment::ObservedGeometry { source: None, time: Some(contact.in_frames), hit: true });
         }
@@ -173,7 +151,11 @@ unsafe fn scan_incoming_fighter_attack(
     let roster = reads.roster();
     let roster = roster.unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
     let team = reads.team(own);
-    let velocity = if reads.is_stop(own) {
+    let own_situation = reads.situation_kind(own);
+    let own_stopped = reads.is_stop(own);
+    let own_air = (!own_stopped && own_situation == kirby_assist_core::fighters::native_states::situation::AIR)
+        .then(|| reads.air_physics(own, false)).flatten();
+    let velocity = if own_stopped {
         [0.; 2]
     } else {
         velocity
@@ -205,6 +187,9 @@ unsafe fn scan_incoming_fighter_attack(
             [reads.speed_x(enemy), reads.speed_y(enemy)]
         };
         let fighter = id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
+        let enemy_air = (fighter && !stopped && reads.situation_kind(enemy)
+            == kirby_assist_core::fighters::native_states::situation::AIR)
+            .then(|| reads.air_physics(enemy, false)).flatten();
         let mut active_envelope = envelope;
         if fighter && !stopped {
             if let Some(window) = kirby_assist_core::fighters::auto_counter::observed_active_window(
@@ -219,15 +204,17 @@ unsafe fn scan_incoming_fighter_attack(
             enemy,
             target_velocity,
             &mut HitboxScan {
+                reads,
                 own,
                 position,
                 velocity,
-                situation: reads.situation_kind(own),
+                situation: own_situation,
                 envelope: active_envelope,
                 geometry_budget: &mut geometry_budget,
                 own_z: &mut own_z,
                 own_scale: &mut own_scale,
                 observed_active: &mut observed_active,
+                air: [own_air, enemy_air],
                 nearby_warning: kirby_assist_core::policies::autopilot_guard::approaching_active_attack_with(
                     position, velocity, target, target_velocity, active_envelope,
                 ),
@@ -243,18 +230,6 @@ unsafe fn scan_incoming_fighter_attack(
         if observed_active {
             continue;
         }
-        // Root cutoffs apply only to estimated startup/recovery warnings.
-        if !is_within_attack_scan_range(position, velocity, target, target_velocity, envelope) {
-            continue;
-        }
-        // Will the opponent’s root position enter the warning rectangle soon?
-        let near = kirby_assist_core::policies::autopilot_guard::approaching_active_attack_with(
-            position,
-            velocity,
-            target,
-            target_velocity,
-            envelope,
-        );
         // check for incoming up-special recovery attacks
         if fighter && !stopped {
             let status = reads.status_kind(enemy);
@@ -282,10 +257,7 @@ unsafe fn scan_incoming_fighter_attack(
         }
         // Startup tables use fighter-kind IDs only. Active geometry takes
         // precedence over a root-only warning, without proving future contact.
-        if !near
-            || !fighter
-            || stopped
-        {
+        if !fighter || stopped {
             continue;
         }
         // Check for imminent attacks from nearby opponents.
@@ -302,9 +274,6 @@ unsafe fn scan_incoming_fighter_attack(
         );
         if imminent {
             result = result.merge(IncomingAssessment::CatalogEstimate { source: Some(id), time: None });
-        }
-        if near && reads.status_kind(enemy) == kirby_assist_core::fighters::native_states::status::SPECIAL_S {
-            result = result.merge(IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true });
         }
     }
     result

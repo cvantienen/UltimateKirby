@@ -121,6 +121,15 @@ fn rename_seed(name: &str) -> Vec<u8> {
 }
 
 impl Catalog {
+    pub fn open_rename(&mut self, name: &str) {
+        self.mode = Mode::Name {
+            text: rename_seed(name),
+            cursor: 0,
+            picker: NamePicker::Alphabet,
+        };
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     /// Returns whether the catalog is currently active (not closed).
     pub fn active(&self) -> bool {
         !matches!(self.mode, Mode::Closed)
@@ -167,6 +176,7 @@ impl Catalog {
             self.mode = match self.mode {
                 Mode::Closed => Mode::Actions(0),
                 Mode::Actions(_) => Mode::Closed,
+                _ if self.assist => Mode::Closed,
                 _ => Mode::Actions(0),
             };
             return Event::None;
@@ -185,11 +195,7 @@ impl Catalog {
                 if pressed & A != 0 {
                     match *selected {
                         0 => {
-                            self.mode = Mode::Name {
-                                text: rename_seed(name),
-                                cursor: 0,
-                                picker: NamePicker::Alphabet,
-                            };
+                            self.open_rename(name);
                         }
                         1 => {
                             self.close();
@@ -284,7 +290,7 @@ impl Catalog {
         match &self.mode {
             Mode::Closed => vec![],
             Mode::Actions(selected) => {
-                let mut lines = vec!["LIST MANAGER | R3: Select | Actions: Back".into()];
+                let mut lines = vec!["LIST MANAGER | Hold L + R3 for actions".into()];
                 for (i, label) in [
                     "Rename option",
                     "Add blank option",
@@ -326,9 +332,13 @@ impl Catalog {
                 "Actions: Insert character / erase character".into(),
                 "Actions: Save name or Back; then Save sequence in editor".into(),
             ],
+            Mode::Delete if self.assist => vec![
+                "DELETE THIS REACTION RULE?".into(),
+                "Actions: Confirm selected item to delete, Back to cancel".into(),
+            ],
             Mode::Delete => vec![
                 "DELETE THIS OPTION FROM THE FIGHTER TOML FILE?".into(),
-                "R3: Confirm delete | Actions > Back: Cancel".into(),
+                "Actions: Confirm selected item to delete, Back to cancel".into(),
                 "A backup is created before file replacement.".into(),
             ],
         }

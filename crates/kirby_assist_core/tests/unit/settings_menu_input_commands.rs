@@ -22,7 +22,13 @@ impl MenuSelection {
             allow_editing,
             navigation: true,
         };
-        self.activate_menu_action(presets, &sample, label);
+        match label {
+            "Categories" => self.set_training_category(self.training_category),
+            "Ledge page" => self.open_page(MenuRow::LedgePage),
+            "Button bindings" => self.open_page(MenuRow::ButtonsPage),
+            "Assist settings" => self.open_page(MenuRow::ModesPage),
+            _ => self.activate_menu_action(presets, &sample, label),
+        }
         self.content_changed();
         sample.consume(MAPPER_L | EDITOR_OWNED_BUTTONS)
     }

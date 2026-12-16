@@ -1,0 +1,2429 @@
+fighter,profile,native_kind,category,item,value,startup,inclusive_active_spans,total,landing_lag
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Weight,106,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Walk speed,1.06,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Initial dash,1.68,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Run speed,2.18,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Air speed,0.92,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Gravity,0.11,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Fall speed,1.76,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Fast fall,2.816,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Short-hop height,**,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Full-hop height,**,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Standing grab reach (world units),13.2,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,stat,Shield-grab startup,11,,,,
+Banjo And Kazooie,banjo_and_kazooie,84,move,Jab 1,,4,4-6,27,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Neutral Air,,10/13/16/19/22/25/28/31,10-11 / 13-14 / 16-17 / 19-20 / 22-23 / 25-26 / 28-29 / 31-32,47,16
+Banjo And Kazooie,banjo_and_kazooie,84,move,Forward Air,,15,15-17 / 18,51,11
+Banjo And Kazooie,banjo_and_kazooie,84,move,Back Air,,8/12/16,8-9 / 12-13 / 16-17,43,18
+Banjo And Kazooie,banjo_and_kazooie,84,move,Up Air,,7/9,7-8 / 9-11,33,12
+Banjo And Kazooie,banjo_and_kazooie,84,move,Down Air,,15,15-17 / 18-45 / 1-2,56,27
+Banjo And Kazooie,banjo_and_kazooie,84,move,Forward Tilt,,7,7-9,28,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Up Tilt,,11,11-14,31,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Down Tilt,,12,12-17 / 18-21,37,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Dash Attack,,9,9-12 / 13-20,36,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Forward Smash,,19,19-21,52,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Down Smash,,13,13-17,46,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Grab,,7,7-8,36,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Dash Grab,,10,10-11,44,--
+Banjo And Kazooie,banjo_and_kazooie,84,move,Pivot Grab,,11,11-12,39,--
+Bayonetta,bayonetta,64,stat,Weight,81,,,,
+Bayonetta,bayonetta,64,stat,Walk speed,0.945,,,,
+Bayonetta,bayonetta,64,stat,Initial dash,1.936,,,,
+Bayonetta,bayonetta,64,stat,Run speed,1.76,,,,
+Bayonetta,bayonetta,64,stat,Air speed,1.019,,,,
+Bayonetta,bayonetta,64,stat,Gravity,0.12,,,,
+Bayonetta,bayonetta,64,stat,Fall speed,1.77,,,,
+Bayonetta,bayonetta,64,stat,Fast fall,2.832,,,,
+Bayonetta,bayonetta,64,stat,Short-hop height,21.35,,,,
+Bayonetta,bayonetta,64,stat,Full-hop height,39,,,,
+Bayonetta,bayonetta,64,stat,Standing grab reach (world units),12.5,,,,
+Bayonetta,bayonetta,64,stat,Shield-grab startup,11,,,,
+Bayonetta,bayonetta,64,move,Jab 1,,9,9-12,31,--
+Bayonetta,bayonetta,64,move,Back Air,,11,11-14,34,10
+Bayonetta,bayonetta,64,move,Down Air,,18,18-24 / 25-35 / 1-2,52,30
+Bayonetta,bayonetta,64,move,Up Tilt,,7/10/13,7-9 / 10-12 / 13-15,29,--
+Bayonetta,bayonetta,64,move,Down Tilt,,7,7-8,28,--
+Bayonetta,bayonetta,64,move,Dash Attack,,15,15-20 / 21-26,42,--
+Bayonetta,bayonetta,64,move,Forward Smash,,17,17-21,66,--
+Bayonetta,bayonetta,64,move,Up Smash,,18,18-19 / 20-21 / 22-23,64,--
+Bayonetta,bayonetta,64,move,Down Smash,,17/22,17-18 / 22 / 23-25,65,--
+Bayonetta,bayonetta,64,move,Grab,,7,7-8,37,--
+Bayonetta,bayonetta,64,move,Dash Grab,,10,10-11,45,--
+Bayonetta,bayonetta,64,move,Pivot Grab,,11,11-12,40,--
+Bowser,bowser,15,stat,Weight,135,,,,
+Bowser,bowser,15,stat,Walk speed,0.901,,,,
+Bowser,bowser,15,stat,Initial dash,2.255,,,,
+Bowser,bowser,15,stat,Run speed,1.971,,,,
+Bowser,bowser,15,stat,Air speed,1.155,,,,
+Bowser,bowser,15,stat,Gravity,0.125,,,,
+Bowser,bowser,15,stat,Fall speed,1.77,,,,
+Bowser,bowser,15,stat,Fast fall,2.832,,,,
+Bowser,bowser,15,stat,Short-hop height,15.7,,,,
+Bowser,bowser,15,stat,Full-hop height,33,,,,
+Bowser,bowser,15,stat,Standing grab reach (world units),20.0,,,,
+Bowser,bowser,15,stat,Shield-grab startup,12,,,,
+Bowser,bowser,15,move,Jab 1,,7,7-8,25,--
+Bowser,bowser,15,move,Neutral Air,,8/14/18/**,8-29 / 14-29 / 18-29 / 18-29,47,15
+Bowser,bowser,15,move,Forward Air,,11,11-14,41,14
+Bowser,bowser,15,move,Back Air,,9,9-11,44,24
+Bowser,bowser,15,move,Up Air,,9,9-13,44,17
+Bowser,bowser,15,move,Down Air,,17,17-24 / 25-49 / 1-6,77,34
+Bowser,bowser,15,move,Forward Tilt,,10,10-14,37,--
+Bowser,bowser,15,move,Up Tilt,,11,11-16,40,--
+Bowser,bowser,15,move,Down Tilt,,10/15,10-12 / 15-17,45,--
+Bowser,bowser,15,move,Dash Attack,,11,11-14 / 15-20,55,--
+Bowser,bowser,15,move,Forward Smash,,22,22-23 / 24-27,69,--
+Bowser,bowser,15,move,Up Smash,,16/37,16-23 / 37,57,--
+Bowser,bowser,15,move,Down Smash,,12/28,12-14 / 28-30,72,--
+Bowser,bowser,15,move,Grab,,8,8-10,40,--
+Bowser,bowser,15,move,Dash Grab,,11,11-13,48,--
+Bowser,bowser,15,move,Pivot Grab,,12,12-14,43,--
+Bowser Jr.,bowser_jr,58,stat,Weight,108,,,,
+Bowser Jr.,bowser_jr,58,stat,Walk speed,0.924,,,,
+Bowser Jr.,bowser_jr,58,stat,Initial dash,1.76,,,,
+Bowser Jr.,bowser_jr,58,stat,Run speed,1.566,,,,
+Bowser Jr.,bowser_jr,58,stat,Air speed,1.134,,,,
+Bowser Jr.,bowser_jr,58,stat,Gravity,0.092,,,,
+Bowser Jr.,bowser_jr,58,stat,Fall speed,1.65,,,,
+Bowser Jr.,bowser_jr,58,stat,Fast fall,2.64,,,,
+Bowser Jr.,bowser_jr,58,stat,Short-hop height,16.59,,,,
+Bowser Jr.,bowser_jr,58,stat,Full-hop height,34.4,,,,
+Bowser Jr.,bowser_jr,58,stat,Standing grab reach (world units),18.0,,,,
+Bowser Jr.,bowser_jr,58,stat,Shield-grab startup,15,,,,
+Bowser Jr.,bowser_jr,58,move,Jab 1,,4,4-5,19,--
+Bowser Jr.,bowser_jr,58,move,Neutral Air,,7,7-8 / 9-13 / 14-19,43,9
+Bowser Jr.,bowser_jr,58,move,Forward Air,,10,10-13 / 14-17 / 18-23 / 2,43,16
+Bowser Jr.,bowser_jr,58,move,Back Air,,12,12-13 / 14-18,45,14
+Bowser Jr.,bowser_jr,58,move,Up Air,,6,6-9 / 10-13,25,9
+Bowser Jr.,bowser_jr,58,move,Forward Tilt,,7,7-9,31,--
+Bowser Jr.,bowser_jr,58,move,Up Tilt,,7,7-14,30,--
+Bowser Jr.,bowser_jr,58,move,Down Tilt,,4/12/23,4-6 / 12-14 / 23-25,40,--
+Bowser Jr.,bowser_jr,58,move,Dash Attack,,8/11/14/17/20/25,8 / 11 / 14 / 17 / 20 / 25-26,47,--
+Bowser Jr.,bowser_jr,58,move,Forward Smash,,18/21/24/27/30/35,18 / 21 / 24 / 27 / 30 / 35-37,55,--
+Bowser Jr.,bowser_jr,58,move,Up Smash,,7/9/12/15/18/22,7-8 / 9 / 12 / 15 / 18 / 22-23,53,--
+Bowser Jr.,bowser_jr,58,move,Down Smash,,12,12-14,59,--
+Bowser Jr.,bowser_jr,58,move,Grab,,11,11-13,40,--
+Bowser Jr.,bowser_jr,58,move,Dash Grab,,14,14-16,48,--
+Bowser Jr.,bowser_jr,58,move,Pivot Grab,,15,15-17,43,--
+Byleth,byleth,86,stat,Weight,97,,,,
+Byleth,byleth,86,stat,Walk speed,0.97,,,,
+Byleth,byleth,86,stat,Initial dash,1.8,,,,
+Byleth,byleth,86,stat,Run speed,1.43,,,,
+Byleth,byleth,86,stat,Air speed,0.89,,,,
+Byleth,byleth,86,stat,Gravity,,,,,
+Byleth,byleth,86,stat,Fall speed,,,,,
+Byleth,byleth,86,stat,Fast fall,,,,,
+Byleth,byleth,86,stat,Short-hop height,,,,,
+Byleth,byleth,86,stat,Full-hop height,,,,,
+Byleth,byleth,86,stat,Standing grab reach (world units),12.3,,,,
+Byleth,byleth,86,stat,Shield-grab startup,10,,,,
+Byleth,byleth,86,move,Jab 1,,4,4-5,22,--
+Byleth,byleth,86,move,Forward Air,,12,12-13,39,11
+Byleth,byleth,86,move,Back Air,,13,13-14 / 15-17,46,13
+Byleth,byleth,86,move,Down Air,,22,22-24,59,28
+Byleth,byleth,86,move,Forward Tilt,,8,8-10,34,--
+Byleth,byleth,86,move,Up Tilt,,9,9-15,34,--
+Byleth,byleth,86,move,Down Tilt,,13,13-15,35,--
+Byleth,byleth,86,move,Dash Attack,,9,9-11,44,--
+Byleth,byleth,86,move,Forward Smash,,23,23-25,63,--
+Byleth,byleth,86,move,Down Smash,,19/29,19-21 / 29-31,74,--
+Byleth,byleth,86,move,Grab,,6,6-7,39,--
+Byleth,byleth,86,move,Dash Grab,,10,10-11,48,--
+Byleth,byleth,86,move,Pivot Grab,,11,11-12,42,--
+Captain Falcon,captain_falcon,11,stat,Weight,104,,,,
+Captain Falcon,captain_falcon,11,stat,Walk speed,0.987,,,,
+Captain Falcon,captain_falcon,11,stat,Initial dash,1.98,,,,
+Captain Falcon,captain_falcon,11,stat,Run speed,2.552,,,,
+Captain Falcon,captain_falcon,11,stat,Air speed,1.218,,,,
+Captain Falcon,captain_falcon,11,stat,Gravity,0.12,,,,
+Captain Falcon,captain_falcon,11,stat,Fall speed,1.865,,,,
+Captain Falcon,captain_falcon,11,stat,Fast fall,2.984,,,,
+Captain Falcon,captain_falcon,11,stat,Short-hop height,17.98,,,,
+Captain Falcon,captain_falcon,11,stat,Full-hop height,37.31,,,,
+Captain Falcon,captain_falcon,11,stat,Standing grab reach (world units),13.0,,,,
+Captain Falcon,captain_falcon,11,stat,Shield-grab startup,10,,,,
+Captain Falcon,captain_falcon,11,move,Jab 1,,3,3,17,--
+Captain Falcon,captain_falcon,11,move,Neutral Air,,7/13,7-8 / 13-15,39,7
+Captain Falcon,captain_falcon,11,move,Forward Air,,14,14 / 15-30,45,18
+Captain Falcon,captain_falcon,11,move,Back Air,,10,10-11 / 12-15,35,10
+Captain Falcon,captain_falcon,11,move,Up Air,,7,7-10 / 11-12,31,10
+Captain Falcon,captain_falcon,11,move,Down Air,,16,16-18,44,12
+Captain Falcon,captain_falcon,11,move,Forward Tilt,,7,7-10,29,--
+Captain Falcon,captain_falcon,11,move,Up Tilt,,14,14-17,36,--
+Captain Falcon,captain_falcon,11,move,Down Tilt,,11,11-12,34,--
+Captain Falcon,captain_falcon,11,move,Dash Attack,,7,7-9 / 10-16,34,--
+Captain Falcon,captain_falcon,11,move,Forward Smash,,19,19-22,59,--
+Captain Falcon,captain_falcon,11,move,Up Smash,,22/28,22 / 23 / 28-29,45,--
+Captain Falcon,captain_falcon,11,move,Down Smash,,19/29,19-20 / 29-30,48,--
+Captain Falcon,captain_falcon,11,move,Grab,,6,6-7,35,--
+Captain Falcon,captain_falcon,11,move,Dash Grab,,9,9-10,43,--
+Captain Falcon,captain_falcon,11,move,Pivot Grab,,10,10-11,38,--
+Charizard,charizard,38,stat,Weight,116,,,,
+Charizard,charizard,38,stat,Walk speed,1.187,,,,
+Charizard,charizard,38,stat,Initial dash,2.288,,,,
+Charizard,charizard,38,stat,Run speed,2.2,,,,
+Charizard,charizard,38,stat,Air speed,1.103,,,,
+Charizard,charizard,38,stat,Gravity,0.11,,,,
+Charizard,charizard,38,stat,Fall speed,1.52,,,,
+Charizard,charizard,38,stat,Fast fall,2.432,,,,
+Charizard,charizard,38,stat,Short-hop height,15.43,,,,
+Charizard,charizard,38,stat,Full-hop height,32,,,,
+Charizard,charizard,38,stat,Standing grab reach (world units),21.4,,,,
+Charizard,charizard,38,stat,Shield-grab startup,,,,,
+Charizard,charizard,38,move,Jab 1,,4,4-5,22,--
+Charizard,charizard,38,move,Neutral Air,,8,8-20,39,10
+Charizard,charizard,38,move,Forward Air,,8,8-9 / 10-12,45,19
+Charizard,charizard,38,move,Back Air,,14,14 / 15-16,45,20
+Charizard,charizard,38,move,Up Air,,12,12-15,45,13
+Charizard,charizard,38,move,Down Air,,18,18-21 / 22-25,51,21
+Charizard,charizard,38,move,Forward Tilt,,12,12-13,37,--
+Charizard,charizard,38,move,Up Tilt,,9,9-12,33,--
+Charizard,charizard,38,move,Down Tilt,,9,9-10,30,--
+Charizard,charizard,38,move,Dash Attack,,10,10-12 / 13-20,39,--
+Charizard,charizard,38,move,Forward Smash,,22,22 / 23-24,69,--
+Charizard,charizard,38,move,Up Smash,,6/14,6 / 7-9 / 14-19,46,--
+Charizard,charizard,38,move,Down Smash,,14,14-16,60,--
+Charizard,charizard,38,move,Grab,,8,8-10,39,--
+Charizard,charizard,38,move,Dash Grab,,11,11-13,45,--
+Charizard,charizard,38,move,Pivot Grab,,12,12-14,42,--
+Chrom,chrom,27,stat,Weight,95,,,,
+Chrom,chrom,27,stat,Walk speed,1.208,,,,
+Chrom,chrom,27,stat,Initial dash,2.2,,,,
+Chrom,chrom,27,stat,Run speed,2.145,,,,
+Chrom,chrom,27,stat,Air speed,1.302,,,,
+Chrom,chrom,27,stat,Gravity,0.114,,,,
+Chrom,chrom,27,stat,Fall speed,1.8,,,,
+Chrom,chrom,27,stat,Fast fall,2.88,,,,
+Chrom,chrom,27,stat,Short-hop height,13,,,,
+Chrom,chrom,27,stat,Full-hop height,30.97,,,,
+Chrom,chrom,27,stat,Standing grab reach (world units),14.2,,,,
+Chrom,chrom,27,stat,Shield-grab startup,11,,,,
+Chrom,chrom,27,move,Neutral Air,,6/15,6-7 / 15-21,45,9
+Chrom,chrom,27,move,Forward Air,,10,10-12,29,8
+Chrom,chrom,27,move,Back Air,,8,8-10,35,10
+Chrom,chrom,27,move,Up Air,,5,5-12,41,8
+Chrom,chrom,27,move,Down Air,,16,16-17,51,14
+Chrom,chrom,27,move,Forward Tilt,,8,8-10,33,--
+Chrom,chrom,27,move,Up Tilt,,6,6 / 7-8 / 9-11,38,--
+Chrom,chrom,27,move,Down Tilt,,7,7-8,21,--
+Chrom,chrom,27,move,Dash Attack,,13,13-16,45,--
+Chrom,chrom,27,move,Forward Smash,,13,13-14,53,--
+Chrom,chrom,27,move,Up Smash,,12/13/15/17/19/22,12 / 13 / 15 / 17 / 19 / 22-23,58,--
+Chrom,chrom,27,move,Down Smash,,6/21,6-7 / 21-22,62,--
+Chrom,chrom,27,move,Grab,,7,7-8,36,--
+Chrom,chrom,27,move,Dash Grab,,10,10-11,44,--
+Chrom,chrom,27,move,Pivot Grab,,11,11-12,39,--
+Cloud,cloud,62,stat,Weight,100,,,,
+Cloud,cloud,62,stat,Walk speed,1.155,,,,
+Cloud,cloud,62,stat,Initial dash,2.145,,,,
+Cloud,cloud,62,stat,Run speed,2.167,,,,
+Cloud,cloud,62,stat,Air speed,1.155,,,,
+Cloud,cloud,62,stat,Gravity,0.098,,,,
+Cloud,cloud,62,stat,Fall speed,1.68,,,,
+Cloud,cloud,62,stat,Fast fall,2.688,,,,
+Cloud,cloud,62,stat,Short-hop height,17,,,,
+Cloud,cloud,62,stat,Full-hop height,32.5,,,,
+Cloud,cloud,62,stat,Standing grab reach (world units),12.0,,,,
+Cloud,cloud,62,stat,Shield-grab startup,13,,,,
+Cloud,cloud,62,move,Jab 1,,4,4-5,29,--
+Cloud,cloud,62,move,Neutral Air,,5,5-15,38,9
+Cloud,cloud,62,move,Forward Air,,18,18-19 / 20-25,53,11
+Cloud,cloud,62,move,Back Air,,11,11-12,42,8
+Cloud,cloud,62,move,Up Air,,8,8-9 / 10-23,44,9
+Cloud,cloud,62,move,Down Air,,11,11-13 / 14-39,64,16
+Cloud,cloud,62,move,Forward Tilt,,9,9-10,35,--
+Cloud,cloud,62,move,Up Tilt,,6,6-9,32,--
+Cloud,cloud,62,move,Down Tilt,,7,7-8 / 9-17,40,--
+Cloud,cloud,62,move,Dash Attack,,9,9-13 / 14-18,45,--
+Cloud,cloud,62,move,Forward Smash,,19/24/28,19 / 24 / 28,66,--
+Cloud,cloud,62,move,Up Smash,,12,12 / 13-14 / 15-16,45,--
+Cloud,cloud,62,move,Down Smash,,8/21,8-9 / 21-23,49,--
+Cloud,cloud,62,move,Grab,,9,9-10,36,--
+Cloud,cloud,62,move,Dash Grab,,12,12-13,44,--
+Cloud,cloud,62,move,Pivot Grab,,13,13-14,39,--
+Corrin,corrin,63,stat,Weight,98,,,,
+Corrin,corrin,63,stat,Walk speed,1.208,,,,
+Corrin,corrin,63,stat,Initial dash,1.892,,,,
+Corrin,corrin,63,stat,Run speed,1.595,,,,
+Corrin,corrin,63,stat,Air speed,1.019,,,,
+Corrin,corrin,63,stat,Gravity,0.092,,,,
+Corrin,corrin,63,stat,Fall speed,1.65,,,,
+Corrin,corrin,63,stat,Fast fall,2.64,,,,
+Corrin,corrin,63,stat,Short-hop height,16,,,,
+Corrin,corrin,63,stat,Full-hop height,33,,,,
+Corrin,corrin,63,stat,Standing grab reach (world units),11.8,,,,
+Corrin,corrin,63,stat,Shield-grab startup,11,,,,
+Corrin,corrin,63,move,Jab 1,,5,5-6,27,--
+Corrin,corrin,63,move,Neutral Air,,6,6-7 / 8-19,46,10
+Corrin,corrin,63,move,Forward Air,,9,9-12,35,8
+Corrin,corrin,63,move,Back Air,,13,13 / 14-16,41,13
+Corrin,corrin,63,move,Up Air,,7,7-12,37,9
+Corrin,corrin,63,move,Forward Tilt,,8,8-9,34,--
+Corrin,corrin,63,move,Up Tilt,,7,7-8 / 9-16,35,--
+Corrin,corrin,63,move,Down Tilt,,5,5-7,30,--
+Corrin,corrin,63,move,Dash Attack,,12/14/16/18/20/23,12 / 14 / 16 / 18 / 20 / 23,49,--
+Corrin,corrin,63,move,Up Smash,,13,13-17,51,--
+Corrin,corrin,63,move,Down Smash,,13,13-15,48,--
+Corrin,corrin,63,move,Grab,,7,7-8,36,--
+Corrin,corrin,63,move,Dash Grab,,10,10-11,44,--
+Corrin,corrin,63,move,Pivot Grab,,11,11-12,39,--
+Daisy,daisy,14,stat,Weight,89,,,,
+Daisy,daisy,14,stat,Walk speed,0.924,,,,
+Daisy,daisy,14,stat,Initial dash,1.826,,,,
+Daisy,daisy,14,stat,Run speed,1.595,,,,
+Daisy,daisy,14,stat,Air speed,1.029,,,,
+Daisy,daisy,14,stat,Gravity,0.07,,,,
+Daisy,daisy,14,stat,Fall speed,1.19,,,,
+Daisy,daisy,14,stat,Fast fall,1.904,,,,
+Daisy,daisy,14,stat,Short-hop height,14.5,,,,
+Daisy,daisy,14,stat,Full-hop height,30.03,,,,
+Daisy,daisy,14,stat,Standing grab reach (world units),12.0,,,,
+Daisy,daisy,14,stat,Shield-grab startup,10,,,,
+Daisy,daisy,14,move,Jab 1,,2,2,27,--
+Daisy,daisy,14,move,Neutral Air,,5,5-8 / 9-19,48,7
+Daisy,daisy,14,move,Forward Air,,16,16-20,57,13
+Daisy,daisy,14,move,Back Air,,6,6-7,53,11
+Daisy,daisy,14,move,Up Air,,10/15,10 / 11 / 12-13 / 15 / 16-19,45,7
+Daisy,daisy,14,move,Down Air,,12/18/24/30,12-13 / 18-19 / 24-25 / 30-31,38,8
+Daisy,daisy,14,move,Forward Tilt,,7,7 / 8-9 / 10-15,36,--
+Daisy,daisy,14,move,Up Tilt,,9,9-13,37,--
+Daisy,daisy,14,move,Down Tilt,,8,8-9,23,--
+Daisy,daisy,14,move,Dash Attack,,6/17,6-9 / 17-19,37,--
+Daisy,daisy,14,move,Forward Smash,,15,15-17 / 15-17 / 15-17,45,--
+Daisy,daisy,14,move,Up Smash,,14,14-16 / 17-20,44,--
+Daisy,daisy,14,move,Down Smash,,6/10/14/18/22/26/30,6-7 / 10-11 / 14-15 / 18-19 / 22-23 / 26-27 / 30-31,54,--
+Daisy,daisy,14,move,Grab,,6,6-7,36,--
+Daisy,daisy,14,move,Dash Grab,,9,9-10,44,--
+Daisy,daisy,14,move,Pivot Grab,,10,10-11,39,--
+Dark Pit,dark_pit,31,stat,Weight,96,,,,
+Dark Pit,dark_pit,31,stat,Walk speed,1.259,,,,
+Dark Pit,dark_pit,31,stat,Initial dash,2.09,,,,
+Dark Pit,dark_pit,31,stat,Run speed,1.828,,,,
+Dark Pit,dark_pit,31,stat,Air speed,0.935,,,,
+Dark Pit,dark_pit,31,stat,Gravity,0.081,,,,
+Dark Pit,dark_pit,31,stat,Fall speed,1.48,,,,
+Dark Pit,dark_pit,31,stat,Fast fall,2.368,,,,
+Dark Pit,dark_pit,31,stat,Short-hop height,14.96,,,,
+Dark Pit,dark_pit,31,stat,Full-hop height,31,,,,
+Dark Pit,dark_pit,31,stat,Standing grab reach (world units),13.0,,,,
+Dark Pit,dark_pit,31,stat,Shield-grab startup,10,,,,
+Dark Pit,dark_pit,31,move,Jab 1,,4,4-5,25,--
+Dark Pit,dark_pit,31,move,Neutral Air,,4/7/10/13/16/19/22/25,4-5 / 7-8 / 10-11 / 13-14 / 16-17 / 19-20 / 22-23 / 25,54,14
+Dark Pit,dark_pit,31,move,Forward Air,,11/14/18,11-12 / 14-15 / 18-19,46,12
+Dark Pit,dark_pit,31,move,Back Air,,10,10-12,40,8
+Dark Pit,dark_pit,31,move,Up Air,,10/13/16/19/22,10-12 / 13-15 / 16-18 / 19-21 / 22-23,40,14
+Dark Pit,dark_pit,31,move,Down Air,,10,10 / 11-12,36,12
+Dark Pit,dark_pit,31,move,Forward Tilt,,10,10-14,39,--
+Dark Pit,dark_pit,31,move,Up Tilt,,6/15,6-8 / 15-16,32,--
+Dark Pit,dark_pit,31,move,Down Tilt,,6,6-7,25,--
+Dark Pit,dark_pit,31,move,Dash Attack,,7,7-9,38,--
+Dark Pit,dark_pit,31,move,Forward Smash,,10/21,10 / 21-22,54,--
+Dark Pit,dark_pit,31,move,Up Smash,,6/7/10/18,6 / 7 / 10 / 18,51,--
+Dark Pit,dark_pit,31,move,Down Smash,,5/18,5-6 / 18-20,40,--
+Dark Pit,dark_pit,31,move,Grab,,6,6-7,34,--
+Dark Pit,dark_pit,31,move,Dash Grab,,9,9-10,42,--
+Dark Pit,dark_pit,31,move,Pivot Grab,,10,10-11,37,--
+Dark Samus,dark_samus,4,stat,Weight,108,,,,
+Dark Samus,dark_samus,4,stat,Walk speed,1.115,,,,
+Dark Samus,dark_samus,4,stat,Initial dash,1.87,,,,
+Dark Samus,dark_samus,4,stat,Run speed,1.654,,,,
+Dark Samus,dark_samus,4,stat,Air speed,1.103,,,,
+Dark Samus,dark_samus,4,stat,Gravity,0.075,,,,
+Dark Samus,dark_samus,4,stat,Fall speed,1.33,,,,
+Dark Samus,dark_samus,4,stat,Fast fall,2.128,,,,
+Dark Samus,dark_samus,4,stat,Short-hop height,18,,,,
+Dark Samus,dark_samus,4,stat,Full-hop height,37,,,,
+Dark Samus,dark_samus,4,stat,Standing grab reach (world units),42.2,,,,
+Dark Samus,dark_samus,4,stat,Shield-grab startup,19,,,,
+Dark Samus,dark_samus,4,move,Jab 1,,3,3-4,17,--
+Dark Samus,dark_samus,4,move,Neutral Air,,8/14,8-11 / 14-15 / 16-22,45,9
+Dark Samus,dark_samus,4,move,Forward Air,,6/12/18/24/30,6-7 / 12-13 / 18-19 / 24-25 / 30-31,59,14
+Dark Samus,dark_samus,4,move,Back Air,,9,9-10 / 11-14,41,14
+Dark Samus,dark_samus,4,move,Down Air,,17,17-18 / 19-21 / 22-23,48,12
+Dark Samus,dark_samus,4,move,Forward Tilt,,8,8-10,33,--
+Dark Samus,dark_samus,4,move,Up Tilt,,15,15-18,39,--
+Dark Samus,dark_samus,4,move,Down Tilt,,6,6-8,44,--
+Dark Samus,dark_samus,4,move,Dash Attack,,8,8-9 / 10-13 / 14-18,41,--
+Dark Samus,dark_samus,4,move,Forward Smash,,10,10-11,48,--
+Dark Samus,dark_samus,4,move,Up Smash,,11/15/19/23/27,11-12 / 15-16 / 19-20 / 23-24 / 27-28,56,--
+Dark Samus,dark_samus,4,move,Down Smash,,9/17,9-10 / 17-18,44,--
+Dark Samus,dark_samus,4,move,Grab,,15,15-22,59,--
+Dark Samus,dark_samus,4,move,Dash Grab,,17,17-24,67,--
+Dark Samus,dark_samus,4,move,Pivot Grab,,18,18-25,62,--
+Diddy Kong,diddy_kong,39,stat,Weight,90,,,,
+Diddy Kong,diddy_kong,39,stat,Walk speed,1.313,,,,
+Diddy Kong,diddy_kong,39,stat,Initial dash,2.09,,,,
+Diddy Kong,diddy_kong,39,stat,Run speed,2.006,,,,
+Diddy Kong,diddy_kong,39,stat,Air speed,0.924,,,,
+Diddy Kong,diddy_kong,39,stat,Gravity,0.125,,,,
+Diddy Kong,diddy_kong,39,stat,Fall speed,1.75,,,,
+Diddy Kong,diddy_kong,39,stat,Fast fall,2.8,,,,
+Diddy Kong,diddy_kong,39,stat,Short-hop height,19.9,,,,
+Diddy Kong,diddy_kong,39,stat,Full-hop height,41.21,,,,
+Diddy Kong,diddy_kong,39,stat,Standing grab reach (world units),11.5,,,,
+Diddy Kong,diddy_kong,39,stat,Shield-grab startup,11,,,,
+Diddy Kong,diddy_kong,39,move,Jab 1,,3,3,19,--
+Diddy Kong,diddy_kong,39,move,Neutral Air,,8,8-20,48,8
+Diddy Kong,diddy_kong,39,move,Forward Air,,6,6-9 / 10-16,46,16
+Diddy Kong,diddy_kong,39,move,Back Air,,5,5-8,30,7
+Diddy Kong,diddy_kong,39,move,Up Air,,4,4-7,36,9
+Diddy Kong,diddy_kong,39,move,Down Air,,15,15-16,46,17
+Diddy Kong,diddy_kong,39,move,Forward Tilt,,10,10-11 / 12 / 13-16,36,--
+Diddy Kong,diddy_kong,39,move,Up Tilt,,6,6-11,29,--
+Diddy Kong,diddy_kong,39,move,Down Tilt,,4,4-5,18,--
+Diddy Kong,diddy_kong,39,move,Dash Attack,,8/16/22,8-9 / 16-17 / 22-23,40,--
+Diddy Kong,diddy_kong,39,move,Forward Smash,,12/21,12 / 13 / 21-23,50,--
+Diddy Kong,diddy_kong,39,move,Up Smash,,5/12/19,5 / 6-8 / 12-14 / 15 / 19-23,53,--
+Diddy Kong,diddy_kong,39,move,Down Smash,,7/12,7-8 / 12-13,50,--
+Diddy Kong,diddy_kong,39,move,Grab,,7,7-8,36,--
+Diddy Kong,diddy_kong,39,move,Dash Grab,,10,10-11,44,--
+Diddy Kong,diddy_kong,39,move,Pivot Grab,,11,11-12,39,--
+Donkey Kong,donkey_kong,1,stat,Weight,127,,,,
+Donkey Kong,donkey_kong,1,stat,Walk speed,1.365,,,,
+Donkey Kong,donkey_kong,1,stat,Initial dash,2.09,,,,
+Donkey Kong,donkey_kong,1,stat,Run speed,1.873,,,,
+Donkey Kong,donkey_kong,1,stat,Air speed,1.208,,,,
+Donkey Kong,donkey_kong,1,stat,Gravity,0.085,,,,
+Donkey Kong,donkey_kong,1,stat,Fall speed,1.63,,,,
+Donkey Kong,donkey_kong,1,stat,Fast fall,2.608,,,,
+Donkey Kong,donkey_kong,1,stat,Short-hop height,17.3,,,,
+Donkey Kong,donkey_kong,1,stat,Full-hop height,34,,,,
+Donkey Kong,donkey_kong,1,stat,Standing grab reach (world units),19.5,,,,
+Donkey Kong,donkey_kong,1,stat,Shield-grab startup,12,,,,
+Donkey Kong,donkey_kong,1,move,Jab 1,,5,5-6,24,--
+Donkey Kong,donkey_kong,1,move,Neutral Air,,10,10-13 / 14-26,38,10
+Donkey Kong,donkey_kong,1,move,Forward Air,,18,18-20 / 21-23,55,17
+Donkey Kong,donkey_kong,1,move,Back Air,,7,7-8 / 9-16,31,11
+Donkey Kong,donkey_kong,1,move,Up Air,,6,6-10,37,15
+Donkey Kong,donkey_kong,1,move,Down Air,,14,14-16,54,14
+Donkey Kong,donkey_kong,1,move,Forward Tilt,,7,7-9,34,--
+Donkey Kong,donkey_kong,1,move,Up Tilt,,5,5-11,38,--
+Donkey Kong,donkey_kong,1,move,Down Tilt,,6,6-7,24,--
+Donkey Kong,donkey_kong,1,move,Dash Attack,,9,9-12 / 13-24,34,--
+Donkey Kong,donkey_kong,1,move,Forward Smash,,22,22-23,54,--
+Donkey Kong,donkey_kong,1,move,Up Smash,,14,14-15,49,--
+Donkey Kong,donkey_kong,1,move,Down Smash,,11,11-12 / 13-14,55,--
+Donkey Kong,donkey_kong,1,move,Grab,,8,8-10,38,--
+Donkey Kong,donkey_kong,1,move,Dash Grab,,11,11-13,46,--
+Donkey Kong,donkey_kong,1,move,Pivot Grab,,12,12-14,41,--
+Dr. Mario,dr_mario,18,stat,Weight,98,,,,
+Dr. Mario,dr_mario,18,stat,Walk speed,0.917301,,,,
+Dr. Mario,dr_mario,18,stat,Initial dash,1.5375712,,,,
+Dr. Mario,dr_mario,18,stat,Run speed,1.397792,,,,
+Dr. Mario,dr_mario,18,stat,Air speed,0.9238784,,,,
+Dr. Mario,dr_mario,18,stat,Gravity,0.087,,,,
+Dr. Mario,dr_mario,18,stat,Fall speed,1.5,,,,
+Dr. Mario,dr_mario,18,stat,Fast fall,2.4,,,,
+Dr. Mario,dr_mario,18,stat,Short-hop height,17.54,,,,
+Dr. Mario,dr_mario,18,stat,Full-hop height,30.8805,,,,
+Dr. Mario,dr_mario,18,stat,Standing grab reach (world units),12.0,,,,
+Dr. Mario,dr_mario,18,stat,Shield-grab startup,10,,,,
+Dr. Mario,dr_mario,18,move,Jab 1,,2,2-3,19,--
+Dr. Mario,dr_mario,18,move,Neutral Air,,3,3-10 / 11-27,45,7
+Dr. Mario,dr_mario,18,move,Forward Air,,16,16 / 17-20 / 21,59,17
+Dr. Mario,dr_mario,18,move,Back Air,,6,6-8 / 9-13,33,10
+Dr. Mario,dr_mario,18,move,Up Air,,4,4-7,30,8
+Dr. Mario,dr_mario,18,move,Down Air,,14,14-17,42,13
+Dr. Mario,dr_mario,18,move,Forward Tilt,,5,5-7,25,--
+Dr. Mario,dr_mario,18,move,Up Tilt,,5,5-11,29,--
+Dr. Mario,dr_mario,18,move,Down Tilt,,5,5-7,27,--
+Dr. Mario,dr_mario,18,move,Dash Attack,,6,6-9 / 10-25,37,--
+Dr. Mario,dr_mario,18,move,Forward Smash,,15,15-17,47,--
+Dr. Mario,dr_mario,18,move,Up Smash,,9,9-13,39,--
+Dr. Mario,dr_mario,18,move,Down Smash,,5/14,5-6 / 14,43,--
+Dr. Mario,dr_mario,18,move,Grab,,6,6-7,34,--
+Dr. Mario,dr_mario,18,move,Dash Grab,,9,9-10,42,--
+Dr. Mario,dr_mario,18,move,Pivot Grab,,10,10-11,36,--
+Duck Hunt,duck_hunt,59,stat,Weight,86,,,,
+Duck Hunt,duck_hunt,59,stat,Walk speed,1.213,,,,
+Duck Hunt,duck_hunt,59,stat,Initial dash,1.76,,,,
+Duck Hunt,duck_hunt,59,stat,Run speed,1.793,,,,
+Duck Hunt,duck_hunt,59,stat,Air speed,1.155,,,,
+Duck Hunt,duck_hunt,59,stat,Gravity,0.076,,,,
+Duck Hunt,duck_hunt,59,stat,Fall speed,1.65,,,,
+Duck Hunt,duck_hunt,59,stat,Fast fall,2.64,,,,
+Duck Hunt,duck_hunt,59,stat,Short-hop height,16.48,,,,
+Duck Hunt,duck_hunt,59,stat,Full-hop height,34,,,,
+Duck Hunt,duck_hunt,59,stat,Standing grab reach (world units),14.5,,,,
+Duck Hunt,duck_hunt,59,stat,Shield-grab startup,10,,,,
+Duck Hunt,duck_hunt,59,move,Jab 1,,4,4,25,--
+Duck Hunt,duck_hunt,59,move,Neutral Air,,6,6-8 / 9-37,55,10
+Duck Hunt,duck_hunt,59,move,Forward Air,,7,7 / 8-9 / 10-11,44,9
+Duck Hunt,duck_hunt,59,move,Back Air,,7,7-8 / 9-10,41,14
+Duck Hunt,duck_hunt,59,move,Up Air,,6/12/20,6-7 / 12-13 / 20-21,39,11
+Duck Hunt,duck_hunt,59,move,Down Air,,14/20,14-15 / 20-21,49,15
+Duck Hunt,duck_hunt,59,move,Forward Tilt,,8,8-11,31,--
+Duck Hunt,duck_hunt,59,move,Up Tilt,,7,7-11,27,--
+Duck Hunt,duck_hunt,59,move,Down Tilt,,6,6-7,27,--
+Duck Hunt,duck_hunt,59,move,Dash Attack,,10,10-13 / 14-19,43,--
+Duck Hunt,duck_hunt,59,move,Forward Smash,,17/23/29,17-18 / 23-24 / 29-30,66,--
+Duck Hunt,duck_hunt,59,move,Up Smash,,12/20/28,12-13 / 20-21 / 28-29,57,--
+Duck Hunt,duck_hunt,59,move,Down Smash,,12/20/28,12-13 / 20-21 / 28-29,57,--
+Duck Hunt,duck_hunt,59,move,Grab,,6,6-7,34,--
+Duck Hunt,duck_hunt,59,move,Dash Grab,,9,9-10,42,--
+Duck Hunt,duck_hunt,59,move,Pivot Grab,,10,10-11,37,--
+Falco,falco,20,stat,Weight,82,,,,
+Falco,falco,20,stat,Walk speed,1.344,,,,
+Falco,falco,20,stat,Initial dash,2.035,,,,
+Falco,falco,20,stat,Run speed,1.619,,,,
+Falco,falco,20,stat,Air speed,0.977,,,,
+Falco,falco,20,stat,Gravity,0.13,,,,
+Falco,falco,20,stat,Fall speed,1.8,,,,
+Falco,falco,20,stat,Fast fall,2.88,,,,
+Falco,falco,20,stat,Short-hop height,17.34,,,,
+Falco,falco,20,stat,Full-hop height,50.51,,,,
+Falco,falco,20,stat,Standing grab reach (world units),12.0,,,,
+Falco,falco,20,stat,Shield-grab startup,10,,,,
+Falco,falco,20,move,Jab 1,,2,2,22,--
+Falco,falco,20,move,Neutral Air,,3/6/10/17,3-5 / 6-9 / 10-13 / 17-18,46,9
+Falco,falco,20,move,Back Air,,9,9-10 / 11-16,37,13
+Falco,falco,20,move,Up Air,,7,7-11,33,9
+Falco,falco,20,move,Down Air,,10,10-14 / 15-24,43,11
+Falco,falco,20,move,Forward Tilt,,6,6-8,24,--
+Falco,falco,20,move,Up Tilt,,5/12,5 / 6-9 / 12 / 13-16,29,--
+Falco,falco,20,move,Down Tilt,,8,8-10,29,--
+Falco,falco,20,move,Dash Attack,,8,8-11 / 12-18,39,--
+Falco,falco,20,move,Forward Smash,,17,17-19 / 20,48,--
+Falco,falco,20,move,Up Smash,,7/13,7 / 8-12 / 13-20,49,--
+Falco,falco,20,move,Down Smash,,8,8-10,46,--
+Falco,falco,20,move,Grab,,6,6-7,34,--
+Falco,falco,20,move,Dash Grab,,9,9-10,42,--
+Falco,falco,20,move,Pivot Grab,,10,10-11,37,--
+Fox,fox,7,stat,Weight,77,,,,
+Fox,fox,7,stat,Walk speed,1.523,,,,
+Fox,fox,7,stat,Initial dash,2.09,,,,
+Fox,fox,7,stat,Run speed,2.402,,,,
+Fox,fox,7,stat,Air speed,1.11,,,,
+Fox,fox,7,stat,Gravity,0.23,,,,
+Fox,fox,7,stat,Fall speed,2.1,,,,
+Fox,fox,7,stat,Fast fall,3.36,,,,
+Fox,fox,7,stat,Short-hop height,16.4,,,,
+Fox,fox,7,stat,Full-hop height,35,,,,
+Fox,fox,7,stat,Standing grab reach (world units),11.0,,,,
+Fox,fox,7,stat,Shield-grab startup,10,,,,
+Fox,fox,7,move,Jab 1,,2,2,17,--
+Fox,fox,7,move,Neutral Air,,4,4-6 / 7-23,38,7
+Fox,fox,7,move,Forward Air,,7/11/16/21/26,7-8 / 11-12 / 16-17 / 21-22 / 26-27,43,18
+Fox,fox,7,move,Back Air,,9,9-11,48,9
+Fox,fox,7,move,Up Air,,9/12,9-10 / 12-13,35,13
+Fox,fox,7,move,Forward Tilt,,6,6-8,23,--
+Fox,fox,7,move,Up Tilt,,3,3-5 / 6-7,27,--
+Fox,fox,7,move,Down Tilt,,7,7-8,27,--
+Fox,fox,7,move,Dash Attack,,4,4-7 / 8-15,31,--
+Fox,fox,7,move,Forward Smash,,13,13-14 / 15-16,45,--
+Fox,fox,7,move,Up Smash,,8,8-9 / 10-11,55,--
+Fox,fox,7,move,Down Smash,,6,6-7,52,--
+Fox,fox,7,move,Grab,,6,6-7,36,--
+Fox,fox,7,move,Dash Grab,,10,10-11,44,--
+Fox,fox,7,move,Pivot Grab,,11,11-12,39,--
+Ganondorf,ganondorf,24,stat,Weight,118,,,,
+Ganondorf,ganondorf,24,stat,Walk speed,0.767,,,,
+Ganondorf,ganondorf,24,stat,Initial dash,1.87,,,,
+Ganondorf,ganondorf,24,stat,Run speed,1.34,,,,
+Ganondorf,ganondorf,24,stat,Air speed,0.83,,,,
+Ganondorf,ganondorf,24,stat,Gravity,0.108,,,,
+Ganondorf,ganondorf,24,stat,Fall speed,1.65,,,,
+Ganondorf,ganondorf,24,stat,Fast fall,2.64,,,,
+Ganondorf,ganondorf,24,stat,Short-hop height,12.24,,,,
+Ganondorf,ganondorf,24,stat,Full-hop height,25.49,,,,
+Ganondorf,ganondorf,24,stat,Standing grab reach (world units),14.0,,,,
+Ganondorf,ganondorf,24,stat,Shield-grab startup,12,,,,
+Ganondorf,ganondorf,24,move,Neutral Air,,7/17,7-8 / 9-12 / 17-18 / 19-26,40,10
+Ganondorf,ganondorf,24,move,Forward Air,,14,14-19,44,13
+Ganondorf,ganondorf,24,move,Back Air,,10,10-12,35,11
+Ganondorf,ganondorf,24,move,Down Air,,16,16-18,44,16
+Ganondorf,ganondorf,24,move,Forward Tilt,,10,10-12,39,--
+Ganondorf,ganondorf,24,move,Down Tilt,,10,10-12,35,--
+Ganondorf,ganondorf,24,move,Dash Attack,,10,10-12 / 13-19,37,--
+Ganondorf,ganondorf,24,move,Forward Smash,,29,29-31,69,--
+Ganondorf,ganondorf,24,move,Up Smash,,20,20-25,61,--
+Ganondorf,ganondorf,24,move,Down Smash,,15/35,15-18 / 35-38,59,--
+Ganondorf,ganondorf,24,move,Grab,,8,8-10,38,--
+Ganondorf,ganondorf,24,move,Dash Grab,,11,11-13,46,--
+Ganondorf,ganondorf,24,move,Pivot Grab,,12,12-14,41,--
+Greninja,greninja,53,stat,Weight,88,,,,
+Greninja,greninja,53,stat,Walk speed,1.502,,,,
+Greninja,greninja,53,stat,Initial dash,2.178,,,,
+Greninja,greninja,53,stat,Run speed,2.288,,,,
+Greninja,greninja,53,stat,Air speed,1.239,,,,
+Greninja,greninja,53,stat,Gravity,0.18,,,,
+Greninja,greninja,53,stat,Fall speed,1.85,,,,
+Greninja,greninja,53,stat,Fast fall,2.96,,,,
+Greninja,greninja,53,stat,Short-hop height,22.11,,,,
+Greninja,greninja,53,stat,Full-hop height,46,,,,
+Greninja,greninja,53,stat,Standing grab reach (world units),18.5,,,,
+Greninja,greninja,53,stat,Shield-grab startup,14,,,,
+Greninja,greninja,53,move,Jab 1,,3,3,21,--
+Greninja,greninja,53,move,Neutral Air,,12,12-13 / 14-19,52,7
+Greninja,greninja,53,move,Forward Air,,16,16-17,54,11
+Greninja,greninja,53,move,Back Air,,5/7/11,5 / 7 / 11-14,40,10
+Greninja,greninja,53,move,Up Air,,7/10/13/16/19/22,7-8 / 10-11 / 13-14 / 16-17 / 19-20 / 22,41,14
+Greninja,greninja,53,move,Down Air,,17,17-19 / 20-45,51,30
+Greninja,greninja,53,move,Forward Tilt,,10,10-12,32,--
+Greninja,greninja,53,move,Up Tilt,,9,9-12,32,--
+Greninja,greninja,53,move,Down Tilt,,5,5-6,22,--
+Greninja,greninja,53,move,Dash Attack,,7,7-11,28,--
+Greninja,greninja,53,move,Forward Smash,,13,13-15,49,--
+Greninja,greninja,53,move,Up Smash,,12/18,12-17 / 18 / 19-20 / 21,51,--
+Greninja,greninja,53,move,Down Smash,,11,11-12 / 13,49,--
+Greninja,greninja,53,move,Grab,,10,10-11,38,--
+Greninja,greninja,53,move,Dash Grab,,13,13-14,46,--
+Greninja,greninja,53,move,Pivot Grab,,14,14-15,41,--
+Hero,hero,83,stat,Weight,101,,,,
+Hero,hero,83,stat,Walk speed,0.98,,,,
+Hero,hero,83,stat,Initial dash,1.9,,,,
+Hero,hero,83,stat,Run speed,1.84,,,,
+Hero,hero,83,stat,Air speed,1.01,,,,
+Hero,hero,83,stat,Gravity,0.094,,,,
+Hero,hero,83,stat,Fall speed,1.57,,,,
+Hero,hero,83,stat,Fast fall,2.512,,,,
+Hero,hero,83,stat,Short-hop height,**,,,,
+Hero,hero,83,stat,Full-hop height,**,,,,
+Hero,hero,83,stat,Standing grab reach (world units),10.3,,,,
+Hero,hero,83,stat,Shield-grab startup,10,,,,
+Hero,hero,83,move,Jab 1,,6,6-7,25,--
+Hero,hero,83,move,Neutral Air,,8,8-16,45,10
+Hero,hero,83,move,Forward Air,,14,14-17,42,12
+Hero,hero,83,move,Back Air,,18,18-20,47,14
+Hero,hero,83,move,Up Air,,6,6-10,32,8
+Hero,hero,83,move,Down Air,,16,16-18 / 19-24,62,18
+Hero,hero,83,move,Up Tilt,,8,8-9 / 10-11,41,--
+Hero,hero,83,move,Down Tilt,,6,6-10,32,--
+Hero,hero,83,move,Dash Attack,,21,21 / 22-23,51,--
+Hero,hero,83,move,Forward Smash,,17,17-19,65,--
+Hero,hero,83,move,Up Smash,,13,13-17,53,--
+Hero,hero,83,move,Down Smash,,9/20,9-10 / 20-21,55,--
+Hero,hero,83,move,Grab,,6,6-7,34,--
+Hero,hero,83,move,Dash Grab,,9,9-10,42,--
+Hero,hero,83,move,Pivot Grab,,10,10-11,37,--
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Weight,92,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Walk speed,1.1088,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Initial dash,1.68,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Run speed,1.683,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Air speed,0.83,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Gravity,0.082,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Fall speed,1.3,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Fast fall,2.08,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Short-hop height,16.75,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Full-hop height,34.69,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Standing grab reach (world units),10.0,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,stat,Shield-grab startup,12,,,,
+Ice Climbers (Nana),ice_climbers_nana,76,move,Jab 1,,4,4-5,27,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Neutral Air,,6,6-23,45,7
+Ice Climbers (Nana),ice_climbers_nana,76,move,Forward Air,,19,19-20,56,10
+Ice Climbers (Nana),ice_climbers_nana,76,move,Back Air,,8,8-11,35,7
+Ice Climbers (Nana),ice_climbers_nana,76,move,Up Air,,7,7-11,35,14
+Ice Climbers (Nana),ice_climbers_nana,76,move,Down Air,,12,12-51,63,20
+Ice Climbers (Nana),ice_climbers_nana,76,move,Forward Tilt,,9,9-10,29,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Up Tilt,,8/11/14/17/20/23/27,8-9 / 11-12 / 14-15 / 17-18 / 20-21 / 23-24 / 27,48,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Down Tilt,,8,8-11,30,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Dash Attack,,9,9-12,39,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Forward Smash,,11,11-13,46,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Up Smash,,12,12-17,49,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Down Smash,,9/16,9-11 / 16,40,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Grab,,8,8-9,39,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Dash Grab,,10,10-11,47,--
+Ice Climbers (Nana),ice_climbers_nana,76,move,Pivot Grab,,10,10-11,40,--
+Ice Climbers (Popo),ice_climbers,75,stat,Weight,92,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Walk speed,1.008,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Initial dash,1.68,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Run speed,1.53,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Air speed,0.83,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Gravity,0.082,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Fall speed,1.3,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Fast fall,2.08,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Short-hop height,16.75,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Full-hop height,34.69,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Standing grab reach (world units),10.0,,,,
+Ice Climbers (Popo),ice_climbers,75,stat,Shield-grab startup,12,,,,
+Ice Climbers (Popo),ice_climbers,75,move,Jab 1,,4,4-5,27,--
+Ice Climbers (Popo),ice_climbers,75,move,Neutral Air,,6,6-23,45,7
+Ice Climbers (Popo),ice_climbers,75,move,Forward Air,,19,19-20,56,10
+Ice Climbers (Popo),ice_climbers,75,move,Back Air,,8,8-11,35,7
+Ice Climbers (Popo),ice_climbers,75,move,Up Air,,7,7-11,35,14
+Ice Climbers (Popo),ice_climbers,75,move,Down Air,,12,12-51,63,20
+Ice Climbers (Popo),ice_climbers,75,move,Forward Tilt,,9,9-10,29,--
+Ice Climbers (Popo),ice_climbers,75,move,Up Tilt,,8/11/14/17/20/23/27,8-9 / 11-12 / 14-15 / 17-18 / 20-21 / 23-24 / 27,48,--
+Ice Climbers (Popo),ice_climbers,75,move,Down Tilt,,8,8-11,30,--
+Ice Climbers (Popo),ice_climbers,75,move,Dash Attack,,9,9-12,39,--
+Ice Climbers (Popo),ice_climbers,75,move,Forward Smash,,11,11-13,46,--
+Ice Climbers (Popo),ice_climbers,75,move,Up Smash,,12,12-17,49,--
+Ice Climbers (Popo),ice_climbers,75,move,Down Smash,,9/16,9-11 / 16,40,--
+Ice Climbers (Popo),ice_climbers,75,move,Grab,,8,8-9,39,--
+Ice Climbers (Popo),ice_climbers,75,move,Dash Grab,,10,10-11,47,--
+Ice Climbers (Popo),ice_climbers,75,move,Pivot Grab,,10,10-11,40,--
+Ike,ike,35,stat,Weight,107,,,,
+Ike,ike,35,stat,Walk speed,0.912,,,,
+Ike,ike,35,stat,Initial dash,1.815,,,,
+Ike,ike,35,stat,Run speed,1.507,,,,
+Ike,ike,35,stat,Air speed,1.134,,,,
+Ike,ike,35,stat,Gravity,0.092,,,,
+Ike,ike,35,stat,Fall speed,1.65,,,,
+Ike,ike,35,stat,Fast fall,2.64,,,,
+Ike,ike,35,stat,Short-hop height,16,,,,
+Ike,ike,35,stat,Full-hop height,29.9,,,,
+Ike,ike,35,stat,Standing grab reach (world units),11.5,,,,
+Ike,ike,35,stat,Shield-grab startup,11,,,,
+Ike,ike,35,move,Jab 1,,4,4-5,23,--
+Ike,ike,35,move,Neutral Air,,10,10-14 / 15-22,59,8
+Ike,ike,35,move,Forward Air,,11,11-15,51,14
+Ike,ike,35,move,Back Air,,7,7-9,54,11
+Ike,ike,35,move,Up Air,,13,13-18,56,9
+Ike,ike,35,move,Down Air,,16,16-17,54,14
+Ike,ike,35,move,Forward Tilt,,12,12-13,41,--
+Ike,ike,35,move,Up Tilt,,11,11-16 / 17-21,39,--
+Ike,ike,35,move,Down Tilt,,7,7-8,28,--
+Ike,ike,35,move,Dash Attack,,15,15-16 / 17-19,47,--
+Ike,ike,35,move,Forward Smash,,31,31-32 / 33-35,83,--
+Ike,ike,35,move,Up Smash,,25,25-29 / 30-31,70,--
+Ike,ike,35,move,Down Smash,,13/32,13-15 / 32-33 / 34-36,70,--
+Ike,ike,35,move,Grab,,7,7-8,36,--
+Ike,ike,35,move,Dash Grab,,10,10-11,44,--
+Ike,ike,35,move,Pivot Grab,,11,11-12,39,--
+Incineroar,incineroar,71,stat,Weight,116,,,,
+Incineroar,incineroar,71,stat,Walk speed,0.62,,,,
+Incineroar,incineroar,71,stat,Initial dash,1.716,,,,
+Incineroar,incineroar,71,stat,Run speed,1.18,,,,
+Incineroar,incineroar,71,stat,Air speed,0.88,,,,
+Incineroar,incineroar,71,stat,Gravity,0.126,,,,
+Incineroar,incineroar,71,stat,Fall speed,1.76,,,,
+Incineroar,incineroar,71,stat,Fast fall,2.816,,,,
+Incineroar,incineroar,71,stat,Short-hop height,14.4,,,,
+Incineroar,incineroar,71,stat,Full-hop height,31.6,,,,
+Incineroar,incineroar,71,stat,Standing grab reach (world units),16.0,,,,
+Incineroar,incineroar,71,stat,Shield-grab startup,11,,,,
+Incineroar,incineroar,71,move,Jab 1,,5,5-6,23,--
+Incineroar,incineroar,71,move,Neutral Air,,5,5-6 / 7-25,41,11
+Incineroar,incineroar,71,move,Forward Air,,8,8-10 / 11-14,44,14
+Incineroar,incineroar,71,move,Back Air,,7,7-10,41,11
+Incineroar,incineroar,71,move,Up Air,,7,7-11,31,8
+Incineroar,incineroar,71,move,Down Air,,16,16-19 / 20-21,44,16
+Incineroar,incineroar,71,move,Forward Tilt,,12,12-14,36,--
+Incineroar,incineroar,71,move,Up Tilt,,6,6-11,34,--
+Incineroar,incineroar,71,move,Down Tilt,,9,9-11,29,--
+Incineroar,incineroar,71,move,Dash Attack,,8,8-11 / 12-15,41,--
+Incineroar,incineroar,71,move,Forward Smash,,16,16-18,51,--
+Incineroar,incineroar,71,move,Up Smash,,13,13-18,47,--
+Incineroar,incineroar,71,move,Down Smash,,18,18-20,57,--
+Incineroar,incineroar,71,move,Grab,,7,7-9,37,--
+Incineroar,incineroar,71,move,Dash Grab,,11,11-13,45,--
+Incineroar,incineroar,71,move,Pivot Grab,,12,12-14,43,--
+Inkling,inkling,65,stat,Weight,94,,,,
+Inkling,inkling,65,stat,Walk speed,1.134,,,,
+Inkling,inkling,65,stat,Initial dash,2.118,,,,
+Inkling,inkling,65,stat,Run speed,1.925,,,,
+Inkling,inkling,65,stat,Air speed,1.208,,,,
+Inkling,inkling,65,stat,Gravity,0.087,,,,
+Inkling,inkling,65,stat,Fall speed,1.58,,,,
+Inkling,inkling,65,stat,Fast fall,2.528,,,,
+Inkling,inkling,65,stat,Short-hop height,17.54,,,,
+Inkling,inkling,65,stat,Full-hop height,33,,,,
+Inkling,inkling,65,stat,Standing grab reach (world units),12.0,,,,
+Inkling,inkling,65,stat,Shield-grab startup,12,,,,
+Inkling,inkling,65,move,Jab 1,,3,3-4,19,--
+Inkling,inkling,65,move,Neutral Air,,6,6-9,31,5
+Inkling,inkling,65,move,Forward Air,,10,10-11 / 12-21,41,12
+Inkling,inkling,65,move,Back Air,,7,7-11,36,6
+Inkling,inkling,65,move,Up Air,,12/17,12-15 / 17-20,43,6
+Inkling,inkling,65,move,Down Air,,16,16-17,61,10
+Inkling,inkling,65,move,Forward Tilt,,8,8-10,34,--
+Inkling,inkling,65,move,Up Tilt,,7,7-12,29,--
+Inkling,inkling,65,move,Down Tilt,,5/12,5-8 / 12-15,31,--
+Inkling,inkling,65,move,Dash Attack,,8,8-9 / 10-13,35,--
+Inkling,inkling,65,move,Forward Smash,,16,16-17,51,--
+Inkling,inkling,65,move,Up Smash,,9/18,9-10 / 18-20,57,--
+Inkling,inkling,65,move,Down Smash,,11/20,11-12 / 13-15 / 20-21 / 22-24,49,--
+Inkling,inkling,65,move,Grab,,8,8-9,34,--
+Inkling,inkling,65,move,Dash Grab,,9,9-10,41,--
+Inkling,inkling,65,move,Pivot Grab,,10,10-11,37,--
+Isabelle,isabelle,70,stat,Weight,88,,,,
+Isabelle,isabelle,70,stat,Walk speed,1.14,,,,
+Isabelle,isabelle,70,stat,Initial dash,1.815,,,,
+Isabelle,isabelle,70,stat,Run speed,1.48,,,,
+Isabelle,isabelle,70,stat,Air speed,1.02,,,,
+Isabelle,isabelle,70,stat,Gravity,0.07,,,,
+Isabelle,isabelle,70,stat,Fall speed,1.3,,,,
+Isabelle,isabelle,70,stat,Fast fall,2.08,,,,
+Isabelle,isabelle,70,stat,Short-hop height,15.69,,,,
+Isabelle,isabelle,70,stat,Full-hop height,32.5,,,,
+Isabelle,isabelle,70,stat,Standing grab reach (world units),19.0,,,,
+Isabelle,isabelle,70,stat,Shield-grab startup,18,,,,
+Isabelle,isabelle,70,move,Neutral Air,,5/8,5-7 / 8-25,33,6
+Isabelle,isabelle,70,move,Forward Air,,10,10-12 / 13-18 / 19-23,39,14
+Isabelle,isabelle,70,move,Back Air,,13,13-15 / 16-21 / 22-26,35,14
+Isabelle,isabelle,70,move,Up Air,,6,6-7 / 8-31,42,9
+Isabelle,isabelle,70,move,Down Air,,11,11-12 / 13-28,42,9
+Isabelle,isabelle,70,move,Forward Tilt,,8,8-11,36,--
+Isabelle,isabelle,70,move,Up Tilt,,6,6-13,29,--
+Isabelle,isabelle,70,move,Down Tilt,,9,9-10,31,--
+Isabelle,isabelle,70,move,Forward Smash,,14,14-16 / 17-19,45,--
+Isabelle,isabelle,70,move,Up Smash,,9/14,9-10 / 14-16 / 17-18,45,--
+Isabelle,isabelle,70,move,Down Smash,,8/12,8-9 / 12-13,43,--
+Isabelle,isabelle,70,move,Grab,,14,14-16,43,--
+Isabelle,isabelle,70,move,Dash Grab,,15,16-17,46,--
+Isabelle,isabelle,70,move,Pivot Grab,,17,17-19,44,--
+Ivysaur,ivysaur,37,stat,Weight,96,,,,
+Ivysaur,ivysaur,37,stat,Walk speed,1.103,,,,
+Ivysaur,ivysaur,37,stat,Initial dash,1.903,,,,
+Ivysaur,ivysaur,37,stat,Run speed,1.595,,,,
+Ivysaur,ivysaur,37,stat,Air speed,0.998,,,,
+Ivysaur,ivysaur,37,stat,Gravity,0.082,,,,
+Ivysaur,ivysaur,37,stat,Fall speed,1.38,,,,
+Ivysaur,ivysaur,37,stat,Fast fall,2.208,,,,
+Ivysaur,ivysaur,37,stat,Short-hop height,15.58,,,,
+Ivysaur,ivysaur,37,stat,Full-hop height,32.25,,,,
+Ivysaur,ivysaur,37,stat,Standing grab reach (world units),23.0,,,,
+Ivysaur,ivysaur,37,stat,Shield-grab startup,,,,,
+Ivysaur,ivysaur,37,move,Jab 1,,7,7-8,27,--
+Ivysaur,ivysaur,37,move,Neutral Air,,7/10/13/16/19/22/25/28,7-26 / 28-29,41,16
+Ivysaur,ivysaur,37,move,Forward Air,,14,14-18,48,13
+Ivysaur,ivysaur,37,move,Back Air,,7/13,7-9 / 13-15,43,7
+Ivysaur,ivysaur,37,move,Up Air,,12,12-13,51,11
+Ivysaur,ivysaur,37,move,Down Air,,11,11-12,63,13
+Ivysaur,ivysaur,37,move,Forward Tilt,,10/12/14/16/18/20/22,10 / 12 / 14 / 16 / 18 / 20 / 22,45,--
+Ivysaur,ivysaur,37,move,Up Tilt,,7,7-13,32,--
+Ivysaur,ivysaur,37,move,Down Tilt,,4,4-6,31,--
+Ivysaur,ivysaur,37,move,Dash Attack,,4,4-11 / 12-19,43,--
+Ivysaur,ivysaur,37,move,Forward Smash,,15,15-18 / 19-20,59,--
+Ivysaur,ivysaur,37,move,Up Smash,,26,26-29,59,--
+Ivysaur,ivysaur,37,move,Down Smash,,13,13-14,45,--
+Ivysaur,ivysaur,37,move,Grab,,13,13-14,42,--
+Ivysaur,ivysaur,37,move,Dash Grab,,13,13-14,48,--
+Ivysaur,ivysaur,37,move,Pivot Grab,,13,13-14,44,--
+Jigglypuff,jigglypuff,12,stat,Weight,68,,,,
+Jigglypuff,jigglypuff,12,stat,Walk speed,0.735,,,,
+Jigglypuff,jigglypuff,12,stat,Initial dash,1.65,,,,
+Jigglypuff,jigglypuff,12,stat,Run speed,1.271,,,,
+Jigglypuff,jigglypuff,12,stat,Air speed,1.332,,,,
+Jigglypuff,jigglypuff,12,stat,Gravity,0.053,,,,
+Jigglypuff,jigglypuff,12,stat,Fall speed,0.98,,,,
+Jigglypuff,jigglypuff,12,stat,Fast fall,1.568,,,,
+Jigglypuff,jigglypuff,12,stat,Short-hop height,11.26,,,,
+Jigglypuff,jigglypuff,12,stat,Full-hop height,19.79,,,,
+Jigglypuff,jigglypuff,12,stat,Standing grab reach (world units),12.0,,,,
+Jigglypuff,jigglypuff,12,stat,Shield-grab startup,10,,,,
+Jigglypuff,jigglypuff,12,move,Jab 1,,5,5-6,16,--
+Jigglypuff,jigglypuff,12,move,Neutral Air,,6,6-7 / 8-30,43,9
+Jigglypuff,jigglypuff,12,move,Forward Air,,8,8-9 / 10-20,36,9
+Jigglypuff,jigglypuff,12,move,Back Air,,10,10-11,35,8
+Jigglypuff,jigglypuff,12,move,Up Air,,9,9-21,39,9
+Jigglypuff,jigglypuff,12,move,Down Air,,7/10/13/16/19/22/25/28/31,7-8 / 10-11 / 13-14 / 16-17 / 19-20 / 22-23 / 25-26 / 28-29 / 31-32,52,12
+Jigglypuff,jigglypuff,12,move,Forward Tilt,,7,7-10,24,--
+Jigglypuff,jigglypuff,12,move,Up Tilt,,9,9-10 / 11-13,24,--
+Jigglypuff,jigglypuff,12,move,Down Tilt,,10,10-12,30,--
+Jigglypuff,jigglypuff,12,move,Dash Attack,,5,5-7 / 8-20,39,--
+Jigglypuff,jigglypuff,12,move,Forward Smash,,16,16-19 / 20-24,49,--
+Jigglypuff,jigglypuff,12,move,Up Smash,,16,16-19,45,--
+Jigglypuff,jigglypuff,12,move,Down Smash,,14,14-16,48,--
+Jigglypuff,jigglypuff,12,move,Grab,,6,6-7,32,--
+Jigglypuff,jigglypuff,12,move,Dash Grab,,9,9-10,39,--
+Jigglypuff,jigglypuff,12,move,Pivot Grab,,10,10-11,34,--
+Joker,joker,82,stat,Weight,93,,,,
+Joker,joker,82,stat,Walk speed,1.12,,,,
+Joker,joker,82,stat,Initial dash,1.9,,,,
+Joker,joker,82,stat,Run speed,2.06,,,,
+Joker,joker,82,stat,Air speed,1.1,,,,
+Joker,joker,82,stat,Gravity,0.127,,,,
+Joker,joker,82,stat,Fall speed,1.63,,,,
+Joker,joker,82,stat,Fast fall,3.097,,,,
+Joker,joker,82,stat,Short-hop height,,,,,
+Joker,joker,82,stat,Full-hop height,,,,,
+Joker,joker,82,stat,Standing grab reach (world units),12.3,,,,
+Joker,joker,82,stat,Shield-grab startup,10,,,,
+Joker,joker,82,move,Jab 1,,4,4-5 / 4-5,23,--
+Joker,joker,82,move,Neutral Air,,12,12-27 / 12-27,54,8
+Joker,joker,82,move,Forward Air,,7/12,7-8 / 12-14 / 12-14,47,12
+Joker,joker,82,move,Back Air,,7,7-8 / 7-8,31,9
+Joker,joker,82,move,Down Air,,13,13-16 / 15-16,46,11
+Joker,joker,82,move,Forward Tilt,,8/13,8-9 / 13-15 / 8-9 / 13-19,34,--
+Joker,joker,82,move,Down Tilt,,8,8-9 / 10-11 / 12-14 / 8-9 / 10-11 / 12-14,37,--
+Joker,joker,82,move,Dash Attack,,6/15,6-7 / 15-21 / 15-21,45,--
+Joker,joker,82,move,Forward Smash,,16,16-18 / 16-19,47,--
+Joker,joker,82,move,Up Smash,,10,10-14 / 10-14,51,--
+Joker,joker,82,move,Down Smash,,12/16,12-13 / 16-17 / 12-13 / 16-17,51,--
+Joker,joker,82,move,Grab,,6,6-7,34,--
+Joker,joker,82,move,Dash Grab,,8,8-9,42,--
+Joker,joker,82,move,Pivot Grab,,9,9-10,37,--
+Kazuya,kazuya,92,stat,Weight,113,,,,
+Kazuya,kazuya,92,stat,Walk speed,0.66,,,,
+Kazuya,kazuya,92,stat,Initial dash,1.58,,,,
+Kazuya,kazuya,92,stat,Run speed,1.55,,,,
+Kazuya,kazuya,92,stat,Air speed,0.89,,,,
+Kazuya,kazuya,92,stat,Gravity,0.108,,,,
+Kazuya,kazuya,92,stat,Fall speed,1.7,,,,
+Kazuya,kazuya,92,stat,Fast fall,2.72,,,,
+Kazuya,kazuya,92,stat,Short-hop height,,,,,
+Kazuya,kazuya,92,stat,Full-hop height,,,,,
+Kazuya,kazuya,92,stat,Standing grab reach (world units),15.2,,,,
+Kazuya,kazuya,92,stat,Shield-grab startup,11,,,,
+Kazuya,kazuya,92,move,Jab 1,,6,6-7,22,--
+Kazuya,kazuya,92,move,Neutral Air,,8,8-9 / 10-16,28,7
+Kazuya,kazuya,92,move,Forward Air,,8,8-9 / 10-14,30,10
+Kazuya,kazuya,92,move,Back Air,,11,11-13 / 14-18,45,10
+Kazuya,kazuya,92,move,Up Air,,4,4-6 / 7-9,33,8
+Kazuya,kazuya,92,move,Down Air,,17/19,17-18 / 19-39 / 1-2,57,35
+Kazuya,kazuya,92,move,Dash Attack,,15,15-16 / 17-19,47,--
+Kazuya,kazuya,92,move,Forward Smash,,25,25-26,67,--
+Kazuya,kazuya,92,move,Up Smash,,12,12-13 / 14-16,47,--
+Kazuya,kazuya,92,move,Down Smash,,17,17-18 / 19,46,--
+Kazuya,kazuya,92,move,Grab,,7,7-8,39,--
+Kazuya,kazuya,92,move,Dash Grab,,9,9-10,43,--
+Kazuya,kazuya,92,move,Pivot Grab,,10,10-11,43,--
+Ken,ken,61,stat,Weight,103,,,,
+Ken,ken,61,stat,Walk speed,0.825,,,,
+Ken,ken,61,stat,Initial dash,1.936,,,,
+Ken,ken,61,stat,Run speed,1.76,,,,
+Ken,ken,61,stat,Air speed,1.12,,,,
+Ken,ken,61,stat,Gravity,0.12,,,,
+Ken,ken,61,stat,Fall speed,1.6,,,,
+Ken,ken,61,stat,Fast fall,2.24,,,,
+Ken,ken,61,stat,Short-hop height,15,,,,
+Ken,ken,61,stat,Full-hop height,26,,,,
+Ken,ken,61,stat,Standing grab reach (world units),11.6,,,,
+Ken,ken,61,stat,Shield-grab startup,10,,,,
+Ken,ken,61,move,Neutral Air,,6,6-8 / 9-17,27,5
+Ken,ken,61,move,Forward Air,,8,8-9 / 10-14,36,11
+Ken,ken,61,move,Back Air,,8,8-9,41,10
+Ken,ken,61,move,Up Air,,5,5-9,35,11
+Ken,ken,61,move,Down Air,,8,8-12,45,15
+Ken,ken,61,move,Dash Attack,,7,7-9 / 10-15,40,--
+Ken,ken,61,move,Forward Smash,,13,13-15,45,--
+Ken,ken,61,move,Up Smash,,9,9 / 10-12,44,--
+Ken,ken,61,move,Down Smash,,5,5-6,41,--
+Ken,ken,61,move,Grab,,6,6-7,34,--
+Ken,ken,61,move,Dash Grab,,9,9-10,42,--
+Ken,ken,61,move,Pivot Grab,,10,10-11,37,--
+King Dedede,king_dedede,42,stat,Weight,127,,,,
+King Dedede,king_dedede,42,stat,Walk speed,1.029,,,,
+King Dedede,king_dedede,42,stat,Initial dash,1.815,,,,
+King Dedede,king_dedede,42,stat,Run speed,1.496,,,,
+King Dedede,king_dedede,42,stat,Air speed,0.735,,,,
+King Dedede,king_dedede,42,stat,Gravity,0.097,,,,
+King Dedede,king_dedede,42,stat,Fall speed,1.95,,,,
+King Dedede,king_dedede,42,stat,Fast fall,3.12,,,,
+King Dedede,king_dedede,42,stat,Short-hop height,16.02,,,,
+King Dedede,king_dedede,42,stat,Full-hop height,32.85,,,,
+King Dedede,king_dedede,42,stat,Standing grab reach (world units),17.0,,,,
+King Dedede,king_dedede,42,stat,Shield-grab startup,12,,,,
+King Dedede,king_dedede,42,move,Jab 1,,10,10-11,32,--
+King Dedede,king_dedede,42,move,Neutral Air,,7,7-8 / 9-29,39,9
+King Dedede,king_dedede,42,move,Forward Air,,13,13-15,41,18
+King Dedede,king_dedede,42,move,Back Air,,17,17-19,37,13
+King Dedede,king_dedede,42,move,Up Air,,10/12/14/16/18/20/22/24,10 / 12 / 14 / 16 / 18 / 20 / 22 / 24-25,44,13
+King Dedede,king_dedede,42,move,Down Air,,22,22-23,47,18
+King Dedede,king_dedede,42,move,Forward Tilt,,12/16/20/23,12-21 / 23,48,--
+King Dedede,king_dedede,42,move,Up Tilt,,7,7-13,38,--
+King Dedede,king_dedede,42,move,Down Tilt,,6,6-7 / 8-11,37,--
+King Dedede,king_dedede,42,move,Dash Attack,,26,26-27 / 28-41,66,--
+King Dedede,king_dedede,42,move,Forward Smash,,40,40-41 / 42-43 / 44,77,--
+King Dedede,king_dedede,42,move,Up Smash,,17,17-24,67,--
+King Dedede,king_dedede,42,move,Down Smash,,14,14-22,52,--
+King Dedede,king_dedede,42,move,Grab,,8,8-10,39,--
+King Dedede,king_dedede,42,move,Dash Grab,,11,11-13,47,--
+King Dedede,king_dedede,42,move,Pivot Grab,,12,12-14,42,--
+King K. Rool,krool,69,stat,Weight,133,,,,
+King K. Rool,krool,69,stat,Walk speed,0.903,,,,
+King K. Rool,krool,69,stat,Initial dash,1.936,,,,
+King K. Rool,krool,69,stat,Run speed,1.485,,,,
+King K. Rool,krool,69,stat,Air speed,0.945,,,,
+King K. Rool,krool,69,stat,Gravity,0.105,,,,
+King K. Rool,krool,69,stat,Fall speed,1.7,,,,
+King K. Rool,krool,69,stat,Fast fall,2.72,,,,
+King K. Rool,krool,69,stat,Short-hop height,13.5,,,,
+King K. Rool,krool,69,stat,Full-hop height,33,,,,
+King K. Rool,krool,69,stat,Standing grab reach (world units),20.0,,,,
+King K. Rool,krool,69,stat,Shield-grab startup,12,,,,
+King K. Rool,krool,69,move,Jab 1,,4,4-5,24,--
+King K. Rool,krool,69,move,Neutral Air,,7,7-8 / 9-30,45,9
+King K. Rool,krool,69,move,Forward Air,,11,11 / 12-14 / 15-17,54,11
+King K. Rool,krool,69,move,Back Air,,18,18-20,49,14
+King K. Rool,krool,69,move,Up Air,,7,7-13 / 14-19,71,13
+King K. Rool,krool,69,move,Down Air,,14,14-15 / 16-21,61,14
+King K. Rool,krool,69,move,Forward Tilt,,12,12-13,42,--
+King K. Rool,krool,69,move,Up Tilt,,5,5-6 / 7-13,37,--
+King K. Rool,krool,69,move,Down Tilt,,13,13 / 14-15,42,--
+King K. Rool,krool,69,move,Dash Attack,,7,7-14 / 15-25,60,--
+King K. Rool,krool,69,move,Forward Smash,,19,19-21,61,--
+King K. Rool,krool,69,move,Up Smash,,6/19/22,6-9 / 10-11 / 19 / 20 / 21-23 / 22-23,71,--
+King K. Rool,krool,69,move,Down Smash,,22,22-24 / 25,63,--
+King K. Rool,krool,69,move,Grab,,8,8-10,40,--
+King K. Rool,krool,69,move,Dash Grab,,11,11-13,48,--
+King K. Rool,krool,69,move,Pivot Grab,,12,12-14,43,--
+Kirby,kirby,6,stat,Weight,79,,,,
+Kirby,kirby,6,stat,Walk speed,0.977,,,,
+Kirby,kirby,6,stat,Initial dash,1.9,,,,
+Kirby,kirby,6,stat,Run speed,1.727,,,,
+Kirby,kirby,6,stat,Air speed,0.84,,,,
+Kirby,kirby,6,stat,Gravity,0.064,,,,
+Kirby,kirby,6,stat,Fall speed,1.23,,,,
+Kirby,kirby,6,stat,Fast fall,1.968,,,,
+Kirby,kirby,6,stat,Short-hop height,12.24,,,,
+Kirby,kirby,6,stat,Full-hop height,25.37,,,,
+Kirby,kirby,6,stat,Standing grab reach (world units),12.5,,,,
+Kirby,kirby,6,stat,Shield-grab startup,10,,,,
+Kirby,kirby,6,move,Jab 1,,2,2,14,--
+Kirby,kirby,6,move,Neutral Air,,8,8-9 / 10-13 / 14-18 / 19-32,52,6
+Kirby,kirby,6,move,Forward Air,,10/17/25,10-11 / 17-18 / 25-27,47,8
+Kirby,kirby,6,move,Back Air,,6,6-8 / 9-12,40,10
+Kirby,kirby,6,move,Up Air,,8,8-13,35,7
+Kirby,kirby,6,move,Down Air,,18/21/24/27/30/34,18-19 / 21-22 / 24-25 / 27-28 / 30-31 / 34,54,16
+Kirby,kirby,6,move,Forward Tilt,,5,5-8,23,--
+Kirby,kirby,6,move,Up Tilt,,4,4-5 / 6-10,20,--
+Kirby,kirby,6,move,Down Tilt,,4,4-6,20,--
+Kirby,kirby,6,move,Dash Attack,,9,9-17 / 18-26 / 27-34,51,--
+Kirby,kirby,6,move,Forward Smash,,13,13-15 / 16-19,47,--
+Kirby,kirby,6,move,Up Smash,,12,12-14 / 15-16 / 17,45,--
+Kirby,kirby,6,move,Down Smash,,7,7-11 / 12-19,50,--
+Kirby,kirby,6,move,Grab,,6,6-7,34,--
+Kirby,kirby,6,move,Dash Grab,,9,9-10,41,--
+Kirby,kirby,6,move,Pivot Grab,,10,10-11,36,--
+Link,link,2,stat,Weight,104,,,,
+Link,link,2,stat,Walk speed,1.247,,,,
+Link,link,2,stat,Initial dash,1.98,,,,
+Link,link,2,stat,Run speed,1.534,,,,
+Link,link,2,stat,Air speed,0.924,,,,
+Link,link,2,stat,Gravity,0.096,,,,
+Link,link,2,stat,Fall speed,1.6,,,,
+Link,link,2,stat,Fast fall,3.04,,,,
+Link,link,2,stat,Short-hop height,13.38,,,,
+Link,link,2,stat,Full-hop height,27.8,,,,
+Link,link,2,stat,Standing grab reach (world units),11.0,,,,
+Link,link,2,stat,Shield-grab startup,10,,,,
+Link,link,2,move,Jab 1,,7,7-8,23,--
+Link,link,2,move,Neutral Air,,7,7-8 / 9-31,38,6
+Link,link,2,move,Forward Air,,16/24,16-17 / 24-25,51,11
+Link,link,2,move,Back Air,,6/15,6-8 / 15-17,30,6
+Link,link,2,move,Up Air,,11,11-13 / 14-40,59,14
+Link,link,2,move,Down Air,,14,14-19 / 20-64,79,19
+Link,link,2,move,Forward Tilt,,15,15 / 16-19,39,--
+Link,link,2,move,Up Tilt,,8,8-12,35,--
+Link,link,2,move,Down Tilt,,10,10-11,30,--
+Link,link,2,move,Dash Attack,,20,20-23,56,--
+Link,link,2,move,Up Smash,,10/25/41,10-13 / 14-15 / 25-28 / 29-30 / 41-45,77,--
+Link,link,2,move,Down Smash,,12/24,12-13 / 24-25,56,--
+Link,link,2,move,Grab,,6,6-7,34,--
+Link,link,2,move,Dash Grab,,9,9-10,42,--
+Link,link,2,move,Pivot Grab,,10,10-11,37,--
+Little Mac,littlemac,52,stat,Weight,87,,,,
+Little Mac,littlemac,52,stat,Walk speed,1.386,,,,
+Little Mac,littlemac,52,stat,Initial dash,2.365,,,,
+Little Mac,littlemac,52,stat,Run speed,2.464,,,,
+Little Mac,littlemac,52,stat,Air speed,1.208,,,,
+Little Mac,littlemac,52,stat,Gravity,0.09,,,,
+Little Mac,littlemac,52,stat,Fall speed,1.95,,,,
+Little Mac,littlemac,52,stat,Fast fall,3.12,,,,
+Little Mac,littlemac,52,stat,Short-hop height,12.53,,,,
+Little Mac,littlemac,52,stat,Full-hop height,26,,,,
+Little Mac,littlemac,52,stat,Standing grab reach (world units),12.9,,,,
+Little Mac,littlemac,52,stat,Shield-grab startup,13,,,,
+Little Mac,littlemac,52,move,Jab 1,,1,1,16,--
+Little Mac,littlemac,52,move,Neutral Air,,2,2,15,10
+Little Mac,littlemac,52,move,Forward Air,,10,10-12,36,13
+Little Mac,littlemac,52,move,Back Air,,11,11-12,37,16
+Little Mac,littlemac,52,move,Up Air,,5,5-8,41,13
+Little Mac,littlemac,52,move,Down Air,,7,7-10,27,18
+Little Mac,littlemac,52,move,Forward Tilt,,4/12,4-5 / 12-13,37,--
+Little Mac,littlemac,52,move,Up Tilt,,4,4-10,29,--
+Little Mac,littlemac,52,move,Down Tilt,,3,3-4,25,--
+Little Mac,littlemac,52,move,Dash Attack,,7,7-9,33,--
+Little Mac,littlemac,52,move,Forward Smash,,14/14/15,14-15 / 14-15 / 15,43/43/43,--
+Little Mac,littlemac,52,move,Up Smash,,10,10 / 11-14,47,--
+Little Mac,littlemac,52,move,Down Smash,,10/17,10-11 / 17-18,42,--
+Little Mac,littlemac,52,move,Grab,,9,9-10,38,--
+Little Mac,littlemac,52,move,Dash Grab,,13,13-14,46,--
+Little Mac,littlemac,52,move,Pivot Grab,,14,14-15,41,--
+Lucario,lucario,44,stat,Weight,92,,,,
+Lucario,lucario,44,stat,Walk speed,1.103,,,,
+Lucario,lucario,44,stat,Initial dash,2.255,,,,
+Lucario,lucario,44,stat,Run speed,1.705,,,,
+Lucario,lucario,44,stat,Air speed,1.281,,,,
+Lucario,lucario,44,stat,Gravity,0.084,,,,
+Lucario,lucario,44,stat,Fall speed,1.68,,,,
+Lucario,lucario,44,stat,Fast fall,2.688,,,,
+Lucario,lucario,44,stat,Short-hop height,18.19,,,,
+Lucario,lucario,44,stat,Full-hop height,37.62,,,,
+Lucario,lucario,44,stat,Standing grab reach (world units),13.5,,,,
+Lucario,lucario,44,stat,Shield-grab startup,11,,,,
+Lucario,lucario,44,move,Jab 1,,5,5-6,24,--
+Lucario,lucario,44,move,Neutral Air,,10/18,10-14 / 18-21,42,5
+Lucario,lucario,44,move,Forward Air,,7,7-8,27,9
+Lucario,lucario,44,move,Back Air,,13,13-14 / 15-16,49,14
+Lucario,lucario,44,move,Up Air,,10,10-11 / 12-13,38,13
+Lucario,lucario,44,move,Down Air,,4/11,4-5 / 11-12,30,12
+Lucario,lucario,44,move,Forward Tilt,,12/15,12-14 / 15-16,32,--
+Lucario,lucario,44,move,Up Tilt,,6,6-13,32,--
+Lucario,lucario,44,move,Down Tilt,,7,7-10,20,--
+Lucario,lucario,44,move,Dash Attack,,7,7-10 / 11-15,41,--
+Lucario,lucario,44,move,Forward Smash,,19,19-20 / 21-22,54,--
+Lucario,lucario,44,move,Up Smash,,15/19,15-17 / 19-20 / 21-23,63,--
+Lucario,lucario,44,move,Down Smash,,16,16-18,51,--
+Lucario,lucario,44,move,Grab,,7,7-8,39,--
+Lucario,lucario,44,move,Dash Grab,,10,10-11,46,--
+Lucario,lucario,44,move,Pivot Grab,,11,11-12,42,--
+Lucas,lucas,40,stat,Weight,94,,,,
+Lucas,lucas,40,stat,Walk speed,0.893,,,,
+Lucas,lucas,40,stat,Initial dash,1.815,,,,
+Lucas,lucas,40,stat,Run speed,1.65,,,,
+Lucas,lucas,40,stat,Air speed,1.155,,,,
+Lucas,lucas,40,stat,Gravity,0.09,,,,
+Lucas,lucas,40,stat,Fall speed,1.37,,,,
+Lucas,lucas,40,stat,Fast fall,2.192,,,,
+Lucas,lucas,40,stat,Short-hop height,13,,,,
+Lucas,lucas,40,stat,Full-hop height,29.41,,,,
+Lucas,lucas,40,stat,Standing grab reach (world units),22.9,,,,
+Lucas,lucas,40,stat,Shield-grab startup,16,,,,
+Lucas,lucas,40,move,Jab 1,,2,2,19,--
+Lucas,lucas,40,move,Forward Air,,9,9-10 / 11-12,41,7
+Lucas,lucas,40,move,Back Air,,15,15-19 / 19-22,39,9
+Lucas,lucas,40,move,Up Air,,7,7-10,31,7
+Lucas,lucas,40,move,Down Air,,10/18/26/34,10-12 / 18-20 / 26-28 / 34-35,56,16
+Lucas,lucas,40,move,Forward Tilt,,7,7-9,25,--
+Lucas,lucas,40,move,Up Tilt,,4/7,4 / 7-10 / 11-14 / 15-16,33,--
+Lucas,lucas,40,move,Down Tilt,,3,3-4,15,--
+Lucas,lucas,40,move,Dash Attack,,13,13-17,37,--
+Lucas,lucas,40,move,Forward Smash,,14,14-15,45,--
+Lucas,lucas,40,move,Up Smash,,28/30,28 / 30-32 / 33-37 / 38-42 / 43-47 / 48-52 / 53-54,98,--
+Lucas,lucas,40,move,Down Smash,,20/29/39,20-22 / 29-31 / 39-41,59,--
+Lucas,lucas,40,move,Grab,,12,12-17,46,--
+Lucas,lucas,40,move,Dash Grab,,14,14-19,54,--
+Lucas,lucas,40,move,Pivot Grab,,15,15-20,49,--
+Lucina,lucina,22,stat,Weight,90,,,,
+Lucina,lucina,22,stat,Walk speed,1.575,,,,
+Lucina,lucina,22,stat,Initial dash,2.255,,,,
+Lucina,lucina,22,stat,Run speed,1.964,,,,
+Lucina,lucina,22,stat,Air speed,1.071,,,,
+Lucina,lucina,22,stat,Gravity,0.075,,,,
+Lucina,lucina,22,stat,Fall speed,1.58,,,,
+Lucina,lucina,22,stat,Fast fall,2.528,,,,
+Lucina,lucina,22,stat,Short-hop height,16.26,,,,
+Lucina,lucina,22,stat,Full-hop height,33.66,,,,
+Lucina,lucina,22,stat,Standing grab reach (world units),14.5,,,,
+Lucina,lucina,22,stat,Shield-grab startup,10,,,,
+Lucina,lucina,22,move,Jab 1,,5,5-6,25,--
+Lucina,lucina,22,move,Neutral Air,,6/15,6-7 / 15-21,49,7
+Lucina,lucina,22,move,Forward Air,,6,6-8,37,10
+Lucina,lucina,22,move,Back Air,,7,7-11,39,10
+Lucina,lucina,22,move,Up Air,,5,5-9,45,8
+Lucina,lucina,22,move,Down Air,,9/11,9-13 / 11,59,14
+Lucina,lucina,22,move,Forward Tilt,,8,8-11,33,--
+Lucina,lucina,22,move,Up Tilt,,6,6-8 / 9-12,33,--
+Lucina,lucina,22,move,Down Tilt,,7,7-8,23,--
+Lucina,lucina,22,move,Dash Attack,,13,13-16,49,--
+Lucina,lucina,22,move,Forward Smash,,10,10-13,51,--
+Lucina,lucina,22,move,Up Smash,,13,13-14 / 13-17,58,--
+Lucina,lucina,22,move,Down Smash,,6/21,6-7 / 21-23,55,--
+Lucina,lucina,22,move,Grab,,6,6-7,34,--
+Lucina,lucina,22,move,Dash Grab,,9,9-10,42,--
+Lucina,lucina,22,move,Pivot Grab,,10,10-11,37,--
+Luigi,luigi,9,stat,Weight,97,,,,
+Luigi,luigi,9,stat,Walk speed,1.134,,,,
+Luigi,luigi,9,stat,Initial dash,1.815,,,,
+Luigi,luigi,9,stat,Run speed,1.65,,,,
+Luigi,luigi,9,stat,Air speed,0.77,,,,
+Luigi,luigi,9,stat,Gravity,0.083,,,,
+Luigi,luigi,9,stat,Fall speed,1.32,,,,
+Luigi,luigi,9,stat,Fast fall,2.112,,,,
+Luigi,luigi,9,stat,Short-hop height,19.98,,,,
+Luigi,luigi,9,stat,Full-hop height,44,,,,
+Luigi,luigi,9,stat,Standing grab reach (world units),29.8,,,,
+Luigi,luigi,9,stat,Shield-grab startup,18,,,,
+Luigi,luigi,9,move,Jab 1,,2,2-3,18,--
+Luigi,luigi,9,move,Neutral Air,,3,3-5 / 6-31,44,8
+Luigi,luigi,9,move,Forward Air,,7,7-10,23,13
+Luigi,luigi,9,move,Back Air,,6,6-7 / 8-13,44,10
+Luigi,luigi,9,move,Up Air,,5,5-7 / 8-11,26,7
+Luigi,luigi,9,move,Down Air,,10,10 / 11-14,28,12
+Luigi,luigi,9,move,Forward Tilt,,5,5-7,32,--
+Luigi,luigi,9,move,Up Tilt,,5,5-10,27,--
+Luigi,luigi,9,move,Down Tilt,,5,5-8,13,--
+Luigi,luigi,9,move,Dash Attack,,4/8/12/16/25,4 / 8 / 12 / 16 / 25,47,--
+Luigi,luigi,9,move,Forward Smash,,12,12-13,41,--
+Luigi,luigi,9,move,Up Smash,,9,9-13,39,--
+Luigi,luigi,9,move,Down Smash,,6/14,6-7 / 14-15,37,--
+Luigi,luigi,9,move,Grab,,14,14-20,47,--
+Luigi,luigi,9,move,Dash Grab,,16,16-22,51,--
+Luigi,luigi,9,move,Pivot Grab,,17,17-24,49,--
+Mario,mario,0,stat,Weight,98,,,,
+Mario,mario,0,stat,Walk speed,1.155,,,,
+Mario,mario,0,stat,Initial dash,1.936,,,,
+Mario,mario,0,stat,Run speed,1.76,,,,
+Mario,mario,0,stat,Air speed,1.208,,,,
+Mario,mario,0,stat,Gravity,0.087,,,,
+Mario,mario,0,stat,Fall speed,1.5,,,,
+Mario,mario,0,stat,Fast fall,2.4,,,,
+Mario,mario,0,stat,Short-hop height,17.54,,,,
+Mario,mario,0,stat,Full-hop height,36.33,,,,
+Mario,mario,0,stat,Standing grab reach (world units),12.0,,,,
+Mario,mario,0,stat,Shield-grab startup,10,,,,
+Mario,mario,0,move,Jab 1,,2,2-3,19,--
+Mario,mario,0,move,Neutral Air,,3,3-5 / 6-27,45,6
+Mario,mario,0,move,Forward Air,,16,16 / 17-20 / 21,59,17
+Mario,mario,0,move,Back Air,,6,6-7 / 8-10,33,6
+Mario,mario,0,move,Up Air,,4,4-7,30,6
+Mario,mario,0,move,Down Air,,5/7/9/11/13/23,5 / 7 / 9 / 11 / 13 / 23 / 1-2,37,15
+Mario,mario,0,move,Forward Tilt,,5,5-7,25,--
+Mario,mario,0,move,Up Tilt,,5,5-11,29,--
+Mario,mario,0,move,Down Tilt,,5,5-7,27,--
+Mario,mario,0,move,Dash Attack,,6,6-9 / 10-25,37,--
+Mario,mario,0,move,Forward Smash,,15,15-17,47,--
+Mario,mario,0,move,Up Smash,,9,9-12,39,--
+Mario,mario,0,move,Down Smash,,5/14,5-6 / 14,43,--
+Mario,mario,0,move,Grab,,6,6-7,34,--
+Mario,mario,0,move,Dash Grab,,9,9-10,42,--
+Mario,mario,0,move,Pivot Grab,,10,10-11,36,--
+Marth,marth,21,stat,Weight,90,,,,
+Marth,marth,21,stat,Walk speed,1.575,,,,
+Marth,marth,21,stat,Initial dash,2.255,,,,
+Marth,marth,21,stat,Run speed,1.964,,,,
+Marth,marth,21,stat,Air speed,1.071,,,,
+Marth,marth,21,stat,Gravity,0.075,,,,
+Marth,marth,21,stat,Fall speed,1.58,,,,
+Marth,marth,21,stat,Fast fall,2.528,,,,
+Marth,marth,21,stat,Short-hop height,16.26,,,,
+Marth,marth,21,stat,Full-hop height,33.66,,,,
+Marth,marth,21,stat,Standing grab reach (world units),14.5,,,,
+Marth,marth,21,stat,Shield-grab startup,10,,,,
+Marth,marth,21,move,Jab 1,,5,5-6,25,--
+Marth,marth,21,move,Neutral Air,,6/15,6-7 / 15-21,49,7
+Marth,marth,21,move,Forward Air,,6,6-8,37,10
+Marth,marth,21,move,Back Air,,7,7-11,39,10
+Marth,marth,21,move,Up Air,,5,5-9,45,8
+Marth,marth,21,move,Down Air,,9/11,9-13 / 11,59,14
+Marth,marth,21,move,Forward Tilt,,8,8-11,33,--
+Marth,marth,21,move,Up Tilt,,6,6-8 / 9-12,33,--
+Marth,marth,21,move,Down Tilt,,7,7-8,23,--
+Marth,marth,21,move,Dash Attack,,13,13-16,49,--
+Marth,marth,21,move,Forward Smash,,10,10-13,51,--
+Marth,marth,21,move,Up Smash,,13,13-14 / 13-17,58,--
+Marth,marth,21,move,Down Smash,,6/21,6-7 / 21-23,55,--
+Marth,marth,21,move,Grab,,6,6-7,34,--
+Marth,marth,21,move,Dash Grab,,9,9-10,42,--
+Marth,marth,21,move,Pivot Grab,,10,10-11,37,--
+Mega Man,mega_man,49,stat,Weight,102,,,,
+Mega Man,mega_man,49,stat,Walk speed,1.132,,,,
+Mega Man,mega_man,49,stat,Initial dash,1.958,,,,
+Mega Man,mega_man,49,stat,Run speed,1.602,,,,
+Mega Man,mega_man,49,stat,Air speed,1.155,,,,
+Mega Man,mega_man,49,stat,Gravity,0.107,,,,
+Mega Man,mega_man,49,stat,Fall speed,1.8,,,,
+Mega Man,mega_man,49,stat,Fast fall,2.88,,,,
+Mega Man,mega_man,49,stat,Short-hop height,11.49,,,,
+Mega Man,mega_man,49,stat,Full-hop height,32.8,,,,
+Mega Man,mega_man,49,stat,Standing grab reach (world units),12.5,,,,
+Mega Man,mega_man,49,stat,Shield-grab startup,10,,,,
+Mega Man,mega_man,49,move,Forward Air,,9,9-11 / 12-17,40,11
+Mega Man,mega_man,49,move,Back Air,,4/7/10,4-5 / 7-8 / 10-11,44,20
+Mega Man,mega_man,49,move,Down Air,,23,23-25 / 26-35,64,14
+Mega Man,mega_man,49,move,Forward Tilt,,7/19/31,7-8 / 9-12 / 13-36 / 19-20 / 11-24 / 25-42 / 31-32 / 33-36 / 37-54,33/45/57,--
+Mega Man,mega_man,49,move,Up Tilt,,6,6 / 7-9 / 10-16,70/52/54,--
+Mega Man,mega_man,49,move,Down Tilt,,5,5-8 / 9-21,46,--
+Mega Man,mega_man,49,move,Dash Attack,,7/10/13/16/19/22/25/35,7 / 10 / 13 / 16 / 19 / 22 / 25 / 35,59,--
+Mega Man,mega_man,49,move,Forward Smash,,19,19-42 / 79-108 / 199-222,54,--
+Mega Man,mega_man,49,move,Up Smash,,8/11/15/19/23/27/31,8 / 11-12 / 15-16 / 19-20 / 23-24 / 27-28 / 31,68,--
+Mega Man,mega_man,49,move,Down Smash,,17,17 / 18-19 / 20-33,78,--
+Mega Man,mega_man,49,move,Grab,,6,6-7,37,--
+Mega Man,mega_man,49,move,Dash Grab,,9,9-10,45,--
+Mega Man,mega_man,49,move,Pivot Grab,,10,10-11,40,--
+Meta Knight,meta_knight,29,stat,Weight,80,,,,
+Meta Knight,meta_knight,29,stat,Walk speed,1.239,,,,
+Meta Knight,meta_knight,29,stat,Initial dash,2.211,,,,
+Meta Knight,meta_knight,29,stat,Run speed,2.09,,,,
+Meta Knight,meta_knight,29,stat,Air speed,1.04,,,,
+Meta Knight,meta_knight,29,stat,Gravity,0.11,,,,
+Meta Knight,meta_knight,29,stat,Fall speed,1.66,,,,
+Meta Knight,meta_knight,29,stat,Fast fall,2.656,,,,
+Meta Knight,meta_knight,29,stat,Short-hop height,13.92,,,,
+Meta Knight,meta_knight,29,stat,Full-hop height,32,,,,
+Meta Knight,meta_knight,29,stat,Standing grab reach (world units),11.5,,,,
+Meta Knight,meta_knight,29,stat,Shield-grab startup,11,,,,
+Meta Knight,meta_knight,29,move,Neutral Air,,6,6-7 / 8-20,43,7
+Meta Knight,meta_knight,29,move,Forward Air,,9/12/15,9 / 12 / 15,39,10
+Meta Knight,meta_knight,29,move,Back Air,,7/13/20,7-8 / 13-14 / 20-21,51,11
+Meta Knight,meta_knight,29,move,Up Air,,6,6,26,9
+Meta Knight,meta_knight,29,move,Down Air,,4,4,27,9
+Meta Knight,meta_knight,29,move,Up Tilt,,8,8-10 / 11-14,34,--
+Meta Knight,meta_knight,29,move,Down Tilt,,3,3-4,18,--
+Meta Knight,meta_knight,29,move,Dash Attack,,7,7-11,32,--
+Meta Knight,meta_knight,29,move,Forward Smash,,24,24,41,--
+Meta Knight,meta_knight,29,move,Up Smash,,8/12/17,8 / 12 / 17,49,--
+Meta Knight,meta_knight,29,move,Down Smash,,4/9,4 / 9,37,--
+Meta Knight,meta_knight,29,move,Grab,,7,7-8,36,--
+Meta Knight,meta_knight,29,move,Dash Grab,,11,11-12,44,--
+Meta Knight,meta_knight,29,move,Pivot Grab,,12,12-13,39,--
+Mewtwo,mewtwo,25,stat,Weight,79,,,,
+Mewtwo,mewtwo,25,stat,Walk speed,1.26,,,,
+Mewtwo,mewtwo,25,stat,Initial dash,2.255,,,,
+Mewtwo,mewtwo,25,stat,Run speed,2.255,,,,
+Mewtwo,mewtwo,25,stat,Air speed,1.313,,,,
+Mewtwo,mewtwo,25,stat,Gravity,0.082,,,,
+Mewtwo,mewtwo,25,stat,Fall speed,1.55,,,,
+Mewtwo,mewtwo,25,stat,Fast fall,2.48,,,,
+Mewtwo,mewtwo,25,stat,Short-hop height,17.5,,,,
+Mewtwo,mewtwo,25,stat,Full-hop height,31.11,,,,
+Mewtwo,mewtwo,25,stat,Standing grab reach (world units),14.3,,,,
+Mewtwo,mewtwo,25,stat,Shield-grab startup,11,,,,
+Mewtwo,mewtwo,25,move,Neutral Air,,7/11/15/19/23/27,7-8 / 11-12 / 15-16 / 19-20 / 23-24 / 27-28,49,10
+Mewtwo,mewtwo,25,move,Forward Air,,7,7-9,39,8
+Mewtwo,mewtwo,25,move,Back Air,,13,13-17,39,10
+Mewtwo,mewtwo,25,move,Up Air,,10,10-14,39,8
+Mewtwo,mewtwo,25,move,Down Air,,15,15-18,47,11
+Mewtwo,mewtwo,25,move,Forward Tilt,,10,10-11,35,--
+Mewtwo,mewtwo,25,move,Up Tilt,,8,8 / 9-13,29,--
+Mewtwo,mewtwo,25,move,Down Tilt,,6,6-7,23,--
+Mewtwo,mewtwo,25,move,Dash Attack,,10,10-11 / 12-20,38,--
+Mewtwo,mewtwo,25,move,Forward Smash,,19,19-22,52,--
+Mewtwo,mewtwo,25,move,Up Smash,,9/14/18/22,9 / 10-11 / 14-15 / 18-19 / 22-25,68,--
+Mewtwo,mewtwo,25,move,Down Smash,,21,21-23,40,--
+Mewtwo,mewtwo,25,move,Grab,,7,7-8,39,--
+Mewtwo,mewtwo,25,move,Dash Grab,,10,10-11,47,--
+Mewtwo,mewtwo,25,move,Pivot Grab,,11,11-12,42,--
+Mii Brawler,mii_brawler,72,stat,Weight,94,,,,
+Mii Brawler,mii_brawler,72,stat,Walk speed,1.26,,,,
+Mii Brawler,mii_brawler,72,stat,Initial dash,1.97,,,,
+Mii Brawler,mii_brawler,72,stat,Run speed,1.92,,,,
+Mii Brawler,mii_brawler,72,stat,Air speed,1.15,,,,
+Mii Brawler,mii_brawler,72,stat,Gravity,0.192,,,,
+Mii Brawler,mii_brawler,72,stat,Fall speed,1.91,,,,
+Mii Brawler,mii_brawler,72,stat,Fast fall,3.072,,,,
+Mii Brawler,mii_brawler,72,stat,Short-hop height,17,,,,
+Mii Brawler,mii_brawler,72,stat,Full-hop height,35,,,,
+Mii Brawler,mii_brawler,72,stat,Standing grab reach (world units),12.0,,,,
+Mii Brawler,mii_brawler,72,stat,Shield-grab startup,10,,,,
+Mii Brawler,mii_brawler,72,move,Jab 1,,2,2-3,15,--
+Mii Brawler,mii_brawler,72,move,Neutral Air,,3,3-5 / 6-29,45,6
+Mii Brawler,mii_brawler,72,move,Forward Air,,8/15,8-9 / 15-17,44,11
+Mii Brawler,mii_brawler,72,move,Back Air,,7,7-9,39,11
+Mii Brawler,mii_brawler,72,move,Up Air,,6,6-10,35,10
+Mii Brawler,mii_brawler,72,move,Down Air,,16,16-17 / 18,49,18
+Mii Brawler,mii_brawler,72,move,Forward Tilt,,6,6-8,27,--
+Mii Brawler,mii_brawler,72,move,Up Tilt,,5,5-12,29,--
+Mii Brawler,mii_brawler,72,move,Down Tilt,,7,7-8,27,--
+Mii Brawler,mii_brawler,72,move,Dash Attack,,6,6-9 / 10-17,35,--
+Mii Brawler,mii_brawler,72,move,Forward Smash,,17,17-18,67,--
+Mii Brawler,mii_brawler,72,move,Up Smash,,8,8-12 / 13-14,47,--
+Mii Brawler,mii_brawler,72,move,Down Smash,,9,9-10,43,--
+Mii Brawler,mii_brawler,72,move,Grab,,6,6-7,34,--
+Mii Brawler,mii_brawler,72,move,Dash Grab,,9,9-10,42,--
+Mii Brawler,mii_brawler,72,move,Pivot Grab,,10,10-11,37,--
+Mii Gunner,mii_gunner,74,stat,Weight,104,,,,
+Mii Gunner,mii_gunner,74,stat,Walk speed,1,,,,
+Mii Gunner,mii_gunner,74,stat,Initial dash,1.613,,,,
+Mii Gunner,mii_gunner,74,stat,Run speed,1.37,,,,
+Mii Gunner,mii_gunner,74,stat,Air speed,0.93,,,,
+Mii Gunner,mii_gunner,74,stat,Gravity,0.098,,,,
+Mii Gunner,mii_gunner,74,stat,Fall speed,1.45,,,,
+Mii Gunner,mii_gunner,74,stat,Fast fall,2.32,,,,
+Mii Gunner,mii_gunner,74,stat,Short-hop height,14.6,,,,
+Mii Gunner,mii_gunner,74,stat,Full-hop height,30.9,,,,
+Mii Gunner,mii_gunner,74,stat,Standing grab reach (world units),14.8,,,,
+Mii Gunner,mii_gunner,74,stat,Shield-grab startup,10,,,,
+Mii Gunner,mii_gunner,74,move,Jab 1,,5,5-6,25,--
+Mii Gunner,mii_gunner,74,move,Neutral Air,,8,8-21,41,11
+Mii Gunner,mii_gunner,74,move,Forward Air,,12,12-16 / 17-20,43,12
+Mii Gunner,mii_gunner,74,move,Back Air,,9,9-10 / 11,47,11
+Mii Gunner,mii_gunner,74,move,Down Air,,20,20-21 / 22-25,54,17
+Mii Gunner,mii_gunner,74,move,Forward Tilt,,7,7-8 / 9-10 / 11-12,33,--
+Mii Gunner,mii_gunner,74,move,Up Tilt,,5,5-7 / 8-9,37,--
+Mii Gunner,mii_gunner,74,move,Down Tilt,,8,8-10,40,--
+Mii Gunner,mii_gunner,74,move,Dash Attack,,10,10-14,45,--
+Mii Gunner,mii_gunner,74,move,Up Smash,,11/15/19/23/27,11-12 / 15-16 / 19-20 / 23-24 / 27-28,55,--
+Mii Gunner,mii_gunner,74,move,Down Smash,,9/23,9 / 23-25,52,--
+Mii Gunner,mii_gunner,74,move,Grab,,6,6-7,34,--
+Mii Gunner,mii_gunner,74,move,Dash Grab,,9,9-10,42,--
+Mii Gunner,mii_gunner,74,move,Pivot Grab,,10,10-11,37,--
+Mii Swordfighter,mii_swordfighter,73,stat,Weight,100,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Walk speed,1.07,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Initial dash,1.74,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Run speed,1.58,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Air speed,1.17,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Gravity,0.106,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Fall speed,1.55,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Fast fall,2.48,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Short-hop height,12.3,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Full-hop height,28.3,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Standing grab reach (world units),12.0,,,,
+Mii Swordfighter,mii_swordfighter,73,stat,Shield-grab startup,10,,,,
+Mii Swordfighter,mii_swordfighter,73,move,Jab 1,,6,6-7,19,--
+Mii Swordfighter,mii_swordfighter,73,move,Neutral Air,,10,10-23,48,9
+Mii Swordfighter,mii_swordfighter,73,move,Forward Air,,12/16/21,12-13 / 16-17 / 21-22,49,12
+Mii Swordfighter,mii_swordfighter,73,move,Back Air,,10,10-11,37,9
+Mii Swordfighter,mii_swordfighter,73,move,Up Air,,11,11-13 / 14-23,44,10
+Mii Swordfighter,mii_swordfighter,73,move,Forward Tilt,,10,10-11,34,--
+Mii Swordfighter,mii_swordfighter,73,move,Up Tilt,,8,8-12,32,--
+Mii Swordfighter,mii_swordfighter,73,move,Down Tilt,,5,5-6,19,--
+Mii Swordfighter,mii_swordfighter,73,move,Dash Attack,,9,9-10,41,--
+Mii Swordfighter,mii_swordfighter,73,move,Forward Smash,,15,15-17,59,--
+Mii Swordfighter,mii_swordfighter,73,move,Up Smash,,11/14/21,11-12 / 14-15 / 21-22,59,--
+Mii Swordfighter,mii_swordfighter,73,move,Down Smash,,7/15,7-8 / 15-16,53,--
+Mii Swordfighter,mii_swordfighter,73,move,Grab,,6,6-7,34,--
+Mii Swordfighter,mii_swordfighter,73,move,Dash Grab,,9,9-10,42,--
+Mii Swordfighter,mii_swordfighter,73,move,Pivot Grab,,10,10-11,37,--
+Min Min,min_min,87,stat,Weight,104,,,,
+Min Min,min_min,87,stat,Walk speed,1.05,,,,
+Min Min,min_min,87,stat,Initial dash,1.9,,,,
+Min Min,min_min,87,stat,Run speed,1.55,,,,
+Min Min,min_min,87,stat,Air speed,0.85,,,,
+Min Min,min_min,87,stat,Gravity,0.11,,,,
+Min Min,min_min,87,stat,Fall speed,1.52,,,,
+Min Min,min_min,87,stat,Fast fall,2.432,,,,
+Min Min,min_min,87,stat,Short-hop height,16,,,,
+Min Min,min_min,87,stat,Full-hop height,30.7,,,,
+Min Min,min_min,87,stat,Standing grab reach (world units),40.0 ~,,,,
+Min Min,min_min,87,stat,Shield-grab startup,22,,,,
+Min Min,min_min,87,move,Jab 1,,5,5-6,24,--
+Min Min,min_min,87,move,Up Air,,7,7-13,38,8
+Min Min,min_min,87,move,Down Air,,15,15-18 / 19-33 / 1-3,54,25
+Min Min,min_min,87,move,Up Tilt,,5,5-6 / 7-11 / 6-9 / 10-15,41,--
+Min Min,min_min,87,move,Down Tilt,,10,10-14 / 15-19,34,--
+Min Min,min_min,87,move,Dash Attack,,7,7-10 / 11-16,38,--
+Min Min,min_min,87,move,Up Smash,,8,8-10 / 11-13 / 14-16,53,--
+Min Min,min_min,87,move,Down Smash,,6,6-8,48,--
+Min Min,min_min,87,move,Grab,,18,18-24,56,--
+Min Min,min_min,87,move,Dash Grab,,18,18-24,56,--
+Min Min,min_min,87,move,Pivot Grab,,18,18-24,56,--
+Mr. Game & Watch,mr_game_and_watch,28,stat,Weight,75,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Walk speed,1.18,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Initial dash,1.98,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Run speed,1.679,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Air speed,1.176,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Gravity,0.08,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Fall speed,1.24,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Fast fall,1.984,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Short-hop height,13.26,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Full-hop height,27.51,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Standing grab reach (world units),12.5,,,,
+Mr. Game & Watch,mr_game_and_watch,28,stat,Shield-grab startup,10,,,,
+Mr. Game & Watch,mr_game_and_watch,28,move,Neutral Air,,7/12/17/22,7-10 / 12-15 / 17-20 / 22-23,42,7
+Mr. Game & Watch,mr_game_and_watch,28,move,Back Air,,10/14/18/22,10-13 / 14-17 / 18-21 / 22 / 1,39,18
+Mr. Game & Watch,mr_game_and_watch,28,move,Up Air,,9/15/21/27/33/37,9 / 15 / 21 / 27 / 33 / 37-41,42,12
+Mr. Game & Watch,mr_game_and_watch,28,move,Down Air,,12,12-13 / 14-38 / 1-2,49,22
+Mr. Game & Watch,mr_game_and_watch,28,move,Forward Tilt,,8,8-9 / 10-20,37,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Up Tilt,,10/20,10-12 / 20-22,33,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Down Tilt,,6,6-8,42,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Dash Attack,,6,6-9 / 10-19,38,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Forward Smash,,17,17-18,42,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Up Smash,,21,21-25,38,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Down Smash,,12,12-16,37,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Grab,,6,6-7,34,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Dash Grab,,9,9-10,42,--
+Mr. Game & Watch,mr_game_and_watch,28,move,Pivot Grab,,10,10-11,37,--
+Mythra,mythra,91,stat,Weight,92,,,,
+Mythra,mythra,91,stat,Walk speed,1.42,,,,
+Mythra,mythra,91,stat,Initial dash,2.45,,,,
+Mythra,mythra,91,stat,Run speed,2.41,,,,
+Mythra,mythra,91,stat,Air speed,1.22,,,,
+Mythra,mythra,91,stat,Gravity,0.137,,,,
+Mythra,mythra,91,stat,Fall speed,1.87,,,,
+Mythra,mythra,91,stat,Fast fall,2.992,,,,
+Mythra,mythra,91,stat,Short-hop height,,,,,
+Mythra,mythra,91,stat,Full-hop height,,,,,
+Mythra,mythra,91,stat,Standing grab reach (world units),12.0,,,,
+Mythra,mythra,91,stat,Shield-grab startup,10,,,,
+Mythra,mythra,91,move,Jab 1,,2,2-4,20,--
+Mythra,mythra,91,move,Forward Air,,8,8-11,37,10
+Mythra,mythra,91,move,Back Air,,10,10-11 / 12,33,10
+Mythra,mythra,91,move,Up Air,,9,9-13,30,8
+Mythra,mythra,91,move,Down Air,,13,13-15 / 16,40,11
+Mythra,mythra,91,move,Forward Tilt,,8,8-9,25,--
+Mythra,mythra,91,move,Up Tilt,,7,7-12,26,--
+Mythra,mythra,91,move,Down Tilt,,5,5-7,20,--
+Mythra,mythra,91,move,Dash Attack,,9,9-10,39,--
+Mythra,mythra,91,move,Forward Smash,,14,14-17,49,--
+Mythra,mythra,91,move,Down Smash,,8/14,8-10 / 14-16,44,--
+Mythra,mythra,91,move,Grab,,6,6-7,36,--
+Mythra,mythra,91,move,Dash Grab,,11,11-12,43,--
+Mythra,mythra,91,move,Pivot Grab,,12,12-13,38,--
+Ness,ness,10,stat,Weight,94,,,,
+Ness,ness,10,stat,Walk speed,0.907,,,,
+Ness,ness,10,stat,Initial dash,1.826,,,,
+Ness,ness,10,stat,Run speed,1.609,,,,
+Ness,ness,10,stat,Air speed,1.007,,,,
+Ness,ness,10,stat,Gravity,0.077,,,,
+Ness,ness,10,stat,Fall speed,1.31,,,,
+Ness,ness,10,stat,Fast fall,2.096,,,,
+Ness,ness,10,stat,Short-hop height,16.65,,,,
+Ness,ness,10,stat,Full-hop height,34.48,,,,
+Ness,ness,10,stat,Standing grab reach (world units),12.0,,,,
+Ness,ness,10,stat,Shield-grab startup,10,,,,
+Ness,ness,10,move,Jab 1,,3,3,19,--
+Ness,ness,10,move,Neutral Air,,5,5-12 / 13-15,35,8
+Ness,ness,10,move,Back Air,,10,10-11 / 12-18,35,10
+Ness,ness,10,move,Down Air,,18,18-20 / 21-24,52,12
+Ness,ness,10,move,Forward Tilt,,7,7-10,34,--
+Ness,ness,10,move,Up Tilt,,5,5-6 / 7-8,28,--
+Ness,ness,10,move,Down Tilt,,3,3-4,11,--
+Ness,ness,10,move,Dash Attack,,8/15/23,8 / 15-16 / 23-24,39,--
+Ness,ness,10,move,Forward Smash,,21,21-22,54,--
+Ness,ness,10,move,Up Smash,,10,10-32,52,--
+Ness,ness,10,move,Down Smash,,12/17/23/31,12-15 / 17-18 / 23-25 / 31-32,45,--
+Ness,ness,10,move,Grab,,6,6-7,37,--
+Ness,ness,10,move,Dash Grab,,9,9-10,45,--
+Ness,ness,10,move,Pivot Grab,,10,10-11,40,--
+Olimar,olimar,43,stat,Weight,79,,,,
+Olimar,olimar,43,stat,Walk speed,0.945,,,,
+Olimar,olimar,43,stat,Initial dash,1.606,,,,
+Olimar,olimar,43,stat,Run speed,1.617,,,,
+Olimar,olimar,43,stat,Air speed,0.861,,,,
+Olimar,olimar,43,stat,Gravity,0.068,,,,
+Olimar,olimar,43,stat,Fall speed,1.35,,,,
+Olimar,olimar,43,stat,Fast fall,2.16,,,,
+Olimar,olimar,43,stat,Short-hop height,16.19,,,,
+Olimar,olimar,43,stat,Full-hop height,33.5,,,,
+Olimar,olimar,43,stat,Standing grab reach (world units),19.4,,,,
+Olimar,olimar,43,stat,Shield-grab startup,16,,,,
+Olimar,olimar,43,move,Jab 1,,4,4 / 5,19,--
+Olimar,olimar,43,move,Neutral Air,,7/11/15/19/23,7-8 / 11-12 / 15-16 / 19-20 / 23-24,53,13
+Olimar,olimar,43,move,Forward Air,,7,7-9,42,9
+Olimar,olimar,43,move,Back Air,,10,10-13,48,9
+Olimar,olimar,43,move,Up Air,,8,8-15,34,18
+Olimar,olimar,43,move,Down Air,,9,9-10 / 11-16,51,18
+Olimar,olimar,43,move,Forward Tilt,,15,15-17,35,--
+Olimar,olimar,43,move,Up Tilt,,6/8/10/12/14/16,6 / 8 / 10 / 12 / 14 / 16,38,--
+Olimar,olimar,43,move,Down Tilt,,6,6-12,29,--
+Olimar,olimar,43,move,Dash Attack,,8/11,8-10 / 11-14,37,--
+Olimar,olimar,43,move,Up Smash,,12,12-13 / 14-16 / 17-22,39,--
+Olimar,olimar,43,move,Dash Grab,,12,12-23,49/57/68,--
+Olimar,olimar,43,move,Pivot Grab,,12,12-23,44/51/60,--
+Pac-Man,pacman,55,stat,Weight,95,,,,
+Pac-Man,pacman,55,stat,Walk speed,1.097,,,,
+Pac-Man,pacman,55,stat,Initial dash,1.87,,,,
+Pac-Man,pacman,55,stat,Run speed,1.672,,,,
+Pac-Man,pacman,55,stat,Air speed,1.092,,,,
+Pac-Man,pacman,55,stat,Gravity,0.072,,,,
+Pac-Man,pacman,55,stat,Fall speed,1.35,,,,
+Pac-Man,pacman,55,stat,Fast fall,2.16,,,,
+Pac-Man,pacman,55,stat,Short-hop height,16.48,,,,
+Pac-Man,pacman,55,stat,Full-hop height,34.1,,,,
+Pac-Man,pacman,55,stat,Standing grab reach (world units),28.2 ~,,,,
+Pac-Man,pacman,55,stat,Shield-grab startup,16,,,,
+Pac-Man,pacman,55,move,Jab 1,,4,4,19,--
+Pac-Man,pacman,55,move,Neutral Air,,3,3-5 / 6-9 / 10-19,51,7
+Pac-Man,pacman,55,move,Forward Air,,5,5-8,25,10
+Pac-Man,pacman,55,move,Back Air,,9,9-11 / 12-16,40,13
+Pac-Man,pacman,55,move,Up Air,,9,9-16,36,10
+Pac-Man,pacman,55,move,Down Air,,6/13/20/27,6-7 / 13-14 / 20-21 / 27-28,49,12
+Pac-Man,pacman,55,move,Forward Tilt,,5,5-7,30,--
+Pac-Man,pacman,55,move,Up Tilt,,7,7-10,24,--
+Pac-Man,pacman,55,move,Down Tilt,,7,7-9,26,--
+Pac-Man,pacman,55,move,Dash Attack,,10/19/28/37,10-11 / 19-20 / 28-29 / 37,45,--
+Pac-Man,pacman,55,move,Forward Smash,,16,16-18 / 19-29,52,--
+Pac-Man,pacman,55,move,Up Smash,,11/15,11 / 15-17 / 18-28,49,--
+Pac-Man,pacman,55,move,Down Smash,,15,15-17 / 18-28,54,--
+Pac-Man,pacman,55,move,Grab,,12,12-33,58,--
+Pac-Man,pacman,55,move,Dash Grab,,14,14-35,66,--
+Pac-Man,pacman,55,move,Pivot Grab,,15,15-36,61,--
+Palutena,palutena,54,stat,Weight,91,,,,
+Palutena,palutena,54,stat,Walk speed,1.271,,,,
+Palutena,palutena,54,stat,Initial dash,2.035,,,,
+Palutena,palutena,54,stat,Run speed,2.077,,,,
+Palutena,palutena,54,stat,Air speed,1.0,,,,
+Palutena,palutena,54,stat,Gravity,0.12,,,,
+Palutena,palutena,54,stat,Fall speed,1.55,,,,
+Palutena,palutena,54,stat,Fast fall,2.48,,,,
+Palutena,palutena,54,stat,Short-hop height,17.3,,,,
+Palutena,palutena,54,stat,Full-hop height,35.9,,,,
+Palutena,palutena,54,stat,Standing grab reach (world units),13.0,,,,
+Palutena,palutena,54,stat,Shield-grab startup,11,,,,
+Palutena,palutena,54,move,Jab 1,,8,8-9,24,--
+Palutena,palutena,54,move,Forward Air,,9,9-11,44,9
+Palutena,palutena,54,move,Back Air,,8,8-10,49,10
+Palutena,palutena,54,move,Down Air,,10,10-11,58,11
+Palutena,palutena,54,move,Forward Tilt,,14/24,14-23 / 24-35,59,--
+Palutena,palutena,54,move,Down Tilt,,14,14-27,39,--
+Palutena,palutena,54,move,Dash Attack,,6,6-9 / 10-17,40,--
+Palutena,palutena,54,move,Forward Smash,,18,18-20,63,--
+Palutena,palutena,54,move,Up Smash,,18,18-29 / 30-35,63,--
+Palutena,palutena,54,move,Down Smash,,17,17-19,68,--
+Palutena,palutena,54,move,Grab,,7,7-8,39,--
+Palutena,palutena,54,move,Dash Grab,,10,10-11,47,--
+Palutena,palutena,54,move,Pivot Grab,,11,11-12,42,--
+Peach,peach,13,stat,Weight,89,,,,
+Peach,peach,13,stat,Walk speed,0.924,,,,
+Peach,peach,13,stat,Initial dash,1.826,,,,
+Peach,peach,13,stat,Run speed,1.595,,,,
+Peach,peach,13,stat,Air speed,1.029,,,,
+Peach,peach,13,stat,Gravity,0.07,,,,
+Peach,peach,13,stat,Fall speed,1.19,,,,
+Peach,peach,13,stat,Fast fall,1.904,,,,
+Peach,peach,13,stat,Short-hop height,14.5,,,,
+Peach,peach,13,stat,Full-hop height,30.03,,,,
+Peach,peach,13,stat,Standing grab reach (world units),12.0,,,,
+Peach,peach,13,stat,Shield-grab startup,10,,,,
+Peach,peach,13,move,Jab 1,,2,2,27,--
+Peach,peach,13,move,Neutral Air,,5,5-8 / 9-19,48,7
+Peach,peach,13,move,Forward Air,,16,16-20,57,13
+Peach,peach,13,move,Back Air,,6,6-7,53,11
+Peach,peach,13,move,Up Air,,10/15,10 / 11 / 12-13 / 15 / 16-19,45,7
+Peach,peach,13,move,Down Air,,12/18/24/30,12-13 / 18-19 / 24-25 / 30-31,38,8
+Peach,peach,13,move,Forward Tilt,,7,7 / 8-9 / 10-15,36,--
+Peach,peach,13,move,Up Tilt,,9,9-13,37,--
+Peach,peach,13,move,Down Tilt,,8,8-9,23,--
+Peach,peach,13,move,Dash Attack,,6/17,6-9 / 17-19,37,--
+Peach,peach,13,move,Forward Smash,,15,15-17 / 15-17 / 15-17,45,--
+Peach,peach,13,move,Up Smash,,14,14-16 / 17-20,44,--
+Peach,peach,13,move,Down Smash,,6/10/14/18/22/26/30,6-7 / 10-11 / 14-15 / 18-19 / 22-23 / 26-27 / 30-31,54,--
+Peach,peach,13,move,Grab,,6,6-7,36,--
+Peach,peach,13,move,Dash Grab,,9,9-10,44,--
+Peach,peach,13,move,Pivot Grab,,10,10-11,39,--
+Pichu,pichu,19,stat,Weight,62,,,,
+Pichu,pichu,19,stat,Walk speed,1.302,,,,
+Pichu,pichu,19,stat,Initial dash,1.98,,,,
+Pichu,pichu,19,stat,Run speed,1.892,,,,
+Pichu,pichu,19,stat,Air speed,1.029,,,,
+Pichu,pichu,19,stat,Gravity,0.14,,,,
+Pichu,pichu,19,stat,Fall speed,1.9,,,,
+Pichu,pichu,19,stat,Fast fall,2.5,,,,
+Pichu,pichu,19,stat,Short-hop height,17.43,,,,
+Pichu,pichu,19,stat,Full-hop height,36.75,,,,
+Pichu,pichu,19,stat,Standing grab reach (world units),12.0,,,,
+Pichu,pichu,19,stat,Shield-grab startup,10,,,,
+Pichu,pichu,19,move,Neutral Air,,3,3-9 / 10-27,39,7
+Pichu,pichu,19,move,Forward Air,,10/14/18/22,10-12 / 14-16 / 18-20 / 22-23,39,12
+Pichu,pichu,19,move,Back Air,,5/11/15/19/26/30,5-6 / 11-12 / 15-16 / 19-20 / 26-27 / 30-31,54,18
+Pichu,pichu,19,move,Up Air,,4,4-9,26,11
+Pichu,pichu,19,move,Down Air,,14,14-17 / 18-26 / 1-2,47,22
+Pichu,pichu,19,move,Forward Tilt,,5,5-12,24,--
+Pichu,pichu,19,move,Up Tilt,,7,7-14,23,--
+Pichu,pichu,19,move,Down Tilt,,7,7-8,18,--
+Pichu,pichu,19,move,Dash Attack,,6,6-9 / 10-15,34,--
+Pichu,pichu,19,move,Forward Smash,,16/19/22/25/28/31,16-18 / 19-21 / 22-24 / 25-27 / 28-30 / 31-33,53,--
+Pichu,pichu,19,move,Up Smash,,9,9-11,40,--
+Pichu,pichu,19,move,Down Smash,,8/11/15/19/23,8-9 / 11-12 / 15-16 / 19-20 / 23-24,50,--
+Pichu,pichu,19,move,Grab,,6,6-7,31,--
+Pichu,pichu,19,move,Dash Grab,,8,8-9,39,--
+Pichu,pichu,19,move,Pivot Grab,,9,9-10,36,--
+Pikachu,pikachu,8,stat,Weight,79,,,,
+Pikachu,pikachu,8,stat,Walk speed,1.302,,,,
+Pikachu,pikachu,8,stat,Initial dash,1.98,,,,
+Pikachu,pikachu,8,stat,Run speed,2.039,,,,
+Pikachu,pikachu,8,stat,Air speed,0.957,,,,
+Pikachu,pikachu,8,stat,Gravity,0.095,,,,
+Pikachu,pikachu,8,stat,Fall speed,1.55,,,,
+Pikachu,pikachu,8,stat,Fast fall,2.48,,,,
+Pikachu,pikachu,8,stat,Short-hop height,17.12,,,,
+Pikachu,pikachu,8,stat,Full-hop height,35.5,,,,
+Pikachu,pikachu,8,stat,Standing grab reach (world units),11.9,,,,
+Pikachu,pikachu,8,stat,Shield-grab startup,11,,,,
+Pikachu,pikachu,8,move,Neutral Air,,3/9/15/21,3-6 / 9-12 / 15-18 / 21-22,38,9
+Pikachu,pikachu,8,move,Back Air,,4/8/12/16/20/24,4-5 / 8-9 / 12-13 / 16-17 / 20-21 / 24-25 / 1-2,43,18
+Pikachu,pikachu,8,move,Up Air,,4,4-6 / 7-8,26,14
+Pikachu,pikachu,8,move,Down Air,,14,14-15 / 16-26 / 1-2,47,22
+Pikachu,pikachu,8,move,Forward Tilt,,6,6-8,29,--
+Pikachu,pikachu,8,move,Up Tilt,,7,7-13,26,--
+Pikachu,pikachu,8,move,Down Tilt,,7,7-8,18,--
+Pikachu,pikachu,8,move,Dash Attack,,6,6-8 / 9-12,35,--
+Pikachu,pikachu,8,move,Forward Smash,,15,15-16 / 17-19 / 20-29,53,--
+Pikachu,pikachu,8,move,Up Smash,,10,10-12 / 13-14 / 15-17,44,--
+Pikachu,pikachu,8,move,Down Smash,,8/11/14/17/20/23,8-9 / 11-12 / 14-15 / 17-18 / 20-21,65,--
+Pikachu,pikachu,8,move,Grab,,7,7-8,36,--
+Pikachu,pikachu,8,move,Dash Grab,,11,11-12,44,--
+Pikachu,pikachu,8,move,Pivot Grab,,12,12-13,39,--
+Piranha Plant,piranha_plant,81,stat,Weight,112,,,,
+Piranha Plant,piranha_plant,81,stat,Walk speed,0.76,,,,
+Piranha Plant,piranha_plant,81,stat,Initial dash,1.82,,,,
+Piranha Plant,piranha_plant,81,stat,Run speed,1.72,,,,
+Piranha Plant,piranha_plant,81,stat,Air speed,1.0,,,,
+Piranha Plant,piranha_plant,81,stat,Gravity,0.14,,,,
+Piranha Plant,piranha_plant,81,stat,Fall speed,1.95,,,,
+Piranha Plant,piranha_plant,81,stat,Fast fall,2.73,,,,
+Piranha Plant,piranha_plant,81,stat,Short-hop height,17.5,,,,
+Piranha Plant,piranha_plant,81,stat,Full-hop height,37.4,,,,
+Piranha Plant,piranha_plant,81,stat,Standing grab reach (world units),14.3,,,,
+Piranha Plant,piranha_plant,81,stat,Shield-grab startup,10,,,,
+Piranha Plant,piranha_plant,81,move,Jab 1,,2,2-3,19,--
+Piranha Plant,piranha_plant,81,move,Neutral Air,,8/11/14/17/18,8-17 / 18-19,47,15
+Piranha Plant,piranha_plant,81,move,Forward Air,,7,7-9,44,13
+Piranha Plant,piranha_plant,81,move,Back Air,,14,14-15,61,16
+Piranha Plant,piranha_plant,81,move,Up Air,,7,7-9,38,10
+Piranha Plant,piranha_plant,81,move,Down Air,,9,9-11 / 12-14,44,18
+Piranha Plant,piranha_plant,81,move,Up Tilt,,6,6-13,26,--
+Piranha Plant,piranha_plant,81,move,Down Tilt,,9,9-11,26,--
+Piranha Plant,piranha_plant,81,move,Dash Attack,,7,7-9 / 10-14,47,--
+Piranha Plant,piranha_plant,81,move,Forward Smash,,16,16-17,51,--
+Piranha Plant,piranha_plant,81,move,Up Smash,,12/16,12-15 / 16-18,51,--
+Piranha Plant,piranha_plant,81,move,Down Smash,,10/14,10-11 / 14-15,43,--
+Piranha Plant,piranha_plant,81,move,Grab,,6,6-7,34,--
+Piranha Plant,piranha_plant,81,move,Dash Grab,,9,9-10,42,--
+Piranha Plant,piranha_plant,81,move,Pivot Grab,,9,9-10,36,--
+Pit,pit,30,stat,Weight,96,,,,
+Pit,pit,30,stat,Walk speed,1.259,,,,
+Pit,pit,30,stat,Initial dash,2.09,,,,
+Pit,pit,30,stat,Run speed,1.828,,,,
+Pit,pit,30,stat,Air speed,0.935,,,,
+Pit,pit,30,stat,Gravity,0.081,,,,
+Pit,pit,30,stat,Fall speed,1.48,,,,
+Pit,pit,30,stat,Fast fall,2.368,,,,
+Pit,pit,30,stat,Short-hop height,14.96,,,,
+Pit,pit,30,stat,Full-hop height,31,,,,
+Pit,pit,30,stat,Standing grab reach (world units),13.0,,,,
+Pit,pit,30,stat,Shield-grab startup,10,,,,
+Pit,pit,30,move,Jab 1,,4,4-5,25,--
+Pit,pit,30,move,Neutral Air,,4/7/10/13/16/19/22/25,4-5 / 7-8 / 10-11 / 13-14 / 16-17 / 19-20 / 22-23 / 25,54,14
+Pit,pit,30,move,Forward Air,,11/14/18,11-12 / 14-15 / 18-19,46,12
+Pit,pit,30,move,Back Air,,10,10-12,40,8
+Pit,pit,30,move,Up Air,,10/13/16/19/22,10-12 / 13-15 / 16-18 / 19-21 / 22-23,40,14
+Pit,pit,30,move,Down Air,,10,10 / 11-12,36,12
+Pit,pit,30,move,Forward Tilt,,10,10-14,39,--
+Pit,pit,30,move,Up Tilt,,6/15,6-8 / 15-16,32,--
+Pit,pit,30,move,Down Tilt,,6,6-7,25,--
+Pit,pit,30,move,Dash Attack,,7,7-9,38,--
+Pit,pit,30,move,Forward Smash,,10/21,10 / 21-22,54,--
+Pit,pit,30,move,Up Smash,,6/7/10/18,6 / 7 / 10 / 18,51,--
+Pit,pit,30,move,Down Smash,,5/18,5-6 / 18-20,40,--
+Pit,pit,30,move,Grab,,6,6-7,34,--
+Pit,pit,30,move,Dash Grab,,9,9-10,42,--
+Pit,pit,30,move,Pivot Grab,,10,10-11,37,--
+Pyra,pyra,90,stat,Weight,98,,,,
+Pyra,pyra,90,stat,Walk speed,0.92,,,,
+Pyra,pyra,90,stat,Initial dash,1.69,,,,
+Pyra,pyra,90,stat,Run speed,1.38,,,,
+Pyra,pyra,90,stat,Air speed,1.1,,,,
+Pyra,pyra,90,stat,Gravity,0.078,,,,
+Pyra,pyra,90,stat,Fall speed,1.62,,,,
+Pyra,pyra,90,stat,Fast fall,2.592,,,,
+Pyra,pyra,90,stat,Short-hop height,,,,,
+Pyra,pyra,90,stat,Full-hop height,,,,,
+Pyra,pyra,90,stat,Standing grab reach (world units),12.0,,,,
+Pyra,pyra,90,stat,Shield-grab startup,11,,,,
+Pyra,pyra,90,move,Jab 1,,3,3-5,21,--
+Pyra,pyra,90,move,Neutral Air,,11,11-16 / 17-22,56,15
+Pyra,pyra,90,move,Forward Air,,11,11-14,48,14
+Pyra,pyra,90,move,Back Air,,16,16-17 / 18,49,14
+Pyra,pyra,90,move,Up Air,,13,13-17,57,8
+Pyra,pyra,90,move,Down Air,,17,17 / 18 / 19-20,65,14
+Pyra,pyra,90,move,Forward Tilt,,12,12-13,37,--
+Pyra,pyra,90,move,Up Tilt,,11,11-16,39,--
+Pyra,pyra,90,move,Down Tilt,,9,9-11,26,--
+Pyra,pyra,90,move,Dash Attack,,17,17-18,52,--
+Pyra,pyra,90,move,Forward Smash,,20,20-23,67,--
+Pyra,pyra,90,move,Up Smash,,15/17,15-16 / 17-23 / 24-33,66,--
+Pyra,pyra,90,move,Down Smash,,12/18,12-14 / 18-20,47,--
+Pyra,pyra,90,move,Grab,,7,7-8,37,--
+Pyra,pyra,90,move,Dash Grab,,12,12-13,44,--
+Pyra,pyra,90,move,Pivot Grab,,13,13-14,39,--
+R.O.B.,rob,45,stat,Weight,106,,,,
+R.O.B.,rob,45,stat,Walk speed,1.178,,,,
+R.O.B.,rob,45,stat,Initial dash,2.002,,,,
+R.O.B.,rob,45,stat,Run speed,1.725,,,,
+R.O.B.,rob,45,stat,Air speed,1.134,,,,
+R.O.B.,rob,45,stat,Gravity,0.09,,,,
+R.O.B.,rob,45,stat,Fall speed,1.6,,,,
+R.O.B.,rob,45,stat,Fast fall,2.56,,,,
+R.O.B.,rob,45,stat,Short-hop height,18.38,,,,
+R.O.B.,rob,45,stat,Full-hop height,38,,,,
+R.O.B.,rob,45,stat,Standing grab reach (world units),14.4,,,,
+R.O.B.,rob,45,stat,Shield-grab startup,10,,,,
+R.O.B.,rob,45,move,Jab 1,,3,3-4,20,--
+R.O.B.,rob,45,move,Neutral Air,,14,14-32,47,7
+R.O.B.,rob,45,move,Forward Air,,6,6-8,35,9
+R.O.B.,rob,45,move,Back Air,,19,19-23 / 24-32,52,13
+R.O.B.,rob,45,move,Up Air,,7/9/13/17/23,7 / 9 / 13 / 17 / 23-24,51,13
+R.O.B.,rob,45,move,Down Air,,20,20-21 / 20-26 / 22-26,69,12
+R.O.B.,rob,45,move,Forward Tilt,,7,7-9,33,--
+R.O.B.,rob,45,move,Up Tilt,,4/6,4-5 / 6-7,26,--
+R.O.B.,rob,45,move,Down Tilt,,3,3,14,--
+R.O.B.,rob,45,move,Dash Attack,,7,7-8,31,--
+R.O.B.,rob,45,move,Forward Smash,,16,16-17,54,--
+R.O.B.,rob,45,move,Up Smash,,10/14,10-11 / 14-18,48,--
+R.O.B.,rob,45,move,Down Smash,,7/11/16,7-8 / 11-12 / 16,45,--
+R.O.B.,rob,45,move,Grab,,6,6-7,37,--
+R.O.B.,rob,45,move,Dash Grab,,9,9-10,45,--
+R.O.B.,rob,45,move,Pivot Grab,,10,10-11,40,--
+Richter,richter,68,stat,Weight,107,,,,
+Richter,richter,68,stat,Walk speed,0.76,,,,
+Richter,richter,68,stat,Initial dash,1.73,,,,
+Richter,richter,68,stat,Run speed,1.52,,,,
+Richter,richter,68,stat,Air speed,0.94,,,,
+Richter,richter,68,stat,Gravity,0.085,,,,
+Richter,richter,68,stat,Fall speed,1.85,,,,
+Richter,richter,68,stat,Fast fall,2.96,,,,
+Richter,richter,68,stat,Short-hop height,18,,,,
+Richter,richter,68,stat,Full-hop height,30,,,,
+Richter,richter,68,stat,Standing grab reach (world units),12.0,,,,
+Richter,richter,68,stat,Shield-grab startup,14,,,,
+Richter,richter,68,move,Jab 1,,5,5,29,--
+Richter,richter,68,move,Neutral Air,,8...,8-9 / 11-12 / 14-15 / 17-18 / 20-21 / 23-24 / 26-27,42,14
+Richter,richter,68,move,Forward Air,,14,14,39,10
+Richter,richter,68,move,Back Air,,14,14-15,39,10
+Richter,richter,68,move,Up Air,,14,14-16,39,10
+Richter,richter,68,move,Down Air,,13,13-14 / 15-36,48,26
+Richter,richter,68,move,Forward Tilt,,12,12-13,30,--
+Richter,richter,68,move,Up Tilt,,10,10-22,37,--
+Richter,richter,68,move,Dash Attack,,10/13/16/19/22/24,10 / 13 / 16 / 19 / 22 / 24,54,--
+Richter,richter,68,move,Forward Smash,,24,24-25,62,--
+Richter,richter,68,move,Up Smash,,16,16-18,53,--
+Richter,richter,68,move,Down Smash,,14/20,14-15 / 20-21,55,--
+Richter,richter,68,move,Grab,,10,10-11,37,--
+Richter,richter,68,move,Dash Grab,,13,13-14,45,--
+Richter,richter,68,move,Pivot Grab,,14,14-15,42,--
+Ridley,ridley,66,stat,Weight,107,,,,
+Ridley,ridley,66,stat,Walk speed,1.1,,,,
+Ridley,ridley,66,stat,Initial dash,1.8,,,,
+Ridley,ridley,66,stat,Run speed,2.2,,,,
+Ridley,ridley,66,stat,Air speed,1.05,,,,
+Ridley,ridley,66,stat,Gravity,0.09,,,,
+Ridley,ridley,66,stat,Fall speed,1.78,,,,
+Ridley,ridley,66,stat,Fast fall,2.848,,,,
+Ridley,ridley,66,stat,Short-hop height,14.2,,,,
+Ridley,ridley,66,stat,Full-hop height,34,,,,
+Ridley,ridley,66,stat,Standing grab reach (world units),16.5,,,,
+Ridley,ridley,66,stat,Shield-grab startup,12,,,,
+Ridley,ridley,66,move,Jab 1,,4,4-5,23,--
+Ridley,ridley,66,move,Neutral Air,,8,8-14 / 15-20,39,12
+Ridley,ridley,66,move,Forward Air,,10/13/16,10-11 / 13-14 / 16-17,41,16
+Ridley,ridley,66,move,Back Air,,10,10-12,43,17
+Ridley,ridley,66,move,Up Air,,11,11-13,39,14
+Ridley,ridley,66,move,Down Air,,11,11-18 / 19-40,55,32
+Ridley,ridley,66,move,Forward Tilt,,10,10-11,32,--
+Ridley,ridley,66,move,Up Tilt,,8,8-12,29,--
+Ridley,ridley,66,move,Down Tilt,,9,9-11,30,--
+Ridley,ridley,66,move,Dash Attack,,12,12-13,39,--
+Ridley,ridley,66,move,Forward Smash,,18,18-21,53,--
+Ridley,ridley,66,move,Up Smash,,12,12-17,47,--
+Ridley,ridley,66,move,Down Smash,,24,24-27,57,--
+Ridley,ridley,66,move,Grab,,8,8-10,34,--
+Ridley,ridley,66,move,Dash Grab,,11,11-13,42,--
+Ridley,ridley,66,move,Pivot Grab,,12,12-14,39,--
+Robin,robin,56,stat,Weight,95,,,,
+Robin,robin,56,stat,Walk speed,0.936,,,,
+Robin,robin,56,stat,Initial dash,1.815,,,,
+Robin,robin,56,stat,Run speed,1.265,,,,
+Robin,robin,56,stat,Air speed,1.05,,,,
+Robin,robin,56,stat,Gravity,0.089,,,,
+Robin,robin,56,stat,Fall speed,1.5,,,,
+Robin,robin,56,stat,Fast fall,2.4,,,,
+Robin,robin,56,stat,Short-hop height,16.02,,,,
+Robin,robin,56,stat,Full-hop height,33.21,,,,
+Robin,robin,56,stat,Standing grab reach (world units),13.0,,,,
+Robin,robin,56,stat,Shield-grab startup,11,,,,
+Robin,robin,56,move,Jab 1,,4,4-5,31,--
+Robin,robin,56,move,Neutral Air,,7/20,7-10 / 20-23 / 24-28,47,11
+Robin,robin,56,move,Forward Air,,12,12-15 / 16-19,33,11
+Robin,robin,56,move,Back Air,,9,9-10 / 11-16,39,11
+Robin,robin,56,move,Up Air,,10,10-13 / 14-23,45,11
+Robin,robin,56,move,Down Air,,13,13-15 / 16-17 / 18-24,59,16
+Robin,robin,56,move,Forward Tilt,,9,9-10,32,--
+Robin,robin,56,move,Up Tilt,,6,6-14,32,--
+Robin,robin,56,move,Down Tilt,,7,7-8,21,--
+Robin,robin,56,move,Dash Attack,,8,8-10 / 11-18,41,--
+Robin,robin,56,move,Forward Smash,,16,16-18 / 19-27,57,--
+Robin,robin,56,move,Up Smash,,12,12 / 13-16 / 17-32,52,--
+Robin,robin,56,move,Down Smash,,16,16-17 / 19-22 / 23-28,56,--
+Robin,robin,56,move,Grab,,7,7-8,39,--
+Robin,robin,56,move,Dash Grab,,10,10-11,47,--
+Robin,robin,56,move,Pivot Grab,,11,11-12,42,--
+Rosalina & Luma,rosalina_and_luma,51,stat,Weight,82,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Walk speed,1.138,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Initial dash,2.035,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Run speed,1.795,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Air speed,1.05,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Gravity,0.062,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Fall speed,1.2,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Fast fall,1.92,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Short-hop height,19.37,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Full-hop height,40,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Standing grab reach (world units),14.0,,,,
+Rosalina & Luma,rosalina_and_luma,51,stat,Shield-grab startup,11,,,,
+Rosalina & Luma,rosalina_and_luma,51,move,Jab 1,,5,5,20,--
+Rosalina & Luma,rosalina_and_luma,51,move,Neutral Air,,9,9 / 10-19 / 20-31 / 32 / 33,43,8
+Rosalina & Luma,rosalina_and_luma,51,move,Back Air,,9,9-11,54,10
+Rosalina & Luma,rosalina_and_luma,51,move,Up Air,,8,8-10 / 11-14 / 15-19,49,11
+Rosalina & Luma,rosalina_and_luma,51,move,Down Air,,17,17 / 18-22 / 23-25 / 26-32,49,12
+Rosalina & Luma,rosalina_and_luma,51,move,Forward Tilt,,7,7-9,37,--
+Rosalina & Luma,rosalina_and_luma,51,move,Up Tilt,,7,7-10 / 11-17,40,--
+Rosalina & Luma,rosalina_and_luma,51,move,Down Tilt,,5,5-8,32,--
+Rosalina & Luma,rosalina_and_luma,51,move,Dash Attack,,6/17,6-9 / 17-19,40,--
+Rosalina & Luma,rosalina_and_luma,51,move,Forward Smash,,16,16-18,51,--
+Rosalina & Luma,rosalina_and_luma,51,move,Up Smash,,8,8-16,47,--
+Rosalina & Luma,rosalina_and_luma,51,move,Down Smash,,6/17,6-7 / 17-18,41,--
+Rosalina & Luma,rosalina_and_luma,51,move,Grab,,6,6-7,39,--
+Rosalina & Luma,rosalina_and_luma,51,move,Dash Grab,,9,9-10,46,--
+Rosalina & Luma,rosalina_and_luma,51,move,Pivot Grab,,10,10-11,41,--
+Roy,roy,26,stat,Weight,95,,,,
+Roy,roy,26,stat,Walk speed,1.208,,,,
+Roy,roy,26,stat,Initial dash,2.2,,,,
+Roy,roy,26,stat,Run speed,2.145,,,,
+Roy,roy,26,stat,Air speed,1.302,,,,
+Roy,roy,26,stat,Gravity,0.114,,,,
+Roy,roy,26,stat,Fall speed,1.8,,,,
+Roy,roy,26,stat,Fast fall,2.88,,,,
+Roy,roy,26,stat,Short-hop height,13,,,,
+Roy,roy,26,stat,Full-hop height,30.97,,,,
+Roy,roy,26,stat,Standing grab reach (world units),14.2,,,,
+Roy,roy,26,stat,Shield-grab startup,11,,,,
+Roy,roy,26,move,Neutral Air,,6/15,6-7 / 15-21,45,9
+Roy,roy,26,move,Forward Air,,10,10-12,29,8
+Roy,roy,26,move,Back Air,,8,8-10,35,10
+Roy,roy,26,move,Up Air,,5,5-12,41,8
+Roy,roy,26,move,Down Air,,16,16-17,51,14
+Roy,roy,26,move,Forward Tilt,,8,8-10,33,--
+Roy,roy,26,move,Up Tilt,,6,6 / 7-8 / 9-11,38,--
+Roy,roy,26,move,Down Tilt,,7,7-8,21,--
+Roy,roy,26,move,Dash Attack,,13,13-16,45,--
+Roy,roy,26,move,Forward Smash,,13,13-14,53,--
+Roy,roy,26,move,Up Smash,,12/15/17/19/22,12-13 / 15 / 17 / 19 / 22-23,58,--
+Roy,roy,26,move,Down Smash,,6/21,6-7 / 21-22,62,--
+Roy,roy,26,move,Grab,,7,7-8,36,--
+Roy,roy,26,move,Dash Grab,,10,10-11,44,--
+Roy,roy,26,move,Pivot Grab,,11,11-12,39,--
+Ryu,ryu,60,stat,Weight,103,,,,
+Ryu,ryu,60,stat,Walk speed,0.75,,,,
+Ryu,ryu,60,stat,Initial dash,1.76,,,,
+Ryu,ryu,60,stat,Run speed,1.6,,,,
+Ryu,ryu,60,stat,Air speed,1.12,,,,
+Ryu,ryu,60,stat,Gravity,0.12,,,,
+Ryu,ryu,60,stat,Fall speed,1.6,,,,
+Ryu,ryu,60,stat,Fast fall,2.24,,,,
+Ryu,ryu,60,stat,Short-hop height,15,,,,
+Ryu,ryu,60,stat,Full-hop height,26,,,,
+Ryu,ryu,60,stat,Standing grab reach (world units),11.6,,,,
+Ryu,ryu,60,stat,Shield-grab startup,10,,,,
+Ryu,ryu,60,move,Neutral Air,,4,4-6 / 7-31,35,5
+Ryu,ryu,60,move,Forward Air,,8,8-9 / 10-14,36,11
+Ryu,ryu,60,move,Back Air,,8,8-9,41,10
+Ryu,ryu,60,move,Up Air,,6/9,6-7 / 9-11,35,11
+Ryu,ryu,60,move,Down Air,,8,8-12,45,15
+Ryu,ryu,60,move,Dash Attack,,7,7-9 / 10-15,40,--
+Ryu,ryu,60,move,Forward Smash,,15,15-17,45,--
+Ryu,ryu,60,move,Up Smash,,9,9 / 10-12,44,--
+Ryu,ryu,60,move,Down Smash,,5,5-6,41,--
+Ryu,ryu,60,move,Grab,,6,6-7,34,--
+Ryu,ryu,60,move,Dash Grab,,9,9-10,42,--
+Ryu,ryu,60,move,Pivot Grab,,10,10-11,37,--
+Samus,samus,3,stat,Weight,108,,,,
+Samus,samus,3,stat,Walk speed,1.115,,,,
+Samus,samus,3,stat,Initial dash,1.87,,,,
+Samus,samus,3,stat,Run speed,1.654,,,,
+Samus,samus,3,stat,Air speed,1.103,,,,
+Samus,samus,3,stat,Gravity,0.075,,,,
+Samus,samus,3,stat,Fall speed,1.33,,,,
+Samus,samus,3,stat,Fast fall,2.128,,,,
+Samus,samus,3,stat,Short-hop height,18,,,,
+Samus,samus,3,stat,Full-hop height,37,,,,
+Samus,samus,3,stat,Standing grab reach (world units),42.2,,,,
+Samus,samus,3,stat,Shield-grab startup,19,,,,
+Samus,samus,3,move,Jab 1,,3,3-4,17,--
+Samus,samus,3,move,Neutral Air,,8/14,8-11 / 14-15 / 16-22,45,9
+Samus,samus,3,move,Forward Air,,6/12/18/24/30,6-7 / 12-13 / 18-19 / 24-25 / 30-31,59,14
+Samus,samus,3,move,Back Air,,9,9-10 / 11-14,41,14
+Samus,samus,3,move,Down Air,,17,17-18 / 19-21 / 22-23,48,12
+Samus,samus,3,move,Forward Tilt,,8,8-10,33,--
+Samus,samus,3,move,Up Tilt,,15,15-18,39,--
+Samus,samus,3,move,Down Tilt,,6,6-8,44,--
+Samus,samus,3,move,Dash Attack,,8,8-9 / 10-13 / 14-18,41,--
+Samus,samus,3,move,Forward Smash,,10,10-11,48,--
+Samus,samus,3,move,Up Smash,,11/15/19/23/27,11-12 / 15-16 / 19-20 / 23-24 / 27-28,56,--
+Samus,samus,3,move,Down Smash,,9/17,9-10 / 17-18,44,--
+Samus,samus,3,move,Grab,,15,15-22,59,--
+Samus,samus,3,move,Dash Grab,,17,17-24,67,--
+Samus,samus,3,move,Pivot Grab,,18,18-25,62,--
+Sephiroth,sephiroth,89,stat,Weight,79,,,,
+Sephiroth,sephiroth,89,stat,Walk speed,0.9,,,,
+Sephiroth,sephiroth,89,stat,Initial dash,1.92,,,,
+Sephiroth,sephiroth,89,stat,Run speed,1.86,,,,
+Sephiroth,sephiroth,89,stat,Air speed,,,,,
+Sephiroth,sephiroth,89,stat,Gravity,0.108,,,,
+Sephiroth,sephiroth,89,stat,Fall speed,1.84,,,,
+Sephiroth,sephiroth,89,stat,Fast fall,2.944,,,,
+Sephiroth,sephiroth,89,stat,Short-hop height,,,,,
+Sephiroth,sephiroth,89,stat,Full-hop height,,,,,
+Sephiroth,sephiroth,89,stat,Standing grab reach (world units),12.0,,,,
+Sephiroth,sephiroth,89,stat,Shield-grab startup,11,,,,
+Sephiroth,sephiroth,89,move,Jab 1,,5,5-7,28,--
+Sephiroth,sephiroth,89,move,Neutral Air,,9,9-10,33,9
+Sephiroth,sephiroth,89,move,Forward Air,,13,13-14 / 15-18,41,14
+Sephiroth,sephiroth,89,move,Back Air,,15,15-16,46,16
+Sephiroth,sephiroth,89,move,Up Air,,16,16-21,53,21
+Sephiroth,sephiroth,89,move,Down Air,,19,19-23 / 24-39 / 1-2,61,26
+Sephiroth,sephiroth,89,move,Forward Tilt,,14,14-16,37,--
+Sephiroth,sephiroth,89,move,Up Tilt,,10/13,10 / 13-15 / 16-25,37,--
+Sephiroth,sephiroth,89,move,Down Tilt,,9,9-15 / 16-22,42,--
+Sephiroth,sephiroth,89,move,Dash Attack,,14,14-15 / 16-19,46,--
+Sephiroth,sephiroth,89,move,Forward Smash,,24,24-25,67,--
+Sephiroth,sephiroth,89,move,Grab,,7,7-8,36,--
+Sephiroth,sephiroth,89,move,Dash Grab,,10,10-11,44,--
+Sephiroth,sephiroth,89,move,Pivot Grab,,11,11-12,39,--
+Sheik,sheik,16,stat,Weight,78,,,,
+Sheik,sheik,16,stat,Walk speed,1.47,,,,
+Sheik,sheik,16,stat,Initial dash,2.178,,,,
+Sheik,sheik,16,stat,Run speed,2.42,,,,
+Sheik,sheik,16,stat,Air speed,1.155,,,,
+Sheik,sheik,16,stat,Gravity,0.15,,,,
+Sheik,sheik,16,stat,Fall speed,1.75,,,,
+Sheik,sheik,16,stat,Fast fall,2.8,,,,
+Sheik,sheik,16,stat,Short-hop height,18.75,,,,
+Sheik,sheik,16,stat,Full-hop height,39,,,,
+Sheik,sheik,16,stat,Standing grab reach (world units),12.5,,,,
+Sheik,sheik,16,stat,Shield-grab startup,10,,,,
+Sheik,sheik,16,move,Jab 1,,2,2,17,--
+Sheik,sheik,16,move,Neutral Air,,3,3-6 / 7-30,49,6
+Sheik,sheik,16,move,Forward Air,,5,5-7,34,5
+Sheik,sheik,16,move,Back Air,,4,4-6 / 7-14,37,7
+Sheik,sheik,16,move,Down Air,,15,15-18 / 19-33 / 1-2,54,22
+Sheik,sheik,16,move,Forward Tilt,,5,5-8,24,--
+Sheik,sheik,16,move,Up Tilt,,5/16,5-8 / 16-23,32,--
+Sheik,sheik,16,move,Down Tilt,,5,5-6,26,--
+Sheik,sheik,16,move,Dash Attack,,5,5-6 / 7-8,34,--
+Sheik,sheik,16,move,Forward Smash,,12/20,12 / 20-21,44,--
+Sheik,sheik,16,move,Up Smash,,11/14,11 / 14-15,52,--
+Sheik,sheik,16,move,Down Smash,,8/15,8-9 / 15-16,48,--
+Sheik,sheik,16,move,Grab,,6,6-7,36,--
+Sheik,sheik,16,move,Dash Grab,,9,9-10,44,--
+Sheik,sheik,16,move,Pivot Grab,,11,11-12,39,--
+Shulk,shulk,57,stat,Weight,97,,,,
+Shulk,shulk,57,stat,Walk speed,1.155,,,,
+Shulk,shulk,57,stat,Initial dash,1.87,,,,
+Shulk,shulk,57,stat,Run speed,1.672,,,,
+Shulk,shulk,57,stat,Air speed,1.113,,,,
+Shulk,shulk,57,stat,Gravity,0.098,,,,
+Shulk,shulk,57,stat,Fall speed,1.58,,,,
+Shulk,shulk,57,stat,Fast fall,2.528,,,,
+Shulk,shulk,57,stat,Short-hop height,16.8,,,,
+Shulk,shulk,57,stat,Full-hop height,33.5,,,,
+Shulk,shulk,57,stat,Standing grab reach (world units),12.5,,,,
+Shulk,shulk,57,stat,Shield-grab startup,11,,,,
+Shulk,shulk,57,move,Jab 1,,5,5,25,--
+Shulk,shulk,57,move,Neutral Air,,13,13-30,59,6
+Shulk,shulk,57,move,Forward Air,,14,14-18,41,10
+Shulk,shulk,57,move,Back Air,,19,19-21 / 22-23,54,11
+Shulk,shulk,57,move,Up Air,,14/24,14-16 / 24-26,54,9
+Shulk,shulk,57,move,Down Air,,14/23,14-15 / 23-25,60,14
+Shulk,shulk,57,move,Forward Tilt,,12,12-13,43,--
+Shulk,shulk,57,move,Up Tilt,,11,11-12 / 13-23,39,--
+Shulk,shulk,57,move,Down Tilt,,10,10-11,31,--
+Shulk,shulk,57,move,Dash Attack,,12,12-13,40,--
+Shulk,shulk,57,move,Up Smash,,18/30,18-21 / 22-29 / 30-33,67,--
+Shulk,shulk,57,move,Down Smash,,18/23/28/35/41,18-19 / 23-24 / 28-29 / 35-36 / 41-42,82,--
+Shulk,shulk,57,move,Grab,,7,7-8,36,--
+Shulk,shulk,57,move,Dash Grab,,10,10-11,44,--
+Shulk,shulk,57,move,Pivot Grab,,11,11-12,39,--
+Simon,simon,67,stat,Weight,107,,,,
+Simon,simon,67,stat,Walk speed,0.76,,,,
+Simon,simon,67,stat,Initial dash,1.73,,,,
+Simon,simon,67,stat,Run speed,1.52,,,,
+Simon,simon,67,stat,Air speed,0.94,,,,
+Simon,simon,67,stat,Gravity,0.085,,,,
+Simon,simon,67,stat,Fall speed,1.85,,,,
+Simon,simon,67,stat,Fast fall,2.96,,,,
+Simon,simon,67,stat,Short-hop height,18,,,,
+Simon,simon,67,stat,Full-hop height,30,,,,
+Simon,simon,67,stat,Standing grab reach (world units),12.0,,,,
+Simon,simon,67,stat,Shield-grab startup,14,,,,
+Simon,simon,67,move,Jab 1,,5,5,29,--
+Simon,simon,67,move,Neutral Air,,8...,8-9 / 11-12 / 14-15 / 17-18 / 20-21 / 23-24 / 26-27,42,14
+Simon,simon,67,move,Forward Air,,14,14,39,10
+Simon,simon,67,move,Back Air,,14,14-15,39,10
+Simon,simon,67,move,Up Air,,14,14-16,39,10
+Simon,simon,67,move,Down Air,,13,13-14 / 15-36,48,26
+Simon,simon,67,move,Forward Tilt,,12,12-13,30,--
+Simon,simon,67,move,Up Tilt,,10,10-22,37,--
+Simon,simon,67,move,Dash Attack,,10/13/16/19/22/24,10 / 13 / 16 / 19 / 22 / 24,54,--
+Simon,simon,67,move,Forward Smash,,24,24-25,62,--
+Simon,simon,67,move,Up Smash,,16,16-18,53,--
+Simon,simon,67,move,Down Smash,,14/20,14-15 / 20-21,55,--
+Simon,simon,67,move,Grab,,10,10-11,37,--
+Simon,simon,67,move,Dash Grab,,13,13-14,45,--
+Simon,simon,67,move,Pivot Grab,,14,14-15,42,--
+Snake,snake,34,stat,Weight,106,,,,
+Snake,snake,34,stat,Walk speed,0.882,,,,
+Snake,snake,34,stat,Initial dash,1.76,,,,
+Snake,snake,34,stat,Run speed,1.595,,,,
+Snake,snake,34,stat,Air speed,0.987,,,,
+Snake,snake,34,stat,Gravity,0.08,,,,
+Snake,snake,34,stat,Fall speed,1.73,,,,
+Snake,snake,34,stat,Fast fall,2.768,,,,
+Snake,snake,34,stat,Short-hop height,13.69,,,,
+Snake,snake,34,stat,Full-hop height,21.62,,,,
+Snake,snake,34,stat,Standing grab reach (world units),15.5,,,,
+Snake,snake,34,stat,Shield-grab startup,12,,,,
+Snake,snake,34,move,Jab 1,,3,3-4,15,--
+Snake,snake,34,move,Neutral Air,,10/18/26/36,10-11 / 18-19 / 26-27 / 36-38,59,16
+Snake,snake,34,move,Forward Air,,23,23-26,69,19
+Snake,snake,34,move,Back Air,,7,7-9 / 10-26,42,19
+Snake,snake,34,move,Up Air,,10,10-12 / 13-23,47,15
+Snake,snake,34,move,Down Air,,3/10/17/25,3-4 / 10-11 / 17-18 / 25-26,59,20
+Snake,snake,34,move,Up Tilt,,6,6-8 / 9-13,37,--
+Snake,snake,34,move,Down Tilt,,6,6-7,30,--
+Snake,snake,34,move,Dash Attack,,5,5-8 / 9-12,41,--
+Snake,snake,34,move,Forward Smash,,41,41-43,73,--
+Snake,snake,34,move,Down Smash,,8/20,8-10 / 20-22,44,--
+Snake,snake,34,move,Grab,,8,8-9,34,--
+Snake,snake,34,move,Dash Grab,,11,11-12,42,--
+Snake,snake,34,move,Pivot Grab,,9,9-10,37,--
+Sonic,sonic,41,stat,Weight,86,,,,
+Sonic,sonic,41,stat,Walk speed,1.444,,,,
+Sonic,sonic,41,stat,Initial dash,2.31,,,,
+Sonic,sonic,41,stat,Run speed,3.85,,,,
+Sonic,sonic,41,stat,Air speed,1.208,,,,
+Sonic,sonic,41,stat,Gravity,0.09,,,,
+Sonic,sonic,41,stat,Fall speed,1.65,,,,
+Sonic,sonic,41,stat,Fast fall,2.64,,,,
+Sonic,sonic,41,stat,Short-hop height,16.89,,,,
+Sonic,sonic,41,stat,Full-hop height,35,,,,
+Sonic,sonic,41,stat,Standing grab reach (world units),12.0,,,,
+Sonic,sonic,41,stat,Shield-grab startup,11,,,,
+Sonic,sonic,41,move,Jab 1,,3,3,19,--
+Sonic,sonic,41,move,Neutral Air,,6,6-9 / 10-19 / 20-38,49,10
+Sonic,sonic,41,move,Forward Air,,5/7/9/11/13/15,5 / 7 / 9 / 11 / 13 / 15,45,16
+Sonic,sonic,41,move,Back Air,,13,13-14 / 15-19,37,15
+Sonic,sonic,41,move,Up Air,,5/14,5-7 / 14-15,39,13
+Sonic,sonic,41,move,Down Air,,17,17-19 / 20-32,45,21
+Sonic,sonic,41,move,Forward Tilt,,6/8,6 / 8-11,35,--
+Sonic,sonic,41,move,Up Tilt,,6(7)/13,6-8 / 7-8 / 13-14,35,--
+Sonic,sonic,41,move,Down Tilt,,6,6-7,27,--
+Sonic,sonic,41,move,Dash Attack,,5,5-8 / 9-20,49,--
+Sonic,sonic,41,move,Forward Smash,,18,18-20,47,--
+Sonic,sonic,41,move,Up Smash,,14...,14 / 17 / 19 / 21 / 23 / 25 / 27 / 29-30,61,--
+Sonic,sonic,41,move,Down Smash,,12,12-13,54,--
+Sonic,sonic,41,move,Grab,,7,7-8,37,--
+Sonic,sonic,41,move,Dash Grab,,10,10-11,47,--
+Sonic,sonic,41,move,Pivot Grab,,11,11-12,39,--
+Sora,sora,93,stat,Weight,85,,,,
+Sora,sora,93,stat,Walk speed,0.82,,,,
+Sora,sora,93,stat,Initial dash,1.78,,,,
+Sora,sora,93,stat,Run speed,1.58,,,,
+Sora,sora,93,stat,Air speed,0.96,,,,
+Sora,sora,93,stat,Gravity,0.064,,,,
+Sora,sora,93,stat,Fall speed,1.44,,,,
+Sora,sora,93,stat,Fast fall,2.304,,,,
+Sora,sora,93,stat,Short-hop height,17.2,,,,
+Sora,sora,93,stat,Full-hop height,30,,,,
+Sora,sora,93,stat,Standing grab reach (world units),11.9,,,,
+Sora,sora,93,stat,Shield-grab startup,11,,,,
+Sora,sora,93,move,Jab 1,,5,5-12,36,--
+Sora,sora,93,move,Neutral Air,,8,8-20,41,9
+Sora,sora,93,move,Forward Air,,10,10-15,43,12
+Sora,sora,93,move,Back Air,,13,13-15,37,11
+Sora,sora,93,move,Up Air,,10,10-18,41,10
+Sora,sora,93,move,Down Air,,15,15-44,57,28
+Sora,sora,93,move,Up Tilt,,8/12/16/20/24/28/33,8-9 / 12-13 / 16-17 / 20-21 / 24-25 / 28-29 / 33-36,53,--
+Sora,sora,93,move,Down Tilt,,9,9-10,31,--
+Sora,sora,93,move,Dash Attack,,7,7-12 / 13-18 / 19-24,47,--
+Sora,sora,93,move,Forward Smash,,16,16-17 / 18-20,52,--
+Sora,sora,93,move,Up Smash,,11/16,11-12 / 16-19,52,--
+Sora,sora,93,move,Down Smash,,20,20-23 / 20-22,55,--
+Sora,sora,93,move,Grab,,7,7-8,35,--
+Sora,sora,93,move,Dash Grab,,10,10-11,41,--
+Sora,sora,93,move,Pivot Grab,,11,11-12,37,--
+Squirtle,squirtle,36,stat,Weight,75,,,,
+Squirtle,squirtle,36,stat,Walk speed,1.281,,,,
+Squirtle,squirtle,36,stat,Initial dash,1.936,,,,
+Squirtle,squirtle,36,stat,Run speed,1.76,,,,
+Squirtle,squirtle,36,stat,Air speed,1.01,,,,
+Squirtle,squirtle,36,stat,Gravity,0.128,,,,
+Squirtle,squirtle,36,stat,Fall speed,1.35,,,,
+Squirtle,squirtle,36,stat,Fast fall,2.16,,,,
+Squirtle,squirtle,36,stat,Short-hop height,17.03,,,,
+Squirtle,squirtle,36,stat,Full-hop height,35.35,,,,
+Squirtle,squirtle,36,stat,Standing grab reach (world units),14.0,,,,
+Squirtle,squirtle,36,stat,Shield-grab startup,,,,,
+Squirtle,squirtle,36,move,Jab 1,,2,2-3,16,--
+Squirtle,squirtle,36,move,Neutral Air,,4,4-6 / 7-26,41,8
+Squirtle,squirtle,36,move,Forward Air,,5,5-6 / 7-14,35,6
+Squirtle,squirtle,36,move,Up Air,,5,5-9,29,6
+Squirtle,squirtle,36,move,Forward Tilt,,5,5-6,17,--
+Squirtle,squirtle,36,move,Up Tilt,,5,5-6,19,--
+Squirtle,squirtle,36,move,Down Tilt,,8,8-13,29,--
+Squirtle,squirtle,36,move,Dash Attack,,8,8-11 / 12-17,35,--
+Squirtle,squirtle,36,move,Forward Smash,,20,20-21,49,--
+Squirtle,squirtle,36,move,Up Smash,,19/21,19 / 21-22 / 22-23 / 24-25,65,--
+Squirtle,squirtle,36,move,Down Smash,,18,18-19 / 24-25,41,--
+Squirtle,squirtle,36,move,Grab,,6,6-7,34,--
+Squirtle,squirtle,36,move,Dash Grab,,8,8-9,39,--
+Squirtle,squirtle,36,move,Pivot Grab,,9,9-10,37,--
+Steve,steve,88,stat,Weight,92,,,,
+Steve,steve,88,stat,Walk speed,0.85,,,,
+Steve,steve,88,stat,Initial dash,1.45,,,,
+Steve,steve,88,stat,Run speed,1.45,,,,
+Steve,steve,88,stat,Air speed,0.86,,,,
+Steve,steve,88,stat,Gravity,0.07,,,,
+Steve,steve,88,stat,Fall speed,1.42,,,,
+Steve,steve,88,stat,Fast fall,2.272,,,,
+Steve,steve,88,stat,Short-hop height,10,,,,
+Steve,steve,88,stat,Full-hop height,16.5,,,,
+Steve,steve,88,stat,Standing grab reach (world units),31.9,,,,
+Steve,steve,88,stat,Shield-grab startup,17,,,,
+Steve,steve,88,move,Back Air,,12,12-13 / 14-16,47/41,12
+Steve,steve,88,move,Up Air,,4 (Gold: 4),4-8,13 (Gold: 11),10
+Steve,steve,88,move,Dash Attack,,8 (Gold: 8),8-10 / 11-13,31 (Gold: 28),--
+Steve,steve,88,move,Forward Smash,,13 (Gold: 10),13-15,43 (Gold: 35),--
+Steve,steve,88,move,Up Smash,,8...,8-9 / 8-48 / 49-50,76,--
+Steve,steve,88,move,Grab,,13,13-27,56,--
+Steve,steve,88,move,Dash Grab,,16,16-30,62,--
+Steve,steve,88,move,Pivot Grab,,17,17-31,59,--
+Terry,terry,85,stat,Weight,108,,,,
+Terry,terry,85,stat,Walk speed,0.85,,,,
+Terry,terry,85,stat,Initial dash,1.65,,,,
+Terry,terry,85,stat,Run speed,1.72,,,,
+Terry,terry,85,stat,Air speed,0.95,,,,
+Terry,terry,85,stat,Gravity,0.09,,,,
+Terry,terry,85,stat,Fall speed,1.48,,,,
+Terry,terry,85,stat,Fast fall,2.368,,,,
+Terry,terry,85,stat,Short-hop height,,,,,
+Terry,terry,85,stat,Full-hop height,,,,,
+Terry,terry,85,stat,Standing grab reach (world units),13.7,,,,
+Terry,terry,85,stat,Shield-grab startup,10,,,,
+Terry,terry,85,move,Jab 1,,3,3-4,13,--
+Terry,terry,85,move,Neutral Air,,4,4-8 / 9-19,33,7
+Terry,terry,85,move,Forward Air,,7,7-10 / 11-17,39,12
+Terry,terry,85,move,Back Air,,11,11-13 / 14-15,39,11
+Terry,terry,85,move,Up Air,,7,7-9,35,7
+Terry,terry,85,move,Down Air,,12,12-15,32,16
+Terry,terry,85,move,Forward Tilt,,8,8-13,27,--
+Terry,terry,85,move,Up Tilt,,7,7-11,30,--
+Terry,terry,85,move,Down Tilt,,6,6-8,16,--
+Terry,terry,85,move,Dash Attack,,10,10-14 / 15-22,40,--
+Terry,terry,85,move,Forward Smash,,18,18-21,50,--
+Terry,terry,85,move,Up Smash,,10,10 / 11-14,41,--
+Terry,terry,85,move,Down Smash,,8,8-11,40,--
+Terry,terry,85,move,Grab,,6,6-7,34,--
+Terry,terry,85,move,Dash Grab,,9,9-10,42,--
+Terry,terry,85,move,Pivot Grab,,10,10-11,37,--
+Toon Link,toon_link,46,stat,Weight,91,,,,
+Toon Link,toon_link,46,stat,Walk speed,1.288,,,,
+Toon Link,toon_link,46,stat,Initial dash,1.914,,,,
+Toon Link,toon_link,46,stat,Run speed,1.906,,,,
+Toon Link,toon_link,46,stat,Air speed,1.05,,,,
+Toon Link,toon_link,46,stat,Gravity,0.081,,,,
+Toon Link,toon_link,46,stat,Fall speed,1.38,,,,
+Toon Link,toon_link,46,stat,Fast fall,2.208,,,,
+Toon Link,toon_link,46,stat,Short-hop height,16.32,,,,
+Toon Link,toon_link,46,stat,Full-hop height,33.8,,,,
+Toon Link,toon_link,46,stat,Standing grab reach (world units),28.2,,,,
+Toon Link,toon_link,46,stat,Shield-grab startup,16,,,,
+Toon Link,toon_link,46,move,Jab 1,,5,5-6,18,--
+Toon Link,toon_link,46,move,Neutral Air,,6/13,6-7 / 13-14,41,7
+Toon Link,toon_link,46,move,Forward Air,,14,14-15,38,11
+Toon Link,toon_link,46,move,Back Air,,6,6-9,35,8
+Toon Link,toon_link,46,move,Up Air,,11,11-13 / 14-40,59,13
+Toon Link,toon_link,46,move,Down Air,,17,17-25 / 26-64 / 1,79,23
+Toon Link,toon_link,46,move,Forward Tilt,,9,9-13,29,--
+Toon Link,toon_link,46,move,Up Tilt,,8,8-12,25,--
+Toon Link,toon_link,46,move,Down Tilt,,9,9-10,22,--
+Toon Link,toon_link,46,move,Dash Attack,,7,7-9,28,--
+Toon Link,toon_link,46,move,Forward Smash,,16,16-17,48,--
+Toon Link,toon_link,46,move,Up Smash,,11,11 / 12-13 / 14-15,42,--
+Toon Link,toon_link,46,move,Down Smash,,9/17,9-10 / 17-18,46,--
+Toon Link,toon_link,46,move,Grab,,12,12-18,52,--
+Toon Link,toon_link,46,move,Dash Grab,,14,14-20,60,--
+Toon Link,toon_link,46,move,Pivot Grab,,15,15-21,55,--
+Villager,villager,48,stat,Weight,92,,,,
+Villager,villager,48,stat,Walk speed,1.092,,,,
+Villager,villager,48,stat,Initial dash,1.815,,,,
+Villager,villager,48,stat,Run speed,1.397,,,,
+Villager,villager,48,stat,Air speed,0.987,,,,
+Villager,villager,48,stat,Gravity,0.078,,,,
+Villager,villager,48,stat,Fall speed,1.32,,,,
+Villager,villager,48,stat,Fast fall,2.112,,,,
+Villager,villager,48,stat,Short-hop height,15.69,,,,
+Villager,villager,48,stat,Full-hop height,32.5,,,,
+Villager,villager,48,stat,Standing grab reach (world units),19.0,,,,
+Villager,villager,48,stat,Shield-grab startup,18,,,,
+Villager,villager,48,move,Jab 1,,3,3-4,21,--
+Villager,villager,48,move,Neutral Air,,3,3-10 / 11-23,35,8
+Villager,villager,48,move,Forward Air,,10,10-12 / 13-18 / 19-23,39,14
+Villager,villager,48,move,Back Air,,13,13-15 / 16-21 / 22-26,35,14
+Villager,villager,48,move,Up Air,,6,6-7 / 8-21,42,12
+Villager,villager,48,move,Down Air,,11,11-12 / 13-26,42,12
+Villager,villager,48,move,Forward Tilt,,8,8-11,33,--
+Villager,villager,48,move,Up Tilt,,7/22,7-18 / 22-25,47,--
+Villager,villager,48,move,Down Tilt,,9,9-11,37,--
+Villager,villager,48,move,Forward Smash,,25,25-30 / 31-144,49,--
+Villager,villager,48,move,Up Smash,,12...,12-13 / 17-18 / 21-22 / 25-26 / 29-30 / 33-34,53,--
+Villager,villager,48,move,Down Smash,,9/29,9 / 10-11 / 29 / 30-31,49,--
+Villager,villager,48,move,Grab,,14,14-16,43,--
+Villager,villager,48,move,Dash Grab,,16,16-18,47,--
+Villager,villager,48,move,Pivot Grab,,17,17-19,44,--
+Wario,wario,33,stat,Weight,107,,,,
+Wario,wario,33,stat,Walk speed,0.889,,,,
+Wario,wario,33,stat,Initial dash,1.837,,,,
+Wario,wario,33,stat,Run speed,1.65,,,,
+Wario,wario,33,stat,Air speed,1.271,,,,
+Wario,wario,33,stat,Gravity,0.107,,,,
+Wario,wario,33,stat,Fall speed,1.61,,,,
+Wario,wario,33,stat,Fast fall,2.576,,,,
+Wario,wario,33,stat,Short-hop height,14.7,,,,
+Wario,wario,33,stat,Full-hop height,30.5,,,,
+Wario,wario,33,stat,Standing grab reach (world units),14.0,,,,
+Wario,wario,33,stat,Shield-grab startup,12,,,,
+Wario,wario,33,move,Neutral Air,,4/20,4-12 / 13-17 / 20-26 / 27-42,45,7
+Wario,wario,33,move,Forward Air,,5,5-6 / 7-17,37,10
+Wario,wario,33,move,Back Air,,9,9-11,49,16
+Wario,wario,33,move,Up Air,,8,8-9,46,7
+Wario,wario,33,move,Down Air,,9/11/13/15/17/19/21,9 / 11 / 13 / 15 / 17 / 19 / 21,47,18
+Wario,wario,33,move,Forward Tilt,,12,12-15,39,--
+Wario,wario,33,move,Up Tilt,,8,8-10 / 11-15,27,--
+Wario,wario,33,move,Down Tilt,,5,5,17,--
+Wario,wario,33,move,Dash Attack,,5,5-8 / 9-23,48,--
+Wario,wario,33,move,Forward Smash,,18,18-19,65,--
+Wario,wario,33,move,Up Smash,,11,11-12 / 13,57,--
+Wario,wario,33,move,Down Smash,,8,8-17 / 18-27 / 28-36,61,--
+Wario,wario,33,move,Grab,,8,8-10,35,--
+Wario,wario,33,move,Dash Grab,,11,11-13,43,--
+Wario,wario,33,move,Pivot Grab,,12,12-14,38,--
+Wii Fit Trainer,wii_fit_trainer,50,stat,Weight,96,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Walk speed,1.224,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Initial dash,2.024,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Run speed,1.866,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Air speed,1.019,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Gravity,0.09,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Fall speed,1.3,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Fast fall,2.08,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Short-hop height,17.18,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Full-hop height,35.6,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Standing grab reach (world units),11.5,,,,
+Wii Fit Trainer,wii_fit_trainer,50,stat,Shield-grab startup,10,,,,
+Wii Fit Trainer,wii_fit_trainer,50,move,Jab 1,,4,4-5,25,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Neutral Air,,9/12,9-11 / 12-13,34,8
+Wii Fit Trainer,wii_fit_trainer,50,move,Forward Air,,9,9 / 10 / 11-15,35,7
+Wii Fit Trainer,wii_fit_trainer,50,move,Back Air,,5,5 / 6-11,48,12
+Wii Fit Trainer,wii_fit_trainer,50,move,Up Air,,6,6-10,39,9
+Wii Fit Trainer,wii_fit_trainer,50,move,Down Air,,15,15-17 / 18-20,39,12
+Wii Fit Trainer,wii_fit_trainer,50,move,Forward Tilt,,6,6-10,32,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Up Tilt,,5,5-12,29,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Down Tilt,,9,9-12,38,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Dash Attack,,6,6-8 / 9-13,38,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Forward Smash,,16,16-19,56,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Up Smash,,11,11-12 / 13-19,54,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Down Smash,,18,18-21,46,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Grab,,6,6-7,34,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Dash Grab,,9,9-10,42,--
+Wii Fit Trainer,wii_fit_trainer,50,move,Pivot Grab,,10,10-11,37,--
+Wolf,wolf,47,stat,Weight,92,,,,
+Wolf,wolf,47,stat,Walk speed,1.208,,,,
+Wolf,wolf,47,stat,Initial dash,2.09,,,,
+Wolf,wolf,47,stat,Run speed,1.54,,,,
+Wolf,wolf,47,stat,Air speed,1.281,,,,
+Wolf,wolf,47,stat,Gravity,0.13,,,,
+Wolf,wolf,47,stat,Fall speed,1.8,,,,
+Wolf,wolf,47,stat,Fast fall,2.88,,,,
+Wolf,wolf,47,stat,Short-hop height,15.38,,,,
+Wolf,wolf,47,stat,Full-hop height,32.02,,,,
+Wolf,wolf,47,stat,Standing grab reach (world units),12.0,,,,
+Wolf,wolf,47,stat,Shield-grab startup,10,,,,
+Wolf,wolf,47,move,Jab 1,,4,4,21,--
+Wolf,wolf,47,move,Neutral Air,,7,7-9 / 10-26,42,9
+Wolf,wolf,47,move,Forward Air,,7,7-9,40,10
+Wolf,wolf,47,move,Back Air,,13,13-15,44,15
+Wolf,wolf,47,move,Up Air,,7,7-9,38,10
+Wolf,wolf,47,move,Down Air,,16,16-17,53,19
+Wolf,wolf,47,move,Forward Tilt,,8/9,8 / 9-10,34,--
+Wolf,wolf,47,move,Up Tilt,,7,7-11,35,--
+Wolf,wolf,47,move,Down Tilt,,5,5-6,27,--
+Wolf,wolf,47,move,Dash Attack,,11,11-14 / 15-18,37,--
+Wolf,wolf,47,move,Forward Smash,,20,20-23,41,--
+Wolf,wolf,47,move,Up Smash,,13/20,13-15 / 20-23,47,--
+Wolf,wolf,47,move,Down Smash,,14/21,14-15 / 21-22,43,--
+Wolf,wolf,47,move,Grab,,6,6-7,36,--
+Wolf,wolf,47,move,Dash Grab,,8,8-9,44,--
+Wolf,wolf,47,move,Pivot Grab,,9,9-10,39,--
+Yoshi,yoshi,5,stat,Weight,104,,,,
+Yoshi,yoshi,5,stat,Walk speed,1.208,,,,
+Yoshi,yoshi,5,stat,Initial dash,1.98,,,,
+Yoshi,yoshi,5,stat,Run speed,2.046,,,,
+Yoshi,yoshi,5,stat,Air speed,1.344,,,,
+Yoshi,yoshi,5,stat,Gravity,0.08,,,,
+Yoshi,yoshi,5,stat,Fall speed,1.29,,,,
+Yoshi,yoshi,5,stat,Fast fall,2.064,,,,
+Yoshi,yoshi,5,stat,Short-hop height,14.43,,,,
+Yoshi,yoshi,5,stat,Full-hop height,36.09,,,,
+Yoshi,yoshi,5,stat,Standing grab reach (world units),26.0 ~,,,,
+Yoshi,yoshi,5,stat,Shield-grab startup,18,,,,
+Yoshi,yoshi,5,move,Jab 1,,3,3,17,--
+Yoshi,yoshi,5,move,Neutral Air,,3,3-4 / 5-11 / 12-25,44,7
+Yoshi,yoshi,5,move,Forward Air,,16,16-20,43,12
+Yoshi,yoshi,5,move,Back Air,,11/14/18,11 / 14 / 18-19,55,11
+Yoshi,yoshi,5,move,Up Air,,5,5-6,36,8
+Yoshi,yoshi,5,move,Down Air,,16/18/20/22/24/26/28/30/32/34/36/38/41,16 / 18 / 20 / 22 / 24 / 26 / 28 / 30 / 32 / 34 / 36 / 38 / 41,56,17
+Yoshi,yoshi,5,move,Forward Tilt,,5,5-7,29,--
+Yoshi,yoshi,5,move,Up Tilt,,8,8-15,31,--
+Yoshi,yoshi,5,move,Down Tilt,,8,8-10,23,--
+Yoshi,yoshi,5,move,Dash Attack,,10,10-12 / 13-20,40,--
+Yoshi,yoshi,5,move,Forward Smash,,14,14-16,52,--
+Yoshi,yoshi,5,move,Up Smash,,11,11-13 / 14-16,46,--
+Yoshi,yoshi,5,move,Down Smash,,7/22,7-8 / 22-23,49,--
+Yoshi,yoshi,5,move,Grab,,14,14-21,48,--
+Yoshi,yoshi,5,move,Dash Grab,,16,16-23,56,--
+Yoshi,yoshi,5,move,Pivot Grab,,17,17-24,51,--
+Young Link,young_link,23,stat,Weight,88,,,,
+Young Link,young_link,23,stat,Walk speed,1.26,,,,
+Young Link,young_link,23,stat,Initial dash,2.09,,,,
+Young Link,young_link,23,stat,Run speed,1.749,,,,
+Young Link,young_link,23,stat,Air speed,0.966,,,,
+Young Link,young_link,23,stat,Gravity,0.096,,,,
+Young Link,young_link,23,stat,Fall speed,1.8,,,,
+Young Link,young_link,23,stat,Fast fall,2.88,,,,
+Young Link,young_link,23,stat,Short-hop height,16.26,,,,
+Young Link,young_link,23,stat,Full-hop height,33.66,,,,
+Young Link,young_link,23,stat,Standing grab reach (world units),29.5,,,,
+Young Link,young_link,23,stat,Shield-grab startup,16,,,,
+Young Link,young_link,23,move,Jab 1,,4,4-5,17,--
+Young Link,young_link,23,move,Neutral Air,,4,4-5 / 6-27,35,6
+Young Link,young_link,23,move,Forward Air,,14/24,14-15 / 24-25,40,6
+Young Link,young_link,23,move,Back Air,,6/18,6-8 / 18-20,29,6
+Young Link,young_link,23,move,Up Air,,5,5-7 / 8-49,59,14
+Young Link,young_link,23,move,Down Air,,13,13-15 / 16-64,79,17
+Young Link,young_link,23,move,Forward Tilt,,10,10-12,33,--
+Young Link,young_link,23,move,Up Tilt,,9,9-14,31,--
+Young Link,young_link,23,move,Down Tilt,,8,8-9,25,--
+Young Link,young_link,23,move,Dash Attack,,8,8-10,34,--
+Young Link,young_link,23,move,Up Smash,,10/25/41,10-14 / 25-29 / 41-45,69,--
+Young Link,young_link,23,move,Down Smash,,9/21,9-10 / 21-22,49,--
+Young Link,young_link,23,move,Grab,,12,12-18,51,--
+Young Link,young_link,23,move,Dash Grab,,14,14-20,60,--
+Young Link,young_link,23,move,Pivot Grab,,15,15-21,55,--
+Zelda,zelda,17,stat,Weight,85,,,,
+Zelda,zelda,17,stat,Walk speed,0.914,,,,
+Zelda,zelda,17,stat,Initial dash,1.958,,,,
+Zelda,zelda,17,stat,Run speed,1.43,,,,
+Zelda,zelda,17,stat,Air speed,1.092,,,,
+Zelda,zelda,17,stat,Gravity,0.071,,,,
+Zelda,zelda,17,stat,Fall speed,1.35,,,,
+Zelda,zelda,17,stat,Fast fall,2.16,,,,
+Zelda,zelda,17,stat,Short-hop height,15.24,,,,
+Zelda,zelda,17,stat,Full-hop height,31.55,,,,
+Zelda,zelda,17,stat,Standing grab reach (world units),15.3,,,,
+Zelda,zelda,17,stat,Shield-grab startup,14,,,,
+Zelda,zelda,17,move,Neutral Air,,6/10/14/18/22,6-7 / 10-11 / 14-15 / 18-19 / 22-23,50,12
+Zelda,zelda,17,move,Forward Air,,6,6 / 7-10,49,15
+Zelda,zelda,17,move,Back Air,,6,6 / 7-10,49,16
+Zelda,zelda,17,move,Up Air,,14,14-16 / 17-19,54,12
+Zelda,zelda,17,move,Down Air,,14,14 / 15-24,44,12
+Zelda,zelda,17,move,Forward Tilt,,12,12-13,36,--
+Zelda,zelda,17,move,Up Tilt,,7,7-19,29,--
+Zelda,zelda,17,move,Down Tilt,,5,5-11,21,--
+Zelda,zelda,17,move,Dash Attack,,6,6-7 / 8-12,35,--
+Zelda,zelda,17,move,Forward Smash,,16/18/20/22/24,16 / 18 / 20 / 22 / 24,49,--
+Zelda,zelda,17,move,Up Smash,,9/13/17/21/25/29/34,9-23 / 25-32 / 34,63,--
+Zelda,zelda,17,move,Down Smash,,5/13,5-6 / 13-14,37,--
+Zelda,zelda,17,move,Grab,,10,10-11,39,--
+Zelda,zelda,17,move,Dash Grab,,13,13-14,47,--
+Zelda,zelda,17,move,Pivot Grab,,14,14-15,42,--
+Zero Suit Samus,zero_suit_samus,32,stat,Weight,80,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Walk speed,1.47,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Initial dash,2.42,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Run speed,2.31,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Air speed,1.26,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Gravity,0.12,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Fall speed,1.7,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Fast fall,2.72,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Short-hop height,21.35,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Full-hop height,44.5,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Standing grab reach (world units),37.0,,,,
+Zero Suit Samus,zero_suit_samus,32,stat,Shield-grab startup,19,,,,
+Zero Suit Samus,zero_suit_samus,32,move,Jab 1,,1,1,23,--
+Zero Suit Samus,zero_suit_samus,32,move,Neutral Air,,10,10-11 / 15-16,51,8
+Zero Suit Samus,zero_suit_samus,32,move,Forward Air,,6/13,6-7 / 13-14,46,10
+Zero Suit Samus,zero_suit_samus,32,move,Back Air,,8,8-9,40,10
+Zero Suit Samus,zero_suit_samus,32,move,Up Air,,6,6-12,34,5
+Zero Suit Samus,zero_suit_samus,32,move,Down Air,,14,14-49 / 1-3,67,24
+Zero Suit Samus,zero_suit_samus,32,move,Forward Tilt,,6,6-8,28,--
+Zero Suit Samus,zero_suit_samus,32,move,Up Tilt,,3/9,3-4 / 9-10,45,--
+Zero Suit Samus,zero_suit_samus,32,move,Down Tilt,,8,8-9,29,--
+Zero Suit Samus,zero_suit_samus,32,move,Dash Attack,,7,7-9 / 10-19,51,--
+Zero Suit Samus,zero_suit_samus,32,move,Forward Smash,,13/26,13-14 / 26-28,64,--
+Zero Suit Samus,zero_suit_samus,32,move,Up Smash,,10/14/17/20/23/26/28,10-11 / 14 / 17 / 20 / 23 / 26 / 28-29,48,--
+Zero Suit Samus,zero_suit_samus,32,move,Down Smash,,20,20-24,41,--
+Zero Suit Samus,zero_suit_samus,32,move,Grab,,15,15-25,58,--
+Zero Suit Samus,zero_suit_samus,32,move,Dash Grab,,17,17-26,66,--
+Zero Suit Samus,zero_suit_samus,32,move,Pivot Grab,,18,18-26,61,--

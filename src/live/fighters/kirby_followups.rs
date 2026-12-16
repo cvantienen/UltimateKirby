@@ -8,7 +8,7 @@ use kirby_assist_core::fighters::kirby::FairContext;
 use kirby_assist_core::fighters::kirby::FairFollowup;
 use kirby_assist_core::fighters::kirby::TripContext;
 use kirby_assist_core::fighters::kirby::TripFollowup;
-use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::fighters::kirby::TripTargets;
 use kirby_assist_core::fighters::native_states::status;
 use kirby_assist_core::shared::timing::motion_hash;
 use kirby_assist_core::shared::timing::MOTION_ATTACK_AIR_F;
@@ -69,7 +69,7 @@ pub(super) struct Observation {
 pub(super) fn trip_context(
     observation: &Observation,
     enabled: bool,
-    targets: [Option<TripTarget>; 8],
+    targets: TripTargets,
 ) -> TripContext {
     TripContext {
         object: observation.object,

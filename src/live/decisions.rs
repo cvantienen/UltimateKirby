@@ -27,6 +27,7 @@ pub(super) struct DecisionSnapshot<'a> {
     pub(super) own: NativeObservationBasics,
     pub(super) tech_obs: TechObservation,
     pub(super) known_statuses: [Option<(u32, i32)>; 16],
+    pub(super) grab_clock_opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     pub(super) guard_clock: Option<(
         u32,
         kirby_assist_core::policies::autopilot_guard::GuardClock,

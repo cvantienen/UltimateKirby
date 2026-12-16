@@ -17,6 +17,11 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+const WRITABLE_REPORT_BUTTONS: u32 = {
+    use kirby_assist_core::shared::native_input::*;
+    GAMEPLAY_BUTTONS | MAPPER_MENU | MAPPER_LEFT_STICK_DIRECTIONS
+};
+
 /// Prevents nested native callbacks from entering shared policy state.
 pub(crate) struct CallbackGuard<'a>(&'a AtomicBool);
 
@@ -241,8 +246,9 @@ impl ControllerRestore {
         if !left.into_iter().chain(right).all(f32::is_finite) {
             return false;
         }
-        const REPORT: u32 = GAMEPLAY_BUTTONS | MAPPER_MENU | MAPPER_LEFT_STICK_DIRECTIONS;
-        let merge = |physical, proposed| (physical & !REPORT) | (proposed & REPORT);
+        let merge = |physical, proposed| {
+            (physical & !WRITABLE_REPORT_BUTTONS) | (proposed & WRITABLE_REPORT_BUTTONS)
+        };
         buttons.held = merge(self.physical.held, buttons.held);
         buttons.previous = merge(self.physical.previous, buttons.previous);
         for pair in [
@@ -261,7 +267,7 @@ impl ControllerRestore {
             | (buttons.previous ^ self.physical.previous)
             | ((buttons.pressed ^ self.physical.pressed)
                 | (buttons.released ^ self.physical.released))
-                & REPORT;
+                & WRITABLE_REPORT_BUTTONS;
         buttons.pressed =
             (self.physical.pressed & !changed) | (buttons.held & !buttons.previous & changed);
         buttons.released =
@@ -279,7 +285,7 @@ impl ControllerRestore {
             } else {
                 right.map(axis)
             },
-            owned_trigger_axes(self.triggers, suppressed),
+            report_trigger_axes(self.triggers, suppressed, self.physical.held),
         );
         true
     }
@@ -310,10 +316,13 @@ pub(crate) unsafe fn consume_menu_input(
     controller: *mut Controller,
     consumed: u32,
 ) -> Option<ControllerRestore> {
+    use kirby_assist_core::shared::native_input::{report_trigger_axes, reserved_button_aliases};
+    let physical = trace(controller);
+    let consumed = reserved_button_aliases(consumed, physical.held | physical.previous)
+        & WRITABLE_REPORT_BUTTONS;
     if consumed == 0 {
         return None;
     }
-    let physical = trace(controller);
     let saved = ControllerRestore {
         controller,
         physical,
@@ -327,7 +336,11 @@ pub(crate) unsafe fn consume_menu_input(
         pressed: physical.pressed & !consumed,
         released: physical.released & !consumed,
     };
-    saved.apply(buttons, saved.stick, saved.right_stick, consumed).then_some(saved)
+    // A menu-only packet preserves the native stick values. Invalid axes can
+    // veto a generated report without reintroducing reserved button edges.
+    saved.write(buttons, saved.stick, saved.right_stick,
+        report_trigger_axes(saved.triggers, consumed, physical.held));
+    Some(saved)
 }
 
 /// Read-only copy of the native mapper result.

@@ -90,9 +90,17 @@ pub fn simple_readiness(
                 .iter()
                 .chain(c.position.iter())
                 .all(|v| v.is_finite())
-            || (target.position[0] - c.position[0]).abs() > start.distance
-            || (target.position[1] - c.position[1]).abs() > start.height
         {
+            continue;
+        }
+        let reach = [start.distance, start.height];
+        let inside = (target.position[0] - c.position[0]).abs() <= start.distance
+            && (target.position[1] - c.position[1]).abs() <= start.height;
+        if !inside && !target.actionable_in.is_some_and(|time| {
+            crate::policies::auto_spacing::proximity_entry(
+                c, target.opponent(target.situation, Some(time)), time, reach,
+            ).is_some()
+        }) {
             continue;
         }
         result[event] = if start.up_special {
@@ -131,9 +139,8 @@ pub fn sample_optional_simple(
         .sample_simple_ready(allowed, rules, settings, c, targets, follow, readiness)
 }
 
-/// One committed response, with no vulnerability, priority, or crossing
-/// decisions. These helpers share the simple-response readiness metadata above.
-fn event(status: i32) -> Option<usize> {
+/// Maps a native status to the roll, spot dodge, or air dodge recipe slot.
+pub fn event(status: i32) -> Option<usize> {
     match status {
         crate::fighters::native_states::ESCAPE_F
         | crate::fighters::native_states::ESCAPE_B
@@ -226,7 +233,9 @@ impl Engine {
             // reaction on this observation; native move startup remains native.
             // The first observed eligible event owns the response, rather than
             // a later, closer target stealing the event.
-            if d.is_finite() && d <= r.max && (t.position[1] - c.position[1]).abs() <= r.height {
+            if crate::policies::opening::Contact::offensive(sequence)
+                || d.is_finite() && d <= r.max && (t.position[1] - c.position[1]).abs() <= r.height
+            {
                 return Some((i, sequence));
             }
         }
@@ -234,25 +243,28 @@ impl Engine {
     }
 
     /// Only a usable immediate Up-B may replace an unaccepted automatic grab.
-    /// This does not consume an event, advance a tape or bypass native readiness.
     fn prefers_simple_up_b(
         &self,
         rules: &Resolved,
+        kind: i32,
         c: GameplayContext,
+        readiness: [bool; 3],
         targets: &[Option<Target>; 8],
         follow: Option<Opponent>,
     ) -> bool {
-        self.plan.is_none()
-            && !follow.is_some_and(|e| {
-                matches!(
-                    e.status,
-                    crate::fighters::native_states::status::CLIFF_CATCH_MOVE
-                        ..=crate::fighters::native_states::status::CLIFF_WAIT
-                )
+        if self.plan.is_some() || !c.can_act || follow.is_some_and(|e| {
+            matches!(e.status, crate::fighters::native_states::status::CLIFF_CATCH_MOVE
+                ..=crate::fighters::native_states::status::CLIFF_WAIT)
+        }) {
+            return false;
+        }
+        let eligible = targets.map(|target| target.filter(|t| {
+            event(t.status).and_then(|event| rules.simple_sequence(event)).is_some_and(|sequence| {
+                Self::simple_rejection(kind, c, t, sequence).is_none()
             })
-            && self
-                .simple_candidate(rules, c, targets, [c.can_act; 3])
-                .is_some_and(|(_, sequence)| sequence.start_delay == 0 && starts_up_b(sequence))
+        }));
+        self.simple_candidate(rules, c, &eligible, readiness)
+            .is_some_and(|(_, sequence)| sequence.start_delay == 0 && starts_up_b(sequence))
     }
 
     /// Yield an uncommitted shield grab before R is delivered.
@@ -261,7 +273,9 @@ impl Engine {
         &self,
         allowed: bool,
         rules: &Resolved,
+        kind: i32,
         c: GameplayContext,
+        readiness: [bool; 3],
         targets: &[Option<Target>; 8],
         follow: Option<Opponent>,
         grab: &mut crate::policies::out_of_shield::OutOfShield,
@@ -273,7 +287,7 @@ impl Engine {
             || !grab.automatic_grab_pending()
             || grab.grab_delivery_pending()
             || !admitted
-            || !self.prefers_simple_up_b(rules, c, targets, follow)
+            || !self.prefers_simple_up_b(rules, kind, c, readiness, targets, follow)
         {
             return false;
         }
@@ -382,6 +396,34 @@ impl Engine {
         output
     }
 
+    fn simple_rejection(kind: i32, c: GameplayContext, t: &Target, sequence: &Sequence) -> Option<Feedback> {
+        if !crate::policies::opening::Contact::offensive(sequence) { return None; }
+        let enemy = t.opponent(t.situation, t.actionable_in);
+        let contact = crate::policies::opening::Contact::reaction_recipe(
+            sequence, kind, crate::fighters::fighter_data::ordinary_grab(
+                kind, crate::fighters::native_states::status::CATCH,
+            ).map(|grab| f32::from(grab.first)), c, enemy,
+        );
+        // A frozen pose can still have a known recovery window. Do not
+        // extrapolate stale travel through that pose.
+        if t.rate == 0. && t.velocity != [0.; 2] {
+            Some(Feedback::UnknownTiming)
+        } else if c.shield_threat {
+            Some(Feedback::IncomingThreat)
+        } else if contact.startup.is_none() {
+            Some(Feedback::UnknownTiming)
+        } else if !contact.opportunity(enemy, c.input_delay, 0., false)
+            .is_some_and(|mut opportunity| {
+                opportunity.cancel_unless_current(enemy, c.gameplay);
+                opportunity.within_known_opening()
+            }) {
+            Some(Feedback::Opening)
+        } else if !contact.projected_range(c.position, c.velocity, enemy,
+            sequence.reaction.max, sequence.reaction.height, c.input_delay) {
+            Some(Feedback::Range)
+        } else { None }
+    }
+
     /// Commit the first ready, unconsumed event.
     fn admit_simple(
         &mut self,
@@ -399,33 +441,7 @@ impl Engine {
                 self.feedback = Feedback::Readiness;
                 return false;
             }
-            if !crate::policies::opening::Contact::offensive(sequence) { return true; }
-            let enemy = t.opponent(t.situation, t.actionable_in);
-            let contact = crate::policies::opening::Contact::reaction_recipe(
-                sequence, kind, crate::fighters::fighter_data::ordinary_grab(
-                    kind, crate::fighters::native_states::status::CATCH,
-                ).map(|grab| f32::from(grab.first)), c, enemy,
-            );
-            // A frozen pose can still have a known recovery window. Do not
-            // extrapolate stale travel through that pose.
-            let rejected = if t.rate == 0. && t.velocity_x != 0. {
-                Some(Feedback::UnknownTiming)
-            } else if c.shield_threat {
-                Some(Feedback::IncomingThreat)
-            } else if contact.startup.is_none() {
-                Some(Feedback::UnknownTiming)
-            } else if !contact.opportunity(enemy, c.input_delay, 0., false)
-                .is_some_and(|mut opportunity| {
-                    opportunity.ready &= event(t.status).is_some_and(|event| readiness[event]);
-                    opportunity.cancel_unless_current(enemy, c.gameplay);
-                    opportunity.within_known_opening()
-                }) {
-                Some(Feedback::Opening)
-            } else if !contact.projected_range(c.position, c.velocity, enemy,
-                sequence.reaction.max, sequence.reaction.height, c.input_delay) {
-                Some(Feedback::Range)
-            } else { None };
-            if let Some(reason) = rejected {
+            if let Some(reason) = Self::simple_rejection(kind, c, t, sequence) {
                 self.feedback = reason;
                 false
             } else { true }

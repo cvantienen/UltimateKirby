@@ -41,7 +41,7 @@ fn contexts_preserve_fighter_gates_and_only_query_hits_in_the_fair_window() {
     assert!(!followups::trip_watch(false, status::ATTACK_LW3, true));
     assert!(!followups::watching(&None));
     assert!(!followups::fair_active(&None));
-    let trip = followups::trip_context(&observation, true, [None; 8]);
+    let trip = followups::trip_context(&observation, true, Default::default());
     assert!(trip.kirby && trip.grounded);
     assert_eq!(
         (trip.object, trip.status, trip.motion, trip.facing),
@@ -110,7 +110,7 @@ fn disabling_or_disallowing_followups_releases_state_and_inputs() {
     );
     assert!(fair_state.is_none());
 
-    let mut targets = [None; 8];
+    let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
     targets[0] = Some(TripTarget {
         id: 2,
         status: status::SLIP,

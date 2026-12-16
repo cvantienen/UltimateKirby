@@ -14,7 +14,7 @@ const ATTACK_GEOMETRY_SCAN_BUDGET: usize = 32;
 use kirby_assist_core::shared::observations::gameplay::frames_until;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::fighters::kirby::{TripTarget, TripTargets};
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
 use kirby_assist_core::policies::ledge_trap::CLIFF_JUMP3;
@@ -26,20 +26,6 @@ mod threats;
 mod stage {
     //! Native stage and movement parameter queries.
     use super::*;
-
-    // Fighter instance parameters are read only while ledge assist is observing.
-    // Missing/invalid keys stay None; no character-wide gravity constants are invented.
-    /// Reads native vertical air parameters and validates them through `AirPhysics`.
-    /// # Safety
-    /// `object` must be a live native fighter object.
-    pub(in super::super) unsafe fn native_air_physics(
-        object: *mut game::Object,
-    ) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
-        kirby_assist_core::shared::observations::gameplay::AirPhysics::new(
-            game::param_float(object, super::super::native_params::PARAM_AIR_ACCEL_Y, 0),
-            game::param_float(object, super::super::native_params::PARAM_AIR_SPEED_Y_STABLE, 0),
-        )
-    }
 
     // Sample support along each possible ground move. Probe a short swept
     // lookahead, including current momentum, to stop walking across a visible edge.
@@ -81,7 +67,7 @@ mod identity;
 #[cfg(test)]
 pub(super) use opponents::spacing_opponent;
 pub(super) use threats::{incoming_fighter_attack, incoming_fighter_assessment};
-pub(super) use stage::{ground_support, native_air_physics};
+pub(super) use stage::ground_support;
 pub(super) use opponents::{posture_opponent, spacing_opponent_ranked, combat_targets, rule_targets,
     RuleTargetQuery, tracked_ledge_clock, nearest_ledge_opponent, grab_targets};
 pub(crate) use identity::{battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count, recording_active, recording_entry_count, recording_result, recording_match_result};

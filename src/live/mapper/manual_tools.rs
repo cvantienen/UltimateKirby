@@ -4,8 +4,6 @@ use super::*;
 /// Each manual tool's proposal for this poll, before owner arbitration.
 #[derive(Clone, Copy)]
 pub(super) struct ToolSamples {
-    /// Turbo helper's complete controller proposal.
-    pub(super) turbo_output: TurboOutput,
     /// Turbo helper's left-stick proposal.
     pub(super) turbo_stick: Option<[f32; 2]>,
     /// Dash-pivot helper's left-stick proposal.
@@ -16,8 +14,6 @@ pub(super) struct ToolSamples {
     pub(super) manual_context: Option<ManualContext>,
     /// Posture helper output and targeting metadata.
     pub(super) posture: PostureSample,
-    /// Button mask consumed by the menu.
-    pub(super) menu_consumed: u32,
     /// Directional influence, SDI, and selected damage-stick proposals.
     pub(super) damage: DamageStickSample,
 }
@@ -33,143 +29,85 @@ pub(super) struct DamageStickSample {
     pub(super) damage_stick: Option<[f32; 2]>,
 }
 
-/// Represents a sampled posture, including configured C-stick inputs, controller output, and tilt aiming status.
-/// Bundles the posture helper's output with any sampled C-stick setup.
-#[derive(Clone, Copy)]
+/// Controller axes proposed by idle crouch or an aimed manual tilt.
+#[derive(Clone, Copy, Default)]
 pub(super) struct PostureSample {
-    /// Optional pair of desired left- and right-stick values for configured posture.
-    pub(super) configured_c_stick: Option<([f32; 2], [f32; 2])>,
-    /// Posture helper's composed controller output.
+    pub(super) right_stick: Option<[f32; 2]>,
     pub(super) output: ControllerOutput,
-    /// Whether configured tilt logic is actively targeting a direction.
-    pub(super) tilt_aiming: bool,
 }
 
 /// Samples configured posture assistance using copied physical and native input state.
-pub(super) fn sample_mapper_posture(
-    state: &mut State,
+fn sample_mapper_posture(
+    state: &State,
     frame: &OverlayFrame,
     gate: &PollGate,
     manual_context: Option<ManualContext>,
 ) -> PostureSample {
+    use kirby_assist_core::policies::posture::Posture;
+    use kirby_assist_core::shared::native_input::SEQUENCE_JUMP_BUTTONS;
+
+    let Some(context) = manual_context.filter(|_| gate.fresh && gate.manual_scope) else {
+        return PostureSample::default();
+    };
     let OverlayFrame {
+        config,
         physical,
         physical_stick,
         physical_right_stick,
         ..
     } = *frame;
-    let PollGate {
-        manual_scope,
-        fresh,
-        policy_buttons,
-        ..
-    } = *gate;
-    let (idle_crouch, menu_tilt_turn) = state
+    let (idle_crouch, tilts) = state
         .presentation
         .settings_menu
         .as_ref()
-        .map_or((false, false), |m| m.posture_modes());
-    let configured_turn = frame.config.auto_turn_tilts_active && frame.config.auto_turn_tilts.any()
-        && state.presentation.settings_menu.as_ref().is_none_or(|m| m.tilt_assist_enabled());
-    let tilt_turn = configured_turn || menu_tilt_turn;
-    let tilt_settings = if configured_turn {
-        let mut turns = frame.config.auto_turn_tilts;
-        if let Some((menu, kind)) = state.presentation.settings_menu.as_ref()
-            .zip(state.session_route.fighter_kind)
-        {
-            use kirby_assist_core::fighters::fighter_tuning::{TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP};
-            let overrides = menu.fighter_tuning(kind);
-            for (index, flag) in [(TILT_TURN_DOWN, &mut turns.down),
-                (TILT_TURN_FORWARD, &mut turns.forward), (TILT_TURN_UP, &mut turns.up)] {
-                if let Some(value) = overrides.0[index] {
-                    *flag = value == 1.;
-                }
-            }
-        }
-        turns
-    } else {
-        state
-            .session_route
-            .fighter_kind
-            .map_or(Default::default(), |kind| {
-                state
-                    .presentation
-                    .settings_menu
-                    .as_ref()
-                    .map_or(Default::default(), |menu| {
-                        menu.fighter_tuning(kind).tilt_turn(kind)
-                    })
-            })
-    };
-    let tilt_turn = tilt_turn
-        && manual_context.is_some_and(|context| {
-            kirby_assist_core::policies::posture::Posture::physical_tilt_allowed(
-                frame.config.auto_turn_tilts_c_stick_tilt_mapping,
-                physical,
-                physical_right_stick,
-                context,
-            )
-        });
-    let posture_target = state.combat.posture_target;
-    let posture_floor_safe = state.combat.posture_floor_safe;
-    let configured_c_stick = manual_context.and_then(|context| {
-        (manual_scope && fresh && tilt_turn)
-            .then(|| {
-                kirby_assist_core::policies::posture::Posture::configured_c_stick(
-                    tilt_settings,
-                    policy_buttons,
-                    physical_stick,
-                    physical_right_stick,
-                    posture_target,
-                    context,
-                )
-            })
-            .flatten()
-    });
-    let posture = manual_context.map_or_else(ControllerOutput::default, |context| {
-        let tool = state.combat.posture.get_or_insert_with(Default::default);
-        tool.sample_configured(
-            manual_scope && fresh,
-            idle_crouch
-                && posture_floor_safe
-                // Yield immediately on action edges and release polls.
-                && kirby_assist_core::policies::posture::Posture::idle_buttons_clear(physical),
-            tilt_turn,
-            tilt_settings,
-            policy_buttons,
+        .and_then(|menu| menu.for_fighter(state.session_route.fighter_kind?))
+        .map_or_else(|| (false, config.auto_tilt_settings(None)), |menu| menu.posture_modes(config));
+    // Include physical jump inputs that the custom layout omits from shortcut policy.
+    let jump = config.control_layout.takeover_buttons(physical.held) & SEQUENCE_JUMP_BUTTONS;
+    let trace = ButtonTrace { held: gate.policy_buttons | jump, ..physical };
+    if let Some(tilt) = Posture::aim_tilt(
+        tilts,
+        config.auto_turn_tilts_c_stick_tilt_mapping,
+        trace,
+        physical_stick,
+        physical_right_stick,
+        state.combat.posture_target,
+        context,
+    ) {
+        return PostureSample {
+            right_stick: tilt.right,
+            output: ControllerOutput {
+                stick: Some(tilt.left),
+                ..ControllerOutput::default()
+            },
+        };
+    }
+    let output = if idle_crouch
+        && state.combat.posture_floor_safe
+        && Posture::idle_buttons_clear(physical)
+    {
+        Posture::idle_crouch(
+            trace.held,
             physical_stick,
             physical_right_stick,
-            posture_target,
             context,
         )
-    });
-    // Turnaround tilt and idle crouch stay passive at the
-    // lowest priority, including physical tilt buffer gaps.
-    let tilt_aiming = tilt_turn
-        && posture.stick.is_some()
-        && (configured_c_stick.is_some()
-            || kirby_assist_core::policies::posture::Posture::any_tilt_intent(
-                policy_buttons,
-                physical_stick,
-                physical_right_stick,
-            ));
-    PostureSample {
-        configured_c_stick,
-        output: posture,
-        tilt_aiming,
-    }
+    } else {
+        ControllerOutput::default()
+    };
+    PostureSample { output, ..PostureSample::default() }
 }
 /// Applies the shared movement-only cap while a manual L mode is held.
 pub(super) fn manual_auto_walk(
     state: &State,
     frame: &OverlayFrame,
     gate: &PollGate,
-    turbo: TurboOutput,
+    turbo_stick: Option<[f32; 2]>,
 ) -> Option<[f32; 2]> {
     if !gate.manual_scope
         || !gate.fresh
         || gate.policy_buttons & MAPPER_L == 0
-        || turbo.stick.is_some()
+        || turbo_stick.is_some()
         || state
             .presentation
             .settings_menu
@@ -303,7 +241,7 @@ pub(super) fn sample_turbo_and_pivot(
     state: &mut State,
     frame: &OverlayFrame,
     gate: &PollGate,
-) -> (TurboOutput, Option<[f32; 2]>) {
+) -> (Option<[f32; 2]>, Option<[f32; 2]>) {
     let OverlayFrame {
         config,
         physical,
@@ -326,7 +264,7 @@ pub(super) fn sample_turbo_and_pivot(
     let Some(tick) = state.delivery.policy_tick else {
         state.combat.turbo = None;
         state.combat.dash_pivot = None;
-        return (TurboOutput::default(), None);
+        return (None, None);
     };
     let can_move = fresh && state.combat.turbo_ready;
     // The selected button binding alone activates Turbo t-bag.
@@ -334,7 +272,7 @@ pub(super) fn sample_turbo_and_pivot(
     let turbo_held = policy_buttons & TURBO_TRIGGER != 0;
     let turbo_facing = state.combat.manual_context.map_or(1.0, |ctx| ctx.facing);
     let turbo_input_tick = state.delivery.raw_tick;
-    let turbo_output = state
+    let turbo_stick = state
         .combat
         .turbo
         .get_or_insert_with(TurboState::default)
@@ -347,13 +285,13 @@ pub(super) fn sample_turbo_and_pivot(
             turbo_facing,
             manual_scope,
             can_move,
-        );
+        )
+        .stick;
     // Bound directions are consumed by the menu adapter. Normal
     // directions pass through; no hard-coded B-reverse/trump.
     // L holds ledge trap; held Y runs its saved mode.
     // Changing tools releases the previous policy.
     // Stale observations still release automation ownership.
-    let turbo_stick = turbo_output.stick;
     let pivot_context = state.combat.manual_context.filter(|_| {
         fresh
             && manual_scope
@@ -380,7 +318,7 @@ pub(super) fn sample_turbo_and_pivot(
             )
             .stick
     });
-    (turbo_output, pivot_stick)
+    (turbo_stick, pivot_stick)
 }
 
 /// Samples every manual tool for this poll: turbo, dash pivot, ledge walk, posture and damage sticks.
@@ -403,26 +341,13 @@ pub(super) fn sample_tools(
     let mut movement_gate = *gate;
     movement_gate.manual_scope &= state.presentation.settings_menu.as_ref()
         .is_none_or(|menu| menu.manual_assist());
-    let (turbo_output, mut pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
-    let turbo_stick = turbo_output.stick;
-    let manual_walk_stick = manual_auto_walk(state, frame, &movement_gate, turbo_output);
+    let (turbo_stick, mut pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
+    let manual_walk_stick = manual_auto_walk(state, frame, &movement_gate, turbo_stick);
     if manual_walk_stick.is_some() {
         pivot_stick = None;
     }
     let manual_context = state.combat.manual_context;
     let posture = sample_mapper_posture(state, frame, &movement_gate, manual_context);
-    // Menu input is reserved during entry/respawn too.
-    let menu_consumed = if state.presentation.menu_battle_active
-        && state.presentation.menu_fighter_kind.is_some()
-    {
-        state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .map_or(0, |menu| menu.consumed)
-    } else {
-        0
-    };
     let damage = sample_damage_sticks(
         state,
         config,
@@ -432,13 +357,11 @@ pub(super) fn sample_tools(
         physical_stick,
     );
     ToolSamples {
-        turbo_output,
         turbo_stick,
         pivot_stick,
         manual_walk_stick,
         manual_context,
         posture,
-        menu_consumed,
         damage,
     }
 }

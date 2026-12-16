@@ -41,10 +41,9 @@ fn defaults_preserve_geometry_and_per_fighter_references() {
             e.height,
             e.half_depth,
             e.forecast,
-            e.scan_x,
-            e.scan_y
+            e.recovery_depth,
         ],
-        [24., 28., 6., 18., 6., 5., 96., 96.]
+        [24., 28., 6., 18., 6., 5., 96.]
     );
 }
 #[test]
@@ -210,7 +209,8 @@ fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filte
     assert!(!hold.sample_with_duration(true, false, c, 0.));
     assert!(Tuning::visible(6, CROUCH_RANGE));
     assert!(!Tuning::visible(15, CROUCH_RANGE));
-    assert!(Tuning::visible(15, SHIELD_SCAN_X));
+    assert!(!KEYS.contains(&"shield_scan_x"));
+    assert!(Tuning::visible(15, SHIELD_SCAN_Y));
     for key in ["shield_body_half_width", "tech_floor_origin"] {
         assert!(Tuning::default().set(key, "NaN").is_err());
     }
@@ -318,4 +318,19 @@ fn menu_automatic_grab_values_match_full_defaults_for_every_registered_fighter()
                 close.unwrap_or(values[AUTO_GRAB_CLOSE]));
         }
     }
+}
+
+#[test]
+fn automatic_grab_scales_fighter_reach_and_keeps_explicit_world_limit() {
+    use kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let mut tuning = Tuning::default();
+    assert_eq!(tuning.live_auto_grab_range(BOWSER, 12., 1.5), 18.);
+    assert_eq!(tuning.live_auto_grab_range(BOWSER, 12., f32::NAN), 0.);
+    assert!(tuning.live_auto_grab_range(BOWSER, 0., 1.) > 0.);
+    assert_eq!(tuning.live_auto_grab_range(-1, 0., 1.), 0.);
+    tuning.set("grab_range", "10").unwrap();
+    assert_eq!(tuning.auto_grab_range(BOWSER, 12.), 10.);
+    assert_eq!(tuning.live_auto_grab_range(BOWSER, 12., 0.5), 5.);
+    tuning.set("auto_grab_close_range", "7").unwrap();
+    assert_eq!(tuning.live_auto_grab_range(BOWSER, 12., 2.), 7.);
 }

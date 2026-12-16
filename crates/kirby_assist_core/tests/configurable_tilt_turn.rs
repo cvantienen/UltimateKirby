@@ -198,7 +198,7 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
         });
         assert_eq!(values[TILT_TURN_DOWN] == 1.0, defaults.down);
         for i in [TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP] {
-            assert!(Tuning::visible(kind, i));
+            assert!(!Tuning::visible(kind, i));
             assert!(Tuning::is_bool(i));
         }
     }

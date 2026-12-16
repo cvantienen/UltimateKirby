@@ -62,6 +62,18 @@ mod live {
         use crate::game_reader::Object;
         pub struct FrameReads;
         impl FrameReads {
+            pub unsafe fn air_physics(&self, o: *mut Object, steep: bool) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
+                use super::native_params::*;
+                let (gravity, terminal) = if steep {
+                    (PARAM_DAMAGE_FLY_TOP_GRAVITY, PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED)
+                } else {
+                    (PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE)
+                };
+                kirby_assist_core::shared::observations::gameplay::AirPhysics::new(
+                    crate::game_reader::param_float(o, gravity, 0),
+                    crate::game_reader::param_float(o, terminal, 0),
+                )
+            }
             pub unsafe fn pos_x(&self, o: *mut Object) -> f32 {
                 (*o).position[0]
             }

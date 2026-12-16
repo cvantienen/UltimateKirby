@@ -347,16 +347,23 @@ impl Contact {
         {
             return false;
         }
-        let offset = [
-            enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * frames,
-            enemy.position[1] - own[1] + (enemy.velocity[1] - velocity[1]) * frames,
-        ];
+        let offset_at = |time| {
+            let vertical = if enemy.situation == crate::fighters::native_states::situation::AIR {
+                enemy.air_physics.map_or(enemy.velocity[1] * time, |air| {
+                    air.vertical_offset(enemy.velocity[1], time)
+                })
+            } else {
+                enemy.velocity[1] * time
+            };
+            [
+                enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * time,
+                enemy.position[1] - own[1] + vertical - velocity[1] * time,
+            ]
+        };
+        let offset = offset_at(frames);
         let earliest = self.earliest_startup.unwrap_or(startup);
         let first = self.setup + earliest + delay;
-        let early_offset = [
-            enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * first,
-            enemy.position[1] - own[1] + (enemy.velocity[1] - velocity[1]) * first,
-        ];
+        let early_offset = offset_at(first);
         offset[0].abs() <= range
             && offset[1].abs() <= height
             && early_offset[0].abs() <= range

@@ -87,9 +87,9 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     frame: &OverlayFrame,
     menu_ready_go: Option<bool>,
     menu_training_mode: bool,
-) -> bool {
+) -> Option<u32> {
     let Ok(mut state) = STATE.try_lock() else {
-        return false;
+        return None;
     };
     let connected = controller::connected(frame.controller) != 0;
     track_menu_battle(&mut state, frame.index, connected, menu_ready_go);
@@ -99,19 +99,31 @@ pub(super) unsafe fn update_mapper_menu_and_input(
         state.session_route.fighter_kind = None;
         state.presentation.menu_fighter_kind = None;
         state.session_route.mapping_index = None;
-        return false;
+        return None;
     }
     bind_mapper_index(&mut state, frame);
     let policy_buttons = observe_raw_input(&mut state, frame);
     let kind = state.presentation.menu_fighter_kind;
     run_settings_menu(&mut state, frame, policy_buttons, menu_training_mode, kind);
+    let reserved = state.presentation.settings_menu.as_ref().map_or(0, |menu| {
+        kirby_assist_core::shared::native_input::menu_button_reservation(
+            state.presentation.menu_battle_active,
+            menu.consumed,
+            menu.builtin_consumed,
+        )
+    });
+    let layout = frame.config.control_layout;
+    let manual = layout.unreserved_buttons(frame.tested_held, reserved);
+    let [x, y] = frame.physical_stick;
+    let [cx, cy] = frame.physical_right_stick;
+    state.delivery.action_owner.observe_manual(layout.takeover_buttons(manual), [x, y, cx, cy]);
     if state.presentation.menu_battle_active
         && state.session_route.fighter_kind.is_some()
         && local_route_current(&state, frame.index)
     {
-        apply_menu_modes(&mut state, frame);
+        apply_menu_modes(&mut state);
     }
-    true
+    Some(reserved)
 }
 
 /// Records this poll's physical input, advances the local scheduling tick and
@@ -121,8 +133,6 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
         config,
         physical,
         tested_held,
-        physical_stick,
-        physical_right_stick,
         ..
     } = *frame;
     // A new mapper call advances our local scheduling tick.
@@ -135,23 +145,8 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
     }
     state.delivery.raw_seen = Some(now);
     state.delivery.raw_connected = true;
-    let takeover_buttons = config.control_layout.takeover_buttons(tested_held);
     let policy_buttons = config.control_layout.policy_buttons(tested_held);
     state.delivery.raw_buttons = policy_buttons;
-    state.delivery.action_owner.observe_manual(
-        takeover_buttons,
-        [
-            physical_stick[0],
-            physical_stick[1],
-            physical_right_stick[0],
-            physical_right_stick[1],
-        ],
-    );
-    state.combat.posture_down = kirby_assist_core::policies::posture::Posture::any_tilt_intent(
-        policy_buttons,
-        physical_stick,
-        physical_right_stick,
-    );
     if physical.held & MAPPER_PLUS != 0 {
         state.cancel();
     }
@@ -173,7 +168,6 @@ pub(super) fn run_settings_menu(
         ..
     } = *frame;
     settings_menu::observe_menu_controller(Instant::now());
-    let menu_available = true;
     let has_fighter =
         local_route_current(state, frame.index) && state.session_route.fighter_kind.is_some();
     let gameplay =
@@ -195,20 +189,12 @@ pub(super) fn run_settings_menu(
     let bindings_blocked = committed_inputs || damage_recovery;
     let safety_jump = !committed_inputs && damage_recovery;
     let menu_input = settings_menu::MenuInput {
-        available: menu_available,
         gameplay,
         bindings_blocked,
         safety_jump,
         fighter_kind: kind,
         buttons: policy_buttons,
-        physical: tested_held,
-        layout: config.control_layout,
-        base: config.assist,
-        mash_default: config.controls.auto_mash,
-        grab_default: config.auto_spot_dodge,
-        tech_default: config.controls.auto_tech,
-        damage_defaults: [config.auto_di.enabled, config.auto_sdi],
-        training: menu_training_mode,
+        ..settings_menu::MenuInput::from_controller(config, tested_held, menu_training_mode)
     };
     let menu = state
         .presentation
@@ -239,8 +225,7 @@ pub(super) fn run_settings_menu(
 
 /// Applies the menu's mode switches: attack-source tracking, automatic-mode
 /// suspension and the ledge-assist lifecycle.
-pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
-    let OverlayFrame { config, .. } = *frame;
+fn apply_menu_modes(state: &mut State) {
     let menu = state.presentation.settings_menu.as_ref();
     let committed_ledge = state.combat.ledge.policy()
         .is_some_and(LedgeTrap::committed_input_pending);
@@ -253,7 +238,7 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
         defensive_owner.filter(|owner| *owner != Owner::Counter
             || state.combat.counter.policy().active() || state.combat.counter.output().owned != 0),
         spacing_held,
-        committed_ledge || menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held),
+        menu.is_some_and(|menu| menu.ledge_held),
         custom_button,
         menu.is_some_and(|m| m.reserves_automatic_modes()),
     );
@@ -327,11 +312,6 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
             state.combat.ledge.preview(slot);
         }
     }
-}
-
-/// Refreshes the selected fighter for the specified controller index, observing the fighter if valid or clearing the state if not.
-pub(super) unsafe fn refresh_selected_fighter(index: i32) {
-    super::super::refresh_selected_fighter(index);
 }
 
 /// Copies physical axes and repeat state before any assist mutation.

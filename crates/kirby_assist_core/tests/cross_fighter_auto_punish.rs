@@ -30,6 +30,28 @@ fn rules(events: &[(&str, &str)]) -> Resolved {
     }
     result
 }
+
+#[test]
+fn incoming_dodges_can_be_punished_on_the_first_feasible_observation() {
+    use kirby_assist_core::fighters::{fighter_kinds::YOSHI, native_states::status};
+    for (event, enemy_status, index) in [
+        ("auto_roll", status::ESCAPE_F, 0),
+        ("auto_air_dodge", status::ESCAPE_AIR, 2),
+    ] {
+        let rules = rules(&[(event, "down_smash:1")]);
+        let mut targets = targets(enemy_status, 22., 0.);
+        let enemy = targets[0].as_mut().unwrap();
+        enemy.velocity = [-0.5, 0.];
+        enemy.vulnerable_in = Some(5.);
+        enemy.actionable_in = Some(18.);
+        let c = context();
+        let readiness = simple_readiness(rules.simple_starts(), c, &targets, || false);
+        assert!(readiness[index]);
+        let output = sample_optional_simple(&mut None, true, Some(&rules),
+            AssistSettings { fighter_kind: YOSHI, ..Default::default() }, c, targets, None, readiness);
+        assert_ne!(output.requested & MAPPER_A, 0, "{event}");
+    }
+}
 fn context() -> GameplayContext {
     GameplayContext {
         gameplay: true,
@@ -54,7 +76,8 @@ fn targets(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
         rate: 1.,
         position: [x, y],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: None,
         actionable_in: None,
     });

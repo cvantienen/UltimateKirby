@@ -74,7 +74,7 @@ fn native_size_scales_body_contact_without_changing_warning_distances() {
     let giant = base.scaled_body(2.).unwrap();
     assert!(active_hitbox_threat_with([0.; 3], [0.; 2], hit, giant));
     assert_eq!(giant.forecast, base.forecast);
-    assert_eq!(giant.scan_x, base.scan_x);
+    assert_eq!(giant.recovery_depth, base.recovery_depth);
     assert_eq!(giant.warning_x, base.warning_x);
     let distant = Hitbox { start: [40., 8., 0.], end: [40., 8., 0.], ..hit };
     assert!(!active_hitbox_threat_with([0.; 3], [0.; 2], distant, giant));

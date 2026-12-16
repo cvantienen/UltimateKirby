@@ -1,20 +1,13 @@
 use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::{persist, Catalog};
-use crate::shared::native_input::MAPPER_R;
 fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     let list = m.mode_rule_list && !m.recipe_editing;
-    if list && (b == MAPPER_ZL || b == MAPPER_ZR) {
-        m.mode_list_input(p, b, b);
-        return;
-    }
     if list && b == MAPPER_X {
-        let row = m.mode_editor_origin.as_ref().unwrap().0;
+        let row = m.rule_group();
         m.mode_rule_cursor = m.mode_entries(p, row).len();
     }
     let action = match b {
-        value if value == MAPPER_R | DPAD_RIGHT => Some("Next rule"),
-        value if value == MAPPER_R | DPAD_LEFT => Some("Previous rule"),
         MENU_STICK_CLICK => Some(if list {
             "Confirm focused item"
         } else if m.recipe_editing {
@@ -24,25 +17,13 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
         }),
         MAPPER_A if list => Some("Confirm focused item"),
         MAPPER_X if list => Some("Confirm focused item"),
-        MAPPER_Y => Some(if list {
-            "Manage focused rule"
-        } else {
-            "Save sequence"
-        }),
-        MENU_L3 if !list && !m.recipe_editing => Some("Open rule list"),
-        MAPPER_B | MENU_L3 => Some("Back"),
+        MAPPER_Y => Some("Save sequence"),
+        MAPPER_B => Some("Back"),
         _ => None,
     };
     if let Some(action) = action {
         super::super::select_menu_action(m, p, action, true);
     } else {
-        let b = if b == MAPPER_ZR {
-            MAPPER_R | DPAD_DOWN
-        } else if b == MAPPER_ZL {
-            MAPPER_R | DPAD_UP
-        } else {
-            b
-        };
         m.input(0, p);
         m.input(MAPPER_L | MENU_STICK_CLICK | b, p);
     }
@@ -51,7 +32,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
 fn mode_rule_addition_bounds_retained_deleted_drafts() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
-    menu.open_mode_list(&presets, MenuRow::RollRules);
+    menu.open_mode_list(MenuRow::RollRules);
     let slot = PresetSlot::Roll;
     let limit = slot.max_choices() * 2;
     menu.catalog_mut().drafts.insert(
@@ -89,7 +70,7 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
     menu.set_training_category(2);
     menu.menu_hidden = false;
     let choices = menu.choices;
-    menu.open_mode_list(&presets, MenuRow::RollRules);
+    menu.open_mode_list(MenuRow::RollRules);
     menu.add_mode_rule(&presets, MenuRow::RollRules);
     assert!(menu.recipe_editing && menu.assist_rule_page());
     assert_ne!(menu.choices, choices);
@@ -127,7 +108,7 @@ fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
     let original = m.choices;
     m.show_modes();
     m.row = MenuRow::RollRules;
-    tap(&mut m, &p, MENU_L3);
+    open_rules(&mut m, &p);
     let panel = m.recipe_panel(&p);
     assert!(panel.body[0].contains("auto_roll"));
     assert!(panel.body[1].contains("auto_spot_dodge"));
@@ -151,7 +132,7 @@ fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
     assert!(!m.recipe_panel(&p).header.join(" ").contains("roster avg"));
     tap(&mut m, &p, MENU_STICK_CLICK);
     assert!(m.mode_rule_list);
-    tap(&mut m, &p, MENU_L3);
+    tap(&mut m, &p, MAPPER_B);
     assert_eq!(m.choices, original);
     assert!(m.modes_menu);
 }
@@ -162,7 +143,7 @@ fn new_oos_rule_and_duplicate_keep_their_family_and_never_enter_ledge_choices() 
     let mut m = MenuSelection::new(&p);
     m.show_modes();
     m.row = MenuRow::OutOfShield;
-    tap(&mut m, &p, MENU_L3);
+    open_rules(&mut m, &p);
     tap(&mut m, &p, MAPPER_X);
     let i = m.choices[PresetSlot::Attack as usize];
     assert_eq!(
@@ -204,11 +185,13 @@ fn r3_edits_menu_responses_cycles_them_and_restores_manual_choices() {
     assert!(m.recipe_editing);
     assert!(m.roll_rules);
     assert_eq!(m.row, MenuRow::Roll);
-    tap(&mut m, &p, MAPPER_R | DPAD_RIGHT);
+    tap(&mut m, &p, MAPPER_B);
+    tap(&mut m, &p, DPAD_DOWN);
+    tap(&mut m, &p, MAPPER_A);
     assert_eq!(m.row, MenuRow::Attack);
     tap(&mut m, &p, MENU_STICK_CLICK);
     assert!(m.mode_rule_list);
-    tap(&mut m, &p, MENU_L3);
+    tap(&mut m, &p, MAPPER_B);
     assert!(m.modes_menu);
     assert_eq!(m.row, MenuRow::RollRules);
     assert_eq!(m.choices, original);
@@ -270,8 +253,80 @@ fn shield_events_share_the_right_menu_and_save_roundtrip() {
 fn open_rules(m: &mut MenuSelection, p: &MenuPresets) {
     super::super::select_menu_action(m, p, "Open rule list", true);
 }
+
+fn local_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str, training: bool) {
+    menu.input_with_permissions(0, presets, true, training);
+    let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
+    menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
+    for _ in 0..index {
+        menu.input_with_permissions(MAPPER_L, presets, true, training);
+        menu.input_with_permissions(MAPPER_L | DPAD_DOWN, presets, true, training);
+    }
+    menu.input_with_permissions(MAPPER_L, presets, true, training);
+    menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
+}
+
 #[test]
-fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
+fn compact_rule_launcher_returns_to_the_page_it_opened_from() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.show();
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    assert!(menu.appearance_page());
+    assert!(!menu.assist_rule_page());
+
+    local_action(&mut menu, &presets, "Open rule list", false);
+    assert!(menu.mode_rule_list);
+    assert!(!menu.appearance_page());
+    assert!(menu.recipe_panel(&presets).body[0].starts_with("+ Add"));
+    assert!(menu.editor.is_none());
+    assert!(!menu.menu_actions().contains(&"Open rule list"));
+
+    local_action(&mut menu, &presets, "Back", false);
+    assert!(menu.appearance_page());
+    assert!(!menu.assist_rule_page());
+}
+
+#[test]
+fn local_rules_can_be_added_saved_and_deleted_with_preview_gated_to_training() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.show_modes();
+    menu.row = MenuRow::OutOfShield;
+    local_action(&mut menu, &presets, "Open rule list", false);
+    local_action(&mut menu, &presets, "Confirm focused item", false);
+    let slot = PresetSlot::Attack;
+    let index = menu.choices[slot as usize];
+    assert!(menu.recipe_editing);
+    assert!(!menu.menu_actions().contains(&"Test / stop sequence"));
+    assert!(menu.runtime_recipe_snapshot(&presets, slot, index).is_none());
+
+    menu.input_with_permissions(0, &presets, true, false);
+    menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, &presets, true, false);
+    let draft = menu.recipe_snapshot(&presets, slot, index).unwrap();
+    assert_eq!(draft.start_delay, 1);
+    local_action(&mut menu, &presets, "Test / stop sequence", true);
+    assert_eq!(menu.preview_slot, Some(slot));
+    assert_eq!(menu.settings(&presets, AssistSettings::default()).sequence_overrides[slot as usize], Some(draft));
+    menu.input_with_permissions(0, &presets, true, false);
+    assert!(menu.recipe_editing && menu.preview_slot.is_none() && menu.cancel_pending);
+
+    local_action(&mut menu, &presets, "Save sequence", false);
+    assert!(menu.save_requested);
+    let name = menu.name_override(slot, index).unwrap().to_owned();
+    assert!(menu.complete_recipe_save(&presets, slot, index, draft, Some(&name)));
+    assert_eq!(menu.runtime_recipe_snapshot(&presets, slot, index), Some(draft));
+
+    local_action(&mut menu, &presets, "Delete rule", false);
+    local_action(&mut menu, &presets, "Confirm selected item / erase character", false);
+    assert!(menu.delete_requested);
+    menu.complete_recipe_deletion(&presets, slot, index);
+    assert!(menu.mode_rule_list && !menu.recipe_editing);
+    assert!(menu.mode_entries(&presets, MenuRow::OutOfShield).is_empty());
+}
+
+#[test]
+fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
     let mut text = String::new();
     for t in Trigger::AUTO_EVENTS {
         text.push_str(&format!(
@@ -327,7 +382,7 @@ fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
     let mut m = MenuSelection::new(&p);
 
     m.y_fighter_kind = 15;
-    m.open_mode_list(&p, MenuRow::RollRules);
+    m.open_mode_list(MenuRow::RollRules);
     m.auto_add_event = 4;
     m.add_mode_rule(&p, MenuRow::RollRules);
     let r = m.resolve_reactions(&p).unwrap();
@@ -387,7 +442,7 @@ fn new_non_grab_events_start_blank_for_bowser_yoshi_and_wario() {
 
             m.y_fighter_kind = kind;
             m.tuning_values[1] = profiles.profile(kind).unwrap().grab.grab.standing_range;
-            m.open_mode_list(&p, MenuRow::RollRules);
+            m.open_mode_list(MenuRow::RollRules);
             m.auto_add_event = event;
             m.add_mode_rule(&p, MenuRow::RollRules);
             let rules = m.resolve_reactions(&p).unwrap();
@@ -435,7 +490,7 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
         (PresetSlot::Roll as usize, next + 100),
         catalog::Draft::default(),
     );
-    m.open_mode_list(&p, MenuRow::OutOfShield);
+    m.open_mode_list(MenuRow::OutOfShield);
     m.add_mode_rule(&p, MenuRow::OutOfShield);
     assert_eq!(m.choices[slot as usize], next);
     assert_eq!(

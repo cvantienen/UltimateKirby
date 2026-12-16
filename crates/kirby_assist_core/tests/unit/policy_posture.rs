@@ -48,6 +48,32 @@ fn physical_gate_requires_tilt_mapping_and_rejects_new_a_flicks() {
 }
 
 #[test]
+fn aimed_manual_tilts_use_physical_intent_and_keep_the_requested_attack_direction() {
+    use crate::shared::native_input::MAPPER_LEFT_STICK_DOWN;
+    let c = grounded(1.);
+    let settings = TiltSettings { down: true, forward: true, up: true };
+    let attack = ButtonTrace { held: MAPPER_A, pressed: MAPPER_A, ..Default::default() };
+    for (left, expected) in [([0., -0.6], [-0.2, -0.6]), ([0.6, 0.], [-0.6, 0.]), ([0., 0.6], [-0.2, 0.6])] {
+        let tilt = Posture::aim_tilt(settings, false, attack, left, [0.; 2], Some(-1.), c);
+        assert_eq!(tilt, Some(TiltInput { left: expected, right: None }));
+    }
+
+    let flick = ButtonTrace {
+        held: MAPPER_A | MAPPER_LEFT_STICK_DOWN,
+        pressed: MAPPER_A | MAPPER_LEFT_STICK_DOWN,
+        ..Default::default()
+    };
+    let right = [0., -1.];
+    assert_eq!(Posture::aim_tilt(settings, false, flick, [0., -0.6], [0.; 2], Some(-1.), c), None);
+    assert_eq!(Posture::aim_tilt(settings, false, attack, [0., -1.], [0.; 2], Some(-1.), c), None);
+    assert_eq!(Posture::aim_tilt(settings, false, ButtonTrace::default(), [0.; 2], right, Some(-1.), c), None);
+    assert_eq!(
+        Posture::aim_tilt(settings, true, ButtonTrace::default(), [0.; 2], right, Some(-1.), c),
+        Some(TiltInput { left: [-0.5, 0.], right: Some([-0.5, -0.8]) }),
+    );
+}
+
+#[test]
 fn moderate_a_tilts_aim_immediately_without_changing_buttons_or_move_axis() {
     let settings = TiltSettings { down: true, forward: true, up: true };
     for target in [-1., 1.] {

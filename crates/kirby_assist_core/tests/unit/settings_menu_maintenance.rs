@@ -13,7 +13,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         MENU_STICK_CLICK if m.mode_rule_list => Some("Confirm focused item"),
         MENU_STICK_CLICK if m.recipe_editing => Some("Back"),
         MENU_STICK_CLICK if m.row.slot().is_some() => Some("Edit sequence"),
-        MENU_STICK_CLICK if MenuSelection::mode_trigger(m.row).is_some() => Some("Open rule list"),
+        MENU_STICK_CLICK if matches!(m.row, MenuRow::RollRules | MenuRow::GrabDodge | MenuRow::OutOfShield) => Some("Open rule list"),
         MENU_STICK_CLICK => Some("Open selected page"),
         MAPPER_B => Some(
             if m.recipe_editing || command || m.managing() || m.mode_rule_list {
@@ -85,8 +85,7 @@ fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_slo
         }
         let saved = changed.expect("start-delay field");
         m.editor = Some(Box::new(e));
-        m.mark_recipe_saved(slot, 0);
-        m.complete_saved_snapshot(&p, slot, 0, false, Some(saved), None);
+        assert!(m.complete_recipe_save(&p, slot, 0, saved, None));
         m.release_training_tools(&p);
         assert!(m.editor.is_none(), "saved editor retained for {slot:?}");
         assert_eq!(m.choice(&p, slot, 0).unwrap().sequence, saved);
@@ -116,7 +115,7 @@ fn deleting_saved_recipe_discards_its_editor_without_disturbing_other_drafts() {
     }
     m.editor = Some(Box::new(e));
     let other = m.recipe_snapshot(&p, slot, 1);
-    m.complete_file_save(&p, slot, 0, true);
+    m.complete_recipe_deletion(&p, slot, 0);
     assert!(m.choice(&p, slot, 0).is_none());
     assert!(m.recipe_snapshot(&p, slot, 0).is_none());
     assert!(!m.editor.as_ref().unwrap().has((slot as usize, 0)));
@@ -157,7 +156,7 @@ fn late_save_promotes_only_its_snapshot_and_preserves_newer_and_invalid_drafts()
     let mut e = editor::RecipeEditor::default();
     e.ensure(key, newer);
     m.editor = Some(Box::new(e));
-    m.complete_saved_snapshot(&p, slot, 0, false, Some(saved), None);
+    assert!(!m.complete_recipe_save(&p, slot, 0, saved, None));
     m.release_training_tools(&p);
     assert_eq!(m.choice(&p, slot, 0).unwrap().sequence, saved);
     assert_eq!(m.recipe_snapshot(&p, slot, 0), Some(newer));
@@ -192,7 +191,7 @@ fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
             let e = m.editor.as_mut().unwrap();
             for cursor in 0..100 {
                 e.cursor = cursor;
-                e.command_input(key, MAPPER_ZL | MAPPER_ZR, MAPPER_ZL | MAPPER_ZR);
+                let _ = e.open_step_tools(key);
                 if e.command_active() {
                     break;
                 }
@@ -322,6 +321,19 @@ fn audit_tools(m: &mut MenuSelection, p: &MenuPresets) {
     tap(m, p, MAPPER_ZL | MAPPER_ZR);
     assert!(m.editor.as_ref().unwrap().command_active());
 }
+fn select_step_tool(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
+    audit_tools(m, p);
+    let item = m
+        .recipe_panel(p)
+        .body
+        .iter()
+        .position(|row| row.trim_start_matches(['>', ' ']) == label)
+        .unwrap();
+    for _ in 0..item {
+        tap(m, p, DPAD_DOWN);
+    }
+    tap(m, p, MAPPER_A);
+}
 fn audit_manage(m: &mut MenuSelection, p: &MenuPresets) {
     if m.editor.as_ref().is_some_and(|editor| editor.command_active()) {
         tap(m, p, MAPPER_B);
@@ -333,11 +345,11 @@ fn audit_manage(m: &mut MenuSelection, p: &MenuPresets) {
 fn editor_controller_back_done_save_preview_and_manager_are_consistent() {
     let p = configured();
     let mut m = audit_editor(&p);
-    audit_tools(&mut m, &p);
-    tap(&mut m, &p, MAPPER_A); // action picker
+    tap(&mut m, &p, DPAD_DOWN);
+    tap(&mut m, &p, DPAD_RIGHT); // action picker
+    assert!(m.editor.as_ref().unwrap().command_active());
     tap(&mut m, &p, MAPPER_B);
-    assert!(m.editor.as_ref().unwrap().command_active()); // tools
-    tap(&mut m, &p, MENU_STICK_CLICK); // Close tools.
+    assert!(!m.editor.as_ref().unwrap().command_active());
     tap(&mut m, &p, MENU_STICK_CLICK); // Return to the page.
     assert!(m.quick_menu && !m.recipe_editing);
     assert!(!m.editor.as_ref().unwrap().command_active());
@@ -357,6 +369,49 @@ fn editor_controller_back_done_save_preview_and_manager_are_consistent() {
     tap(&mut m, &p, MAPPER_B);
     assert!(m.quick_menu && !m.recipe_editing);
 }
+
+#[test]
+fn undo_after_save_previews_the_restored_draft_and_keeps_the_saved_version() {
+    let p = configured();
+    let mut m = audit_editor(&p);
+    let slot = PresetSlot::Roll;
+    let index = m.choices[slot as usize];
+    let original = m.recipe_snapshot(&p, slot, index).unwrap();
+    tap(&mut m, &p, DPAD_RIGHT);
+    let saved = m.recipe_snapshot(&p, slot, index).unwrap();
+    assert_eq!(saved.start_delay, original.start_delay + 1);
+    tap(&mut m, &p, MAPPER_Y);
+    assert!(std::mem::take(&mut m.save_requested));
+    assert!(m.complete_recipe_save(&p, slot, index, saved, None));
+    assert!(!m.recipe_modified(slot));
+
+    select_step_tool(&mut m, &p, "Undo last edit");
+    assert!(m.recipe_modified(slot));
+    assert_eq!(m.choice(&p, slot, index).unwrap().sequence, saved);
+
+    tap(&mut m, &p, MAPPER_X);
+    assert_eq!(m.preview_slot, Some(slot));
+    assert_eq!(
+        m.settings(&p, AssistSettings::default()).sequence_overrides[slot as usize],
+        Some(original)
+    );
+}
+
+#[test]
+fn step_tools_copy_paste_and_undo_through_the_action_menu() {
+    let p = configured();
+    let mut m = audit_editor(&p);
+    let slot = PresetSlot::Roll;
+    let index = m.choices[slot as usize];
+    let original = m.recipe_snapshot(&p, slot, index).unwrap();
+    select_step_tool(&mut m, &p, "Copy step");
+    select_step_tool(&mut m, &p, "Paste step after");
+    let pasted = m.recipe_snapshot(&p, slot, index).unwrap();
+    assert_eq!(pasted.actions(), &[original.actions()[0]; 2]);
+    select_step_tool(&mut m, &p, "Undo last edit");
+    assert_eq!(m.recipe_snapshot(&p, slot, index), Some(original));
+}
+
 #[test]
 fn tools_recipe_options_support_rename_duplicate_add_and_delete_through_controller_input() {
     let p = configured();
@@ -385,7 +440,7 @@ fn tools_recipe_options_support_rename_duplicate_add_and_delete_through_controll
     tap(&mut m, &p, MAPPER_A);
     tap(&mut m, &p, MAPPER_A);
     assert!(m.delete_requested);
-    m.complete_file_save(&p, slot, duplicate, true);
+    m.complete_recipe_deletion(&p, slot, duplicate);
     assert!(m.choice(&p, slot, duplicate).is_none());
     assert_eq!(m.recipe_snapshot(&p, slot, old), Some(original));
     tap(&mut m, &p, MENU_STICK_CLICK); // edit currently selected recipe again
@@ -459,6 +514,32 @@ fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction
     assert!(m.preview_slot.is_none());
     assert!(m.save_status.as_ref().unwrap().starts_with("Cannot test:"));
     assert_eq!(m.editor.as_ref().unwrap().compiled(key), Some(invalid));
+
+    // The runtime and the compact page both use the same draft as the editor.
+    m.preview_slot = Some(PresetSlot::Roll);
+    let settings = m.settings(&p, AssistSettings::default());
+    assert!(settings.sequence_overrides[PresetSlot::Roll as usize].is_none());
+    m.preview_slot = None;
+    m.show_quick();
+    m.save_status = None;
+    tap(&mut m, &p, MAPPER_X);
+    assert!(m.preview_slot.is_none());
+    assert!(m.save_status.as_deref().unwrap().starts_with("Cannot test:"));
+}
+
+#[test]
+fn editor_test_rejects_builtins_and_missing_recipes_without_reserving_input() {
+    let p = configured();
+    for (row, index) in [(MenuRow::XSequence, 0), (MenuRow::Roll, usize::MAX)] {
+        let mut menu = MenuSelection::new(&p);
+        menu.show();
+        menu.row = row;
+        menu.choices[row.slot().unwrap() as usize] = index;
+        tap(&mut menu, &p, MAPPER_X);
+        assert!(menu.preview_slot.is_none());
+        assert!(!menu.cancel_pending);
+        assert!(menu.save_status.as_deref().unwrap().starts_with("Cannot test:"));
+    }
 }
 #[test]
 fn editor_idle_and_ignored_diagonals_do_not_rebuild_text_or_change_recipes() {
@@ -544,11 +625,7 @@ fn generic_template_is_named_selectable_undoable_and_never_changes_its_source() 
     m.row = MenuRow::Neutral;
     tap(&mut m, &p, MENU_STICK_CLICK);
     let original = m.recipe_snapshot(&p, PresetSlot::Neutral, 0).unwrap();
-    audit_tools(&mut m, &p);
-    for _ in 0..8 {
-        tap(&mut m, &p, DPAD_DOWN);
-    }
-    tap(&mut m, &p, MAPPER_A);
+    select_step_tool(&mut m, &p, "Copy recipe / use template...");
     tap(&mut m, &p, DPAD_LEFT);
     let panel = m.recipe_panel(&p);
     assert!(panel.header.iter().any(|s| s.contains("Generic templates")));
@@ -561,11 +638,7 @@ fn generic_template_is_named_selectable_undoable_and_never_changes_its_source() 
         "Keep my name"
     );
     assert_eq!(p.templates[0].sequence, c.templates[0].sequence);
-    audit_tools(&mut m, &p);
-    for _ in 0..7 {
-        tap(&mut m, &p, DPAD_DOWN);
-    }
-    tap(&mut m, &p, MAPPER_A);
+    select_step_tool(&mut m, &p, "Undo last edit");
     assert_eq!(
         m.recipe_snapshot(&p, PresetSlot::Neutral, 0),
         Some(original)

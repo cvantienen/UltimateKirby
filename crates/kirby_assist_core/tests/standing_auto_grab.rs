@@ -48,7 +48,8 @@ fn targets(status: i32, x: f32) -> [Option<Target>; 8] {
         rate: 1.,
         position: [x, 0.],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(120.),
     });
@@ -516,7 +517,7 @@ fn grab_startup_forecast_keeps_stationary_grabs_but_rejects_escape_and_crossing(
     ] {
         let mut grab = OutOfShield::new();
         let mut ts = targets(kirby_assist_core::fighters::native_states::GUARD, x);
-        ts[0].as_mut().unwrap().velocity_x = speed;
+        ts[0].as_mut().unwrap().velocity[0] = speed;
         let out = grab.sample_standing_grab_timed(
             true,
             c(0., kirby_assist_core::fighters::native_states::GUARD),
@@ -920,7 +921,7 @@ fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
             }
             let mut engine = Engine::default();
             assert!(engine
-                .preempt_automatic_grab(true, &rules, context, &ts, None, &mut grab, &mut owner));
+                .preempt_automatic_grab(true, &rules, kirby_assist_core::fighters::fighter_kinds::BOWSER, context, [true; 3], &ts, None, &mut grab, &mut owner));
             assert!(grab.target().is_none());
             assert!(owner.allows(Owner::RollRead));
             let out =
@@ -1013,7 +1014,9 @@ fn ready_up_b_replaces_only_an_undelivered_committed_shield_grab() {
             let yielded = Engine::default().preempt_automatic_grab(
                 true,
                 &rules,
+                kirby_assist_core::fighters::fighter_kinds::BOWSER,
                 context,
+                [true; 3],
                 &targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10.),
                 None,
                 &mut grab,
@@ -1030,7 +1033,7 @@ fn ready_up_b_replaces_only_an_undelivered_committed_shield_grab() {
 fn priority_handoff_never_cancels_native_grabs_or_bypasses_other_modes_and_readiness() {
     use kirby_assist_core::policies::reaction_rules::Engine;
     use kirby_assist_core::config::settings::AssistSettings;
-    for case in 0..14 {
+    for case in 0..16 {
         let rules = if case == 12 {
             use kirby_assist_core::policies::reaction_rules::Candidate;
             use kirby_assist_core::policies::reaction_rules::Resolved;
@@ -1092,12 +1095,16 @@ fn priority_handoff_never_cancels_native_grabs_or_bypasses_other_modes_and_readi
                     &[Intent::input_sequence(Owner::OutOfShield, started.owned)],
                 );
             }
+            14 => ts[0].as_mut().unwrap().actionable_in = Some(1.),
+            15 => context.shield_threat = true,
             _ => {} // Disabled or delayed reaction mode.
         }
         let preempted = engine.preempt_automatic_grab(
                 case != 11,
                 &rules,
+                kirby_assist_core::fighters::fighter_kinds::BOWSER,
                 context,
+                [true; 3],
                 &ts,
                 None,
                 &mut grab,

@@ -154,6 +154,7 @@ mod scope {
     }
 }
 pub use automatic_watch::{sample_optional_simple, simple_readiness, SimpleStart};
+pub use automatic_watch::event as simple_event_for_status;
 pub use scope::{
     automatic_fighter_target_available, automatic_follow_target_available, automatic_start_allowed,
     automatic_start_status, automatic_target_available, automatic_up_b_receipt_status,

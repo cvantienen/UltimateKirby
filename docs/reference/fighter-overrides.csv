@@ -1,0 +1,50 @@
+fighter,profile,native_kind,key,value
+Bowser,bowser,15,grab_range,22
+Bowser,bowser,15,stand_distance,15
+Bowser,bowser,15,grab_dodge_default,true
+Bowser,bowser,15,out_of_shield_default,true
+Bowser,bowser,15,grab_dodge_lookahead,8
+Bowser,bowser,15,shield_body_half_width,10
+Bowser,bowser,15,shield_body_height,20
+Bowser,bowser,15,shield_body_half_depth,10
+Bowser,bowser,15,shield_forecast,10
+Bowser,bowser,15,shield_hold,2
+Bowser,bowser,15,grab_dodge_padding,15
+Bowser,bowser,15,grab_dodge_height,10
+Bowser,bowser,15,tech_ceiling_origin,5
+Bowser,bowser,15,tech_floor_padding,2
+Lucina,lucina,22,shield_body_half_width,10
+Lucina,lucina,22,shield_forecast,6
+Lucina,lucina,22,shield_hold,3
+Lucina,lucina,22,grab_dodge_padding,10
+Lucina,lucina,22,tech_half_width,5
+Lucina,lucina,22,tech_floor_origin,1
+Lucina,lucina,22,tech_wall_low,4
+Lucina,lucina,22,tech_wall_mid,8
+Lucina,lucina,22,tech_wall_high,10
+Lucina,lucina,22,tech_ceiling_origin,10
+Lucina,lucina,22,tech_floor_padding,10
+Lucina,lucina,22,tech_ceiling_padding,10
+Lucina,lucina,22,tilt_turn_down,false
+Lucina,lucina,22,tilt_turn_forward,false
+Lucina,lucina,22,tilt_turn_up,true
+Lucina,lucina,22,counter_startup,6
+Lucina,lucina,22,counter_margin,10
+Lucina,lucina,22,counter_half_width,10
+Lucina,lucina,22,counter_height,17
+Lucina,lucina,22,counter_half_depth,6
+Lucina,lucina,22,auto_spacing_minimum_distance,25
+Lucina,lucina,22,auto_di_default,false
+Lucina,lucina,22,auto_sdi_default,false
+Lucina,lucina,22,auto_spacing_engagement_range,35.5
+Lucina,lucina,22,counter_aim_after_activation,true
+Lucina,lucina,22,auto_spacing_ground_retreat_stick,1
+Lucina,lucina,22,auto_spacing_air_retreat_stick,1
+Lucina,lucina,22,auto_spacing_engagement_height,30
+Mr. Game & Watch,mr_game_and_watch,28,reflect_default,true
+Mr. Game & Watch,mr_game_and_watch,28,reflect_startup,15
+Mr. Game & Watch,mr_game_and_watch,28,reflect_margin,8
+Mr. Game & Watch,mr_game_and_watch,28,reflect_max_hold,45
+Mr. Game & Watch,mr_game_and_watch,28,reflect_half_width,15
+Mr. Game & Watch,mr_game_and_watch,28,reflect_height,16
+Mr. Game & Watch,mr_game_and_watch,28,reflect_half_depth,15

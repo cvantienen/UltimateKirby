@@ -113,10 +113,13 @@ macro_rules! observation_control_reads {
         }
     }
     pub unsafe fn param_float(_: *mut Object, key: u64, _: u64) -> f32 {
+        super::FIGHTER_PARAM_READS.with(|count| count.set(count.get() + 1));
         match key {
             super::native_params::PARAM_AIR_ACCEL_Y => 0.08,
             super::native_params::PARAM_AIR_SPEED_Y_STABLE => 2.0,
             super::native_params::PARAM_GROUND_BRAKE => 0.1,
+            super::native_params::PARAM_DAMAGE_FLY_TOP_GRAVITY => 0.06,
+            super::native_params::PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED => 1.2,
             _ => panic!("unexpected parameter {key}"),
         }
     }

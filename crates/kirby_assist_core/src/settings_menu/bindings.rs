@@ -28,9 +28,6 @@ fn is_single_jump_tape(s: &Sequence) -> bool {
 }
 
 impl MenuSelection {
-    pub fn ledge_mode(&self) -> bool {
-        self.auto_ledge
-    }
     pub fn ledge_trump_held(&self) -> bool {
         self.physical_hold_active(self.trump_sources)
     }
@@ -238,15 +235,13 @@ impl MenuSelection {
         self.changed();
         self.preview_slot = Some(slot);
         self.button_latch |= self.binding_layout.binding_ownership(slot.button());
-        let key = (slot as usize, self.choices[slot as usize]);
-        let hold = self
-            .editor
-            .as_ref()
-            .and_then(|e| e.while_held(key))
-            .unwrap_or_else(|| {
-                self.source(p, slot, key.1)
-                    .is_some_and(|s| s.sequence().while_held)
-            });
+        let index = self.runtime_choice_index(slot);
+        let hold = if self.menu_preview_disabled {
+            self.runtime_source(p, slot, index).is_some_and(|source| source.sequence().while_held)
+        } else {
+            self.editor.as_ref().and_then(|editor| editor.while_held((slot as usize, index)))
+                .unwrap_or_else(|| self.source(p, slot, index).is_some_and(|source| source.sequence().while_held))
+        };
         if hold {
             self.held_binding = Some(slot);
         }
@@ -289,7 +284,7 @@ impl MenuSelection {
         p: &MenuPresets,
         slot: PresetSlot,
     ) -> Option<Option<Builtin>> {
-        self.source(p, slot, self.choices[slot as usize])
+        self.runtime_source(p, slot, self.runtime_choice_index(slot))
             .map(|source| source.builtin())
     }
     pub fn refresh_native_bindings(&mut self, p: &MenuPresets) {
@@ -299,6 +294,7 @@ impl MenuSelection {
             self.choices,
             self.recipe_revision,
             self.binding_safety_jump,
+            self.uses_recipe_drafts(),
         );
         if self.binding_roles_stamp == Some(stamp) {
             return;
@@ -341,7 +337,7 @@ impl MenuSelection {
                     // ordinary gameplay needs only the existing binding identity.
                     if self.binding_safety_jump
                         && self
-                            .source(p, slot, self.choices[slot as usize])
+                            .runtime_source(p, slot, self.runtime_choice_index(slot))
                             .is_some_and(|s| is_single_jump_tape(&s.sequence()))
                     {
                         self.single_jump_sources |= button;

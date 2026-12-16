@@ -69,7 +69,7 @@ fn grab_defense_considers_the_last_native_fighter_slot() {
     assert_eq!(report.requested, MAPPER_ZR);
 }
 #[test]
-fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_dodge_punish() {
+fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
     use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -115,7 +115,19 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_do
         situation: situation::GROUND, status: status::WAIT, can_tilt: true,
         safe_ground: [true; 2], ..own }, enemy);
     assert!(!resumed.attack);
-    assert_eq!(resumed.controller.stick, Some([-1., 0.]));
+    assert_eq!(resumed.controller.stick, Some([0.; 2]));
+    spacing.mapped(4);
+    assert!(spacing.sample(5, true, config, GameplayContext {
+        situation: situation::GROUND, status: status::WAIT, can_tilt: true,
+        safe_ground: [true; 2], ..own }, enemy).attack);
+}
+
+#[test]
+fn enlarged_grab_reach_is_used_in_world_units() {
+    let large = Target { position: [75., 0.], reach: 80., ..target() };
+    assert!(kirby_assist_core::policies::spot_dodge::contact(context(0.), large).is_some());
+    let regular = Target { reach: 40., ..large };
+    assert!(kirby_assist_core::policies::spot_dodge::contact(context(0.), regular).is_none());
 }
 
 #[test]

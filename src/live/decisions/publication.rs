@@ -41,7 +41,6 @@ pub(super) fn publish_observation(
     {
         return;
     }
-    observe_grab_handoff_clock(state, p, c);
     observe_known_statuses(state, p);
     if !state.delivery.raw_connected
         || state
@@ -53,12 +52,13 @@ pub(super) fn publish_observation(
         state.cancel();
         return;
     }
+    observe_grab_handoff_clock(state, p, c);
     release_completed_owners(state, p);
     publish_damage_contexts(state, p, c, tick);
     let policy_tick = sample_tech_and_mash(state, p);
     publish_manual_context(state, p, c);
     sample_ledge(state, p, c, tick);
-    let admission = admit_automatic(state, p, c);
+    let admission = admit_automatic(state, p);
     sample_reactions(state, p, c, &admission);
     sample_trip(state, p, c);
     if let Some(context) = c.ledge.guard_context {
@@ -110,34 +110,17 @@ pub(super) fn release_completed_owners(state: &mut State, p: &DecisionSnapshot) 
 
 /// A pending grab hand-off tracks the opponent's native clock for as long as it lasts.
 pub(super) fn observe_grab_handoff_clock(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let rule_observation = c.rule_observation;
-    if state.combat.grab_handoff.pending() {
-        let clock_context =
-            rule_observation.map_or(p.own.gameplay_context(), |(context, _, _)| context);
-        let clock_enemy = rule_observation.and_then(|(_, targets, follow)| {
-            follow.or_else(|| {
-                targets
-                    .iter()
-                    .flatten()
-                    .next()
-                    .map(|t| kirby_assist_core::shared::observations::gameplay::Opponent {
-                        id: t.id,
-                        status: t.status,
-                        motion: Some(kirby_assist_core::shared::observations::gameplay::MotionTiming {
-                            kind: t.motion,
-                            frame: t.frame,
-                            rate: t.rate,
-                            remaining: None,
-                        }),
-                        ..Default::default()
-                    })
-            })
-        });
-        state
-            .combat
-            .grab_handoff
-            .observe_enemy_progress(clock_context, clock_enemy);
+    if !state.combat.grab_handoff.pending() {
+        return;
     }
+    let context = c.rule_observation.map_or(p.own.gameplay_context(), |(context, _, _)| context);
+    let opponent = p.grab_clock_opponent.or_else(|| {
+        let (_, targets, follow) = c.rule_observation?;
+        follow.or_else(|| {
+            targets.iter().flatten().next().map(|target| target.opponent(target.situation, None))
+        })
+    });
+    state.combat.grab_handoff.observe_enemy_progress(context, opponent);
 }
 
 // Reuse facts already read by active analyses. Missing targets are not

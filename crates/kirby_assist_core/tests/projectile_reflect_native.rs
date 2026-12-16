@@ -170,6 +170,14 @@ mod frame {
     use super::*;
     pub struct FrameReads;
     impl FrameReads {
+        pub unsafe fn scale(&self, o: *mut game_reader::Object) -> f32 {
+            game_reader::scale(o)
+        }
+        pub unsafe fn air_physics(
+            &self, o: *mut game_reader::Object, _steep: bool,
+        ) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
+            kirby_assist_core::shared::observations::gameplay::AirPhysics::new((*o).gravity, 2.)
+        }
         pub unsafe fn fighter_kind(&self, o: *mut game_reader::Object) -> i32 {
             read();
             (*o).kind
@@ -232,13 +240,21 @@ mod frame {
         pub unsafe fn hostile_to(&self, o: *mut game_reader::Object, team: u64) -> bool {
             self.team(o) != team
         }
-    }
-}
-mod observations {
-    pub unsafe fn native_air_physics(
-        object: *mut super::game_reader::Object,
-    ) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
-        kirby_assist_core::shared::observations::gameplay::AirPhysics::new((*object).gravity, 2.0)
+        pub unsafe fn hostile_fighter(
+            &self,
+            id: u32,
+            own_id: u32,
+            team: u64,
+        ) -> Option<*mut game_reader::Object> {
+            if id == own_id || id >> 28 != 0 || !game_reader::is_active(id) {
+                return None;
+            }
+            let fighter = game_reader::module_accessor(id);
+            (game_reader::object_pointer_aligned(fighter)
+                && game_reader::battle_object_id(fighter) == id
+                && self.hostile_to(fighter, team))
+            .then_some(fighter)
+        }
     }
 }
 mod attack_sources {

@@ -73,7 +73,8 @@ pub(super) unsafe fn world_geometry(
     });
     // The pinned prefix has no verified endpoint-presence flag. Keep the
     // existing zero sentinel; do not read opaque padding as a shape flag.
-    let end = if data.x2 != 0. || data.y2 != 0. || data.z2 != 0. {
+    let second = [data.x2, data.y2, data.z2];
+    let end = if second != [0.; 3] && second != [data.x, data.y, data.z] {
         transform(game::Vector3 {
             x: data.x2,
             y: data.y2,

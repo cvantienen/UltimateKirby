@@ -85,6 +85,7 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) counter_allowed: bool,
     pub(super) counter_aim_target: Option<u32>,
     pub(super) guard_clock_source: Option<u32>,
+    pub(super) grab_handoff_pending: bool,
     pub(super) auto_tech_enabled: bool,
     pub(super) fair_pending: bool,
 }
@@ -323,17 +324,16 @@ pub(super) fn snapshot_observation_policy(
             ObservationPolicySnapshot {
                 automatic_suspended,
                 guard_clock_source: state.survival.guard_hold.as_ref().and_then(|hold| hold.clock_source()),
+                grab_handoff_pending: state.combat.grab_handoff.pending(),
                 trip_queued: !automatic_suspended
                     && kirby_followups::watching(&state.combat.trip_followup),
                 grab_dodge_enabled: dodge_enabled,
                 posture_modes: if !automatic_suspended {
-                    let (crouch, menu_turn) =
-                        menu.map_or((false, false), |menu| menu.posture_modes());
-                    (
-                        crouch,
-                        menu_turn || config.auto_turn_tilts_active && config.auto_turn_tilts.any()
-                            && menu.is_none_or(|m| m.tilt_assist_enabled()),
-                    )
+                    let (crouch, tilts) = menu.map_or_else(
+                        || (false, config.auto_tilt_settings(None)),
+                        |menu| menu.posture_modes(config),
+                    );
+                    (crouch, tilts.any())
                 } else {
                     (false, false)
                 },
@@ -399,14 +399,6 @@ pub(super) fn snapshot_observation_policy(
 pub(super) struct AutoGrabLimits {
     /// Range used when no configured shield-grab recipe supplies one.
     pub(super) fallback_grab_range: f32,
-    /// Primary grab target distance.
-    pub(super) range: f32,
-    /// Maximum vertical difference for shield-based grabs.
-    pub(super) shield_height: f32,
-    /// Backup grab target distance.
-    pub(super) backup_range: f32,
-    /// Backup grab maximum vertical difference.
-    pub(super) backup_height: f32,
 }
 /// Automatic-mode scope and follow-up watches derived from the policy snapshot.
 /// Resolved observation switches and limits for automatic helpers.
@@ -457,6 +449,8 @@ pub(super) unsafe fn derive_automatic_flags(
             || oos_target.is_some()
             || dodge_follow.is_some())
         && (kirby_assist_core::policies::reaction_rules::automatic_start_status(native_status)
+            || (oos_enabled || rules_on)
+                && native_status == kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE
             || grab_dodge_enabled && kirby_assist_core::policies::spot_dodge::ground_status(native_status)
             || automatic_sequence_committed
             || native_status == kirby_assist_core::fighters::native_states::ESCAPE && dodge_follow.is_some())
@@ -493,14 +487,10 @@ pub(super) unsafe fn derive_automatic_flags(
         } else {
             0.
         };
-        analysis_settings.auto_grab_range(fighter_kind, standing)
+        analysis_settings.live_auto_grab_range(fighter_kind, standing, reads.scale(object))
     } else {
         0.
     };
-    let auto_grab_range = automatic_limits[1].map_or(fallback_grab_range, |v| v.0);
-    let auto_shield_height = automatic_limits[1].map_or(24., |v| v.1);
-    let auto_backup_range = automatic_limits[2].map_or(auto_grab_range, |v| v.0);
-    let auto_backup_height = automatic_limits[2].map_or(24., |v| v.1);
     let trip_watch = kirby_followups::trip_watch(trip_kirby, native_status, trip_queued);
     AutomaticFlags {
         capture_link: own_capture_link,
@@ -509,10 +499,6 @@ pub(super) unsafe fn derive_automatic_flags(
         trip_watch,
         limits: AutoGrabLimits {
             fallback_grab_range,
-            range: auto_grab_range,
-            shield_height: auto_shield_height,
-            backup_range: auto_backup_range,
-            backup_height: auto_backup_height,
         },
     }
 }

@@ -440,7 +440,6 @@ fn row_value(
     row: MenuRow,
     auto_mash: bool,
 ) -> Option<(String, usize, usize)> {
-    use kirby_assist_core::fighters::fighter_kinds::KIRBY;
     if MenuSelection::page_link(row) {
         return Some(("Open >".to_owned(), 0, 0));
     }
@@ -448,7 +447,7 @@ fn row_value(
         return Some(slot_value(profile, selection, slot));
     }
     let toggle = match row {
-        MenuRow::IdleCrouch if selection.y_fighter_kind == KIRBY => selection.idle_crouch,
+        MenuRow::IdleCrouch => selection.idle_crouch,
         MenuRow::TiltTurn => selection.tilt_turn,
         MenuRow::AutoReflect if selection.reflect_unavailable || !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE => {
             return Some(("Unavailable".to_owned(), 0, 0));
@@ -458,22 +457,16 @@ fn row_value(
         MenuRow::HeldLedge => !selection.held_ledge_disabled,
         MenuRow::AutoSpacing => !selection.spacing_disabled,
         MenuRow::AutoCounter => !selection.counter_disabled,
-        MenuRow::AutoParry => selection.auto_parry,
         MenuRow::AutoGrab => !selection.auto_grab_disabled,
         MenuRow::ShieldBackup => selection.shield_backup,
-        MenuRow::FastestPunish => selection.fastest_punish,
         MenuRow::ComboAssist => selection.combo_assist,
         MenuRow::ManualAssist => selection.manual_assist,
-        row if MenuSelection::tuning_toggle_index(row).is_some() => selection.tuning_toggle(row)?,
         MenuRow::OutOfShield => selection.out_of_shield,
         MenuRow::GrabDodge => selection.grab_dodge,
         MenuRow::AutoTech => selection.auto_tech,
-        MenuRow::AutoDi => selection.damage_sticks()[0],
-        MenuRow::AutoSdi => selection.damage_sticks()[1],
-        MenuRow::AutoLedge => selection.ledge_mode(),
         MenuRow::RollRules => selection.roll_rules,
         MenuRow::AutoMash => auto_mash,
-        _ => return None,
+        _ => selection.tuning_toggle(row)?,
     };
     Some(toggle_value(toggle))
 }
@@ -812,12 +805,12 @@ pub(super) fn build(
         use MenuRow::*;
         match selection.row {
             RollRules => "Reaction rules",
-            OutOfShield | AutoGrab | ShieldBackup | FastestPunish => "Shield punishes",
-            GrabDodge | AutoShield | AutoParry | AutoCounter | AutoReflect => "Defense",
-            AutoLedge | HeldLedge | AutoSpacing => "Ledge and spacing",
+            OutOfShield | AutoGrab | ShieldBackup => "Shield punishes",
+            GrabDodge | AutoShield | AutoCounter | AutoReflect => "Defense",
+            HeldLedge | AutoSpacing => "Ledge and spacing",
             AutoTech | AutoDi | AutoSdi | AutoMash => "Survival",
             ComboAssist | ManualAssist => "Follow-ups and tools",
-            TiltTurn | IdleCrouch | AutoWalk | TiltTurnDown | TiltTurnForward | TiltTurnUp => "Movement",
+            TiltTurn | IdleCrouch | AutoWalk => "Movement",
             CounterAim => "Counter aim",
             DpadUp | DpadDown | DpadLeft | DpadRight => "D-pad sequences",
             XSequence | YSequence | L3Sequence | R3Sequence => "Button sequences",

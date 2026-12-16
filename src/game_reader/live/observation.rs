@@ -152,9 +152,10 @@ mod damage_collection {
                 kind: fighter_kind,
                 // Policy-only shield classification after verified zero stun;
                 // the native status and recorded fighter snapshot stay untouched.
-                status: if assessment.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE
-                    && oos_readiness.0 && oos_readiness.1 {
-                    kirby_assist_core::fighters::native_states::GUARD
+                status: if oos_readiness.0 {
+                    kirby_assist_core::policies::out_of_shield::shield_action_status(
+                        assessment.status, p.own.native.shield_stun_frames,
+                    )
                 } else { assessment.status },
                 motion: own_motion_kind,
                 frame: ledge_motion_frame,
@@ -415,6 +416,11 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         own: pass.own,
         tech_obs: pass.tech_obs,
         known_statuses: reads.known_statuses(),
+        grab_clock_opponent: if pass.policy.grab_handoff_pending {
+            baseline.duel_opponent_clock()
+        } else {
+            None
+        },
         guard_clock: reads.known_guard_clock(object_id, guard_clock_source),
     };
     if game::current().is_none_or(|sample| sample.identity() != identity) {
@@ -439,7 +445,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
             &snapshot,
             &publication,
             observation_sequence,
-            completed,
+            Instant::now(),
         );
     }
 }

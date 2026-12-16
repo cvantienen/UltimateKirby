@@ -11,6 +11,25 @@ use kirby_assist_core::shared::native_input::MAPPER_L;
 use kirby_assist_core::shared::native_input::MAPPER_Y;
 
 #[test]
+fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
+    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let presets = kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets::EMPTY;
+    let mut selection = MenuSelection::new(&presets);
+    let mut cache = RuleCache::default();
+    cache.refresh(kind, &mut selection, &presets);
+    assert!(cache.get(kind, selection.recipe_revision).is_none());
+
+    let saved = Catalog::parse(
+        "[kirby.roll.new_read]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
+    ).unwrap();
+    selection.load_saved_recipes(&presets, &saved, kind);
+    cache.refresh(kind, &mut selection, &presets);
+    let rules = cache.get(kind, selection.recipe_revision).unwrap();
+    assert!(rules.automatic_sequence(AutomaticEvent::Roll).is_some());
+}
+
+#[test]
 fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
@@ -39,19 +58,27 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
         };
         menu.input(input);
         assert!(menu.scope);
-        for physical in [0, MAPPER_L, 0, MENU_STICK_CLICK, MAPPER_L, 0] {
+        let l = layout.physical_buttons(MAPPER_L);
+        for (physical, spacing_selected, ledge_held, spacing_held) in [
+            (0, false, false, false),
+            (l, false, true, false),
+            (0, false, false, false),
+            (MENU_STICK_CLICK, true, false, false),
+            (MENU_STICK_CLICK, true, false, false),
+            (l, true, false, true),
+            (0, true, false, false),
+            (MENU_STICK_CLICK, false, false, false),
+            (l, false, true, false),
+            (0, false, false, false),
+        ] {
             input.physical = physical;
             input.buttons = layout.policy_buttons(physical);
             menu.input(input);
-            if physical == MENU_STICK_CLICK {
-                assert!(menu.current().unwrap().l_spacing_selected());
-            }
-            if physical == MAPPER_L {
-                let spacing = menu.current().unwrap().l_spacing_selected();
-                assert_eq!(menu.auto_spacing_held(), spacing);
-                assert_eq!(menu.ledge_held, !spacing);
-                assert!(!menu.reserves_automatic_modes(), "idle watches leave reactions available");
-            }
+            assert_eq!(menu.current().unwrap().l_spacing_selected(), spacing_selected);
+            assert_eq!(menu.ledge_held, ledge_held);
+            assert_eq!(menu.auto_spacing_held(), spacing_held);
+            assert_eq!(menu.sequence_enabled(false), ledge_held);
+            assert!(!menu.reserves_automatic_modes(), "the menu leaves reactions available");
             assert!(menu.auto_tech(false));
             assert_eq!(
                 menu.damage_sticks(
@@ -64,6 +91,43 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
         assert!(!menu.ledge_held && !menu.auto_spacing_held());
         assert!(!menu.reserves_automatic_modes());
     }
+}
+
+#[test]
+fn auto_tilt_switch_controls_all_configured_directions() {
+    let _guard = save_test_guard();
+    let profiles = PROFILES.get_or_init(FighterProfiles::default);
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let presets = &profiles.profile(kind).unwrap().menu_options;
+    let mut selection = MenuSelection::new(presets);
+    selection.tuning.set("tilt_turn_down", "true").unwrap();
+    selection.tuning.set("tilt_turn_forward", "false").unwrap();
+    selection.tuning.set("tilt_turn_up", "true").unwrap();
+    selection.show_modes();
+    selection.row = MenuRow::TiltTurn;
+    let mut menu = SettingsMenu::default();
+    menu.kind = Some(kind);
+    menu.scope = true;
+    menu.selections.insert(kind, selection);
+
+    let config = LiveConfig {
+        auto_turn_tilts_active: true,
+        auto_turn_tilts: TiltSettings { down: false, forward: true, up: false },
+        ..LiveConfig::default()
+    };
+    let expected = TiltSettings { down: true, forward: false, up: true };
+    assert_eq!(menu.posture_modes(&config).1, expected);
+
+    let press = MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT;
+    let selection = menu.current_mut().unwrap();
+    selection.input(0, presets);
+    selection.input(press, presets);
+    assert_eq!(menu.posture_modes(&config).1, TiltSettings::default());
+
+    let selection = menu.current_mut().unwrap();
+    selection.input(0, presets);
+    selection.input(press, presets);
+    assert_eq!(menu.posture_modes(&config).1, expected);
 }
 
 #[test]
@@ -278,7 +342,7 @@ fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, labe
 }
 
 #[test]
-fn main_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
+fn unavailable_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
     let _guard = save_test_guard();
     let profiles = FighterProfiles::default();
     let presets = &profiles.profile(15).unwrap().menu_options;
@@ -291,7 +355,7 @@ fn main_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
         request_saves(&mut selection, 15, presets, false);
         assert_eq!(
             selection.save_status.as_deref(),
-            Some("Saving is available only in Training Mode")
+            Some("Menu controller unavailable; reopen the menu to save")
         );
         assert!(
             !selection.save_requested
@@ -341,7 +405,6 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
         kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         slot: PresetSlot::Roll,
         index: 0,
-        revision,
         choice: Some("saved".into()),
         success: true,
         deleted: false,
@@ -585,9 +648,6 @@ fn stale_completion_never_overwrites_a_newer_edit_or_a_different_recipe() {
             .recipe_snapshot(presets, PresetSlot::Roll, 0)
             .unwrap();
         assert_eq!(newer.start_delay, 4);
-        // Revisions can coincide after rebuilding a session; payload identity
-        // must still prevent a late result from marking this newer edit clean.
-        result.revision = selection.recipe_revision;
         if wrong_identity {
             result.choice = Some("another_recipe".into());
         }
@@ -610,6 +670,7 @@ fn stale_completion_never_overwrites_a_newer_edit_or_a_different_recipe() {
             }
         );
         if !wrong_identity {
+            assert!(selection.recipe_modified(PresetSlot::Roll));
             assert!(selection
                 .save_status
                 .as_deref()
@@ -864,7 +925,57 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
         p,
         input(kirby_assist_core::shared::native_input::MAPPER_X),
     );
-    assert!(!selection.recipe_editing && selection.preview_slot.is_none());
+    assert!(selection.recipe_editing && selection.preview_slot.is_none());
+    assert!(selection.menu_actions().contains(&"Save sequence"));
+    assert!(!selection.menu_actions().contains(&"Test / stop sequence"));
+}
+
+#[test]
+fn a_connected_menu_saves_recipe_edits_outside_training() {
+    let _guard = save_test_guard();
+    let (profiles, mut menu, _, expected) = prepared();
+    let presets = &profiles.profile(15).unwrap().menu_options;
+    let selection = menu.selections.get_mut(&15).unwrap();
+    let sample = |buttons| RouteInput {
+        bindings_blocked: true,
+        safety_jump: false,
+        buttons,
+        physical: buttons,
+        layout: Default::default(),
+        training: false,
+    };
+    route_input(selection, presets, sample(0));
+    selection.menu_action_cursor = selection.menu_actions().iter().position(|action| *action == "Save sequence");
+    route_input(selection, presets, sample(MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT));
+    assert!(selection.save_requested);
+
+    struct ResetOperation;
+    impl Drop for ResetOperation {
+        fn drop(&mut self) {
+            *save::TEST_OPERATION.lock().unwrap() = None;
+        }
+    }
+    let _reset = ResetOperation;
+    *save::TEST_OPERATION.lock().unwrap() = Some(|job| {
+        assert_eq!(job.choice, "saved");
+        assert_eq!(job.sequence.start_delay, 3);
+        Ok(true)
+    });
+    request_saves(selection, 15, presets, true);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let result = loop {
+        if let Some(result) = save::poll() {
+            break result;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    };
+    assert!(result.success, "{}", result.message);
+    menu.apply_save_result(result, Some(&profiles));
+    let selection = menu.current().unwrap();
+    assert!(!selection.recipe_modified(PresetSlot::Roll));
+    assert_eq!(selection.choice(presets, PresetSlot::Roll, 0).unwrap().sequence, expected);
+    assert!(selection.preview_slot.is_none());
 }
 
 #[test]

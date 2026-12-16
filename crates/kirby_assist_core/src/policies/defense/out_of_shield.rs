@@ -147,6 +147,17 @@ pub fn ground_grab_state(status: i32) -> bool {
         crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
     )
 }
+
+/// A verified zero-stun guard observation can admit an out-of-shield input
+/// before the status transitions away from GUARD_DAMAGE.
+pub fn shield_action_status(status: i32, stun: Option<i32>) -> i32 {
+    use crate::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    if status == GUARD_DAMAGE && stun == Some(0) { GUARD } else { status }
+}
+
+fn can_be_vulnerable(enemy: Opponent) -> bool {
+    enemy.vulnerable || enemy.vulnerable_in.is_some_and(|frames| frames > 0.)
+}
 /// Held guard permits direct shield grab using native standing-catch readiness.
 pub fn automatic_grab_ready(status: i32, enabled: impl FnMut(i32) -> bool) -> bool {
     automatic_grab_ready_with_shield(status, true, enabled)
@@ -499,14 +510,12 @@ impl Contact {
         let frames = setup + self.startup.unwrap_or(0.) + delay;
         let feasible = self.within_opening(enemy, delay, elapsed, emitting);
         feasible
-            && enemy.vulnerable
+            && can_be_vulnerable(enemy)
             && automatic_shield_target_status(enemy.status)
             && (!self.grab || automatic_grab_target_status_with_shield(enemy.status, true))
-            && target_within_range(c.position, enemy.position, range, height)
             && simple::projected_within_range(c, context, enemy, range, height, frames)
             && (!self.grab || c.facing.is_finite() && c.facing.abs() >= 0.5
                 && (enemy.position[0] - c.position[0]) * c.facing > 0.
-                && (enemy.position[0] - c.position[0]
-                    + (enemy.velocity[0] - context.velocity[0]) * frames) * c.facing > 0.)
+                && simple::projected_offset(c, context, enemy, frames)[0] * c.facing > 0.)
     }
 }

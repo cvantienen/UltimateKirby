@@ -153,7 +153,7 @@ use kirby_assist_core::live_input::{
 };
 use kirby_assist_core::manual_controls::{
     turbo_movement_allowed, DashPivotAssist,
-    ManualContext, ManualOverlay, TurboOutput, TurboState, TURBO_TRIGGER,
+    ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
 };
 use crate::game_reader::controller_index;
 use kirby_assist_core::shared::native_input::MAPPER_L;

@@ -207,21 +207,23 @@ pub struct Body {
 impl Default for Body {
     /// Returns the default value for this type.
     fn default() -> Self {
-        Self {
-            half_width: 2.5,
-            floor_origin: 1.,
-            wall: [1., 3.5, 6.],
-            ceiling_origin: 5.,
-            floor_padding: 1.5,
-            ceiling_padding: 2.,
-        }
+        Self::BASE
     }
 }
 impl Body {
+    pub const BASE: Self = Self {
+        half_width: 2.5,
+        floor_origin: 1.,
+        wall: [1., 3.5, 6.],
+        ceiling_origin: 5.,
+        floor_padding: 1.5,
+        ceiling_padding: 2.,
+    };
+
     /// Forecast dimensions are local fighter units. Native contacts remain
     /// authoritative; do not use hurtbox/model height as an invented ECB size.
     pub fn scaled(self, scale: f32) -> Self {
-        let scale = if scale.is_finite() && (0.1..=10.).contains(&scale) {
+        let scale = if (0.01..=10.).contains(&scale) {
             scale
         } else {
             1.

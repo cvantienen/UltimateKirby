@@ -16,9 +16,9 @@ struct Wrapper {
 }
 
 #[test]
-fn held_mode_pipeline_preserves_safety_and_passes_failed_overlay_inputs() {
+fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_unavailable() {
     let modes = include_str!("../../../src/live/mapper/physical_menu.rs");
-    let apply = modes.split("pub(super) fn apply_menu_modes(").nth(1).unwrap();
+    let apply = modes.split("fn apply_menu_modes(").nth(1).unwrap();
     for reset in ["state.survival.tech_input = None", "state.survival.tech_output =",
         "state.delivery.policy = None", "state.delivery.mash_stick = None",
         "state.survival.di = None", "state.survival.sdi = None"] {
@@ -30,10 +30,12 @@ fn held_mode_pipeline_preserves_safety_and_passes_failed_overlay_inputs() {
     assert!(admission.contains("fallback_menu_buttons("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
     let mapper = include_str!("../../../src/live/mapper.rs");
-    let fallback = mapper.split("if prep.restore.is_none() {").nth(1).unwrap();
-    assert!(fallback.trim_start().starts_with("return Poll::Pass;"));
+    let fallback = mapper.split("if prep.restore.is_none() ||").nth(1).unwrap();
+    assert!(fallback.contains("physical_buttons(prep.menu_consumed)"));
+    assert!(fallback.contains("consume_menu_input(admission.controller, reserved)"));
+    assert!(fallback.contains("map_or(Poll::Pass, Poll::Menu)"));
     let gate = mapper.find("if !gate.fresh || !gate.manual_scope").unwrap();
-    assert!(gate < mapper.find("let mut samples = sample_tools(").unwrap());
+    assert!(gate < mapper.find("sample_tools(state, frame, &gate)").unwrap());
     assert!(!admission.contains("battle_active && passive_execution()"));
 }
 
@@ -116,7 +118,7 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     let admission = include_str!("../../../src/live/mapper/admission.rs");
     let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
-    let standalone = admission.split("pub(super) unsafe fn prepare_standalone_menu(").nth(1).unwrap()
+    let standalone = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
     assert!(standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap()
         < standalone.find("!RUNTIME_ENABLED.load").unwrap());
@@ -127,13 +129,15 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
         .split("unsafe fn install_mapper_if_ready(").next().unwrap();
     assert!(presence.contains("settings_menu::observe_scene(ready, game::is_training_mode())"));
     let mapper = include_str!("../../../src/live/mapper.rs");
-    let prepare = mapper.split("pub(super) unsafe fn prepare_mapper_overlay(").nth(1).unwrap()
+    let prepare = mapper.split("unsafe fn prepare_mapper_overlay(").nth(1).unwrap()
         .split("unsafe fn compose_overlay(").next().unwrap();
     assert!(prepare.find("!output.cast::<MappedInputs>().is_aligned()").unwrap()
         < prepare.find("trace(controller)").unwrap());
-    let sampling = prepare.find("if !update_mapper_menu_and_input(").unwrap();
+    let sampling = prepare.find("let Some(menu_consumed) = update_mapper_menu_and_input(").unwrap();
     let passthrough = prepare[sampling..].find("return Some(prep);").unwrap() + sampling;
     assert!(sampling < passthrough && passthrough < prepare.find("refresh_selected_fighter(index)").unwrap());
+    assert!(prepare.find("prep.menu_consumed = menu_consumed").unwrap()
+        < prepare.find("refresh_selected_fighter(index)").unwrap());
     let map = mapper.split("unsafe fn prepare_poll(").nth(1).unwrap();
     let handoff = map.find("training::finish_passthrough(training_test_mode)").unwrap();
     let blocked = map[handoff..].find("if TRAINING_PASSTHROUGH.load(Ordering::Acquire)").unwrap() + handoff;
@@ -174,6 +178,65 @@ fn raw_overlay_only_changes_controller_reports_and_restores_them() {
     assert_eq!(native.left_trigger, 0.6);
     assert_eq!(native.autorepeat, [3, 4, 5]);
     assert_eq!(native.npad, 2);
+}
+
+#[test]
+fn menu_only_fallback_reserves_both_held_assists_even_with_an_invalid_axis() {
+    use kirby_assist_core::shared::native_input::*;
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        let bound = MAPPER_L | MAPPER_X;
+        let reserved = fallback_menu_buttons(layout, true, 0, layout.binding_ownership(bound));
+        let bound = bound | MAPPER_DIGITAL_L;
+        let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+        native.left_stick_x = f32::NAN;
+        native.left_trigger = 0.75;
+        native.right_trigger = 0.5;
+        for physical in [
+            ButtonTrace { held: bound | MAPPER_A, pressed: bound | MAPPER_A, ..Default::default() },
+            ButtonTrace { held: bound | MAPPER_A, previous: bound | MAPPER_A, ..Default::default() },
+            ButtonTrace { held: MAPPER_A, previous: bound | MAPPER_A, released: bound, ..Default::default() },
+        ] {
+            native.current_buttons = physical.held;
+            native.previous_buttons = physical.previous;
+            native.just_down = physical.pressed;
+            native.just_release = physical.released;
+            let saved = unsafe { controller::consume_menu_input(&mut native, reserved) }.unwrap();
+            let mapped = unsafe { controller::trace(&native) };
+            assert_eq!(mapped.held, MAPPER_A);
+            assert_eq!(mapped.previous, physical.previous & MAPPER_A);
+            assert_eq!(mapped.pressed, physical.pressed & MAPPER_A);
+            assert_eq!(mapped.released, 0);
+            assert!(native.left_stick_x.is_nan());
+            assert_eq!([native.left_trigger, native.right_trigger], [0., 0.5]);
+            unsafe { saved.restore() };
+            assert_eq!(unsafe { controller::trace(&native) }, physical);
+            assert_eq!([native.left_trigger, native.right_trigger], [0.75, 0.5]);
+        }
+    }
+}
+
+#[test]
+fn reserving_l_preserves_brother_layout_manual_zl_shield() {
+    use kirby_assist_core::shared::native_input::*;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
+    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+    let shield = MAPPER_ZL | MAPPER_DIGITAL_L;
+    native.current_buttons = MAPPER_L | shield;
+    native.just_down = MAPPER_L | shield;
+    native.left_trigger = 0.75;
+    let reserved = fallback_menu_buttons(ControlLayout::Brother, true, 0, MAPPER_B);
+    let saved = unsafe { controller::consume_menu_input(&mut native, reserved) }.unwrap();
+    assert_eq!(unsafe { controller::trace(&native) }.held, shield);
+    assert_eq!(native.left_trigger, 0.75);
+
+    let manual = ManualOverlay::default().apply_controls(
+        saved.physical, [0.; 2], TurboOutput::default(), reserved, 0, 0,
+    );
+    assert!(unsafe { saved.apply(manual.buttons, manual.stick, [0.; 2], manual.owned_buttons) });
+    assert_eq!(unsafe { controller::trace(&native) }.held, shield);
+    assert_eq!(native.left_trigger, 0.75);
+    unsafe { saved.restore() };
+    assert_eq!(unsafe { controller::trace(&native) }.held, MAPPER_L | shield);
 }
 
 #[test]

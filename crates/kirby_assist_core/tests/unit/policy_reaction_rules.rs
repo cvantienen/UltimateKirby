@@ -47,7 +47,8 @@ fn target(frame: f32, x: f32) -> Target {
         rate: 1.,
         position: [x, 0.],
         situation: crate::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(60.),
     }
@@ -465,11 +466,11 @@ fn replay_frozen_roll_cannot_extrapolate_stale_travel() {
     let mut engine = Engine::default();
     let mut t = target(3., 5.);
     t.rate = 0.;
-    t.velocity_x = 0.5;
+    t.velocity[0] = 0.5;
     for _ in 0..3 {
         assert_eq!(sample(&mut engine, &rules, context(1.), t).owned, 0);
     }
     t.rate = 1.;
-    t.velocity_x = 50.;
+    t.velocity[0] = 50.;
     assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
 }

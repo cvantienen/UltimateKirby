@@ -10,17 +10,21 @@ use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::posture::TiltSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::live_input::LiveConfig;
 use std::collections::BTreeMap;
 
 #[path = "settings_menu/cache.rs"]
 mod cache;
-#[path = "settings_menu/completion.rs"]
-mod completion;
+#[path = "settings_menu/persistence.rs"]
+mod persistence;
 use cache::{ResolvedSettings, RuleCache};
 #[path = "settings_menu/input.rs"]
 mod input;
-use input::{request_saves, route_input, update_appearance, RouteInput};
+use input::{route_input, RouteInput};
+use persistence::request_saves;
+use preferences::update_appearance;
 
 /// One mapper-frame snapshot consumed by the settings menu.
 #[derive(Clone, Copy)]
@@ -39,6 +43,29 @@ pub(super) struct MenuInput {
     pub(super) tech_default: bool,
     pub(super) damage_defaults: [bool; 2],
     pub(super) training: bool,
+}
+
+impl MenuInput {
+    /// Presentation-only input for a connected controller. A live route supplies
+    /// its admitted fighter and any additional binding permissions.
+    pub(super) fn from_controller(config: &LiveConfig, physical: u32, training: bool) -> Self {
+        Self {
+            available: true,
+            gameplay: false,
+            bindings_blocked: true,
+            safety_jump: false,
+            fighter_kind: None,
+            buttons: config.control_layout.policy_buttons(physical),
+            physical,
+            layout: config.control_layout,
+            base: config.assist,
+            mash_default: config.controls.auto_mash,
+            grab_default: config.auto_spot_dodge,
+            tech_default: config.controls.auto_tech,
+            damage_defaults: [config.auto_di.enabled, config.auto_sdi],
+            training,
+        }
+    }
 }
 
 #[cfg(not(test))]
@@ -262,7 +289,7 @@ impl SettingsMenu {
     }
     /// Combines the base enablement with current ledge/sequence holds.
     pub fn sequence_enabled(&self, base: bool) -> bool {
-        base || self.ledge_held || self.scoped().is_some_and(|s| s.sequence_enabled(false))
+        base || self.ledge_held || self.scoped().is_some_and(|s| s.preview_slot.is_some())
     }
     /// Queries whether the scoped selection reserves automatic modes.
     pub fn reserves_automatic_modes(&self) -> bool {
@@ -293,15 +320,6 @@ impl SettingsMenu {
     }
     pub fn auto_grab_enabled(&self) -> bool {
         self.scoped().is_some_and(|s| !s.auto_grab_disabled)
-    }
-    pub fn fastest_punish(&self) -> bool {
-        self.scoped().is_some_and(|s| s.fastest_punish)
-    }
-    pub fn auto_parry(&self) -> bool {
-        self.scoped().is_some_and(|s| s.auto_parry && s.auto_shield)
-    }
-    pub fn tilt_assist_enabled(&self) -> bool {
-        self.current().is_none_or(|s| s.manual_assist && s.tilt_turn)
     }
     pub fn manual_assist(&self) -> bool {
         self.current().is_none_or(|s| s.manual_assist)
@@ -339,14 +357,21 @@ impl SettingsMenu {
     pub fn resume_saved_state(&mut self) {
         self.resume_saved_state = true;
     }
-    /// Returns effective idle-crouch and tilt-turn modes for the current fighter.
-    pub fn posture_modes(&self) -> (bool, bool) {
-        let Some((kind, s)) = self.kind.zip(self.scoped()) else {
-            return (false, false);
+    /// Returns idle crouch and the directions enabled by the Auto Tilt switch.
+    pub fn posture_modes(&self, config: &LiveConfig) -> (bool, TiltSettings) {
+        let Some((kind, selection)) = self.kind.zip(self.scoped()) else {
+            return (false, TiltSettings::default());
+        };
+        let tilts = if selection.manual_assist && selection.tilt_turn {
+            config.auto_tilt_settings(Some((kind, selection.tuning)))
+        } else {
+            TiltSettings::default()
         };
         (
-            s.manual_assist && kind == kirby_assist_core::fighters::fighter_kinds::KIRBY && s.idle_crouch,
-            s.manual_assist && s.tilt_turn && s.tuning.tilt_turn(kind).any(),
+            selection.manual_assist
+                && kind == kirby_assist_core::fighters::fighter_kinds::KIRBY
+                && selection.idle_crouch,
+            tilts,
         )
     }
     /// Schedules the quick menu to open on the next input update.
@@ -537,7 +562,7 @@ impl SettingsMenu {
                 buttons: input.buttons,
                 physical: input.physical,
                 layout: input.layout,
-                training: input.training,
+                training: false,
             },
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
@@ -553,7 +578,7 @@ impl SettingsMenu {
             selection,
             kind,
             &profile.menu_options,
-            input.available && input.training,
+            input.available,
         );
         #[cfg(not(test))]
         {
@@ -661,7 +686,7 @@ impl SettingsMenu {
                 buttons,
                 physical,
                 layout,
-                training,
+                training: training && gameplay,
             },
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
@@ -689,11 +714,9 @@ impl SettingsMenu {
             selection.cancel_actions();
         }
         self.ledge_held = gameplay
-            && (selection.preview_slot.is_some()
-                || selection.ledge_held(buttons)
-                || selection.autopilot_held(buttons));
+            && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
         self.resolved.refresh(selection, profile, base);
-        request_saves(selection, kind, options, available && training);
+        request_saves(selection, kind, options, available);
 
         #[cfg(not(test))]
         if self.view_revision != Some(selection.revision)

@@ -234,20 +234,3 @@ fn unknown_or_rewound_clocks_do_not_leave_a_shield_latched() {
         }
     ));
 }
-
-#[test]
-fn replay_parry_requires_an_automated_shield_and_measured_contact() {
-    use kirby_assist_core::policies::autopilot_guard::{GuardHold, IncomingAssessment};
-    let mut hold = GuardHold::new();
-    let hit = |t| IncomingAssessment::ObservedGeometry { source: Some(5), time: Some(t), hit: true };
-    let warning = IncomingAssessment::CatalogEstimate { source: Some(5), time: Some(1.) };
-    assert!(!hold.parry_release(true, true, true, warning, 0.));
-    assert!(!hold.parry_release(true, false, true, hit(1.), 0.));
-    assert!(!hold.parry_release(true, true, false, hit(1.), 0.));
-    assert!(!hold.parry_release(true, true, true, hit(3.), 1.));
-    assert!(hold.parry_release(true, true, true, hit(2.), 1.));
-    assert!(hold.parry_release(true, false, true, hit(2.), 1.));
-    assert!(hold.parry_release(true, false, false, hit(1.), 1.));
-    assert!(!hold.parry_release(true, false, false, hit(1.), 1.));
-    assert!(!hold.parry_release(false, true, true, hit(1.), 0.));
-}

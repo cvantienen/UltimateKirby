@@ -74,11 +74,6 @@ pub fn mapped_spacing_input(
     let cstick =
         attack && right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
 
-    let left = if cstick {
-        [right[0] * 0.5, right[1] * 0.5]
-    } else {
-        left
-    };
     (
         mapped_spacing_attack(buttons, attack, cstick),
         left,

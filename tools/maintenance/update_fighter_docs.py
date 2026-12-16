@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Refresh fighter pages from independently owned TOML menus and fighter facts.
+"""Refresh the fighter index and downloadable reference tables from source data.
 
-Requires authorized reads of data/Ultimate_stats.json and all 90 registered
-fighters/<profile>.toml assets; --check reads those same assets. No builds.
-
-This deliberately supports only the static catalog syntax used in this repo.
-Unknown expressions fail before any pages are written; it never executes Rust.
-Keep authored notes outside the generated markers. Run --check to detect drift.
+Reads fighter identities, the canonical stats catalog, and the registered
+fighter TOML files. Use --check to verify reference output without writing.
 """
 
 import sys as _tool_sys
@@ -15,6 +11,8 @@ _tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
 import tool_paths
 
 import argparse
+import csv
+from io import StringIO
 from functools import lru_cache
 import tomllib
 import json
@@ -25,8 +23,8 @@ from sequence_sources import assemble
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "crates/kirby_assist_core/src"
 FIGHTERS = CORE / "fighters"
-BEGIN = "<!-- BEGIN GENERATED FIGHTER REFERENCE -->"
-END = "<!-- END GENERATED FIGHTER REFERENCE -->"
+BEGIN = "<!-- BEGIN GENERATED FIGHTER INDEX -->"
+END = "<!-- END GENERATED FIGHTER INDEX -->"
 NAMES = {
     "captain": "Captain Falcon", "donkey": "Donkey Kong", "krool": "King K. Rool",
     "littlemac": "Little Mac", "pacman": "Pac-Man", "rob": "R.O.B.",
@@ -39,20 +37,6 @@ NAMES = {
 def fighter_data_snapshot():
     snapshot = json.loads((ROOT / "data/Ultimate_stats.json").read_text())
     return {f["kind"]: f for f in snapshot["fighters"]}
-ROWS = ["Neutral", "Jump", "Roll", "Attack", "Drop"]
-CURRENT_AUTO_EVENTS = frozenset({
-    "auto_roll", "auto_spot_dodge", "auto_air_dodge", "auto_shield_grab",
-    "auto_grab_dodged", "auto_shield_backup",
-})
-SHORT_AUTO_EVENTS = CURRENT_AUTO_EVENTS
-
-
-def trigger_label(trigger):
-    if trigger == "auto_grab":
-        raise ValueError("Retired auto_grab trigger; use a current reaction event")
-    return trigger
-
-
 def source(path):
     # Remove // comments only outside strings, preserving URLs/menu labels.
     return re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*',
@@ -92,211 +76,123 @@ def profile_catalog():
                                  source(FIGHTERS / "fighter_kinds.rs"))
 
 
-@lru_cache(maxsize=1)
-def sequence_catalog():
-    """Read only independently owned fighter TOML documents, never legacy bundles."""
-    sections = {}
-    for name, _ in profile_catalog().values():
-        path = ROOT / "deployment/ultimate/kirby_assist/fighters" / f"{name}.toml"
-        document = tomllib.loads(assemble(path).decode())
-        for slot, choices in document[name].items():
-            if slot == "settings":
-                continue
-            for choice, values in choices.items():
-                if not isinstance(values, dict):
-                    raise ValueError(f"Unsupported fighter table: {name}.{slot}.{choice}")
-                sections[f"{name}.{slot}.{choice}"] = values
-    return sections
-
-
-def file_menu(module):
-    name, _ = profile_catalog()[module]
-    result = [{"selected": 0, "options": []} for _ in ROWS]
-    for section in sequence_catalog():
-        parts = section.split(".")
-        # Fighter policy sections and button recipes are not ledge-response rows.
-        if len(parts) != 3 or parts[1] not in [r.lower() for r in ROWS]:
-            continue
-        fighter, situation, choice = parts
-        if fighter != name: continue
-        row = result[[r.lower() for r in ROWS].index(situation)]
-        values = sequence_catalog()[section]
-        if values.get("reaction", "off").split(":", 1)[0].strip() != "off":
-            continue  # Assist rules are not manual ledge choices/defaults.
-        if values.get("default", False): row["selected"] = len(row["options"])
-        row["options"].append({"id": choice, "name": values.get("name", choice),
-                               "start_delay": values["start_delay"], "actions": values["actions"]})
-    return result
-
-
-def file_assists(module):
-    name, _ = profile_catalog()[module]
-    rules = []
-    for section in sequence_catalog():
-        if section.split(".")[0] != name:
-            continue
-        values = sequence_catalog()[section]
-        fields = values.get("reaction", "off").split(":")
-        trigger_label(fields[0].strip())
-        if fields[0].strip() == "off":
-            continue
-        simple = fields[0].strip() in SHORT_AUTO_EVENTS
-        priority = 1 if simple else int(fields[6])
-        rules.append((fields[0], priority, values.get("name", section), section))
-    return sorted(rules, key=lambda r: (r[0], r[1]))
-
-
 def title(module):
     return NAMES.get(module, module.replace("_", " ").title())
 
 
-def render(module):
-    source_name, kind = profile_catalog()[module]
-    kind = str(kind)
-    menu = file_menu(module)
-    assert len(menu) == 5, module
-    for row in menu:
-        assert row["options"] and 0 <= row["selected"] < len(row["options"]), module
-        assert len({c['id'] for c in row['options']}) == len(row['options']), module
-    lines = ["# " + title(module), "", BEGIN, "",
-             "[All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)", "",
-             "Native fighter kind **%s** (`%s`). Source snapshot, not live menu state." % (kind, module),
-             "See [reference conventions](../FIGHTERS.md#reference-conventions).", "",
-             "## Saved ledge responses", "",
-             "Bold marks the supplied file default, not a Rust default or current selection.",
-             "[Menu and activation](../CONTROLS.md).", "",
-             "| Row | Saved choices, in menu order |", "| --- | --- |"]
-    for name, row in zip(ROWS, menu):
-        names = [choice['name'] for choice in row['options']]
-        choices = ["**%s**" % name if index == row['selected'] else name
-                   for index, name in enumerate(names)]
-        lines.append("| %s | %s |" % (name, "; ".join(choices)))
-    lines += ["", "Labels are authored configuration; inspect ordered inputs below. The game decides acceptance.", "",
-              "## Native move reference (not scheduling)", "",
-              "Inclusive animation-frame spans, not input schedules. Preserve multihit gaps;",
-              "ambiguous entries remain unverified reference data.", "",
-              "| Move | Stored frames |", "| --- | --- |"]
-    # Put assist lists beside, never inside, the manual ledge-choice table.
-    marker = lines.index("## Native move reference (not scheduling)")
-    assists = ["## Saved assist rules", "",
-               "Saved records are not proof of current trigger admission. See",
-               "[assist-record conventions](../FIGHTERS.md#saved-assist-records).", "",
-               "| Assist trigger | Priority | Saved rule | Section |", "| --- | --- | --- | --- |"]
-    rules = file_assists(module)
-    for trigger, priority, label, section in rules:
-        shown_priority = "—" if trigger in SHORT_AUTO_EVENTS else priority
-        assists.append(f"| `{trigger_label(trigger)}` | {shown_priority} | {label} | `{section}` |")
-    if not rules:
-        assists.append("| — | — | No saved assist rules in the supplied master | — |")
-    lines[marker:marker] = assists + [""]
-    facts = fighter_data_snapshot().get(int(kind))
-    if facts is None:
-        raise ValueError(module + " has no matching Ultimate_stats.json record")
-    moves_by_name = {}
+REFERENCE = ROOT / "docs/reference"
+STATS = {
+    "weight.weight": "Weight",
+    "walkspeed.walkspeed": "Walk speed",
+    "dashandrun.initialdash": "Initial dash",
+    "dashandrun.runspeed": "Run speed",
+    "airspeed.airspeed": "Air speed",
+    "gravityt.gravity": "Gravity",
+    "fallspeed.regularfall": "Fall speed",
+    "fallspeed.fastfall": "Fast fall",
+    "jumpheight.shorthop": "Short-hop height",
+    "jumpheight.fullhop": "Full-hop height",
+    "grabs.grabrange": "Standing grab reach (world units)",
+    "outofshield.grabpostshieldstun": "Shield-grab startup",
+}
+MOVES = (
+    "Jab 1", "Neutral Air", "Forward Air", "Back Air", "Up Air", "Down Air",
+    "Forward Tilt", "Up Tilt", "Down Tilt", "Dash Attack", "Forward Smash",
+    "Up Smash", "Down Smash", "Grab", "Dash Grab", "Pivot Grab",
+)
+
+
+def csv_text(header, rows):
+    output = StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return output.getvalue()
+
+
+def read_fighter_document(profile):
+    path = ROOT / "deployment/ultimate/kirby_assist/fighters" / f"{profile}.toml"
+    document = tomllib.loads(assemble(path).decode())
+    if set(document) != {profile}:
+        raise ValueError(f"{path.name}: expected one independent {profile} configuration")
+    return document[profile]
+
+
+def recipe_rows(identity, document):
+    for slot, choices in document.items():
+        if slot == "settings":
+            continue
+        for choice, values in choices.items():
+            if not isinstance(values, dict):
+                raise ValueError(f"Unsupported fighter table: {identity[1]}.{slot}.{choice}")
+            yield (*identity, slot, choice, values.get("name", values.get("label", choice)),
+                   str(values.get("default", False)).lower(), values.get("start_delay", ""),
+                   values.get("timeout", ""), values.get("spatial_timeout", ""),
+                   values.get("ground_only", ""), values.get("while_held", ""),
+                   values.get("reaction", ""), values.get("builtin", ""),
+                   values.get("actions", ""))
+
+
+def fact_rows(identity, facts):
+    stats = {stat["key"]: stat["value"] for stat in facts["stats"]}
+    for key, name in STATS.items():
+        yield (*identity, "stat", name, stats.get(key, ""), "", "", "", "")
+    moves = {}
     for move in facts["moves"]:
-        moves_by_name.setdefault(move["name"], []).append(move)
-    for move_name in ["Jab 1", "Neutral Air", "Forward Air", "Back Air", "Up Air", "Down Air",
-                      "Forward Tilt", "Up Tilt", "Down Tilt", "Dash Attack", "Forward Smash",
-                      "Up Smash", "Down Smash"]:
-        matches = moves_by_name.get(move_name, [])
+        moves.setdefault(move["name"], []).append(move)
+    for name in MOVES:
+        matches = moves.get(name, [])
         if len(matches) != 1 or not matches[0]["active"]:
             continue
         move = matches[0]
-        active = " / ".join(
-            str(first) if first == last else f"{first}–{last}"
-            for first, last in move["active"]
-        )
+        active = " / ".join(str(first) if first == last else f"{first}-{last}"
+                            for first, last in move["active"])
         raw = move.get("raw", {})
-        startup = raw.get("startup", "?")
-        total = raw.get("totalframes", move.get("total") or "?")
-        landing = raw.get("landinglag", move.get("landing_lag"))
-        detail = f"{startup} start; active {active}; {total} total"
-        if landing is not None:
-            detail += f"; {landing} landing"
-        lines.append(f"| {move_name} | {detail} |")
-    lines += ["", "### Grab data", "", "| Setting | Fighter data |", "| --- | --- |"]
-    for move_name, label in [("Grab", "Standing grab"), ("Dash Grab", "Dash grab"),
-                             ("Pivot Grab", "Pivot grab")]:
-        matches = moves_by_name.get(move_name, [])
-        active = matches[0].get("active", []) if len(matches) == 1 else []
-        startup = (f"frames {active[0][0]}–{active[-1][1]}"
-                   if active else "Unknown")
-        lines.append(f"| {label} | {startup} |")
-    stats = {stat["key"]: stat["value"] for stat in facts["stats"]}
-    lines.append(f"| Standing reach reference | {stats.get('grabs.grabrange', 'Unknown')} world units |")
-    shield_grab = stats.get("outofshield.grabpostshieldstun", "Unknown")
-    lines.append(f"| Shield-grab startup | {shield_grab} |")
-    lines += ["", "Reach is an approximate root-based reference, not an animated grab/hurtbox model.",
-              "The file decides whether to request an explicit range check. No native timing gate",
-              "is inferred from this table; input delivery and the game's buffering rules still matter.", "",
-              "## Execution and calibration", ""]
-    table = {stat["key"]: stat["value"] for stat in facts["stats"]}
-    section = ["## Baseline fighter stats", "",
-               "[Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.", "",
-               "| Stat | Fighter data |", "| --- | --- |"]
-    for key, label in [("weight.weight", "Weight"), ("walkspeed.walkspeed", "Walk speed"),
-                       ("dashandrun.initialdash", "Initial dash"), ("dashandrun.runspeed", "Run speed"),
-                       ("airspeed.airspeed", "Air speed"), ("gravityt.gravity", "Gravity"),
-                       ("fallspeed.regularfall", "Fall speed"), ("fallspeed.fastfall", "Fast fall"),
-                       ("jumpheight.shorthop", "Short-hop height"), ("jumpheight.fullhop", "Full-hop height")]:
-        section.append("| %s | %s |" % (label, table.get(key, "Unknown")))
-    lines[-2:-2] = section + [""]
-    lines += [f"Recipe source: `fighters/{source_name}.toml`, loaded independently at startup.",
-              "`start_delay` and waits are explicit; native move tables do not schedule them.", "",
-              "| Situation / ID | Start delay | Ordered inputs |", "| --- | --- | --- |"]
-    for situation, row in zip(ROWS, menu):
-        for choice in row["options"]:
-            lines.append("| %s / `%s` | %s | `%s` |" % (situation, choice["id"], choice["start_delay"], choice["actions"]))
-    related = {"kirby": "KIRBY_YOSHI_LEDGE.md", "yoshi": "KIRBY_YOSHI_LEDGE.md",
-               "samus": "SAMUS_LEDGE.md", "dark_samus": "SAMUS_LEDGE.md", "sonic": "SONIC_LEDGE.md",
-               "krool": "KROOL_ISABELLE_LEDGE.md", "isabelle": "KROOL_ISABELLE_LEDGE.md",
-               "pacman": "PACMAN_MAC_LEDGE.md", "littlemac": "PACMAN_MAC_LEDGE.md",
-               "luigi": "FIGHTER_ADDITIONS.md", "captain": "FIGHTER_ADDITIONS.md"}
-    if module in related:
-        lines += ["", "See [this fighter's detailed execution notes](../%s) for configuration advice," % related[module],
-                  "input distinctions and limitations."]
-    if module.startswith("ice_climbers"):
-        lines += ["", "Nana has a registered native identity, not an extra selectable fighter or partner",
-                  "AI/desync tool. The selected-human controller checks still apply."]
-    lines += ["", "[Calibrate manually](../FIGHTERS.md#manual-calibration); no on-device reliability",
-              "is established by these tables.", "", "## Source and edits", "",
-              "[Sources and maintenance](../FIGHTERS.md#sources-and-maintenance) distinguish",
-              "generated tables from maintained guidance. External file edits need a",
-              "Smash restart; Rust/data changes require a separately authorized build/install.", "", END]
-    return "\n".join(lines) + "\n", int(kind)
+        yield (*identity, "move", name, "", raw.get("startup", ""), active,
+               raw.get("totalframes", move.get("total")), raw.get("landinglag", move.get("landing_lag")))
 
 
 def outputs():
-    modules = list(profile_catalog())
-    result, identities = {}, set()
-    for module in modules:
-        content, kind = render(module)
-        assert kind not in identities, "Duplicate native kind"
-        identities.add(kind)
-        path = ROOT / "docs/fighters" / (module + ".md")
-        if path.exists():
-            old = path.read_text()
-            if BEGIN not in old or END not in old: raise ValueError("Missing generated markers: " + str(path))
-            generated = content[content.index(BEGIN):content.index(END) + len(END)]
-            content = old[:old.index(BEGIN)] + generated + old[old.index(END) + len(END):]
-        result[path] = content
-    index = ["<!-- BEGIN INDIVIDUAL FIGHTER LINKS -->", "", "## Individual fighter pages", "",
-             "Each registered fighter form has its own source-based reference, including",
-             "all five file-authored lists, supplied defaults, input schedules and native fighter facts. These tables are repository snapshots, not live menu state.", "",
-             "| Fighter | Fighter | Fighter |", "| --- | --- | --- |"]
-    links = ["[%s](fighters/%s.md)" % (title(m), m) for m in sorted(modules, key=title)]
-    for i in range(0, len(links), 3): index.append("| " + " | ".join((links[i:i+3] + [""] * 3)[:3]) + " |")
-    index += ["", "<!-- END INDIVIDUAL FIGHTER LINKS -->"]
+    profiles = profile_catalog()
+    identities = [(title(module), *profiles[module]) for module in sorted(profiles, key=title)]
+    if len({kind for _, _, kind in identities}) != len(identities):
+        raise ValueError("Duplicate native fighter kind")
+    facts = fighter_data_snapshot()
+    recipe_data, fact_data, tuning_data = [], [], []
+    index = [BEGIN, "", "| Fighter | Profile (kind) | Fighter | Profile (kind) |", "| --- | --- | --- | --- |"]
+    roster = []
+    for identity in identities:
+        name, profile, kind = identity
+        if kind not in facts:
+            raise ValueError(f"{profile} has no matching Ultimate_stats.json record")
+        document = read_fighter_document(profile)
+        recipe_data.extend(recipe_rows(identity, document))
+        fact_data.extend(fact_rows(identity, facts[kind]))
+        for key, value in document.get("settings", {}).items():
+            tuning_data.append((*identity, key, json.dumps(value, ensure_ascii=False)))
+        roster.append((name, f"`{profile}` ({kind})"))
+    for i in range(0, len(roster), 2):
+        cells = [cell for entry in roster[i:i + 2] for cell in entry]
+        index.append("| " + " | ".join((cells + ["", ""])[:4]) + " |")
+    index.extend(["", END])
+
     hub = ROOT / "docs/FIGHTERS.md"
-    old = hub.read_text()
-    begin, end = index[0], index[-1]
-    block = "\n".join(index)
-    if begin in old:
-        updated = old[:old.index(begin)] + block + old[old.index(end) + len(end):]
-    else:
-        updated = old.replace("## Choose a guide", block + "\n\n## Shared and detailed guides")
-    result[hub] = updated
-    return result
+    before, marker, rest = hub.read_text().partition(BEGIN)
+    _, end, after = rest.partition(END)
+    if not marker or not end:
+        raise ValueError("Missing generated roster markers in docs/FIGHTERS.md")
+    identity_header = ("fighter", "profile", "native_kind")
+    return {
+        hub: before + "\n".join(index) + after,
+        REFERENCE / "fighter-recipes.csv": csv_text(identity_header + (
+            "slot", "id", "label", "saved_default", "start_delay", "timeout", "spatial_timeout",
+            "ground_only", "while_held", "reaction", "builtin", "actions",
+        ), recipe_data),
+        REFERENCE / "fighter-facts.csv": csv_text(identity_header + (
+            "category", "item", "value", "startup", "inclusive_active_spans", "total", "landing_lag",
+        ), fact_data),
+        REFERENCE / "fighter-overrides.csv": csv_text(identity_header + ("key", "value"), tuning_data),
+    }
 
 
 def main():
@@ -306,12 +202,12 @@ def main():
     generated = outputs()  # Resolve/validate everything before modifying a page.
     changed = [p for p, text in generated.items() if not p.exists() or p.read_text() != text]
     if args.check and changed:
-        raise SystemExit("Stale fighter docs: " + ", ".join(str(p.relative_to(ROOT)) for p in changed))
+        raise SystemExit("Stale fighter references: " + ", ".join(str(p.relative_to(ROOT)) for p in changed))
     if not args.check:
         for path in changed:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(generated[path])
-    print("%s %d fighter pages and overview; %d changed." % ("Checked" if args.check else "Refreshed", len(generated)-1, len(changed)))
+    print("%s %d download tables and roster; %d changed." % ("Checked" if args.check else "Refreshed", len(generated)-1, len(changed)))
 
 
 if __name__ == "__main__":

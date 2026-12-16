@@ -1,82 +1,77 @@
-# Extending Kirby Assist
+# Development
 
-Keep native reads in `src/`, portable decisions in `crates/kirby_assist_core/`
-and all assistance at the controller-input boundary. Never write native fighter
-status, physics, hitboxes, move definitions or animation rates.
+Kirby Assist uses copied native observations to decide which controller inputs to request. It leaves moves, hitboxes, animation rates, physics, and fighter status to Smash.
 
-<a id="beginner-guide-follow-the-code-before-changing-it"></a>
-## Follow one behavior
+## Runtime flow
 
-1. Name the fighter/controller, mode, installed configuration and reproducible
-   trigger. Separate absent detection, policy rejection, lost ownership, stale
-   output, missing mapper delivery and missing native acceptance.
-2. Locate the owner using [Code map](ARCHITECTURE.md#source-map). Read one path through
-   configuration → observation → policy → retained state/reset → mapper/receipt.
-3. Fix the smallest owning layer. Reuse existing clocks, parser, ownership and
-   native-read cache; do not create parallel implementations.
-4. Preserve missing/invalid-fact refusal, fresh human input, controller routing,
-   session/settings fences and cancellation. Retain copied values/IDs only.
-5. Add focused regressions for the changed behavior and a nearby refusal or
-   interruption case. Run only the smallest relevant authorized check.
-
-The core guide `crates/kirby_assist_core/docs/DEVELOPER_GUIDE.md`
-explains Rust/API essentials. The live plugin
-uses separate callbacks, not the generic example's synchronous frame loop.
-
-## Add a capability
-
-Define required facts and their units, admission, commitment, completion,
-interruption and handback first. Gate expensive queries behind cheap eligibility;
-use `src/game_reader/live/game_reads/frame.rs` for callback-local reuse. Keep permissions/contact
-checks live and turn facts into copied contexts before retention.
-
-Wire every stage: policy state/output, configuration/menu if needed, observation,
-reset/cancel, owner intent, mapper delivery and matching receipt. A new scenario,
-module, tuning key or menu row alone is not an installed feature. Runtime wrappers
-can group state/output/receipt, but share existing orchestration and locks.
-
-Use `fighters/` for genuinely character-specific rules, including extracted
-Ganondorf helpers; prefer data or authored recipes when no unique machine is
-needed. Append stable tuning fields rather than reordering serialized indices.
-See [ownership](ACTION_OWNERSHIP.md), [timing](OBSERVATIONS_AND_TIMING.md) and
-[safety](RUNTIME_SAFETY.md).
-
-## Configuration changes
-
-Recipes have explicit holds, releases, waits and predicates; native startup is
-not automatically inserted. `[settings]`, fighter overrides and Rust
-setting defaults can differ. Startup reads `configs.toml` and independent
-`fighters/<name>.toml`; legacy combined catalogs are not runtime fallbacks.
-External edits require a restart; explicit Training saves update disk and then
-live results through the serialized save path. Keep root menu cache, input
-routing and completion handling in their respective child modules; completion
-must match fighter/recipe identity and preserve newer unsaved edits.
-Follow [fighter configuration](FIGHTER_CONFIGS.md) and
-[sequence syntax](SEQUENCE_FILES.md).
-
-## Focused checks (reference only)
-
-```sh
-cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --test shared_observations
-cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --test action_ownership
+```text
+startup catalog → admit local controller and session → collect native facts
+→ evaluate policies → choose one input owner → overlay physical input
+→ call the native mapper → restore physical input → reconcile delivery
 ```
 
-Choose the target/filter matching the actual change. Nested `tests/unit/` files
-remain library tests with private access; native exact-source harnesses supply
-stubs. Preserve harness-local `owned_menu_tests!` suite ownership so included
-menu suites are not duplicated. Inspect a source-contract checker's current
-markers before trusting it after file moves.
+Fighter observation and mapper callbacks run separately. Native reads can re-enter hooks. Copy facts into local contexts, release shared state before native calls, and revalidate identity, scene, and configuration before publishing.
 
-Do not run broad checks, fetch dependencies, build/deploy/upload to the Switch,
-change versions or generate assets unless authorized. Documentation workflows
-are in [Maintaining](MAINTAINING.md); host checks do not establish device behavior.
-Existing host/build evidence does not establish device ABI, input acceptance,
-online behavior, frame time, temperature or perfect refactor parity.
+| Responsibility | Source |
+| --- | --- |
+| Hooks and mapper transaction | `src/live.rs`, `src/live/mapper.rs`, and `src/live/mapper/` |
+| Native controller layout and restoration | `src/game_reader/controller.rs` |
+| Native reads, copied observations, and recording | `src/game_reader/` |
+| Admission, shared state, reset, and Training handoff | `src/live/session/` |
+| Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
+| TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
+| Menu routing, caches, and worker results | `src/live/settings_menu/{input,cache,persistence}.rs` |
+| File worker and appearance preferences | `src/live/settings_menu/{save,preferences}.rs` |
+| Workbench and maintenance tools | `tools/` |
 
-## Coding-assistant handoff
+Controller-route lookup is owned by `shared/input/native_input.rs` in the core. The menu action dispatcher lives beside the other settings modules in `settings_menu/action_menu.rs`.
 
-Give the exact source owner, reproducible setup, expected versus actual input,
-active configuration, missing observations and smallest relevant check. A coding
-assistant is not the in-game policy engine. Provider-specific histories and quotas
-are not project architecture. Preserve unrelated changes and do not infer permission
-for builds, uploads, remote operations or code removal from a documentation task.
+## Ownership and delivery
+
+`shared/controller/action_owner.rs` chooses admissible work. A present committed owner usually retains its packet until completion or explicit cancellation. Native safety and reserved ledge work have dedicated precedence. Held Spacing can preserve already-admitted shield, grab, and guard responses. Counter-held admission and native-ready Grab Dodge have their own gates.
+
+Capture mash, tech, DI, and SDI share safety arbitration. Only the selected output gets delivery accounting. A delivered grab that awaits native Catch has special protection. Native Catch, hold, pummel, and throw return control to the player.
+
+A controller request defines pressed buttons, owned/released buttons, and optional stick overrides. An omitted stick keeps physical input available. Verify mapped delivery against a matching session and request. Move startup and contact need separate evidence. Retain physical edge history on cancellation so a held input does not replay.
+
+## Clocks and lifecycle
+
+| Clock or fence | Use |
+| --- | --- |
+| Session, fighter identity, and settings epoch | Reject work for stale routes, stocks, or configuration |
+| Observation sequence and age | Admit only fresh copied snapshots |
+| Mapper poll and mapped receipt | Account for delivery on the selected controller |
+| Native motion progress and rate | Spend authored input duration as motion advances |
+| Hitstop and control readiness | Preserve or cancel according to the active policy; duplicate observations spend no frames |
+
+A callback need not equal a simulation frame. Keep deadlines and freshness distinct. Unknown scope, stale facts, interrupted state, or invalid timing should hand control back conservatively. Avoid blocking, synchronous file I/O, or steady-state allocation during combat processing.
+
+## Change workflow
+
+1. Reproduce with a specific fighter, controller, mode, configuration, and input sequence.
+2. Locate the owning layer and separate observation, admission, ownership, mapped delivery, and native acceptance.
+3. Change the smallest owning path. For a new proposal, wire eligibility, expiration, cancellation, handback, and delivery confirmation together.
+4. Preserve save identities, parser limits, defaults, and held-input release behavior. Menu persistence reconciles the submitted snapshot. Later drafts remain dirty.
+5. Run the relevant offline check. Leave build packaging, uploads, and console verification as separate operations.
+
+## Verification
+
+```sh
+cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib settings_menu
+cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --test live_menu
+cargo skyline check
+```
+
+Host tests and replays check deterministic policy behavior. Switch compilation checks integration. Use offline device testing for actual ABI, timing, and move acceptance. Verify `include_str!` source-contract assertions after moving files.
+
+## Documentation maintenance
+
+Keep each topic in one primary page and update `mkdocs.yml` when paths change. Use the existing docs environment or install `requirements-docs.txt` into a local virtual environment. Run these local checks after editing.
+
+```sh
+.venv-docs/bin/python -m mkdocs build --strict
+python3 tools/maintenance/update_fighter_docs.py --check
+.venv-docs/bin/python tools/maintenance/update_cheatsheets.py --check
+```
+
+The fighter generator needs Python 3.11+ and reads the registered TOML files and canonical stats. Rebuild the reference tables and the standalone syntax sheet by omitting `--check`. Keep authored fighter notes outside the generated roster markers. Publish only reviewed changes and request external uploads or pushes separately.

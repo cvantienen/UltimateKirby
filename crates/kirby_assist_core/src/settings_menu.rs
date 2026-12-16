@@ -1,37 +1,27 @@
 //! Shared in-memory menu state for manual recipes, assist switches and bindings.
 //!
-//! Minus opens ledge home or closes the current page. Actual Training scenes
-//! permit editing/testing and explicit save requests; other battle scenes keep
-//! selection and assist controls without recipe editing or persistence. Navigation returns
-//! a consumed-button mask so menu commands do not leak into gameplay.
+//! Minus opens ledge home or closes the current page. Local menu edits and
+//! saves are independent of live recipe previews, which require Training
+//! gameplay. Navigation reports which buttons belong to the menu.
 //!
 //! A selection, edit or mode toggle is session state, not an automatic disk
 //! write. The live adapter consumes explicit save requests and owns the worker,
 //! backups and catalog publication. Private editor/catalog modules remain private;
 //! tests are included from `tests/unit` under their owning modules.
-#[path = "settings_menu/appearance.rs"]
 mod appearance;
 #[cfg(test)]
 #[path = "../tests/unit/settings_menu_bindings.rs"]
 mod binding_tests;
-#[path = "settings_menu/bindings.rs"]
 mod bindings;
 #[cfg(test)]
 #[path = "../tests/unit/settings_menu_buttons.rs"]
 mod button_tests;
-#[path = "settings_menu/catalog.rs"]
 mod catalog;
-#[path = "settings_menu/choices.rs"]
 mod choices;
-#[path = "settings_menu/editor.rs"]
 mod editor;
-#[path = "settings_menu/input.rs"]
 mod input;
-#[path = "settings_menu/mode_editor.rs"]
 mod mode_editor;
-#[path = "settings_menu/pages.rs"]
 mod pages;
-#[path = "settings_menu/panel.rs"]
 mod panel;
 use crate::config::settings::AssistSettings;
 use crate::fighters::fighter_profiles::presets::MenuPresets;
@@ -163,10 +153,8 @@ pub enum MenuRow {
     GrabDodge,
     /// `AutoTech` option in the `MenuRow` Smash policy state.
     AutoTech,
-    /// `AutoLedge` option in the `MenuRow` Smash policy state.
-    AutoLedge = 19,
     /// `OutOfShield` option in the `MenuRow` Smash policy state.
-    OutOfShield,
+    OutOfShield = 20,
     /// `ButtonsPage` option in the `MenuRow` Smash policy state.
     ButtonsPage = 27,
     /// `ModesPage` option in the `MenuRow` Smash policy state.
@@ -190,67 +178,16 @@ pub enum MenuRow {
     /// Experimental hitstop SDI.
     AutoSdi,
     AutoShield,
-    TiltTurnDown,
-    TiltTurnForward,
-    TiltTurnUp,
-    CounterAim,
+    CounterAim = 42,
     HeldLedge,
     AutoSpacing,
     AutoCounter,
-    AutoParry,
     ShieldBackup,
-    FastestPunish,
     AutoGrab,
     ComboAssist,
     ManualAssist,
 }
 impl MenuRow {
-    /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 43] = [
-        Self::Neutral,
-        Self::Jump,
-        Self::Roll,
-        Self::Attack,
-        Self::Drop,
-        Self::XSequence,
-        Self::YSequence,
-        Self::DpadUp,
-        Self::DpadDown,
-        Self::DpadLeft,
-        Self::DpadRight,
-        Self::AutoMash,
-        Self::IdleCrouch,
-        Self::TiltTurn,
-        Self::GrabDodge,
-        Self::AutoTech,
-        Self::AutoLedge,
-        Self::OutOfShield,
-        Self::ButtonsPage,
-        Self::ModesPage,
-        Self::LedgePage,
-        Self::RollRules,
-        Self::FighterSettings,
-        Self::L3Sequence,
-        Self::R3Sequence,
-        Self::AutoReflect,
-        Self::AutoWalk,
-        Self::AutoDi,
-        Self::AutoSdi,
-        Self::AutoShield,
-        Self::TiltTurnDown,
-        Self::TiltTurnForward,
-        Self::TiltTurnUp,
-        Self::CounterAim,
-        Self::HeldLedge,
-        Self::AutoSpacing,
-        Self::AutoCounter,
-        Self::AutoParry,
-        Self::ShieldBackup,
-        Self::FastestPunish,
-        Self::AutoGrab,
-        Self::ComboAssist,
-        Self::ManualAssist,
-    ];
     /// Returns the selected recipe slot.
     pub fn slot(self) -> Option<PresetSlot> {
         match self {
@@ -290,26 +227,20 @@ impl MenuRow {
             Self::HeldLedge => "Ledge trap (hold L)",
             Self::AutoSpacing => "Spacing (hold L)",
             Self::AutoCounter => "Counter bindings",
-            Self::AutoParry => "Parry (auto-shield)",
             Self::ShieldBackup => "Shield backup",
-            Self::FastestPunish => "Fastest punish",
             Self::ComboAssist => "Combo follow-ups",
             Self::ManualAssist => "Manual tools",
             Self::FighterSettings => "Fighter settings",
             Self::AutoMash => "Auto-mash",
             Self::IdleCrouch => "Idle crouch",
-            Self::TiltTurn => "Tilt face",
+            Self::TiltTurn => "Auto Tilt",
             Self::GrabDodge => "Dodge incoming grabs",
             Self::AutoTech => "Auto-tech",
-            Self::AutoLedge => "Ledge trap (toggle)",
             Self::OutOfShield => "Out of shield",
             Self::AutoGrab => "Auto grab (shield)",
             Self::AutoReflect => "Auto-reflect",
             Self::AutoShield => "Auto-shield",
             Self::AutoWalk => "Auto Walk",
-            Self::TiltTurnDown => "Face down tilt",
-            Self::TiltTurnForward => "Face forward tilt",
-            Self::TiltTurnUp => "Face up tilt",
             Self::CounterAim => "Aim confirmed counter",
             Self::AutoDi => "Auto DI (experimental)",
             Self::AutoSdi => "Auto SDI (experimental)",
@@ -416,7 +347,7 @@ pub struct MenuSelection {
     binding_ready: u32,
     binding_starts_blocked: bool,
     binding_safety_jump: bool,
-    binding_roles_stamp: Option<(ControlLayout, [usize; PresetSlot::COUNT], u64, bool)>,
+    binding_roles_stamp: Option<(ControlLayout, [usize; PresetSlot::COUNT], u64, bool, bool)>,
     #[cfg(test)]
     binding_roles_rebuilds: usize,
     single_jump_sources: u32,
@@ -438,25 +369,19 @@ pub struct MenuSelection {
     pub held_ledge_disabled: bool,
     pub spacing_disabled: bool,
     pub counter_disabled: bool,
-    pub auto_parry: bool,
     pub shield_backup: bool,
     pub auto_grab_disabled: bool,
-    pub fastest_punish: bool,
     pub combo_assist: bool,
     pub manual_assist: bool,
-    rule_binding_stamp: Option<u64>,
     pub y_fighter_kind: i32,
     pub revision: u64,
     /// Displayed values/page changed; cursor-only navigation leaves this stable.
     pub content_revision: u64,
     pub recipe_revision: u64,
-    mode_editor_origin: Option<(MenuRow, [usize; PresetSlot::COUNT])>,
+    mode_editor_origin: Option<mode_editor::RuleEditorOrigin>,
     mode_rule_list: bool,
     mode_rule_cursor: usize,
     auto_add_event: usize,
-    /// Runtime shield-grab recipe configuration state used by tuning visibility.
-    auto_grab_configured: u8,
-    pub has_reactions: bool,
     pub recipe_editing: bool,
     pub preview_slot: Option<PresetSlot>,
     // Suppress a bound physical button until release, even after its tape ends.
@@ -466,6 +391,8 @@ pub struct MenuSelection {
     pub delete_requested: bool,
     pub default_requested: bool,
     menu_editing_allowed: bool,
+    menu_preview_disabled: bool,
+    menu_preview_active: bool,
     match_visibility_pending: bool,
     catalog: Option<Box<catalog::Catalog>>,
     pub save_status: Option<String>,
@@ -473,7 +400,7 @@ pub struct MenuSelection {
     hold: HoldRepeat,
     /// Minus hides/shows the panel and never starts a gameplay tool.
     pub menu_hidden: bool,
-    /// First Minus page: saved recipe selection and Training L3 test, without editing.
+    /// First Minus page: saved recipe selection without opening the editor.
     pub quick_menu: bool,
     /// Third page groups existing non-sequence modes and toggles.
     pub modes_menu: bool,
@@ -484,7 +411,6 @@ pub struct MenuSelection {
     /// Category layout is explicitly active; legacy menu routes remain distinct.
     pub training_categories_active: bool,
     pub button_menu: bool,
-    pub auto_ledge: bool,
     pub tuning: crate::fighters::fighter_tuning::Tuning,
     pub tuning_values: crate::fighters::fighter_tuning::Values,
     pub tuning_page: bool,
@@ -531,7 +457,6 @@ impl MenuSelection {
             }),
             roll_rules: true,
             shield_backup: true,
-            fastest_punish: true,
             combo_assist: true,
             manual_assist: true,
             y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
@@ -552,16 +477,13 @@ impl MenuSelection {
             MenuRow::HeldLedge => &mut self.held_ledge_disabled,
             MenuRow::AutoSpacing => &mut self.spacing_disabled,
             MenuRow::AutoCounter => &mut self.counter_disabled,
-            MenuRow::AutoParry => &mut self.auto_parry,
             MenuRow::ShieldBackup => &mut self.shield_backup,
             MenuRow::AutoGrab => &mut self.auto_grab_disabled,
-            MenuRow::FastestPunish => &mut self.fastest_punish,
             MenuRow::ComboAssist => &mut self.combo_assist,
             MenuRow::ManualAssist => &mut self.manual_assist,
             MenuRow::AutoTech => &mut self.auto_tech,
-            MenuRow::AutoReflect if !self.reflect_unavailable => &mut self.auto_reflect,
+            MenuRow::AutoReflect => &mut self.auto_reflect,
             MenuRow::AutoShield => &mut self.auto_shield,
-            MenuRow::AutoLedge => &mut self.auto_ledge,
             MenuRow::IdleCrouch => &mut self.idle_crouch,
             MenuRow::TiltTurn => &mut self.tilt_turn,
             MenuRow::OutOfShield => &mut self.out_of_shield,
@@ -587,9 +509,6 @@ impl MenuSelection {
             MenuRow::AutoWalk => AUTO_WALK_DEFAULT,
             MenuRow::AutoDi => AUTO_DI_DEFAULT,
             MenuRow::AutoSdi => AUTO_SDI_DEFAULT,
-            MenuRow::TiltTurnDown => TILT_TURN_DOWN,
-            MenuRow::TiltTurnForward => TILT_TURN_FORWARD,
-            MenuRow::TiltTurnUp => TILT_TURN_UP,
             MenuRow::CounterAim => COUNTER_AIM_AFTER_ACTIVATION,
             _ => return None,
         })
@@ -598,53 +517,58 @@ impl MenuSelection {
         Self::tuning_toggle_index(row)
             .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
     }
-    /// Applies the selected adjustment mode to the value.
-    fn adjust_mode(&mut self, _forward: bool) {
-        match self.row {
-            row if Self::tuning_toggle_index(row).is_some() => {
-                let i = Self::tuning_toggle_index(row).unwrap();
-                let enabled = self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0;
-                self.tuning.0[i] = Some(f32::from(!enabled));
-                self.recipes_edited("Unsaved fighter settings — Fighter settings / Y: Save");
-            }
-            MenuRow::AutoMash => self.toggle_mash = true,
-            row => {
-                if let Some(flag) = self.mode_flag(row) {
-                    *flag = !*flag;
-                    match row {
-                        MenuRow::HeldLedge | MenuRow::AutoSpacing => self.binding_roles_stamp = None,
-                        MenuRow::AutoCounter => {
-                            self.counter_toggled = false;
-                            self.binding_roles_stamp = None;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
+    fn focused_assistance_editable(&self) -> bool {
+        self.row.slot().is_none()
+            && !Self::page_link(self.row)
+            && (self.row != MenuRow::AutoReflect || !self.reflect_unavailable)
+            && self.row_visible(self.row)
     }
-    /// Ledge autopilot stays OFF unless separately enabled by the user.
-    pub fn sequence_enabled(&self, base: bool) -> bool {
-        base || self.preview_slot.is_some() || self.ledge_mode()
+
+    fn toggle_focused_assistance(&mut self) {
+        if !self.focused_assistance_editable() {
+            return;
+        }
+        let row = self.row;
+        if let Some(index) = Self::tuning_toggle_index(row) {
+            let enabled = self.tuning.0[index].unwrap_or(self.tuning_values[index]) == 1.0;
+            self.tuning.0[index] = Some(f32::from(!enabled));
+            self.recipes_edited("Unsaved fighter settings — Fighter settings / Y: Save");
+        } else if row == MenuRow::AutoMash {
+            self.toggle_mash = true;
+        } else if let Some(flag) = self.mode_flag(row) {
+            *flag = !*flag;
+            match row {
+                MenuRow::HeldLedge | MenuRow::AutoSpacing => self.binding_roles_stamp = None,
+                MenuRow::AutoCounter => {
+                    self.counter_toggled = false;
+                    self.binding_roles_stamp = None;
+                }
+                _ => {}
+            }
+        } else {
+            return;
+        }
+        self.changed();
     }
     /// Returns the current settings view.
     pub fn settings(&self, presets: &MenuPresets, base: AssistSettings) -> AssistSettings {
         // Cache selected file timelines. There is no fighter-function fallback.
         let mut s = self.tuning.apply(base);
-        s.enabled = self.sequence_enabled(base.enabled);
+        s.enabled = base.enabled || self.preview_slot.is_some();
         s.sequence_overrides = [None; PresetSlot::COUNT];
         s.response_choices = [None; PresetSlot::COUNT];
         for slot in PresetSlot::ALL {
-            let index = self.choices[slot as usize];
-            let Some(source) = self.source(presets, slot, index) else {
+            let index = if (self.menu_preview_active || !slot.is_button()) && self.preview_slot == Some(slot) {
+                self.choices[slot as usize]
+            } else {
+                self.runtime_choice_index(slot)
+            };
+            let Some(mut sequence) = self.runtime_recipe_snapshot(presets, slot, index) else {
                 continue;
             };
-            let mut sequence = self
-                .editor
-                .as_ref()
-                .and_then(|e| e.compiled((slot as usize, index)))
-                .unwrap_or_else(|| source.sequence());
-            if sequence.reaction.active() && self.preview_slot != Some(slot) {
+            if sequence.reaction.active() && self.preview_slot != Some(slot)
+                || crate::policies::reaction_rules::validate_response(sequence).is_err()
+            {
                 continue;
             }
             if !slot.is_button() {
@@ -658,11 +582,17 @@ impl MenuSelection {
         }
         s
     }
+    fn resolved_tuning_value(&self, index: usize) -> f32 {
+        use crate::fighters::fighter_tuning::{AUTO_GRAB_CLOSE, GRAB_RANGE};
+        if index == AUTO_GRAB_CLOSE {
+            self.tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[GRAB_RANGE])
+        } else {
+            self.tuning.value(index, self.tuning_values[index])
+        }
+    }
+
     /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
-        if i >= crate::fighters::fighter_tuning::COUNT {
-            return false;
-        }
         crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, i)
             && !crate::fighters::fighter_tuning::Tuning::is_bool(i)
     }
@@ -678,19 +608,18 @@ impl MenuSelection {
     /// Returns the current recipe-input validation error, if any.
     fn recipe_input_error(&self, presets: &MenuPresets) -> Option<String> {
         let slot = self.row.slot()?;
-        let key = (slot as usize, self.choices[slot as usize]);
-        let sequence = if let Some(editor) = self.editor.as_ref().filter(|e| e.has(key)) {
-            match editor.compiled(key) {
-                Some(s) => s,
-                None => return Some("Too many expanded steps; remove a step or delay".into()),
-            }
-        } else {
-            self.source(presets, slot, key.1)?.sequence()
+        let index = self.choices[slot as usize];
+        let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
+            return Some(if self.source(presets, slot, index).is_some() {
+                "Too many expanded steps; remove a step or delay".into()
+            } else {
+                "Select an available recipe".into()
+            });
         };
         if sequence.builtin.is_some() || sequence.mode.is_some() {
-            return None;
+            return Some("Select an input recipe".into());
         }
-        if sequence.len == 0 {
+        if choices::is_blank(&sequence) {
             return Some("Add an action before testing or saving".into());
         }
         crate::policies::reaction_rules::validate_response(sequence).err()
@@ -731,12 +660,6 @@ impl MenuSelection {
             owner != crate::shared::controller::action_owner::Owner::Counter
         }) || self.preview_slot.is_some()
     }
-    /// Checks whether autopilot assistance is currently held.
-    pub fn autopilot_held(&self, buttons: u32) -> bool {
-        self.ledge_mode()
-            && !self.cancel_pending
-            && (buttons & MAPPER_DPAD_BUTTONS == 0 || self.menu_navigation())
-    }
     /// Cursor/page moved; displayed values did not.
     fn view_changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
@@ -751,6 +674,7 @@ impl MenuSelection {
         self.content_changed();
         self.held_binding = None;
         self.preview_slot = None;
+        self.menu_preview_active = false;
         self.cancel_pending = true;
         // Binding changes require a Y release before the new mode can run.
     }
@@ -840,19 +764,27 @@ impl MenuSelection {
     }
     /// Keep real edge history while a visible editor waits for its save worker.
     /// Do not accumulate invisible edits or replay a held Save on completion.
-    /// A Training worker must not keep its editor/layout alive in another mode
-    /// or skip first-frame scene defaults at the next battle entry.
-    pub fn waits_for_training_save(&self, training: bool, busy: bool) -> bool {
-        training && busy && !self.match_visibility_pending && !self.menu_hidden
+    /// First-frame battle defaults and hidden controls still take their normal path.
+    pub fn waits_for_save(&self, busy: bool) -> bool {
+        busy && !self.match_visibility_pending && !self.menu_hidden
     }
     /// Waits for the pending save operation to complete.
     pub fn wait_for_save(&mut self, buttons: u32) -> u32 {
-        self.observe_passthrough(buttons);
-        self.cancel_pending = false;
+        let (physical, layout) = self.binding_input.take().unwrap_or_else(|| {
+            (self.binding_layout.physical_buttons(buttons), self.binding_layout)
+        });
+        let cancel_pending = self.preview_slot.is_some() || self.held_binding.is_some();
+        self.observe_physical_passthrough(physical, layout);
+        self.menu_preview_active = false;
+        self.cancel_pending = cancel_pending;
         self.toggle_mash = false;
         self.clear_requests();
-        self.button_latch &= buttons;
-        buttons & !MAPPER_PLUS
+        let owned = if self.menu_navigation() {
+            MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR | MAPPER_MINUS
+        } else {
+            MAPPER_MINUS
+        };
+        layout.binding_ownership(physical & owned)
     }
     /// A momentary Training save/load may resume held-L practice, never Y.
     pub fn resume_training_ledge_hold(&mut self) {
@@ -888,27 +820,16 @@ impl MenuSelection {
     }
     /// Builds the quick-settings display.
     pub fn show_quick(&mut self) {
-        if self.mode_editor_origin.is_some() {
-            self.training_category = u8::MAX;
-            self.training_categories_active = false;
-        }
-        self.training_tab_focus = false;
         if self.mode_editor_origin.is_some() && !self.mode_rule_list {
             self.recipe_editing = false;
             self.mode_rule_list = true;
             self.close_tools();
-            self.content_changed();
+            self.changed();
             return;
         }
-        if let Some(row) = self.restore_mode_choices() {
+        if self.restore_mode_choices().is_some() {
             self.close_tools();
-            self.row = row;
-            self.menu_hidden = false;
-            self.modes_menu = true;
-            self.quick_menu = false;
-            self.recipe_editing = false;
-            self.tuning_page = false;
-            self.content_changed();
+            self.changed();
             return;
         }
         self.tuning_page = false;

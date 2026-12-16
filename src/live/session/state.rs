@@ -100,12 +100,8 @@ pub(super) struct CombatState {
     pub(super) dash_pivot: Option<DashPivotAssist>,
     /// Copied manual movement context from native observations.
     pub(super) manual_context: Option<ManualContext>,
-    /// Posture helper state for configured crouch/tilt behavior.
-    pub(super) posture: Option<kirby_assist_core::policies::posture::Posture>,
     /// Targeted posture value for the current helper action.
     pub(super) posture_target: Option<f32>,
-    /// Whether the posture helper currently consumes down input.
-    pub(super) posture_down: bool,
     /// Tracks directional aliases caused by tilt-side controls.
     pub(super) posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases,
     /// Whether the current posture route passed floor-safety checks.
@@ -173,7 +169,6 @@ pub(super) struct SurvivalState {
     /// Whether automatic defense currently owns a guard hold.
     pub(super) autopilot_guarding: bool,
     pub(super) guard_output: ControllerOutput,
-    pub(super) mapped_auto_guard: bool,
     /// Persistent guard-hold scheduler for a defended threat.
     pub(super) guard_hold: Option<kirby_assist_core::policies::autopilot_guard::GuardHold>,
     /// Optional spot-dodge policy and target state.
@@ -222,7 +217,6 @@ impl SurvivalState {
     pub(super) fn clear_guard(&mut self) {
         self.autopilot_guarding = false;
         self.guard_output = ControllerOutput::NONE;
-        self.mapped_auto_guard = false;
         self.guard_hold = None;
     }
 }
@@ -400,9 +394,7 @@ impl State {
                 turbo: None,
                 dash_pivot: None,
                 manual_context: None,
-                posture: None,
                 posture_target: None,
-                posture_down: false,
                 posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
                 posture_floor_safe: false,
                 turbo_ready: false,
@@ -439,7 +431,6 @@ impl State {
                 oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
                 autopilot_guarding: false,
                 guard_output: ControllerOutput::NONE,
-                mapped_auto_guard: false,
                 guard_hold: None,
                 spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime::new(),
             },
@@ -465,9 +456,7 @@ impl State {
         self.delivery.request_seen = None;
         self.survival.oos.reset();
         self.survival.tech_output = TechOutput::default();
-        self.combat.posture = None;
         self.combat.posture_target = None;
-        self.combat.posture_down = false;
         self.combat.posture_side_aliases = Default::default();
         self.combat.posture_floor_safe = false;
         self.delivery.action_owner = ActionOwnership::new();

@@ -24,7 +24,6 @@ pub(super) enum Modal {
 }
 /// `TOOLS` is a configuration value used by the Smash runtime.
 const TOOLS: &[&str] = &[
-    "Choose action",
     "Insert before",
     "Insert after",
     "Duplicate step",
@@ -36,35 +35,18 @@ const TOOLS: &[&str] = &[
     "Copy step",
     "Paste step before",
     "Paste step after",
-    "Recipe options (rename/delete)",
 ];
-// Positions in `TOOLS`.
-/// `CHOOSE_ACTION` is a configuration value used by the Smash runtime.
-const CHOOSE_ACTION: usize = 0;
-/// `INSERT_BEFORE` is a configuration value used by the Smash runtime.
-const INSERT_BEFORE: usize = 1;
-/// `INSERT_AFTER` is a configuration value used by the Smash runtime.
-const INSERT_AFTER: usize = 2;
-/// `DUPLICATE` is a configuration value used by the Smash runtime.
-const DUPLICATE: usize = 3;
-/// `MOVE_UP` is a configuration value used by the Smash runtime.
-const MOVE_UP: usize = 4;
-/// `MOVE_DOWN` is a configuration value used by the Smash runtime.
-const MOVE_DOWN: usize = 5;
-/// `DELETE` is a configuration value used by the Smash runtime.
-const DELETE: usize = 6;
-/// `UNDO` is a configuration value used by the Smash runtime.
-const UNDO: usize = 7;
-/// `COPY_RECIPE` is a configuration value used by the Smash runtime.
-const COPY_RECIPE: usize = 8;
-/// `COPY_STEP` is a configuration value used by the Smash runtime.
-const COPY_STEP: usize = 9;
-/// `PASTE_BEFORE` is a configuration value used by the Smash runtime.
-const PASTE_BEFORE: usize = 10;
-/// `PASTE_AFTER` is a configuration value used by the Smash runtime.
-const PASTE_AFTER: usize = 11;
-/// `RECIPE_OPTIONS` is a configuration value used by the Smash runtime.
-const RECIPE_OPTIONS: usize = 12;
+const INSERT_BEFORE: usize = 0;
+const INSERT_AFTER: usize = 1;
+const DUPLICATE: usize = 2;
+const MOVE_UP: usize = 3;
+const MOVE_DOWN: usize = 4;
+const DELETE: usize = 5;
+const UNDO: usize = 6;
+const COPY_RECIPE: usize = 7;
+const COPY_STEP: usize = 8;
+const PASTE_BEFORE: usize = 9;
+const PASTE_AFTER: usize = 10;
 /// `NO_ROOM` is a configuration value used by the Smash runtime.
 const NO_ROOM: &str = "All 32 slots are occupied; remove a step first";
 /// `GROUPS` is a configuration value used by the Smash runtime.
@@ -156,19 +138,6 @@ pub(super) fn candidates(r: &Recipe, category: usize) -> Vec<usize> {
         })
         .collect()
 }
-/// Gets the changed steps result.
-fn changed_steps(before: &Recipe, after: &Recipe) -> u32 {
-    (0..usize::from(after.sequence.len)).fold(0, |mask, i| {
-        if before.sequence.actions[i] != after.sequence.actions[i]
-            || before.before[i] != after.before[i]
-            || before.kinds[i] != after.kinds[i]
-        {
-            mask | (1u32 << i)
-        } else {
-            mask
-        }
-    })
-}
 /// Checks whether vertical.
 fn vertical(pad: u32) -> bool {
     pad == DPAD_UP || pad == DPAD_DOWN
@@ -234,7 +203,6 @@ impl RecipeEditor {
     pub fn close_commands(&mut self) {
         self.modal = None;
         self.return_modal = None;
-        self.manage_requested = false;
         self.command_hold.reset();
         self.clear_copy();
     }
@@ -246,11 +214,6 @@ impl RecipeEditor {
         self.copy_requested = false;
         self.copy_apply = None;
     }
-    /// Takes the manage request.
-    pub fn take_manage_request(&mut self) -> bool {
-        std::mem::take(&mut self.manage_requested)
-    }
-
     pub fn command_active(&self) -> bool {
         self.modal.is_some()
     }
@@ -285,7 +248,6 @@ impl RecipeEditor {
             .iter()
             .position(|k| *k == kind)
             .unwrap_or(0);
-        self.return_modal = self.modal.filter(|m| matches!(m, Modal::Tools { .. }));
         self.open(Modal::Picker {
             slot,
             group: category,
@@ -304,23 +266,16 @@ impl RecipeEditor {
     fn commit_command(
         &mut self,
         key: (usize, usize),
-        mut next: Recipe,
+        next: Recipe,
         focus: usize,
         message: &str,
     ) -> bool {
-        if next.compile().is_none() {
-            self.limited = true;
-            self.last_edit = Some("Too many expanded steps; undo or remove a step first".into());
+        if !self.commit_edit(key, next) {
+            if self.limited {
+                self.last_edit = Some("Too many expanded steps; undo or remove a step first".into());
+            }
             return false;
         }
-        let Some(old) = self.recipes.get_mut(&key) else {
-            return false;
-        };
-        next.modified = true;
-        next.edited |= changed_steps(old, &next);
-        let previous = std::mem::replace(old, next);
-        self.undo = Some(Box::new((key, previous)));
-        self.limited = false;
         self.last_edit = Some(message.into());
         self.focus_slot(key, focus);
         true
@@ -339,7 +294,7 @@ impl RecipeEditor {
         let mut previous = snapshot.1;
         // A previous snapshot may predate a successful Save; always mark Undo dirty.
         previous.modified = true;
-        previous.edited |= changed_steps(current, &previous);
+        previous.edited |= current.changed_steps(&previous);
         *current = previous;
         self.cursor = self.cursor.min(fields(current).len() - 1);
         self.limited = false;
@@ -409,72 +364,26 @@ impl RecipeEditor {
         buttons: u32,
         pressed: u32,
     ) -> Option<(bool, bool)> {
-        if pressed & crate::settings_menu::MENU_STICK_CLICK != 0
-            || buttons == MAPPER_Y && pressed & MAPPER_Y != 0
-            || buttons == MAPPER_X && pressed & MAPPER_X != 0
-        {
-            self.close_commands();
+        if let Some(modal) = self.modal {
+            return self.modal_input(key, modal, buttons, pressed);
+        }
+        if pressed & (DPAD_LEFT | DPAD_RIGHT) == 0 {
             return None;
         }
-        match self.modal {
-            None => self.idle_input(key, buttons, pressed),
-            Some(modal) => self.modal_input(key, modal, buttons, pressed),
-        }
-    }
-    /// Shortcuts while no tool is open. Runs every frame: only cheap checks until a press.
-    fn idle_input(
-        &mut self,
-        key: (usize, usize),
-        buttons: u32,
-        pressed: u32,
-    ) -> Option<(bool, bool)> {
-        let shoulders = MAPPER_ZL | MAPPER_ZR;
-        if buttons & shoulders == shoulders && pressed & shoulders != 0 {
-            let slot = self.selected_slot(key)?;
-            self.open(Modal::Tools { slot, item: 0 });
-            return Some((true, false));
-        }
-        if buttons & (MAPPER_R | shoulders) == 0
-            && pressed & (MAPPER_A | DPAD_LEFT | DPAD_RIGHT) != 0
-        {
-            match self.focused_field(key)? {
-                Field::Buttons(slot) => {
-                    self.open(Modal::Buttons { slot, item: 0 });
-                    return Some((true, false));
-                }
-                Field::Kind(slot) if pressed & MAPPER_A != 0 => {
-                    self.open_picker(key, slot);
-                    return Some((true, false));
-                }
-                _ => {}
-            }
-        }
-        if buttons & MAPPER_R != 0 {
-            let pad = buttons & DPAD;
-            let repeat = self.command_repeat(pad);
-            if vertical(pad) && (pressed & pad != 0 || repeat) {
-                let Some(slot) = field_slot(self.focused_field(key)?) else {
-                    return Some((false, false));
-                };
-                let direction = if pad == DPAD_UP { MOVE_UP } else { MOVE_DOWN };
-                let changed = self.structural(key, slot, direction);
-                return Some((changed, changed));
-            }
-            return Some((false, false));
-        }
-        if pressed & (MAPPER_A | shoulders) == 0 {
-            return None;
-        }
-        if pressed & MAPPER_A != 0 {
-            let slot = self.selected_slot(key)?;
-            self.open(Modal::Tools { slot, item: 0 });
-        } else {
-            self.jump_step(key, pressed & MAPPER_ZR != 0)?;
+        match self.focused_field(key)? {
+            Field::Buttons(slot) => self.open(Modal::Buttons { slot, item: 0 }),
+            Field::Kind(slot) => self.open_picker(key, slot),
+            _ => return None,
         }
         Some((true, false))
     }
-    /// ZL/ZR: previous/next step; from a sequence-level row, the first/last step.
-    fn jump_step(&mut self, key: (usize, usize), forward: bool) -> Option<()> {
+    pub fn open_step_tools(&mut self, key: (usize, usize)) -> Option<()> {
+        let slot = self.selected_slot(key)?;
+        self.open(Modal::Tools { slot, item: 0 });
+        Some(())
+    }
+    /// From a sequence-level row, jump to the first or last step.
+    pub fn jump_step(&mut self, key: (usize, usize), forward: bool) -> Option<()> {
         let r = self.recipes.get(&key)?;
         let len = usize::from(r.sequence.len);
         let next = match (field_slot(focus(&fields(r), self.cursor)), forward) {
@@ -597,10 +506,6 @@ impl RecipeEditor {
             return Some((true, false));
         }
         let changed = match item {
-            CHOOSE_ACTION => {
-                self.open_picker(key, slot);
-                false
-            }
             COPY_STEP => {
                 if self.copy_step(key, slot) {
                     self.close_commands();
@@ -613,11 +518,6 @@ impl RecipeEditor {
                     self.close_commands();
                 }
                 changed
-            }
-            RECIPE_OPTIONS => {
-                self.close_commands();
-                self.manage_requested = true;
-                false
             }
             COPY_RECIPE => {
                 self.clear_copy();
@@ -708,7 +608,7 @@ impl RecipeEditor {
         }
         panel
             .footer
-            .push("R3: Done | Y: Save current recipe".into());
+            .push("Hold L + R3 for confirm, back, test and save".into());
         Some(panel)
     }
     /// Copies the panel.
@@ -734,7 +634,7 @@ impl RecipeEditor {
         }
         panel.footer.extend([
             "Left/Right: Category | Up/Down: Recipe".into(),
-            "A: Replace current actions/timings | B: Cancel".into(),
+            "Actions: Confirm to copy, Back to cancel".into(),
             "Keeps destination name and button activation. Undo available.".into(),
         ]);
     }
@@ -780,7 +680,7 @@ fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) 
     }
     panel.focus = Some(item);
     panel.footer.extend([
-        "Up/Down: button | A/Left/Right: toggle | B: back".into(),
+        "Up/Down: button | Left/Right: toggle".into(),
         "Any combination; none = sticks only. Uses normal configured mappings.".into(),
     ]);
 }
@@ -801,7 +701,7 @@ fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
     panel.focus = Some(item);
     panel
         .footer
-        .push("A: Choose | B: Back | Up/Down: Tool".into());
+        .push("Up/Down: Tool | Actions: Confirm focused item, Back".into());
 }
 /// Updates picker panel.
 fn picker_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, group: usize, item: usize) {
@@ -827,7 +727,7 @@ fn picker_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, group: usize, 
     }
     panel
         .footer
-        .push("Left/Right: Group | Up/Down: Action | A: Apply | B: Cancel".into());
+        .push("Left/Right: Group | Up/Down: Action".into());
 }
 
 #[cfg(test)]

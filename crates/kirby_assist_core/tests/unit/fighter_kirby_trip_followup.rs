@@ -12,23 +12,18 @@ mod tests {
             grounded: true,
             facing: 1.0,
             stopped: false,
-            targets: [
-                Some(TripTarget {
+            targets: {
+                let mut targets = TripTargets::default();
+                targets[0] = Some(TripTarget {
                     id: 2,
                     status: target_status,
                     previous_status: crate::fighters::native_states::status::WAIT,
                     relative_position: [8.0, 0.0],
                     grounded: true,
                     hit_confirmed: true,
-                }),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ],
+                });
+                targets
+            },
         }
     }
     fn baseline(state: &mut TripFollowup, mut trip: TripContext) {
@@ -36,6 +31,28 @@ mod tests {
         trip.targets[0].as_mut().unwrap().status = status::WAIT;
         trip.targets[0].as_mut().unwrap().hit_confirmed = false;
         state.sample(true, trip);
+    }
+
+    #[test]
+    fn trip_followup_prefers_the_nearest_confirmed_target_across_all_slots() {
+        let mut observation = ctx(status::ATTACK_LW3, status::SLIP);
+        let target = observation.targets[0].unwrap();
+        let last = observation.targets.len() - 1;
+        observation.targets[last] = Some(TripTarget {
+            id: 9,
+            relative_position: [4., 0.],
+            ..target
+        });
+        let mut before = observation;
+        before.frame = 0.;
+        for candidate in before.targets.iter_mut().flatten() {
+            candidate.status = status::WAIT;
+            candidate.hit_confirmed = false;
+        }
+        let mut followup = TripFollowup::default();
+        assert_eq!(followup.sample(true, before).owned, 0);
+        assert_ne!(followup.sample(true, observation).owned, 0);
+        assert_eq!(followup.target, Some(9));
     }
     /// Regression test for `either_tilt_trip_flicks_in_existing_facing_and_new_tilt_rearms`.
     #[test]

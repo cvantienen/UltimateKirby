@@ -9,9 +9,6 @@ use crate::shared::native_input::MAPPER_L;
 use crate::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
 use crate::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
 use crate::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
-/// Physical A or down on a C-stick configured as Tilt Attack. The latter
-/// remains a physical input; this helper never creates a C-stick attack.
-pub const DTILT_INPUTS: u32 = MAPPER_A | MAPPER_RIGHT_STICK_DOWN;
 /// `AUTO_CROUCH_RANGE` is a configuration value used by the Smash runtime.
 pub const AUTO_CROUCH_RANGE: f32 = 45.0;
 /// `AUTO_CROUCH_HEIGHT` is a configuration value used by the Smash runtime.
@@ -48,6 +45,13 @@ impl TiltSettings {
     pub fn any(self) -> bool {
         self.down || self.forward || self.up
     }
+}
+
+/// Stick overrides for a physical tilt. The attack input remains with the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TiltInput {
+    pub left: [f32; 2],
+    pub right: Option<[f32; 2]>,
 }
 
 /// Keep the digital side aliases consistent with an angled physical C-stick.
@@ -124,9 +128,12 @@ impl Posture {
     /// locomotion. Down tilt is the exception: its hitstop can buffer a reversal.
     pub fn needs_target(status: i32, situation: i32, stopped: bool) -> bool {
         situation == crate::fighters::native_states::situation::GROUND
-            && (matches!(status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::SQUAT_RV)
-                && !stopped
+            && (Self::grounded_locomotion(status) && !stopped
                 || status == crate::fighters::native_states::status::ATTACK_LW3)
+    }
+    fn grounded_locomotion(status: i32) -> bool {
+        use crate::fighters::native_states::status::*;
+        matches!(status, WAIT..=TURN_RUN_BRAKE | SQUAT..=SQUAT_RV)
     }
     /// Determines whether configured target.
     pub fn needs_configured_target(status: i32, situation: i32, stopped: bool) -> bool {
@@ -137,13 +144,6 @@ impl Posture {
                     crate::fighters::native_states::status::ATTACK_S3
                         | crate::fighters::native_states::status::ATTACK_HI3
                 )
-    }
-    pub fn any_tilt_intent(buttons: u32, left: [f32; 2], right: [f32; 2]) -> bool {
-        Self::down_tilt_intent(buttons, left, right)
-            || buttons & MAPPER_A != 0
-                && left.iter().all(|v| v.is_finite())
-                && (left[0].abs() > 0.5 || left[1] > 0.5)
-            || right.iter().all(|v| v.is_finite()) && (right[0].abs() > 0.5 || right[1] > 0.5)
     }
     /// Up and forward are explicitly opted in for a C-stick mapped to Tilt Attack.
     /// Require real analog input, not a stale digital direction alias.
@@ -193,10 +193,43 @@ impl Posture {
     }
     pub fn stable_a_direction(trace: ButtonTrace) -> bool {
         let direction = trace.held & LEFT_STICK_DIRECTIONS;
-        direction != 0
-            && trace.previous & LEFT_STICK_DIRECTIONS == direction
+        // Some reports carry moderate analog deflection without digital aliases.
+        // The analog tilt window still applies when there are no recorded flick edges.
+        trace.previous & LEFT_STICK_DIRECTIONS == direction
             && (trace.pressed | trace.released) & LEFT_STICK_DIRECTIONS == 0
     }
+
+    /// Corrects the selected physical tilt once, producing the full stick packet.
+    pub fn aim_tilt(
+        settings: TiltSettings,
+        c_stick_tilt_mapping: bool,
+        buttons: ButtonTrace,
+        left: [f32; 2],
+        right: [f32; 2],
+        target: Option<f32>,
+        c: ManualContext,
+    ) -> Option<TiltInput> {
+        if !settings.any() || !Self::physical_tilt_allowed(c_stick_tilt_mapping, buttons, right, c) {
+            return None;
+        }
+        Self::configured_tilt(settings, buttons.held, left, right, target, c)
+    }
+
+    fn configured_tilt(
+        settings: TiltSettings,
+        buttons: u32,
+        left: [f32; 2],
+        right: [f32; 2],
+        target: Option<f32>,
+        c: ManualContext,
+    ) -> Option<TiltInput> {
+        if let Some((left, right)) = Self::configured_c_stick(settings, buttons, left, right, target, c) {
+            return Some(TiltInput { left, right: Some(right) });
+        }
+        Self::configured_a_stick(settings, buttons, left, right, target, c)
+            .map(|left| TiltInput { left, right: None })
+    }
+
     pub fn configured_a_stick(
         settings: TiltSettings,
         buttons: u32,
@@ -256,28 +289,18 @@ impl Posture {
         c: ManualContext,
     ) -> ControllerOutput {
         if enabled && turn {
-            if let Some((left, _)) =
-                Self::configured_c_stick(settings, buttons, stick, right, target, c)
-            {
+            if let Some(tilt) = Self::configured_tilt(settings, buttons, stick, right, target, c) {
                 return ControllerOutput {
-                    stick: Some(left),
+                    stick: Some(tilt.left),
                     ..ControllerOutput::default()
                 };
             }
-            if let Some(stick) = Self::configured_a_stick(settings, buttons, stick, right, target, c) {
-                return ControllerOutput { stick: Some(stick), ..ControllerOutput::default() };
-            }
         }
-        self.sample_controls(
-            enabled,
-            crouch,
-            false,
-            buttons,
-            stick,
-            right,
-            target,
-            c,
-        )
+        if enabled && crouch {
+            Self::idle_crouch(buttons, stick, right, c)
+        } else {
+            ControllerOutput::default()
+        }
     }
     /// Read the real pre-map C-stick axes too: digital aliases may not exist
     /// yet on the first flick. Dominant Down avoids converting side/up tilts.
@@ -316,24 +339,33 @@ impl Posture {
         target: Option<f32>,
         c: ManualContext,
     ) -> ControllerOutput {
-        let locomotion = matches!(c.status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::SQUAT_RV);
-        if !enabled || c.situation != crate::fighters::native_states::situation::GROUND
-            || !(locomotion || c.status == crate::fighters::native_states::status::ATTACK_LW3) // Current down tilt may buffer the next.
-            || !stick.iter().all(|v| v.is_finite())
-            || !c.facing.is_finite() || c.facing.abs() < 0.5
-        {
+        if !enabled {
             return ControllerOutput::default();
         }
-        if turn {
+        if turn && Self::needs_target(c.status, c.situation, c.stopped) {
             let settings = TiltSettings { down: true, ..TiltSettings::default() };
             if let Some((left, _)) = Self::configured_c_stick(settings, buttons, stick, right, target, c) {
                 return ControllerOutput { stick: Some(left), ..ControllerOutput::default() };
             }
         }
+        if crouch {
+            Self::idle_crouch(buttons, stick, right, c)
+        } else {
+            ControllerOutput::default()
+        }
+    }
+
+    pub fn idle_crouch(
+        buttons: u32,
+        stick: [f32; 2],
+        right: [f32; 2],
+        c: ManualContext,
+    ) -> ControllerOutput {
         // Hold through crouch animation loops; no animation timer can release it.
-        if crouch
+        if c.situation == crate::fighters::native_states::situation::GROUND
             && !c.stopped
-            && locomotion
+            && Self::grounded_locomotion(c.status)
+            && c.facing.is_finite() && c.facing.abs() >= 0.5
             && buttons == 0
             && right.iter().all(|v| v.is_finite() && v.abs() <= 0.08)
             && stick[0].abs() <= 0.08

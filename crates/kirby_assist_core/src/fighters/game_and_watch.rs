@@ -186,33 +186,23 @@ pub fn predict(
     reflectable: bool,
     absorbable: bool,
 ) -> Option<Threat> {
+    predict_with_air(config, origin, velocity, facing, id, hit, reflectable, absorbable, None)
+}
+
+pub fn predict_with_air(
+    config: Config,
+    origin: [f32; 3],
+    velocity: [f32; 2],
+    facing: f32,
+    id: u32,
+    hit: Hitbox,
+    reflectable: bool,
+    absorbable: bool,
+    air: Option<crate::shared::observations::gameplay::AirPhysics>,
+) -> Option<Threat> {
     if !config.valid() || !(reflectable || absorbable)
-        || !origin
-            .iter()
-            .chain(velocity.iter())
-            .chain(hit.start.iter())
-            .chain(hit.end.iter())
-            .chain(hit.velocity.iter())
-            .chain([
-                &facing,
-                &hit.radius,
-                &config.startup,
-                &config.margin,
-                &config.max_hold,
-                &config.half_width,
-                &config.height,
-                &config.half_depth,
-            ])
-            .all(|v| v.is_finite())
-        || hit.radius <= 0.
-        || hit.radius > MAX_PROJECTILE_RADIUS
-        || facing.abs() < 0.5
-        || config.startup < tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES
-        || config.margin < 0.
-        || config.horizon() > MAX_REFLECTOR_HORIZON_FRAMES
-        || config.half_width <= 0.
-        || config.height <= 0.
-        || config.half_depth <= 0.
+        || !(0.0..=MAX_PROJECTILE_RADIUS).contains(&hit.radius)
+        || !facing.is_finite() || facing.abs() < 0.5
     {
         return None;
     }
@@ -226,12 +216,13 @@ pub fn predict(
         origin[1] + config.height,
         origin[2] + config.half_depth,
     ];
-    let enter = crate::shared::observations::projectile_geometry::swept_capsule_aabb(
+    let enter = crate::shared::observations::projectile_geometry::swept_capsule_with_air(
         hit,
         body_lo,
         body_hi,
         velocity,
         config.horizon(),
+        [air, None],
     )?;
     let center = (hit.start[0] + hit.end[0]) * 0.5 - origin[0]
         + (hit.velocity[0] - velocity[0]) * enter;

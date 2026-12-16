@@ -230,6 +230,12 @@ pub mod observation {
         EndFrame,
         /// Whether either capture-related link slot is active.
         CaptureLink,
+        /// Native model scale used to convert fighter-local geometry estimates.
+        Scale,
+        /// Validated ordinary air gravity and terminal speed.
+        AirPhysics,
+        /// Validated air gravity and terminal speed for steep launches.
+        SteepAirPhysics,
         /// Native fighter kind. Must remain the last variant.
         Kind,
     }
@@ -238,6 +244,8 @@ pub mod observation {
     /// Available `Fact` choices for the Smash assistance menu.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub enum Fact {
+        /// Presence or failure of a native air-parameter pair.
+        AirPhysics(Option<super::gameplay::AirPhysics>),
         /// `Int` option in the `Fact` Smash policy state.
         Int(
             /// Carries the observed int fact value in `Fact`.

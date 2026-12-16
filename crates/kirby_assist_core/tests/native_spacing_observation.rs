@@ -216,8 +216,8 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
             else if stopped { None } else { Some(1.) });
         assert_eq!(target.actionable_in, if stopped { None } else { Some(29.) });
         assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-        assert!(!can_intercept(config, context, target),
-            "unknown stop duration or current protection cannot establish a safe punish");
+        assert_eq!(can_intercept(config, context, target), !stopped,
+            "only a running clock can establish contact after protection ends");
     }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }

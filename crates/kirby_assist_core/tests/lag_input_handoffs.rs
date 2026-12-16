@@ -198,7 +198,8 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
                     rate: 1.,
                     position: [10., 0.],
                     situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-                    velocity_x: 0.,
+                    velocity: [0.; 2],
+                    air_physics: None,
                     vulnerable_in: Some(0.),
                     actionable_in: None,
                 });
@@ -283,7 +284,8 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
         rate: 1.,
         position: [10., 0.],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(120.),
     });

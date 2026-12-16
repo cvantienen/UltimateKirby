@@ -1,5 +1,6 @@
 //! Freshness gates, mode intents, and final exclusive owner arbitration.
 use super::*;
+use kirby_assist_core::shared::controller::action_owner::MovementProposals;
 
 /// Freshness and scope gates, computed once per poll.
 /// Carries validated input freshness, action scope, and native grab state.
@@ -17,32 +18,6 @@ pub(super) struct PollGate {
     pub(super) mash_stick: Option<[f32; 2]>,
 }
 
-/// Represents the input flags for the mapper, indicating the current conditions of the controller and game state.
-/// # Fields
-/// * `fresh` - Indicates if the input is fresh.
-/// * `manual_scope` - Indicates if manual scope is active.
-/// * `mash_active` - Indicates if mash input is active.
-/// * `damage_active` - Indicates if damage input is active.
-/// * `turbo_active` - Indicates if turbo input is active.
-/// * `pivot_active` - Indicates if pivot input is active.
-/// * `posture_active` - Indicates if posture input is active.
-pub(super) struct MapperIntentInputs {
-    /// Whether the controller sample passed freshness validation.
-    pub(super) fresh: bool,
-    /// Whether manual policy actions are in scope.
-    pub(super) manual_scope: bool,
-    /// Whether mash input currently owns an action.
-    pub(super) mash_active: bool,
-    /// Whether damage-state assistance is active.
-    pub(super) damage_active: bool,
-    /// Whether turbo input is active.
-    pub(super) turbo_active: bool,
-    /// Whether dash-pivot input is active.
-    pub(super) pivot_active: bool,
-    /// Whether posture input is active.
-    pub(super) posture_active: bool,
-}
-
 /// Outcome of owner arbitration for one poll.
 /// Carries the arbitration winner, selected output, and input takeover facts.
 pub(super) struct Arbitration {
@@ -54,51 +29,31 @@ pub(super) struct Arbitration {
     pub(super) receipts: kirby_assist_core::shared::native_input::ReceiptRequirements,
     /// Native situation used for owner and delivery decisions.
     pub(super) situation: i32,
+    pub(super) grab_eligible: bool,
     /// Whether the current native-mapped tech press should be confirmed.
     pub(super) tech_press: bool,
-    /// Whether tech currently owns or takes over guard input.
-    pub(super) tech_takeover: bool,
-    /// Whether mash currently takes over another button owner.
-    pub(super) mash_takeover: bool,
+    /// Neutralise a physical C-stick when the selected input owns it.
+    pub(super) neutralize_right_stick: bool,
 }
 
-/// Computes the action intents for the mapper based on the current state and input flags. Returns an array of `Intent` for each possible action.
-pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInputs) -> [Intent; 15] {
-    let ledge_priority = state.delivery.action_owner.ledge_priority()
-        && (state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
-            || !state.presentation.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held()))
-        && state.combat.ledge_active
-        && inputs.fresh
-        && inputs.manual_scope
-        && state.combat.ledge.policy().is_some_and(|trap| {
-            trap.needs_response_observation() || state.combat.ledge.output().owned != 0
-        });
-    state
-        .delivery
-        .action_owner
-        .set_ledge_priority(ledge_priority);
-    let ledge_committed = state
-        .combat
-        .ledge
-        .policy()
-        .is_some_and(LedgeTrap::committed_input_pending)
-        || state.combat.ledge.output().owned != 0 && !state.survival.autopilot_guarding;
-    let ledge_acquired = ledge_priority || ledge_committed;
-    // An idle always-on watch must not swallow Turbo movement. Acquired ledge
-    // visits/tapes keep priority.
-    let ledge_present = state.combat.ledge_active
-        && (ledge_committed
-            || state.delivery.action_owner.current_owner() == Some(Owner::Ledge)
-            || !state.survival.autopilot_guarding
-                && (!inputs.turbo_active || ledge_acquired)
-                && (state.survival.oos.output().owned == 0 || ledge_acquired))
-        && (state.combat.ledge.output().owned != 0
-            || state.combat.ledge.output().stick.is_some()
-            || state
-                .combat
-                .ledge
-                .policy()
-                .is_some_and(LedgeTrap::committed_input_pending));
+fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 15] {
+    let menu = state.presentation.settings_menu.as_ref();
+    let ledge = state.combat.ledge.policy();
+    let spacing = state.combat.spacing.output().controller;
+    let turbo_active = samples.turbo_stick.is_some();
+    let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
+        eligible: gate.fresh && gate.manual_scope,
+        ledge_active: state.combat.ledge_active,
+        ledge_pending: ledge.is_some_and(LedgeTrap::committed_input_pending),
+        ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
+        ledge: state.combat.ledge.output(),
+        spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
+        spacing_requested: (spacing.owned != 0 || spacing.stick.is_some())
+            && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
+        auto_guarding: state.survival.autopilot_guarding,
+        out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
+        turbo_active,
+    });
     [
         committed_intent(
             Owner::Reflect,
@@ -120,28 +75,14 @@ pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInput
             Owner::Safety,
             state.survival.tech_output.press
                 || state.survival.tech_output.owns_guard
-                || inputs.mash_active
-                || inputs.damage_active,
+                || gate.mash_stick.is_some()
+                || samples.damage.damage_stick.is_some(),
         ),
         committed_intent(Owner::Trip, state.combat.trip_output.owned != 0),
         committed_intent(Owner::Fair, state.combat.fair_output.owned != 0),
         committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
-        committed_intent(
-            Owner::Spacing,
-            state.presentation.settings_menu.as_ref().is_some_and(|m| {
-                m.auto_spacing_held()
-                    && (state.combat.spacing.output().controller.owned != 0
-                        || state.combat.spacing.output().controller.stick.is_some())
-                    && !state.survival.autopilot_guarding
-                    && state.survival.oos.output().owned == 0
-                    && !m.preview_slot().is_some_and(|slot| slot.is_button())
-            }),
-        ),
-        Intent {
-            owner: Owner::Ledge,
-            present: ledge_present,
-            committed: ledge_committed,
-        },
+        spacing,
+        ledge,
         Intent::sequence_receipt(
             Owner::RollRead,
             state.combat.reactions.output().owned,
@@ -178,8 +119,11 @@ pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInput
             Owner::Defense,
             state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
         ),
-        passive_intent(Owner::Turbo, inputs.turbo_active || inputs.pivot_active),
-        passive_intent(Owner::Posture, inputs.posture_active),
+        passive_intent(Owner::Turbo, turbo_active || samples.pivot_stick.is_some()),
+        passive_intent(
+            Owner::Posture,
+            samples.posture.output.stick.is_some() || samples.posture.output.owned != 0,
+        ),
     ]
 }
 
@@ -384,12 +328,12 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
     }
 }
 
-/// Resolves the owner of this poll's left stick and buttons, then records what the mapper hook must deliver for it.
+/// Selects the owner and proposed input. Delivery feedback uses the final
+/// report after manual input and layout rules have been applied.
 pub(super) fn arbitrate_owner(
     state: &mut State,
     gate: &PollGate,
     samples: &ToolSamples,
-    prep: &mut MapperPreparation,
 ) -> Arbitration {
     let PollGate {
         fresh,
@@ -399,8 +343,6 @@ pub(super) fn arbitrate_owner(
         ..
     } = *gate;
     let ToolSamples {
-        turbo_stick,
-        pivot_stick,
         manual_context,
         posture: PostureSample {
             output: posture, ..
@@ -409,7 +351,7 @@ pub(super) fn arbitrate_owner(
             DamageStickSample {
                 di_stick,
                 sdi_stick,
-                damage_stick,
+                ..
             },
         ..
     } = *samples;
@@ -417,18 +359,7 @@ pub(super) fn arbitrate_owner(
     // keeps ledge/roll timing ahead of every optional tool.
     // A detected ledge visit reserves its response against
     // general reads. Before acquisition they run normally.
-    let mut intents = mapper_action_intents(
-        state,
-        MapperIntentInputs {
-            fresh,
-            manual_scope,
-            mash_active: mash_stick.is_some(),
-            damage_active: damage_stick.is_some(),
-            turbo_active: turbo_stick.is_some(),
-            pivot_active: pivot_stick.is_some(),
-            posture_active: posture.stick.is_some() || posture.owned != 0,
-        },
-    );
+    let mut intents = mapper_action_intents(state, gate, samples);
     let handoff_status = manual_context.map_or(-1, |c| c.status);
     let handoff_situation = manual_context.map_or(
         kirby_assist_core::fighters::native_states::situation::UNAVAILABLE,
@@ -490,29 +421,25 @@ pub(super) fn arbitrate_owner(
         state.delivery.action_owner.current_owner() == winner && winner.is_some(),
         selected,
     );
-    let tech_takeover = winner == Some(Owner::Safety) && selected_tech.is_some();
-    let mash_takeover = winner == Some(Owner::Safety) && mash_stick.is_some();
-    prep.feedback.grab_handoff = Some((
-        state.delivery.raw_tick,
-        winner,
-        selected.requested & kirby_assist_core::shared::native_input::MAPPER_R != 0,
-        fresh
-            && manual_scope
-            && !native_grab
-            && handoff_situation == kirby_assist_core::fighters::native_states::situation::GROUND
-            && !kirby_assist_core::policies::ledge_trap::sequence_interrupted(handoff_status),
-    ));
-    let tech_press = selected_tech.is_some_and(|t| t.press);
-    prep.feedback.tech_applied = tech_press;
+    // Tech's partial guard ownership leaves the physical C-stick available.
+    let neutralize_right_stick = if winner == Some(Owner::Safety) {
+        mash_stick.is_some()
+    } else {
+        kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned)
+    };
     Arbitration {
         winner,
         selected,
         metadata,
         receipts: selected_receipts(state, winner, selected),
         situation: handoff_situation,
-        tech_press,
-        tech_takeover,
-        mash_takeover,
+        grab_eligible: fresh && manual_scope && !native_grab
+            && kirby_assist_core::policies::grab_handoff::GrabHandoff::can_queue(
+                handoff_status,
+                handoff_situation,
+            ),
+        tech_press: selected_tech.is_some_and(|t| t.press),
+        neutralize_right_stick,
     }
 }
 

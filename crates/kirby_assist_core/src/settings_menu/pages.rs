@@ -30,17 +30,18 @@ impl MenuSelection {
         MenuRow::FighterSettings,
     ];
     /// `BUTTON_ROWS` is a configuration value used by the Smash runtime.
-    pub const BUTTON_ROWS: [MenuRow; 10] = [
+    pub const BUTTON_ROWS: [MenuRow; 11] = [
         MenuRow::XSequence,
         MenuRow::YSequence,
         MenuRow::DpadUp,
         MenuRow::DpadDown,
         MenuRow::DpadLeft,
         MenuRow::DpadRight,
+        MenuRow::ModesPage,
+        MenuRow::LedgePage,
+        MenuRow::FighterSettings,
         MenuRow::L3Sequence,
         MenuRow::R3Sequence,
-        MenuRow::LedgePage,
-        MenuRow::ModesPage,
     ];
     /// Rows shown in Training's ledge category.
     pub const TRAINING_LEDGE_ROWS: [MenuRow; 5] = [
@@ -61,19 +62,16 @@ impl MenuSelection {
         MenuRow::L3Sequence,
         MenuRow::R3Sequence,
     ];
-    /// All assistance switches live on their own page.
-    pub const TOGGLE_ROWS: [MenuRow; 26] = [
+    /// Assistance order shared by Training and the legacy menu.
+    pub const ASSIST_ROWS: [MenuRow; 23] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
         MenuRow::AutoGrab,
         MenuRow::ShieldBackup,
-        MenuRow::FastestPunish,
         MenuRow::GrabDodge,
         MenuRow::AutoShield,
-        MenuRow::AutoParry,
         MenuRow::AutoCounter,
         MenuRow::AutoReflect,
-        MenuRow::AutoLedge,
         MenuRow::HeldLedge,
         MenuRow::AutoSpacing,
         MenuRow::AutoTech,
@@ -85,13 +83,12 @@ impl MenuSelection {
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
         MenuRow::AutoWalk,
-        MenuRow::TiltTurnDown,
-        MenuRow::TiltTurnForward,
-        MenuRow::TiltTurnUp,
         MenuRow::CounterAim,
+        // Training already has direct category navigation.
+        MenuRow::LedgePage,
+        MenuRow::ButtonsPage,
+        MenuRow::FighterSettings,
     ];
-    pub const REACTION_ROWS: [MenuRow; 0] = [];
-    pub const REACTION_ASSIST_ROWS: [MenuRow; 26] = Self::TOGGLE_ROWS;
     pub const TRAINING_CATEGORIES: [&'static str; 6] = [
         "Ledge",
         "Buttons",
@@ -146,38 +143,6 @@ impl MenuSelection {
     }
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
-    /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
-    pub const ASSIST_ROWS: [MenuRow; 29] = [
-        MenuRow::RollRules,
-        MenuRow::OutOfShield,
-        MenuRow::AutoGrab,
-        MenuRow::ShieldBackup,
-        MenuRow::FastestPunish,
-        MenuRow::GrabDodge,
-        MenuRow::AutoShield,
-        MenuRow::AutoParry,
-        MenuRow::AutoCounter,
-        MenuRow::AutoReflect,
-        MenuRow::AutoLedge,
-        MenuRow::HeldLedge,
-        MenuRow::AutoSpacing,
-        MenuRow::AutoTech,
-        MenuRow::AutoDi,
-        MenuRow::AutoSdi,
-        MenuRow::AutoMash,
-        MenuRow::ComboAssist,
-        MenuRow::ManualAssist,
-        MenuRow::TiltTurn,
-        MenuRow::IdleCrouch,
-        MenuRow::AutoWalk,
-        MenuRow::TiltTurnDown,
-        MenuRow::TiltTurnForward,
-        MenuRow::TiltTurnUp,
-        MenuRow::CounterAim,
-        MenuRow::LedgePage,
-        MenuRow::ButtonsPage,
-        MenuRow::FighterSettings,
-    ];
     /// Physical L is the sole menu-navigation modifier.
     pub(super) fn menu_navigation(&self) -> bool {
         !self.menu_hidden && self.binding_physical & MAPPER_L != 0
@@ -194,33 +159,41 @@ impl MenuSelection {
             }
         }
     }
-    /// Builds the rows visible in the current settings page.
+    /// Returns the current page's row order before visibility filtering.
     pub fn display_rows(&self) -> &'static [MenuRow] {
         if self.appearance_page() || self.battle_logs_page() {
             &[]
-        } else if self.training_categories_active && self.training_category == 3 && self.tuning_page
-        {
-            &Self::FIGHTER_ROWS
-        } else if !self.training_categories_active || self.training_category == u8::MAX {
-            if self.modes_menu {
-                &Self::ASSIST_ROWS
-            } else {
-                &MenuRow::ALL
-            }
         } else if self.tuning_page {
             &Self::FIGHTER_ROWS
-        } else if self.managing() || self.recipe_editing {
-            &MenuRow::ALL
-        } else {
+        } else if self.browsing_training_page() {
             match self.training_category {
                 1 => &Self::TRAINING_BUTTON_ROWS,
-                2 => &Self::REACTION_ASSIST_ROWS,
+                2 => &Self::ASSIST_ROWS,
                 _ => &Self::TRAINING_LEDGE_ROWS,
             }
+        } else if self.modes_menu {
+            &Self::ASSIST_ROWS
+        } else if self.button_menu {
+            &Self::BUTTON_ROWS
+        } else {
+            &Self::LEDGE_ROWS
         }
+    }
+
+    fn browsing_training_page(&self) -> bool {
+        self.training_categories_active
+            && self.training_category != u8::MAX
+            && !self.managing()
+            && !self.recipe_editing
     }
     pub fn editing_allowed(&self) -> bool {
         self.menu_editing_allowed
+    }
+    pub fn preview_allowed(&self) -> bool {
+        self.editing_allowed() && self.uses_recipe_drafts()
+    }
+    pub fn uses_recipe_drafts(&self) -> bool {
+        !self.menu_preview_disabled
     }
 
     /// Selects one of Training's navigation categories.
@@ -294,50 +267,20 @@ impl MenuSelection {
     }
     /// Checks whether the row is visible in the current viewport.
     pub fn row_visible(&self, row: MenuRow) -> bool {
-        if self.tuning_page || self.training_tab_focus {
-            return false;
-        }
-        if self.training_categories_active && !self.managing() && !self.recipe_editing {
-            return self.display_rows().contains(&row) && self.row_available(row);
-        }
-        if Self::page_link(row) {
-            return self.page_link_visible(row);
-        }
-        self.row_on_page(row) && self.row_available(row)
-    }
-    /// Checks whether the page link is visible in the current viewport.
-    pub(super) fn page_link_visible(&self, row: MenuRow) -> bool {
-        match row {
-            MenuRow::FighterSettings => true,
-            MenuRow::LedgePage => self.button_menu || self.modes_menu,
-            MenuRow::ButtonsPage => !self.button_menu,
-            MenuRow::ModesPage => !self.modes_menu,
-            _ => false,
-        }
-    }
-    /// Checks whether a row belongs to the requested page.
-    pub(super) fn row_on_page(&self, row: MenuRow) -> bool {
-        let slot = row.slot();
-        if self.modes_menu {
-            slot.is_none()
-        } else {
-            slot.is_some_and(|s| s.is_button() == self.button_menu)
-        }
+        !self.tuning_page
+            && !self.training_tab_focus
+            && self.display_rows().contains(&row)
+            && !(Self::page_link(row) && self.browsing_training_page())
+            && self.row_available(row)
     }
     /// Rows hidden by the build, the fighter or the reaction mode.
     pub(super) fn row_available(&self, row: MenuRow) -> bool {
+        if let Some(index) = Self::tuning_toggle_index(row) {
+            return crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, index);
+        }
         match row {
-            row if Self::tuning_toggle_index(row).is_some() => {
-                crate::fighters::fighter_tuning::Tuning::visible(
-                    self.y_fighter_kind,
-                    Self::tuning_toggle_index(row).unwrap(),
-                )
-            }
             MenuRow::AutoCounter => crate::fighters::auto_counter::supports(self.y_fighter_kind),
             MenuRow::IdleCrouch | MenuRow::ComboAssist => self.y_fighter_kind == crate::fighters::fighter_kinds::KIRBY,
-            MenuRow::TiltTurn => {
-                crate::config::button_bindings::Mode::TiltTurn.supports(self.y_fighter_kind)
-            }
             MenuRow::AutoReflect => crate::fighters::game_and_watch::Config::for_fighter(
                 self.y_fighter_kind,
                 self.tuning,

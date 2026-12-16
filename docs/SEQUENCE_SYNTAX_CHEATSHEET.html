@@ -1,143 +1,13 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sequence text-file syntax cheat sheet</title><style>*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#182c42;font:15px/1.6 system-ui,sans-serif}main{max-width:1500px;margin:28px auto;padding:28px;background:white;border:1px solid #d9e3ef;border-radius:16px}h1{font-size:30px;margin-top:0}h2{margin-top:32px;color:#174c68}h3{color:#235369}a{color:#006f87}code{background:#eaf2f6;border-radius:4px;padding:2px 5px;font:13px/1.6 ui-monospace,monospace}pre{background:#102a3c;color:#e7f5ff;padding:18px;overflow:auto;border-radius:10px}pre code{background:transparent;color:inherit;padding:0}table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0 26px}th{text-align:left;background:#123c52;color:white;padding:12px;vertical-align:top}td{border-bottom:1px solid #dbe6ed;padding:11px;vertical-align:top}tbody tr:nth-child(even){background:#f3f7fa}td:first-child{font-weight:600;min-width:165px}td code{overflow-wrap:anywhere}blockquote{border-left:4px solid #3b9aa4;margin-left:0;padding-left:16px;color:#43576b}.search{position:sticky;top:0;z-index:1;background:#edf2f7ed;backdrop-filter:blur(6px);padding:14px max(20px,calc((100vw - 1444px)/2));border-bottom:1px solid #c9d8e6;display:flex;align-items:center;gap:14px}input{width:min(700px,80vw);font:inherit;padding:10px 14px;border:1px solid #a6bece;border-radius:9px}.search span{font-size:13px;color:#38556c}tr[hidden]{display:none}@media(max-width:850px){main{padding:16px;margin:12px}table{display:block;overflow-x:auto}h1{font-size:24px}.search{padding:10px}td{min-width:180px}}@media print{body,main{background:white}main{border:0;padding:0;margin:0}.search{display:none}table{font-size:10px}td,th{padding:6px}pre{white-space:pre-wrap}h2{break-after:avoid}tr{break-inside:avoid}tr[hidden]{display:table-row}}</style></head><body><div class="search"><input id="query" type="search" aria-label="Filter reference rows" placeholder="Find a move, setting, syntax or example…"><span id="count"></span></div><main><h1>Sequence text-file syntax cheat sheet</h1>
-<p><a href="SEQUENCE_SYNTAX_CHEATSHEET.html">Open the searchable / printable HTML version</a>.
-Source-parser reference: controller inputs/checks, never native physics, hitbox or move-data edits.</p>
-<h2>Read this notation first</h2>
-<p>Uppercase <code>F</code>, <code>DIR</code> and <code>BUTTONS</code> are placeholders: replace with real values.
-Square brackets in syntax rows mean optional suffixes, not action characters;
-actual section headers do use brackets. Colons divide parameters, commas divide
-actions, <code>+</code> forms one simultaneous chord. Actions execute in order. Ordinary
-property order is independent in TOML. Save UTF-8 TOML; quote string-valued
-properties (<code>name</code>, <code>actions</code>, <code>reaction</code>, <code>builtin</code>, <code>mode</code>, <code>activation</code>).
-Removed <code>auto_tilt</code> is rejected. Numbers and booleans stay unquoted. <code>#</code> starts comments outside
-strings, but the runtime rejects <code>#</code> and newlines inside string values.</p>
-<p><a href="SEQUENCE_FILES.md#your-first-edit-without-learning-rust">First edit</a>. Installed
-values can differ from the supplied snapshot and Rust defaults. Absent shared
-keys use Rust defaults; neither <code>config.txt</code> nor <code>sequences.txt</code> is read.
-Table examples below show action/property values; quote strings when pasting into TOML.</p>
-<h2>Most-used copy/paste examples</h2>
-<table>
-<thead>
-<tr>
-<th>Want to…</th>
-<th>Paste into the sequence</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Hold shield for exactly four input frames</td>
-<td><code>actions = "shield:4"</code></td>
-</tr>
-<tr>
-<td>Hold Grab for four input frames</td>
-<td><code>actions = "press:r:4"</code></td>
-</tr>
-<tr>
-<td>Wait four frames</td>
-<td><code>actions = "wait:4"</code></td>
-</tr>
-<tr>
-<td>Immediately cancel unless within this fighter's grab reach, then Grab</td>
-<td><code>actions = "grab:fighter_range_instant"</code></td>
-</tr>
-<tr>
-<td>Immediately require enemy within 20 horizontal units</td>
-<td><code>actions = "check:enemy_within:20:0, press:r:4"</code></td>
-</tr>
-<tr>
-<td>Turn away from opponent</td>
-<td><code>actions = "face:away_from_opponent"</code></td>
-</tr>
-<tr>
-<td>Up-B followed by 69 input frames of full opponent-directed drift</td>
-<td><code>actions = "up_b:4, drift:opponent:1:69"</code></td>
-</tr>
-<tr>
-<td>Run to 15 units inward from the opponent's ledge</td>
-<td><code>actions = "run_to_ledge:15:1:1:6:180"</code></td>
-</tr>
-<tr>
-<td>React to an enemy roll within 40 X / 12 Y</td>
-<td><code>reaction = "auto_roll:40:12"</code></td>
-</tr>
-</tbody>
-</table>
-<p><strong>Important:</strong> <code>grab:4</code> means <strong>range-check 4 horizontal units, then send one
-frame of Grab</strong>. It does not hold Grab for four frames. Use <code>press:r:4</code>,
-<code>hold:r:4</code> or <code>input:r:0:0:4</code> for a four-frame input hold.</p>
-<h2>File layout and basic rules</h2>
-<table>
-<thead>
-<tr>
-<th>Location / syntax</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>deployment/ultimate/kirby_assist/fighters/bowser.toml</code></td>
-<td>Bowser-only sections; use the corresponding fighter file for each character</td>
-</tr>
-<tr>
-<td><code>deployment/ultimate/kirby_assist/configs.toml</code></td>
-<td>Shared settings, menu appearance and generic editor templates</td>
-</tr>
-<tr>
-<td>Independent documents</td>
-<td>No assembled bundle, runtime include/import or legacy fallback</td>
-</tr>
-<tr>
-<td><code>[bowser.neutral.my_option]</code></td>
-<td><code>[FIGHTER.SLOT.UNIQUE_ID]</code>; use the fighter's file ID, such as <code>bowser</code>, <code>yoshi</code>, <code>lucina</code></td>
-</tr>
-<tr>
-<td><code>[bowser.settings]</code></td>
-<td>Fighter-specific policy values; exactly one settings section per fighter</td>
-</tr>
-<tr>
-<td><code>[settings]</code></td>
-<td>Shared startup settings in <code>configs.toml</code>; at most one</td>
-</tr>
-<tr>
-<td><code>[menu]</code></td>
-<td>Appearance preferences in <code>configs.toml</code>; at most one</td>
-</tr>
-<tr>
-<td><code>[template.my_starter]</code></td>
-<td>Named inert Training-editor starter; not automatically executed</td>
-</tr>
-<tr>
-<td><code># comment</code></td>
-<td>Whole-line or trailing comment; runtime rejects <code>#</code> inside a string value</td>
-</tr>
-<tr>
-<td><code>actions = "ACTION, ACTION, ACTION"</code></td>
-<td>One line, in execution order; no empty items or trailing comma</td>
-</tr>
-</tbody>
-</table>
-<p>Use lowercase canonical spelling and <code>true</code> / <code>false</code>. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. The central file accepts only
-<code>[settings]</code>, <code>[menu]</code> and <code>[template.id]</code>; fighter sections belong only in their
-fighter file. No runtime include/import syntax exists; files remain independently owned.
-Old <code>config.toml</code>, <code>config.txt</code>, <code>menu.json</code> and <code>[universal.settings]</code> are unsupported;
-there is no read fallback or automatic migration.</p>
-<p><strong>SLOT values:</strong> <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, <code>drop</code>, <code>x</code>, <code>y</code>,
-<code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code>, <code>l3</code>, <code>r3</code>.
-Aliases: <code>neutral_getup</code>, <code>jump_getup</code>, <code>roll_getup</code>, <code>getup_attack</code>, <code>ledge_drop</code>,
-<code>button_x</code>, <code>button-x</code>, <code>button_y</code>, <code>button-y</code>.
-L/R/ZL/ZR (including LZ/RZ aliases) section bindings and old universal X/Y binding sections are retired
-and rejected; they are not additional active button slots.</p>
-<pre><code class="language-ini">[bowser.neutral.example]
-name = &quot;Example ledge response&quot;
-default = false
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sequence syntax</title><style>*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#182c42;font:15px/1.6 system-ui,sans-serif}main{max-width:1500px;margin:28px auto;padding:28px;background:white;border:1px solid #d9e3ef;border-radius:16px}h1{font-size:30px;margin-top:0}h2{margin-top:32px;color:#174c68}h3{color:#235369}a{color:#006f87}code{background:#eaf2f6;border-radius:4px;padding:2px 5px;font:13px/1.6 ui-monospace,monospace}pre{background:#102a3c;color:#e7f5ff;padding:18px;overflow:auto;border-radius:10px}pre code{background:transparent;color:inherit;padding:0}table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0 26px}th{text-align:left;background:#123c52;color:white;padding:12px;vertical-align:top}td{border-bottom:1px solid #dbe6ed;padding:11px;vertical-align:top}tbody tr:nth-child(even){background:#f3f7fa}td:first-child{font-weight:600;min-width:165px}td code{overflow-wrap:anywhere}blockquote{border-left:4px solid #3b9aa4;margin-left:0;padding-left:16px;color:#43576b}.search{position:sticky;top:0;z-index:1;background:#edf2f7ed;backdrop-filter:blur(6px);padding:14px max(20px,calc((100vw - 1444px)/2));border-bottom:1px solid #c9d8e6;display:flex;align-items:center;gap:14px}input{width:min(700px,80vw);font:inherit;padding:10px 14px;border:1px solid #a6bece;border-radius:9px}.search span{font-size:13px;color:#38556c}tr[hidden]{display:none}@media(max-width:850px){main{padding:16px;margin:12px}table{display:block;overflow-x:auto}h1{font-size:24px}.search{padding:10px}td{min-width:180px}}@media print{body,main{background:white}main{border:0;padding:0;margin:0}.search{display:none}table{font-size:10px}td,th{padding:6px}pre{white-space:pre-wrap}h2{break-after:avoid}tr{break-inside:avoid}tr[hidden]{display:table-row}}</style></head><body><div class="search"><input id="query" type="search" aria-label="Filter reference rows" placeholder="Find a move, setting, syntax or example…"><span id="count"></span></div><main><h1>Sequence syntax</h1>
+<p>Recipes describe ordered controller inputs and checks. Use <a href="CONTROLS/#edit-and-save-a-recipe" data-source-href="CONTROLS.md#edit-and-save-a-recipe">Controls and editor</a> to author them in-game or edit the fighter TOML directly.</p>
+<pre><code class="language-toml">[kirby.neutral.practice_nair]
+name = &quot;Practice Nair&quot;
 start_delay = 0
-timeout = 120
-spatial_timeout = 60
-ground_only = false
-while_held = false
-actions = &quot;shield:4, grab:fighter_range_instant&quot;
+actions = &quot;short_hop:1, wait:5, nair:4&quot;
 </code></pre>
+<p>Place fighter sections in <code>fighters/&lt;profile&gt;.toml</code> using the exact <a href="FIGHTERS/#roster" data-source-href="FIGHTERS.md#roster">profile ID</a>. Manual ledge rows are <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, and <code>drop</code>. Button rows are <code>x</code>, <code>y</code>, <code>l3</code>, <code>r3</code>, <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, and <code>dpad_right</code>. Keep <code>actions</code> on one quoted line with comma-separated tokens. Use nonempty action tokens and keep <code>#</code> outside values.</p>
+<p>A press followed by the same held button is one continuous press unless a release separates them. For two distinct presses, use <code>press:a:1, wait:1, press:a:1</code>. Holds spend native progress and they do not encode move startup or recovery.</p>
 <h2>Sequence properties</h2>
 <table>
 <thead>
@@ -190,27 +60,22 @@ actions = &quot;shield:4, grab:fighter_range_instant&quot;
 </tr>
 <tr>
 <td><code>reaction</code></td>
-<td>Only <code>EVENT:MAX_X:MAX_Y</code> for the six automatic events below or <code>off</code>; omit for a manual recipe</td>
+<td><code>EVENT:MAX_X:MAX_Y</code> for a supported event. Omit for a manual recipe</td>
 <td>Observation trigger and distance limits</td>
 </tr>
 <tr>
 <td><code>builtin</code></td>
-<td>See built-in roles below</td>
+<td>See button assignments below</td>
 <td>Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay</td>
 </tr>
 <tr>
 <td><code>mode</code>, <code>activation</code></td>
-<td>Compatibility-only; see final section</td>
-<td>Not a current way to bind automatic helpers to gameplay buttons</td>
+<td>Compatibility metadata</td>
+<td>Use current button built-ins or authored actions</td>
 </tr>
 </tbody>
 </table>
-<p>Do not repeat properties in one section. Builtins do not require <code>start_delay</code>;
-if supplied it must be 0. Each document is limited to 512 KiB; startup aggregate is 4 MiB. The catalog limit is 2432
-parsed sequence/template entries, including at most 64 generic templates. Menu capacity is bounded per fighter/slot;
-each document is limited to 512 KiB and startup reads to 4 MiB aggregate.
-An editor Empty step has no text execution token; remove unused steps.</p>
-<h2>Parameters, directions and button names</h2>
+<h2>Parameters</h2>
 <table>
 <thead>
 <tr>
@@ -257,16 +122,7 @@ An editor Empty step has no text execution token; remove unused steps.</p>
 </tr>
 </tbody>
 </table>
-<p>Button aliases: <code>attack</code> = A; <code>special</code> = B; <code>jump</code> = X; <code>grab</code> = R;
-<code>shield</code> = ZR; <code>none</code> / <code>0</code> = no buttons. These are the mod's canonical
-controller inputs; your native controller mapping still matters.</p>
-<p>Direction aliases: <code>enemy</code>, <code>toward</code>, <code>towards</code>, <code>toward_opponent</code>, <code>towards_opponent</code>, <code>toward_enemy</code>,
-<code>towards_enemy</code> = <code>opponent</code>; <code>away</code>, <code>away_from_enemy</code> =
-<code>away_from_opponent</code>; <code>forward</code> = <code>facing</code>; <code>back</code> = <code>backward</code>;
-<code>toward_saved_ledge</code> = <code>saved_ledge</code>; <code>away_from_saved_ledge</code> = <code>away_from_ledge</code>.
-Ledge-relative directions require an acquired ledge anchor and are rejected
-inside onstage reaction recipes. Opponent/facing directions are suitable there.</p>
-<h2>Literal inputs, holds, release and repeated presses</h2>
+<h2>Literal inputs</h2>
 <table>
 <thead>
 <tr>
@@ -353,16 +209,8 @@ inside onstage reaction recipes. Opponent/facing directions are suitable there.<
 </tr>
 </tbody>
 </table>
-<p><code>wait_4</code>, <code>wait_4_frame</code>, <code>wait_4_frames</code> are aliases for <code>wait:4</code>.
-Unlimited hold syntax is separate: <code>input:...:0</code> and <code>shield:0</code> are invalid.
-<code>hold:BUTTONS</code> without F also parses as a one-frame hold; write F explicitly for
-clarity. Compatibility <code>4_frames</code> / <code>4_frame</code> / <code>until_motion_frame_4</code> still means duration,
-not an animation deadline. Float suffixes <code>_units</code>/<code>_unit</code>/<code>_percent</code> remain accepted;
-prefer plain distances and <code>50%</code> strengths.</p>
-<h2>Attack, special, jump and dodge shortcuts</h2>
-<p>Unless stated otherwise, append <code>[:F[:S]]</code>; default F=1 and S=1, S range 0–1.
-Directional shortcuts use facing-relative X. Native game state and input mapping
-determine the actual move; these are not forced move commands.</p>
+<p>Left and right stick horizontal references are independent. A zero-frame literal shield hold in compatibility input uses its existing until-manual behavior. Use the named <code>shield_until_manual</code> action for a new recipe.</p>
+<h2>Attacks, jumps, and dodges</h2>
 <table>
 <thead>
 <tr>
@@ -519,11 +367,7 @@ determine the actual move; these are not forced move commands.</p>
 </tr>
 </tbody>
 </table>
-<p>Examples of strength scaling: <code>actions = "side_special:4:50%"</code>.
-Use <code>press:a+x:F</code> or <code>controller_input</code> for explicit simultaneous combinations.
-Turnaround prefixes belong to the shortcut family, not arbitrary tokens such as
-<code>turnaround_walk</code>. Plain <code>grab</code> is the separate range syntax below.</p>
-<h2>Facing, movement and range</h2>
+<h2>Facing, movement, and range</h2>
 <table>
 <thead>
 <tr>
@@ -620,11 +464,7 @@ Turnaround prefixes belong to the shortcut family, not arbitrary tokens such as
 </tr>
 </tbody>
 </table>
-<p>Grab aliases: <code>grab:no_range_check</code>, <code>grab:unverified</code>, <code>grab_no_range_check</code>
-= unchecked; <code>grab:range_verified</code>, <code>grab:verified</code>, <code>grab_range_verified</code>
-= waiting fighter-range check. Numeric/fighter-range checks do not themselves
-prove vulnerability, front-facing geometry or native grab availability.</p>
-<h2>Instant conditions and explicit condition waits</h2>
+<h2>Conditions and waits</h2>
 <table>
 <thead>
 <tr>
@@ -656,13 +496,8 @@ prove vulnerability, front-facing geometry or native grab availability.</p>
 </tr>
 </tbody>
 </table>
-<p>Boolean CONDITION values: <code>self_grounded</code>, <code>self_airborne</code>, <code>enemy_grounded</code>,
-<code>enemy_airborne</code>, <code>enemy_shielding</code>, <code>enemy_not_shielding</code>, <code>enemy_in_front</code>,
-<code>enemy_behind</code>. Distance conditions: <code>enemy_within</code>, <code>enemy_outside</code>.
-With WAIT=0, failure cancels the remaining sequence immediately; success continues
-in that observation. A positive WAIT deliberately waits up to that many native
-frames. Example: <code>actions = "check:enemy_shielding:8, press:r:4"</code>.</p>
-<h2>Facing conditionals: no turning or decision-wait frames</h2>
+<p>Boolean conditions are <code>self_grounded</code>, <code>self_airborne</code>, <code>enemy_grounded</code>, <code>enemy_airborne</code>, <code>enemy_shielding</code>, <code>enemy_not_shielding</code>, <code>enemy_in_front</code>, and <code>enemy_behind</code>. A failed immediate check cancels the remaining tape. A positive wait spends up to the specified native frames.</p>
+<h2>Facing branches</h2>
 <table>
 <thead>
 <tr>
@@ -697,603 +532,40 @@ frames. Example: <code>actions = "check:enemy_shielding:8, press:r:4"</code>.</p
 </tr>
 </tbody>
 </table>
-<pre><code class="language-ini">[bowser.neutral.facing_example]
-start_delay = 0
-actions = &quot;if_facing_opponent, press:r:4, else_facing, up_b:4, end_facing&quot;
+<p>Use one optional else per block. Blocks cannot nest. Branches choose inputs without turning the fighter. Use <code>face:DIR</code> for an explicit turn.</p>
+<pre><code class="language-toml">actions = &quot;if_facing_opponent, press:r:4, else_facing, up_b:4, end_facing&quot;
 </code></pre>
-<p>Blocks cannot nest. Opponent-facing conditions use the current opponent when
-evaluated; ledge-facing conditions retain their sequence-start reference.
-These choose a branch; <code>face:DIR</code> is the separate action that actually turns.</p>
-<h2>Current automatic reactions</h2>
-<p>Use <code>reaction = "EVENT:MAX_X:MAX_Y"</code>. Distances are 0–100 world units.
-MAX_Y is the absolute vertical difference <strong>between the fighters</strong>, not height
-above stage. Equal-height platforms can therefore have a difference of 0;
-MAX_Y=0 does not prove that either fighter is grounded.</p>
-<table>
-<thead>
-<tr>
-<th>EVENT</th>
-<th>Example</th>
-<th>Controlled by / meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>auto_roll</code></td>
-<td><code>reaction = "auto_roll:40:12"</code></td>
-<td>Auto react; enemy forward/back roll</td>
-</tr>
-<tr>
-<td><code>auto_spot_dodge</code></td>
-<td><code>reaction = "auto_spot_dodge:35:12"</code></td>
-<td>Auto react; enemy spot dodge</td>
-</tr>
-<tr>
-<td><code>auto_air_dodge</code></td>
-<td><code>reaction = "auto_air_dodge:40:24"</code></td>
-<td>Auto react; enemy air dodge</td>
-</tr>
-<tr>
-<td><code>auto_shield_grab</code></td>
-<td><code>reaction = "auto_shield_grab:25:10"</code></td>
-<td>Automatic grabs; shielded front grab against vulnerable/grabbable target</td>
-</tr>
-<tr>
-<td><code>auto_grab_dodged</code></td>
-<td><code>reaction = "auto_grab_dodged:35:12"</code></td>
-<td>Grab avoidance; follow-up after the assisted grab dodge</td>
-</tr>
-<tr>
-<td><code>auto_shield_backup</code></td>
-<td><code>reaction = "auto_shield_backup:25:15"</code></td>
-<td>Automatic grabs; configured shield backup when the grab does not qualify</td>
-</tr>
-</tbody>
-</table>
-<pre><code class="language-ini">[bowser.roll.auto_roll_example]
-name = &quot;Roll punish example&quot;
+<h2>Reaction recipes</h2>
+<p>Add <code>reaction = "EVENT:MAX_X:MAX_Y"</code> to associate one tape with a supported automatic event. See <a href="ASSISTS/#reaction-rules" data-source-href="ASSISTS.md#reaction-rules">reaction rules</a> for the six events and their admission. Omit <code>reaction</code> for manual choices.</p>
+<pre><code class="language-toml">[bowser.roll.practice_reaction]
+name = &quot;Practice roll response&quot;
 start_delay = 0
-timeout = 240
 reaction = &quot;auto_roll:40:12&quot;
 actions = &quot;up_b:4, drift:opponent:1:69&quot;
 </code></pre>
-<p><code>auto_grab</code> is retired and is not an accepted reaction event. Automatic grabs
-start only while shielding (<code>GUARD_ON</code> with grab readiness, or <code>GUARD</code>) against
-a qualifying front target; no unshielded approach is started.</p>
-<p>Only one recipe per automatic event per fighter. The slot stores the recipe;
-the reaction field establishes its trigger. Other fighters need their own
-roll/spot/air-dodge and grab-dodge follow-up recipes; no Bowser template is
-implicitly inherited. A missing shield backup means no backup attack.
-Ledge-trap activation disables ordinary automatic punishes. Safety, native
-readiness, target validity and the single committed-input owner still apply.
-Raw recipe inputs retain their native character/move restrictions.</p>
-<h2>Retired reaction syntax</h2>
-<p>Reaction grammar is always <code>EVENT:MAX_X:MAX_Y</code>: the six <code>auto_*</code> events above
-and <code>off</code> are supported. <code>off:30:12</code> parses as disabled; bare <code>off</code> is rejected.
-Old trigger tokens, seven/eight-field reactions (including long forms of
-<code>auto_*</code>) and SpotPunish bindings are rejected. Omit <code>reaction</code> for a manual
-recipe. Saving a disabled recipe omits <code>reaction</code>. The automatic-event editor
-keeps its event fixed and edits maximum range and height; it has no
-RollRead/SpotPunish rows or reaction-toggle controls.</p>
-<p>There are no reaction minimum-range, own-state, enemy-side, numeric-priority or
-toggle controls. Old files are not automatically converted. Reauthor meaningful
-actions, checks and explicit condition branches in a supported recipe; old
-crossing/vulnerability semantics have no lossless automatic conversion.</p>
-<h2>Generic Training templates and built-in button roles</h2>
-<pre><code class="language-ini">[template.quick_shield]
-name = &quot;Four-frame shield&quot;
-start_delay = 0
-actions = &quot;shield:4&quot;
-</code></pre>
-<p>Templates may contain actions, timings and <code>ground_only</code>. No active reaction, <code>default=true</code>,
-mode, builtin or <code>while_held=true</code>. They appear in the Training editor's generic
-template picker; choosing one copies its recipe into your fighter's sequence.</p>
-<pre><code class="language-ini">[yoshi.x.short_hop_button]
-name = &quot;Short hop button&quot;
+<p>The editor exposes the selected event's maximum X distance, height, and response tape. Legacy priority, side, minimum-range, and long-form reaction fields are rejected.</p>
+<h2>Button assignments and templates</h2>
+<pre><code class="language-toml">[yoshi.x.practice_hop]
+name = &quot;Short hop&quot;
 start_delay = 0
 actions = &quot;short_hop:1&quot;
 default = true
 </code></pre>
-<p>Current visible built-ins are <strong>Default</strong>, <strong>Ledge trump</strong>, <strong>L mode swap</strong> and
-<strong>Counter</strong> (Lucina-only admission). Serialized tokens are <code>normal</code>,
-<code>ledge_trump</code>, <code>l_mode_swap</code> and <code>counter_hold</code>; <code>__normal_button</code> is the
-stable Default identity, not a short-hop tape. R3 defaults to L mode swap and
-other empty slots to Default, after saved defaults/manual recipes resolve.</p>
-<p>Known retired built-ins <code>short_hop</code>, <code>auto_defense_hold</code>,
-<code>auto_defense_toggle</code>, <code>auto_spacing</code> and <code>auto_spacing_toggle</code> are
-rejected. Use <code>actions = "short_hop:1"</code> for literal jump input and L mode swap
-for spacing. Universal held-defense is dormant; active ledge guard/OOS are
-separate. <code>Builtin::AutoSpacing</code> and <code>AutoSpacingToggle</code> variants were removed;
-active L-selected spacing is unchanged. Loadable but not fresh picker choices: <code>ledge_assist</code>, <code>turbo_teabag</code>,
-<code>counter_toggle</code>. Saved-name rejection does not remove every corresponding API field.</p>
-<p><code>mode</code>/<code>activation</code> remains compatibility-only, not generic live button-to-mode
-admission. Trigger/universal X/Y headers are rejected;
-<a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">migrate explicitly</a>.
-Do not combine builtins with actions or infer native move acceptance from a label.</p>
-<h2>Fighter-setting keys</h2>
-<p>Place under <code>[FIGHTER.settings]</code>; omit a key to retain its default. Numbers here
-are ordinary decimal numbers, <strong>not percentage strings</strong>. Booleans use true/false.
-Detailed meanings and fighter restrictions: <a href="FIGHTER_SETTINGS.md">fighter settings</a>.
-Seven retired punish/roll keys are rejected in saved fighter settings, despite
-reserved schema positions. Remove them explicitly; tune current recipes through
-<code>reaction = "auto_*:X:Y"</code> instead.</p>
-<pre><code class="language-ini">[yoshi.settings]
-grab_dodge_default = true
-out_of_shield_default = true
+<p>A button recipe can set <code>while_held = true</code> to repeat its tape. For a built-in, use <code>builtin = "normal"</code>, <code>"ledge_trump"</code>, <code>"l_mode_swap"</code>, or <code>"counter_hold"</code>. Default uses stable ID <code>__normal_button</code>. Omit actions and active reaction/loop settings from a built-in entry. Older compatible <code>ledge_assist</code>, <code>turbo_teabag</code>, and <code>counter_toggle</code> entries still load. <a href="CONTROLS/#controller-layouts" data-source-href="CONTROLS.md#controller-layouts">Controls</a></p>
+<p>Put generic recipe starters in <code>configs.toml</code>. Use <strong>Step tools → Copy recipe / use template…</strong> to apply one to a fighter. Templates can hold timings, actions and <code>ground_only</code>. Keep default, mode, built-in, active reaction, and held-loop out of a template.</p>
+<pre><code class="language-toml">[template.quick_shield]
+name = &quot;Four-frame shield&quot;
+start_delay = 0
+actions = &quot;shield:4&quot;
 </code></pre>
-<p>The table is cross-checked against the parser by <code>sequence_syntax_reference</code>.
-For defaults, prerequisites and interpretation, use the canonical
-<a href="FIGHTER_SETTINGS.md#tuning-schema-and-accepted-keys">fighter reference</a>.
-Auto Walk has one startup toggle and separate 0–100 manual movement caps.
-Attacks and authored recipes bypass it.</p>
-<table>
-<thead>
-<tr>
-<th>Key</th>
-<th>Values</th>
-<th>Menu meaning / scope</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>auto_walk_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto Walk at startup; all fighters</td>
-</tr>
-<tr>
-<td><code>auto_walk_ledge_percent</code></td>
-<td>0–100</td>
-<td>Auto Walk: ledge stick cap %; all fighters</td>
-</tr>
-<tr>
-<td><code>auto_walk_spacing_percent</code></td>
-<td>0–100</td>
-<td>Auto Walk: spacing stick cap %; all fighters</td>
-</tr>
-<tr>
-<td><code>grab_range</code></td>
-<td>1–60</td>
-<td>Grab reach estimate; all fighters</td>
-</tr>
-<tr>
-<td><code>stand_distance</code></td>
-<td>1–150</td>
-<td>Auto Walk: ledge stop distance; all fighters</td>
-</tr>
-<tr>
-<td><code>grab_dodge_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Grab avoidance at startup; all fighters</td>
-</tr>
-<tr>
-<td><code>out_of_shield_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Automatic grabs at startup; all fighters</td>
-</tr>
-<tr>
-<td><code>grab_dodge_lookahead</code></td>
-<td>1–8</td>
-<td>Grab dodge forecast frames; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_warning_x</code></td>
-<td>0–100</td>
-<td>Shield: warning X; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_warning_y</code></td>
-<td>0–100</td>
-<td>Shield: warning Y; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_body_half_width</code></td>
-<td>0–40</td>
-<td>Shield: body half-width; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_body_height</code></td>
-<td>0–60</td>
-<td>Shield: body height; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_body_half_depth</code></td>
-<td>0–40</td>
-<td>Shield: body half-depth; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_forecast</code></td>
-<td>0–10</td>
-<td>Shield: forecast frames; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_hold</code></td>
-<td>0–20</td>
-<td>Shield: release-tail frames; all fighters</td>
-</tr>
-<tr>
-<td><code>grab_dodge_padding</code></td>
-<td>0–30</td>
-<td>Grab dodge: body padding; all fighters</td>
-</tr>
-<tr>
-<td><code>grab_dodge_height</code></td>
-<td>0–60</td>
-<td>Grab dodge: height tolerance; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_half_width</code></td>
-<td>0–30</td>
-<td>Tech probes: half-width; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_floor_origin</code></td>
-<td>0–40</td>
-<td>Tech probes: floor origin Y; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_wall_low</code></td>
-<td>0–40</td>
-<td>Tech probes: low wall Y; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_wall_mid</code></td>
-<td>0–40</td>
-<td>Tech probes: middle wall Y; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_wall_high</code></td>
-<td>0–60</td>
-<td>Tech probes: high wall Y; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_ceiling_origin</code></td>
-<td>0–60</td>
-<td>Tech probes: ceiling origin Y; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_floor_padding</code></td>
-<td>0–15</td>
-<td>Tech probes: floor extra reach; all fighters</td>
-</tr>
-<tr>
-<td><code>tech_ceiling_padding</code></td>
-<td>0–15</td>
-<td>Tech probes: ceiling extra reach; all fighters</td>
-</tr>
-<tr>
-<td><code>crouch_range</code></td>
-<td>0–150</td>
-<td>Kirby crouch: proximity X; Kirby only</td>
-</tr>
-<tr>
-<td><code>crouch_height</code></td>
-<td>0–100</td>
-<td>Kirby crouch: proximity Y; Kirby only</td>
-</tr>
-<tr>
-<td><code>shield_scan_x</code></td>
-<td>1–300</td>
-<td>Shield: scan X cutoff; all fighters</td>
-</tr>
-<tr>
-<td><code>shield_scan_y</code></td>
-<td>1–300</td>
-<td>Shield: scan Y cutoff; all fighters</td>
-</tr>
-<tr>
-<td><code>auto_grab_close_range</code></td>
-<td>0–150</td>
-<td>Automatic grab: shielded range; all fighters</td>
-</tr>
-<tr>
-<td><code>reflect_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto-reflect at startup; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>reflect_startup</code></td>
-<td>6–30</td>
-<td>Reflect: startup frames; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>reflect_margin</code></td>
-<td>0–8</td>
-<td>Reflect: early margin; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>reflect_max_hold</code></td>
-<td>6–120</td>
-<td>Reflect: maximum hold frames; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>reflect_half_width</code></td>
-<td>1–30</td>
-<td>Reflect: body half-width; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>reflect_height</code></td>
-<td>1–60</td>
-<td>Reflect: body height; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>reflect_half_depth</code></td>
-<td>1–30</td>
-<td>Reflect: body half-depth; Game &amp; Watch only</td>
-</tr>
-<tr>
-<td><code>tilt_turn_down</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Tilt face: down; all fighters</td>
-</tr>
-<tr>
-<td><code>tilt_turn_forward</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Tilt face: forward; all fighters</td>
-</tr>
-<tr>
-<td><code>tilt_turn_up</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Tilt face: up; all fighters</td>
-</tr>
-<tr>
-<td><code>counter_startup</code></td>
-<td>1–30</td>
-<td>Counter: startup frames; Lucina only</td>
-</tr>
-<tr>
-<td><code>counter_margin</code></td>
-<td>0–10</td>
-<td>Counter: early margin; Lucina only</td>
-</tr>
-<tr>
-<td><code>counter_half_width</code></td>
-<td>1–30</td>
-<td>Counter: body half-width; Lucina only</td>
-</tr>
-<tr>
-<td><code>counter_height</code></td>
-<td>1–60</td>
-<td>Counter: body height; Lucina only</td>
-</tr>
-<tr>
-<td><code>counter_half_depth</code></td>
-<td>1–30</td>
-<td>Counter: body half-depth; Lucina only</td>
-</tr>
-<tr>
-<td><code>counter_aim_after_activation</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Counter: aim after activation; Lucina only</td>
-</tr>
-<tr>
-<td><code>auto_spacing_minimum_distance</code></td>
-<td>0–150</td>
-<td>Spacing: retreat below this gap; all fighters</td>
-</tr>
-<tr>
-<td><code>auto_di_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto DI (experimental); all fighters</td>
-</tr>
-<tr>
-<td><code>auto_sdi_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto SDI (experimental); all fighters</td>
-</tr>
-<tr>
-<td><code>auto_spacing_engagement_height</code></td>
-<td>0–100</td>
-<td>Spacing: attack engagement height</td>
-</tr>
-<tr>
-<td><code>auto_spacing_engagement_range</code></td>
-<td>0–150</td>
-<td>Spacing: attack horizontal gap; all fighters</td>
-</tr>
-<tr>
-<td><code>auto_spacing_ground_retreat_stick</code></td>
-<td>0–1</td>
-<td>Spacing: max ground retreat stick %; all fighters</td>
-</tr>
-<tr>
-<td><code>auto_spacing_air_retreat_stick</code></td>
-<td>0–1</td>
-<td>Spacing: max air retreat stick %; all fighters</td>
-</tr>
-</tbody>
-</table>
-<p>Tilt settings are independent of ledge choices; current Tilt face admission remains separate:</p>
-<pre><code class="language-ini">[kirby.settings]
-tilt_turn_down = true
-tilt_turn_forward = true
-tilt_turn_up = true
-</code></pre>
-<h2>Shared startup keys</h2>
-<p>Use <code>[settings]</code> for startup preferences, not recipes or fighter
-Auto-react ranges. Compatibility flags do not create active menu bindings.</p>
-<pre><code class="language-ini">[settings]
-enabled = true
-control_layout = &quot;default&quot;
-auto_tech = true
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Key(s)</th>
-<th>Value syntax / accepted bounds</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>enabled</code>, <code>auto_mash</code>, <code>auto_tech</code>, <code>takeover</code></td>
-<td><code>true</code> / <code>false</code></td>
-</tr>
-<tr>
-<td><code>autopilot_shield</code>, <code>down_tilt_trip_smash</code>, <code>kirby_fair1_smash</code></td>
-<td><code>true</code> / <code>false</code>; helpers retain their fighter/scope restrictions</td>
-</tr>
-<tr>
-<td><code>auto_sdi</code>, <code>auto_spot_dodge</code>, <code>auto_di</code></td>
-<td><code>true</code> / <code>false</code></td>
-</tr>
-<tr>
-<td><code>control_layout</code></td>
-<td><code>default</code> / <code>brother</code></td>
-</tr>
-<tr>
-<td><code>auto_di_mode</code></td>
-<td><code>survival</code>, <code>adaptive</code>, <code>escape</code>; current adaptive shares survival behavior</td>
-</tr>
-<tr>
-<td><code>auto_di_survival_speed</code></td>
-<td>Finite 0.1–30; retained legacy threshold, no longer switches adaptive modes</td>
-</tr>
-<tr>
-<td><code>player_index</code></td>
-<td>Integer 0–7; selected physical controller (<code>npad_id</code> is rejected)</td>
-</tr>
-<tr>
-<td><code>diagnostic_assistance_enabled</code>, <code>diagnostic_menu_enabled</code>, <code>diagnostic_master_switch_enabled</code>, <code>diagnostic_recording_enabled</code>, <code>diagnostic_attack_tracking_enabled</code></td>
-<td><code>true</code> / <code>false</code>; diagnostic-only switches, each defaults to <code>false</code></td>
-</tr>
-<tr>
-<td><code>battle_log_enabled</code></td>
-<td>Boolean; default <code>true</code>; records copied callback samples in RAM</td>
-</tr>
-<tr>
-<td><code>battle_log_max_mib</code></td>
-<td>Integer 1–24; default <code>18</code>; capture-size limit in MiB, including the header</td>
-</tr>
-<tr>
-<td><code>tech_lookahead_frames</code></td>
-<td>Finite 1–5</td>
-</tr>
-<tr>
-<td><code>tech_cooldown_frames</code></td>
-<td>Integer 0–65535</td>
-</tr>
-<tr>
-<td><code>sequence_input_delay_frames</code></td>
-<td>Integer 0–120; subtract from sequence acquisition delay without shortening input holds</td>
-</tr>
-<tr>
-<td><code>auto_turn_tilts_active</code></td>
-<td><code>true</code> / <code>false</code>; retired misspelling is rejected</td>
-</tr>
-<tr>
-<td><code>auto_turn_tilts_c_stick_tilt_mapping</code></td>
-<td><code>true</code> / <code>false</code>; default <code>false</code>; declares that the game's C-stick mapping is Tilt Attack</td>
-</tr>
-<tr>
-<td><code>auto_turn_tilts</code></td>
-<td>Comma-separated <code>down</code>, <code>forward</code>, <code>up</code> (or <code>none</code>); selects active tilt directions</td>
-</tr>
-<tr>
-<td><code>ledge_trap</code>, <code>ledge_drop_defense</code>, <code>auto_walk</code></td>
-<td><code>true</code> / <code>false</code></td>
-</tr>
-<tr>
-<td><code>auto_walk_ledge_percent</code>, <code>auto_walk_spacing_percent</code></td>
-<td>Finite 0–100; manual movement caps in the corresponding held mode</td>
-</tr>
-<tr>
-<td><code>ledge_stand_distance</code></td>
-<td>Finite 2–15</td>
-</tr>
-<tr>
-<td><code>ledge_grab_button</code></td>
-<td><code>R</code>, <code>L</code>, <code>ZL</code></td>
-</tr>
-<tr>
-<td><code>turbo_walk_strength</code></td>
-<td>Finite 0.05–0.6; horizontal creep amount for the selected Turbo t-bag built-in</td>
-</tr>
-</tbody>
-</table>
-<p>Known retired shared settings are rejected rather than ignored. This includes
-old mash cadence, combo, duck, D-pad/turbo switches, compiled ledge timing/range
-selectors, <code>ledge_throw_outward</code>, <code>tech_debug</code> and the misspelled
-<code>auto_turn_tilit_active</code>. Use the canonical <code>auto_turn_tilts_active</code> key.
-The exact <a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">migration list</a>
-lists rejected saved names; it does not preserve rich reaction grammar. Unknown
-keys also fail. <code>config.txt</code> is not read; absent shared settings use Rust defaults.</p>
-<h2>Menu appearance settings</h2>
-<p><code>[menu]</code> shares <code>configs.toml</code> with <code>[settings]</code> and templates. Omitted fields
-use Rust defaults. Menu saves update only this table, preserve settings/templates
-and unknown structured menu/template values, and refuse malformed existing TOML.
-External central-file transfers instead replace the entire file. There is no
-separate menu JSON source or menu-only transfer.</p>
-<pre><code class="language-toml">[menu]
-theme = 0
-scale = 100
-text_size = 16
-anchor = 0
-show_help = true
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Key</th>
-<th>Type / accepted bounds</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>theme</code></td>
-<td>Integer 0–4: Teal, Blue, Amber, Violet, High contrast</td>
-</tr>
-<tr>
-<td><code>scale</code></td>
-<td>Integer 50–200</td>
-</tr>
-<tr>
-<td><code>text_size</code></td>
-<td>Integer 12–24</td>
-</tr>
-<tr>
-<td><code>anchor</code></td>
-<td>Integer 0–4: top-left, top-right, bottom-left, bottom-right, center</td>
-</tr>
-<tr>
-<td><code>offset_x</code>, <code>offset_y</code></td>
-<td>Integer 0–40</td>
-</tr>
-<tr>
-<td><code>opacity</code></td>
-<td>Integer 35–100</td>
-</tr>
-<tr>
-<td><code>width</code></td>
-<td>Integer 240–1200</td>
-</tr>
-<tr>
-<td><code>height</code></td>
-<td>Integer 360–680</td>
-</tr>
-<tr>
-<td><code>position_x</code></td>
-<td>Integer 0–800</td>
-</tr>
-<tr>
-<td><code>position_y</code></td>
-<td>Integer 0–360</td>
-</tr>
-<tr>
-<td><code>rounding</code></td>
-<td>Integer 0–24</td>
-</tr>
-<tr>
-<td><code>show_help</code></td>
-<td>Boolean</td>
-</tr>
-</tbody>
-</table>
-<p>Numeric menu values are clamped to these bounds. <code>compact</code> is not a current
-setting: it is ignored as an unknown extension and is not generated by saves.
-Do not put appearance keys in <code>[settings]</code> or fighter settings.</p>
-<h2>Validate before uploading</h2>
+<h2>Validate a file</h2>
 <pre><code class="language-sh">python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.toml
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 </code></pre>
-<p>The second validates the independent central and fighter documents. Neither
-command builds/uploads the Switch mod; parser success is not native acceptance, a hit or correct match timing.</p></main><script>const input=document.getElementById('query'),rows=[...document.querySelectorAll('tbody tr')],count=document.getElementById('count');function filter(){const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let visible=0;for(const row of rows){const text=row.textContent.toLowerCase();row.hidden=!terms.every(term=>text.includes(term));if(!row.hidden)visible++;}count.textContent=visible+' / '+rows.length+' rows';}input.addEventListener('input',filter);filter();</script></body></html>
+<p>The first checks one fighter. The second checks the central file and fighter catalog with the same parser. Use <a href="SETTINGS_REFERENCE/" data-source-href="SETTINGS_REFERENCE.md">Settings</a> for shared, fighter, and appearance keys.</p></main><script>const input=document.getElementById('query'),rows=[...document.querySelectorAll('tbody tr')],count=document.getElementById('count');function filter(){const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let visible=0;for(const row of rows){const text=row.textContent.toLowerCase();row.hidden=!terms.every(term=>text.includes(term));if(!row.hidden)visible++;}count.textContent=visible+' / '+rows.length+' rows';}input.addEventListener('input',filter);filter();
+if (window.location.protocol === 'file:') {
+  for (const link of document.querySelectorAll('[data-source-href]')) {
+    link.href = link.dataset.sourceHref;
+  }
+}
+</script></body></html>

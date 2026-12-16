@@ -68,7 +68,8 @@ fn target(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
         rate: 1.,
         position: [x, y],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
+        velocity: [0.; 2],
+        air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(60.),
     });
@@ -183,7 +184,7 @@ fn actionable_idle_and_moving_targets_do_not_start_automatic_punishes() {
             let mut ts = target(enemy_status, 5., 0.);
             let enemy = ts[0].as_mut().unwrap();
             enemy.actionable_in = Some(0.);
-            enemy.velocity_x = velocity;
+            enemy.velocity[0] = velocity;
             let c = own(status::GUARD, 0.);
             assert_eq!(sample(&mut tool, c, ts, true, false).owned, 0);
             assert!(!tool.grab_delivery_pending());
@@ -459,7 +460,9 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     assert!(!engine.preempt_automatic_grab(
         true,
         &rules,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
         lc(own(kirby_assist_core::fighters::native_states::GUARD, 1.)),
+        [true; 3],
         &target(kirby_assist_core::fighters::native_states::ESCAPE_F, 5., 0.),
         None,
         &mut tool,
@@ -621,17 +624,16 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
 }
 
 #[test]
-fn replay_shield_priority_uses_only_a_ready_faster_punish() {
+fn replay_shield_grab_takes_priority_over_a_ready_backup() {
     use kirby_assist_core::fighters::native_states::GUARD;
     let backup = recipe("auto_shield_backup", 20., 12., "up_b:4,drift:opponent:1:69");
-    for (fastest, ready, expected) in [(true, true, MAPPER_B), (false, true, MAPPER_R), (true, false, MAPPER_R)] {
+    for (distance, expected) in [(6., MAPPER_R), (15., MAPPER_B)] {
         let mut tool = OutOfShield::new();
-        let mut c = own(GUARD, 0.);
-        c.can_up_special = ready;
-        let out = tool.sample_automatic_prioritized(
-            true, c, lc(c), target(0, 6., 0.), None, true, 10., Some(12.),
+        let c = own(GUARD, 0.);
+        let out = tool.sample_automatic_configured(
+            true, c, lc(c), target(0, distance, 0.), None, true, 10., Some(12.),
             AssistSettings { fighter_kind: c.kind, ..Default::default() },
-            AutomaticConfig { shield_grab: None, backup: Some(&backup) }, fastest,
+            AutomaticConfig { shield_grab: None, backup: Some(&backup) },
         );
         assert_eq!(out.requested & (MAPPER_B | MAPPER_R), expected);
     }
@@ -643,6 +645,6 @@ fn replay_grab_rejects_even_slow_crossovers_at_point_blank_range() {
     let mut c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
     c.can_up_special = false;
     let mut ts = target(0, 0.005, 0.);
-    ts[0].as_mut().unwrap().velocity_x = -0.001;
+    ts[0].as_mut().unwrap().velocity[0] = -0.001;
     assert_eq!(sample(&mut tool, c, ts, true, false).requested, 0);
 }

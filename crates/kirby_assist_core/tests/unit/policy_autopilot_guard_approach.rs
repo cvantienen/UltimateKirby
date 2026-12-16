@@ -72,3 +72,17 @@ fn extended_and_descending_hitboxes_are_seen_without_close_roots() {
         }
     ));
 }
+#[test]
+fn active_geometry_forecasts_source_fall_and_defender_fall() {
+    use crate::shared::observations::gameplay::AirPhysics;
+    let air = AirPhysics::new(0.4, 3.);
+    let hit = Hitbox { start: [0., 23., 0.], end: [0., 23., 0.], radius: 1., velocity: [0.; 2] };
+    let envelope = Envelope::default();
+    assert!(active_hitbox_contact([0.; 3], [0.; 2], hit, envelope).is_none());
+    let contact = active_hitbox_contact_with_air([0.; 3], [0.; 2], hit, envelope, [None, air]).unwrap();
+    assert!((4.4..4.5).contains(&contact.in_frames));
+    assert!(active_hitbox_contact_with_air([0.; 3], [0.; 2], hit, envelope, [air, air]).is_none());
+
+    let low = Hitbox { start: [0., 17., 0.], end: [0., 17., 0.], ..hit };
+    assert!(active_hitbox_contact_with_air([0., 22., 0.], [0.; 2], low, envelope, [air, None]).is_some());
+}

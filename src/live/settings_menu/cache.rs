@@ -15,13 +15,19 @@ pub(super) struct ResolvedSettings {
     pub(super) recipe_revision: Option<u64>,
     /// Active preview slot used to produce `settings`.
     pub(super) preview: Option<PresetSlot>,
+    pub(super) uses_drafts: bool,
 }
 impl ResolvedSettings {
+    pub(super) fn invalidate(&mut self) {
+        self.recipe_revision = None;
+    }
+
     /// Checks all cache-key components against the current selection.
     fn is_current(&self, selection: &MenuSelection) -> bool {
         self.choices == Some(selection.choices)
             && self.recipe_revision == Some(selection.recipe_revision)
             && self.preview == selection.preview_slot
+            && self.uses_drafts == selection.uses_recipe_drafts()
     }
     /// Recomputes effective settings only when the selection cache key changes.
     pub(super) fn refresh(
@@ -37,6 +43,7 @@ impl ResolvedSettings {
         self.choices = Some(selection.choices);
         self.recipe_revision = Some(selection.recipe_revision);
         self.preview = selection.preview_slot;
+        self.uses_drafts = selection.uses_recipe_drafts();
     }
 }
 
@@ -47,8 +54,13 @@ pub(super) struct RuleCache {
     pub(super) stamp: Option<(i32, u64)>,
     /// Owned resolved rules for the current cache stamp.
     pub(super) rules: Option<Box<kirby_assist_core::policies::reaction_rules::Resolved>>,
+    pub(super) uses_drafts: bool,
 }
 impl RuleCache {
+    pub(super) fn invalidate(&mut self) {
+        self.stamp = None;
+    }
+
     /// Returns rules only when both fighter and revision match the cache stamp.
     pub(super) fn get(
         &self,
@@ -69,14 +81,12 @@ impl RuleCache {
         selection: &mut MenuSelection,
         options: &MenuPresets,
     ) {
-        if self.stamp != Some((kind, selection.recipe_revision)) {
+        if self.stamp != Some((kind, selection.recipe_revision))
+            || self.uses_drafts != selection.uses_recipe_drafts()
+        {
             self.stamp = Some((kind, selection.recipe_revision));
-            let resolved = if selection.has_reactions {
-                selection.resolve_reactions(options)
-            } else {
-                Ok(Default::default())
-            };
-            self.rules = match resolved {
+            self.uses_drafts = selection.uses_recipe_drafts();
+            self.rules = match selection.resolve_reactions(options) {
                 Ok(r) if r.len > 0 => Some(Box::new(r)),
                 Ok(_) => None,
                 Err(e) => {

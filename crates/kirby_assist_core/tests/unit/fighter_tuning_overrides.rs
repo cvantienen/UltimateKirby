@@ -1,24 +1,25 @@
 use super::*;
 use crate::sequence_config::{persist, Catalog};
 #[test]
-fn retreat_stick_settings_round_trip_and_display_as_percentages() {
+fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_ground_retreat_stick", "0.35").unwrap();
     tuning.set("auto_spacing_air_retreat_stick", "0").unwrap();
     tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
+    tuning.set("auto_spacing_retreat_forecast", "6.5").unwrap();
     let saved = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::KIRBY, tuning).unwrap();
     let catalog = Catalog::parse(&saved).unwrap();
     let loaded = catalog.tuning[&crate::fighters::fighter_kinds::KIRBY];
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
-    assert_eq!(config.ground_retreat_stick, 0.35);
     assert_eq!(config.air_retreat_stick, 0.);
     assert_eq!(config.engagement_height, 7.5);
+    assert_eq!(config.escape_frames, 6.5);
     assert_eq!(Tuning::default().auto_spacing(crate::fighters::fighter_kinds::YOSHI).air_retreat_stick, 1.);
-    for key in ["auto_spacing_ground_retreat_stick", "auto_spacing_air_retreat_stick"] {
-        for invalid in ["-0.01", "1.01", "NaN", "inf"] {
-            assert!(Tuning::default().set(key, invalid).is_err());
-        }
+    for invalid in ["-0.01", "1.01", "NaN", "inf"] {
+        assert!(Tuning::default().set("auto_spacing_air_retreat_stick", invalid).is_err());
+    }
+    for invalid in ["-0.01", "10.01", "NaN", "inf"] {
+        assert!(Tuning::default().set("auto_spacing_retreat_forecast", invalid).is_err());
     }
     let p = crate::fighters::fighter_profiles::presets::MenuPresets::default();
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
@@ -30,8 +31,9 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
         if label == "Spacing: estimated cross-axis coverage (units)" && value == "7.5 units [custom]"
     )));
     let body = panel.body.join("\n");
-    assert!(body.contains("Spacing: max ground retreat stick %: 35%"), "{body}");
+    assert!(!body.contains("Spacing: legacy ground retreat"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
+    assert!(body.contains("Spacing: air retreat forecast: 6.5 frames"), "{body}");
     assert!(body.contains("Spacing: estimated cross-axis coverage (units): 7.5"), "{body}");
 }
 
@@ -159,6 +161,8 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
         assert_eq!(config.engagement_height, 12.);
         assert_eq!(config.minimum_distance, 15.);
         assert_eq!(config.engagement_range, 20.);
+        assert_eq!(config.escape_frames, menu[AUTO_SPACING_RETREAT_FORECAST]);
+        assert_eq!(config.escape_frames, 4.);
         assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
     }
 }

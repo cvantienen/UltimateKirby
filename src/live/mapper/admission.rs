@@ -1,5 +1,21 @@
 //! Callback admission, standalone passthrough, and immutable physical sampling.
-use super::*;
+use super::physical_menu::{local_route_current, track_menu_battle};
+use super::super::{
+    controller, game, live_match_ticket, observations, refresh_master_match_lock, runtime,
+    selected_controller, settings_menu, trace, training, Config, ControllerRestore, SessionTicket, CONFIG,
+    RUNTIME_ENABLED, STATE, TRAINING_PASSTHROUGH,
+};
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use std::{ffi::c_void, sync::atomic::Ordering, time::Instant};
+
+/// The validated controller, startup settings, and session for an admitted poll.
+#[derive(Clone, Copy)]
+pub(super) struct MapperAdmission {
+    pub(super) config: &'static Config,
+    pub(super) controller: *mut controller::Controller,
+    pub(super) master_ready_go: Option<bool>,
+    pub(super) session_ticket: SessionTicket,
+}
 /// Admits the mapper callback for the specified controller, returning the admission state if successful.
 /// Validates enabled configuration, controller identity, live session, and route.
 /// # Safety
@@ -50,7 +66,7 @@ pub(super) unsafe fn admit_mapper_callback(
 }
 
 /// Controller-only menu path: no fighter pointer lookup or assist evaluation.
-pub(super) unsafe fn prepare_standalone_menu(
+pub(in crate::live) unsafe fn prepare_standalone_menu(
     wrapper: *mut c_void,
     index: i32,
 ) -> Option<ControllerRestore> {
@@ -69,6 +85,9 @@ pub(super) unsafe fn prepare_standalone_menu(
     settings_menu::poll_maintenance();
     settings_menu::observe_menu_controller(Instant::now());
     let physical = trace(controller);
+    if TRAINING_PASSTHROUGH.load(Ordering::Acquire) || pass_monitor_chord(config, physical) {
+        return None;
+    }
     let consumed = {
         // No menu ownership was established on contention. Preserve every input.
         let mut state = STATE.try_lock().ok()?;
@@ -86,24 +105,10 @@ pub(super) unsafe fn prepare_standalone_menu(
             && state.session_route.fighter_kind.is_some()
             && state.session_route.observed_object == state.session_route.associated_object;
         let input = settings_menu::MenuInput {
-            available: true,
             gameplay,
             bindings_blocked: !gameplay,
-            safety_jump: false,
-            fighter_kind: if local_fighter_current {
-                fighter_kind
-            } else {
-                None
-            },
-            buttons: config.control_layout.policy_buttons(physical.held),
-            physical: physical.held,
-            layout: config.control_layout,
-            base: config.assist,
-            mash_default: config.controls.auto_mash,
-            grab_default: config.auto_spot_dodge,
-            tech_default: config.controls.auto_tech,
-            damage_defaults: [config.auto_di.enabled, config.auto_sdi],
-            training,
+            fighter_kind,
+            ..settings_menu::MenuInput::from_controller(config, physical.held, training)
         };
         let local_fighter_available =
             local_fighter_current && state.session_route.fighter_kind.is_some();
@@ -125,7 +130,7 @@ pub(super) unsafe fn prepare_standalone_menu(
             menu.builtin_consumed,
         )
     };
-    super::controller::consume_menu_input(controller, consumed)
+    controller::consume_menu_input(controller, consumed)
 }
 
 /// Enters the training passthrough mode for the admitted controller, returning `true` when the callback should stay a passthrough.

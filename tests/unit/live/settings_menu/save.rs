@@ -31,7 +31,6 @@ fn job() -> Job {
         kind: catalog.entries()[0].fighter_kind,
         slot: PresetSlot::Roll,
         index: 0,
-        revision: 1,
         choice: "grab".into(),
         name: None,
         delete: false,
@@ -295,7 +294,6 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
             kind: kirby_assist_core::fighters::fighter_kinds::YOSHI,
             slot: PresetSlot::Roll,
             index: 0,
-            revision: 0,
             message: "Saved".into(),
             success: true,
             deleted: false,
@@ -311,7 +309,6 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
             kind: 5,
             slot: PresetSlot::Roll,
             index: 0,
-            revision: 0,
             ..job()
         }
         .identity(),
@@ -338,11 +335,11 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
 }
 
 #[test]
-/// Verifies save admission requires Training and rejects overlapping work.
+/// Verifies save admission requires a connected menu and rejects overlapping work.
 fn save_is_training_only_and_busy_requests_do_not_accumulate() {
     let _guard = WORKER_TEST.lock().unwrap();
     assert!(!BUSY.load(Ordering::Acquire));
-    assert!(request(job(), false).contains("only in Training"));
+    assert!(request(job(), false).contains("Menu controller unavailable"));
     assert!(!BUSY.load(Ordering::Acquire));
     claim_worker(true).unwrap();
     assert!(request(job(), true).contains("retry"));
@@ -865,7 +862,6 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
                 kind: 5,
                 slot: PresetSlot::Roll,
                 index: 9,
-                revision: 123,
                 delete,
                 tuning,
                 ..job()
@@ -875,7 +871,7 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
         assert!(has_result());
         let result = poll().unwrap();
         assert!(!result.success);
-        assert_eq!((result.kind, result.index, result.revision), (5, 9, 123));
+        assert_eq!((result.kind, result.index), (5, 9));
         assert_eq!(result.deleted, delete);
         assert_eq!(result.tuning, tuning);
         assert!(result.message.contains("not confirmed"));

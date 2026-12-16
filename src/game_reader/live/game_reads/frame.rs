@@ -47,29 +47,37 @@ pub(super) struct FrameReads {
     roster: RosterSnapshot<16>,
     /// Lazily cached reserved damage launch vector for one object.
     damage_launch: std::cell::Cell<Option<(u32, [f32; 2])>>,
-    readiness: std::cell::Cell<Option<(u32, game::queries::NativeReadiness)>>,
     /// Lazily cached validated ground-brake parameter for one object.
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
-    guard_threat: std::cell::Cell<Option<([u32; 13], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
+    guard_threat: std::cell::Cell<Option<([u32; 12], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
-    /// Optional native readiness, cached only for this observation.
-    /// # Safety
-    /// `object` must be a live fighter accessor in the current callback lease.
-    #[allow(dead_code)]
-    pub unsafe fn readiness(&self, object: *mut game::Object) -> game::queries::NativeReadiness {
-        let id = game::battle_object_id(object);
-        if let Some((_, value)) = self.readiness.get().filter(|(cached, _)| *cached == id) {
-            return value;
-        }
-        let value = game::queries::readiness(object);
-        self.readiness.set(Some((id, value)));
-        value
-    }
     /// A failed native team read uses u64::MAX and cannot establish hostility.
     pub unsafe fn hostile_to(&self, object: *mut game::Object, own_team: u64) -> bool {
         let team = self.team(object);
         own_team != u64::MAX && team != u64::MAX && team != own_team
+    }
+
+    /// Resolve a hostile fighter from this observation before reading combat facts.
+    pub unsafe fn hostile_fighter(
+        &self,
+        id: u32,
+        own_id: u32,
+        team: u64,
+    ) -> Option<*mut game::Object> {
+        use kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
+
+        if id == own_id || id >> 28 != OBJECT_CATEGORY_FIGHTER || !game::is_active(id) {
+            return None;
+        }
+        let fighter = game::module_accessor(id);
+        if !game::object_pointer_aligned(fighter)
+            || game::battle_object_id(fighter) != id
+            || !self.hostile_to(fighter, team)
+        {
+            return None;
+        }
+        Some(fighter)
     }
 
     /// Reuse the entire bounded attack scan only inside this observation.
@@ -98,8 +106,8 @@ impl FrameReads {
         scan: impl FnOnce() -> kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
     ) -> kirby_assist_core::policies::autopilot_guard::IncomingAssessment {
         let key = [own, position[0].to_bits(), position[1].to_bits(),
-            velocity[0].to_bits(), velocity[1].to_bits(), e.scan_x.to_bits(),
-            e.scan_y.to_bits(), e.warning_x.to_bits(), e.warning_y.to_bits(),
+            velocity[0].to_bits(), velocity[1].to_bits(), e.recovery_depth.to_bits(),
+            e.warning_x.to_bits(), e.warning_y.to_bits(),
             e.half_width.to_bits(), e.height.to_bits(), e.half_depth.to_bits(), e.forecast.to_bits()];
         if let Some((previous, result)) = self.guard_threat.get() {
             if previous == key { return result; }
@@ -190,6 +198,31 @@ impl FrameReads {
         self.ground_brake.set(Some((id, value)));
         value
     }
+    /// Reads the native air regime once per fighter in this observation,
+    /// including an unavailable result. Steep launch kinetics have their own key.
+    /// # Safety
+    /// `object` must be a live native fighter.
+    pub unsafe fn air_physics(
+        &self,
+        object: *mut game::Object,
+        steep_launch: bool,
+    ) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
+        use kirby_assist_core::shared::observations::gameplay::AirPhysics;
+        use super::native_params::*;
+        let (field, gravity, terminal) = if steep_launch {
+            (Field::SteepAirPhysics, PARAM_DAMAGE_FLY_TOP_GRAVITY, PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED)
+        } else {
+            (Field::AirPhysics, PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE)
+        };
+        let id = game::battle_object_id(object);
+        match self.facts.read(id, field, || Fact::AirPhysics(AirPhysics::new(
+            game::param_float(object, gravity, 0),
+            game::param_float(object, terminal, 0),
+        ))) {
+            Fact::AirPhysics(value) => value,
+            _ => unreachable!("snapshot field type"),
+        }
+    }
     /// Reserved launch vector during victim hitstop for directional influence.
     /// Caches the native reserved X/Y damage speeds for this observation.
     /// # Safety
@@ -243,6 +276,8 @@ impl FrameReads {
         pos_x(_id, object) -> f32 = X: Float(game::pos_x(object));
         /// Reads or reuses the object's vertical position.
         pos_y(_id, object) -> f32 = Y: Float(game::pos_y(object));
+        /// Reads or reuses the fighter's native model scale.
+        scale(_id, object) -> f32 = Scale: Float(game::scale(object));
         /// Reads or reuses the object's facing direction.
         facing(_id, object) -> f32 = Facing: Float(game::facing(object));
         /// Reads or reuses the object's native team identifier.

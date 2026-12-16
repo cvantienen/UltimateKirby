@@ -397,7 +397,9 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
     assert!(!Engine::default().preempt_automatic_grab(
         true,
         &rules,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
         c,
+        [true; 3],
         &targets(ESCAPE),
         None,
         &mut grab,

@@ -1,5 +1,6 @@
 //! Translating capsules against explicit estimated body envelopes, not native hurtboxes.
 use crate::policies::autopilot_guard::Hitbox;
+use super::gameplay::AirPhysics;
 
 /// World coordinates supplied by native joint transforms; radius remains unscaled.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +22,66 @@ impl NativeAttackWorldFacts {
             && radius.is_finite() && radius > 0. && radius <= 100.)
             .then_some(Hitbox { start: self.start, end: self.end, radius, velocity: self.velocity })
     }
+}
+
+/// Forecasts the copied capsule against the defender's body estimate, using
+/// current air kinetics for either fighter when known. Each chord preserves a
+/// continuous sweep for fast hits between polls.
+pub(crate) fn swept_capsule_with_air(
+    mut hit: Hitbox,
+    mut body_lo: [f32; 3],
+    mut body_hi: [f32; 3],
+    velocity: [f32; 2],
+    horizon: f32,
+    air: [Option<AirPhysics>; 2],
+) -> Option<f32> {
+    for air in air.into_iter().flatten() {
+        AirPhysics::new(air.gravity, air.terminal_speed)?;
+    }
+    let [defender, source] = air;
+    if (defender.is_none() && source.is_none()) || horizon == 0.
+        || defender == source && velocity[1] == hit.velocity[1]
+    {
+        return swept_capsule_aabb(hit, body_lo, body_hi, velocity, horizon);
+    }
+    if !(0.0..=120.0).contains(&horizon) {
+        return None;
+    }
+    // Horizontal speed and depth remain fixed. Reject distant capsules before
+    // subdividing the vertical path.
+    let dx = (hit.velocity[0] - velocity[0]) * horizon;
+    if hit.start[0].min(hit.end[0]) + dx.min(0.) - hit.radius > body_hi[0]
+        || hit.start[0].max(hit.end[0]) + dx.max(0.) + hit.radius < body_lo[0]
+        || hit.start[2].min(hit.end[2]) - hit.radius > body_hi[2]
+        || hit.start[2].max(hit.end[2]) + hit.radius < body_lo[2]
+    {
+        return None;
+    }
+    let vertical = |kinetics: Option<AirPhysics>, speed, time| {
+        kinetics.map_or(speed * time, |a| a.vertical_offset(speed, time))
+    };
+    let source_velocity = hit.velocity;
+    let mut elapsed = 0.;
+    while elapsed < horizon {
+        let end = (elapsed + 0.5_f32).min(horizon);
+        let dt = end - elapsed;
+        let defender_y = vertical(defender, velocity[1], end) - vertical(defender, velocity[1], elapsed);
+        let source_y = vertical(source, source_velocity[1], end) - vertical(source, source_velocity[1], elapsed);
+        hit.velocity[1] = source_y / dt;
+        if let Some(contact) = swept_capsule_aabb(hit, body_lo, body_hi, [velocity[0], defender_y / dt], dt) {
+            return Some(elapsed + contact);
+        }
+        for (axis, (defender_delta, source_delta)) in
+            [(velocity[0] * dt, source_velocity[0] * dt), (defender_y, source_y)].into_iter().enumerate()
+        {
+            body_lo[axis] += defender_delta;
+            body_hi[axis] += defender_delta;
+            hit.start[axis] += source_delta;
+            hit.end[axis] += source_delta;
+        }
+        elapsed = end;
+    }
+    None
 }
 
 /// Earliest contact in [0, horizon], including initial overlap. Uses relative

@@ -95,9 +95,11 @@ pub(super) unsafe fn observe(
     if sources.iter().all(Option::is_none) {
         return Some((config, context, None));
     }
-    let geometry_config = config.scaled_body(game::scale(own))?;
+    let geometry_config = config.scaled_body(reads.scale(own))?;
     let origin = [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)];
     let velocity = [reads.speed_x(own), reads.speed_y(own)];
+    let air = (situation == kirby_assist_core::fighters::native_states::situation::AIR)
+        .then(|| reads.air_physics(own, false)).flatten();
     if !origin
         .iter()
         .chain(velocity.iter())
@@ -172,7 +174,7 @@ pub(super) unsafe fn observe(
                 scan_incomplete = true;
                 continue;
             };
-            let candidate = policy::predict(
+            let candidate = policy::predict_with_air(
                 geometry_config,
                 origin,
                 velocity,
@@ -181,6 +183,7 @@ pub(super) unsafe fn observe(
                 hitbox,
                 reflectable,
                 absorbable,
+                air,
             );
             if let Some(mut threat) = candidate {
                 threat.generation = source.generation;

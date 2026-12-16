@@ -615,7 +615,8 @@ impl Catalog {
                 let known = match parser.body {
                     Body::Recipe => RecipeKey::parse(&key).is_some(),
                     Body::Tuning(_) => {
-                        crate::fighters::fighter_tuning::KEYS.contains(&key.as_str())
+                        use crate::fighters::fighter_tuning::{KEYS, RETIRED_KEYS};
+                        KEYS.contains(&key.as_str()) || RETIRED_KEYS.contains(&key.as_str())
                     }
                     Body::Universal => true,
                 };

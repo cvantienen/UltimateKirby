@@ -26,7 +26,7 @@ fn confirm_on_a_held_arrow_toggles_the_selected_button_without_moving_the_cursor
         .iter()
         .position(|f| matches!(f, Field::Buttons(0)))
         .unwrap();
-    tap(&mut e, DST, MAPPER_A);
+    tap(&mut e, DST, DPAD_RIGHT);
     tap(&mut e, DST, DPAD_DOWN);
     let Some(Modal::Buttons { item, .. }) = e.modal else {
         panic!()
@@ -95,26 +95,20 @@ fn paste_limits_and_empty_clipboard_cannot_overwrite_or_lose_the_existing_recipe
     );
     assert_eq!(e.compiled((1, 0)), Some(expanded));
 }
-/// Regression test for `back_returns_to_parent_tools_but_done_and_save_close_all_popups`.
 #[test]
-fn back_returns_to_parent_tools_but_done_and_save_close_all_popups() {
+fn back_from_copy_returns_to_step_tools_and_then_the_editor() {
     let mut e = RecipeEditor::default();
     e.ensure(DST, recipe("input:a:0:0:4"));
-    tap(&mut e, DST, MAPPER_ZL | MAPPER_ZR);
+    e.open_step_tools(DST).unwrap();
+    for _ in 0..COPY_RECIPE {
+        tap(&mut e, DST, DPAD_DOWN);
+    }
     tap(&mut e, DST, MAPPER_A);
-    assert!(matches!(e.modal, Some(Modal::Picker { .. })));
+    assert!(matches!(e.modal, Some(Modal::Copy { .. })));
     tap(&mut e, DST, MAPPER_B);
-    assert!(matches!(e.modal, Some(Modal::Tools { item: 0, .. })));
-    tap(&mut e, DST, MAPPER_A);
-    assert_eq!(
-        tap(&mut e, DST, crate::settings_menu::MENU_STICK_CLICK),
-        None
-    );
-    assert!(e.modal.is_none());
-    assert!(e.return_modal.is_none());
-    tap(&mut e, DST, MAPPER_ZL | MAPPER_ZR);
-    assert_eq!(tap(&mut e, DST, MAPPER_Y), None);
-    assert!(e.modal.is_none());
+    assert!(matches!(e.modal, Some(Modal::Tools { item: COPY_RECIPE, .. })));
+    tap(&mut e, DST, MAPPER_B);
+    assert!(!e.command_active());
 }
 /// Copies the category navigation skips empty groups in both directions.
 #[test]

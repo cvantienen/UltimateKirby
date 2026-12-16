@@ -111,8 +111,9 @@ def capture_extension(reader, row, version, recording_generation):
             controller = {'index': index, 'object': object_id, 'update': str(update),
                           'time_us': str(elapsed), 'verified_current': bool(flags & 4),
                           'physical': None, 'mapped': None,
+                          **({'mapped_time_us': str(mapped_elapsed) if mapped_elapsed is not None else None}
+                             if detached or mapped_elapsed is not None else {}),
                           **({'provenance': 'local_mapper_packet', 'update': None,
-                              'mapped_time_us': str(mapped_elapsed) if mapped_elapsed is not None else None,
                               'sample_association': 'unverified'} if detached else {})}
             for bit, name in ((1, 'physical'), (2, 'mapped')):
                 if flags & bit:
@@ -358,7 +359,8 @@ def decode(data, vocabulary=None):
         for controller in row['controllers']:
             if controller.get('provenance') == 'local_mapper_packet' and int(controller['time_us']) < max(0, retained_time):
                 raise ValueError('Detached controller timestamp predates retained observations')
-        retained_time = max([elapsed] + [int(observation['time_us']) for observation in row['queries'] + row['controllers']]
+        retained_time = max([elapsed] + [int(observation['time_us']) for field in ('queries', 'controllers', 'geometry')
+                                        for observation in row[field]]
                             + [int(controller['mapped_time_us']) for controller in row['controllers'] if controller.get('mapped_time_us') is not None])
         if retained_time > header['duration_us']:
             raise ValueError('Capture timestamp exceeds battle duration')

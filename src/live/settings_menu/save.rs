@@ -38,8 +38,6 @@ pub(super) struct Job {
     pub slot: PresetSlot,
     /// Index of the selected preset in the category.
     pub index: usize,
-    /// Recipe revision captured when the request was created.
-    pub revision: u64,
     /// Stable catalog identifier used to revalidate the selected recipe.
     pub choice: String,
     /// Optional persisted display-name override.
@@ -64,8 +62,6 @@ struct Identity {
     slot: PresetSlot,
     /// Selected catalog index retained for result correlation.
     index: usize,
-    /// Source revision retained to reject stale completion application.
-    revision: u64,
     /// Whether the request represented deletion.
     delete: bool,
     /// Optional tuning payload identity.
@@ -78,7 +74,6 @@ impl Job {
             kind: self.kind,
             slot: self.slot,
             index: self.index,
-            revision: self.revision,
             delete: self.delete,
             tuning: self.tuning,
         }
@@ -94,15 +89,13 @@ pub(super) struct ResultMessage {
     pub slot: PresetSlot,
     /// Catalog index associated with the completed request.
     pub index: usize,
-    /// Source recipe revision associated with the completed request.
-    pub revision: u64,
     /// User-facing completion or failure status.
     pub message: String,
     /// Whether the file operation completed successfully.
     pub success: bool,
     /// Whether the operation deleted the selected recipe.
     pub deleted: bool,
-    /// Successful recipe snapshot used to reconcile current edits.
+    /// Written recipe snapshot used to reconcile current edits.
     pub snapshot: Option<(Sequence, Option<String>)>,
     /// Optional tuning payload associated with the operation.
     pub tuning: Option<kirby_assist_core::fighters::fighter_tuning::Tuning>,
@@ -115,7 +108,6 @@ impl ResultMessage {
             kind: identity.kind,
             slot: identity.slot,
             index: identity.index,
-            revision: identity.revision,
             message,
             success: false,
             deleted: identity.delete,
@@ -124,7 +116,7 @@ impl ResultMessage {
         }
     }
 }
-// No pending snapshots/queue: explicit Training saves start one temporary
+// No pending snapshots/queue: explicit local saves start one temporary
 // worker immediately. Retain its handle until exit; never detach a live
 // Switch worker. A second save waits until completion is consumed.
 /// Serializes explicit save requests across worker creation and result consumption.
@@ -257,10 +249,10 @@ pub(super) fn poll() -> Option<ResultMessage> {
     }
     result
 }
-/// Claims the exclusive save state only for an allowed Training operation.
-fn claim_worker(training: bool) -> Result<(), &'static str> {
-    if !training {
-        return Err("Saving is available only in Training Mode");
+/// Claims the exclusive save state only for a connected menu controller.
+fn claim_worker(available: bool) -> Result<(), &'static str> {
+    if !available {
+        return Err("Menu controller unavailable; reopen the menu to save");
     }
     let _claim = SAVE_CLAIM.try_lock().map_err(|_| "Save busy; retry Save")?;
     if APPEARANCE_BUSY.load(Ordering::Acquire) {
@@ -271,12 +263,12 @@ fn claim_worker(training: bool) -> Result<(), &'static str> {
         .map_err(|_| "Save in progress; retry when it finishes")
 }
 /// Validates and starts one explicit save, returning immediate status text.
-pub(super) fn request(job: Job, training: bool) -> String {
+pub(super) fn request(job: Job, available: bool) -> String {
     #[cfg(test)]
     if let Some(operation) = *TEST_OPERATION.lock().unwrap_or_else(|e| e.into_inner()) {
-        return request_with(job, training, operation);
+        return request_with(job, available, operation);
     }
-    request_with(job, training, write)
+    request_with(job, available, write)
 }
 // Host adapter regressions exercise real Y input/worker/completion routing
 // without accessing an SD path. Absent from production builds.
@@ -285,7 +277,7 @@ pub(super) fn request(job: Job, training: bool) -> String {
 pub(super) static TEST_OPERATION: Mutex<Option<fn(&Job) -> Result<bool, String>>> =
     Mutex::new(None);
 /// Applies the save validation and worker path with an injectable operation.
-fn request_with(job: Job, training: bool, operation: fn(&Job) -> Result<bool, String>) -> String {
+fn request_with(job: Job, available: bool, operation: fn(&Job) -> Result<bool, String>) -> String {
     if job.tuning.is_none() && !job.delete {
         if usize::from(job.sequence.len) > kirby_assist_core::sequence_config::MAX_ACTIONS {
             return "Save failed: recipe exceeds the action limit".into();
@@ -294,7 +286,7 @@ fn request_with(job: Job, training: bool, operation: fn(&Job) -> Result<bool, St
             return "Save failed: add an action or delay before saving".into();
         }
     }
-    if let Err(message) = claim_worker(training || job.tuning.is_some()) {
+    if let Err(message) = claim_worker(available) {
         return message.into();
     }
     // Keep native thread ownership through completion. Detaching immediately
@@ -354,12 +346,12 @@ fn spawn_worker(
             publish(ResultMessage {
                 message: completion_message(&job, &outcome),
                 success,
-                snapshot: (success && job.tuning.is_none()).then_some((job.sequence, job.name)),
+                snapshot: (success && !job.delete && job.tuning.is_none())
+                    .then_some((job.sequence, job.name)),
                 choice: Some(job.choice),
                 kind: job.kind,
                 slot: job.slot,
                 index: job.index,
-                revision: job.revision,
                 deleted: job.delete,
                 tuning: job.tuning,
             });

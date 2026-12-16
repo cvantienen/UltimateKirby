@@ -113,16 +113,26 @@ pub mod action_owner {
         sdi: Option<[f32; 2]>,
         urgent: bool,
     ) -> (ControllerOutput, Option<TechOutput>) {
+        use crate::shared::native_input::{
+            MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_STICK_CLICKS, MAPPER_ZR,
+        };
         let tech_has_priority = mash.is_none()
             && (di.is_none() || tech.owns_guard && !tech.press || urgent && tech.press)
             && (tech.press || tech.owns_guard);
         let selected_tech = tech_has_priority.then_some(tech);
+        let requested = if selected_tech.is_some_and(|tech| tech.press) {
+            MAPPER_ZR
+        } else {
+            0
+        };
+        let mut owned = requested | selected_tech.map_or(0, TechOutput::owned_buttons);
+        if mash.is_some() {
+            // A physical C-stick attack can also arrive through digital aliases.
+            owned |= MAPPER_RIGHT_STICK_DIRECTIONS | MAPPER_STICK_CLICKS;
+        }
         let output = ControllerOutput {
-            requested: if selected_tech.is_some_and(|tech| tech.press) {
-                crate::shared::native_input::MAPPER_ZR
-            } else {
-                0
-            },
+            requested,
+            owned,
             stick: mash.or_else(|| {
                 if selected_tech.is_some() {
                     Some([0.; 2])
@@ -133,6 +143,22 @@ pub mod action_owner {
             ..Default::default()
         };
         (output, selected_tech)
+    }
+
+    /// Current proposals and blockers for ledge and held spacing selection.
+    #[derive(Clone, Copy, Default)]
+    pub struct MovementProposals {
+        pub eligible: bool,
+        pub ledge_active: bool,
+        pub ledge_pending: bool,
+        /// Whether the ledge policy needs a response observation, if present.
+        pub ledge_observing: Option<bool>,
+        pub ledge: ControllerOutput,
+        pub spacing_held: bool,
+        pub spacing_requested: bool,
+        pub auto_guarding: bool,
+        pub out_of_shield_owns_buttons: bool,
+        pub turbo_active: bool,
     }
 
     /// Represents the intent of an action owner, including whether it is present and committed.
@@ -190,6 +216,44 @@ pub mod action_owner {
         /// by default unless explicitly classified as passive/safety here.
         pub fn set_ledge_priority(&mut self, active: bool) {
             self.modes.ledge_priority = active;
+        }
+
+        /// Revalidate the observed ledge reservation and admit movement packets.
+        pub fn movement_intents(&mut self, input: MovementProposals) -> [Intent; 2] {
+            let ledge_buttons = input.ledge.owned != 0;
+            let ledge_priority = self.ledge_priority()
+                && input.eligible
+                && input.ledge_active
+                && (input.ledge_pending || !input.spacing_held)
+                && input
+                    .ledge_observing
+                    .is_some_and(|observing| observing || ledge_buttons);
+            self.set_ledge_priority(ledge_priority);
+
+            let ledge_committed = input.ledge_pending || ledge_buttons && !input.auto_guarding;
+            // An idle ledge watch yields to defense and Turbo. An acquired visit
+            // tolerates movement and out-of-shield proposals until it finishes.
+            let ledge_admitted = ledge_committed
+                || self.current_owner() == Some(Owner::Ledge)
+                || !input.auto_guarding
+                    && (ledge_priority || !input.turbo_active && !input.out_of_shield_owns_buttons);
+            [
+                Intent {
+                    owner: Owner::Ledge,
+                    present: input.ledge_active
+                        && ledge_admitted
+                        && (ledge_buttons || input.ledge.stick.is_some() || input.ledge_pending),
+                    committed: ledge_committed,
+                },
+                Intent {
+                    owner: Owner::Spacing,
+                    present: input.spacing_held
+                        && input.spacing_requested
+                        && !input.auto_guarding
+                        && !input.out_of_shield_owns_buttons,
+                    committed: true,
+                },
+            ]
         }
 
         /// A held L mode displaces active scripts, but never passive safety input.

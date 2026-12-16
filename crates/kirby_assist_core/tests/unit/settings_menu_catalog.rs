@@ -38,16 +38,6 @@ fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
         } else {
             "Edit sequence"
         }),
-        DPAD_RIGHT if menu.recipe_editing && !menu.managing() => {
-            let key = (
-                menu.row.slot().unwrap() as usize,
-                menu.choices[menu.row.slot().unwrap() as usize],
-            );
-            menu.editor
-                .as_ref()
-                .is_some_and(|editor| !editor.repeatable(key))
-                .then_some("Change focused field")
-        }
         _ => None,
     };
     if let Some(action) = action {
@@ -56,6 +46,13 @@ fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
         menu.input(0, p);
         menu.input(MAPPER_L | MENU_STICK_CLICK | button, p);
     }
+}
+fn choose_short_hop(menu: &mut MenuSelection, presets: &MenuPresets) {
+    tap(menu, presets, DPAD_RIGHT);
+    for _ in 0..4 {
+        tap(menu, presets, DPAD_LEFT);
+    }
+    run_action(menu, presets, "Confirm focused item");
 }
 /// Returns the `menu` result.
 fn menu(p: &MenuPresets) -> MenuSelection {
@@ -109,7 +106,7 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     assert_ne!(m.input(MAPPER_L, &p) & MENU_STICK_CLICK, 0); // navigation owns the stick click
     m.input(0, &p);
     tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, DPAD_RIGHT);
+    choose_short_hop(&mut m, &p);
     let first_new = m.choices[0];
     let configured = m.settings(&p, AssistSettings::default()).sequence_overrides[0].unwrap();
     assert!(matches!(
@@ -168,7 +165,7 @@ fn diagnostic_delete_needs_confirmation_and_only_hides_after_successful_file_wri
     tap(&mut m, &p, A);
     assert!(m.delete_requested);
     assert!(m.choice(&p, PresetSlot::Neutral, 0).is_some());
-    m.complete_file_save(&p, PresetSlot::Neutral, 0, true);
+    m.complete_recipe_deletion(&p, PresetSlot::Neutral, 0);
     assert!(m.choice(&p, PresetSlot::Neutral, 0).is_none());
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 1).unwrap().id, "beta");
     assert_ne!(m.choices[0], 0);
@@ -203,19 +200,18 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
         });
         assert!(base.enabled);
         let mut m = menu(presets);
-        m.auto_ledge = false;
         tap(&mut m, presets, B);
         tap(&mut m, presets, DPAD_DOWN);
         tap(&mut m, presets, A); // add a distinct editable draft
         tap(&mut m, presets, DPAD_DOWN);
-        tap(&mut m, presets, DPAD_RIGHT); // Empty -> Short hop
+        choose_short_hop(&mut m, presets);
         let index = m.choices[0];
         let choice = m.choice(presets, PresetSlot::Neutral, index).unwrap();
         assert!(choice.allow_new);
         assert!(choice.name.starts_with("New option"));
         assert!(
-            !m.ledge_mode(),
-            "availability does not enable automatic mode"
+            !m.ledge_held(0) && m.preview_slot.is_none(),
+            "a new recipe is idle until held or explicitly previewed"
         );
         tap(&mut m, presets, crate::shared::native_input::MAPPER_X); // explicit Test
         assert_eq!(m.preview_slot, Some(PresetSlot::Neutral));
@@ -246,7 +242,7 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
         m.preview_slot = None;
         tap(&mut m, presets, crate::shared::native_input::MAPPER_Y);
         assert!(m.save_requested);
-        assert!(!m.sequence_enabled(false));
+        assert!(!m.settings(presets, AssistSettings { enabled: false, ..base }).enabled);
     }
 }
 
@@ -262,11 +258,11 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
     m.choices[slot as usize] = index;
     tap(&mut m, &p, MENU_STICK_CLICK);
     tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, DPAD_RIGHT); // Short hop
+    choose_short_hop(&mut m, &p);
     let sequence = m.settings(&p, AssistSettings::default()).sequence_overrides[0].unwrap();
     let added =
         persist::update_named(source, 5, slot, "menu_custom", sequence, true, None).unwrap();
-    m.complete_file_save(&p, slot, index, false);
+    assert!(m.complete_recipe_save(&p, slot, index, sequence, None));
     assert!(!m.choice(&p, slot, index).unwrap().allow_new);
     m.manage_input(&p, B, B);
     tap(&mut m, &p, A); // rename
@@ -293,7 +289,7 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
         .unwrap();
     assert_eq!(entry.sequence.actions(), sequence.actions());
     assert_eq!(entry.name.as_deref(), m.name_override(slot, index));
-    m.complete_file_save(&p, slot, index, false);
+    assert!(m.complete_recipe_save(&p, slot, index, sequence, entry.name.as_deref()));
     m.manage_input(&p, B, B);
     for _ in 0..3 {
         tap(&mut m, &p, DPAD_DOWN);
@@ -310,7 +306,7 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
         "unrelated choices remain byte-for-byte intact"
     );
     assert!(deleted[source.len()..].trim().is_empty());
-    m.complete_file_save(&p, slot, index, true);
+    m.complete_recipe_deletion(&p, slot, index);
     let blank = m.choice(&p, slot, index).unwrap();
     assert!(blank.allow_new);
     assert_eq!(blank.id, "menu_custom");
@@ -331,10 +327,11 @@ fn saving_one_recipe_is_not_stale_after_renaming_another() {
     tap(&mut m, &p, DPAD_DOWN);
     tap(&mut m, &p, Y);
     assert!(m.recipe_revision > revision);
-    assert!(m.saved_recipe_matches(&p, slot, 0, sequence, None));
+    assert!(m.complete_recipe_save(&p, slot, 0, sequence, None));
+    assert!(m.recipe_modified(slot)); // The renamed recipe is still selected.
     let mut older = sequence;
     older.start_delay += 1;
-    assert!(!m.saved_recipe_matches(&p, slot, 0, older, None));
+    assert!(!m.complete_recipe_save(&p, slot, 0, older, None));
 }
 
 /// Regression test for `deleting_only_saved_custom_restores_an_empty_reusable_template`.
@@ -345,11 +342,11 @@ fn deleting_only_saved_custom_restores_an_empty_reusable_template() {
     let slot = PresetSlot::Neutral;
     tap(&mut m, &p, MENU_STICK_CLICK);
     tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, DPAD_RIGHT);
-    assert!(m.settings(&p, AssistSettings::default()).sequence_overrides[0].is_some());
-    m.complete_file_save(&p, slot, 0, false);
+    choose_short_hop(&mut m, &p);
+    let sequence = m.settings(&p, AssistSettings::default()).sequence_overrides[0].unwrap();
+    assert!(m.complete_recipe_save(&p, slot, 0, sequence, None));
     assert!(!m.choice(&p, slot, 0).unwrap().allow_new);
-    m.complete_file_save(&p, slot, 0, true);
+    m.complete_recipe_deletion(&p, slot, 0);
     assert_eq!(m.choices[0], 0);
     assert!(m.choice(&p, slot, 0).unwrap().allow_new);
     assert!(m.settings(&p, AssistSettings::default()).sequence_overrides[0].is_none());
