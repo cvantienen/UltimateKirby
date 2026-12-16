@@ -159,7 +159,7 @@ pub(super) unsafe fn collect_spot_dodge(
     p: &Pass,
 ) -> Option<(
     kirby_assist_core::policies::spot_dodge::Context,
-    [Option<kirby_assist_core::policies::spot_dodge::Target>; 8],
+    kirby_assist_core::policies::spot_dodge::GrabTargets,
 )> {
     let Pass {
         reads,

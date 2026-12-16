@@ -126,6 +126,12 @@ fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact
     let reads = source_reads();
     let targets = unsafe { observations::grab_targets(&reads, own.object(), 1) };
     let observed = targets[0].expect("ordinary grab should be collected");
+    let catalog = SEQUENCES.get_or_init(|| Mutex::new(SequenceLibrary::default()));
+    let editing = catalog.lock().unwrap();
+    let deferred = unsafe { observations::grab_targets(&reads, own.object(), 1) };
+    drop(editing);
+    assert!(deferred.iter().all(Option::is_none));
+    assert!(unsafe { observations::grab_targets(&reads, own.object(), 1) }[0].is_some());
     assert!(contact(context, observed).is_some(), "first={} last={} frame={} rate={} reach={} motion={} pos={:?}", observed.first, observed.last, observed.frame, observed.rate, observed.reach, observed.motion, observed.position);
     assert_ne!(policy.sample(true, context, targets).requested, 0);
     policy.mapped_dodge(0, 2);
@@ -574,6 +580,38 @@ fn guard_forecast_does_not_translate_a_hitbox_past_known_active_expiry() {
 }
 
 #[test]
+fn guard_bounds_ganondorf_down_tilt_on_its_first_observed_active_frame() {
+    use kirby_assist_core::fighters::{fighter_kinds::GANONDORF, native_states::status};
+    use kirby_assist_core::policies::autopilot_guard::Envelope;
+    use kirby_assist_core::shared::timing::motion_hash;
+
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (frame_number, expected) in [(8., true), (9., false)] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.kind = GANONDORF;
+        enemy.status = status::ATTACK_LW3;
+        enemy.motion = motion_hash("attack_lw3");
+        enemy.frame = frame_number;
+        enemy.geometry.x = 12.;
+        enemy.geometry.y = 8.;
+        enemy.velocity = [-1., 0.];
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let incoming = unsafe {
+            observations::incoming_fighter_attack(
+                &frame::FrameReads::default(),
+                own.object(),
+                1,
+                [0.; 2],
+                [0.; 2],
+                Envelope::default(),
+            )
+        };
+        assert_eq!(incoming, expected, "motion frame {frame_number}");
+    }
+}
+
+#[test]
 fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::native_states::situation;
@@ -980,6 +1018,7 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
                 own.object(),
                 true,
                 5.,
+                1.,
                 false,
                 kirby_assist_core::shared::survival::tech_prediction::Body::default(),
             )
@@ -1135,6 +1174,7 @@ fn native_hitstop_forecast_includes_frozen_frames_before_contact() {
             own.object(),
             true,
             5.,
+            1.,
             stopped,
             kirby_assist_core::shared::survival::tech_prediction::Body::default(),
         )
@@ -1157,6 +1197,7 @@ fn assess_native_tech(
             own.object(),
             true,
             5.,
+            1.,
             stopped,
             body,
         )
@@ -1454,18 +1495,30 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     assert_eq!(statuses[0], Some((1, fighter.status)));
     assert_eq!(statuses[1], Some((2, fighter.status)));
     assert!(
-        reads.known_guard_clock(1).is_none(),
+        reads.known_guard_clock(1, Some(2)).is_none(),
         "stopped opponents cannot advance guard tails"
     );
     sample.fighters[1].as_mut().unwrap().stopped = false;
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
     let fresh = frame::FrameReads::default();
-    let (id, clock) = fresh.known_guard_clock(1).unwrap();
+    let (id, clock) = fresh.known_guard_clock(1, Some(2)).unwrap();
     assert_eq!(id, 2);
     assert_eq!(
         (clock.motion, clock.frame, clock.rate, clock.stopped),
         (1, 2., 1., false)
     );
+
+    let status = kirby_assist_core::fighters::native_states::status::REBIRTH;
+    sample.fighters[1] = Some(sampling::FighterSample::identity_only(2, fighter.kind, status));
+    sample.roster_ids[2] = Some(3);
+    sample.fighters[2] = Some(sampling::FighterSample { id: 3, ..fighter });
+    sample.roster_ids[3] = Some(4);
+    CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
+    let fresh = frame::FrameReads::default();
+    assert_eq!(fresh.roster().unwrap()[..4], [Some(1), None, Some(3), None]);
+    assert!(fresh.known_statuses().contains(&Some((2, status))));
+    assert!(fresh.known_guard_clock(1, Some(2)).is_none());
+    assert_eq!(fresh.known_guard_clock(1, Some(3)).unwrap().0, 3);
 }
 
 #[test]

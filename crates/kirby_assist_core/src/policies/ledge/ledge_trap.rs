@@ -45,6 +45,8 @@ mod attempt {
             timeout: u16,
         ) {
             if ctx.stopped {
+                self.previous = Some((ctx.status, ctx.motion_kind, ctx.motion_frame, ctx.motion_rate));
+                self.previous_enemy = None;
                 self.enemy_was_fresh = false;
                 return;
             }
@@ -187,7 +189,7 @@ mod visits {
         handled: bool,
     }
     /// Runtime Smash data carried by `LedgeVisits`.
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub struct LedgeVisits {
         owner: Option<(u32, i32)>,
         visits: [Option<Visit>; 8],
@@ -226,6 +228,18 @@ mod visits {
         pub fn walking_ledge(&self) -> Option<LedgeSpot> {
             self.ledge
         }
+        pub fn pending_response(&self, settings: AssistSettings, ctx: GameplayContext, enemy: Opponent) -> bool {
+            if !settings.enabled || !ctx.gameplay || !ctx.held || !finite_opponent(&enemy) {
+                return false;
+            }
+            let mut preview = self.clone();
+            if !preview.observe(enemy, ctx.position).allowed {
+                return false;
+            }
+            super::response_slot(enemy, is_hanging(enemy.previous_status))
+                .is_some_and(|slot| settings.sequence_overrides[slot as usize].is_some())
+        }
+
         /// Records the time of the latest fighter observation.
         fn observe(&mut self, e: Opponent, own: [f32; 2]) -> Observation {
             let index = self

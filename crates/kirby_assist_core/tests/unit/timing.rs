@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn configured_delivery_allowance_reaches_forecasts_without_changing_motion() {
+    use crate::shared::observations::gameplay::NativeFighterPose;
+    let pose = NativeFighterPose { motion_frame: 12., motion_rate: 0.5, ..Default::default() };
+    for delay in [0., 1., 6.] {
+        let context = pose.gameplay_context(delay);
+        assert_eq!(context.input_delay, delay);
+        assert_eq!(context.sequence_input_delay, delay);
+        assert_eq!(context.motion_frame, pose.motion_frame);
+        assert_eq!(context.motion_rate, pose.motion_rate);
+    }
+}
+
+
+#[test]
 fn recovery_uses_known_cancel_or_end_without_treating_invalid_clocks_as_ready() {
     use crate::shared::observations::gameplay::recovery_frames;
     assert_eq!(recovery_frames(12., 10., 0., 1.), Some(0.));

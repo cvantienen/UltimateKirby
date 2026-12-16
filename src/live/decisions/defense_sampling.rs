@@ -74,6 +74,8 @@ pub(super) fn sample_counter(state: &mut State, p: &DecisionSnapshot, c: &Collec
     } else {
         state.combat.counter.cancel();
     }
+    state.delivery.action_owner.set_counter_hold(p.policy.counter_held
+        && (state.combat.counter.policy().active() || state.combat.counter.output().owned != 0));
 }
 
 /// Advances the reflector policy from the copied projectile threat result.
@@ -86,7 +88,7 @@ pub(super) fn sample_reflect(state: &mut State, p: &DecisionSnapshot, c: &Collec
     if let Some((configured, context, threat)) = reflect_observation {
         // Preparation happens after existing modes. Never admit two new
         // punish inputs on the same observation, nor steal their receipt.
-        let allowed = (!state.combat.ledge_active
+        let allowed = (!state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
             || state.delivery.action_owner.current_owner() == Some(Owner::Reflect))
             && state.delivery.action_owner.allows(Owner::Reflect)
             && !clatter

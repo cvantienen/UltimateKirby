@@ -139,7 +139,6 @@ pub(crate) struct PostureFacts {
 }
 #[derive(Clone, Copy)]
 pub(crate) struct LedgeFacts {
-    pub(crate) opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     pub(crate) observation: Option<LedgeObservation>,
     pub(crate) guard_ready: bool,
     pub(crate) guard_threat: bool,
@@ -319,7 +318,6 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             rule_observation: None,
             simple_readiness: [false; 3],
             ledge: LedgeFacts {
-                opponent: None,
                 observation: None,
                 guard_ready: false,
                 guard_threat: false,
@@ -398,6 +396,72 @@ fn ready_state() -> (State, ObservationPublication) {
             setup_sequence: 11,
         },
     )
+}
+
+#[test]
+fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    use kirby_assist_core::sequence_config::Catalog;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::fighters::native_states::status;
+    let mut config = Config::default();
+    config.assist.enabled = true;
+    config.assist.sequence_overrides[PresetSlot::Neutral as usize] = Some(
+        Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=a:3").unwrap().entries()[0].sequence,
+    );
+    for (owner, receipt) in [(Owner::RollRead, false), (Owner::Safety, false), (Owner::RollRead, true)] {
+        let (mut state, publication) = ready_state();
+        if receipt {
+            state.combat.grab_handoff.mapped(5, Some(owner), true, true, true);
+        }
+        state.combat.ledge_active = true;
+        state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
+        let mut captured = snapshot(&config);
+        captured.facts.ledge.observation = Some((GameplayContext {
+            gameplay: true, held: true, can_act: true, can_control: true,
+            facing: 1., motion_kind: 1, motion_rate: 1., ..Default::default()
+        }, Some(Opponent { id: 8, status: status::CLIFF_CLIMB,
+            previous_status: status::CLIFF_WAIT, ..Default::default() }), None, None));
+        decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
+        assert_eq!(state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
+            owner != Owner::Safety && !receipt);
+    }
+}
+
+#[test]
+fn mash_hitstop_preserves_cadence_even_when_clatter_is_temporarily_unknown() {
+    let mut config = Config::default();
+    config.controls.auto_mash = true;
+    let (mut state, mut publication) = ready_state();
+    state.presentation.settings_menu = None;
+    let mut captured = snapshot(&config);
+    let mut sample = |state: &mut State, captured: &mut decisions::BattleSnapshot<'_>| {
+        publication.tick += 1;
+        publication.snapshot.update += 1;
+        state.delivery.raw_tick = publication.tick;
+        captured.provenance.input_tick = publication.tick;
+        captured.provenance.id = publication.snapshot;
+        decisions::evaluate(state, captured, &publication, 11, Instant::now());
+    };
+    captured.context.tech_obs.derived.clatter = true;
+    captured.context.tech_obs.native.clatter_remaining = 30.;
+    sample(&mut state, &mut captured);
+    let first = state.delivery.policy.as_ref().unwrap().mash_stick().unwrap();
+    captured.context.own.native.stopped = true;
+    captured.context.tech_obs.derived.clatter = false;
+    captured.context.tech_obs.native.clatter_remaining = f32::NAN;
+    sample(&mut state, &mut captured);
+    assert_eq!(state.delivery.policy.as_ref().unwrap().mash_stick(), None);
+    captured.context.own.native.stopped = false;
+    captured.context.own.native.motion_frame += 1.;
+    captured.context.tech_obs.derived.clatter = true;
+    captured.context.tech_obs.native.clatter_remaining = 29.;
+    sample(&mut state, &mut captured);
+    assert_ne!(state.delivery.policy.as_ref().unwrap().mash_stick().unwrap(), first);
+    captured.context.tech_obs.derived.clatter = false;
+    sample(&mut state, &mut captured);
+    assert_eq!(state.delivery.policy.as_ref().unwrap().mash_stick(), None);
 }
 
 #[test]

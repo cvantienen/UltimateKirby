@@ -98,7 +98,7 @@ pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInput
                 .combat
                 .ledge
                 .policy()
-                .is_none_or(|trap| !trap.manual_after_response()));
+                .is_some_and(LedgeTrap::committed_input_pending));
     [
         committed_intent(
             Owner::Reflect,

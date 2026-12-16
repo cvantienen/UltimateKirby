@@ -97,6 +97,8 @@ pub struct Target {
     pub last: u8,
     pub reach: f32,
 }
+
+pub type GrabTargets = [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 /// Runtime Smash data carried by `Track`.
 #[derive(Clone, Copy)]
 struct Track {
@@ -149,14 +151,14 @@ fn is_grab_target(target: Target) -> bool {
 fn track_grabs(
     old: Tracks,
     selected_target: Option<u32>,
-    targets: &[Option<Target>; 8],
+    targets: &[Option<Target>],
     context: Context,
     request_ready: bool,
     window: ThreatWindow,
 ) -> (Tracks, Option<(u32, f32)>) {
     let mut tracks = [None; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
     let mut threat: Option<(u32, f32)> = None;
-    for (slot, entry) in targets.iter().enumerate() {
+    for (slot, entry) in targets.iter().take(tracks.len()).enumerate() {
         let Some(target) = *entry else {
             continue;
         };
@@ -693,20 +695,20 @@ impl SpotDodge {
         }
     }
     /// Updates the toggle state from the current button sample and match state.
-    pub fn sample(
+    pub fn sample<const N: usize>(
         &mut self,
         enabled: bool,
         c: Context,
-        targets: [Option<Target>; 8],
+        targets: [Option<Target>; N],
     ) -> ControllerOutput {
         self.sample_with_lookahead(enabled, c, targets, LOOKAHEAD)
     }
     /// Samples the with lookahead.
-    pub fn sample_with_lookahead(
+    pub fn sample_with_lookahead<const N: usize>(
         &mut self,
         enabled: bool,
         c: Context,
-        targets: [Option<Target>; 8],
+        targets: [Option<Target>; N],
         lookahead: f32,
     ) -> ControllerOutput {
         self.sample_with_shape(
@@ -719,11 +721,11 @@ impl SpotDodge {
         )
     }
     /// Samples the with shape.
-    pub fn sample_with_shape(
+    pub fn sample_with_shape<const N: usize>(
         &mut self,
         enabled: bool,
         c: Context,
-        targets: [Option<Target>; 8],
+        targets: [Option<Target>; N],
         lookahead: f32,
         padding: f32,
         height: f32,

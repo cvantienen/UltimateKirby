@@ -84,6 +84,7 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) reflect_allowed: bool,
     pub(super) counter_allowed: bool,
     pub(super) counter_aim_target: Option<u32>,
+    pub(super) guard_clock_source: Option<u32>,
     pub(super) auto_tech_enabled: bool,
     pub(super) fair_pending: bool,
 }
@@ -194,14 +195,22 @@ pub(super) fn snapshot_observation_policy(
                 .settings_menu
                 .as_ref()
                 .and_then(|menu| menu.for_fighter(fighter_kind));
-            let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind));
+            let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind))
+                .map(|mut counter| {
+                    counter.input_delay = f32::from(config.sequence_input_delay_frames);
+                    counter
+                });
             let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
             let counter_held = menu.is_some_and(|menu| menu.counter_held());
+            let ledge_acquired = state.combat.ledge_active
+                && state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending);
+            let counter_acquired = counter_held && (state.combat.counter.policy().active()
+                || state.combat.counter.output().owned != 0);
             let automatic_suspended = state.session_route.fighter_kind != Some(fighter_kind)
-                || state.combat.ledge_active
+                || ledge_acquired || counter_acquired
                 || menu.is_some_and(|menu| menu.reserves_automatic_modes());
             let reaction_watch = state.session_route.fighter_kind == Some(fighter_kind)
-                && !counter_held;
+                && !counter_acquired;
             let rules = reaction_watch
                 .then(|| menu.and_then(|menu| menu.rule_config()))
                 .flatten();
@@ -313,6 +322,7 @@ pub(super) fn snapshot_observation_policy(
 
             ObservationPolicySnapshot {
                 automatic_suspended,
+                guard_clock_source: state.survival.guard_hold.as_ref().and_then(|hold| hold.clock_source()),
                 trip_queued: !automatic_suspended
                     && kirby_followups::watching(&state.combat.trip_followup),
                 grab_dodge_enabled: dodge_enabled,

@@ -286,3 +286,22 @@ fn spacing_observer_preserves_drift_but_not_frozen_or_invalid_velocity() {
     }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
+
+#[test]
+fn ledge_selection_uses_the_current_pass_roster_after_session_roster_changes() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = kirby_assist_core::fighters::native_states::status::CLIFF_WAIT;
+    enemy.position[0] = 2.;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    let reads = source_reads();
+    let target = unsafe {
+        observations::nearest_ledge_opponent(
+            &reads, own.object(), 1,
+            kirby_assist_core::config::settings::AssistSettings::default(),
+        )
+    };
+    assert_eq!(target.map(|t| t.id), Some(2));
+    assert!(!unsafe { reads.hostile_to(own.object(), u64::MAX) });
+}

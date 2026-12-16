@@ -291,6 +291,12 @@ extern "C" {
     pub fn stage_id() -> i32;
     #[link_name = "\u{1}_ZN3app8lua_bind36FighterInformation__stock_count_implEPNS_18FighterInformationE"]
     pub fn stock_count(information: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind34FighterInformation__hit_point_implEPNS_18FighterInformationE"]
+    pub fn hit_point(information: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind38FighterInformation__hit_point_max_implEPNS_18FighterInformationEb"]
+    pub fn hit_point_max(information: *mut Object, alternate: bool) -> f32;
+    #[link_name = "\u{1}_ZN3app15sv_fighter_util19get_world_move_seedEv"]
+    pub fn world_move_seed() -> u64;
     // Pinned skyline-smash cpp.rs:15574..15588; top-ranked fighter entry IDs.
     #[link_name = "\u{1}_ZN3app8lua_bind44FighterManager__get_top_rank_player_num_implEPNS_14FighterManagerE"]
     pub fn top_rank_count(manager: *mut Object) -> i32;
@@ -327,6 +333,14 @@ extern "C" {
     #[link_name = "\u{1}_ZN3app8lua_bind33StatusModule__situation_kind_implEPNS_26BattleObjectModuleAccessorE"]
     /// Reads the object's current native situation ID.
     pub fn situation_kind(module_accessor: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind30StatusModule__is_changing_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn status_changing(module_accessor: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind35StatusModule__status_kind_next_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn next_status_kind(module_accessor: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind38StatusModule__prev_situation_kind_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn previous_situation_kind(module_accessor: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind25MotionModule__is_end_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_ended(module_accessor: *mut Object) -> bool;
     #[link_name = "\u{1}_ZN3app8lua_bind24StopModule__is_stop_implEPNS_26BattleObjectModuleAccessorE"]
     /// Queries whether native stop is active for this object.
     pub fn is_stop(module_accessor: *mut Object) -> bool;

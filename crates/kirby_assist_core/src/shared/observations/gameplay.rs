@@ -62,10 +62,7 @@ impl ContactEstimate {
         vulnerable_in: Option<f32>,
         actionable_in: Option<f32>,
     ) -> bool {
-        matches!((vulnerable_in, actionable_in), (Some(first), Some(last))
-            if first.is_finite() && last.is_finite()
-                && first >= 0.0 && last > first
-                && self.in_frames >= first && self.in_frames < last)
+        known_opening(self.in_frames, vulnerable_in, actionable_in)
     }
 
     /// Unknown deadlines impose no guarantee; known deadlines must contain contact.
@@ -77,6 +74,91 @@ impl ContactEstimate {
         vulnerable_in.is_none_or(|first| first.is_finite() && first >= 0.0 && self.in_frames >= first)
             && actionable_in.is_none_or(|last| last.is_finite() && last >= 0.0 && self.in_frames < last)
     }
+}
+
+/// One observed target event; a rewind or identity change starts another event.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PunishEvent {
+    pub target: u32,
+    pub status: i32,
+    pub motion: Option<(u64, f32)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PunishCancellation {
+    ScopeEnded,
+    TargetChanged,
+    IncomingThreat,
+}
+
+/// Copied eligibility for one proposed contact, not proof of native collision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PunishOpportunity {
+    pub event: PunishEvent,
+    pub ready: bool,
+    pub vulnerable_in: Option<f32>,
+    pub actionable_in: Option<f32>,
+    pub delivery_allowance: f32,
+    /// Includes delivery allowance exactly once.
+    pub contact: ContactEstimate,
+    pub cancellation: Option<PunishCancellation>,
+}
+
+impl PunishOpportunity {
+    pub fn from_opponent(enemy: Opponent, contact: ContactEstimate, delivery_allowance: f32) -> Self {
+        Self {
+            event: PunishEvent {
+                target: enemy.id,
+                status: enemy.status,
+                motion: enemy.motion.map(|motion| (motion.kind, motion.frame)),
+            },
+            ready: true,
+            vulnerable_in: enemy.vulnerable_in,
+            actionable_in: enemy.actionable_in,
+            delivery_allowance,
+            contact,
+            cancellation: None,
+        }
+    }
+
+    pub fn cancel_unless_current(&mut self, enemy: Opponent, scope: bool) {
+        if !scope {
+            self.cancellation = Some(PunishCancellation::ScopeEnded);
+        } else if enemy.id != self.event.target || enemy.status != self.event.status
+            || self.event.motion.is_some_and(|(kind, frame)| {
+                enemy.motion.is_none_or(|motion| motion.kind != kind
+                    || !motion.frame.is_finite() || motion.frame < frame)
+            })
+        {
+            self.cancellation = Some(PunishCancellation::TargetChanged);
+        }
+    }
+
+    fn eligible(self) -> bool {
+        self.ready && self.cancellation.is_none()
+            && self.delivery_allowance.is_finite()
+            && (0.0..=120.0).contains(&self.delivery_allowance)
+            && self.contact.in_frames.is_finite()
+            && (0.0..=120.0).contains(&self.contact.in_frames)
+    }
+
+    pub fn within_known_opening(self) -> bool {
+        self.eligible()
+            && known_opening(self.contact.in_frames, self.vulnerable_in, self.actionable_in)
+    }
+
+    /// Preserves callers that intentionally permit unknown timing bounds.
+    pub fn within_vulnerability_window(self) -> bool {
+        self.eligible() && self.contact.within_vulnerability_window(
+            self.vulnerable_in, self.actionable_in,
+        )
+    }
+}
+
+fn known_opening(contact: f32, vulnerable: Option<f32>, actionable: Option<f32>) -> bool {
+    matches!((vulnerable, actionable), (Some(first), Some(last))
+        if first.is_finite() && last.is_finite() && first >= 0. && last > first
+            && contact >= first && contact < last)
 }
 
 /// Validated native air kinetics for short movement forecasts.
@@ -233,6 +315,7 @@ impl NativeFighterPose {
             motion_frame: self.motion_frame,
             motion_rate: self.motion_rate,
             shield_stun_frames: self.shield_stun_frames,
+            input_delay: sequence_input_delay,
             sequence_input_delay,
             ..GameplayContext::default()
         }
@@ -294,7 +377,7 @@ pub struct GameplayContext {
     pub can_dash_attack: bool,
     /// Whether the controlled fighter can currently perform a down smash.
     pub can_down_smash: bool,
-    /// Explicit additional delay in game frames; live observations supply zero.
+    /// Configured controller-delivery allowance in game frames, not network ping.
     pub input_delay: f32,
     /// Opt-in file-sequence queue compensation; captured once at acquisition.
     pub sequence_input_delay: f32,

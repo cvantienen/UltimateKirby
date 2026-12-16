@@ -120,7 +120,7 @@ pub(super) unsafe fn prepare_standalone_menu(
         menu.display_battle(battle_active);
         kirby_assist_core::shared::native_input::fallback_menu_buttons(
             config.control_layout,
-            battle_active && passive_execution(),
+            battle_active,
             menu_consumed,
             menu.builtin_consumed,
         )

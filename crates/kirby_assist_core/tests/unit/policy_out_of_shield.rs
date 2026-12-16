@@ -7,6 +7,26 @@ use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
 use crate::config::settings::AssistSettings;
 
 #[test]
+fn recovered_shield_damage_requires_readiness_before_grab_delivery() {
+    let c = Context { status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, grounded: true, object: 1,
+        kind: crate::fighters::fighter_kinds::LUCINA, motion: 1, frame: 0., rate: 1.,
+        position: [0.; 2], facing: 1., stopped: false, threatened: false,
+        can_jump: false, can_up_special: false };
+    let lc = GameplayContext { gameplay: true, status: c.status, motion_kind: 1,
+        motion_rate: 1., situation: crate::fighters::native_states::situation::GROUND,
+        ..Default::default() };
+    let enemy = Opponent { id: 2, status: crate::fighters::native_states::status::ATTACK,
+        position: [5., 0.], vulnerable: true, vulnerable_in: Some(0.),
+        actionable_in: Some(30.), ..Default::default() };
+    let reach = super::simple::Reach { range: 10., height: 10., startup: Some(7.), shielded: true };
+    let mut grab = super::simple::Grab::new();
+    assert_eq!(grab.sample(true, Context { shield_ready: false, ..c }, lc, [None; 8], Some(enemy), reach).requested, 0);
+    assert_ne!(grab.sample(true, c, lc, [None; 8], Some(enemy), reach).requested, 0);
+    assert!(!super::automatic_grab_ready(c.status, |_| false));
+}
+
+#[test]
 fn reliability_acquisition_uses_live_follow_instead_of_same_actor_snapshot() {
     let stale = ObservedTarget { id: 2, position: [5.0, 0.0],
         status: crate::fighters::native_states::status::ATTACK,

@@ -218,6 +218,10 @@ fn dropped_controller() {
 
 fn observe_query(key: Key, value: u64, update: u64) {
     if !collecting_recording() { return; }
+    if matches!(key.query, Query::StatusChanging | Query::NextStatusKind
+        | Query::PreviousSituationKind | Query::MotionEnded) && value == u64::MAX {
+        unavailable_observation(); return;
+    }
     if key.query.value_type() == 4 && !f32::from_bits(value as u32).is_finite() {
         unavailable_observation(); return;
     }
@@ -313,8 +317,15 @@ thread_local! {
     }) };
 }
 
-/// Optional edge searches may exhaust their ray allowance without invalidating
+/// Optional feature reads may exhaust their allowance without invalidating
 /// unrelated combat facts. The caller must discard their partial result.
+pub(crate) fn optional_feature<T>(collect: impl FnOnce() -> Option<T>) -> Option<T> {
+    let lease = OptionalProbeLease::acquire();
+    let result = collect();
+    lease.complete().then_some(result).flatten()
+}
+
+/// Bounds optional acquisition while preserving required-query reserves.
 pub(crate) struct OptionalProbeLease(bool, usize);
 impl OptionalProbeLease {
     pub(crate) fn acquire() -> Self {
@@ -346,7 +357,7 @@ impl Drop for CaptureLease {
 fn acquire_read(query: Option<Query>) -> bool {
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
-        let optional = query == Some(Query::RayCheck) && OPTIONAL_PROBE.with(std::cell::Cell::get);
+        let optional = OPTIONAL_PROBE.with(std::cell::Cell::get);
         let read_limit = super::capture_profile::AUXILIARY_READ_LIMIT as usize
             - if optional { super::capture_profile::REQUIRED_READ_RESERVE as usize } else { 0 };
         let ray_limit = super::capture_profile::RAY_PROBE_LIMIT as usize
@@ -367,7 +378,12 @@ fn acquire_read(query: Option<Query>) -> bool {
 fn acquire_geometry(joint: bool) -> bool {
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
-        if current.reads >= super::capture_profile::AUXILIARY_READ_LIMIT as usize
+        let reserve = if OPTIONAL_PROBE.with(std::cell::Cell::get) {
+            super::capture_profile::REQUIRED_READ_RESERVE as usize
+        } else {
+            0
+        };
+        if current.reads >= super::capture_profile::AUXILIARY_READ_LIMIT as usize - reserve
             || if joint {
                 current.joints >= super::capture_profile::JOINT_PROBE_LIMIT as usize
             } else {
@@ -435,8 +451,7 @@ pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32>
     }
     // Do not keep a sample or cache borrow across a native call.
     if id >> 28 == 0 {
-        let sample = cached::current()?;
-        sample.fighter(id, Instant::now())?;
+        cached::current_fighter(id)?;
     }
     if !native::is_active(id) || native::module_accessor(id) != object {
         return None;
@@ -450,12 +465,10 @@ pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32>
 }
 
 fn permit() -> Option<(u64, u64, Instant, u32)> {
-    if SNAPSHOT_ONLY.with(std::cell::Cell::get) || !cached::complete() {
+    if SNAPSHOT_ONLY.with(std::cell::Cell::get) {
         return None;
     }
-    let sample = cached::current()?;
-    sample.fighter(sample.local, Instant::now())?;
-    Some((sample.generation, sample.update, sample.captured, sample.local))
+    cached::query_stamp()
 }
 
 unsafe fn scalar(
@@ -512,7 +525,7 @@ unsafe fn spatial_or_scalar(
     }
     if !acquire_read(Some(query)) {
         unavailable_observation();
-        if query != Query::RayCheck || !OPTIONAL_PROBE.with(std::cell::Cell::get) {
+        if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
             cached::unavailable();
         }
         return missing;
@@ -590,6 +603,43 @@ macro_rules! signed_query {
 
 signed_query!(status_kind, StatusKind);
 signed_query!(situation_kind, SituationKind);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NativeReadiness {
+    pub status_changing: Option<bool>,
+    pub next_status: Option<i32>,
+    pub previous_situation: Option<i32>,
+    pub motion_ended: Option<bool>,
+}
+
+/// Copies readiness facts without interpreting them as action permissions.
+/// # Safety
+/// `object` must be a live fighter accessor in the current callback lease.
+pub unsafe fn readiness(object: *mut native::Object) -> NativeReadiness {
+    let status_changing = optional_read(object, Query::StatusChanging,
+        || Some(u64::from(native::status_changing(object)))).map(|v| v != 0);
+    let next_status = if status_changing == Some(true) {
+        optional_read(object, Query::NextStatusKind, || {
+            let value = native::next_status_kind(object);
+            (value >= 0).then_some(value as u64)
+        }).map(|v| v as i32)
+    } else { None };
+    let previous_situation = optional_read(object, Query::PreviousSituationKind, || {
+        let value = native::previous_situation_kind(object);
+        (0..=2).contains(&value).then_some(value as u64)
+    }).map(|v| v as i32);
+    let motion_ended = optional_read(object, Query::MotionEnded,
+        || Some(u64::from(native::motion_ended(object)))).map(|v| v != 0);
+    NativeReadiness { status_changing, next_status, previous_situation, motion_ended }
+}
+
+unsafe fn optional_read(object: *mut native::Object, query: Query,
+    read: impl FnOnce() -> Option<u64>) -> Option<u64> {
+    let _optional = OptionalProbeLease::acquire();
+    let value = scalar(object, query, [0; 5], u64::MAX,
+        || read().unwrap_or(u64::MAX));
+    (value != u64::MAX).then_some(value)
+}
 /// Native kinetic mode, not the constituent energy velocities.
 pub unsafe fn kinetic_type(object: *mut native::Object) -> i32 {
     scalar(object, Query::KineticType, [0; 5], (-1_i32) as u64,
@@ -666,7 +716,7 @@ pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i
         cached::unavailable();
         return false;
     };
-    if let Some(fighter) = cached::current().and_then(|sample| sample.fighter(id, Instant::now())) {
+    if let Some(fighter) = cached::current_fighter(id) {
         if let Some(enabled) = fighter.transition(transition_term) {
             return enabled;
         }
@@ -706,7 +756,7 @@ integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
 /// Paired whole-body and total status from the current fighter observation.
 pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
-    let whole = cached::current()?.fighter(id, Instant::now())?.additional.hit_status?;
+    let whole = cached::current_fighter(id)?.additional.hit_status?;
     let total = hit_status(object, 0);
     super::sampling::target_vulnerability(whole, total)
 }
@@ -714,7 +764,7 @@ pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option
 /// Fighter slot activity collected alongside the pose used for targeting.
 pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
-    let context = cached::current()?.fighter(id, Instant::now())?.additional.battle?;
+    let context = cached::current_fighter(id)?.additional.battle?;
     Some(context.active_attacks != 0)
 }
 

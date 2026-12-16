@@ -177,7 +177,7 @@ fn aerial_move_selection_can_use_vertical_coverage_without_turning() {
     let target = enemy(7., 9.);
     let out = Spacing::default().sample(1, true, cfg, c, target);
     assert!(out.attack);
-    assert_eq!(out.controller.stick, Some([0.; 2]));
+    assert_eq!(out.controller.stick, Some([-1., 0.]));
     assert_eq!(out.right_stick, [0., 1.]);
 }
 
@@ -261,7 +261,7 @@ fn cstick_attack_does_not_require_turning_or_change_with_same_tick_facing() {
             let output = spacing.sample(1, true, config(), c, target);
             assert!(output.attack);
             assert_eq!(output.right_stick, [side, 0.]);
-            assert_eq!(output.controller.stick, Some([0.; 2]));
+            assert_eq!(output.controller.stick, Some(if airborne { [-side, 0.] } else { [0.; 2] }));
             assert_eq!(spacing.sample(1, true, config(), GameplayContext { facing: side, ..c }, target), output);
             spacing.mapped(1);
             let release = spacing.sample(2, true, config(), c, target);
@@ -595,7 +595,7 @@ fn attack_direction_snaps_to_one_axis_and_never_defaults_to_neutral() {
         let out = spacing.sample(tick, true, config(), c, enemy(x, y));
         assert!(out.attack);
         assert_eq!(out.right_stick, expected);
-        assert_eq!(out.controller.stick, Some([0.; 2]));
+        assert_eq!(out.controller.stick, Some([if x < 0. { 1. } else { -1. }, 0.]));
         assert_eq!(out.controller.owned & SEQUENCE_JUMP_BUTTONS, 0);
     }
     let other = Some(Opponent { id: 2, ..enemy(0., 0.).unwrap() });
@@ -1180,5 +1180,22 @@ fn replay_spacing_withdraws_attack_on_same_tick_threat_and_unsafe_ground() {
         let result = spacing.sample(tick, true, config(), c, Some(e));
         assert!(!result.attack);
         assert_eq!(result.controller.stick.unwrap_or_default()[0], 0.);
+    }
+}
+
+#[test]
+fn repeated_aerial_attack_poll_refreshes_drift_without_changing_attack_direction() {
+    let mut spacing = Spacing::default();
+    let c = context(true);
+    let target = enemy(10., 0.);
+    let first = spacing.sample(1, true, config(), c, target);
+    assert!(first.attack);
+    for (control, strength, expected) in [(true, 0.25, -0.25), (false, 1., 0.)] {
+        let next = spacing.sample(1, true,
+            Config { air_retreat_stick: strength, ..config() },
+            GameplayContext { can_control: control, ..c }, target);
+        assert_eq!(next.controller.stick, Some([expected, 0.]));
+        assert_eq!(next.right_stick, first.right_stick);
+        assert_eq!(next.controller.requested, first.controller.requested);
     }
 }

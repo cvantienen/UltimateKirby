@@ -319,7 +319,7 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
 }
 
 #[test]
-fn reaction_runtime_cancel_retains_watch_allocation_but_reset_discards_it() {
+fn reaction_runtime_reset_preserves_prepared_storage_but_clears_actions() {
     use kirby_assist_core::policies::reaction_rules::Runtime;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     let mut runtime = Runtime::new();
@@ -328,6 +328,10 @@ fn reaction_runtime_cancel_retains_watch_allocation_but_reset_discards_it() {
     runtime.cancel();
     assert_eq!(runtime.output(), ControllerOutput::NONE);
     assert!(runtime.policy().is_some());
+    let before = runtime.policy().unwrap() as *const _;
     runtime.reset();
-    assert!(runtime.policy().is_none());
+    assert_eq!(runtime.policy().unwrap() as *const _, before);
+    assert_eq!(runtime.output(), ControllerOutput::NONE);
+    assert!(runtime.policy().unwrap().target().is_none());
+    assert!(!runtime.policy().unwrap().committed());
 }

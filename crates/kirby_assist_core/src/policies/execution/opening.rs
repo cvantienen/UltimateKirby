@@ -370,28 +370,39 @@ impl Contact {
         elapsed: f32,
         emitting: bool,
     ) -> bool {
+        self.opportunity(enemy, delay, elapsed, emitting)
+            .is_some_and(|opportunity| opportunity.within_known_opening())
+    }
+
+    pub(crate) fn opportunity(
+        self,
+        enemy: Opponent,
+        delay: f32,
+        elapsed: f32,
+        emitting: bool,
+    ) -> Option<crate::shared::observations::gameplay::PunishOpportunity> {
         if !delay.is_finite()
             || !(0.0..=120.0).contains(&delay)
             || !elapsed.is_finite()
             || elapsed < 0.
         {
-            return false;
+            return None;
         }
-        let Some(startup) = self.startup.filter(|v| v.is_finite() && *v > 0.) else {
-            return false;
-        };
-        let setup = if emitting {
-            0.
-        } else {
-            (self.setup - elapsed).max(0.)
-        };
-        [self.earliest_startup.unwrap_or(startup), startup]
-            .into_iter()
-            .all(|startup| {
-                ContactEstimate::new(setup + startup + delay, ContactConfidence::Estimated)
-                    .is_some_and(|contact| {
-                        contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in)
-                    })
-            })
+        let startup = self.startup.filter(|v| v.is_finite() && *v > 0.)?;
+        let setup = if emitting { 0. } else { (self.setup - elapsed).max(0.) };
+        let contact = ContactEstimate::new(setup + startup + delay, ContactConfidence::Estimated)?;
+        let mut opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
+            enemy, contact, delay,
+        );
+        let earliest = ContactEstimate::new(
+            setup + self.earliest_startup.unwrap_or(startup) + delay,
+            ContactConfidence::Estimated,
+        );
+        opportunity.ready = earliest.is_some_and(|contact| {
+            crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
+                enemy, contact, delay,
+            ).within_known_opening()
+        });
+        Some(opportunity)
     }
 }

@@ -5,8 +5,6 @@ use super::*;
 /// Copied candidate, timeline, and guard readiness data for ledge policies.
 #[derive(Clone, Copy)]
 pub(super) struct LedgeFacts {
-    /// Best observed ledge opponent, when available.
-    pub(super) opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     /// Optional copied context for ledge/trump/ground rules.
     pub(super) observation: Option<LedgeObservation>,
     /// Whether native guard input is available for a ledge response.
@@ -171,7 +169,6 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         None
     };
     LedgeFacts {
-        opponent: ledge_opponent,
         observation: ledge_observation.filter(|_| observe_ledge || observe_trump),
         guard_ready,
         guard_threat,

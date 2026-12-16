@@ -282,6 +282,21 @@ fn full_gameplay_ownership_covers_unused_raw_buttons_in_both_layouts() {
 }
 
 #[test]
+fn aerial_spacing_preserves_retreat_and_jump_handback_for_every_attack_axis() {
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        for aim in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
+            let drift = [-0.65, 0.];
+            assert_eq!(spacing_air_controls(layout, 0, MAPPER_A, drift, aim),
+                (MAPPER_A, drift, aim));
+            for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
+                assert_eq!(spacing_air_controls(layout, layout.physical_buttons(jump), MAPPER_A, drift, aim),
+                    (0, drift, [0.; 2]));
+            }
+        }
+    }
+}
+
+#[test]
 fn spacing_respects_raw_jumps_and_aligns_directional_attacks() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {

@@ -204,12 +204,13 @@ unsafe fn scan_incoming_fighter_attack(
         } else {
             [reads.speed_x(enemy), reads.speed_y(enemy)]
         };
+        let fighter = id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
         let mut active_envelope = envelope;
-        if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER && !stopped {
-            if let Some(remaining) = kirby_assist_core::fighters::auto_counter::active_remaining(
+        if fighter && !stopped {
+            if let Some(window) = kirby_assist_core::fighters::auto_counter::observed_active_window(
                 reads.fighter_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy), reads.motion_rate(enemy),
             ) {
-                active_envelope.forecast = active_envelope.forecast.min(remaining);
+                active_envelope.forecast = active_envelope.forecast.min(window.remaining);
             }
         }
         // Active geometry may be far from its owner's root (disjoints/articles).
@@ -255,7 +256,6 @@ unsafe fn scan_incoming_fighter_attack(
             envelope,
         );
         // check for incoming up-special recovery attacks
-        let fighter = id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
         if fighter && !stopped {
             let status = reads.status_kind(enemy);
             if status >= kirby_assist_core::fighters::native_states::status::SPECIAL_HI {

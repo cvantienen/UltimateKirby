@@ -493,16 +493,7 @@ unsafe fn rule_follow(
     id: u32,
     sequence_follow: bool,
 ) -> Option<Opponent> {
-    if id == own_id
-        || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-        || !game::is_active(id)
-    {
-        return None;
-    }
-    let e = game::module_accessor(id);
-    if !game::object_pointer_aligned(e) || game::battle_object_id(e) != id || !reads.hostile_to(e, reads.team(own)) {
-        return None;
-    }
+    let e = roster_opponent(reads, id, own_id, reads.team(own))?;
     let status = reads.status_kind(e);
     if status >= kirby_assist_core::fighters::native_states::status::FINAL
         && kirby_assist_core::fighters::native_states::fighter_noncombat(reads.fighter_kind(e), status)
@@ -592,7 +583,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
     own_id: u32,
     settings: AssistSettings,
 ) -> Option<Opponent> {
-    let (tracked, roster, preview) = {
+    let (tracked, preview) = {
         let state = STATE.try_lock().ok()?;
         (
             state
@@ -600,7 +591,6 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
                 .ledge
                 .policy()
                 .and_then(LedgeTrap::observation_target),
-            state.session_route.ledge_roster.map(|(ids, _)| ids)?,
             state
                 .presentation
                 .settings_menu
@@ -608,20 +598,14 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
                 .is_some_and(|m| m.preview_slot().is_some()),
         )
     };
+    let roster = reads.roster()?;
     let position = [reads.pos_x(object), reads.pos_y(object)];
     let team = reads.team(object);
     let mut nearest: Option<(f32, Opponent)> = None;
     for id in roster.into_iter().flatten() {
-        if id == own_id {
+        let Some(enemy) = roster_opponent(reads, id, own_id, team) else {
             continue;
-        }
-        if !game::is_active(id) {
-            continue;
-        }
-        let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) {
-            continue;
-        }
+        };
         let status = reads.status_kind(enemy);
         let previous_status =
             reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX);
@@ -777,8 +761,10 @@ pub(in super::super) unsafe fn grab_targets(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,
     own_id: u32,
-) -> [Option<kirby_assist_core::policies::spot_dodge::Target>; 8] {
-    let mut targets = [None; 8];
+) -> kirby_assist_core::policies::spot_dodge::GrabTargets {
+    use kirby_assist_core::policies::spot_dodge::GrabTargets;
+
+    let mut targets = GrabTargets::default();
     let Some(roster) = reads.roster() else {
         return targets;
     };
@@ -805,15 +791,16 @@ pub(in super::super) unsafe fn grab_targets(
         else {
             continue;
         };
-        // Use that attacker's saved reach override, never the controlled
-        // fighter's reach. Release catalog locks before any native reads.
-        if let Some(reach) = super::super::SEQUENCES.get().and_then(|saved| {
-            saved
-                .lock()
-                .ok()
-                .and_then(|c| c.tuning.get(&enemy_kind).and_then(|t| t.0[kirby_assist_core::fighters::fighter_tuning::GRAB_RANGE]))
-        }) {
-            grab.reach = Some(reach);
+        // A busy editor may be replacing the reach override. Defer this scan
+        // so the game thread never waits for the editor.
+        if let Some(saved) = super::super::SEQUENCES.get() {
+            let Ok(library) = saved.try_lock() else {
+                return GrabTargets::default();
+            };
+            if let Some(tuning) = library.tuning.get(&enemy_kind) {
+                grab.reach = tuning.0[kirby_assist_core::fighters::fighter_tuning::GRAB_RANGE]
+                    .or(grab.reach);
+            }
         }
         let Some(reach) = grab.reach else {
             continue;
@@ -823,6 +810,7 @@ pub(in super::super) unsafe fn grab_targets(
             continue;
         }
         let reach = reach * scale;
+        let stopped = reads.is_stop(enemy);
         kirby_assist_core::shared::observations::battle_objects::insert_nearest(
             &mut targets,
             kirby_assist_core::policies::spot_dodge::Target {
@@ -831,9 +819,9 @@ pub(in super::super) unsafe fn grab_targets(
                 motion: reads.motion_kind(enemy),
                 frame: reads.motion_frame(enemy),
                 // Retain grab identity during hitstop without forecasting progress.
-                rate: if reads.is_stop(enemy) { 0. } else { reads.motion_rate(enemy) },
+                rate: if stopped { 0. } else { reads.motion_rate(enemy) },
                 position: [reads.pos_x(enemy), reads.pos_y(enemy)],
-                velocity: [reads.speed_x(enemy), reads.speed_y(enemy)],
+                velocity: if stopped { [0.; 2] } else { [reads.speed_x(enemy), reads.speed_y(enemy)] },
                 facing: reads.facing(enemy),
                 first: grab.first,
                 last: grab.last,

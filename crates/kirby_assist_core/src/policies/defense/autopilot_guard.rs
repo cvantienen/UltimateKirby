@@ -375,6 +375,13 @@ pub struct GuardHold {
     release_source: Option<u32>,
 }
 impl GuardHold {
+    pub const fn clock_source(&self) -> Option<u32> {
+        match self.previous_enemy {
+            Some((id, _)) => Some(id),
+            None => None,
+        }
+    }
+
     pub const fn new() -> Self {
         Self {
             previous: None,

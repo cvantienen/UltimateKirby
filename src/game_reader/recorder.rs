@@ -806,10 +806,12 @@ pub(super) fn filename(stamp: Duration, precise: bool) -> String {
     format!("battle_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}{fraction}_UTC.bin")
 }
 
+#[cfg(test)]
 pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) -> Result<(), SaveError> {
     save_to_at(directory, bytes, active, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }
 
+#[cfg(test)]
 pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
     save_files(directory, bytes, None, None, active, stamp).map(|_| ())
 }

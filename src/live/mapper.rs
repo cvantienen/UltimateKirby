@@ -66,6 +66,7 @@ pub(super) struct MapperPreparation {
     /// Receipts to verify against the game’s original mapper result.
     feedback: MapperDeliveryFeedback,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
+    decision: Option<kirby_assist_core::shared::reliability::DecisionRecord>,
 }
 
 pub(super) enum Poll {
@@ -75,6 +76,16 @@ pub(super) enum Poll {
 }
 
 impl Poll {
+    #[cfg(feature = "training-trace")]
+    pub(super) fn trace_decision(
+        &self,
+    ) -> Option<kirby_assist_core::shared::reliability::DecisionRecord> {
+        match self {
+            Self::Assist(_, preparation, _) => preparation.decision,
+            Self::Pass | Self::Menu(_) => None,
+        }
+    }
+
     pub(super) unsafe fn finish(self, output: *const c_void, index: i32) {
         match self {
             Self::Pass => {}
@@ -243,6 +254,18 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     prep.snapshot = state.delivery.evaluated_snapshot;
     let mut samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples, prep);
+    state.delivery.trace.set_enabled(frame.config.decision_trace_enabled);
+    if let Some(snapshot) = prep.snapshot {
+        let record = kirby_assist_core::shared::reliability::DecisionRecord {
+            snapshot, input_tick: state.delivery.raw_tick, owner: arbitration.winner,
+            target: arbitration.receipts.grab_target.or(arbitration.receipts.up_special.map(|v| v.0)),
+            phase: kirby_assist_core::shared::reliability::ActionPhase::Selected,
+            clock: kirby_assist_core::shared::reliability::ClockDomain::DeliveryPoll,
+            requested: arbitration.selected.requested, observed: 0, rejection: None,
+        };
+        state.delivery.trace.push(record);
+        prep.decision = Some(record);
+    }
 
     samples.turbo_output.stick = winner_left_stick(&arbitration, &samples);
     if samples.turbo_output.stick.is_none()
@@ -257,7 +280,14 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     if arbitration.winner == Some(Owner::Spacing)
         && request.owned & kirby_assist_core::shared::native_input::MAPPER_A != 0
     {
-        let (buttons, left, right) = kirby_assist_core::shared::native_input::spacing_controls(
+        let spacing_controls = if arbitration.situation
+            == kirby_assist_core::fighters::native_states::situation::AIR
+        {
+            kirby_assist_core::shared::native_input::spacing_air_controls
+        } else {
+            kirby_assist_core::shared::native_input::spacing_controls
+        };
+        let (buttons, left, right) = spacing_controls(
             frame.config.control_layout,
             frame.physical.held,
             request.requested,
@@ -280,6 +310,14 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         modified,
         prep,
     );
+    if let Some(mut record) = prep.decision {
+        record.phase = if prep.restore.is_some() {
+            kirby_assist_core::shared::reliability::ActionPhase::Submitted
+        } else { kirby_assist_core::shared::reliability::ActionPhase::Rejected };
+        record.requested = request.requested;
+        state.delivery.trace.push(record);
+        prep.decision = Some(record);
+    }
     if prep.restore.is_none() {
         state.cancel();
     }

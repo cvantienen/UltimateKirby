@@ -40,13 +40,24 @@ pub(super) fn target_valid(
     if !lc.input_delay.is_finite() || !(0.0..=120.0).contains(&lc.input_delay) {
         return false;
     }
+    let opportunity = startup.and_then(|frames| {
+        crate::shared::observations::gameplay::ContactEstimate::new(
+            frames, crate::shared::observations::gameplay::ContactConfidence::Estimated,
+        )
+    }).map(|contact| {
+        let mut opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
+            e, contact, lc.input_delay,
+        );
+        opportunity.cancel_unless_current(e, lc.gameplay);
+        opportunity
+    });
     e.vulnerable
         && super::automatic_grab_target_status_with_shield(e.status, shielded)
         && c.facing.is_finite()
         && c.facing.abs() >= 0.5
         && super::target_within_range(c.position, e.position, range, height)
         && (e.position[0] - c.position[0]) * c.facing > 0.
-        && timing_feasible(e, startup)
+        && opportunity.is_some_and(|opportunity| opportunity.within_known_opening())
         && {
             let relative = e.velocity[0] - lc.velocity[0];
             relative.is_finite()
@@ -67,7 +78,9 @@ pub(super) fn target_valid(
 pub(super) fn timing_feasible(e: Opponent, startup: Option<f32>) -> bool {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     startup.and_then(|frames| ContactEstimate::new(frames, ContactConfidence::Estimated))
-        .is_some_and(|contact| contact.within_known_opening(e.vulnerable_in, e.actionable_in))
+        .is_some_and(|contact| crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
+            e, contact, 0.,
+        ).within_known_opening())
 }
 
 pub(super) fn projected_within_range(

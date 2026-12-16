@@ -54,7 +54,7 @@ pub(super) struct Collected {
     /// Spot-dodge context and bounded candidate target array.
     pub(super) spot_observation: Option<(
         kirby_assist_core::policies::spot_dodge::Context,
-        [Option<kirby_assist_core::policies::spot_dodge::Target>; 8],
+        kirby_assist_core::policies::spot_dodge::GrabTargets,
     )>,
     /// Damage-stop, launch, and survival geometry facts.
     pub(super) damage: DamageFacts,
@@ -181,14 +181,14 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let spot_observation = collect_spot_dodge(p);
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
-    let mut spacing_observation = collect_spacing(p);
+    let mut spacing_observation = game::queries::optional_feature(|| collect_spacing(p));
     if let Some((context, _)) = spacing_observation.as_mut() {
         context.shield_threat = shield_threat;
     }
     let spacing_requires_guard = p.policy.spacing_held && shield_threat;
     let oos_context = collect_oos_context(p, oos_readiness, shield_threat);
-    let reflect_observation = collect_reflect(p);
-    let counter_observation = collect_counter(p);
+    let reflect_observation = game::queries::optional_feature(|| collect_reflect(p));
+    let counter_observation = game::queries::optional_feature(|| collect_counter(p));
     Collected {
         rule_observation,
         simple_readiness,
@@ -211,7 +211,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         },
         spacing_observation,
         spacing_requires_guard,
-        counter_aim_direction: collect_counter_aim(p),
+        counter_aim_direction: game::queries::optional_feature(|| collect_counter_aim(p)),
     }
 }
 
@@ -372,21 +372,26 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
             || kirby_assist_core::fighters::native_states::airborne_damage_input(assessment.status, assessment.situation,
                 Some(game::work_float(object,
                     kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME))));
+    let shield_recovered = oos_enabled && self_shielded && !stopped && !clatter
+        && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+        && assessment.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE
+        && own.native.shield_stun_frames.is_some_and(|frames| frames <= 0);
     if automatic_scope.acquire && (rules_on || pressure_on)
+        || shield_recovered
         || airborne_reaction
         || rule_target.is_some()
         || oos_target.is_some()
         || dodge_follow.is_some()
     {
         let (targets, follow) =
-            if !clatter && (automatic_scope.observe_targets() || airborne_reaction) {
+            if !clatter && (automatic_scope.observe_targets() || shield_recovered || airborne_reaction) {
                 observations::rule_targets(
                     reads,
                     object,
                     object_id,
                     observations::RuleTargetQuery {
                         follow: rule_target.or(oos_target).or(dodge_follow),
-                        grab_range: (oos_enabled && self_shielded && automatic_scope.acquire)
+                        grab_range: (oos_enabled && self_shielded && (automatic_scope.acquire || shield_recovered))
                             .then_some([
                                 auto_grab_range.max(auto_backup_range),
                                 auto_shield_height.max(auto_backup_height),
@@ -480,7 +485,11 @@ pub(super) unsafe fn collect_simple_readiness(
                 targets,
                 || {
                     game::transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH) // CONT_CATCH
-                || game::transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON) // CONT_JUMP_SQUAT_BUTTON
+                || game::current().and_then(|sample| {
+                    sample.fighter(p.object_id, Instant::now())
+                }).and_then(|fighter| fighter.additional.jumps)
+                    .is_some_and(|jumps| jumps.remaining() > 0)
+                    && game::transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON) // CONT_JUMP_SQUAT_BUTTON
                 },
             )
         })
@@ -506,14 +515,20 @@ pub(super) unsafe fn collect_oos_readiness(
             scope: automatic_scope,
             ..
         },
-        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, shield_stun_frames, .. }, .. },
         tech_obs: TechObservation { derived: DerivedTechFacts { assessment, .. }, .. },
         ..
     } = *p;
+    let shield_recovered = self_shielded
+        && assessment.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE
+        && shield_stun_frames.is_some_and(|frames| frames <= 0);
+    let grab_status = if shield_recovered {
+        kirby_assist_core::fighters::native_states::GUARD
+    } else { assessment.status };
     if oos_enabled
-        && automatic_scope.acquire
+        && (automatic_scope.acquire || shield_recovered)
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && kirby_assist_core::policies::out_of_shield::ground_grab_state(assessment.status)
+        && kirby_assist_core::policies::out_of_shield::ground_grab_state(grab_status)
         && (oos_target.is_some()
             || rule_observation.as_ref().is_some_and(|(_, targets, follow)| {
                 follow.is_some_and(|enemy| enemy.vulnerable)
@@ -523,17 +538,22 @@ pub(super) unsafe fn collect_oos_readiness(
                         .any(|t| t.vulnerable_in == Some(0.))
             }))
     {
-        let ready = !stopped
-            && (assessment.status != kirby_assist_core::fighters::native_states::GUARD_DAMAGE
-                || game::work_int(
-                    object,
-                    kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME,
-                ) <= 0);
+        let ready = kirby_assist_core::shared::reliability::Eligibility {
+            current: true,
+            stopped,
+            recovery: if assessment.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE {
+                shield_stun_frames.filter(|frames| *frames >= 0).map(|frames| frames as f32)
+            } else { Some(0.) },
+            transition: Some(true),
+            resource: Some(true),
+            ownership: true,
+            ..Default::default()
+        }.acquisition().is_ok();
         (
             ready,
             ready
                 && kirby_assist_core::policies::out_of_shield::automatic_grab_ready_with_shield(
-                    assessment.status,
+                    grab_status,
                     self_shielded,
                     |term| game::transition_enabled(object, term),
                 ),

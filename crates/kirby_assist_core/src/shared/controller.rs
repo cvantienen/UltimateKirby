@@ -177,6 +177,7 @@ pub mod action_owner {
                     ledge_priority: false,
                     automatic_suspended: false,
                     counter_held: false,
+                    counter_watch: false,
                     spacing_held: false,
                 },
                 manual: crate::manual_controls::ManualTakeover::new(),
@@ -202,6 +203,10 @@ pub mod action_owner {
                 self.unlock();
             }
             displaced
+        }
+
+        pub fn set_counter_watch(&mut self, enabled: bool) {
+            self.modes.counter_watch = enabled;
         }
 
         pub fn ledge_priority(&self) -> bool {
@@ -430,6 +435,7 @@ pub mod mode_rules {
         pub ledge_priority: bool,
         pub automatic_suspended: bool,
         pub counter_held: bool,
+        pub counter_watch: bool,
         pub spacing_held: bool,
     }
 
@@ -563,7 +569,7 @@ pub mod mode_rules {
                 return matches!(owner, Owner::Safety | Owner::Counter | Owner::GrabDodge);
             }
             if feature(owner).activation == Activation::HeldCounter {
-                return false;
+                return self.counter_watch && !self.ledge_priority;
             }
             (!self.automatic_suspended
                 || !Self::automatic(owner)

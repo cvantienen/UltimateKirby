@@ -2,6 +2,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn moving_pose_rebases_after_hitstop_without_charging_the_observation_gap() {
+        let mut clock = NativeAttempt::default();
+        let mut ctx = GameplayContext {
+            motion_kind: 123,
+            motion_frame: 10.,
+            motion_rate: 1.,
+            ..super::super::tests::context()
+        };
+        clock.advance_pause(ctx, None, 60);
+        ctx.motion_frame = 11.;
+        clock.advance_pause(ctx, None, 60);
+        assert_eq!(clock.elapsed(), 1.);
+        ctx.stopped = true;
+        ctx.motion_frame = 14.;
+        clock.advance_pause(ctx, None, 60);
+        ctx.stopped = false;
+        ctx.motion_frame = 14.;
+        clock.advance_pause(ctx, None, 60);
+        assert_eq!(clock.elapsed(), 1.);
+        ctx.motion_frame = 15.;
+        clock.advance_pause(ctx, None, 60);
+        assert_eq!(clock.elapsed(), 2.);
+        assert!(!clock.expired);
+    }
+
+    #[test]
     fn stationary_poses_use_opponent_frames_without_counting_duplicates_or_hitstop() {
         for status in [
             crate::fighters::native_states::status::WAIT,

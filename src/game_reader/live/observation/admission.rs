@@ -110,7 +110,7 @@ pub(super) unsafe fn refresh_observation_roster(
     if !needs_roster {
         return;
     }
-    let roster = game::current().and_then(|sample| sample.roster(Instant::now()));
+    let roster = game::current().and_then(|sample| sample.combat_roster(Instant::now()));
     if let Ok(mut state) = STATE.try_lock() {
         if publication.is_current(&state) {
             state.session_route.ledge_roster = roster.map(|ids| (ids, publication.tick));

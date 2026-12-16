@@ -946,7 +946,7 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
         .into_iter()
         .find(|line| line.contains("20.5 units"))
         .unwrap();
-    assert!(line.contains("attack horizontal gap"), "{line}");
+    assert!(line.contains("estimated attack reach"), "{line}");
 }
 
 #[test]

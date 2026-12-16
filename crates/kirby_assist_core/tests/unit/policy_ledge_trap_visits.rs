@@ -25,6 +25,19 @@ fn ctx(frame: f32) -> GameplayContext {
         ..context()
     }
 }
+#[test]
+fn pending_response_requires_selected_option_and_does_not_consume_visit() {
+    let mut visits = LedgeVisits::default();
+    let getup = Opponent { previous_status: CLIFF_WAIT, ..enemy(CLIFF_CLIMB, true) };
+    assert!(!visits.pending_response(settings(), ctx(0.), enemy(CLIFF_WAIT, true)));
+    assert!(visits.pending_response(settings(), ctx(0.), getup));
+    assert!(visits.pending_response(settings(), ctx(0.), getup));
+    assert!(!visits.pending_response(AssistSettings::default(), ctx(0.), getup));
+    let mut trap = LedgeTrap::default();
+    trap.sample_with_visits(&mut visits, settings(), 0, ctx(0.), Some(getup));
+    assert!(!visits.pending_response(settings(), ctx(0.), getup));
+}
+
 /// Regression test for `completed_visit_stays_consumed_after_release_reset_and_sticky_previous_status`.
 #[test]
 fn completed_visit_stays_consumed_after_release_reset_and_sticky_previous_status() {

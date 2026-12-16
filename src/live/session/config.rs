@@ -60,6 +60,7 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
     super::settings_menu::recover_saved_file();
     let (config, sequences) = load_catalog()?;
     if let Ok(mut state) = super::STATE.lock() {
+        state.combat.reactions.prepare();
         state
             .presentation
             .settings_menu

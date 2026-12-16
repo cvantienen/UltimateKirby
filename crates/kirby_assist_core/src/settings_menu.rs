@@ -724,16 +724,12 @@ impl MenuSelection {
             && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
             && buttons & blocked == 0
     }
-    /// A toggled ledge watch stays reserved even while manual input temporarily
-    /// pauses its movement. Safety tech/mash and ledge shield are separate.
+    /// Explicit previews and non-counter defensive holds reserve automatic work.
+    /// Idle ledge/counter watches rely on runtime acquisition for reservation.
     pub fn reserves_automatic_modes(&self) -> bool {
-        self.defensive_owner().is_some()
-            || self.ledge_mode()
-            || self.preview_slot.is_some()
-            || !self.auto_spacing_held()
-                && self.native_buttons(self.binding_layout.policy_buttons(self.binding_physical))
-                    & MAPPER_L
-                    != 0
+        self.defensive_owner().is_some_and(|owner| {
+            owner != crate::shared::controller::action_owner::Owner::Counter
+        }) || self.preview_slot.is_some()
     }
     /// Checks whether autopilot assistance is currently held.
     pub fn autopilot_held(&self, buttons: u32) -> bool {

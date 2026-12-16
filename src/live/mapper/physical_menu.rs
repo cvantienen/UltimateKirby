@@ -250,7 +250,8 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
     let defensive_owner = menu.and_then(|m| m.defensive_owner());
     let modes = kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_committed_ledge(
         committed_ledge,
-        defensive_owner,
+        defensive_owner.filter(|owner| *owner != Owner::Counter
+            || state.combat.counter.policy().active() || state.combat.counter.output().owned != 0),
         spacing_held,
         committed_ledge || menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held),
         custom_button,
@@ -259,19 +260,24 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
     let defensive_owner = defensive_owner.filter(|_| !committed_ledge);
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
-    let ledge_inputs_reserved = modes.automatic_suspended;
-    state
-        .delivery
-        .action_owner
-        .set_counter_hold(defensive_owner == Some(Owner::Counter));
-    if defensive_owner.is_some() {
+    let counter_held = defensive_owner == Some(Owner::Counter);
+    let counter_acquired = counter_held && (state.combat.counter.policy().active()
+        || state.combat.counter.output().owned != 0);
+    let ledge_inputs_reserved = committed_ledge || counter_acquired
+        || spacing_held || custom_button
+        || defensive_owner.is_some_and(|owner| owner != Owner::Counter);
+    state.delivery.action_owner.set_counter_watch(counter_held);
+    state.delivery.action_owner.set_counter_hold(counter_acquired);
+    if defensive_owner.is_some() && (!counter_held || counter_acquired) {
         state.cancel_non_owner(defensive_owner);
     }
     if defensive_owner != Some(Owner::Counter) {
         state.combat.counter.cancel();
         state.delivery.action_owner.release(Owner::Counter);
     }
-    let l_mode_owner = modes.l_owner;
+    let l_mode_owner = modes.l_owner.filter(|owner| {
+        !counter_acquired && (*owner != Owner::Ledge || committed_ledge)
+    });
     state.delivery.action_owner.set_l_mode_hold(l_mode_owner);
     if let Some(owner) = l_mode_owner {
         state.cancel_non_owner(Some(owner));

@@ -89,51 +89,34 @@ impl MenuSelection {
         let row = self.tuning_visible_index(self.tuning_row);
         let mut panel = RecipePanel {
             header: vec!["FIGHTER SETTINGS / Explicit save".into()],
-            body: (0..fighter_tuning::COUNT)
-                .filter(|i| self.tuning_visible(*i))
-                .map(|i| self.tuning_line(i, i == row))
-                .collect(),
-            focus: Some((0..row).filter(|i| self.tuning_visible(*i)).count()),
             ..Default::default()
         };
         for i in (0..fighter_tuning::COUNT).filter(|i| self.tuning_visible(*i)) {
             let value = self.tuning.0[i].unwrap_or(self.tuning_values[i]);
-            let (min, max, _) = Tuning::bounds(i);
+            let (min, max, step) = Tuning::bounds(i);
             let label = fighter_tuning::LABELS[i].to_owned();
-            let shown = self
-                .tuning_line(i, false)
-                .split_once(": ")
-                .unwrap()
-                .1
-                .to_owned();
-            let widget = if Tuning::is_bool(i) {
-                PanelWidget::Toggle {
-                    label,
-                    enabled: value == 1.0,
-                }
+            let shown = self.tuning_value(i, value, step);
+            let marker = if i == row {
+                panel.focus = Some(panel.body.len());
+                ">"
             } else {
-                PanelWidget::Meter {
-                    label,
-                    value: shown,
-                    fraction: if max > min && value.is_finite() {
-                        ((value - min) / (max - min)).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    },
-                }
+                " "
+            };
+            panel.body.push(format!("{marker} {label}: {shown}"));
+            let fraction = if max > min && value.is_finite() {
+                ((value - min) / (max - min)).clamp(0.0, 1.0)
+            } else {
+                0.0
             };
             panel.rows.push(PanelRow {
                 field: Some(PanelField::Tuning(i)),
-                widget,
+                widget: PanelWidget::Meter { label, value: shown, fraction },
             });
         }
         panel
     }
-    /// One fighter-setting row: value plus where that value comes from.
-    fn tuning_line(&self, i: usize, selected: bool) -> String {
-        let custom = self.tuning.0[i];
-        let value = custom.unwrap_or(self.tuning_values[i]);
-        let (_, _, step) = Tuning::bounds(i);
+
+    fn tuning_value(&self, i: usize, value: f32, step: f32) -> String {
         let decimals = if step >= 1.0 {
             0
         } else if step >= 0.1 {
@@ -141,13 +124,7 @@ impl MenuSelection {
         } else {
             2
         };
-        let shown = if Tuning::is_bool(i) {
-            if value == 1.0 {
-                "ON".into()
-            } else {
-                "OFF".into()
-            }
-        } else if matches!(
+        let shown = if matches!(
             i,
             fighter_tuning::AUTO_WALK_LEDGE_PERCENT | fighter_tuning::AUTO_WALK_SPACING_PERCENT
         ) {
@@ -163,7 +140,7 @@ impl MenuSelection {
         } else {
             format!("{value:.decimals$} units")
         };
-        let origin = if custom.is_some() {
+        let origin = if self.tuning.0[i].is_some() {
             " [custom]"
         } else if i == fighter_tuning::GRAB_RANGE {
             " [fighter reference]"
@@ -172,11 +149,7 @@ impl MenuSelection {
         } else {
             " [estimate]"
         };
-        format!(
-            "{} {}: {shown}{origin}",
-            if selected { ">" } else { " " },
-            fighter_tuning::LABELS[i]
-        )
+        format!("{shown}{origin}")
     }
     fn catalog_panel(&self, catalog: &catalog::Catalog, presets: &MenuPresets) -> RecipePanel {
         let mut header = catalog.lines();

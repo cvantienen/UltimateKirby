@@ -24,10 +24,15 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
     menu.tuning = loaded;
     menu.set_training_category(3);
-    let body = menu.recipe_panel(&p).body.join("\n");
+    let panel = menu.recipe_panel(&p);
+    assert!(panel.rows.iter().any(|row| matches!(&row.widget,
+        crate::settings_menu::PanelWidget::Meter { label, value, .. }
+        if label == "Spacing: estimated cross-axis coverage (units)" && value == "7.5 units [custom]"
+    )));
+    let body = panel.body.join("\n");
     assert!(body.contains("Spacing: max ground retreat stick %: 35%"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
-    assert!(body.contains("Spacing: attack vertical gap (units): 7.5"), "{body}");
+    assert!(body.contains("Spacing: estimated cross-axis coverage (units): 7.5"), "{body}");
 }
 
 /// Startup-loaded per-fighter tuning overrides.

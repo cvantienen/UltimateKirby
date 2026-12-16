@@ -44,6 +44,30 @@ fn roster(t: Target) -> [Option<Target>; 8] {
     out[0] = Some(t);
     out
 }
+
+#[test]
+fn grab_defense_considers_the_last_native_fighter_slot() {
+    use kirby_assist_core::fighters::fighter_tuning;
+    use kirby_assist_core::policies::spot_dodge::GrabTargets;
+
+    let mut targets: GrabTargets = std::array::from_fn(|slot| Some(Target {
+        id: slot as u32 + 2,
+        position: [10., 100.],
+        ..target()
+    }));
+    let last = targets.last_mut().unwrap().as_mut().unwrap();
+    last.position = target().position;
+    let mut dodge = SpotDodge::default();
+    let report = dodge.sample_with_shape(
+        true,
+        context(0.),
+        targets,
+        4.,
+        fighter_tuning::DEFAULT_GRAB_DODGE_PADDING,
+        fighter_tuning::DEFAULT_GRAB_DODGE_HEIGHT,
+    );
+    assert_eq!(report.requested, MAPPER_ZR);
+}
 #[test]
 fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_dodge_punish() {
     use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
@@ -70,7 +94,7 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_do
     let attack = spacing.sample(1, true, config, own, enemy);
     assert!(attack.attack);
     assert_eq!(attack.controller.requested, MAPPER_A);
-    assert_eq!(attack.controller.stick, Some([0., 0.]));
+    assert_eq!(attack.controller.stick, Some([-config.air_retreat_stick, 0.]));
     spacing.mapped(1);
     let mut dodge = SpotDodge::default();
     let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));

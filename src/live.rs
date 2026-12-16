@@ -124,6 +124,8 @@ mod tech;
 /// Coordinates Training Modpack input handoff and passthrough state.
 #[path = "live/session/training.rs"]
 mod training;
+#[cfg(feature = "training-trace")]
+mod training_trace;
 
 use config::load_config;
 use controller::{selected_controller, trace, ControllerRestore, MappedInputs};
@@ -324,9 +326,19 @@ unsafe fn map_controls(
         let sample = game::sample_mapper(wrapper, index);
         let _sample_lease = game::SampleLease::install(sample);
         let _capture_lease = game::queries::CaptureLease::acquire();
+        #[cfg(feature = "training-trace")]
+        let mut trace = training_trace::PollTrace::begin(wrapper, index, sample.as_ref());
         let poll = mapper::prepare_poll(wrapper, index, output, sample.is_some());
+        #[cfg(feature = "training-trace")]
+        if let Some(trace) = trace.as_mut() {
+            trace.submitted(&poll);
+        }
         original!()(mappings, index, output, wrapper, arg);
         poll.finish(output, index);
+        #[cfg(feature = "training-trace")]
+        if let Some(trace) = trace {
+            trace.finish(output);
+        }
     }
 }
 

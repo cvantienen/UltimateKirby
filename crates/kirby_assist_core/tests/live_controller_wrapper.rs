@@ -34,7 +34,7 @@ fn held_mode_pipeline_preserves_safety_and_passes_failed_overlay_inputs() {
     assert!(fallback.trim_start().starts_with("return Poll::Pass;"));
     let gate = mapper.find("if !gate.fresh || !gate.manual_scope").unwrap();
     assert!(gate < mapper.find("let mut samples = sample_tools(").unwrap());
-    assert!(admission.contains("battle_active && passive_execution()"));
+    assert!(!admission.contains("battle_active && passive_execution()"));
 }
 
 #[test]

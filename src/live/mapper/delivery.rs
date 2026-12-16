@@ -295,6 +295,7 @@ pub(in crate::live) struct DeliveryReceipt {
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
     mapped: MappedInputs,
     feedback: MapperDeliveryFeedback,
+    decision: Option<kirby_assist_core::shared::reliability::DecisionRecord>,
 }
 
 // Only the serialized mapper callback produces and drains receipts.
@@ -311,6 +312,11 @@ pub(super) fn flush_delivery(in_original_poll: bool) -> Option<DeliverySlot> {
         }
         if in_original_poll {
             game::queries::controller(receipt.index, None, Some(game::controller_capture::mapped_state(receipt.mapped)), true);
+        }
+        if let Some(mut record) = receipt.decision {
+            record.phase = kirby_assist_core::shared::reliability::ActionPhase::Mapped;
+            record.observed = receipt.mapped.buttons;
+            state.delivery.trace.push(record);
         }
         record_mapped_delivery(state, &receipt.mapped, receipt.feedback);
     })
@@ -338,6 +344,7 @@ pub(super) unsafe fn finish_mapper_overlay(
         snapshot: preparation.snapshot,
         mapped: controller::mapped_inputs(output),
         feedback: preparation.feedback,
+        decision: preparation.decision,
     });
     drop(slot);
     drop(flush_delivery(true));

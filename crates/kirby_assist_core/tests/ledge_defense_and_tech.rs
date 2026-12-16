@@ -42,22 +42,23 @@ fn tc(frame: f32) -> TechContext {
     }
 }
 #[test]
-fn ledge_toggle_reserves_auto_modes_through_manual_pauses_but_safety_and_shield_still_win() {
+fn acquired_ledge_reserves_new_work_while_safety_and_shield_still_win() {
     let profiles = FighterProfiles::default();
     let p = &profiles.profile(15).unwrap().menu_options;
     let mut menu = MenuSelection::new(p);
     menu.auto_ledge = true;
-    assert!(menu.reserves_automatic_modes());
+    assert!(!menu.reserves_automatic_modes());
     assert!(!menu.autopilot_held(4));
     let mut owners = ActionOwnership::default();
     owners.set_automatic_suspended(menu.reserves_automatic_modes());
+    assert!(owners.allows(Owner::GrabDodge));
+    owners.set_ledge_priority(true);
     for owner in [
         Owner::OutOfShield,
         Owner::GrabDodge,
         Owner::OptionRead,
         Owner::RollRead,
         Owner::Trip,
-        Owner::Fair,
         Owner::Fair,
     ] {
         assert!(!owners.allows(owner));

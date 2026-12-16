@@ -414,7 +414,12 @@ impl Engine {
                 Some(Feedback::IncomingThreat)
             } else if contact.startup.is_none() {
                 Some(Feedback::UnknownTiming)
-            } else if !contact.within_opening(enemy, c.input_delay, 0., false) {
+            } else if !contact.opportunity(enemy, c.input_delay, 0., false)
+                .is_some_and(|mut opportunity| {
+                    opportunity.ready &= event(t.status).is_some_and(|event| readiness[event]);
+                    opportunity.cancel_unless_current(enemy, c.gameplay);
+                    opportunity.within_known_opening()
+                }) {
                 Some(Feedback::Opening)
             } else if !contact.projected_range(c.position, c.velocity, enemy,
                 sequence.reaction.max, sequence.reaction.height, c.input_delay) {

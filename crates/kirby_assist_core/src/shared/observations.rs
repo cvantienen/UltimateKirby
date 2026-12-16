@@ -313,8 +313,20 @@ pub mod observation {
         /// A copied motion clock from an already observed other fighter. No native
         /// calls or additional roster scan; passive frozen poses cannot time a tail.
         pub fn known_progress_clock(&self, own: u32) -> Option<(u32, i32, u64, f32, f32)> {
+            self.known_progress_clock_for(own, None)
+        }
+
+        /// A known threat source must use its own advancing clock.
+        pub fn known_progress_clock_for(
+            &self,
+            own: u32,
+            source: Option<u32>,
+        ) -> Option<(u32, i32, u64, f32, f32)> {
             self.fighters.iter().find_map(|f| {
                 let id = f.id.get().filter(|id| *id != own)?;
+                if source.is_some_and(|source| source != id) {
+                    return None;
+                }
                 let fact = |field: Field| f.facts[field as usize].get();
                 let status = fact(Field::Status)?.int()?;
                 if matches!(

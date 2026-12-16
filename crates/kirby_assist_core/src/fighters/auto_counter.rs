@@ -72,7 +72,8 @@ mod prediction;
 pub use prediction::{
     active_melee_contact, active_melee_threat, active_remaining, attacker_relevant,
     contact_horizon, forecast_horizon, incoming_contact, melee_status, nearby_attacker,
-    predicted_attack, prefer_incoming, projectile_owner_near, projectile_threat,
+    observed_active_window, observed_melee_horizon, predicted_attack, prefer_incoming,
+    projectile_owner_near, projectile_threat,
 };
 
 /// Movement may submit an input before its transition term is enabled;

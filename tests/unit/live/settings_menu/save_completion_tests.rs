@@ -50,7 +50,7 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
                 let spacing = menu.current().unwrap().l_spacing_selected();
                 assert_eq!(menu.auto_spacing_held(), spacing);
                 assert_eq!(menu.ledge_held, !spacing);
-                assert_eq!(menu.reserves_automatic_modes(), !spacing);
+                assert!(!menu.reserves_automatic_modes(), "idle watches leave reactions available");
             }
             assert!(menu.auto_tech(false));
             assert_eq!(

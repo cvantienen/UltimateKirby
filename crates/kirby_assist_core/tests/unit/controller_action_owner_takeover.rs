@@ -4,6 +4,39 @@ mod takeover_tests {
     use crate::shared::observations::gameplay::ControllerOutput;
 
     #[test]
+    fn idle_ledge_watch_has_no_reservation_but_acquired_tape_blocks_new_actions() {
+        let mut ownership = ActionOwnership::new();
+        let reaction = Intent { owner: Owner::RollRead, present: true, committed: true };
+        let ledge = Intent { owner: Owner::Ledge, present: false, committed: true };
+        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::RollRead));
+        ownership.release(Owner::RollRead);
+        ownership.set_ledge_priority(true);
+        ownership.set_counter_watch(true);
+        let ledge = Intent { present: true, ..ledge };
+        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::Ledge));
+        assert!(!ownership.allows(Owner::Counter));
+        assert!(!ownership.allows(Owner::OutOfShield));
+        assert!(ownership.allows(Owner::Safety));
+    }
+
+    #[test]
+    fn idle_counter_watch_coexists_but_does_not_steal_committed_delivery() {
+        let mut ownership = ActionOwnership::new();
+        ownership.set_counter_watch(true);
+        assert!(ownership.allows(Owner::Counter));
+        assert!(ownership.allows(Owner::OutOfShield));
+        let grab = Intent { owner: Owner::OutOfShield, present: true, committed: true };
+        assert_eq!(ownership.select(true, &[grab]), Some(Owner::OutOfShield));
+        assert!(!ownership.allows(Owner::Counter));
+        ownership.release(Owner::OutOfShield);
+        let counter = Intent { owner: Owner::Counter, present: true, committed: true };
+        assert_eq!(ownership.select(true, &[counter, grab]), Some(Owner::Counter));
+        ownership.set_counter_hold(true);
+        assert!(!ownership.allows(Owner::OutOfShield));
+        assert!(ownership.allows(Owner::Safety));
+    }
+
+    #[test]
     fn rule_snapshot_distinguishes_admission_from_commitment_and_safety() {
         let mut ownership = ActionOwnership::new();
         let intent = Intent {

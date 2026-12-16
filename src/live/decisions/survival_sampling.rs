@@ -42,7 +42,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
         .map_or(config.controls.auto_mash, |menu| {
             menu.auto_mash(config.controls.auto_mash)
         });
-    if !clatter || !auto_mash || !config.controls.enabled {
+    if !auto_mash || !config.controls.enabled || !stopped && !clatter {
         if let Some(policy) = state.delivery.policy.as_mut() {
             policy.reset();
         }
@@ -84,7 +84,8 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
                 } else {
                     None
                 },
-                input_delay: crate::live::tech::TECH_INPUT_DELAY_FRAMES,
+                input_delay: p.own.configured.sequence_input_delay
+                    .max(crate::live::tech::TECH_INPUT_DELAY_FRAMES),
                 previous_guard: guard_held,
                 prepare_guard,
             },

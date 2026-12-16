@@ -209,6 +209,29 @@ pub fn attacker_relevant(
 /// Estimated lifetime within the current catalog window, never the next hit.
 /// This bounds a live-geometry forecast; it is not native per-slot expiry.
 pub fn active_remaining(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<f32> {
+    active_window(kind, motion, frame, rate, false).map(|window| window.remaining)
+}
+
+/// An estimate for geometry that is already active in the native observation.
+/// Some catalog windows are one-based, so a slot can activate one motion
+/// frame before the listed start. Prefer an exact window when both are valid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ActiveWindow {
+    pub remaining: f32,
+    pub earlier_than_catalog: bool,
+}
+
+pub fn observed_active_window(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<ActiveWindow> {
+    active_window(kind, motion, frame, rate, true)
+}
+
+fn active_window(
+    kind: i32,
+    motion: u64,
+    frame: f32,
+    rate: f32,
+    observed_active: bool,
+) -> Option<ActiveWindow> {
     if !crate::shared::timing::clock_known(motion, frame, rate) {
         return None;
     }
@@ -216,10 +239,18 @@ pub fn active_remaining(kind: i32, motion: u64, frame: f32, rate: f32) -> Option
     if !data.has_damage_data() {
         return None;
     }
-    data.active
-        .iter()
-        .find(|window| frame >= f32::from(window.first) && frame < f32::from(window.last) + 1.0)
-        .map(|window| (f32::from(window.last) + 1.0 - frame) / rate)
+    let window_at = |frame, earlier_than_catalog| {
+        data.active
+            .iter()
+            .find(|window| frame >= f32::from(window.first) && frame < f32::from(window.last) + 1.0)
+            .map(|window| ActiveWindow {
+                remaining: (f32::from(window.last) + 1.0 - frame) / rate,
+                earlier_than_catalog,
+            })
+    };
+    window_at(frame, false).or_else(|| {
+        if observed_active { window_at(frame + 1.0, true) } else { None }
+    })
 }
 
 /// Forecast observed geometry even when the catalog lacks an active lifetime.
@@ -228,6 +259,29 @@ pub fn forecast_horizon(config: Config, remaining: Option<f32>) -> f32 {
         .filter(|n| n.is_finite() && *n >= 0.)
         .unwrap_or(config.horizon())
         .min(config.horizon())
+}
+
+/// Bound forecasts when a native hitbox appears one frame ahead of the catalog.
+/// Ganondorf's down tilt starts at native motion frame 9, catalog frame 10.
+/// A short window inferred this way can still prove current overlap.
+pub fn observed_melee_horizon(
+    config: Config,
+    kind: i32,
+    motion: u64,
+    frame: f32,
+    rate: f32,
+    stopped: bool,
+) -> f32 {
+    if stopped {
+        return config.horizon();
+    }
+    let window = observed_active_window(kind, motion, frame, rate);
+    if window.is_some_and(|window| {
+        window.earlier_than_catalog && window.remaining < config.activation()
+    }) {
+        return 0.0;
+    }
+    forecast_horizon(config, window.map(|window| window.remaining))
 }
 
 /// Fighter-owned normal and recovery attacks establish a melee source without

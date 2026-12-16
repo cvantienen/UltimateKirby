@@ -150,7 +150,12 @@ mod damage_collection {
             kirby_assist_core::policies::out_of_shield::Context {
                 object: object_id,
                 kind: fighter_kind,
-                status: assessment.status,
+                // Policy-only shield classification after verified zero stun;
+                // the native status and recorded fighter snapshot stay untouched.
+                status: if assessment.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE
+                    && oos_readiness.0 && oos_readiness.1 {
+                    kirby_assist_core::fighters::native_states::GUARD
+                } else { assessment.status },
                 motion: own_motion_kind,
                 frame: ledge_motion_frame,
                 rate: timing_rate,
@@ -229,10 +234,14 @@ mod defense_collection {
                 return None;
             }
         }
-        if p.reads.team(enemy) == p.reads.team(p.object) {
+        if id == p.object_id
+            || !p.reads.roster()?.contains(&Some(id))
+            || !p.reads.hostile_to(enemy, p.reads.team(p.object))
+        {
             return None;
         }
-        Some(p.reads.pos_x(enemy) - p.reads.pos_x(p.object))
+        let offset = p.reads.pos_x(enemy) - p.reads.pos_x(p.object);
+        offset.is_finite().then_some(offset)
     }
 
     pub(super) unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
@@ -391,6 +400,11 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         }
         return;
     }
+    let incoming = collected.ledge.guard_assessment;
+    let guard_clock_source = incoming.source()
+        .filter(|id| incoming.requires_guard()
+            && id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER)
+        .or(pass.policy.guard_clock_source);
     let snapshot = decisions::DecisionSnapshot {
         config: pass.config,
         object_id: pass.object_id,
@@ -401,7 +415,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         own: pass.own,
         tech_obs: pass.tech_obs,
         known_statuses: reads.known_statuses(),
-        guard_clock: reads.known_guard_clock(object_id),
+        guard_clock: reads.known_guard_clock(object_id, guard_clock_source),
     };
     if game::current().is_none_or(|sample| sample.identity() != identity) {
         return;

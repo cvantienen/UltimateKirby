@@ -116,7 +116,9 @@ pub unsafe fn copied_attack_geometry(
         return value;
     }
     if !acquire_geometry(false) {
-        cached::unavailable();
+        if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
+            cached::unavailable();
+        }
         return None;
     }
     let pointer = native::attack_geometry(object, attack_slot, use_secondary_slot);
@@ -232,7 +234,9 @@ pub unsafe fn joint_position(
         return;
     }
     if !acquire_geometry(true) {
-        cached::unavailable();
+        if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
+            cached::unavailable();
+        }
         world_position.write(invalid_vector());
         return;
     }

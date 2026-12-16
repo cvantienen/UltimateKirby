@@ -333,6 +333,37 @@ fn opponent_predictions_do_not_replace_copied_identity_position_or_velocity() {
 }
 
 #[test]
+fn punish_opportunity_preserves_contact_time_and_cancels_changed_events() {
+    use kirby_assist_core::shared::observations::gameplay::{
+        ContactConfidence, ContactEstimate, MotionTiming, Opponent, PunishOpportunity,
+    };
+    let enemy = Opponent {
+        id: 7, status: 32, vulnerable_in: Some(2.), actionable_in: Some(8.),
+        motion: Some(MotionTiming { kind: 99, frame: 4., rate: 1., remaining: Some(8.) }),
+        ..Default::default()
+    };
+    let contact = ContactEstimate::new(6., ContactConfidence::Estimated).unwrap();
+    let opportunity = PunishOpportunity::from_opponent(enemy, contact, 3.);
+    assert!(opportunity.within_known_opening());
+    assert_eq!(opportunity.contact.in_frames, 6.);
+    let mut blocked = opportunity;
+    blocked.ready = false;
+    assert!(!blocked.within_known_opening());
+    for changed in [Opponent { id: 8, ..enemy }, Opponent { status: 33, ..enemy },
+        Opponent { motion: Some(MotionTiming { frame: 3., ..enemy.motion.unwrap() }), ..enemy }] {
+        let mut cancelled = opportunity;
+        cancelled.cancel_unless_current(changed, true);
+        assert!(!cancelled.within_known_opening());
+    }
+    let mut cancelled = opportunity;
+    cancelled.cancel_unless_current(enemy, false);
+    assert!(!cancelled.within_known_opening());
+    let mut invalid = opportunity;
+    invalid.delivery_allowance = f32::NAN;
+    assert!(!invalid.within_known_opening());
+}
+
+#[test]
 fn recovery_opening_requires_both_deadlines_and_rejects_equal_or_unknown_end() {
     use kirby_assist_core::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     let contact = ContactEstimate::new(5., ContactConfidence::Estimated).unwrap();

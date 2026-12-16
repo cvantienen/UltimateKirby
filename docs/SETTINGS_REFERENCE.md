@@ -88,7 +88,8 @@ promise about a user's installed SD card.
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true` | Boolean. `false` prevents startup hook installation; changing it requires restart. The outside-battle runtime gesture is a separate temporary switch |
 | `player_index` | `0` | `0` | Integer `0..7`: physical local controller identity, not fighter-manager position or Arena participant number. The old `npad_id` alias is rejected |
-| `battle_log_enabled` | `true` | `true` | Records copied mapper-callback snapshots; no extra native reads. Saves versioned binary logs to `sd:/ultimate/kirby_assist/battle_logs` after a confirmed inactive phase. Not guaranteed per-frame coverage |
+| `decision_trace_enabled` | `false` | Not reverified | Collects assist decision timing and mapped controller feedback in memory. |
+| `battle_log_enabled` | `true` | `true` | Samples battle state from mapper and fighter callbacks. Saves binary logs to `sd:/ultimate/kirby_assist/battle_logs` after a confirmed inactive phase. Coverage depends on callback timing. |
 | `battle_log_max_mib` | `18` | Not reverified | Integer `1..24`; capture-size limit in MiB, including the header |
 | `diagnostic_assistance_enabled` | `false` | Not reverified | Boolean. Diagnostic-only assistance switch |
 | `diagnostic_menu_enabled` | `false` | Not reverified | Boolean. Diagnostic-only menu switch |

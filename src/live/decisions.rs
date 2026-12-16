@@ -84,6 +84,7 @@ pub(super) fn evaluate(
     {
         return;
     }
+    let timing = snapshot.context.config.decision_trace_enabled.then(Instant::now);
     publish_observation(
         state,
         &snapshot.context,
@@ -92,4 +93,7 @@ pub(super) fn evaluate(
         observation_sequence,
         now,
     );
+    if let Some(start) = timing {
+        state.delivery.latency.observe(start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64);
+    }
 }

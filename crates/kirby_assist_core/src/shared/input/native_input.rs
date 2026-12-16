@@ -369,12 +369,34 @@ pub fn spacing_controls(
     left: [f32; 2],
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
+    spacing_packet(layout, held, requested, left, right, false)
+}
+
+/// Airborne C-stick aim must not replace the independently requested retreat drift.
+pub fn spacing_air_controls(
+    layout: ControlLayout,
+    held: u32,
+    requested: u32,
+    left: [f32; 2],
+    right: [f32; 2],
+) -> (u32, [f32; 2], [f32; 2]) {
+    spacing_packet(layout, held, requested, left, right, true)
+}
+
+fn spacing_packet(
+    layout: ControlLayout,
+    held: u32,
+    requested: u32,
+    left: [f32; 2],
+    right: [f32; 2],
+    airborne: bool,
+) -> (u32, [f32; 2], [f32; 2]) {
     let jumping = held & layout.physical_buttons(SEQUENCE_JUMP_BUTTONS) != 0;
     let directional = right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
     if jumping {
         (requested & !MAPPER_A, left, [0.; 2])
     } else if directional {
-        (requested | MAPPER_A, right.map(|axis| axis * 0.5), right)
+        (requested | MAPPER_A, if airborne { left } else { right.map(|axis| axis * 0.5) }, right)
     } else {
         (requested, left, [0.; 2])
     }

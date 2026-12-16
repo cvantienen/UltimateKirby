@@ -85,7 +85,17 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
             (o.len, o.geometry_len, o.geometry_coverage)
         });
         transition_enabled(object, term);
+        super::readiness(object);
         if round % 4 == 0 {
+            if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {
+                for (query, value) in [(Query::FighterHitPoint, current),
+                    (Query::FighterHitPointMax, maximum)] {
+                    observe_query(Key { id: fighter.id, query, args: [0; 5] },
+                        u64::from(value.to_bits()), sample.update);
+                }
+            } else {
+                unavailable_observation();
+            }
             let key = Key {
                 id: fighter.id,
                 query: Query::FighterIsCpu,
@@ -124,6 +134,8 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
     // Keep the native value without treating it as a simulation frame clock.
     let slow_rate = native::slow_rate();
     let training_mode = native::is_training_mode();
+    // One exposed seed, not the complete RNG state or its call progression.
+    let world_move_seed = native::world_move_seed();
     let entry_count = observations::recording_entry_count();
     if !battle_capture::current(sample) {
         unavailable_observation();
@@ -134,6 +146,7 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
     for (query, value) in [
         (Query::SlowRate, u64::from(slow_rate.to_bits())),
         (Query::TrainingMode, u64::from(training_mode)),
+        (Query::WorldMoveSeed, world_move_seed),
     ] {
         observe_query(
             Key {

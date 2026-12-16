@@ -114,8 +114,8 @@ pub(super) fn is_lifecycle_status(value: i32) -> bool {
 }
 
 impl FighterSample {
-    pub(super) fn has_combat_state(&self) -> bool {
-        self.situation >= 0 && !is_lifecycle_status(self.status)
+    pub(crate) fn has_combat_state(&self) -> bool {
+        self.status >= 0 && self.situation >= 0 && !is_lifecycle_status(self.status)
     }
 
     pub(super) fn identity_only(id: u32, kind: i32, status: i32) -> Self {
@@ -178,11 +178,27 @@ impl MatchSample {
         Some(self.roster_ids)
     }
 
+    /// Candidates with usable combat state. The full roster still supplies
+    /// lifecycle identities for resets and independent battle recording.
+    pub(crate) fn combat_roster(&self, now: Instant) -> Option<[Option<u32>; CAPACITY]> {
+        let mut roster = self.roster(now)?;
+        for (id, fighter) in roster.iter_mut().zip(&self.fighters) {
+            *id = id.filter(|&id| {
+                fighter.is_some_and(|fighter| fighter.id == id && fighter.has_combat_state())
+            });
+        }
+        Some(roster)
+    }
+
     pub fn fighter(&self, id: u32, now: Instant) -> Option<FighterSample> {
+        self.fighter_ref(id, now).copied()
+    }
+
+    pub(super) fn fighter_ref(&self, id: u32, now: Instant) -> Option<&FighterSample> {
         if now.checked_duration_since(self.captured)? > FRESHNESS {
             return None;
         }
-        self.fighters.iter().flatten().find(|f| f.id == id).copied()
+        self.fighters.iter().flatten().find(|f| f.id == id)
     }
 }
 

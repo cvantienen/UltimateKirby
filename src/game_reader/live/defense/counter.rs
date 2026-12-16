@@ -10,6 +10,12 @@ use kirby_assist_core::fighters::auto_counter::Context;
 use kirby_assist_core::fighters::auto_counter::Threat;
 use kirby_assist_core::shared::timing::AnimationSample;
 
+#[derive(Default)]
+struct AttackScan {
+    active: bool,
+    contact: Option<f32>,
+}
+
 /// # Safety
 /// `enemy` must be a live fighter, weapon or item with valid native attack geometry.
 unsafe fn active_threat(
@@ -22,13 +28,17 @@ unsafe fn active_threat(
     remaining: f32,
     budget: &mut usize,
     air: Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>,
-) -> Option<f32> {
+) -> AttackScan {
+    let mut scan = AttackScan::default();
+    let Some(mask) = super::hitboxes::situation_mask(situation) else {
+        return scan;
+    };
     let mut scale = None;
-    let mut earliest: Option<f32> = None;
     for slot in 0..8 {
         if !game::attack_active(enemy, slot, false) {
             continue;
         }
+        scan.active = true;
         if *budget == 0 {
             break;
         }
@@ -36,7 +46,6 @@ unsafe fn active_threat(
         let Some(data) = game::copied_attack_geometry(enemy, slot, false) else {
             continue;
         };
-        let mask = super::hitboxes::situation_mask(situation)?;
         if !data.power.is_finite() {
             continue;
         }
@@ -53,10 +62,10 @@ unsafe fn active_threat(
         if let Some(contact) =
             policy::incoming_contact(config, origin, own_velocity, hitbox, remaining, air)
         {
-            earliest = Some(earliest.map_or(contact, |old| old.min(contact)));
+            scan.contact = Some(scan.contact.map_or(contact, |old| old.min(contact)));
         }
     }
-    earliest
+    scan
 }
 
 /// Copy opponent motion identities independently of hitboxes and our readiness.
@@ -207,24 +216,26 @@ pub(super) unsafe fn observe(
         } else {
             [reads.speed_x(enemy), reads.speed_y(enemy)]
         };
-        let remaining = policy::active_remaining(
+        let horizon = policy::observed_melee_horizon(
+            config,
             reads.fighter_kind(enemy),
             enemy_motion,
             enemy_frame,
             reads.motion_rate(enemy),
+            stopped,
         );
-        let attack = active_threat(
+        let scan = active_threat(
             enemy,
             situation,
             origin,
             own_velocity,
             velocity,
             geometry_config,
-            if stopped { config.horizon() } else { policy::forecast_horizon(config, remaining) },
+            horizon,
             &mut geometry_budget,
             air,
         );
-        let attack = attack.map(|in_frames| Threat {
+        let attack = scan.contact.map(|in_frames| Threat {
             id,
             motion: enemy_motion,
             status: enemy_status,
@@ -233,7 +244,7 @@ pub(super) unsafe fn observe(
         }).or_else(|| {
             // Frozen animation cannot advance toward a catalog startup. Active
             // geometry remains observable, including our motion into a frozen hit.
-            if stopped || (0..8).any(|slot| game::attack_active(enemy, slot, false)) {
+            if stopped || scan.active {
                 return None;
             }
             policy::predicted_attack(geometry_config, origin, own_velocity,
@@ -284,7 +295,7 @@ pub(super) unsafe fn observe(
             config.horizon(),
             &mut geometry_budget,
             air,
-        ) {
+        ).contact {
             best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));
         }
     }

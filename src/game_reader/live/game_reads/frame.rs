@@ -47,11 +47,25 @@ pub(super) struct FrameReads {
     roster: RosterSnapshot<16>,
     /// Lazily cached reserved damage launch vector for one object.
     damage_launch: std::cell::Cell<Option<(u32, [f32; 2])>>,
+    readiness: std::cell::Cell<Option<(u32, game::queries::NativeReadiness)>>,
     /// Lazily cached validated ground-brake parameter for one object.
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
     guard_threat: std::cell::Cell<Option<([u32; 13], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
+    /// Optional native readiness, cached only for this observation.
+    /// # Safety
+    /// `object` must be a live fighter accessor in the current callback lease.
+    #[allow(dead_code)]
+    pub unsafe fn readiness(&self, object: *mut game::Object) -> game::queries::NativeReadiness {
+        let id = game::battle_object_id(object);
+        if let Some((_, value)) = self.readiness.get().filter(|(cached, _)| *cached == id) {
+            return value;
+        }
+        let value = game::queries::readiness(object);
+        self.readiness.set(Some((id, value)));
+        value
+    }
     /// A failed native team read uses u64::MAX and cannot establish hostility.
     pub unsafe fn hostile_to(&self, object: *mut game::Object, own_team: u64) -> bool {
         let team = self.team(object);
@@ -112,8 +126,11 @@ impl FrameReads {
     fn seed_current_clocks(&self) {
         let Some(sample) = game::current() else { return; };
         for fighter in sample.fighters.into_iter().flatten() {
+            self.facts.read(fighter.id, Field::Status, || Fact::Int(fighter.status));
+            if !fighter.has_combat_state() {
+                continue;
+            }
             for (field, fact) in [
-                (Field::Status, Fact::Int(fighter.status)),
                 (Field::Motion, Fact::Motion(fighter.motion)),
                 (Field::Frame, Fact::Float(fighter.frame)),
                 (Field::Rate, Fact::Float(fighter.rate)),
@@ -127,10 +144,11 @@ impl FrameReads {
     pub fn known_guard_clock(
         &self,
         own: u32,
+        source: Option<u32>,
     ) -> Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)> {
         self.seed_current_clocks();
         self.facts
-            .known_progress_clock(own)
+            .known_progress_clock_for(own, source)
             .map(|(id, status, motion, frame, rate)| {
                 (
                     id,
@@ -144,12 +162,11 @@ impl FrameReads {
                 )
             })
     }
-    /// Share copied roster IDs only within this accepted observation. Every
-    /// consumer still revalidates native identity/team before reading fighters.
-    /// Prefers fresh reader identities, falling back to callback state without a lease.
+    /// Targets must have combat state in the current observation. Consumers
+    /// still revalidate native object identity and team before reading accessors.
     pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
         if let Some(sample) = game::current() {
-            return sample.roster(std::time::Instant::now());
+            return sample.combat_roster(std::time::Instant::now());
         }
         self.roster.read(|| {
             super::STATE

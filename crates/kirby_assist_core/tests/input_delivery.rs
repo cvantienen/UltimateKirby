@@ -14,6 +14,46 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 #[test]
+fn reliability_replay_preserves_reports_and_delivery_identity_in_both_layouts() {
+    use kirby_assist_core::shared::reliability::{ActionLifecycle, ActionPhase, ClockDomain, DecisionRecord, DecisionTrace};
+    use kirby_assist_core::shared::observations::observation::SnapshotId;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        let replay = || {
+            let mut overlay = ManualOverlay::default();
+            let mut trace = DecisionTrace::<16>::new();
+            trace.set_enabled(true);
+            let mut lifecycle = ActionLifecycle::default();
+            let snapshot = SnapshotId { generation: 1, update: 1, local: 2 };
+            let mut reports = Vec::new();
+            for (tick, requested) in [MAPPER_A, MAPPER_A, 0, 0].into_iter().enumerate() {
+                lifecycle.select(snapshot);
+                assert!(lifecycle.submit(snapshot));
+                let raw = ButtonTrace { held: MAPPER_L, previous: MAPPER_L, ..Default::default() };
+                let consumed = fallback_menu_buttons(layout, true, 0, layout.binding_ownership(MAPPER_L));
+                let report = overlay.apply_controls(raw, [0.; 2], TurboOutput::default(),
+                    consumed, layout.physical_buttons(requested), layout.physical_owned_buttons(MAPPER_A));
+                assert_eq!(report.buttons.held & MAPPER_L, 0);
+                assert!(lifecycle.mapped(snapshot));
+                assert!(!lifecycle.confirm(snapshot, false));
+                trace.push(DecisionRecord { snapshot, input_tick: tick as i64,
+                    owner: Some(Owner::Ledge), target: None, phase: ActionPhase::Mapped,
+                    clock: ClockDomain::DeliveryPoll, requested, observed: report.buttons.held,
+                    rejection: None });
+                reports.push(report.buttons);
+            }
+            (reports, trace.records().copied().collect::<Vec<_>>())
+        };
+        let first = replay();
+        assert_eq!(first, replay());
+        assert_ne!(first.0[0].pressed, 0);
+        assert_eq!(first.0[1].pressed, 0);
+        assert_ne!(first.0[2].released, 0);
+        assert_eq!(first.0[3].held, 0);
+    }
+}
+
+#[test]
 fn battle_fallback_reserves_l_in_both_layouts_without_eating_normal_actions() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let builtin = layout.binding_ownership(MAPPER_L);

@@ -796,7 +796,7 @@ fn turbo_binding_alternates_each_local_input_update_without_delayed_pose_confirm
 }
 
 #[test]
-fn every_held_ledge_binding_and_toggle_suspend_autopunish_before_acquisition() {
+fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for slot in PresetSlot::BUTTONS {
             let p = presets(&format!(
@@ -808,15 +808,15 @@ fn every_held_ledge_binding_and_toggle_suspend_autopunish_before_acquisition() {
             assert!(!m.reserves_automatic_modes());
             input(&mut m, &p, slot.button(), layout);
             assert!(
-                m.reserves_automatic_modes(),
+                !m.reserves_automatic_modes() && m.ledge_held(layout.policy_buttons(slot.button())),
                 "first press: {layout:?} {slot:?}"
             );
             input(&mut m, &p, 0, layout);
             assert!(!m.reserves_automatic_modes());
             m.auto_ledge = true;
             assert!(
-                m.reserves_automatic_modes(),
-                "ON stays reserved during manual pauses"
+                !m.reserves_automatic_modes(),
+                "idle ledge watch must allow automatic responses"
             );
             use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
             use kirby_assist_core::shared::controller::action_owner::Intent;
@@ -829,6 +829,8 @@ fn every_held_ledge_binding_and_toggle_suspend_autopunish_before_acquisition() {
             ] {
                 let mut owner = ActionOwnership::new();
                 owner.set_automatic_suspended(m.reserves_automatic_modes());
+                assert!(owner.allows(read));
+                owner.set_ledge_priority(true);
                 assert!(!owner.allows(read));
                 assert_eq!(
                     owner.select(
@@ -841,7 +843,6 @@ fn every_held_ledge_binding_and_toggle_suspend_autopunish_before_acquisition() {
                     ),
                     None
                 );
-                owner.set_ledge_priority(true);
                 assert_eq!(
                     owner.select(
                         true,
@@ -854,10 +855,6 @@ fn every_held_ledge_binding_and_toggle_suspend_autopunish_before_acquisition() {
                     Some(Owner::Ledge)
                 );
                 owner.set_ledge_priority(false);
-                assert!(
-                    !owner.allows(read),
-                    "completing a response does not disable the ON reservation"
-                );
                 owner.release(Owner::Ledge);
                 owner.set_automatic_suspended(false);
                 assert!(owner.allows(read));

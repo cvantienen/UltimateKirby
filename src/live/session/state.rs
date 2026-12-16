@@ -50,6 +50,8 @@ pub(super) struct SessionRouteState {
 }
 
 pub(super) struct DeliveryState {
+    pub(super) trace: kirby_assist_core::shared::reliability::DecisionTrace<128>,
+    pub(super) latency: kirby_assist_core::shared::reliability::Latency,
     // Our mapper-call counter, NOT a verified simulation-frame or HID clock.
     /// Local mapper-call counter, not a simulation-frame clock.
     pub(super) raw_tick: i64,
@@ -330,7 +332,7 @@ impl State {
                     .combat
                     .ledge
                     .policy()
-                    .is_some_and(LedgeTrap::needs_response_observation)
+                    .is_some_and(LedgeTrap::committed_input_pending)
             {
                 self.combat.ledge.discard_policy();
             }
@@ -374,6 +376,8 @@ impl State {
                 observation_sequence: 0,
             },
             delivery: DeliveryState {
+                trace: kirby_assist_core::shared::reliability::DecisionTrace::new(),
+                latency: kirby_assist_core::shared::reliability::Latency { samples: 0, total_us: 0, maximum_us: 0, over_250_us: 0, over_750_us: 0 },
                 raw_tick: 0,
                 raw_seen: None,
                 raw_buttons: 0,

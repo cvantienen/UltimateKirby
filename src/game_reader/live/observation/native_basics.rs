@@ -102,12 +102,14 @@ pub(super) unsafe fn observe_tech_state(
     // Hitstop freezes native action progress. It differs from cancellation:
     // keep remembered cooldowns/plans while withholding new mash/tech requests.
     let clatter_remaining = game::clatter_time(object, 0);
-    let clatter = !stopped && clatter_remaining.is_finite() && clatter_remaining > 0.0;
+    let clatter = clatter_remaining.is_finite() && clatter_remaining > 0.0;
     let assessment = assess_tech(
         reads,
         object,
         auto_tech_enabled,
-        (config.lookahead + tech::TECH_INPUT_DELAY_FRAMES).min(5.0),
+        (config.lookahead + f32::from(config.sequence_input_delay_frames)
+            .max(tech::TECH_INPUT_DELAY_FRAMES)).min(120.0),
+        f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES),
         stopped,
         tuning.tech_body(),
     );

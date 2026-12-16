@@ -197,34 +197,29 @@ impl Spacing {
         }
         if self.tick == Some(tick) {
             let attack_owned = self.output.controller.owned & MAPPER_A != 0 && !self.output_retreat;
-            let attack_ready = self.aim.is_some_and(|(id, situation, direction)| {
-                !c.stopped && situation == c.situation
-                    && ready(c, direction)
-                    && target.filter(valid_target).is_some_and(|enemy| {
-                        enemy.id == id
-                            && attack_safe(config, c, enemy)
-                            && attack_in_range(config, c, enemy, direction)
-                    })
-            });
-            let retreat_ready = target.filter(valid_target).is_some_and(|enemy| {
-                self.retreating && !c.can_control
-                    || c.can_control
-                        && retreat_needed(config, c, enemy, self.retreating || self.air_retreating)
-            });
-            if attack_owned && !attack_ready || !attack_owned && (c.stopped || !retreat_ready) {
-                self.output = Output::default();
-            } else if !attack_owned && self.output.controller.owned != 0 {
-                if let Some(enemy) = target.filter(valid_target) {
-                    let side = if enemy.position[0] < c.position[0] {
-                        -1.
+            if self.output.controller.owned != 0 {
+                let current = target.filter(valid_target).filter(|enemy| {
+                    if c.stopped {
+                        return false;
+                    }
+                    if attack_owned {
+                        return self.aim.is_some_and(|(id, situation, direction)| {
+                            enemy.id == id && situation == c.situation
+                                && ready(c, direction)
+                                && attack_safe(config, c, *enemy)
+                                && attack_in_range(config, c, *enemy, direction)
+                        });
+                    }
+                    if c.can_control {
+                        retreat_needed(config, c, *enemy, self.retreating || self.air_retreating)
                     } else {
-                        1.
-                    };
-                    let strength = movement_strength(config, c.situation == situation::AIR);
-                    let movement = if c.can_control { -side * strength } else { 0. };
-                    let supported = c.situation == situation::AIR || movement == 0.
-                        || c.safe_ground[usize::from(movement > 0.)];
-                    self.output.controller.stick = Some([if supported { movement } else { 0. }, 0.]);
+                        self.retreating
+                    }
+                });
+                if let Some(enemy) = current {
+                    self.output.controller.stick = Some(retreat_stick(config, c, enemy, self.output.attack));
+                } else {
+                    self.output = Output::default();
                 }
             }
             self.stopped = c.stopped;
@@ -293,10 +288,7 @@ impl Spacing {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
                 | crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                 | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-            let safe = airborne || c.safe_ground[usize::from(side < 0.)];
-            out.controller.stick = Some([if !released && c.can_control && safe {
-                -side * if airborne { config.air_retreat_stick } else { config.ground_retreat_stick }
-            } else { 0. }, 0.]);
+            out.controller.stick = Some(retreat_stick(config, c, enemy, released));
             if released {
                 out.attack = true;
                 out.controller.requested = MAPPER_A;
@@ -309,29 +301,26 @@ impl Spacing {
                         && (self.air_retreating || retreat_needed(config, c, enemy, false)))
             {
                 self.output_retreat = true;
-                let strength = if airborne {
-                    config.air_retreat_stick
-                } else {
-                    config.ground_retreat_stick
-                };
                 out.controller.owned = crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                     | MAPPER_A
                     | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-                let safe = airborne || c.safe_ground[usize::from(side < 0.)];
-                let movement = if !c.can_control {
-                    0.
-                } else if self.retreating
-                    || retreat_needed(config, c, enemy, self.air_retreating) {
-                    if safe { -side * strength } else { 0. }
-                } else {
-                    0.
-                };
-                out.controller.stick = Some([movement, 0.]);
+                out.controller.stick = Some(retreat_stick(config, c, enemy, false));
             }
         }
         self.output = out;
         out
     }
+}
+
+// Refresh drift independently of the attack edge on repeated controller polls.
+fn retreat_stick(config: Config, c: GameplayContext, enemy: Opponent, attacking: bool) -> [f32; 2] {
+    let airborne = c.situation == situation::AIR;
+    let right = enemy.position[0] < c.position[0];
+    if !c.can_control || !airborne && (attacking || !c.safe_ground[usize::from(right)]) {
+        return [0.; 2];
+    }
+    let strength = movement_strength(config, airborne);
+    [if right { strength } else { -strength }, 0.]
 }
 
 fn movement_strength(config: Config, airborne: bool) -> f32 {
@@ -448,7 +437,9 @@ pub fn can_intercept(config: Config, c: GameplayContext, enemy: Opponent) -> boo
         && attack_safe(config, c, enemy)
         && ready(c, direction)
         && attack_contact(config, c, enemy, direction).is_some_and(|contact| {
-            contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in)
+            crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
+                enemy, contact, c.input_delay,
+            ).within_known_opening()
         })
 }
 
@@ -514,7 +505,12 @@ fn attack_contact(
         && enemy.actionable_in.is_none_or(|frames| frames == 0.);
     let eligible = |time: f32| {
         let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
-        if !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) { return None; }
+        let mut opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
+            enemy, contact, c.input_delay,
+        );
+        opportunity.ready = ready(c, direction);
+        opportunity.cancel_unless_current(enemy, c.gameplay);
+        if !wall_out && !opportunity.within_known_opening() { return None; }
         let offset = projected_offset(c, enemy, contact.in_frames)?;
         offset_in_range(config, c, direction, offset, data.is_some()).then_some(contact)
     };

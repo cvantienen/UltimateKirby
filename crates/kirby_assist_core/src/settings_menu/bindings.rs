@@ -36,7 +36,7 @@ impl MenuSelection {
     }
     /// The selected L mode runs only during a physical L hold in gameplay.
     pub fn auto_spacing_held(&self) -> bool {
-        !self.spacing_disabled && self.l_spacing_selected && self.physical_hold_active(MAPPER_L) && !self.counter_held()
+        !self.spacing_disabled && self.l_spacing_selected && self.physical_hold_active(MAPPER_L)
     }
     pub fn l_spacing_selected(&self) -> bool {
         self.l_spacing_selected

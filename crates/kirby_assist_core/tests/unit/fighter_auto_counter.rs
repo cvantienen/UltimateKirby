@@ -1608,6 +1608,32 @@ fn missing_invalid_hitstop_and_lost_ownership_cancel_pending_input() {
 }
 
 #[test]
+fn counter_limits_projection_when_native_attack_starts_before_catalog() {
+    use crate::fighters::fighter_kinds::GANONDORF;
+    use crate::shared::timing::motion_hash;
+
+    let config = Config {
+        startup: 6.,
+        ..config()
+    };
+    let motion = motion_hash("attack_lw3");
+    assert_eq!(active_remaining(GANONDORF, motion, 9., 1.), None);
+    assert_eq!(active_remaining(GANONDORF, motion, 10., 1.), Some(3.));
+    assert_eq!(
+        observed_melee_horizon(config, GANONDORF, motion, 9., 1., false),
+        0.0
+    );
+    assert_eq!(
+        observed_melee_horizon(config, GANONDORF, motion, 12., 1., false),
+        1.0
+    );
+    assert_eq!(
+        observed_melee_horizon(config, GANONDORF, motion, 9., 1., true),
+        config.horizon()
+    );
+}
+
+#[test]
 fn active_window_lifetime_is_rate_scaled_and_never_extends_past_deactivation() {
     let kind = crate::fighters::fighter_kinds::MARIO;
     let motion = crate::shared::timing::motion_hash("attack_air_n");

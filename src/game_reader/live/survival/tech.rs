@@ -61,6 +61,7 @@ pub(super) unsafe fn assess_tech(
     object: *mut game::Object,
     enabled: bool,
     horizon: f32,
+    input_delay: f32,
     stopped: bool,
     body: Body,
 ) -> TechAssessment {
@@ -209,7 +210,7 @@ pub(super) unsafe fn assess_tech(
     }
     let gate = tech_gate_with_floor(status, situation, passive_disabled, stopped, floor_enabled);
     let late_hitstop = gate == TechGate::Hitstop
-        && late_damage_stop_prediction(remaining_stop, TECH_INPUT_DELAY_FRAMES);
+        && late_damage_stop_prediction(remaining_stop, input_delay);
     if !matches!(gate, TechGate::Predict) && !late_hitstop {
         return TechAssessment {
             status,

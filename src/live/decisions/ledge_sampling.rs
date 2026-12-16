@@ -96,7 +96,33 @@ pub(super) fn sample_ledge_response(
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
-    let held = state.combat.ledge_active && state.delivery.action_owner.allows(Owner::Ledge);
+    let receipt_pending = state.combat.grab_handoff.pending()
+        || state.survival.oos.policy().grab_delivery_pending()
+        || state.survival.oos.policy().up_b_receipt_pending()
+        || state.combat.reactions.policy().is_some_and(|rule| rule.up_b_receipt_pending())
+        || state.survival.spot_dodge.policy().is_some_and(|dodge| {
+            dodge.grab_delivery_pending() || dodge.up_b_receipt_pending()
+        });
+    let pending = state.combat.ledge_active && !receipt_pending
+        && opponent.is_some_and(|enemy| state.combat.ledge_visits.pending_response(
+            config.assist, GameplayContext { held: true, ..*context }, enemy,
+        ));
+    if receipt_pending && !state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending) {
+        state.combat.ledge.clear_output();
+        return false;
+    }
+    if pending {
+        if let Some(owner) = state.delivery.action_owner.current_owner()
+            .filter(|owner| !matches!(owner, Owner::Ledge | Owner::Safety))
+        {
+            state.cancel_rejected_sequence(owner);
+        }
+    }
+    if state.combat.ledge_active && !state.delivery.action_owner.allows(Owner::Ledge) {
+        state.combat.ledge.clear_output();
+        return false;
+    }
+    let held = state.combat.ledge_active;
     // Preparation stays grounded. Continue only a policy-started hop and
     // keep ownership through attack/shield/grab animations; mash/tech keep their existing priority.
     // The policy can preserve ZR during native guard hitstop.
@@ -132,7 +158,7 @@ pub(super) fn sample_ledge_response(
     // Keep the final emitted input protected until its frame is delivered.
     let reserve = state.combat.ledge_active
         && state.combat.ledge.policy().is_some_and(|trap| {
-            trap.needs_response_observation() || state.combat.ledge.output().owned != 0
+            trap.committed_input_pending() || state.combat.ledge.output().owned != 0
         });
     state.delivery.action_owner.set_ledge_priority(reserve);
     if !reserve {

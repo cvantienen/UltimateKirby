@@ -18,6 +18,10 @@ thread_local! {
     static ATTACK_MODE: Cell<u8> = const { Cell::new(0) };
 }
 mod native {
+    pub unsafe fn status_changing(_: *mut Object) -> bool { false }
+    pub unsafe fn next_status_kind(_: *mut Object) -> i32 { -1 }
+    pub unsafe fn previous_situation_kind(_: *mut Object) -> i32 { 0 }
+    pub unsafe fn motion_ended(_: *mut Object) -> bool { false }
     use super::*;
     pub const ALL_KINETIC_ENERGY_RESERVES: i32 = -1;
     pub const COLLISION_KIND_MASK_HIT: i32 = 2;
@@ -312,6 +316,7 @@ mod live {
         pub const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
     }
     pub mod observations {
+        pub unsafe fn fighter_hit_points(_: u32) -> Option<(f32, f32)> { None }
         pub unsafe fn fighter_is_cpu(_: u32) -> Option<bool> { Some(false) }
         pub unsafe fn recording_entry_count() -> Option<i32> {
             Some(super::super::WORLD.with(|world| world.borrow().len() as i32))
@@ -871,6 +876,28 @@ fn spatial_queries_are_copied_deduplicated_and_invalidated_without_native_reads(
     assert_eq!(unsafe { game_reader::queries::ray_check(object, &invalid, &delta, false) }, 0);
     assert_eq!(READS.with(|r| r.borrow().len()), before + 3);
     assert!(!game_reader::cached::complete());
+}
+
+#[test]
+fn optional_scalar_exhaustion_discards_feature_but_preserves_required_capture() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper(
+        (&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    let _sample = game_reader::cached::SampleLease::install(Some(sample));
+    let _capture = game_reader::queries::CaptureLease::acquire();
+    let feature = game_reader::queries::optional_feature(|| {
+        for parameter in 0..449 {
+            unsafe { game_reader::queries::param_float(object, 77, parameter); }
+        }
+        Some(true)
+    });
+    assert_eq!(feature, None);
+    assert!(game_reader::cached::complete());
+    assert!(unsafe { game_reader::queries::param_float(object, 88, 0) }.is_finite());
+    assert!(game_reader::cached::complete());
 }
 
 #[test]
@@ -1505,7 +1532,7 @@ fn recording_only_disconnect_and_post_delivery_details() {
     });
     let reads = game_reader::queries::capture_metrics().reads;
     // Recording details now include movement and the full damage-status flags.
-    assert_eq!(reads, 22);
+    assert_eq!(reads, 28);
     unsafe { game_reader::queries::capture_recording_details(&sample); }
     assert_eq!(game_reader::queries::capture_metrics().reads, reads);
 }

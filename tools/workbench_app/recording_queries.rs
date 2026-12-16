@@ -55,4 +55,10 @@ recording_queries! {
     TrainingMode = 53, "training_mode", 1, 8, [];
     FighterIsCpu = 54, "fighter_is_cpu", 1, 8, [];
     ManagerEntryCount = 55, "manager_entry_count", 2, 8, [];
+    StatusChanging = 56, "status_changing", 1, 8, [];
+    NextStatusKind = 57, "next_status_kind", 2, 8, [];
+    PreviousSituationKind = 58, "previous_situation_kind", 2, 8, [];
+    MotionEnded = 59, "motion_ended", 1, 8, [];
+    FighterHitPoint = 60, "fighter_hit_point", 4, 8, [];
+    FighterHitPointMax = 61, "fighter_hit_point_max", 4, 8, [("alternate", "bool")];
 }

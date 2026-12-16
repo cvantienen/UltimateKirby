@@ -93,6 +93,17 @@ pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
     read_fighter_information(id, |information| game::stock_count(information))
 }
 
+/// Raw HP values; their presence does not establish stamina-mode rules.
+pub(crate) unsafe fn fighter_hit_points(id: u32) -> Option<(f32, f32)> {
+    let (current, maximum) = read_fighter_information(id, |information| {
+        let current = game::hit_point(information);
+        let maximum = game::hit_point_max(information, false);
+        (current, maximum)
+    })?;
+    (current.is_finite() && maximum.is_finite() && current >= 0. && maximum > 0.)
+        .then_some((current, maximum))
+}
+
 pub(crate) unsafe fn fighter_is_cpu(id: u32) -> Option<bool> {
     read_fighter_information(id, |information| game::is_cpu(information))
 }

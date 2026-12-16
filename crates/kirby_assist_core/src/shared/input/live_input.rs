@@ -306,6 +306,8 @@ pub struct LiveConfig {
     pub diagnostic_attack_tracking_enabled: bool,
     /// Startup switch for bounded battle capture; disk writes wait until gameplay ends.
     pub battle_log_enabled: bool,
+    /// Opt-in fixed-capacity decision diagnostics and callback timing.
+    pub decision_trace_enabled: bool,
     /// Preallocated capture-size limit in MiB (1..=24), including the header.
     /// Stop and mark truncated when full, never wrap.
     pub battle_log_max_mib: u32,
@@ -346,6 +348,7 @@ impl Default for LiveConfig {
             diagnostic_recording_enabled: false,
             diagnostic_attack_tracking_enabled: false,
             battle_log_enabled: true,
+            decision_trace_enabled: false,
             battle_log_max_mib: 18,
             autopilot_shield: true,
             sequence_input_delay_frames: 0,
@@ -498,6 +501,7 @@ impl LiveConfig {
             "diagnostic_live_execution" => return Err("diagnostic_live_execution was removed; use diagnostic_assistance_enabled".into()),
             "diagnostic_additional_systems" => return Err("diagnostic_additional_systems was removed; use diagnostic_menu_enabled, diagnostic_master_switch_enabled and diagnostic_recording_enabled".into()),
             "battle_log_enabled" => setting.set(&mut self.battle_log_enabled)?,
+            "decision_trace_enabled" => setting.set(&mut self.decision_trace_enabled)?,
             "battle_log_max_mib" => setting.set(&mut self.battle_log_max_mib)?,
             "autopilot_shield" => setting.set(&mut self.autopilot_shield)?,
             "sequence_input_delay_frames" => setting.set(&mut self.sequence_input_delay_frames)?,

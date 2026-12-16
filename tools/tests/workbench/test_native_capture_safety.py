@@ -25,6 +25,179 @@ def section(path, start, end):
 
 
 class NativeCaptureSafetyTests(unittest.TestCase):
+    def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
+        body = section('src/game_reader/live/observation/collection.rs',
+                       '    let shield_recovered = self_shielded',
+                       '\n}\n')
+        harness = r'''
+mod kirby_assist_core {
+ pub mod fighters {pub mod native_states {
+  pub const GUARD_DAMAGE:i32=30; pub const GUARD:i32=29;
+  pub mod situation {pub const GROUND:i32=0;}
+  pub mod transition_terms {pub const CONT_JUMP_SQUAT_BUTTON:i32=1;pub const CONT_JUMP_SQUAT:i32=2;}
+ }}
+ pub mod policies {pub mod out_of_shield {
+  pub fn ground_grab_state(status:i32)->bool{status==29}
+  pub fn automatic_grab_ready_with_shield(status:i32,shielded:bool,mut enabled:impl FnMut(i32)->bool)->bool {
+   status==29 && shielded && enabled(3)
+  }
+ }}
+}
+mod game {pub fn transition_enabled(_:(),_:i32)->bool{crate::CATCH.with(std::cell::Cell::get)}}
+thread_local!{static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
+struct Scope{acquire:bool}struct Assessment{status:i32,situation:i32}
+#[derive(Clone,Copy)]struct Enemy{vulnerable:bool}struct Target{vulnerable_in:Option<f32>}struct Context{can_act:bool}
+fn readiness(shield_stun_frames:Option<i32>,stopped:bool)->(bool,bool,bool,bool) {
+ let self_shielded=true;let oos_enabled=true;let automatic_scope=Scope{acquire:false};
+ let assessment=Assessment{status:30,situation:0};let oos_target=Some(2);let ordinary_backup=false;
+ let rule_observation:Option<(Context,[Option<Target>;8],Option<Enemy>)>=None;let object=();
+ BODY
+}
+#[test]fn zero_stun_is_immediate_but_unknown_positive_and_stop_are_blocked(){
+ assert_eq!(readiness(Some(0),false),(true,true,false,false));
+ for frames in [None,Some(1),Some(10)] {assert_eq!(readiness(frames,false),(false,false,false,false));}
+ assert_eq!(readiness(Some(0),true),(false,false,false,false));
+ CATCH.with(|v|v.set(false));assert_eq!(readiness(Some(0),false),(true,false,false,false));
+}
+'''.replace('BODY', body)
+        with tempfile.TemporaryDirectory(prefix='kirby-shield-ready-') as directory:
+            source = Path(directory) / 'shield.rs'
+            binary = Path(directory) / 'shield-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_battle_fallback_reserves_builtin_mode_buttons(self):
+        body = section('src/live/mapper/admission.rs',
+                       '        kirby_assist_core::shared::native_input::fallback_menu_buttons(',
+                       '    };\n    super::controller::consume_menu_input')
+        harness = r'''
+mod kirby_assist_core { pub mod shared { pub mod native_input {
+ pub fn fallback_menu_buttons(_:(),battle:bool,consumed:u32,builtin:u32)->u32 {
+  if battle {consumed|builtin}else{consumed & !builtin}
+ }
+}}}
+struct Config {control_layout:()}struct Menu{builtin_consumed:u32}
+fn consume(battle_active:bool,menu_consumed:u32)->u32 {
+ let config=Config{control_layout:()};let menu=Menu{builtin_consumed:64}; BODY
+}
+#[test]fn fallback_keeps_mode_key_reserved_in_battle_only(){
+ assert_eq!(consume(true,64),64);assert_eq!(consume(false,64),0);
+}
+'''.replace('BODY', body)
+        with tempfile.TemporaryDirectory(prefix='kirby-mode-fallback-') as directory:
+            source = Path(directory) / 'fallback.rs'
+            binary = Path(directory) / 'fallback-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_hp_and_world_seed_capture_validate_identity_and_scene(self):
+        hp = section('src/game_reader/live/game_reads/observations/identity.rs',
+                     'pub(crate) unsafe fn fighter_hit_points',
+                     'pub(crate) unsafe fn fighter_is_cpu')
+        context = section('src/game_reader/queries/battle_details.rs',
+                          'unsafe fn capture_battle_context',
+                          'unsafe fn capture_movement_details')
+        harness = r'''
+use std::cell::{Cell,RefCell};
+thread_local! {
+ static VALID:Cell<bool>=const{Cell::new(true)};
+ static CURRENT:Cell<f32>=const{Cell::new(125.)};
+ static MAXIMUM:Cell<f32>=const{Cell::new(150.)};
+ static QUERIES:RefCell<Vec<(Query,u64)>>=const{RefCell::new(Vec::new())};
+ static MISSING:Cell<u32>=const{Cell::new(0)};
+}
+mod native {
+ pub type Object=();
+ pub fn slow_rate()->f32{1.} pub fn is_training_mode()->bool{true}
+ pub fn world_move_seed()->u64{u64::MAX}
+}
+mod game {
+ pub type Object=();
+ pub fn hit_point(_: *mut Object)->f32{crate::CURRENT.with(std::cell::Cell::get)}
+ pub fn hit_point_max(_: *mut Object,alternate:bool)->f32{assert!(!alternate);crate::MAXIMUM.with(std::cell::Cell::get)}
+}
+unsafe fn read_fighter_information<T>(_:u32,read:impl FnOnce(*mut game::Object)->T)->Option<T>{
+ let value=read(std::ptr::null_mut());crate::VALID.with(std::cell::Cell::get).then_some(value)
+}
+struct MatchSample{update:u64}
+mod battle_capture{pub fn current(_: &crate::MatchSample)->bool{crate::VALID.with(std::cell::Cell::get)}}
+mod observations{pub fn recording_entry_count()->Option<i32>{Some(2)}}
+mod recording{pub const NO_LOCAL_FIGHTER:u32=u32::MAX;}
+#[derive(Clone,Copy,Debug,PartialEq)]enum Query{SlowRate,TrainingMode,WorldMoveSeed,ManagerEntryCount}
+struct Key{id:u32,query:Query,args:[u64;5]}
+fn observe_query(key:Key,value:u64,update:u64){assert_eq!(key.id,u32::MAX);assert_eq!(key.args,[0;5]);assert_eq!(update,7);QUERIES.with(|q|q.borrow_mut().push((key.query,value)));}
+fn unavailable_observation(){MISSING.with(|v|v.set(v.get()+1));}
+HP
+CONTEXT
+#[test]fn hp_validation_and_identity_revocation(){unsafe{
+ assert_eq!(fighter_hit_points(1),Some((125.,150.)));
+ CURRENT.with(|v|v.set(0.));assert_eq!(fighter_hit_points(1),Some((0.,150.)));
+ for bad in [f32::NAN,f32::INFINITY,-1.] {CURRENT.with(|v|v.set(bad));assert_eq!(fighter_hit_points(1),None);}
+ CURRENT.with(|v|v.set(125.));MAXIMUM.with(|v|v.set(0.));assert_eq!(fighter_hit_points(1),None);
+ MAXIMUM.with(|v|v.set(150.));VALID.with(|v|v.set(false));assert_eq!(fighter_hit_points(1),None);
+}}
+#[test]fn seed_is_raw_and_revoked_scene_publishes_nothing(){unsafe{
+ capture_battle_context(&MatchSample{update:7});
+ assert!(QUERIES.with(|q|q.borrow().contains(&(Query::WorldMoveSeed,u64::MAX))));
+ QUERIES.with(|q|q.borrow_mut().clear());VALID.with(|v|v.set(false));capture_battle_context(&MatchSample{update:7});
+ assert!(QUERIES.with(|q|q.borrow().is_empty()));assert_eq!(MISSING.with(Cell::get),1);
+}}
+'''.replace('HP', hp).replace('CONTEXT', context)
+        with tempfile.TemporaryDirectory(prefix='kirby-match-facts-') as directory:
+            source = Path(directory) / 'match.rs'
+            binary = Path(directory) / 'match-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_optional_native_readiness_preserves_unknown_and_gates_next_status(self):
+        body = section('src/game_reader/queries.rs',
+                       '#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct NativeReadiness',
+                       '/// Native kinetic mode')
+        harness = r'''
+#[derive(Clone,Copy)] enum Query { StatusChanging, NextStatusKind, PreviousSituationKind, MotionEnded }
+struct OptionalProbeLease;
+impl OptionalProbeLease {fn acquire()->Self{Self}}
+mod native {
+ pub type Object = ();
+ pub unsafe fn status_changing(_: *mut Object)->bool{crate::CHANGING.with(std::cell::Cell::get)}
+ pub unsafe fn next_status_kind(_: *mut Object)->i32{crate::NEXT_READS.with(|v|v.set(v.get()+1));crate::NEXT.with(std::cell::Cell::get)}
+ pub unsafe fn previous_situation_kind(_: *mut Object)->i32{crate::PREVIOUS.with(std::cell::Cell::get)}
+ pub unsafe fn motion_ended(_: *mut Object)->bool{false}
+}
+thread_local! {
+ static CHANGING:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+ static NEXT:std::cell::Cell<i32>=const{std::cell::Cell::new(42)};
+ static PREVIOUS:std::cell::Cell<i32>=const{std::cell::Cell::new(2)};
+ static NEXT_READS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
+ static ADMITTED:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};
+}
+unsafe fn scalar(_: *mut native::Object,_:Query,_:[u64;5],missing:u64,read:impl FnOnce()->u64)->u64 {
+ if ADMITTED.with(std::cell::Cell::get){read()}else{missing}
+}
+BODY
+#[test]fn next_status_requires_native_transition(){unsafe{
+ let mut object=();let p=&mut object;
+ let facts=readiness(p);assert_eq!(facts.status_changing,Some(false));assert_eq!(facts.next_status,None);
+ assert_eq!(NEXT_READS.with(std::cell::Cell::get),0);assert_eq!(facts.previous_situation,Some(2));assert_eq!(facts.motion_ended,Some(false));
+ CHANGING.with(|v|v.set(true));assert_eq!(readiness(p).next_status,Some(42));
+ NEXT.with(|v|v.set(-1));PREVIOUS.with(|v|v.set(3));
+ let facts=readiness(p);assert_eq!(facts.next_status,None);assert_eq!(facts.previous_situation,None);
+}}
+#[test]fn unavailable_lease_is_not_false_readiness(){unsafe{
+ ADMITTED.with(|v|v.set(false));let mut object=();
+ assert_eq!(readiness(&mut object),NativeReadiness::default());assert_eq!(NEXT_READS.with(std::cell::Cell::get),0);
+}}
+'''.replace('BODY', body)
+        with tempfile.TemporaryDirectory(prefix='kirby-readiness-') as directory:
+            source = Path(directory) / 'readiness.rs'
+            binary = Path(directory) / 'readiness-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
         body = section('src/live/decisions/reaction_sampling.rs', 'pub(super) fn admit_automatic(', '/// The reaction policies')
         harness = r'''
@@ -34,7 +207,7 @@ class NativeCaptureSafetyTests(unittest.TestCase):
 #[derive(Clone,Copy)]struct TechObservation;
 #[derive(Clone,Copy)]struct DecisionSnapshot{policy:Policy,needs:ObservationNeeds,tech_obs:TechObservation}
 struct Collected{ledge:CollectedLedge}struct CollectedLedge{opponent:Option<()>}
-struct LedgeTrap{complete:bool}impl LedgeTrap{fn manual_after_response(&self)->bool{self.complete}fn reserves_response(&self,_:Option<()>)->bool{!self.complete}}
+struct LedgeTrap{complete:bool}impl LedgeTrap{fn manual_after_response(&self)->bool{self.complete}fn committed_input_pending(&self)->bool{!self.complete}fn reserves_response(&self,_:Option<()>)->bool{!self.complete}}
 struct Output{owned:u32,requested:u32,stick:Option<[f32;2]>}
 struct Ledge{trap:Option<LedgeTrap>,output:Output}impl Ledge{fn policy(&self)->Option<&LedgeTrap>{self.trap.as_ref()}fn output(&self)->&Output{&self.output}}
 struct Engine;impl Engine{fn committed(&self)->bool{true}}

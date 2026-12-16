@@ -10,7 +10,7 @@ pub(crate) use kirby_assist_core::shared::native_input::controller_index;
 pub(crate) use native::*;
 pub(crate) use queries::{fighter_attack_active, target_vulnerability,
     attack_active, copied_attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
-    check_dead_area, clatter_time, cliff_position, hit_status, is_flag, joint_position,
+    check_dead_area, clatter_time, cliff_position, is_flag, joint_position,
     link_node_object_id,
     normal_hit_frame, param_float, passable_ground, ray_check, team_owner_id,
     transition_enabled,

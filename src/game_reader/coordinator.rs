@@ -116,9 +116,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
 }
 
 fn in_play(fighter: FighterSample) -> bool {
-    use kirby_assist_core::fighters::native_states::status;
-    !matches!(fighter.status, status::DEAD | status::REBIRTH | status::STANDBY)
-        && !(status::ENTRY..=status::LOSE).contains(&fighter.status)
+    fighter.has_combat_state()
 }
 
 /// Re-establishes capture admission after the native mapper has returned.

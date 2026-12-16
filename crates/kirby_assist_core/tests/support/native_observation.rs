@@ -205,6 +205,18 @@ mod attack_sources {
 
 macro_rules! observation_sample_reads {
     () => {
+    pub mod queries {
+        #[derive(Clone, Copy, Default)]
+        pub struct NativeReadiness {
+            pub status_changing: Option<bool>,
+            pub next_status: Option<i32>,
+            pub previous_situation: Option<i32>,
+            pub motion_ended: Option<bool>,
+        }
+        pub unsafe fn readiness(_: *mut super::Object) -> NativeReadiness {
+            NativeReadiness::default()
+        }
+    }
     pub unsafe fn target_vulnerability(object: *mut Object) -> Option<bool> {
         super::sampling::target_vulnerability(actor(object).whole_status, hit_status(object, 0))
     }

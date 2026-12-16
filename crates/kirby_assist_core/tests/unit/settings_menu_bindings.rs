@@ -65,7 +65,7 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 }
 
 #[test]
-fn counter_hold_preempts_spacing_and_spacing_resumes_on_release() {
+fn idle_counter_hold_preserves_spacing_until_runtime_acquisition() {
     let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
     m.load_saved_recipes(
         &p,
@@ -79,7 +79,7 @@ fn counter_hold_preempts_spacing_and_spacing_resumes_on_release() {
     assert!(m.auto_spacing_held());
     m.input(MAPPER_L | MAPPER_Y, &p);
     assert!(m.counter_held());
-    assert!(!m.auto_spacing_held());
+    assert!(m.auto_spacing_held());
     m.input(MAPPER_L, &p);
     assert!(!m.counter_held());
     assert!(m.auto_spacing_held());

@@ -457,7 +457,14 @@ impl Runtime {
         self.clear_output();
     }
     pub fn reset(&mut self) {
-        *self = Self::new();
+        if let Some(engine) = self.engine.as_mut() {
+            **engine = Engine::default();
+        }
+        self.clear_output();
+    }
+
+    pub fn prepare(&mut self) {
+        self.acquire_policy();
     }
 
     pub fn delivery_tick(&mut self, tick: i64) {

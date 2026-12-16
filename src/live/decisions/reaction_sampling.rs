@@ -12,7 +12,7 @@ pub(super) struct Admission {
 }
 
 /// Applies session, ownership, context, and configuration gates to automatic tools.
-pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, c: &Collected) -> Admission {
+pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, _c: &Collected) -> Admission {
     let DecisionSnapshot {
         policy:
             ObservationPolicySnapshot {
@@ -23,7 +23,6 @@ pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, c: &Colle
         tech_obs: TechObservation { .. },
         ..
     } = *p;
-    let ledge_opponent = c.ledge.opponent;
     let neutral_ledge_completion = state.combat.ledge_active && !p.policy.counter_held
         && state.combat.ledge.policy().is_some_and(LedgeTrap::manual_after_response)
         && state.combat.ledge.output().owned == 0
@@ -45,6 +44,7 @@ pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, c: &Colle
     // released above, new admission must see the current physical intent.
     let admission_suspended = automatic_suspended
         || state.combat.ledge_active && !neutral_ledge_completion
+            && state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
         || !neutral_ledge_completion && !spacing_continuation && state
             .presentation
             .settings_menu
@@ -63,9 +63,7 @@ pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, c: &Colle
             .combat
             .ledge
             .policy()
-            .map_or(ledge_opponent.is_some(), |trap| {
-                trap.reserves_response(ledge_opponent)
-            });
+            .is_some_and(LedgeTrap::committed_input_pending);
     state
         .delivery
         .action_owner
