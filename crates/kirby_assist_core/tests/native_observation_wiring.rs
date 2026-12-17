@@ -116,6 +116,34 @@ mod tech;
 
 
 #[test]
+fn spacing_skips_invalid_opponent_scale_without_discarding_valid_targets() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for invalid_scale in [0., f32::NAN, 20.] {
+        for invalid_first in [false, true] {
+            let mut invalid = Box::new(Actor::new(2));
+            invalid.scale = invalid_scale;
+            invalid.position[0] = 3.;
+            invalid.active = false;
+            let mut valid = Box::new(Actor::new(3));
+            valid.position[0] = 10.;
+            valid.active = false;
+            SOURCES.with(|sources| *sources.borrow_mut() = if invalid_first {
+                vec![invalid, valid]
+            } else {
+                vec![valid, invalid]
+            });
+            let reads = source_reads();
+            let target = unsafe {
+                observations::spacing_opponent_ranked(&reads, own.object(), 1, 4., 20., 12.)
+            }.expect("a bad opponent must not erase the valid spacing target");
+            assert_eq!(target.0.id, 3);
+        }
+    }
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
 fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact() {
     let _fixture = observation_test();
     use kirby_assist_core::policies::spot_dodge::{contact, Context, SpotDodge};
@@ -362,8 +390,10 @@ fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_pre
             if releasing {
                 for tick in 0..64 {
                     policy.poll_receipt(tick);
+                    if !policy.awaiting_receipt() { break; }
                 }
                 assert!(!policy.awaiting_receipt());
+                assert!(policy.active(), "test hitstop before the release watchdog expires");
             }
             own.stopped = true;
             for _ in 0..3 {

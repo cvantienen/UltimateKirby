@@ -84,19 +84,10 @@ const DEFAULTS: [f32; COUNT] = {
     d[COUNTER_HALF_WIDTH] = 5.;
     d[COUNTER_HEIGHT] = 16.;
     d[COUNTER_HALF_DEPTH] = 5.;
-    d[AUTO_SPACING_BAIT] = spacing.bait_interval;
-    d[AUTO_SPACING_ADAPT] = 1.;
-    d[AUTO_SPACING_CORNER] = 1.;
-    d[AUTO_SPACING_MARGIN] = spacing.margin;
-    d[AUTO_SPACING_AGGRESSION] = spacing.pressure * 100.;
-    d[AUTO_SPACING_MINIMUM_DISTANCE] = spacing.minimum_distance;
-    d[AUTO_SPACING_AIR_RETREAT_STICK] = spacing.air_retreat_stick;
     d[AUTO_SPACING_ENGAGEMENT_HEIGHT] = spacing.engagement_height;
     d[AUTO_SPACING_ENGAGEMENT_RANGE] = spacing.engagement_range;
-    d[AUTO_SPACING_RETREAT_FORECAST] = spacing.escape_frames;
     d[AUTO_WALK_DEFAULT] = 1.;
     d[AUTO_WALK_LEDGE_PERCENT] = 35.;
-    d[AUTO_WALK_SPACING_PERCENT] = 49.;
     d
 };
 
@@ -149,7 +140,7 @@ impl Tuning {
     }
     /// Whether this tuning row is displayed and parsed as a frame count.
     pub fn frames(i: usize) -> bool {
-        matches!(i, AUTO_SPACING_BAIT | GRAB_DODGE_LOOKAHEAD | SHIELD_FORECAST | SHIELD_HOLD | AUTO_SPACING_RETREAT_FORECAST
+        matches!(i, GRAB_DODGE_LOOKAHEAD | SHIELD_FORECAST | SHIELD_HOLD
             | REFLECT_STARTUP | REFLECT_MARGIN | REFLECT_MAX_HOLD | COUNTER_STARTUP | COUNTER_MARGIN)
     }
     pub fn visible(kind: i32, i: usize) -> bool {
@@ -185,29 +176,18 @@ impl Tuning {
             up: self.value(TILT_TURN_UP, f32::from(defaults.up)) == 1.0,
         }
     }
-    /// Resolves attack range, retreat distance, and conservative escape speed.
+    /// Resolves the selected wall-out attacks and their bounded coverage.
     pub fn auto_spacing(&self, kind: i32) -> crate::policies::auto_spacing::Config {
         use crate::policies::auto_spacing::Config;
         Config {
-            minimum_distance: self.get(AUTO_SPACING_MINIMUM_DISTANCE),
-            bait_interval: self.get(AUTO_SPACING_BAIT),
-            adaptive: self.get(AUTO_SPACING_ADAPT) == 1.,
-            corner_pressure: self.get(AUTO_SPACING_CORNER) == 1.,
-            margin: self.get(AUTO_SPACING_MARGIN),
-            pressure: self.get(AUTO_SPACING_AGGRESSION) / 100.,
             poke: self.get(AUTO_SPACING_POKE) as u8,
             aerial: self.get(AUTO_SPACING_AERIAL) as u8,
-            approach: self.get(AUTO_WALK_SPACING_PERCENT) / 100.,
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
             engagement_height: self.get(AUTO_SPACING_ENGAGEMENT_HEIGHT),
-            air_retreat_stick: self.get(AUTO_SPACING_AIR_RETREAT_STICK),
-            escape_frames: self.get(AUTO_SPACING_RETREAT_FORECAST),
             fighter_kind: kind,
-            ..Config::BASE
         }
     }
     /// Convert fighter-local attack coverage once for ranking and selection.
-    /// Minimum retreat distance is a player-selected world-space gap.
     pub fn live_spacing(&self, kind: i32, scale: f32) -> Option<crate::policies::auto_spacing::Config> {
         if !(0.01..=10.).contains(&scale) { return None; }
         let mut config = self.auto_spacing(kind);
@@ -291,14 +271,10 @@ impl Tuning {
     pub fn bounds(i: usize) -> (f32, f32, f32) {
         if Self::is_bool(i) { return (0., 1., 1.); }
         match i {
-            AUTO_SPACING_BAIT => (0., 120., 1.),
-            AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER => (0., 1., 1.),
-            AUTO_SPACING_MARGIN => (0., 20., 0.5),
-            AUTO_SPACING_POKE => (0., 3., 1.),
+                        AUTO_SPACING_POKE => (0., 3., 1.),
             AUTO_SPACING_AERIAL => (0., 5., 1.),
-            AUTO_SPACING_AGGRESSION | AUTO_WALK_LEDGE_PERCENT | AUTO_WALK_SPACING_PERCENT => (0., 100., 1.),
-            AUTO_SPACING_AIR_RETREAT_STICK => (0., 1., 0.01),
-            AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => (0., 150., 0.5),
+            AUTO_WALK_LEDGE_PERCENT => (0., 100., 1.),
+            AUTO_SPACING_ENGAGEMENT_RANGE => (0., 150., 0.5),
             AUTO_SPACING_ENGAGEMENT_HEIGHT => (0., 100., 0.5),
             REFLECT_STARTUP => (6., 30., 1.), REFLECT_MARGIN => (0., 8., 1.),
             REFLECT_MAX_HOLD => (6., 120., 1.), COUNTER_STARTUP => (1., 30., 1.),
@@ -307,7 +283,7 @@ impl Tuning {
             GRAB_DODGE_LOOKAHEAD => (MIN_GRAB_DODGE_LOOKAHEAD_FRAMES, MAX_GRAB_DODGE_LOOKAHEAD_FRAMES, 0.5),
             SHIELD_SCAN_Y => (1., 300., 1.), GRAB_RANGE => (1., 60., 0.5),
             REFLECT_HALF_WIDTH | REFLECT_HALF_DEPTH => (1., 30., 0.5), REFLECT_HEIGHT => (1., 60., 0.5),
-            SHIELD_FORECAST | AUTO_SPACING_RETREAT_FORECAST => (0., 10., 0.5),
+            SHIELD_FORECAST => (0., 10., 0.5),
             TECH_FLOOR_PADDING | TECH_CEILING_PADDING => (0., 15., 0.5),
             SHIELD_HOLD => (0., 20., 0.5), GRAB_DODGE_PADDING | TECH_HALF_WIDTH => (0., 30., 0.5),
             SHIELD_BODY_HALF_WIDTH | SHIELD_BODY_HALF_DEPTH | TECH_FLOOR_ORIGIN | TECH_WALL_LOW | TECH_WALL_MID => (0., 40., 0.5),
@@ -342,7 +318,7 @@ impl Tuning {
         };
         let (lo, hi, _) = Self::bounds(i);
         if !value.is_finite() || !(lo..=hi).contains(&value)
-            || matches!(i, AUTO_SPACING_POKE | AUTO_SPACING_AERIAL | AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER) && value.fract() != 0.
+            || matches!(i, AUTO_SPACING_POKE | AUTO_SPACING_AERIAL) && value.fract() != 0.
         {
             return Err(format!("{key}: must be {lo}..{hi}"));
         }
@@ -358,7 +334,6 @@ impl Tuning {
         values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(s.fighter_kind));
         values[AUTO_WALK_DEFAULT] = f32::from(s.auto_walk);
         values[AUTO_WALK_LEDGE_PERCENT] = s.auto_walk_ledge_percent;
-        values[AUTO_WALK_SPACING_PERCENT] = s.auto_walk_spacing_percent;
         Values(values)
     }
     /// Applies saved per-fighter overrides to the runtime assistance settings.
@@ -367,7 +342,6 @@ impl Tuning {
         if let Some(value) = self.0[STAND_DISTANCE] { s.stand_distance = value; }
         if let Some(value) = self.0[AUTO_WALK_DEFAULT] { s.auto_walk = value == 1.; }
         if let Some(value) = self.0[AUTO_WALK_LEDGE_PERCENT] { s.auto_walk_ledge_percent = value; }
-        if let Some(value) = self.0[AUTO_WALK_SPACING_PERCENT] { s.auto_walk_spacing_percent = value; }
         s
     }
 

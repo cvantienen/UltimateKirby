@@ -575,7 +575,20 @@ pub fn update_tuning(
     let profiles = FighterProfiles::default();
     let name = profiles.profile(kind).ok_or("Unknown fighter")?.name;
     let catalog = Catalog::parse(source)?;
-    if catalog.tuning.get(&kind) == Some(&tuning) {
+    let mut selected = false;
+    let has_retired_settings = source.lines().any(|raw| {
+        let line = super::parser::strip_comment(raw);
+        if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            let mut parts = header.split('.');
+            selected = parts.next().is_some_and(|p| words_id(p) == name)
+                && parts.next().is_some_and(|p| words_id(p) == "settings")
+                && parts.next().is_none();
+        }
+        selected && line.split_once('=').is_some_and(|(key, _)| {
+            crate::fighters::fighter_tuning::RETIRED_KEYS.contains(&key.trim())
+        })
+    });
+    if catalog.tuning.get(&kind) == Some(&tuning) && !has_retired_settings {
         return Ok(source.to_owned());
     }
     let mut result = String::with_capacity(source.len() + 512);

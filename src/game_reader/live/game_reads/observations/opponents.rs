@@ -249,7 +249,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
             reads.fighter_kind(enemy), status, !facing_us.is_finite() || facing_us >= 0.,
         ) * scale;
         if !(0.01..=10.).contains(&scale) {
-            return None;
+            continue;
         }
         let entry = proximity_entry(own_pose, target, horizon, [range.max(reach), height]);
         let rank = (entry.is_none(), entry.unwrap_or(0.), distance);

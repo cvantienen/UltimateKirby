@@ -71,7 +71,7 @@ pub(super) fn compose_native_request(
     prep.feedback.manual_jump = winner == Some(Owner::Ledge)
         && selected.requested & kirby_assist_core::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0;
     let posture_right = samples.posture.right_stick.filter(|_| winner == Some(Owner::Posture));
-    let mut request = NativeRequest {
+    NativeRequest {
         consumed,
         requested: selected.requested,
         owned: selected.owned
@@ -84,30 +84,7 @@ pub(super) fn compose_native_request(
         right_stick: cancel_stick
             .or(posture_right)
             .or_else(|| neutralize_right_stick.then_some([0.; 2])),
-    };
-    if winner == Some(Owner::Spacing)
-        && request.owned & kirby_assist_core::shared::native_input::MAPPER_A != 0
-    {
-        let spacing_controls = if handoff_situation
-            == kirby_assist_core::fighters::native_states::situation::AIR
-        {
-            kirby_assist_core::shared::native_input::spacing_air_controls
-        } else {
-            kirby_assist_core::shared::native_input::spacing_controls
-        };
-        let layout = frame.config.control_layout;
-        let (buttons, left, right) = spacing_controls(
-            layout,
-            layout.unreserved_buttons(frame.physical.held, prep.menu_consumed),
-            request.requested,
-            request.left_stick.unwrap_or([0.; 2]),
-            request.right_stick.unwrap_or([0.; 2]),
-        );
-        request.requested = buttons;
-        request.left_stick = Some(left);
-        request.right_stick = Some(right);
     }
-    request
 }
 
 /// Runs the shared manual overlay over the physical input.

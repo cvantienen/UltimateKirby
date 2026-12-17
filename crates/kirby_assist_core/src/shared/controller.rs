@@ -228,15 +228,14 @@ pub mod action_owner {
         }
 
         /// An unsubmitted spacing attack may yield. Always finish a delivered
-        /// attack's neutral release and preserve emergency floor protection.
+        /// attack's release without taking over movement.
         pub fn spacing_requested(
             manual_attack: bool,
             output: crate::policies::auto_spacing::Output,
         ) -> bool {
             let controls = output.controller;
             (controls.owned != 0 || controls.stick.is_some())
-                && (!manual_attack || output.emergency_retreat
-                    || !output.attack && controls.owned & crate::shared::native_input::MAPPER_A != 0)
+                && (!manual_attack || !output.attack && controls.owned & crate::shared::native_input::MAPPER_A != 0)
         }
 
         /// A held L mode displaces active scripts, but never passive safety input.

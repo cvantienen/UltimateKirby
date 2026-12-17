@@ -117,40 +117,23 @@ pub(super) fn manual_auto_walk(
     {
         return None;
     }
-    let spacing = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .is_some_and(|menu| menu.auto_spacing_held());
-    // Spacing owns physical L and removes it from the ledge policy buttons.
-    if !spacing && (!state.combat.ledge_active || gate.policy_buttons & MAPPER_L == 0) {
+    if state.presentation.settings_menu.as_ref().is_some_and(|menu| menu.auto_spacing_held())
+        || !state.combat.ledge_active || gate.policy_buttons & MAPPER_L == 0 {
         return None;
     }
     let settings = state.presentation.settings_menu.as_ref().map_or(
         &frame.config.assist,
         |menu| menu.walk_settings(state.session_route.fighter_kind, &frame.config.assist),
     );
-    if !settings.auto_walk
-        || !spacing && state.combat.ledge.output().stick.is_some()
-        || spacing
-            && (state.combat.spacing.output().controller.owned != 0
-                || state.combat.spacing.output().controller.stick.is_some())
-    {
-        return None;
-    }
-    let percent = if spacing {
-        settings.auto_walk_spacing_percent
-    } else {
-        settings.auto_walk_ledge_percent
-    };
+    if !settings.auto_walk || state.combat.ledge.output().stick.is_some() { return None; }
+    let percent = settings.auto_walk_ledge_percent;
     let stick = kirby_assist_core::manual_controls::auto_walk_input(
         frame.physical_stick,
         frame.physical_right_stick,
         gate.policy_buttons,
         percent,
     )?;
-    if !spacing {
-        if let (Some((position, velocity)), Some(spot)) = (
+    if let (Some((position, velocity)), Some(spot)) = (
             state.combat.ledge_walk_motion,
             state.combat.ledge_visits.walking_ledge(),
         ) {
@@ -161,7 +144,6 @@ pub(super) fn manual_auto_walk(
                 spot,
                 settings.stand_distance,
             ));
-        }
     }
     Some(stick)
 }

@@ -3,10 +3,6 @@ use imgui_api::bindings::*;
 use std::ffi::CStr;
 
 mod layout {
-    pub(super) fn control_width(available: f32, font_height: f32) -> f32 {
-        available.max(1.0).min((font_height * 8.0).max(1.0))
-    }
-
     pub(super) fn button_width(available: f32, label_width: f32, padding: f32) -> f32 {
         available
             .max(1.0)
@@ -187,8 +183,48 @@ pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVe
     igPopStyleColor(1);
 }
 
-// Shared measurement and rendering keep the focus surface aligned even
-// when long fighter-setting values force the slider to a second line.
+unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
+    let mut bytes = [0u8; 512];
+    let mut length = 0;
+    for character in label.to_str().unwrap_or_default().chars() {
+        let mut encoded = [0; 4];
+        let encoded = character.encode_utf8(&mut encoded).as_bytes();
+        if length + encoded.len() >= bytes.len() { break; }
+        bytes[length..length + encoded.len()].copy_from_slice(encoded);
+        let next = length + encoded.len();
+        bytes[next] = 0;
+        if igCalcTextSize(bytes.as_ptr().cast(), std::ptr::null(), false, f32::MAX).x > width.max(1.0) {
+            bytes[length] = 0;
+            break;
+        }
+        length = next;
+    }
+    igPushStyleColor_Vec4(ImGuiCol_Text as _, tint);
+    igTextUnformatted(bytes.as_ptr().cast(), std::ptr::null());
+    igPopStyleColor(1);
+}
+
+pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
+    let width = igGetContentRegionAvail().x.max(1.0);
+    let padding = 2.0 * scale;
+    let height = igGetTextLineHeight() + padding * 2.0;
+    let start = igGetCursorPosY();
+    igPushStyleColor_Vec4(ImGuiCol_Button as _, color(tint.x, tint.y, tint.z, if selected { 0.28 } else { 0.09 }));
+    igButton(c"##tab".as_ptr(), ImVec2_c { x: width, y: height });
+    let end = igGetCursorPosY();
+    let text_width = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX).x;
+    igSetCursorPosY(start + padding);
+    let inset = ((width - text_width) * 0.5).max(0.0);
+    igIndent(inset);
+    igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected { tint } else { palette::text() });
+    igTextUnformatted(label.as_ptr(), std::ptr::null());
+    igPopStyleColor(1);
+    igUnindent(inset);
+    finish_cursor(end);
+    igPopStyleColor(1);
+}
+
+// Measurement and rendering share one fixed-height label/bar/value row.
 struct MeterLayout {
     height: f32,
     slider: f32,
@@ -199,31 +235,21 @@ struct MeterLayout {
 unsafe fn meter_layout(label: &CStr, value: &CStr, width: f32) -> MeterLayout {
     let width = width.max(1.0);
     let line = igGetTextLineHeight();
-    let gap = line * 0.55;
-    let spacing = igGetTextLineHeightWithSpacing() - line;
-    let label_size = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
-    let value_size = igCalcTextSize(value.as_ptr(), std::ptr::null(), false, width);
-    let left = (width * 0.39).max(label_size.x + gap);
-    let right = width - value_size.x - gap;
-    let inline = right - left >= line * 4.0;
-    let paired = right >= line * 4.0;
-    let slider = layout::control_width(if inline { right - left } else if paired { right } else { width }, line);
-    let height = if inline {
-        igGetFrameHeight().max(line)
-    } else {
-        label_size.y + spacing + igGetFrameHeight() + if paired { 0.0 } else { value_size.y + spacing }
-    };
+    let _ = (label, value);
+    let slider = (width * 0.12).min(line * 3.0).max(1.0);
     MeterLayout {
-        height, slider,
-        slider_x: inline.then_some(left),
-        value_x: paired.then_some(width - value_size.x),
+        height: igGetFrameHeight().max(line),
+        slider,
+        slider_x: Some(width * 0.55),
+        value_x: Some(width * 0.55 + slider + line * 0.2),
     }
 }
 
 pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, tint: ImVec4_c) {
     let x = igGetCursorPosX();
-    let layout = meter_layout(label, value, igGetContentRegionAvail().x);
-    text(label, palette::text());
+    let width = igGetContentRegionAvail().x.max(1.0);
+    let layout = meter_layout(label, value, width);
+    inline_text(label, width * 0.5, palette::text());
     if let Some(left) = layout.slider_x { igSameLine(x + left, 0.0); }
     let mut fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
     igPushStyleColor_Vec4(ImGuiCol_SliderGrab as _, tint);
@@ -232,7 +258,7 @@ pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, tint: ImVe
     igPopStyleColor(1);
     let end = igGetCursorPosY();
     if let Some(right) = layout.value_x { igSameLine(x + right, 0.0); }
-    text(value, palette::value());
+    inline_text(value, width - layout.value_x.unwrap(), palette::value());
     finish_cursor(end.max(igGetCursorPosY()));
 }
 

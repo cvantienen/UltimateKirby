@@ -304,7 +304,8 @@ impl ControlLayout {
     }
 }
 
-/// Ground spacing aims with the C-stick and keeps the movement stick neutral.
+/// Historical host mapper fixture; live wall-out never rewrites physical movement.
+#[cfg(test)]
 pub fn spacing_controls(
     layout: ControlLayout,
     held: u32,
@@ -317,7 +318,8 @@ pub fn spacing_controls(
     spacing_packet(layout, held, requested, if releasing { left } else { [0.; 2] }, right)
 }
 
-/// Airborne C-stick aim must not replace the independently requested retreat drift.
+/// Historical host mapper fixture; not part of the live wall-out path.
+#[cfg(test)]
 pub fn spacing_air_controls(
     layout: ControlLayout,
     held: u32,
@@ -328,6 +330,7 @@ pub fn spacing_air_controls(
     spacing_packet(layout, held, requested, left, right)
 }
 
+#[cfg(test)]
 fn spacing_packet(
     layout: ControlLayout,
     held: u32,

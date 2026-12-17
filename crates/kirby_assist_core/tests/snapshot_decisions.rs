@@ -428,7 +428,7 @@ fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
             previous_status: status::CLIFF_WAIT, ..Default::default() }), None, None));
         decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
         assert_eq!(state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
-            owner != Owner::Safety && !receipt);
+            owner != Owner::Safety && owner != Owner::Spacing && !receipt);
     }
 }
 
@@ -483,6 +483,7 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     let spacing = captured.context.policy.analysis_settings.live_spacing(captured.context.fighter_kind, 1.).unwrap();
     let context = GameplayContext { gameplay: true, held: true, can_air_attack: true,
         can_control: true, facing: 1., situation: 2,
+        air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.08, 2.),
         status: kirby_assist_core::fighters::native_states::status::FALL,
         ..Default::default() };
     captured.facts.spacing_observation = Some((spacing, context, Some(Opponent {
@@ -515,7 +516,7 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     })));
     decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
     assert!(!state.combat.spacing.output().attack);
-    assert_eq!(state.combat.spacing.output().controller.stick, Some([-1., 0.]));
+    assert_eq!(state.combat.spacing.output().controller.stick, None);
 }
 
 #[test]

@@ -226,8 +226,7 @@ pub(super) fn owner_metadata(
         _ => None,
     };
     let walking = match winner {
-        Some(Owner::Spacing) => state.combat.spacing.output().controller.stick
-            .is_some_and(|stick| stick[0].abs() < 1.),
+        Some(Owner::Spacing) => false,
         Some(Owner::Ledge) => state.combat.ledge.policy()
             .and_then(LedgeTrap::requested_walk_stick).is_some(),
         Some(Owner::RollRead) => state.combat.reactions.policy().is_some_and(|r| r.walking()),

@@ -120,16 +120,18 @@ pub(super) use presentation_cache::Detail;
 pub(super) struct Snapshot {
     pub(super) location: CString,
     pub(super) position: CString,
+    #[cfg(test)]
     pub(super) actions_open: bool,
     pub(super) commands: Vec<CString>,
     pub(super) command_cursor: Option<usize>,
+    #[cfg(test)]
     pub(super) tool_tab: Option<usize>,
+    #[cfg(test)]
     pub(super) tab_cursor: u8,
     pub(super) editor_workspace: bool,
     pub(super) editor_note: Option<CString>,
     pub(super) draft: Vec<CString>,
     pub(super) draft_focus: Option<usize>,
-    controls_text: CString,
     pub(super) battle_logs: bool,
     pub(super) battle_log_section: usize,
     pub(super) battle_log_scroll: u8,
@@ -202,9 +204,6 @@ pub(super) struct Snapshot {
     /// Cached editor or recipe body lines.
     pub(super) body: Vec<CString>,
     pub(super) body_widgets: Vec<PanelWidget>,
-    /// Cached panel footer lines.
-    #[cfg(test)]
-    pub(super) footer: Vec<CString>,
     /// Optional focus index for editor controls.
     pub(super) focus: Option<usize>,
     /// Selected option index in the current preset slot.
@@ -314,10 +313,6 @@ pub(super) struct SavedChoice {
     pub(super) selected_option: usize,
 }
 impl Snapshot {
-    pub(super) fn control_legend(&self) -> &CStr {
-        &self.controls_text
-    }
-
     pub(super) fn row_window(&self) -> (usize, usize, usize) {
         let focus = self
             .values
@@ -595,10 +590,6 @@ fn workspace_panels(profile: &FighterProfile, selection: &MenuSelection) -> (Rec
             panel.header.push("TEST RUNNING".into());
         }
         panel.header.extend(selection.save_status.clone());
-        panel.footer = vec![
-            "Hold L | ZL/ZR pages · D-pad adjust · R3 actions · Minus close"
-                .into(),
-        ];
     }
     (panel, context)
 }
@@ -698,12 +689,10 @@ pub(super) fn build(
     };
     let body_widgets = panel_widgets(&panel, &body)?;
     #[cfg(test)]
-    let footer = text_cache::copy_lines(&panel.footer)?;
-    #[cfg(test)]
     let (mut details, controls) = {
         let mut details = Vec::new();
         let mut controls = Vec::new();
-        for line in header_lines.iter().chain(&panel.footer) {
+        for line in header_lines.iter() {
             if line.starts_with("Visible menu:") || line.starts_with("Release L to resume") {
                 continue;
             }
@@ -829,30 +818,6 @@ pub(super) fn build(
     let location = text_cache::copy_text(&heading)?
         .ok_or("Invalid menu location")?;
     let training_category = selection.current_page();
-    let keys = if actions_open {
-        "Up/Down highlight · R3 select"
-    } else if selection.battle_logs_page() {
-        "Up/Down scroll · R3 reports"
-    } else if selection.rename_presentation().is_some() {
-        "Left/Right cursor · Up/Down change · R3 commands"
-    } else if selection.appearance_page() && selection.appearance_row >= 12 {
-        "Up/Down highlight · R3 select"
-    } else if selection.managing() || selection.assist_rule_page() && !selection.recipe_editing {
-        "Up/Down highlight · R3 commands"
-    } else if selection.modes_menu && !selection.recipe_editing {
-        if MenuSelection::tuning_toggle_index(selection.row).is_some() {
-            "Up/Down select · Left/Right change · R3 commands to save"
-        } else {
-            "Up/Down select · Left/Right toggle for session · R3 commands"
-        }
-    } else if selection.recipe_editing {
-        "Up/Down field · Left/Right edit · R3 tools"
-    } else {
-        "Up/Down select · Left/Right change · R3 commands"
-    };
-    let pages = " · ZL/ZR pages";
-    let controls_text = CString::new(format!("Hold L | {keys}{pages} · Minus close"))
-        .map_err(|_| "Invalid menu controls")?;
     let cursor = selection.menu_action_cursor.map(|i| (i, commands.len())).or_else(|| panel.focus.map(|i| (i, body.len()))).or_else(|| {
         values.iter().position(|v| v.row == selection.row).map(|i| (i, values.len()))
     });
@@ -866,16 +831,18 @@ pub(super) fn build(
     Ok(Snapshot {
         location,
         position,
+        #[cfg(test)]
         actions_open,
         commands,
         command_cursor: selection.menu_action_cursor,
+        #[cfg(test)]
         tool_tab: selection.tool_tab(),
+        #[cfg(test)]
         tab_cursor: selection.tab_cursor,
         editor_workspace,
         editor_note: selection.editor_note().map(text_cache::copy_text).transpose()?.flatten(),
         draft,
         draft_focus,
-        controls_text,
         battle_logs: selection.battle_logs_page(),
         battle_log_section: selection.battle_log_section,
         battle_log_scroll: selection.battle_log_scroll,
@@ -929,8 +896,6 @@ pub(super) fn build(
         header,
         body,
         body_widgets,
-        #[cfg(test)]
-        footer,
         focus: panel.focus,
         #[cfg(test)]
         choice: selection

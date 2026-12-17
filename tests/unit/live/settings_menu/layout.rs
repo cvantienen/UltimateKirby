@@ -17,9 +17,3 @@ fn compact_rows_reserve_separate_label_and_value_columns() {
     assert!(row_columns(300.0, 24.0, 8.0).is_none());
 }
 
-#[test]
-fn sliders_remain_bounded_in_narrow_panels() {
-    assert_eq!(control_width(400.0, 20.0), 160.0);
-    assert_eq!(control_width(60.0, 20.0), 60.0);
-    assert_eq!(control_width(0.0, 20.0), 1.0);
-}

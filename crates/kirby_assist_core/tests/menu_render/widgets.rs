@@ -455,9 +455,7 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     let text = TRACE.with(|t| t.borrow().text.clone());
     assert!(!text.iter().any(|line| line == "REACTIONS"));
     assert!(text.iter().any(|line| line.contains("Auto Walk")));
-    let controls = snapshot.control_legend().to_str().unwrap();
-    assert!(controls.contains("Hold L | Up/Down"));
-    assert!(controls.contains("R3 commands"));
+    assert!(!text.iter().any(|line| line.starts_with("Hold L")));
     assert!(!text.iter().any(|line| line.contains("ZL/ZR: change page")));
 }
 
@@ -779,10 +777,7 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0));
-            assert!(t
-                .text
-                .iter()
-                .any(|text| text == snapshot.control_legend().to_str().unwrap()));
+            assert!(!t.text.iter().any(|text| text.starts_with("Hold L")));
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
             assert!(workspace.y <= workspace.height + 4.0);

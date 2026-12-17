@@ -208,37 +208,15 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
-fn legend(view: &Snapshot) -> &CStr {
-    view.control_legend()
-}
-
-
-fn tab_columns(width: f32, required_width: f32) -> usize {
-    [6, 3, 2, 1]
-        .into_iter()
-        .find(|columns| width / *columns as f32 >= required_width)
-        .unwrap_or(1)
-}
-
-#[cfg(test)]
-#[test]
-fn tab_rail_uses_smaller_grids_as_text_takes_more_space() {
-    assert_eq!(tab_columns(720.0, 110.0), 6);
-    assert_eq!(tab_columns(520.0, 110.0), 3);
-    assert_eq!(tab_columns(240.0, 110.0), 2);
-    assert_eq!(tab_columns(240.0, 150.0), 1);
-}
-
 unsafe fn page_strip(view: &Snapshot, scale: f32) {
     let active = (view.training_category as usize).min(view.categories.len() - 1);
     icon_label(&view.location, category_icon(active), scale, accent(view));
     let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"Logs"];
-    let font = igGetTextLineHeight();
-    let required: f32 = labels.iter().map(|label| measure_text(label, 0.0).x + 8.0 * scale).sum();
     let width = igGetContentRegionAvail().x;
-    igPushFont(std::ptr::null_mut(), font * (width / required.max(1.0)).min(1.0));
-    draw_tabs(view, scale, 6, active, &labels);
-    igPopFont();
+    let required = labels.iter().map(|label| measure_text(label, 0.0).x + 8.0 * scale)
+        .fold(0.0, f32::max) * labels.len() as f32;
+    let compact = [c"Ldg", c"Btn", c"Ast", c"Ftr", c"UI", c"Log"];
+    draw_tabs(view, scale, 6, active, if width >= required { &labels } else { &compact });
 }
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
@@ -256,9 +234,16 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let height = if view.editor_workspace || view.training_tab_focus { height } else if let Some(report) = log.as_ref() {
         let lines_per_row = if inside >= line * 16.0 { 1.6 } else { 3.0 };
         height.min(line * (10.0 + report.metric_count() as f32 * lines_per_row) + 24.0 * scale)
-    } else if view.mode == 0 && view.focus.is_none() && view.values.len() == 1 {
-        let row = value_row_height(&view.values[0], inside, scale);
-        height.min(row + line * (10.0 + view.body.len().min(8) as f32) + 24.0 * scale)
+    } else if view.mode == 0 && view.focus.is_none() && !view.values.is_empty()
+        && view.body.is_empty() && (view.training_category <= 1 || view.values.len() == 1)
+    {
+        let content_width = (inside * 0.68 - 6.0 * scale).max(1.0);
+        let rows: f32 = view.values.iter().map(|value|
+            value_row_height(value, content_width, scale) + 2.0 * scale).sum();
+        let actions = line * 2.0 + view.commands.iter().map(|label|
+            style::design::button_height(label, (inside * 0.32).max(1.0), scale) + 2.0 * scale).sum::<f32>();
+        let status = view.status.as_ref().map_or(0.0, |status| measure_text(status, inside).y + 4.0 * scale);
+        height.min(rows.max(actions) + line * 3.0 + status + 24.0 * scale)
     } else { height };
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
@@ -330,31 +315,15 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
     page_strip(view, scale);
     igSeparator();
-    let line = igGetTextLineHeightWithSpacing();
-    let available = igGetContentRegionAvail();
-    let footer = legend(view);
-    let footer_height = measure_text(footer, available.x.max(1.0)).y + 4.0 * scale;
-    let status = view.status.as_ref();
-    let status_height = status.map_or(0.0, |status| {
-        measure_text(
-            status,
-            (available.x - igGetTextLineHeightWithSpacing() * 0.9).max(1.0),
-        )
-        .y + 2.0 * scale
-    });
-    let item_gap = (line - igGetTextLineHeight()).max(0.0);
-    let footer_gaps = item_gap * if status.is_some() { 5.0 } else { 4.0 };
-    let height = (available.y - footer_height - status_height - footer_gaps - 2.0 * scale).max(1.0);
+    if let Some(status) = &view.status {
+        icon_label(status, MenuIcon::Save, scale, message_tint(status));
+    }
+    let height = (igGetContentRegionAvail().y - 2.0 * scale).max(1.0);
     let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
         draw_workspace(view, display, scale, log);
     }
     igEndChild();
-    igSeparator();
-    if let Some(status) = status {
-        icon_label(status, MenuIcon::Save, scale, footer_tint(status));
-    }
-    section(footer, palette::text());
 }
 
 /// Keep the selected item in view while choosing its command.
@@ -431,9 +400,7 @@ unsafe fn draw_tabs(view: &Snapshot, scale: f32, columns: usize, active: usize, 
     for (i, label) in labels.iter().enumerate() {
         if i % columns == 0 { igTableNextRow(0 as _, 0.0); }
         igTableNextColumn();
-        let start = igGetCursorScreenPos().y;
-        style::design::button(label, active == i, scale, accent(view));
-        if active == i { keep_focus_visible(start); }
+        style::design::tab(label, active == i, scale, accent(view));
     }
     igEndTable();
 }
@@ -582,7 +549,7 @@ unsafe fn draw_detail(detail: &view::Detail) {
         igTableNextColumn();
         section(detail.label.as_ref().unwrap(), palette::muted());
         igTableNextColumn();
-        section(&detail.value, footer_tint(&detail.value));
+        section(&detail.value, message_tint(&detail.value));
         igEndTable();
         return;
     }
@@ -602,7 +569,7 @@ unsafe fn draw_detail(detail: &view::Detail) {
             igSameLine(0.0, 6.0);
         }
     }
-    let tint = footer_tint(&detail.value);
+    let tint = message_tint(&detail.value);
     if detail.label.is_some() && !detail.control {
         let p = igGetCursorScreenPos();
         let width = igGetContentRegionAvail().x.max(1.0);
@@ -636,8 +603,8 @@ unsafe fn draw_detail(detail: &view::Detail) {
 
 /// Controller focus owns the adjacent scrolling list. This reference region has
 /// no independent input route; explicitly disclose overflow instead of shrinking.
-/// Selects a footer tint based on the cached line's status prefix.
-pub(super) fn footer_tint(line: &CStr) -> ImVec4_c {
+/// Selects a message tint based on the cached line's status prefix.
+pub(super) fn message_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
     if bytes.starts_with(b"Save failed")
         || bytes.starts_with(b"Appearance save failed")

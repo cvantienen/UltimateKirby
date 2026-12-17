@@ -10,16 +10,10 @@ pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collec
         && state.delivery.action_owner.allows(Owner::Spacing);
     if let Some((config, context, target)) = c.spacing_observation.filter(|_| held) {
         let physical = state.delivery.action_owner.physical_inputs();
-        if physical.shield_held() || !physical.grounded_grab_assist(context.status) {
-            state.combat.spacing.suspend_for_manual();
-        } else if !physical.stationary_assist(context.status) {
-            state.combat.spacing.evaluate_manual(
-                tick, config, context, target, context.shield_threat, physical.stick(),
-            );
+        if physical.spacing_attack_clear(context.status) {
+            state.combat.spacing.evaluate(tick, config, context, target);
         } else {
-            state.combat.spacing.evaluate_emergency(
-                tick, config, context, target, context.shield_threat,
-            );
+            state.combat.spacing.suspend_for_manual();
         }
     } else {
         if p.policy.spacing_held {

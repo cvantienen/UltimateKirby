@@ -188,6 +188,22 @@ fn direct_toml_semantics_preserve_literal_names_and_extensions() {
 }
 
 #[test]
+fn unchanged_tuning_save_removes_retired_spacing_settings_without_changing_recipes() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    let source = "[kirby.settings]\nauto_spacing_bait_interval=10\nauto_spacing_corner_pressure=true\nauto_spacing_aggression=80\nauto_spacing_adaptive=true\nauto_walk_spacing_percent=49\nauto_spacing_poke=2\n[kirby.neutral.test]\nstart_delay=0\nactions='a:2'\n";
+    let original = Catalog::parse_toml(source).unwrap();
+    let tuning = original.tuning[&KIRBY];
+    let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
+    for key in ["auto_spacing_bait_interval", "auto_spacing_corner_pressure", "auto_spacing_aggression",
+        "auto_spacing_adaptive", "auto_walk_spacing_percent"] {
+        assert!(!saved.contains(key), "{key}");
+    }
+    let parsed = Catalog::parse_toml(&saved).unwrap();
+    assert_eq!(parsed.entries(), original.entries());
+    assert_eq!(parsed.tuning[&KIRBY], tuning);
+}
+
+#[test]
 fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;

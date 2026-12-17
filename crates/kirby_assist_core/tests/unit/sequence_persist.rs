@@ -10,7 +10,7 @@ fn removed_tuning_keys_are_rejected_and_live_walk_settings_round_trip() {
     let source = "[lucina.settings]\nauto_walk_default=true\nauto_walk_ledge_percent=0\nauto_walk_spacing_percent=100\nauto_spacing_engagement_range=35.5\nshield_scan_x=90\nauto_spacing_ground_retreat_stick=0.25\n";
     let mut tuning = Catalog::parse(source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
     assert_eq!(tuning.0[AUTO_WALK_LEDGE_PERCENT], Some(0.));
-    assert_eq!(tuning.0[AUTO_WALK_SPACING_PERCENT], Some(100.));
+    assert!(!KEYS.contains(&"auto_walk_spacing_percent"));
     tuning.set("auto_spacing_retreat_forecast", "6").unwrap();
     let saved = update_tuning(source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
     assert!(!saved.contains("shield_scan_x"));

@@ -13,6 +13,12 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
+fn historical_spacing_air_controls(layout: ControlLayout, held: u32, requested: u32,
+    left: [f32; 2], right: [f32; 2]) -> (u32, [f32; 2], [f32; 2]) {
+    if held & layout.physical_jump_buttons() != 0 { (requested & !MAPPER_A, left, [0.; 2]) }
+    else { (requested, left, right) }
+}
+
 #[test]
 fn reliability_replay_preserves_reports_and_delivery_identity() {
     use kirby_assist_core::shared::reliability::{ActionLifecycle, ActionPhase, ClockDomain, DecisionRecord, DecisionTrace};
@@ -81,14 +87,14 @@ fn reserved_counter_and_spacing_keys_do_not_count_as_manual_attacks_or_jumps() {
     let mut manual = ManualTakeover::default();
     manual.sample(layout.policy_buttons(layout.unreserved_buttons(held, reserved)), [0.; 4]);
     assert!(manual.stationary_assist(status::WAIT));
-    let (attack, _, aim) = spacing_air_controls(
+    let (attack, _, aim) = historical_spacing_air_controls(
         layout, layout.unreserved_buttons(held, reserved), MAPPER_A, [-1., 0.], [1., 0.],
     );
     assert_eq!((attack, aim), (MAPPER_A, [1., 0.]));
 
     let jump = MAPPER_ZL;
     let held_with_jump = held | jump;
-    let (attack, _, aim) = spacing_air_controls(
+    let (attack, _, aim) = historical_spacing_air_controls(
         layout, layout.unreserved_buttons(held_with_jump, reserved), MAPPER_A, [-1., 0.], [1., 0.],
     );
     assert_eq!((attack, aim), (0, [0.; 2]));
@@ -287,11 +293,7 @@ fn spacing_delivery_drifts_in_air_and_preserves_manual_ground_input() {
                         out.controller.owned,
                     );
                     assert!(!out.attack);
-                    let selected = if airborne {
-                        [-if direction[0] < 0. { -1. } else { 1. }, 0.]
-                    } else {
-                        [side, -1.]
-                    };
+                    let selected = [side, -1.];
                     assert_eq!(raw.stick, selected);
                     assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
                     assert_eq!(
@@ -322,67 +324,15 @@ fn spacing_delivery_drifts_in_air_and_preserves_manual_ground_input() {
 }
 
 #[test]
-fn aerial_spacing_drift_delivers_exact_percentage() {
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::auto_spacing::Config;
-    use kirby_assist_core::policies::auto_spacing::Spacing;
-    for airborne in [true] {
-        for side in [-1., 1.] {
-            for strength in [0., 0.25, 0.5, 1.] {
-                let c = GameplayContext {
-                    gameplay: true,
-                    can_control: true,
-                    safe_ground: [true; 2],
-                    situation: if airborne {
-                        situation::AIR
-                    } else {
-                        situation::GROUND
-                    },
-                    status: if airborne { status::FALL } else { status::RUN },
-                    ..Default::default()
-                };
-                let cfg = Config {
-                    minimum_distance: 30.,
-                    air_retreat_stick: strength,
-                    ..Default::default()
-                };
-                let out = Spacing::default().sample(
-                    1,
-                    true,
-                    cfg,
-                    c,
-                    Some(Opponent {
-                        position: [side * 25., 0.],
-                        ..Default::default()
-                    }),
-                );
-                let raw = ManualOverlay::default().apply_controls(
-                    ButtonTrace::default(),
-                    [side, 0.],
-                    TurboOutput {
-                        stick: out.controller.stick,
-                    },
-                    sequence_flick_consumption(out.controller.owned, false),
-                    out.controller.requested,
-                    out.controller.owned,
-                );
-                assert!(!out.attack);
-                assert_eq!(raw.stick, [-side * strength, 0.]);
-                assert_eq!(
-                    mapped_stick_axis(raw.stick[0]),
-                    mapped_stick_axis(-side * strength)
-                );
-                if strength == 1. {
-                    let direction = if side > 0. {
-                        MAPPER_LEFT_STICK_LEFT
-                    } else {
-                        MAPPER_LEFT_STICK_RIGHT
-                    };
-                    assert_ne!(raw.buttons.pressed & direction, 0);
-                }
-            }
-        }
+fn attack_only_spacing_preserves_physical_movement_when_no_attack_is_available() {
+    use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
+    for side in [-1., 1.] {
+        let c = GameplayContext { gameplay: true, situation: 0, ..Default::default() };
+        let out = Spacing::default().sample(1, true, Config::default(), c, None);
+        let raw = ManualOverlay::default().apply_controls(ButtonTrace::default(), [side, 0.25],
+            TurboOutput { stick: out.controller.stick }, 0, out.controller.requested, out.controller.owned);
+        assert_eq!(raw.stick, [side, 0.25]);
+        assert_eq!(raw.owned_buttons, 0);
     }
 }
 

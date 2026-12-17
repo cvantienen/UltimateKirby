@@ -344,6 +344,11 @@ pub mod bindings {
     }
     fn widget(kind: &'static str, height: f32) {
         record(|t| {
+            if t.same_line {
+                if let Some(region) = t.regions.last_mut() { region.y = region.last_start; }
+                t.same_line = false;
+                t.join_text = false;
+            }
             t.widgets.push(kind);
             let spacing = t.spacing;
             if let Some(r) = t.regions.last_mut() {

@@ -132,12 +132,9 @@ impl MenuSelection {
         };
         let shown = if matches!(
             i,
-            fighter_tuning::AUTO_WALK_LEDGE_PERCENT | fighter_tuning::AUTO_WALK_SPACING_PERCENT
-                | fighter_tuning::AUTO_SPACING_AGGRESSION
+            fighter_tuning::AUTO_WALK_LEDGE_PERCENT
         ) {
             format!("{value:.0}%")
-        } else if matches!(i, fighter_tuning::AUTO_SPACING_ADAPT | fighter_tuning::AUTO_SPACING_CORNER) {
-            if value == 1. { "On" } else { "Off" }.to_owned()
         } else if i == fighter_tuning::AUTO_SPACING_POKE {
             match value as u8 {
                 1 => "Forward tilt",
@@ -154,8 +151,6 @@ impl MenuSelection {
                 5 => "Down air",
                 _ => "Automatic",
             }.to_owned()
-        } else if i == fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK {
-            format!("{:.0}%", value * 100.0)
         } else if Tuning::frames(i) {
             format!("{value:.decimals$} frames")
         } else {

@@ -238,15 +238,10 @@ pub(super) unsafe fn collect_spacing(
     if !p.policy.spacing_held {
         return None;
     }
-    let mut spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;
+    let spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;
     let target = observations::spacing_opponent_ranked(p.reads, p.object, p.object_id,
-        spacing_config.escape_frames + p.own.configured.sequence_input_delay,
-        spacing_config.minimum_distance,
-        spacing_config.engagement_height)
-        .map(|(enemy, reach)| {
-            spacing_config.threat_reach = Some(reach);
-            enemy
-        });
+        4. + p.own.configured.sequence_input_delay,
+        spacing_config.engagement_range, spacing_config.engagement_height).map(|(enemy, _)| enemy);
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
     let recovery_remaining = airborne_reaction_remaining(p);
     let recovering = kirby_assist_core::fighters::native_states::airborne_damage_input(
@@ -279,24 +274,8 @@ pub(super) unsafe fn collect_spacing(
         && (recovering
             || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
             || game::cancel_enabled(p.object));
-    let walking = available && target.is_some()
-        && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND;
-    if let Some(enemy) = target.filter(|enemy| walking && spacing_config.corner_pressure
-        && enemy.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && (enemy.position[1] - position[1]).abs() <= 3.
-        && (enemy.position[0] - position[0]).abs() <= 60.)
-    {
-        let side = (enemy.position[0] - position[0]).signum();
-        let origin = game::Vector2 { x: enemy.position[0] + side * 8., y: enemy.position[1] + 2. };
-        let down = game::Vector2 { x: 0., y: -6. };
-        spacing_config.cornered = game::ray_check(p.object, &origin, &down, true) == 0;
-    }
-    let walk = walking.then(|| p.reads.walk_limits(p.object)).flatten();
-    spacing_config.walk_min = walk.map_or(0., |(min, _)| min);
     let mut context = GameplayContext {
         held: true,
-        ground_brake: walking.then(|| p.reads.ground_brake(p.object)).flatten(),
-        walk_stick: walk.map(|(_, max)| max),
         position,
         facing: p.reads.facing(p.object),
         velocity: [p.reads.speed_x(p.object), p.reads.speed_y(p.object)],
@@ -313,14 +292,6 @@ pub(super) unsafe fn collect_spacing(
                 || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
                 || p.own.native.situation == kirby_assist_core::fighters::native_states::situation::AIR
                     && p.own.native.status == kirby_assist_core::fighters::native_states::status::ATTACK_AIR),
-        safe_ground: if available
-            && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        {
-            p.reads
-                .ground_support(p.object, position, p.reads.speed_x(p.object))
-        } else {
-            [false; 2]
-        },
         can_forward_tilt: Some(ground_ready
             && game::transition_enabled(
                 p.object,
@@ -358,11 +329,6 @@ pub(super) unsafe fn collect_spacing(
             kirby_assist_core::policies::autopilot_guard::IncomingAssessment::ObservedGeometry {
                 time: Some(time), hit: true, ..
             } if time <= context.input_delay + 1.);
-    }
-    if let Some(away) = target.and_then(|enemy|
-        kirby_assist_core::policies::auto_spacing::dash_retreat(spacing_config, context, enemy))
-    {
-        spacing_config.dash_safe = observations::supported_path(p.object, position, away, 16.);
     }
     Some((spacing_config, context, target))
 }

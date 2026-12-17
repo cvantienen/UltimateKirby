@@ -1,4 +1,49 @@
 #[test]
+fn footer_is_removed_and_status_messages_use_the_top_of_the_workspace() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    let empty = view::build(profile, &menu, false, 0).unwrap();
+    let empty_text = draw(&empty, false);
+    assert!(!empty_text.iter().any(|text| text.starts_with("Hold L")));
+    menu.save_status = Some("Save failed: device unavailable".into());
+    let status = view::build(profile, &menu, false, 0).unwrap();
+    draw(&status, false);
+    TRACE.with(|trace| {
+        let trace = trace.borrow();
+        let message = trace.layout_text.iter().position(|(_, text, _, _)| text == "Save failed: device unavailable").unwrap();
+        let actions = trace.layout_text.iter().position(|(_, text, _, _)| text == "Actions").unwrap();
+        assert!(message < actions);
+        assert!(!trace.text.iter().any(|text| text.starts_with("Hold L")));
+    });
+}
+
+#[test]
+fn ledge_and_button_pages_fit_their_rows_without_a_large_empty_tail() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    for page in [0, 1] {
+        menu.set_training_category(page);
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        draw(&snapshot, false);
+        TRACE.with(|trace| {
+            let trace = trace.borrow();
+            assert!(trace.window_size[1] < menu.appearance.panel_size(1280., 720.)[1]);
+            let tabs: Vec<_> = trace.button_bounds.iter().take(6).collect();
+            assert_eq!(tabs.len(), 6);
+            for tab in &tabs[1..] {
+                assert_eq!(tab[0], tabs[0][0]);
+                assert_eq!(tab[1], tabs[0][1]);
+            }
+        });
+    }
+}
+
+#[test]
 fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
@@ -447,7 +492,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
                 .iter()
                 .filter(|text| text.starts_with("Hold L:") || text.starts_with("Hold L |"))
                 .count(),
-            1
+            0
         );
         assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
     });
@@ -730,7 +775,7 @@ fn recipe_views_keep_focused_actions_and_save_status_visible_to_renderer() {
         ];
         snapshot.body_widgets = vec![view::PanelWidget::Text, view::PanelWidget::Text];
         snapshot.focus = Some(1);
-        snapshot.footer = vec![std::ffi::CString::new("Unsaved changes").unwrap()];
+        snapshot.status = Some(std::ffi::CString::new("Unsaved changes").unwrap());
         snapshot.status = Some(std::ffi::CString::new("Unsaved changes").unwrap());
         snapshot.details = vec![view::Detail {
             label: None,
@@ -744,7 +789,7 @@ fn recipe_views_keep_focused_actions_and_save_status_visible_to_renderer() {
         }
         TRACE.with(|t| {
             let t = t.borrow();
-            for line in snapshot.body.iter().chain(&snapshot.footer) {
+            for line in snapshot.body.iter() {
                 assert!(t.text.iter().any(|text| text == line.to_str().unwrap()));
             }
             assert_eq!(
@@ -874,7 +919,7 @@ fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
         let small = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&small, false);
         assert!(lines.iter().any(|s| s.contains(label)));
-        assert_eq!(lines.iter().filter(|s| s.starts_with("Hold L")).count(), 1);
+        assert_eq!(lines.iter().filter(|s| s.starts_with("Hold L")).count(), 0);
     }
     input(&mut menu, profile, 0, true);
     menu.set_training_category(0);
@@ -885,11 +930,11 @@ fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
     assert!(lines.iter().any(|s| s == actions.position.to_str().unwrap()));
     assert!(lines.iter().any(|s| s == "Open Sequence Editor"));
     assert!(!lines.iter().any(|s| s == "SEQUENCE PREVIEW"));
-    assert!(lines.iter().any(|s| s.contains("R3 select") && s.contains("Up/Down")));
+    assert!(!lines.iter().any(|s| s.starts_with("Hold L")));
 }
 
 #[test]
-fn short_numeric_settings_fit_on_one_line_and_stack_at_small_widths() {
+fn numeric_settings_keep_small_sliders_on_one_line_at_all_widths() {
     for width in [160.0, 640.0] {
         TRACE.with(|t| *t.borrow_mut() = Trace {
             regions: vec![Region { width, height: 400.0, ..Default::default() }],
@@ -897,13 +942,16 @@ fn short_numeric_settings_fit_on_one_line_and_stack_at_small_widths() {
         });
         unsafe {
             let height = style::design::meter_height(c"Text size", c"16 px", width);
-            assert_eq!(height <= bindings::igGetFrameHeight(), width > 300.0);
+            assert!(height <= bindings::igGetFrameHeight());
             style::design::meter(c"Text size", c"16 px", 0.5, style::palette::value());
         }
         TRACE.with(|t| {
             let t = t.borrow();
             assert_eq!(t.text, ["Text size", "16 px"]);
-            assert!(t.item_widths[0] > 0.0 && t.item_widths[0] <= width);
+            assert!(t.item_widths[0] > 0.0 && t.item_widths[0] <= width * 0.18);
+            assert_eq!(t.layout_text[0].2, t.layout_text[1].2);
+            let region = t.regions.last().unwrap();
+            assert!(region.y <= 24.0, "slider wrapped below its text");
         });
     }
 }

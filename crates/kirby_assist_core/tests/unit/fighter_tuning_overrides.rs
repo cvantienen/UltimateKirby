@@ -22,19 +22,14 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let loaded = catalog.tuning[&crate::fighters::fighter_kinds::KIRBY];
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
-    assert_eq!((config.margin, config.pressure, config.poke), (1.5, 0.75, 2));
+    assert_eq!(config.poke, 2);
     assert_eq!(config.aerial, 1);
-    assert!(!config.corner_pressure && !config.adaptive);
-    assert_eq!(config.bait_interval, 14.);
-    assert_eq!(config.air_retreat_stick, 0.);
     assert_eq!(config.engagement_height, 7.5);
-    assert_eq!(config.escape_frames, 6.5);
-    assert_eq!(Tuning::default().auto_spacing(crate::fighters::fighter_kinds::YOSHI).air_retreat_stick, 1.);
-    for invalid in ["-0.01", "1.01", "NaN", "inf"] {
-        assert!(Tuning::default().set("auto_spacing_air_retreat_stick", invalid).is_err());
+    for invalid in ["-0.01", "150.01", "NaN", "inf"] {
+        assert!(Tuning::default().set("auto_spacing_engagement_range", invalid).is_err());
     }
-    for invalid in ["-0.01", "10.01", "NaN", "inf"] {
-        assert!(Tuning::default().set("auto_spacing_retreat_forecast", invalid).is_err());
+    for invalid in ["-0.01", "100.01", "NaN", "inf"] {
+        assert!(Tuning::default().set("auto_spacing_engagement_height", invalid).is_err());
     }
     let p = crate::fighters::fighter_profiles::presets::MenuPresets::default();
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
@@ -49,8 +44,8 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     assert!(body.contains("Spacing: ground attack: Down tilt"), "{body}");
     assert!(body.contains("Spacing: air attack: Fair / Bair"), "{body}");
     assert!(!body.contains("Spacing: legacy ground retreat"), "{body}");
-    assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
-    assert!(body.contains("Spacing: retreat forecast: 6.5 frames"), "{body}");
+    assert!(!body.contains("Spacing: max air retreat stick"));
+    assert!(!body.contains("Spacing: retreat forecast"));
     assert!(body.contains("Spacing: estimated cross-axis coverage (units): 7.5"), "{body}");
 }
 
@@ -131,7 +126,6 @@ fn active_auto_spacing_overrides_roundtrip_independently() {
     let loaded = Catalog::parse(&output).unwrap().tuning[&crate::fighters::fighter_kinds::YOSHI];
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::YOSHI);
-    assert_eq!(config.minimum_distance, 14.5);
     assert_eq!(config.engagement_range, 23.5);
 }
 #[test]
@@ -139,7 +133,6 @@ fn auto_spacing_rejects_invalid_fields() {
     for text in [
         "auto_spacing_aerial_move=6",
         "auto_spacing_ground_move=-1",
-        "auto_spacing_minimum_distance=NaN",
         "auto_spacing_ground_startup=0",
         "auto_spacing_ground_active_frames=301",
         "auto_spacing_aerial_reach=-1",
@@ -153,7 +146,6 @@ fn auto_spacing_rejects_invalid_fields() {
         "auto_spacing_braking_distance=-1",
         "auto_spacing_braking_distance=NaN",
         "auto_spacing_reactive_retreat_distance=34",
-        "auto_spacing_minimum_distance=12\nauto_spacing_minimum_distance=14",
     ] {
         assert!(
             Catalog::parse(&format!("[yoshi.settings]\n{text}")).is_err(),
@@ -173,13 +165,9 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
             fighter_kind: kind,
             ..AssistSettings::default()
         });
-        assert_eq!(config.minimum_distance, menu[AUTO_SPACING_MINIMUM_DISTANCE]);
         assert_eq!(config.engagement_height, menu[AUTO_SPACING_ENGAGEMENT_HEIGHT]);
         assert_eq!(config.engagement_height, 12.);
-        assert_eq!(config.minimum_distance, 15.);
         assert_eq!(config.engagement_range, 20.);
-        assert_eq!(config.escape_frames, menu[AUTO_SPACING_RETREAT_FORECAST]);
-        assert_eq!(config.escape_frames, 4.);
         assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
     }
 }
@@ -192,7 +180,7 @@ fn applied_values_change_manual_caps_without_changing_recipe_inputs() {
     tuning.set("grab_range", "14.5").unwrap();
     let settings = tuning.apply(base);
     assert_eq!(settings.auto_walk_ledge_percent, 28.);
-    assert_eq!(settings.auto_walk_spacing_percent, 100.);
+    assert_eq!(settings.auto_walk_spacing_percent, base.auto_walk_spacing_percent);
     assert_eq!(settings.fighter.grab.standing_range, 14.5);
     assert_eq!(settings.sequence_overrides, base.sequence_overrides);
 }

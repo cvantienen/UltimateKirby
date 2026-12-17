@@ -285,11 +285,7 @@ pub fn update_tuning(
     kind: i32,
     tuning: crate::fighters::fighter_tuning::Tuning,
 ) -> Result<String, String> {
-    let catalog = validate(source)?;
-    if catalog.tuning.get(&kind) == Some(&tuning) {
-        return Ok(source.to_owned());
-    }
-    drop(catalog);
+    validate(source)?;
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;
     let mut path = vec![fighter.into(), "settings".into()];
