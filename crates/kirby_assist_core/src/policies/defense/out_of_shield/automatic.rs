@@ -174,9 +174,14 @@ impl OutOfShield {
     }
 
     fn sample_guard_tail(&mut self, f: &Sample) -> Option<ControllerOutput> {
+        let guard_status = super::shield_action_status(f.c.status, f.context.shield_stun_frames);
+        let threatened = f.c.threatened
+            || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
         let eligible = f.allowed
             && f.shielded
             && f.context.gameplay
+            && f.c.grounded
+            && f.context.situation == crate::fighters::native_states::situation::GROUND
             && matches!(
                 f.c.status,
                 crate::fighters::native_states::GUARD_ON
@@ -184,7 +189,7 @@ impl OutOfShield {
                     | crate::fighters::native_states::GUARD_DAMAGE
             );
         if eligible
-            && (f.c.threatened || f.c.status == crate::fighters::native_states::GUARD_DAMAGE)
+            && threatened
             && self.configured_response
             && !self.simple.delivery_pending()
             && !self.shield_up_b.receipt_pending()
@@ -208,8 +213,6 @@ impl OutOfShield {
                     )
                 })
             });
-        let threatened = f.c.threatened
-            || f.c.status == crate::fighters::native_states::GUARD_DAMAGE;
         if eligible && threatened {
             self.guard_tail_armed = true;
         }
@@ -219,7 +222,7 @@ impl OutOfShield {
             eligible,
             f.c.threatened,
             crate::policies::autopilot_guard::GuardClock {
-                status: f.c.status,
+                status: guard_status,
                 motion: f.c.motion,
                 frame: f.c.frame,
                 rate: f.c.rate,

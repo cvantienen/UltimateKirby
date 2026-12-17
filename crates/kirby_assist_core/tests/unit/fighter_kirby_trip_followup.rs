@@ -34,6 +34,26 @@ mod tests {
     }
 
     #[test]
+    fn hitstop_releases_a_smash_flick_until_the_tilt_advances() {
+        let mut state = TripFollowup::default();
+        let mut trip = ctx(status::ATTACK_LW3, status::SLIP);
+        baseline(&mut state, trip);
+        state.sample(true, trip);
+        trip.frame = 2.;
+        assert_eq!(state.sample(true, trip).requested, MAPPER_A);
+        trip.stopped = true;
+        for _ in 0..30 {
+            let out = state.sample(true, trip);
+            assert_eq!(out.requested, 0);
+            assert_eq!(out.stick, Some([0.; 2]));
+        }
+        trip.stopped = false;
+        assert_eq!(state.sample(true, trip).requested, 0);
+        trip.frame = 3.;
+        assert_eq!(state.sample(true, trip).requested, MAPPER_A);
+    }
+
+    #[test]
     fn trip_followup_prefers_the_nearest_confirmed_target_across_all_slots() {
         let mut observation = ctx(status::ATTACK_LW3, status::SLIP);
         let target = observation.targets[0].unwrap();

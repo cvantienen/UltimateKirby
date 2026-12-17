@@ -80,7 +80,9 @@ impl MenuSelection {
                 & !(self.button_latch | self.pad_quarantine))
                 != 0
     }
-    fn release_recipe_hold_if_interrupted(&mut self, physical: u32, exclusive: u32) {
+    pub(super) fn release_recipe_hold_if_interrupted(&mut self) {
+        let physical = self.binding_physical;
+        let exclusive = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources;
         let hold_ended = self.held_binding.is_some_and(|slot| {
             physical & slot.button() == 0
                 || physical & MAPPER_PLUS != 0
@@ -93,7 +95,7 @@ impl MenuSelection {
         }
     }
 
-    /// Observe hold release before toggles, refresh roles after toggles, then
+    /// Refresh roles after toggles, then
     /// consider recipe starts. Unavailable held keys must release before rearming.
     pub(super) fn process_bindings(
         &mut self,
@@ -105,7 +107,6 @@ impl MenuSelection {
     ) -> u32 {
         let physical = self.binding_physical;
         let exclusive = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources;
-        self.release_recipe_hold_if_interrupted(physical, exclusive);
         self.activate_builtin_toggles_on_physical_press(available, quarantined);
         self.refresh_native_bindings(p);
         let sequences =

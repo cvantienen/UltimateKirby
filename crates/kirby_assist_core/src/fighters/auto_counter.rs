@@ -315,7 +315,13 @@ impl Counter {
                 if self.receipt {
                     self.receipt = false;
                     self.release_pending = true;
-                } else if !self.release_pending {
+                    self.receipt_polls = 0;
+                } else {
+                    // A stuck mapped Special must not reserve the controller
+                    // forever or immediately retry the same attack without a release.
+                    if self.release_pending && self.last == self.target {
+                        self.attempts = u8::MAX;
+                    }
                     self.cancel();
                 }
             }
@@ -548,6 +554,7 @@ impl Counter {
                 // another attempt against the still-observable attack.
                 self.receipt = false;
                 self.release_pending = true;
+                self.receipt_polls = 0;
                 return Self::release_output();
             } else {
                 if now.saturating_sub(self.began) > 12 + config.input_delay.ceil() as i64 {

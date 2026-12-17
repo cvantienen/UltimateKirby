@@ -339,7 +339,15 @@ fn missing_clock_shield_tail_waits_for_native_readiness_not_poll_count() {
         assert_eq!(sample(&mut oos, c, lc).owned, 0);
         c.shield_ready = true;
         c.status = crate::fighters::native_states::GUARD_DAMAGE;
+        // The status can lag behind the stun clock. A fresh block holds
+        // shield, but a verified zero must not re-arm an expired tail.
+        assert_eq!(sample(&mut oos, c, lc).owned, 0);
+        lc.shield_stun_frames = Some(2);
         assert_eq!(sample(&mut oos, c, lc).requested, MAPPER_ZR);
+        lc.shield_stun_frames = Some(0);
+        // A real motion transition can bridge one sample of the old tail.
+        sample(&mut oos, c, lc);
+        assert_eq!(sample(&mut oos, c, lc).owned, 0);
         c.status = crate::fighters::native_states::GUARD;
         sample(&mut oos, c, lc);
         for _ in 0..100 {

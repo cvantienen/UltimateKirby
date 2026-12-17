@@ -315,6 +315,13 @@ impl SettingsMenu {
     pub fn auto_spacing_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::auto_spacing_held)
     }
+    /// Use the same filtered controls in fighter decisions and mapper arbitration.
+    pub fn gameplay_buttons(&self) -> u32 {
+        kirby_assist_core::settings_menu::observation_buttons(
+            self.native_buttons,
+            self.consumed & !self.builtin_consumed,
+        )
+    }
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
         self.scoped()
             .is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
@@ -695,13 +702,18 @@ impl SettingsMenu {
         } else {
             menu::clear_battle_hud();
         }
+        if self.open_requested {
+            self.open_requested = false;
+            // A Training modal can interrupt any editor or page. Restore the
+            // binding choices and page flags before entering the quick menu.
+            let page = u8::from(selection.current_page() == 1);
+            selection.set_training_category(page);
+            selection.show_quick();
+            selection.refresh_native_bindings(options);
+        }
         self.native_buttons = selection.native_buttons(buttons);
         self.builtin_consumed = selection.builtin_consumed;
         self.rules.refresh(kind, selection, options);
-        if self.open_requested {
-            self.open_requested = false;
-            selection.show_quick();
-        }
         apply_mash_toggle(&mut self.auto_mash, mash_default, selection);
         let changed = selection.cancel_pending || file_list_changed;
         if !gameplay && !bindings_blocked {

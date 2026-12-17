@@ -75,7 +75,7 @@ enum Phase {
     /// `Approach` option in the `Phase` Smash policy state.
     Approach,
     /// `Down` option in the `Phase` Smash policy state.
-    Down { status: i32, frame: f32 },
+    Down { motion: u64, frame: f32 },
     /// `Return` option in the `Phase` Smash policy state.
     Return,
 }
@@ -118,6 +118,9 @@ impl Attempt {
         let bounded = finite2(ctx.position)
             && ctx.motion_frame.is_finite()
             && ctx.motion_frame >= 0.0
+            && (ctx.stopped || crate::shared::timing::clock_known(
+                ctx.motion_kind, ctx.motion_frame, ctx.motion_rate,
+            ))
             && (ctx.position[0] - self.anchor[0]).abs() <= reach
             && (ctx.position[1] - self.anchor[1]).abs() <= 16.0
             && self.updates <= 120;
@@ -146,15 +149,15 @@ impl Attempt {
             }
             Phase::Approach => {
                 self.phase = Phase::Down {
-                    status: ctx.status,
+                    motion: ctx.motion_kind,
                     frame: ctx.motion_frame,
                 };
                 Some([-self.outward, -1.0])
             }
-            Phase::Down { status, frame } if ctx.situation == situation::AIR => {
-                // Mapper polls are not frames. Hold Down until the fighter's
-                // native animation advances, then stop Down so ledge catch is legal.
-                if ctx.status == status && ctx.motion_frame <= frame {
+            Phase::Down { motion, frame } if ctx.situation == situation::AIR => {
+                // Only an identical fall pose may repeat Down. A loop or
+                // motion change must release it to permit native ledge catch.
+                if ctx.motion_kind == motion && ctx.motion_frame == frame {
                     Some([-self.outward, -1.0])
                 } else {
                     self.phase = Phase::Return;

@@ -1843,3 +1843,30 @@ fn counter_startup_accounts_for_relative_gravity_and_aim_crossings() {
     assert_eq!(aim_offset(4., -2., 2.), None);
     assert_eq!(aim_offset(3., f32::NAN, 2.), None);
 }
+
+#[test]
+fn rejected_counter_release_hands_back_control_without_repressing_special() {
+    let mut runtime = Runtime::new();
+    let sample = |r: &mut Runtime, id| {
+        r.evaluate(|p| p.sample(true, Some(config()), context(), Some(threat(id))));
+    };
+    sample(&mut runtime, 7);
+    runtime.acknowledge(0, true, true, true, true);
+    for tick in 1..24 {
+        runtime.acknowledge(tick, false, true, false, true);
+    }
+    sample(&mut runtime, 7);
+    assert_eq!(runtime.output().requested, 0);
+    assert!(runtime.policy().active());
+    for tick in 24..47 {
+        for _ in 0..3 {
+            assert!(!runtime.acknowledge(tick, false, true, false, true));
+        }
+    }
+    assert!(runtime.acknowledge(47, false, true, false, true));
+    sample(&mut runtime, 7);
+    assert_eq!(runtime.output(), ControllerOutput::NONE);
+    assert!(!runtime.policy().active());
+    sample(&mut runtime, 8);
+    assert_eq!(runtime.output().requested, MAPPER_B);
+}

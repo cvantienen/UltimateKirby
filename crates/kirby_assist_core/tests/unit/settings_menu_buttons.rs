@@ -461,6 +461,25 @@ fn fighter_button_choices_and_edits_are_not_shared() {
 }
 
 #[test]
+fn toolbar_cannot_keep_a_released_hold_recipe_running() {
+    let p = presets("[kirby.y.repeat]\ndefault=true\nwhile_held=true\nstart_delay=0\nactions=jab\n");
+    let mut m = MenuSelection::new(&p);
+    m.set_training_category(1);
+    m.menu_hidden = false;
+    m.input(0, &p);
+    m.input(MAPPER_Y, &p);
+    assert_eq!(m.held_binding, Some(PresetSlot::Y));
+    m.input(MAPPER_Y | MAPPER_L | MENU_STICK_CLICK, &p);
+    assert_eq!(m.preview_slot, Some(PresetSlot::Y));
+    m.input(MAPPER_L, &p);
+    assert_eq!(m.menu_action_cursor, Some(0));
+    assert!(m.cancel_pending);
+    assert_eq!(m.preview_slot, None);
+    assert_eq!(m.held_binding, None);
+    assert!(!m.reserves_automatic_modes());
+}
+
+#[test]
 fn while_held_button_releases_cancel_but_once_per_press_recipes_keep_running() {
     for hold in [false, true] {
         let p=presets(&format!("[kirby.y.repeat]\ndefault=true\nwhile_held={hold}\nstart_delay=0\nactions=tap:a:0:-0.6:1:11:120\n"));

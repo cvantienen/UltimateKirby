@@ -232,6 +232,13 @@ pub(super) fn sample_defensive_guard(
         && state.combat.ledge.output().requested == 0;
     // One shared ground assessment and one guard clock for every mode.
     // A missing optional spacing sample must never erase a live threat.
+    let guard_status = kirby_assist_core::policies::out_of_shield::shield_action_status(
+        context.status, context.shield_stun_frames,
+    );
+    let hand_back = !guard_threat && !stopped
+        && guard_status != kirby_assist_core::fighters::native_states::GUARD_DAMAGE
+        && state.delivery.action_owner.physical_inputs().manual_shield_action();
+    let defense_eligible = defense_eligible && !hand_back;
     let guard_eligible = defense_eligible && guard_ready;
     state.delivery.action_owner.set_guard_threat(guard_eligible && guard_threat);
     state.survival.autopilot_guarding = state
@@ -243,7 +250,7 @@ pub(super) fn sample_defensive_guard(
             guard_eligible,
             guard_threat,
             kirby_assist_core::policies::autopilot_guard::GuardClock {
-                status: context.status,
+                status: guard_status,
                 motion: context.motion_kind,
                 frame: context.motion_frame,
                 rate: context.motion_rate,
@@ -252,7 +259,7 @@ pub(super) fn sample_defensive_guard(
             analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::SHIELD_HOLD),
             if guard_eligible
                 && matches!(
-                    context.status,
+                    guard_status,
                     kirby_assist_core::fighters::native_states::GUARD_ON
                         | kirby_assist_core::fighters::native_states::GUARD
                 )

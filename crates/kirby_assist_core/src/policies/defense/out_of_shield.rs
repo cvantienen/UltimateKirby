@@ -36,6 +36,17 @@ impl Runtime {
         self.output
     }
 
+    pub fn begin_guard_update(&mut self) {
+        self.policy.guard_hold.begin_update();
+    }
+
+    /// Passive protection must not lock out a dodge or a fresh counter.
+    pub fn passive_guard(&self) -> bool {
+        self.policy.guard_tail_armed && !self.policy.configured_response
+            && self.policy.target().is_none()
+            && self.output.requested == crate::shared::native_input::MAPPER_ZR
+    }
+
     pub fn evaluate(&mut self, sample: impl FnOnce(&mut OutOfShield) -> ControllerOutput) {
         self.output = sample(&mut self.policy);
     }

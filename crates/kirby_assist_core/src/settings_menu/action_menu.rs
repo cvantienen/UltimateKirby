@@ -165,6 +165,10 @@ impl MenuSelection {
     pub(super) fn toolbar_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
         self.training_tab_focus = false;
         let shoulders = s.buttons & (MAPPER_ZL | MAPPER_ZR);
+        // A click interrupted by navigation cannot confirm the new selection.
+        if shoulders != 0 || s.buttons & MAPPER_DPAD_BUTTONS != 0 {
+            self.select_pending = false;
+        }
         if shoulders != 0 {
             if shoulders.count_ones() == 1 && s.pressed & shoulders != 0 {
                 let index = cycle(Self::page_position(self.current_page()), Self::PAGE_ORDER.len(), shoulders == MAPPER_ZR);
@@ -178,7 +182,6 @@ impl MenuSelection {
             if s.pressed & MENU_STICK_CLICK != 0 {
                 self.select_pending = true;
             }
-            self.pad_quarantine |= MENU_STICK_CLICK;
             return Some(s.consume(MAPPER_L));
         }
         let forward = matches!(s.pad, DPAD_RIGHT | DPAD_DOWN);
@@ -404,7 +407,7 @@ impl MenuSelection {
         if !(s.editing && s.navigation && s.allow_editing && !s.toggled) {
             return None;
         }
-        if self.mode_list_input(presets, s.buttons, s.pressed) {
+        if self.mode_list_input(presets, s.pad, s.pressed) {
             return Some(s.consume(MAPPER_L | s.quarantined | self.pad_quarantine));
         }
         None

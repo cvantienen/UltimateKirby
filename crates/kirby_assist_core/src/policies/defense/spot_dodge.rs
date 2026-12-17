@@ -448,12 +448,19 @@ impl Runtime {
         &mut self,
         tick: i64,
         guard_down: bool,
-        punish_grab: Option<(i64, u32)>,
+        punish_grab: Option<(i64, u32, u32)>,
         dodge: Option<(i64, u32)>,
     ) {
         if let Some(policy) = self.policy.as_mut() {
-            if let Some((tick, target)) = punish_grab {
-                policy.mapped_grab(tick, target);
+            if let Some((tick, target, buttons)) = punish_grab {
+                if buttons & crate::shared::native_input::MAPPED_CATCH != 0 {
+                    policy.mapped_grab(tick, target);
+                } else if policy.follow_target() == Some(target) && policy.punish_committed() {
+                    // A raw R press is not a mapped grab. Drop later recipe
+                    // steps, preserving any earlier confirmed delivery.
+                    policy.suspend_response();
+                    self.output = ControllerOutput::NONE;
+                }
             }
             policy.delivery_tick(tick);
             if let Some((tick, target)) = dodge {

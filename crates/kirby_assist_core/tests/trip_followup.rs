@@ -96,11 +96,16 @@ fn retries_are_bounded_by_native_progress_and_release_permanently_for_spent_tilt
         presses += usize::from(output.requested == MAPPER_A);
         assert_eq!(tool.sample(true, next), output);
         let stopped = TripContext { stopped: true, ..next };
-        assert_eq!(tool.sample(true, stopped), output);
+        let paused = tool.sample(true, stopped);
+        assert_eq!(paused.requested, 0);
+        assert_eq!(paused.owned, output.owned);
+        if tool.watching() {
+            assert_eq!(paused.stick, Some([0.; 2]));
+        }
         // Target evidence changes do not manufacture another native frame.
         let mut evidence = stopped;
         evidence.targets[0].as_mut().unwrap().hit_confirmed = false;
-        assert_eq!(tool.sample(true, evidence), output);
+        assert_eq!(tool.sample(true, evidence), paused);
     }
     assert_eq!(presses, 6);
     assert!(!tool.watching());

@@ -52,6 +52,11 @@ pub(super) fn publish_observation(
         state.cancel();
         return;
     }
+    // Only new, current observations can expire a stalled shield tail.
+    if let Some(guard) = state.survival.guard_hold.as_mut() {
+        guard.begin_update();
+    }
+    state.survival.oos.begin_guard_update();
     observe_grab_handoff_clock(state, p, c);
     release_completed_owners(state, p);
     state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending()

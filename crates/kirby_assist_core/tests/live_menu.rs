@@ -176,12 +176,16 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     for _ in 0..8 {
         sample(&mut menu, MAPPER_L);
         assert!(!sample(&mut menu, MAPPER_L | MAPPER_ZR), "navigation must not cancel manual tools");
+        assert_eq!(menu.gameplay_buttons() & MAPPER_ZR, 0, "page switch cannot signal shield");
         assert!(menu.ledge_held);
         assert!(menu.auto_tech(false));
         assert!(menu.grab_dodge_enabled());
         assert_eq!(menu.posture_modes(&config), posture);
         assert_eq!(menu.reflect_config(6).is_some(), reflect);
         assert_eq!(menu.damage_sticks(6, [false, false]), damage);
+        sample(&mut menu, 0);
+        sample(&mut menu, MAPPER_ZR);
+        assert_ne!(menu.gameplay_buttons() & MAPPER_ZR, 0, "manual shield still works");
         sample(&mut menu, 0);
         sample(&mut menu, MAPPER_A | MAPPER_B);
         assert_eq!(menu.consumed & (MAPPER_A | MAPPER_B), 0);

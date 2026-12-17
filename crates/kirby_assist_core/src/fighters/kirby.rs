@@ -417,6 +417,9 @@ mod trip_followup {
                 });
                 if ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
                     self.finish();
+                } else if ctx.stopped {
+                    // A cached smash flick must not keep A held through hitstop.
+                    out = hold([0., 0.]);
                 } else if !recognized && !native_progress {
                     // Changed target facts are evidence, not another input frame.
                     // Preserve the current press/release through duplicate polls.

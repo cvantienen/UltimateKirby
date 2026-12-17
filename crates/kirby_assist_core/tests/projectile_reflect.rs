@@ -606,3 +606,42 @@ fn replay_reflect_requires_capability_and_usable_hold_time() {
         assert!(predict(cfg, [0.; 3], [0.; 2], 1., 8, hit(12., 4., -2., 0.), reflect, false).is_none());
     }
 }
+
+#[test]
+fn frozen_turn_and_rejected_special_release_without_repeating_the_same_shot() {
+    for direction in [-1., 1.] {
+        let mut runtime = Runtime::new();
+        let sample = |r: &mut Runtime, id| {
+            r.evaluate(|p| p.sample(true, Some(config()), own(1., 0), threat(id, 6., direction)));
+        };
+        sample(&mut runtime, 2);
+        for tick in 0..23 {
+            for _ in 0..3 {
+                assert!(!runtime.acknowledge(tick, false, Some(tick)));
+                assert!(runtime.policy().active());
+            }
+        }
+        assert!(runtime.acknowledge(23, false, Some(23)));
+        assert_eq!(runtime.output(), Default::default());
+        sample(&mut runtime, 2);
+        assert!(!runtime.policy().active());
+        sample(&mut runtime, 3);
+        assert!(runtime.policy().active());
+    }
+}
+
+#[test]
+fn reflector_clears_delivered_pulse_and_rechecks_contact_before_committing() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|p| p.sample(true, Some(config()), own(1., 0), threat(2, 6., 1.)));
+    assert_eq!(runtime.output().requested, MAPPER_B);
+    runtime.acknowledge(1, true, Some(1));
+    assert_eq!(runtime.output(), Default::default());
+    assert!(runtime.policy().awaiting_receipt());
+    runtime.reset();
+    runtime.evaluate(|p| p.sample(true, Some(config()), own(1., 0), threat(3, 6., -1.)));
+    assert!(runtime.policy().active());
+    runtime.evaluate(|p| p.sample(true, Some(config()), own(2., 0), threat(3, 80., 1.)));
+    assert_eq!(runtime.output(), Default::default());
+    assert!(!runtime.policy().active());
+}

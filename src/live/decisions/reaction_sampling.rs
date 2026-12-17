@@ -246,6 +246,17 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
         let (lc, targets) = rule_observation
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
+        // Don't reacquire a guard or start an automatic response over an
+        // explicit shield cancel. Already delivered actions keep their receipts.
+        let hand_back = !context.threatened && !context.stopped && !lc.stopped
+            && kirby_assist_core::policies::out_of_shield::ground_grab_state(
+                kirby_assist_core::policies::out_of_shield::shield_action_status(
+                    context.status, lc.shield_stun_frames,
+                ),
+            )
+            && state.survival.oos.policy().target().is_none()
+            && state.delivery.action_owner.physical_inputs().manual_shield_action();
+        let oos_allowed = oos_allowed && !hand_back;
         let settings_menu = &state.presentation.settings_menu;
         if settings_menu.as_ref().is_some_and(|m| !m.auto_grab_enabled()) {
             context.can_grab = false;

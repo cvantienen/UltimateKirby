@@ -179,18 +179,23 @@ pub fn auto_walk_stick(physical: [f32; 2], percent: f32) -> [f32; 2] {
     ]
 }
 
-/// Manual attacks retain their physical sticks; authored inputs never call this helper.
+/// Movement helpers must not steer a jump, shield roll, grab or attack.
+pub fn movement_only(buttons: u32, right: [f32; 2]) -> bool {
+    use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
+    buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | RIGHT_STICK_DIRECTIONS) == 0
+        && right == [0.; 2]
+}
+
+/// Manual actions retain their physical sticks; authored inputs never call this helper.
 pub fn auto_walk_input(
     physical: [f32; 2],
     right: [f32; 2],
     buttons: u32,
     percent: f32,
 ) -> Option<[f32; 2]> {
-    use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS};
     if !physical.iter().all(|axis| (-1.0..=1.0).contains(axis))
         || !(0.0..=100.0).contains(&percent)
-        || buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | RIGHT_STICK_DIRECTIONS) != 0
-        || right.iter().any(|v| !v.is_finite() || *v != 0.0)
+        || !movement_only(buttons, right)
     {
         None
     } else {
@@ -638,6 +643,25 @@ mod takeover {
         pub fn shield_held(&self) -> bool {
             self.previous
                 .is_some_and(|(buttons, _)| buttons & crate::shared::native_input::MAPPER_ZR != 0)
+        }
+        /// Recheck the latest physical report before committing a spacing poke.
+        pub fn spacing_attack_clear(&self, status: i32) -> bool {
+            use crate::shared::native_input::{SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
+            self.previous.is_some_and(|(buttons, _)| {
+                buttons & (SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS) == 0
+            }) && self.stationary_assist(status)
+        }
+
+        /// A fresh action or deliberate shield roll takes priority over a
+        /// passive guard tail after contact clears.
+        pub fn manual_shield_action(&self) -> bool {
+            use crate::shared::native_input::*;
+            self.previous.is_some_and(|(buttons, axes)| {
+                buttons & (MAPPER_A | MAPPER_B | SEQUENCE_JUMP_BUTTONS | SEQUENCE_GRAB_BUTTONS) != 0
+                    || axes[2].abs() > 0.2 || axes[3].abs() > 0.2
+                    || buttons & SEQUENCE_GUARD_BUTTONS != 0
+                        && (axes[0].abs() > 0.7 || axes[1] < -0.7)
+            })
         }
         /// Native WAIT can lag a fresh run input. Stationary assists must inspect
         /// the physical stick too; an existing shield still permits OOS actions.

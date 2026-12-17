@@ -270,7 +270,8 @@ pub(super) fn sample_turbo_and_pivot(
     let can_move = fresh && state.combat.turbo_ready;
     // The selected button binding alone activates Turbo t-bag.
     // L3 is not remapped to the L ledge-assist role.
-    let turbo_held = policy_buttons & TURBO_TRIGGER != 0;
+    let turbo_held = policy_buttons & TURBO_TRIGGER != 0
+        && kirby_assist_core::manual_controls::movement_only(policy_buttons, physical_right_stick);
     let turbo_facing = state.combat.manual_context.map_or(1.0, |ctx| ctx.facing);
     let turbo_input_tick = state.delivery.raw_tick;
     let turbo_stick = state

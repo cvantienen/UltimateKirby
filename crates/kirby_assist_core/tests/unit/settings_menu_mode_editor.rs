@@ -565,6 +565,23 @@ fn conflicting_draft_suspends_only_the_ambiguous_event() {
 }
 
 #[test]
+fn rule_list_requires_a_fresh_direction_after_navigation_begins() {
+    let p = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&p);
+    menu.set_training_category(2);
+    menu.open_mode_list(MenuRow::RollRules);
+    menu.input(0, &p);
+    menu.input(DPAD_DOWN, &p);
+    for _ in 0..120 {
+        menu.input(MAPPER_L | DPAD_DOWN, &p);
+        assert_eq!(menu.mode_rule_cursor, 0);
+    }
+    menu.input(MAPPER_L, &p);
+    menu.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_eq!(menu.mode_rule_cursor, 1);
+}
+
+#[test]
 fn battle_start_restores_manual_choices_without_reopening_rule_actions() {
     let p = MenuPresets::default();
     let mut menu = MenuSelection::new(&p);

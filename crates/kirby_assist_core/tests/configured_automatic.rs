@@ -879,3 +879,61 @@ fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
         assert_eq!(output.requested & MAPPER_A != 0, expected);
     }
 }
+
+#[test]
+fn oos_guard_tail_expires_on_stalled_snapshots_but_never_during_hitstop() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let mut runtime = Runtime::new();
+    let mut c = own(kind, status::GUARD_DAMAGE, 4.);
+    c.shield_ready = false;
+    c.rate = 0.;
+    let enemy = opponent(status::WAIT, 60., 0., 8.);
+    let step = |runtime: &mut Runtime, c: Context, stun| {
+        runtime.begin_guard_update();
+        let context = GameplayContext { shield_stun_frames: Some(stun), ..lc(c) };
+        runtime.evaluate(|tool| tool.sample_automatic_configured(true, c, context, [None; 8],
+            Some(enemy), true, 20., Some(6.), settings(kind), AutomaticConfig::default()));
+        assert_eq!(runtime.passive_guard(), runtime.output().requested == MAPPER_ZR);
+        runtime.output()
+    };
+    assert_eq!(step(&mut runtime, c, 2).requested, MAPPER_ZR);
+    c.stopped = true;
+    for _ in 0..20 {
+        assert_eq!(step(&mut runtime, c, 1).requested, MAPPER_ZR);
+    }
+    c.stopped = false;
+    // Zero stun can precede a status change, even without an available punish.
+    for _ in 0..10 {
+        step(&mut runtime, c, 0);
+    }
+    assert_eq!(runtime.output().owned, 0);
+    c.status = status::GUARD;
+    c.threatened = true;
+    assert_eq!(step(&mut runtime, c, 0).requested, MAPPER_ZR);
+    c.grounded = false;
+    assert_eq!(step(&mut runtime, c, 0).owned, 0);
+}
+
+#[test]
+fn dodge_punish_requires_mapped_catch_and_cannot_leak_a_later_special() {
+    use kirby_assist_core::policies::spot_dodge::Runtime;
+    use kirby_assist_core::shared::native_input::{MAPPED_CATCH, MAPPED_GUARD};
+    let sequence = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_b:4");
+    for buttons in [0, MAPPED_GUARD, MAPPED_CATCH | MAPPED_GUARD] {
+        let mut runtime = Runtime::new();
+        runtime.evaluate(|d| {
+            *d = dodged();
+            d.punish_automatic(true, Some(&sequence), settings(15), lc(own(15, 0, 0.)), Some(follow(0., 10.)))
+        });
+        assert_eq!(runtime.output().requested, MAPPER_R);
+        runtime.acknowledge_dodge(0, false, Some((0, 2, buttons)), None);
+        let delivered = buttons & MAPPED_CATCH != 0;
+        assert_eq!(runtime.policy().unwrap().grab_delivery_pending(), delivered);
+        assert_eq!(runtime.policy().unwrap().punish_committed(), delivered);
+        runtime.evaluate(|d| d.punish_automatic(true, Some(&sequence), settings(15),
+            lc(own(15, 0, 1.)), Some(follow(1., 10.))));
+        assert_eq!(runtime.output().requested, 0);
+    }
+}

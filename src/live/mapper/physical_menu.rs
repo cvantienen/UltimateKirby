@@ -209,15 +209,13 @@ pub(super) fn run_settings_menu(
     }
     // L remains an assist trigger; Up remains available to bindings
     // diagonals. Menu-consumed sides/Down never reach tools.
-    let (policy_buttons, helper_consumed) = match state.presentation.settings_menu.as_ref() {
+    state.delivery.raw_buttons = match state.presentation.settings_menu.as_ref() {
         Some(menu) => {
             menu.display_battle(state.presentation.menu_battle_active);
-            (menu.native_buttons, menu.consumed & !menu.builtin_consumed)
+            menu.gameplay_buttons()
         }
-        None => (policy_buttons, 0),
+        None => policy_buttons,
     };
-    state.delivery.raw_buttons =
-        kirby_assist_core::settings_menu::observation_buttons(policy_buttons, helper_consumed);
 }
 
 /// Applies the menu's mode switches: attack-source tracking, automatic-mode
@@ -254,7 +252,12 @@ fn apply_menu_modes(state: &mut State) {
         state.cancel_rejected_sequence(owner);
     }
     if !modes.spacing_active {
-        state.combat.spacing.reset();
+        if spacing_held {
+            // A temporary counter or ledge takeover can span a mapped press.
+            state.combat.spacing.suspend_for_manual();
+        } else {
+            state.combat.spacing.reset();
+        }
         state.delivery.action_owner.release(Owner::Spacing);
     }
     state.delivery.action_owner.set_automatic_suspended(modes.automatic_suspended);

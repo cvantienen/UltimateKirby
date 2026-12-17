@@ -127,7 +127,7 @@ pub(super) fn record_mapped_dodges(
             mapped.left_x,
             mapped.left_y,
         ),
-        punish_grab,
+        punish_grab.map(|(tick, target)| (tick, target, mapped.buttons)),
         auto_dodge,
     );
 }

@@ -337,6 +337,8 @@ impl Runtime {
     pub fn acknowledge(&mut self, tick: i64, delivered: bool, receipt_tick: Option<i64>) -> bool {
         if delivered {
             self.policy.mapped(tick);
+            // Don't repeat Down + Special while waiting for the next observation.
+            self.clear_output();
         }
         if let Some(tick) = receipt_tick {
             self.policy.poll_receipt(tick);
@@ -417,7 +419,9 @@ impl Reflector {
     /// Last-resort receipt fence when BOTH native animation and projectile
     /// clocks are unavailable/frozen. This never advances a move or adds input.
     pub fn poll_receipt(&mut self, tick: i64) {
-        if self.awaiting_receipt() && self.last_poll != Some(tick) {
+        // Turnaround and rejected Down + Special reports need the same
+        // frozen-clock bound as the wait for native startup.
+        if self.active() && self.last_poll != Some(tick) {
             self.last_poll = Some(tick);
             self.receipt_polls = self.receipt_polls.saturating_add(1);
             if self.receipt_polls >= MAX_RECEIPT_POLL_COUNT {
@@ -431,6 +435,8 @@ impl Reflector {
         if self.target.is_some() {
             self.delivery.mapped(tick);
             if !self.sent {
+                self.receipt_polls = 0;
+                self.last_poll = None;
                 self.remember_target();
                 self.sent = true;
             }
@@ -493,7 +499,7 @@ impl Reflector {
         }
         let Some(threat) = threat.filter(|t| {
             t.in_frames.is_finite()
-                && t.in_frames >= 0.
+                && (0. ..=config.horizon()).contains(&t.in_frames)
                 && t.direction.is_finite()
                 && t.direction.abs() == 1.
         }) else {

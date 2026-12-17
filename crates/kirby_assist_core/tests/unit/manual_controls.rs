@@ -395,9 +395,11 @@ fn auto_walk_caps_both_sides_without_rescaling_and_preserves_vertical_control() 
     assert_eq!(auto_walk_stick([f32::NAN, 0.7], f32::NAN), [0.0, 0.7]);
 }
 #[test]
-fn auto_walk_manual_attacks_specials_grabs_and_cstick_bypass_cap() {
-    use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_Y};
-    for button in [MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_Y, RIGHT_STICK_DIRECTIONS] {
+fn movement_helpers_yield_to_attacks_jumps_shield_grabs_and_cstick() {
+    use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR};
+    assert!(movement_only(TURBO_TRIGGER, [0.; 2]));
+    for button in [MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_Y, MAPPER_X, MAPPER_ZL, MAPPER_ZR, RIGHT_STICK_DIRECTIONS] {
+        assert!(!movement_only(TURBO_TRIGGER | button, [0.; 2]));
         assert_eq!(
             auto_walk_input([1.0, -0.7], [0.0; 2], button, 0.0),
             None

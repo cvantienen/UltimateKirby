@@ -948,8 +948,6 @@ fn replay_auto_shield_holds_through_imminent_contact() {
     let (mut state, publication) = guard_state(&config);
     state.combat.ledge_active = false;
     let menu = state.presentation.settings_menu.as_mut().unwrap();
-    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
-    use kirby_assist_core::shared::native_input::MAPPER_DPAD_UP;
     let mut sample = |buttons| {
         menu.input(settings_menu::MenuInput {
             available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
@@ -960,17 +958,11 @@ fn replay_auto_shield_holds_through_imminent_contact() {
     };
     sample(MAPPER_MINUS);
     sample(MAPPER_L);
-    // Open the toolbar, wrap past Dismiss to Pages, then select Assistance.
-    for key in [MENU_STICK_CLICK, MAPPER_DPAD_UP, MAPPER_DPAD_UP, MENU_STICK_CLICK] {
-        sample(MAPPER_L | key);
-        sample(MAPPER_L);
-    }
+    // L + ZR cycles pages directly. The toolbar no longer has a Pages action.
     for _ in 0..MenuSelection::page_position(2) {
-        sample(MAPPER_L | DPAD_DOWN);
+        sample(MAPPER_L | MAPPER_ZR);
         sample(MAPPER_L);
     }
-    sample(MAPPER_L | MENU_STICK_CLICK);
-    sample(MAPPER_L);
     for row in MenuSelection::ASSIST_ROWS {
         if row == MenuRow::AutoShield {
             sample(MAPPER_L | DPAD_RIGHT);
@@ -1001,4 +993,47 @@ fn replay_auto_shield_holds_through_imminent_contact() {
     state.survival.autopilot_guarding = true;
     decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
     assert_eq!(state.survival.guard_output.requested, MAPPER_ZR);
+}
+
+#[test]
+fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_R, MAPPER_ZR};
+    let config = Config { autopilot_shield: true, ..Config::default() };
+    for (button, stick) in [(0, [0.; 4]), (MAPPER_A, [0.; 4]), (MAPPER_B, [0.; 4]),
+        (MAPPER_R, [0.; 4]), (MAPPER_X, [0.; 4]), (0, [0., 0., 1., 0.]),
+        (MAPPER_ZR, [1., 0., 0., 0.])] {
+        let (mut state, mut publication) = guard_state(&config);
+        let mut step = snapshot(&config);
+        step.context.own.native.status = status::GUARD;
+        step.context.tech_obs.derived.assessment.status = status::GUARD;
+        step.context.tech_obs.derived.assessment.situation = GROUND;
+        step.facts.ledge.guard_context = Some(GameplayContext {
+            status: status::GUARD, situation: GROUND, motion_kind: 1,
+            motion_frame: 4., motion_rate: 0., ..Default::default()
+        });
+        step.facts.ledge.guard_ready = true;
+        step.context.guard_clock = Some((8, GuardClock { status: status::WAIT, motion: 2,
+            frame: 1., rate: 1., stopped: false }));
+        for update in 0..=24 {
+            step.facts.ledge.guard_threat = update == 0 || update == 24;
+            state.delivery.action_owner.observe_manual(button, stick);
+            publication.tick += 1;
+            state.delivery.raw_tick = publication.tick;
+            state.delivery.raw_seen = Some(Instant::now());
+            step.provenance.input_tick = publication.tick;
+            publication.snapshot.update += 1;
+            step.provenance.id = publication.snapshot;
+            for _ in 0..8 {
+                decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+            }
+            let manual = button != 0 || stick != [0.; 4];
+            if update == 0 || update == 24 || update == 1 && !manual {
+                assert_eq!(state.survival.guard_output.requested, MAPPER_ZR);
+            } else if manual || update >= 20 {
+                assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+            }
+        }
+    }
 }

@@ -43,9 +43,14 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
     let turbo_active = samples.turbo_stick.is_some();
-    use kirby_assist_core::shared::native_input::SEQUENCE_GUARD_INPUTS;
+    use kirby_assist_core::shared::native_input::{SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
     let manual_action = samples.posture.manual_tilt
-        || gate.policy_buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS) != 0;
+        || gate.policy_buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS) != 0;
+    // A physical jump, C-stick or movement change can arrive between the
+    // fighter observation and this poll. Never commit an outdated attack.
+    let cancel_poke = spacing.attack && !samples.manual_context.is_some_and(|c| {
+        state.delivery.action_owner.physical_inputs().spacing_attack_clear(c.status)
+    });
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
@@ -54,7 +59,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge: state.combat.ledge.output(),
         spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
-        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing)
+        spacing_requested: !cancel_poke
+            && kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing)
             && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
@@ -70,12 +76,13 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             state.combat.counter.output().owned != 0 || state.combat.counter.policy().active(),
         ),
         // An outstanding receipt reserves the neutral wait between pulses.
-        committed_intent(
-            Owner::OutOfShield,
-            state.survival.oos.output().owned != 0
+        Intent {
+            owner: Owner::OutOfShield,
+            present: state.survival.oos.output().owned != 0
                 || state.survival.oos.policy().grab_delivery_pending()
                 || state.survival.oos.policy().awaiting_up_b(),
-        ),
+            committed: !state.survival.oos.passive_guard(),
+        },
         passive_intent(
             Owner::Safety,
             state.survival.tech_output.press
@@ -301,7 +308,7 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         .presentation
         .settings_menu
         .as_ref()
-        .map_or(policy_buttons, |m| m.native_buttons);
+        .map_or(policy_buttons, |m| m.gameplay_buttons());
     let now = Instant::now();
     let fresh = kirby_assist_core::shared::observations::observation::input_update_current(
         state.delivery.evaluated_tick,

@@ -789,7 +789,8 @@ impl MenuSelection {
         let cancel_pending = self.preview_slot.is_some() || self.held_binding.is_some();
         self.observe_physical_passthrough(physical, layout);
         if navigating {
-            self.pad_quarantine |= physical & MAPPER_DPAD_BUTTONS;
+            self.pad_quarantine |= physical
+                & (MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR);
             self.navigation_blocked |= physical & MAPPER_DPAD_BUTTONS;
         }
         if close {
@@ -800,12 +801,10 @@ impl MenuSelection {
         self.cancel_pending = cancel_pending;
         self.toggle_mash = false;
         self.clear_requests();
-        let owned = if navigating {
-            MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS
-        } else {
-            MAPPER_MINUS
-        };
-        physical & owned
+        // Keep held navigation and assigned recipes out of gameplay even
+        // when L is released while the save worker is still busy.
+        physical & (MAPPER_MINUS | self.pad_quarantine | self.button_latch
+            | self.recipe_sources | if navigating { MAPPER_L } else { 0 })
     }
     /// A momentary Training save/load may resume held-L practice, never Y.
     pub fn resume_training_ledge_hold(&mut self) {

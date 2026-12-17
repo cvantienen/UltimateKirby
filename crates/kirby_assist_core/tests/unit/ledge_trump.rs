@@ -55,6 +55,24 @@ fn edge() -> [f32; 2] {
 }
 
 #[test]
+fn trump_releases_down_on_fall_wrap_and_aborts_without_a_live_clock() {
+    for (motion, frame) in [(2, 0.), (3, 8.)] {
+        let mut trump = LedgeTrump::default();
+        trump.sample(true, 0, true, context(), Some(edge()));
+        let fall = GameplayContext {
+            situation: situation::AIR, status: FALL, motion_kind: 2, motion_frame: 8.,
+            position: [-1., -0.1], can_act: false, ..context()
+        };
+        assert_eq!(trump.sample(true, 1, false, fall, None).stick, Some([1., -1.]));
+        let next = GameplayContext { motion_kind: motion, motion_frame: frame, ..fall };
+        assert_eq!(trump.sample(true, 2, false, next, None).stick, Some([1., 0.]));
+        let invalid = GameplayContext { motion_rate: 0., ..next };
+        assert_eq!(trump.sample(true, 3, false, invalid, None), ControllerOutput::NONE);
+        assert!(!trump.active());
+    }
+}
+
+#[test]
 fn changed_geometry_on_duplicate_native_frames_cannot_spend_trump_timeout() {
     let mut tool = LedgeTrump::default();
     tool.sample(true, 0, true, context(), Some(edge()));

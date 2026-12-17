@@ -10,7 +10,7 @@ mod editor_commands {
 
     impl MenuSelection {
         pub(super) fn command_buttons(&self, buttons: u32) -> u32 {
-            buttons & !(MAPPER_L | MENU_STICK_CLICK)
+            buttons & !(MAPPER_L | MENU_STICK_CLICK | self.navigation_blocked)
         }
 
         /// Editor-only commands: no allocations or label work on the idle path.
@@ -438,15 +438,22 @@ impl MenuSelection {
         };
         let cancel_editor = self.sync_scene(presets, allow_editing);
         if permission_changed {
+            // Training adds/removes actions. An old cursor or held click can
+            // otherwise select a different command at the same index.
+            self.menu_action_cursor = None;
+            self.select_pending = false;
+            self.hold.reset();
             self.content_changed();
         }
         let mut s = self.begin_sample(buttons, allow_editing, cancel_editor || cancel_preview);
+        // Navigation and toolbar commands can return before process_bindings.
+        self.release_recipe_hold_if_interrupted();
         if s.toggled {
             self.toggle_menu();
         }
         s.editing = !self.menu_hidden;
         if s.navigation {
-            self.pad_quarantine |= s.pad;
+            self.pad_quarantine |= s.pad | (s.buttons & MENU_STICK_CLICK);
         }
         if !s.navigation || s.toggled {
             self.select_pending = false;

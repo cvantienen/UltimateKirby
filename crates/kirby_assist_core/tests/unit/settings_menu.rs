@@ -1045,6 +1045,69 @@ fn category_focus_navigates_and_opens_fighter_settings() {
 }
 
 #[test]
+fn leaving_training_cannot_turn_a_test_click_into_open_rule_list() {
+    let p = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&p);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    menu.input(0, &p);
+    let test = menu.menu_actions().iter().position(|a| *a == "Test / stop sequence").unwrap();
+    menu.menu_action_cursor = Some(test);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input_with_permissions(MAPPER_L, &p, true, false);
+    assert_eq!(menu.menu_action_cursor, None);
+    assert!(!menu.assist_rule_page());
+    assert_eq!(menu.preview_slot, None);
+}
+
+#[test]
+fn navigating_during_a_click_cannot_confirm_a_different_command() {
+    let p = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&p);
+    menu.menu_hidden = false;
+    menu.set_training_category(3);
+    menu.input(0, &p);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input(MAPPER_L, &p);
+    assert_eq!(menu.menu_action_cursor, Some(0));
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input(MAPPER_L, &p);
+    assert_eq!(menu.menu_action_cursor, Some(1));
+    assert_eq!(menu.recipe_revision, 0);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input(MAPPER_L | MAPPER_ZR, &p);
+    menu.input(MAPPER_L, &p);
+    assert!(menu.appearance_page());
+    assert_eq!(menu.menu_action_cursor, None);
+}
+
+#[test]
+fn saving_keeps_navigation_owned_through_modifier_release() {
+    let p = MenuPresets::EMPTY;
+    for key in [MAPPER_ZR, MAPPER_ZL, MENU_STICK_CLICK, DPAD_DOWN] {
+        let mut menu = MenuSelection::new(&p);
+        menu.menu_hidden = false;
+        menu.set_training_category(0);
+        menu.input(0, &p);
+        assert_ne!(menu.wait_for_save(MAPPER_L | key) & key, 0);
+        assert_ne!(menu.wait_for_save(key) & key, 0);
+        assert_ne!(menu.input(key, &p) & key, 0);
+        assert_eq!(menu.training_category, 0);
+        assert_eq!(menu.menu_action_cursor, None);
+        assert!(!menu.l_spacing_selected());
+        menu.input(0, &p);
+        let consumed = menu.input(key, &p);
+        if key == MENU_STICK_CLICK {
+            assert!(menu.l_spacing_selected(), "fresh R3 restores the default mode swap");
+        } else {
+            assert_eq!(consumed & key, 0);
+        }
+    }
+}
+
+#[test]
 fn save_wait_owns_fresh_navigation_and_requires_release_after_completion() {
     let p = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&p);

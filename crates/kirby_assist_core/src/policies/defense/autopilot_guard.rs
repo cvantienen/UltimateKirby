@@ -354,6 +354,7 @@ pub struct GuardHold {
     previous_enemy: Option<(u32, GuardClock)>,
     /// Remaining native-frame shield tail after a threat ends.
     remaining: f32,
+    stalled_updates: u8,
     ready: bool,
 }
 impl GuardHold {
@@ -369,7 +370,16 @@ impl GuardHold {
             previous: None,
             previous_enemy: None,
             remaining: 0.,
+            stalled_updates: 0,
             ready: false,
+        }
+    }
+
+    /// Called once per accepted fighter snapshot, never per controller poll.
+    /// A frozen pair of poses cannot be used as an indefinite shield timer.
+    pub fn begin_update(&mut self) {
+        if self.remaining > 0. {
+            self.stalled_updates = self.stalled_updates.saturating_add(1);
         }
     }
 
@@ -437,6 +447,9 @@ impl GuardHold {
         // A gap between multihit hitboxes must not release an existing shield
         // during native shieldstun. Never generate an attack on shield release.
         let threat = threat || c.status == crate::fighters::native_states::GUARD_DAMAGE;
+        if threat || c.stopped {
+            self.stalled_updates = 0;
+        }
         let stationary_guard = source_aware
             && c.rate == 0.
             && crate::policies::out_of_shield::ground_grab_state(c.status);
@@ -521,6 +534,11 @@ impl GuardHold {
             }
         }
         self.previous = Some(c);
+        if elapsed > 0. {
+            self.stalled_updates = 0;
+        } else if !threat && !c.stopped && f32::from(self.stalled_updates) >= hold.max(1.) {
+            self.remaining = 0.;
+        }
         self.remaining = if threat {
             hold
         } else {

@@ -30,6 +30,34 @@ fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
 }
 
 #[test]
+fn training_handoff_reopens_a_navigable_quick_page() {
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    let mut menu = SettingsMenu::default();
+    let input = MenuInput {
+        gameplay: true,
+        fighter_kind: Some(kirby_assist_core::fighters::fighter_kinds::KIRBY),
+        available: true,
+        bindings_blocked: false,
+        ..MenuInput::from_controller(&LiveConfig::default(), 0, true)
+    };
+    menu.input(input);
+    for page in MenuSelection::PAGE_ORDER {
+        let selection = menu.current_mut().unwrap();
+        selection.set_training_category(page);
+        selection.menu_action_cursor = Some(1);
+        selection.menu_hidden = true;
+        menu.request_open();
+        menu.input(input);
+        let selection = menu.current().unwrap();
+        assert!(selection.quick_menu && !selection.menu_hidden);
+        assert_eq!(selection.menu_action_cursor, None);
+        assert!(selection.row_visible(selection.row));
+        assert_eq!(selection.current_page(), u8::from(page == 1));
+    }
+}
+
+#[test]
 fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);

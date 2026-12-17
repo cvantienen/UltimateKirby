@@ -1081,13 +1081,13 @@ fn spacing_abstains_without_vulnerability_or_during_live_threat() {
 }
 
 #[test]
-fn wall_out_attacks_neutral_targets_without_claiming_a_safe_interception() {
+fn wall_out_intercepts_approaches_without_claiming_a_safe_punish() {
     for airborne in [false, true] {
-        let c = context(airborne);
+        let c = if airborne { context(true) } else { walking() };
         for state in [status::WAIT, status::WALK, status::DASH, status::FALL] {
             for deadline in [None, Some(0.)] {
                 let target = Opponent { status: state, actionable_in: deadline,
-                    position: [10., 0.], ..opening() };
+                    position: [18., 0.], velocity: [-0.2, 0.], ..opening() };
                 assert_eq!(
                     Spacing::default().sample(1, true, config(), c, Some(target)).attack,
                     deadline == Some(0.),
@@ -1175,7 +1175,7 @@ fn replay_close_poke_release_retreat_and_follow_both_sides() {
         let approach = step(1, 30., 0.);
         assert_eq!(approach.controller.owned, LEFT_AXES);
         assert_eq!(approach.controller.stick, Some([side * cfg.approach, 0.]));
-        let poke = step(2, 19., 0.);
+        let poke = step(2, 19., -0.2);
         assert!(poke.attack);
         assert_eq!(poke.right_stick, [side, 0.]);
         let release = step(3, 18., -2.);
@@ -1252,8 +1252,12 @@ fn reactions_take_priority_and_no_walk_chases_dodges_or_live_strikes() {
     let threat = Opponent { attack_active: Some(true), ..neutral(14., 0.) };
     let retreat = spacing.sample(2, true, config(), c, Some(threat));
     assert!(!retreat.attack && retreat.controller.stick.unwrap()[0] < 0.);
-    assert_eq!(spacing.sample(3, true, config(), GameplayContext { shield_threat: true, ..c },
-        Some(threat)), Output::default());
+    let warned = GameplayContext { shield_threat: true, ..c };
+    let retreat = spacing.sample(3, true, config(), warned, Some(threat));
+    assert_eq!(retreat.controller.owned, LEFT_AXES);
+    assert!(retreat.controller.stick.unwrap()[0] < 0.);
+    let uncertain = Opponent { attack_active: None, ..threat };
+    assert_eq!(spacing.sample(4, true, config(), warned, Some(uncertain)), Output::default());
 }
 
 #[test]
@@ -1262,7 +1266,7 @@ fn fighter_pokes_and_pressure_do_not_disable_verified_punishes() {
     let kirby = Config { fighter_kind: crate::fighters::fighter_kinds::KIRBY, ..config() };
     for (cfg, direction) in [(kirby, [0., -1.]), (Config { poke: 1, ..kirby }, [1., 0.]),
         (Config { poke: 2, ..config() }, [0., -1.])] {
-        let output = Spacing::default().sample(1, true, cfg, c, Some(neutral(18., 0.)));
+        let output = Spacing::default().sample(1, true, cfg, c, Some(neutral(18., -0.2)));
         assert!(output.attack);
         assert_eq!(output.right_stick, direction);
     }
@@ -1292,7 +1296,7 @@ fn fixed_spacing_wall_rearms_on_release_and_never_substitutes_a_punish() {
     for facing in [-1., 1.] {
         let c = GameplayContext { facing, ..walking() };
         let mut spacing = Spacing::default();
-        let enemy = neutral(facing * 18., 0.);
+        let enemy = neutral(facing * 18., -facing * 0.2);
         for tick in 1..=6 {
             let out = spacing.sample(tick, true, cfg, c, Some(enemy));
             assert_eq!(out.attack, tick % 2 == 1);
@@ -1310,7 +1314,7 @@ fn fixed_spacing_wall_rearms_on_release_and_never_substitutes_a_punish() {
         assert!(!spacing.sample(9, true, cfg, c, Some(above)).attack);
         let behind = neutral(-facing * 16., 0.);
         let turn = spacing.sample(10, true, cfg, c, Some(behind));
-        assert!(!turn.attack && turn.controller.stick.unwrap()[0] * facing < 0.);
+        assert_eq!(turn, Output::default());
         for side in [facing, -facing] {
             let air = GameplayContext { facing, ..context(true) };
             let foe = Some(neutral(side * 18., 0.));
@@ -1364,11 +1368,11 @@ fn adaptive_baits_follow_native_progress_and_expire_on_target_change() {
     let mut history = Pressure::default();
     let mut base = cfg;
     for status in [status::DASH, status::RUN, status::WAIT, status::DASH] {
-        history.observe(&mut base, pose(1.), Opponent { status, ..target });
+        history.observe(1, &mut base, pose(1.), Opponent { status, ..target });
     }
     assert_eq!(base.margin, cfg.margin + 1.);
     let mut fixed = Config { adaptive: false, ..cfg };
-    history.observe(&mut fixed, pose(1.), target);
+    history.observe(1, &mut fixed, pose(1.), target);
     assert_eq!(fixed.margin, cfg.margin);
 }
 
@@ -1422,7 +1426,7 @@ fn aerial_punish_brakes_existing_inward_momentum() {
 }
 
 #[test]
-fn descending_target_only_draws_a_step_with_support_and_a_clear_landing() {
+fn descending_target_never_draws_a_walk_under_an_unconfirmed_landing() {
     use crate::shared::observations::gameplay::AirPhysics;
     let target = Opponent { status: status::FALL, situation: situation::AIR,
         position: [32., 7.], velocity: [-1., -2.], air_physics: AirPhysics::new(0.1, 2.),
@@ -1430,10 +1434,103 @@ fn descending_target_only_draws_a_step_with_support_and_a_clear_landing() {
     let c = walking();
     let cfg = Config { threat_reach: Some(20.), ..config() };
     let out = Spacing::default().sample(1, true, cfg, c, Some(target));
-    assert!(out.controller.stick.unwrap()[0] > 0.);
+    assert_eq!(out, Output::default());
     let edge = GameplayContext { safe_ground: [true, false], ..c };
     assert_eq!(Spacing::default().sample(1, true, cfg, edge, Some(target)), Output::default());
     let crossing = Opponent { velocity: [-5., -2.], ..target };
     let out = Spacing::default().sample(1, true, cfg, c, Some(crossing));
     assert!(out.controller.stick.is_none_or(|s| s[0] <= 0.));
+}
+
+#[test]
+fn replay_idle_spacing_settles_after_retreat_and_ignores_small_range_noise() {
+    let cfg = Config { threat_reach: Some(20.), ..config() };
+    assert_eq!(cfg.bait_interval, 0.);
+    for side in [-1., 1.] {
+        let mut spacing = Spacing::default();
+        let mut sample = |tick: i64, distance: f32, vx: f32| {
+            let c = GameplayContext { facing: side, motion_kind: 1, motion_rate: 1.,
+                motion_frame: tick as f32, velocity: [side * vx, 0.], ..walking() };
+            let target = Some(neutral(distance * side, 0.));
+            let out = spacing.sample(tick, true, cfg, c, target);
+            assert_eq!(spacing.sample(tick, true, cfg, c, target), out);
+            out
+        };
+        assert!(sample(1, 20., 0.).controller.stick.unwrap()[0] * side < 0.);
+        assert_eq!(sample(2, 23.5, -0.4), Output::default());
+        for tick in 3..=180 {
+            let distance = if tick % 2 == 0 { 22.6 } else { 23.2 };
+            assert_eq!(sample(tick, distance, 0.), Output::default());
+        }
+        assert!(sample(181, 28., 0.).controller.stick.unwrap()[0] * side > 0.);
+        // At 0.4 units/frame the walk stops in 0.8 units. Coasting is safe.
+        assert_eq!(sample(182, 22.2, 0.4), Output::default());
+        assert!(sample(183, 20., 0.).controller.stick.unwrap()[0] * side < 0.);
+    }
+}
+
+#[test]
+fn replay_hold_intercept_withdraw_then_punish_only_before_recovery() {
+    for side in [-1., 1.] {
+        let mut spacing = Spacing::default();
+        let cfg = Config { threat_reach: Some(15.), ..config() };
+        let c = GameplayContext { facing: side, ..walking() };
+        let sample = |spacing: &mut Spacing, tick, foe| spacing.sample(tick, true, cfg, c, Some(foe));
+        let idle = neutral(side * 17., 0.);
+        assert_eq!(sample(&mut spacing, 1, idle), Output::default());
+        let approaching = neutral(side * 19., -side * 0.2);
+        assert!(sample(&mut spacing, 2, approaching).attack);
+        let rush = neutral(side * 19., -side);
+        let out = sample(&mut spacing, 3, rush);
+        assert!(!out.attack && out.controller.stick.unwrap()[0] * side < 0.);
+        let strike = Opponent { status: status::ATTACK_S3, attack_active: Some(true),
+            actionable_in: None, ..neutral(side * 14., 0.) };
+        let out = sample(&mut spacing, 4, strike);
+        assert!(!out.attack && out.controller.stick.unwrap()[0] * side < 0.);
+        let whiff = Opponent { attack_active: Some(false), ..strike };
+        assert!(!sample(&mut spacing, 5, whiff).attack);
+        assert!(!sample(&mut spacing, 6, Opponent { actionable_in: Some(2.), ..whiff }).attack);
+        assert!(sample(&mut spacing, 7, Opponent { actionable_in: Some(22.), ..whiff }).attack);
+    }
+}
+
+#[test]
+fn mapped_release_cannot_rebuffer_on_stale_pose_or_during_input_delay() {
+    let mut runtime = Runtime::new();
+    let pose = |frame| GameplayContext { motion_frame: frame, motion_kind: 1, motion_rate: 1.,
+        input_delay: 2., ..walking() };
+    let target = enemy(12., 0.);
+    for _ in 0..2 {
+        runtime.evaluate(1, config(), pose(1.), target);
+        assert!(runtime.output().attack);
+    }
+    runtime.acknowledge(1, crate::shared::native_input::MAPPED_ATTACK);
+    runtime.suspend_for_manual();
+    runtime.evaluate(2, config(), pose(1.), target);
+    assert!(!runtime.output().attack);
+    assert_ne!(runtime.output().controller.owned & MAPPER_A, 0);
+    runtime.acknowledge(2, 0);
+    for (tick, frame) in [(3, 1.), (4, 1.), (5, 2.), (6, 3.), (7, 4.)] {
+        runtime.evaluate(tick, config(), pose(frame), target);
+        assert_eq!(runtime.output().attack, tick == 7);
+    }
+}
+
+#[test]
+fn fresh_manual_actions_cancel_unsubmitted_spacing_attacks() {
+    use crate::shared::native_input::*;
+    let mut manual = crate::manual_controls::ManualTakeover::new();
+    assert!(!manual.spacing_attack_clear(status::WAIT));
+    for buttons in [MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_ZL, MAPPER_ZR, MAPPER_R] {
+        manual.sample(buttons, [0.; 4]);
+        assert!(!manual.spacing_attack_clear(status::WAIT));
+    }
+    for axis in 0..4 {
+        let mut sticks = [0.; 4];
+        sticks[axis] = -0.5;
+        manual.sample(0, sticks);
+        assert!(!manual.spacing_attack_clear(status::WAIT));
+    }
+    manual.sample(0, [0.; 4]);
+    assert!(manual.spacing_attack_clear(status::WAIT));
 }
