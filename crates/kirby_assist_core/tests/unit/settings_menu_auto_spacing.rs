@@ -64,8 +64,8 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     assert_eq!(m.row, row);
     assert_eq!(
         consumed & DPAD_DOWN,
-        0,
-        "held unbound D-pad resumes gameplay when L is released"
+        DPAD_DOWN,
+        "held navigation remains owned until release"
     );
     m.input_with_editing(0, &presets, false);
     m.input_with_editing(0, &presets, false);
@@ -180,10 +180,10 @@ fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
         "navigation must not dispatch a D-pad binding"
     );
     m.input_with_editing(DPAD_UP, &presets, true);
-    assert_ne!(
+    assert_eq!(
         m.l_spacing_selected(),
         spacing_before,
-        "release L restores held D-pad gameplay even in an editor"
+        "release L must not activate a held navigation binding"
     );
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &presets, true);
@@ -224,6 +224,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         assert!(!m.cancel_pending);
         m.input_with_editing(MAPPER_L, &presets, true);
         m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, true);
+        m.input_with_editing(MAPPER_L, &presets, true);
         assert!(m.menu_action_cursor.is_some());
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);

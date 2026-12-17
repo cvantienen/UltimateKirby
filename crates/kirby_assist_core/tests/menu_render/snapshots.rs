@@ -31,6 +31,7 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     assert!(snapshot.values.len() > 7);
     assert!(snapshot.row_context.is_empty());
     snapshot.mode = 0;
+    snapshot.actions_open = false;
     snapshot.focus = None;
     snapshot.body.clear();
     snapshot.row = snapshot.values.last().unwrap().row;
@@ -168,10 +169,10 @@ fn training_help_is_present_once_without_losing_controls() {
         .header
         .iter()
         .any(|line| line.to_str().unwrap().starts_with("Help:")));
-    assert!(full::page_controls()
+    assert!(snapshot.control_legend()
         .to_str()
         .unwrap()
-        .contains("Minus: close"));
+        .contains("Minus close"));
     assert_eq!(
         snapshot.categories.len(),
         MenuSelection::TRAINING_CATEGORIES.len()

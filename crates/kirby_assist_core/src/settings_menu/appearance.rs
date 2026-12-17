@@ -100,22 +100,25 @@ impl Appearance {
 
     pub fn ui_scale(self, display_height: f32) -> f32 {
         let v = self.validated();
-        ((display_height / 720.0).clamp(0.65, 3.0) * v.scale as f32 / 100.0)
-            .max(8.0 / v.text_size as f32)
+        (display_height / 720.0).clamp(0.65, 3.0) * v.scale as f32 / 100.0
     }
 
     pub fn font_size(self, display_height: f32) -> f32 {
         let display_scale = (display_height / 720.0).clamp(0.65, 3.0);
-        (self.validated().text_size as f32 * self.ui_scale(display_height))
-            .min(24.0 * display_scale)
+        self.validated().text_size as f32 * display_scale
     }
 
     pub fn panel_size(self, width: f32, height: f32) -> [f32; 2] {
         let v = self.validated();
         [
-            (v.width as f32 * width / 1280.0).min(width),
-            (v.height as f32 * height / 720.0).min(height),
+            (v.width as f32 * width / 1280.0 * v.scale as f32 / 100.0).max(240.0_f32.min(width)).min(width),
+            (v.height as f32 * height / 720.0 * v.scale as f32 / 100.0).max(300.0_f32.min(height)).min(height),
         ]
+    }
+
+    pub fn workspace_size(self, width: f32, height: f32, editor: bool) -> [f32; 2] {
+        let [w, h] = self.panel_size(width, height);
+        if editor { [(w * 1.2).min(width), (h * 1.1).min(height)] } else { [w, h] }
     }
 
     pub fn placement(self, width: f32, height: f32) -> ([f32; 2], [f32; 2]) {
@@ -211,10 +214,44 @@ impl MenuSelection {
                 widget,
             });
         }
+        if !self.appearance_advanced {
+            let mut body = Vec::new();
+            let mut rows = Vec::new();
+            let mut focus = None;
+            for (i, (text, row)) in panel.body.into_iter().zip(panel.rows).enumerate() {
+                if self.appearance_visible(i) {
+                    if i == self.appearance_row { focus = Some(body.len()); }
+                    body.push(text); rows.push(row);
+                }
+            }
+            panel.body = body; panel.rows = rows; panel.focus = focus;
+        }
         panel
     }
 
-    pub(super) fn appearance_input(&mut self, buttons: u32, pressed: u32, pad: u32) -> Option<u32> {
+    pub fn set_appearance_advanced(&mut self, advanced: bool) {
+        self.appearance_advanced = advanced;
+        self.appearance_row = 0;
+        self.content_changed();
+    }
+
+    fn appearance_visible(&self, row: usize) -> bool {
+        self.appearance_advanced || matches!(row, 0..=5 | 11..=13) || row == self.appearance_row
+    }
+
+    pub(super) fn apply_appearance_action(&mut self) {
+        match self.appearance_row {
+            12 => {
+                self.appearance = Appearance::default();
+                self.appearance_status = Some("Defaults restored".into());
+            }
+            13 => self.appearance_save_requested = true,
+            _ => {}
+        }
+        self.content_changed();
+    }
+
+    pub(super) fn appearance_input(&mut self, pressed: u32, pad: u32) -> Option<u32> {
         if self.menu_hidden
             || !self.appearance_page()
             || self.training_tab_focus
@@ -227,35 +264,19 @@ impl MenuSelection {
         if single && (pressed & pad != 0 || repeat) {
             match pad {
                 DPAD_UP | DPAD_DOWN => {
-                    self.appearance_row = cycle(self.appearance_row, Self::APPEARANCE_ROWS, pad == DPAD_DOWN);
-                }
-                DPAD_RIGHT if self.appearance_row == 12 && pressed & pad != 0 => {
-                    self.appearance = Appearance::default();
-                    self.appearance_status = Some("Defaults restored".into());
-                }
-                DPAD_RIGHT if self.appearance_row == 13 && pressed & pad != 0 => {
-                    self.appearance_save_requested = true;
+                    let mut next = self.appearance_row;
+                    for _ in 0..Self::APPEARANCE_ROWS {
+                        next = cycle(next, Self::APPEARANCE_ROWS, pad == DPAD_DOWN);
+                        if self.appearance_visible(next) { self.appearance_row = next; break; }
+                    }
                 }
                 _ if self.appearance_row < 12 => self.adjust_appearance(pad == DPAD_RIGHT),
                 _ => {}
             }
             self.content_changed();
         }
-        self.pad_quarantine |= pad | (buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y));
-        Some(
-            DPAD_UP
-                | DPAD_DOWN
-                | DPAD_SIDES
-                | MAPPER_MINUS
-                | MENU_STICK_CLICK
-                | MAPPER_A
-                | MAPPER_B
-                | MAPPER_X
-                | MAPPER_Y
-                | MAPPER_L
-                | MAPPER_ZL
-                | MAPPER_ZR,
-        )
+        self.pad_quarantine |= pad;
+        Some(MAPPER_DPAD_BUTTONS | MAPPER_MINUS | MENU_STICK_CLICK | MAPPER_L)
     }
 
     fn adjust_appearance(&mut self, forward: bool) {

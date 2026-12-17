@@ -164,7 +164,10 @@ fn retained_presentation_dispatches_training_tuning_saves_without_gameplay_scope
     }
     let _reset = ResetOperation;
     *save::TEST_OPERATION.lock().unwrap() = Some(|_| Ok(false));
-    input.buttons |= kirby_assist_core::manual_controls::DPAD_RIGHT;
+    input.buttons |= MENU_STICK_CLICK;
+    input.physical = input.buttons;
+    menu.input_retained_presentation(input);
+    input.buttons = MAPPER_L;
     input.physical = input.buttons;
     menu.input_retained_presentation(input);
     *save::TEST_OPERATION.lock().unwrap() = None;
@@ -214,7 +217,10 @@ fn retained_presentation_dispatches_tuning_saves_outside_training() {
     }
     let _reset = ResetOperation;
     *save::TEST_OPERATION.lock().unwrap() = Some(|_| Ok(false));
-    input.buttons |= kirby_assist_core::manual_controls::DPAD_RIGHT;
+    input.buttons |= MENU_STICK_CLICK;
+    input.physical = input.buttons;
+    menu.input_retained_presentation(input);
+    input.buttons = MAPPER_L;
     input.physical = input.buttons;
     menu.input_retained_presentation(input);
     *save::TEST_OPERATION.lock().unwrap() = None;
@@ -247,6 +253,20 @@ fn copied_scene_permission_expires_and_defers_contended_publication() {
     let sample = scene_sample(std::time::Instant::now()).unwrap();
     assert_eq!(sample.ready, Some(false));
     assert!(!sample.training);
+}
+
+#[test]
+fn match_entry_selection_and_reset_fit_the_native_callback_stack() {
+    let profiles = std::sync::Arc::new(FighterProfiles::default());
+    std::thread::Builder::new().stack_size(64 * 1024).spawn(move || {
+        for kind in [6, 15, kirby_assist_core::fighters::fighter_kinds::LUCINA] {
+            let profile = profiles.profile(kind).unwrap();
+            let mut selection = new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None).unwrap();
+            selection.begin_match();
+            selection.input_with_permissions(0, &profile.menu_options, true, false);
+            assert!(selection.menu_hidden);
+        }
+    }).unwrap().join().unwrap();
 }
 
 #[test]
@@ -316,10 +336,7 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
 fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
     let presets = &profiles.profile(15).unwrap().menu_options;
     selection.input(MAPPER_L, presets);
-    selection.input(
-        MAPPER_L | MENU_STICK_CLICK,
-        presets,
-    );
+    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
     selection.input(MAPPER_L, presets);
     let index = selection
         .menu_actions()
@@ -338,7 +355,8 @@ fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, labe
         Some(index),
         "action cursor for {label}"
     );
-    selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets);
+    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    selection.input(MAPPER_L, presets);
 }
 
 #[test]
@@ -946,7 +964,8 @@ fn a_connected_menu_saves_recipe_edits_outside_training() {
     };
     route_input(selection, presets, sample(0));
     selection.menu_action_cursor = selection.menu_actions().iter().position(|action| *action == "Save sequence");
-    route_input(selection, presets, sample(MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT));
+    route_input(selection, presets, sample(MAPPER_L | MENU_STICK_CLICK));
+    route_input(selection, presets, sample(MAPPER_L));
     assert!(selection.save_requested);
 
     struct ResetOperation;
@@ -1112,7 +1131,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
             );
             sample(menu, MAPPER_L);
         }
-        sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT);
+        sample(menu, MAPPER_L | MENU_STICK_CLICK);
         sample(menu, MAPPER_L);
     };
     for (row, choice) in rows

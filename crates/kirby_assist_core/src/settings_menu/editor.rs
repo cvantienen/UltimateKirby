@@ -728,9 +728,10 @@ pub(super) struct RecipeEditor {
     copy_apply: Option<(super::PresetSlot, usize)>,
     /// D-pad auto-repeat state for the open command tool.
     command_hold: super::HoldRepeat,
-    undo: Option<Box<((usize, usize), Recipe)>>,
+    undo: std::collections::VecDeque<Box<((usize, usize), Recipe)>>,
     recipes: BTreeMap<(usize, usize), Recipe>,
     pub cursor: usize,
+    compact_steps: bool,
     pub limited: bool,
     last_edit: Option<String>,
 }
@@ -778,6 +779,7 @@ impl RecipeEditor {
             r
         });
         self.cursor = 0;
+        self.compact_steps = false;
         self.limited = false;
         self.last_edit = None;
     }
@@ -797,7 +799,7 @@ impl RecipeEditor {
     }
     pub fn release_tools(&mut self) {
         self.close_commands();
-        self.undo = None;
+        self.undo.clear();
         self.step_clipboard = None;
         self.last_edit = None;
     }
@@ -815,9 +817,7 @@ impl RecipeEditor {
     }
     pub fn discard(&mut self, key: (usize, usize)) {
         self.clear_copy();
-        if self.undo.as_ref().is_some_and(|u| u.0 == key) {
-            self.undo = None;
-        }
+        self.undo.retain(|u| u.0 != key);
         self.modal = None;
         self.return_modal = None;
         self.recipes.remove(&key);
@@ -828,11 +828,40 @@ impl RecipeEditor {
     pub fn compiled(&self, key: (usize, usize)) -> Option<Sequence> {
         self.recipes.get(&key).and_then(Recipe::compile)
     }
-    pub fn navigate(&mut self, key: (usize, usize), down: bool) {
+    pub(super) fn step_list_focused(&self) -> bool {
+        self.compact_steps
+    }
+
+    pub fn focus_steps(&mut self, key: (usize, usize)) {
         if let Some(r) = self.recipes.get(&key) {
-            self.cursor = cycle(self.cursor, fields(r).len(), down);
+            self.compact_steps = !self.compact_steps;
+            let fs = fields(r);
+            let slot = field_slot(focus(&fs, self.cursor)).unwrap_or(0);
+            self.cursor = fs.iter().position(|f| *f == Field::Kind(slot)).unwrap_or(0);
         }
     }
+    pub fn focus_settings(&mut self, key: (usize, usize)) {
+        self.compact_steps = false;
+        if let Some(r) = self.recipes.get(&key) {
+            self.cursor = fields(r).iter().position(|f| matches!(f, Field::WhileHeld | Field::GroundOnly | Field::Reaction(_) | Field::Timeout)).unwrap_or(0);
+        }
+    }
+    pub fn navigate(&mut self, key: (usize, usize), down: bool) {
+        if let Some(r) = self.recipes.get(&key) {
+            let fs = fields(r);
+            if self.compact_steps {
+                let step = field_slot(focus(&fs, self.cursor)).unwrap_or(0);
+                let next = cycle(step, usize::from(r.sequence.len), down);
+                self.cursor = fs.iter().position(|f| *f == Field::Kind(next)).unwrap_or(0);
+            } else {
+                self.cursor = cycle(self.cursor, fs.len(), down);
+            }
+        }
+    }
+    pub(super) fn picker_field(&self, key: (usize, usize)) -> bool {
+        matches!(self.focused_field(key), Some(Field::Kind(_) | Field::Buttons(_)))
+    }
+
     pub fn repeatable(&self, key: (usize, usize)) -> bool {
         self.focused_field(key).is_some_and(|field| {
             !matches!(
@@ -862,7 +891,8 @@ impl RecipeEditor {
         next.modified = true;
         next.edited = current.edited | current.changed_steps(&next);
         let previous = std::mem::replace(current, next);
-        self.undo = Some(Box::new((key, previous)));
+        if self.undo.len() == 16 { self.undo.pop_front(); }
+        self.undo.push_back(Box::new((key, previous)));
         true
     }
 
@@ -909,19 +939,44 @@ impl RecipeEditor {
         self.fields_panel(key, editing)
     }
 
+    pub(super) fn step_list(&self, key: (usize, usize)) -> Option<super::RecipePanel> {
+        let recipe = self.recipes.get(&key)?;
+        let body = (0..usize::from(recipe.sequence.len))
+            .map(|i| format!("{:02}  {}", i + 1, action_name(recipe, i)))
+            .collect();
+        Some(super::RecipePanel {
+            body,
+            focus: self.focused_field(key).and_then(field_slot),
+            ..Default::default()
+        })
+    }
+
     pub(super) fn fields_panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
         let Some(r) = self.recipes.get(&key) else {
             return super::RecipePanel::default();
         };
         let fs = fields(r);
         let cursor = self.cursor.min(fs.len() - 1);
-        recipe_panel(
+        let mut panel = recipe_panel(
             r,
             &fs,
             editing.then_some(fs[cursor]),
             self.limited,
             self.last_edit.as_deref(),
-        )
+        );
+        if editing && self.compact_steps {
+            let mut body = Vec::new();
+            let mut rows = Vec::new();
+            let mut focus = None;
+            for (i, (text, row)) in panel.body.into_iter().zip(panel.rows).enumerate() {
+                if matches!(row.field, Some(super::PanelField::Recipe(Field::Kind(_)))) {
+                    if panel.focus == Some(i) { focus = Some(body.len()); }
+                    body.push(text); rows.push(row);
+                }
+            }
+            panel.body = body; panel.rows = rows; panel.focus = focus;
+        }
+        panel
     }
 }
 

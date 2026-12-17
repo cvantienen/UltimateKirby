@@ -750,7 +750,7 @@ fn frozen_shields_cannot_hold_an_unaccepted_grab_forever_and_duplicate_polls_do_
 }
 
 #[test]
-fn unshielded_grabs_require_enemy_shield_but_shielded_grabs_accept_other_vulnerable_fronts() {
+fn ordinary_auto_grab_requires_own_shield_even_against_a_shielding_opponent() {
     for status in [
         kirby_assist_core::fighters::native_states::status::WAIT,
         kirby_assist_core::fighters::native_states::status::DASH,

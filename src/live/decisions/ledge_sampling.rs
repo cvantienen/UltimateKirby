@@ -8,6 +8,28 @@ pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collecte
         reset_ledge_outputs(state);
         return;
     };
+    // Borrow the existing ledge visit and recipe only for an observed cliff
+    // option. Never displace a committed reaction for an automatic handoff.
+    if p.policy.spacing_held && !p.needs.preview_start
+        && !state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
+    {
+        use kirby_assist_core::fighters::{fighter_tuning, native_states::status};
+        let corner = p.policy.analysis_settings.get(fighter_tuning::AUTO_SPACING_CORNER) == 1.;
+        let visit = corner && p.config.assist.enabled && !p.policy.counter_held
+            && !p.policy.automatic_suspended
+            && matches!(state.delivery.action_owner.current_owner(), None | Some(Owner::Spacing))
+            && opponent.is_some_and(|e| {
+                (status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3).contains(&e.status)
+                    || (status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3).contains(&e.previous_status)
+            });
+        if visit {
+            state.delivery.action_owner.release(Owner::Spacing);
+        } else if state.combat.ledge_active {
+            state.combat.ledge.discard_policy();
+            state.combat.ledge.clear_output();
+        }
+        state.combat.ledge_active = visit;
+    }
     state.combat.ledge_walk_motion = state
         .combat
         .ledge_walk_ready

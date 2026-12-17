@@ -44,6 +44,13 @@ pub use appearance::Appearance;
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CommandGroup {
+    Sequence,
+    Step,
+    More,
+}
+
 /// `MENU_STICK_CLICK` is a configuration value used by the Smash runtime.
 pub const MENU_STICK_CLICK: u32 = 1 << 17; // Physical right-stick click (R3).
 /// `MENU_L3` is a configuration value used by the Smash runtime.
@@ -336,6 +343,7 @@ impl RecipePanel {
 pub struct MenuSelection {
     pub appearance: Appearance,
     pub appearance_row: usize,
+    appearance_advanced: bool,
     pub appearance_status: Option<String>,
     pub appearance_save_requested: bool,
     pub browsing_without_fighter: bool,
@@ -418,9 +426,15 @@ pub struct MenuSelection {
     pub tuning_row: usize,
     pub tuning_save_requested: bool,
     pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
-    /// Retained snapshot compatibility; category selection is no longer a page.
+    page_hold: Option<std::time::Instant>,
+    pub tab_cursor: u8,
+    /// The page bar previews a destination without changing the active draft.
     pub training_tab_focus: bool,
     pub menu_action_cursor: Option<usize>,
+    navigation_blocked: u32,
+    page_rows: [Option<MenuRow>; 6],
+    page_tuning_row: usize,
+    command_group: Option<CommandGroup>,
 
     pub out_of_shield: bool,
     /// One input-sample event. The adapter owns the shared mash toggle so it
@@ -717,7 +731,11 @@ impl MenuSelection {
 
     /// Resets the inputs.
     pub fn reset_inputs(&mut self) {
+        self.page_hold = None;
+        self.training_tab_focus = false;
         self.menu_action_cursor = None;
+        self.command_group = None;
+        self.navigation_blocked = 0;
         self.menu_preview_active = false;
         self.l_spacing_selected = false;
         self.binding_roles_stamp = None;
@@ -753,6 +771,7 @@ impl MenuSelection {
     }
     /// Observes the physical passthrough.
     pub fn observe_physical_passthrough(&mut self, physical: u32, layout: ControlLayout) {
+        self.page_hold = None;
         let buttons = layout.policy_buttons(physical);
         self.binding_layout = layout;
         self.binding_physical = physical;
@@ -775,17 +794,28 @@ impl MenuSelection {
     }
     /// Waits for the pending save operation to complete.
     pub fn wait_for_save(&mut self, buttons: u32) -> u32 {
+        let close = !self.menu_hidden
+            && menu_toggle_pressed(buttons, buttons & !self.previous.unwrap_or(buttons));
         let (physical, layout) = self.binding_input.take().unwrap_or_else(|| {
             (self.binding_layout.physical_buttons(buttons), self.binding_layout)
         });
+        let navigating = !self.menu_hidden && physical & MAPPER_L != 0;
         let cancel_pending = self.preview_slot.is_some() || self.held_binding.is_some();
         self.observe_physical_passthrough(physical, layout);
+        if navigating {
+            self.pad_quarantine |= layout.binding_ownership(physical & MAPPER_DPAD_BUTTONS);
+            self.navigation_blocked |= physical & MAPPER_DPAD_BUTTONS;
+        }
+        if close {
+            self.menu_hidden = true;
+            self.view_changed();
+        }
         self.menu_preview_active = false;
         self.cancel_pending = cancel_pending;
         self.toggle_mash = false;
         self.clear_requests();
-        let owned = if self.menu_navigation() {
-            MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR | MAPPER_MINUS
+        let owned = if navigating {
+            MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS
         } else {
             MAPPER_MINUS
         };

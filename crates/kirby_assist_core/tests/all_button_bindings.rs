@@ -19,6 +19,11 @@ fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
     m.input(MAPPER_L, p);
     m.input(MAPPER_L | MENU_STICK_CLICK, p);
     m.input(MAPPER_L, p);
+    for _ in 0..2 {
+        if m.menu_actions().contains(&label) { break; }
+        m.input(MAPPER_L | MAPPER_DPAD_RIGHT, p);
+        m.input(MAPPER_L, p);
+    }
     let index = m
         .menu_actions()
         .iter()
@@ -28,7 +33,8 @@ fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
         m.input(MAPPER_L | MAPPER_DPAD_DOWN, p);
         m.input(MAPPER_L, p);
     }
-    m.input(MAPPER_L | MAPPER_DPAD_RIGHT, p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    m.input(MAPPER_L, p);
 }
 fn token(slot: PresetSlot) -> &'static str {
     match slot {
@@ -269,7 +275,13 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
             MAPPER_L | MENU_STICK_CLICK,
             ControlLayout::Default,
         );
-        assert_eq!(m.menu_action_cursor, None, "modified R3 closes the selector");
+        input(&mut m, &p, 0, ControlLayout::Default);
+        assert_eq!(m.menu_action_cursor, Some(0), "releasing L cancels a pending selection");
+        input(&mut m, &p, MAPPER_L | MAPPER_DPAD_UP, ControlLayout::Default);
+        input(&mut m, &p, MAPPER_L, ControlLayout::Default);
+        input(&mut m, &p, MAPPER_L | MENU_STICK_CLICK, ControlLayout::Default);
+        input(&mut m, &p, MAPPER_L, ControlLayout::Default);
+        assert_eq!(m.menu_action_cursor, None, "Back closes the selector");
         assert!(!m.recipe_editing);
         menu_action(&mut m, &p, "Edit sequence");
         assert!(m.recipe_editing, "explicit action selection opens the editor");
@@ -1074,7 +1086,7 @@ fn visible_menu_custom_dpad_works_without_modifier_in_both_layouts() {
     }
 }
 #[test]
-fn menu_navigation_dpad_starts_custom_action_when_modifier_is_released() {
+fn menu_navigation_dpad_requires_release_before_custom_action() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let p=presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
         let mut m = MenuSelection::new(&p);
@@ -1092,7 +1104,7 @@ fn menu_navigation_dpad_starts_custom_action_when_modifier_is_released() {
         for _ in 0..10 {
             let consumed = battle_input(&mut m, &p, down, layout);
             assert_ne!(consumed & down, 0);
-            assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
+            assert_eq!(m.preview_slot, None);
         }
         battle_input(&mut m, &p, 0, layout);
         battle_input(&mut m, &p, down, layout);

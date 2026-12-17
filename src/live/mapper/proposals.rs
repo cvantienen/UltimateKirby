@@ -45,6 +45,10 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let turbo_active = samples.turbo_stick.is_some();
     let manual_attack = samples.posture.manual_tilt
         || gate.policy_buttons & (MAPPER_A | MAPPER_B) != 0;
+    let spacing_grab = spacing.controller.requested
+        & kirby_assist_core::shared::native_input::MAPPER_R != 0;
+    let manual_jump = gate.policy_buttons
+        & kirby_assist_core::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0;
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
@@ -52,8 +56,10 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
         ledge: state.combat.ledge.output(),
         spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
-        spacing_committed: spacing.controller.owned & MAPPER_A != 0,
+        spacing_committed: spacing.controller.owned & MAPPER_A != 0 || spacing_grab,
         spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_attack, spacing)
+            && (!spacing_grab || !manual_jump && !state.combat.grab_handoff.pending()
+                && menu.is_some_and(|m| m.auto_grab_enabled()))
             && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
@@ -220,7 +226,8 @@ pub(super) fn owner_metadata(
         _ => None,
     };
     let walking = match winner {
-        Some(Owner::Spacing) => state.combat.spacing.output().controller.owned & MAPPER_A == 0,
+        Some(Owner::Spacing) => state.combat.spacing.output().controller.requested == 0
+            && state.combat.spacing.output().controller.owned & MAPPER_A == 0,
         Some(Owner::Ledge) => state.combat.ledge.policy()
             .and_then(LedgeTrap::requested_walk_stick).is_some(),
         Some(Owner::RollRead) => state.combat.reactions.policy().is_some_and(|r| r.walking()),
@@ -392,6 +399,8 @@ pub(super) fn arbitrate_owner(
         .observe_native(manual_scope, handoff_context);
     let proposed = intents.iter().filter(|i| i.present)
         .fold(0u16, |bits, i| bits | (1 << i.owner as u8));
+    // Auto Grab checks shield at acquisition. Authored grabs share only
+    // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);
     let (mut winner, mut eligible) = state
         .delivery

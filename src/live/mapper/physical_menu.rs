@@ -242,7 +242,7 @@ fn apply_menu_modes(state: &mut State) {
         menu.is_some_and(|m| m.reserves_automatic_modes()),
     );
     let defensive_owner = defensive_owner.filter(|_| !committed_ledge);
-    let ledge_held = modes.ledge_active;
+    let ledge_held = modes.ledge_active || modes.spacing_active && state.combat.ledge_active;
     attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
     let counter_held = defensive_owner == Some(Owner::Counter);
     let counter_acquired = counter_held && (state.combat.counter.policy().active()

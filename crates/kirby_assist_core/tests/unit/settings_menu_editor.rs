@@ -248,13 +248,13 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     assert!(menu.recipe_panel(&p).header.join(" ").contains("STEP 1 /"));
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
     menu.input(0, &p);
-    assert_ne!(menu.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    assert_eq!(menu.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
-    assert_ne!(
+    assert_eq!(
         menu.input(MAPPER_ZR, &p) & MAPPER_ZR,
         0,
-        "a held page shoulder remains quarantined until release"
+        "a trigger stays available while closing the menu"
     );
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
@@ -859,7 +859,7 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
     menu.choices[0] = p.lists[0].options.len();
     tap(&mut menu, &p, MENU_STICK_CLICK);
     tap(&mut menu, &p, DPAD_DOWN); // slot 1 type
-    tap(&mut menu, &p, DPAD_RIGHT);
+    super::super::select_menu_action(&mut menu, &p, "Confirm focused item", true);
     for _ in 0..4 {
         tap(&mut menu, &p, crate::manual_controls::DPAD_LEFT);
     }
@@ -872,7 +872,7 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
             .position(|f| matches!(f, Field::Kind(1)))
             .unwrap();
     }
-    tap(&mut menu, &p, DPAD_RIGHT);
+    super::super::select_menu_action(&mut menu, &p, "Confirm focused item", true);
     for _ in 0..5 {
         tap(&mut menu, &p, crate::manual_controls::DPAD_LEFT);
     }

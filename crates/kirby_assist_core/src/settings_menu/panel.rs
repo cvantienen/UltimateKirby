@@ -40,9 +40,9 @@ impl MenuSelection {
     fn workspace_context(&self, presets: &MenuPresets) -> Option<RecipePanel> {
         let slot = self.row.slot()?;
         let index = self.choices[slot as usize];
-        if !self.managing() && self.editor_tool_title().is_none() { return None; }
+        if !self.managing() && !self.recipe_editing { return None; }
         if let Some(editor) = self.editor.as_ref().filter(|e| e.has((slot as usize, index))) {
-            return Some(editor.fields_panel((slot as usize, index), true));
+            return editor.step_list((slot as usize, index));
         }
         self.source(presets, slot, index).map(|s| editor::RecipeEditor::preview_panel(s.sequence()))
     }
@@ -53,7 +53,7 @@ impl MenuSelection {
                 body: Self::PAGE_ORDER.into_iter()
                     .map(|page| Self::TRAINING_CATEGORIES[page as usize].into())
                     .collect(),
-                focus: Some(Self::page_position(self.training_category)),
+                focus: Some(Self::page_position(self.tab_cursor)),
                 ..Default::default()
             };
         }
@@ -145,6 +145,8 @@ impl MenuSelection {
                 | fighter_tuning::AUTO_SPACING_AGGRESSION
         ) {
             format!("{value:.0}%")
+        } else if matches!(i, fighter_tuning::AUTO_SPACING_ADAPT | fighter_tuning::AUTO_SPACING_CORNER) {
+            if value == 1. { "On" } else { "Off" }.to_owned()
         } else if i == fighter_tuning::AUTO_SPACING_POKE {
             match value as u8 {
                 1 => "Forward tilt",

@@ -4,9 +4,19 @@ use super::*;
 pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
     let held = p.policy.spacing_held
         && !state.survival.autopilot_guarding
+        && !p.policy.automatic_suspended
+        && !state.combat.grab_handoff.pending()
+        && !state.survival.oos.policy().grab_delivery_pending()
+        && state.survival.spot_dodge.output().owned == 0
+        && state.combat.reactions.output().owned == 0
+        && !state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
         && state.survival.oos.output().owned == 0
         && state.delivery.action_owner.allows(Owner::Spacing);
-    if let Some((config, context, target)) = c.spacing_observation.filter(|_| held) {
+    if let Some((mut config, mut context, target)) = c.spacing_observation.filter(|_| held) {
+        if !state.presentation.settings_menu.as_ref().is_some_and(|menu| menu.auto_grab_enabled()) {
+            context.can_grab = false;
+            config.grab_range = 0.;
+        }
         let physical = state.delivery.action_owner.physical_inputs();
         if physical.shield_held() || !physical.grounded_grab_assist(context.status) {
             state.combat.spacing.suspend_for_manual();

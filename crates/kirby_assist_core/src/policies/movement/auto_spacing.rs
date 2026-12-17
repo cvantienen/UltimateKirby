@@ -3,7 +3,7 @@ use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status;
 use crate::shared::native_input::GAMEPLAY_BUTTONS;
-use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::{MAPPER_A, MAPPER_R};
 use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
@@ -18,6 +18,12 @@ pub struct Config {
     pub pressure: f32,
     pub approach: f32,
     pub poke: u8,
+    pub grab_range: f32,
+    pub bait_interval: f32,
+    pub adaptive: bool,
+    pub corner_pressure: bool,
+    /// Floor ends beyond the target. Never used as permission to step.
+    pub cornered: bool,
     /// Selects verified startup data; missing or ambiguous moves remain position-only.
     pub fighter_kind: i32,
     pub engagement_range: f32,
@@ -33,6 +39,11 @@ impl Config {
         pressure: 0.8,
         approach: 0.49,
         poke: 0,
+        grab_range: 0.,
+        bait_interval: 32.,
+        adaptive: true,
+        corner_pressure: true,
+        cornered: false,
         fighter_kind: -1,
         engagement_range: 20.,
         engagement_height: 12.,
@@ -60,6 +71,66 @@ pub struct Output {
     pub emergency_retreat: bool,
 }
 
+// Track decisions, never the number of controller callbacks spent in a pose.
+#[derive(Default)]
+struct Pressure {
+    target: Option<u32>,
+    previous: Option<i32>,
+    choices: [u8; 4],
+    clock: crate::policies::ledge_trap::NativeAttempt,
+}
+
+impl Pressure {
+    fn observe(&mut self, cfg: &mut Config, c: GameplayContext, enemy: Opponent) -> bool {
+        if self.target != Some(enemy.id) {
+            *self = Self { target: Some(enemy.id), ..Self::default() };
+        }
+        let choice = match enemy.status {
+            status::GUARD_ON | status::GUARD => 1,
+            status::ESCAPE..=status::ESCAPE_AIR_SLIDE => 2,
+            status::ATTACK..=status::CATCH_TURN | status::DASH | status::RUN => 3,
+            _ => 0,
+        };
+        if self.previous != Some(enemy.status) {
+            let changed = !matches!((self.previous, enemy.status),
+                (Some(status::GUARD_ON), status::GUARD) | (Some(status::DASH), status::RUN));
+            if choice != 0 && changed {
+                self.choices.rotate_right(1);
+                self.choices[0] = choice;
+            }
+            self.previous = Some(enemy.status);
+        }
+        let repeated = |value| cfg.adaptive && self.choices.iter().filter(|&&v| v == value).count() >= 2;
+        if repeated(3) {
+            cfg.margin += 1.;
+        }
+        if repeated(1) && cfg.pressure > 0. {
+            cfg.pressure = (cfg.pressure + 0.15).min(1.);
+        }
+        let passive = enemy.status == status::WAIT && enemy.attack_active == Some(false)
+            && enemy.actionable_in == Some(0.) && enemy.vulnerable
+            && enemy.situation == situation::GROUND && c.situation == situation::GROUND
+            && c.can_control && !c.shield_threat && !cfg.cornered && cfg.pressure > 0.
+            && cfg.bait_interval > 0. && c.safe_ground == [true; 2]
+            && ((enemy.position[0] - c.position[0]).abs() - cfg.guard_distance()).abs() <= 6.;
+        if !passive || cfg.engagement_range <= 0. {
+            self.clock = Default::default();
+            return false;
+        }
+        self.clock.advance_pause(c, Some(enemy), 240);
+        if self.clock.expired {
+            self.clock = Default::default();
+            return false;
+        }
+        let interval = cfg.bait_interval.max(8.) * if repeated(2) { 0.75 } else { 1. };
+        if self.clock.elapsed() >= interval + 3. {
+            self.clock = Default::default();
+            return false;
+        }
+        self.clock.elapsed() >= interval
+    }
+}
+
 #[derive(Default)]
 pub struct Spacing {
     tick: Option<i64>,
@@ -69,6 +140,7 @@ pub struct Spacing {
     aim: Option<(u32, i32, [f32; 2])>,
     stopped: bool,
     air_retreating: bool,
+    pressure: Pressure,
 }
 
 /// Owns spacing's current proposal and policy history across runtime handoffs.
@@ -173,8 +245,10 @@ impl Runtime {
     /// Clears proposals without forgetting a delivered attack's release obligation.
     pub fn suspend_for_manual(&mut self) {
         self.output = Output::default();
+        if let Some(policy) = self.policy.as_mut() {
+            policy.pressure.clock = Default::default();
+        }
     }
-
 
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -238,13 +312,22 @@ impl Spacing {
         }
         let airborne = c.situation == situation::AIR;
         let target = target.filter(valid_target);
+        let mut config = config;
+        let bait = if let Some(enemy) = target {
+            self.pressure.observe(&mut config, c, enemy)
+        } else {
+            self.pressure = Pressure::default();
+            false
+        };
         self.air_retreating = airborne && target.is_some_and(|enemy| {
             retreat_needed(config, c, enemy, self.air_retreating)
         });
         let releasing = self.delivered_tick.is_some_and(|press| {
             self.release_tick.is_none_or(|release| release <= press || tick <= release)
         });
-        let attack = target.and_then(|enemy| {
+        let grab = target.filter(|_| !releasing && !bait)
+            .and_then(|enemy| grab_contact(config, c, enemy));
+        let attack = target.filter(|_| !bait).and_then(|enemy| {
             // A neutral poke cannot outrank an imminent crossing. A measured
             // recovery window still permits a punish from the current position.
             if !airborne && c.can_control && enemy.actionable_in == Some(0.)
@@ -268,12 +351,33 @@ impl Spacing {
             if releasing {
                 return None;
             }
-            select_attack(config, c, enemy, |_| true)
+            select_attack(config, c, enemy, |hit| grab.is_none_or(|time| hit.in_frames <= time))
         });
+        if grab.is_some() && attack.is_none() && previous_attack.is_none() {
+            // GrabHandoff observes delivery, native catch and expiry for every owner.
+            self.output.controller = ControllerOutput {
+                requested: MAPPER_R,
+                owned: MAPPER_R | AIM_AXES,
+                stick: Some([0.; 2]),
+                ..ControllerOutput::NONE
+            };
+            return self.output;
+        }
         if previous_attack.is_some() && repeated_poll && attack.is_none() && !releasing {
             return self.output;
         }
         let drift = target.filter(|_| airborne && c.can_control).and_then(|enemy| {
+            // Carry an existing aerial crossing through a confirmed recovery.
+            // Never start a blind dash or jump through an active hitbox.
+            if attack.is_some() && recovery(enemy) && !c.shield_threat
+                && enemy.attack_active == Some(false) && enemy.situation == situation::GROUND
+                && c.velocity[0] * side(c, enemy) > 0.
+            {
+                let window = enemy.actionable_in?.min(config.escape_frames + c.input_delay);
+                if projected_offset(c, enemy, window)?[0] * side(c, enemy) < 0. {
+                    return Some([side(c, enemy) * config.air_retreat_stick, 0.]);
+                }
+            }
             (attack.is_some() || releasing || self.air_retreating)
                 .then(|| air_drift(config, c, enemy))
         });
@@ -291,7 +395,13 @@ impl Spacing {
                 ..Output::default()
             }
         } else {
-            let step = drift.or_else(|| target.and_then(|enemy| ground_step(config, c, enemy)));
+            let step = drift.or_else(|| target.and_then(|enemy| {
+                if bait && c.walk_stick.is_some() {
+                    Some([retreat_step(c, enemy), 0.])
+                } else {
+                    ground_step(config, c, enemy)
+                }
+            }));
             if releasing {
                 release_output(step.unwrap_or([0.; 2]))
             } else {
@@ -365,6 +475,44 @@ fn retreat_step(c: GameplayContext, enemy: Opponent) -> f32 {
     }
 }
 
+fn shielding(enemy: Opponent) -> bool {
+    matches!(enemy.status, status::GUARD_ON | status::GUARD)
+        && enemy.vulnerable && enemy.vulnerable_in == Some(0.)
+        && enemy.attack_active == Some(false) && enemy.actionable_in == Some(0.)
+        && enemy.situation == situation::GROUND
+}
+
+/// The shared mapper owns the grab receipt. Only originate a neutral R when
+/// a front shield is observed or the grab beats a verified recovery deadline.
+fn grab_contact(cfg: Config, c: GameplayContext, enemy: Opponent) -> Option<f32> {
+    if !c.can_grab || c.shield_threat || c.situation != situation::GROUND
+        || !matches!(c.status, status::WAIT | status::WALK | status::TURN)
+        || enemy.situation != situation::GROUND || enemy.attack_active != Some(false)
+        || !enemy.vulnerable || enemy.vulnerable_in != Some(0.) || cfg.grab_range <= 0.
+        || !c.facing.is_finite() || c.facing.abs() < 0.5
+        || (enemy.position[0] - c.position[0]) * c.facing <= 0.
+        || crate::fighters::native_states::ordinary_grab_immune(enemy.status)
+    {
+        return None;
+    }
+    let grab = crate::fighters::fighter_data::ordinary_grab(cfg.fighter_kind, status::CATCH)?;
+    let time = f32::from(grab.first) + c.input_delay;
+    if shielding(enemy) {
+        if cfg.pressure == 0. { return None; }
+    } else if !recovery(enemy) || !enemy.actionable_in.is_some_and(|end| end.is_finite() && end > time) {
+        return None;
+    }
+    let [x, y] = projected_offset(c, enemy, time)?;
+    (x * c.facing > 0. && x.abs() <= cfg.grab_range && y.abs() <= cfg.engagement_height.min(8.))
+        .then_some(time)
+}
+
+fn recovery(enemy: Opponent) -> bool {
+    matches!(enemy.status, status::ATTACK..=status::ATTACK_AIR
+        | status::LANDING_ATTACK_AIR | status::DAMAGE..=status::DAMAGE_FALL
+        | status::CATCH | status::CATCH_DASH | status::CATCH_TURN)
+}
+
 fn ground_step(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
     if c.situation != situation::GROUND || !c.can_control || c.shield_threat
         || enemy.situation == situation::CLIFF
@@ -381,15 +529,33 @@ fn ground_step(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f
     if proximity_entry(c, enemy, horizon, [distance + 1., height]).is_none() {
         return None;
     }
+    // Track where a descending opponent enters our vertical coverage. Do
+    // not chase past a crossing or treat a predicted landing as confirmed lag.
+    if enemy.situation == situation::AIR && enemy.velocity[1] < 0.
+        && enemy.air_physics.is_some() && enemy.attack_active == Some(false)
+        && crate::fighters::native_states::jump_or_fall(enemy.status)
+        && enemy.actionable_in == Some(0.) && enemy.vulnerable
+        && config.pressure > 0. && config.approach > 0. && config.engagement_range > 0.
+        && c.safe_ground[usize::from(direction > 0.)] && gap > config.guard_distance() + 2.
+    {
+        let time = proximity_entry(c, enemy, horizon, [distance + 1., 2.])?;
+        let landing = projected_offset(c, enemy, time)?[0] * direction;
+        if landing > config.guard_distance() + 2. {
+            return Some([direction * limit.min(config.approach), 0.]);
+        }
+    }
     let opening = enemy.attack_active == Some(false) && enemy.vulnerable
         && enemy.vulnerable_in == Some(0.)
         && enemy.actionable_in.is_some_and(|frames| frames.is_finite() && frames > horizon + 1.)
-        && matches!(enemy.status, status::ATTACK..=status::ATTACK_AIR
-            | status::LANDING_ATTACK_AIR | status::DAMAGE..=status::DAMAGE_FALL
-            | status::CATCH | status::CATCH_DASH | status::CATCH_TURN);
+        && recovery(enemy);
     // While they cannot act, close just enough to reach a punish. Restore
     // the full threat distance as soon as the recovery window runs short.
-    let floor = if opening && config.pressure > 0. && config.engagement_range > 0. {
+    let pursue_grab = shielding(enemy) && c.can_grab && config.grab_range > 0.
+        && direction * c.facing > 0. && config.pressure > 0.
+        && enemy.velocity[0].abs() < 0.2;
+    let floor = if pursue_grab {
+        (config.grab_range - 2.).max(0.)
+    } else if opening && config.pressure > 0. && config.engagement_range > 0. {
         config.minimum_distance
     } else {
         config.guard_distance()
@@ -399,7 +565,8 @@ fn ground_step(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f
     }
     // Leave a small band for the next step. Never follow a roll, chase an
     // airborne target, or walk into an attack whose timing is uncertain.
-    let band = if opening { 1. } else { 1. + (1. - config.pressure) * 4. };
+    let band = if opening || pursue_grab || config.cornered { 1. }
+        else { 1. + (1. - config.pressure) * 4. };
     if gap <= floor + band || config.pressure == 0.
         || config.approach == 0. || config.engagement_range == 0.
         || !c.safe_ground[usize::from(direction > 0.)]
@@ -467,6 +634,23 @@ fn select_attack(
     let horizontal = [if x.abs() <= 0.001 { c.facing.signum() } else { x.signum() }, 0.];
     let vertical = [0., if y < 0. { -1. } else { 1. }];
     let (first, second) = if y.abs() > x.abs() { (vertical, horizontal) } else { (horizontal, vertical) };
+    if recovery(enemy) && enemy.actionable_in.is_some_and(|frames| frames > 0.) {
+        // Resolve each candidate at its own active spans. Prefer first contact,
+        // then the shorter remaining commitment, then the natural aim axis.
+        return [first, second, [-first[0], -first[1]], [-second[0], -second[1]]]
+            .into_iter().filter_map(|direction| {
+                let hit = attack_contact(config, c, enemy, direction)?;
+                if !accept(hit) { return None; }
+                let data = crate::fighters::fighter_data::named_move(
+                    config.fighter_kind, move_name(c, direction))?;
+                let end = if c.situation == situation::AIR {
+                    data.landing_lag.or(data.total)
+                } else {
+                    data.total
+                };
+                Some((direction, hit.in_frames, end.unwrap_or(u16::MAX)))
+            }).min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2))).map(|best| best.0);
+    }
     if c.situation == situation::GROUND && enemy.situation == situation::GROUND
         && y.abs() <= 1. && x * c.facing > 0.
     {
@@ -531,6 +715,9 @@ fn attack_contact(
 ) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     if !ready(c, direction) || config.engagement_range <= 0.
+        || config.threat_reach.is_some() && !recovery(enemy)
+            && !crate::policies::reaction_rules::automatic_start_status(enemy.status)
+            && !crate::fighters::native_states::jump_or_fall(enemy.status)
         || enemy.attack_active != Some(false)
         || enemy.situation == situation::CLIFF
         || c.shield_threat
@@ -649,6 +836,8 @@ fn valid_context(config: Config, c: GameplayContext) -> bool {
         && [
             config.minimum_distance,
             config.margin,
+            config.bait_interval,
+            config.grab_range,
             config.engagement_range,
             config.engagement_height,
             config.escape_frames,

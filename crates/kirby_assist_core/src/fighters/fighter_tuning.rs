@@ -84,6 +84,9 @@ const DEFAULTS: [f32; COUNT] = {
     d[COUNTER_HALF_WIDTH] = 5.;
     d[COUNTER_HEIGHT] = 16.;
     d[COUNTER_HALF_DEPTH] = 5.;
+    d[AUTO_SPACING_BAIT] = spacing.bait_interval;
+    d[AUTO_SPACING_ADAPT] = 1.;
+    d[AUTO_SPACING_CORNER] = 1.;
     d[AUTO_SPACING_MARGIN] = spacing.margin;
     d[AUTO_SPACING_AGGRESSION] = spacing.pressure * 100.;
     d[AUTO_SPACING_MINIMUM_DISTANCE] = spacing.minimum_distance;
@@ -146,7 +149,7 @@ impl Tuning {
     }
     /// Whether this tuning row is displayed and parsed as a frame count.
     pub fn frames(i: usize) -> bool {
-        matches!(i, GRAB_DODGE_LOOKAHEAD | SHIELD_FORECAST | SHIELD_HOLD | AUTO_SPACING_RETREAT_FORECAST
+        matches!(i, AUTO_SPACING_BAIT | GRAB_DODGE_LOOKAHEAD | SHIELD_FORECAST | SHIELD_HOLD | AUTO_SPACING_RETREAT_FORECAST
             | REFLECT_STARTUP | REFLECT_MARGIN | REFLECT_MAX_HOLD | COUNTER_STARTUP | COUNTER_MARGIN)
     }
     pub fn visible(kind: i32, i: usize) -> bool {
@@ -187,7 +190,9 @@ impl Tuning {
         use crate::policies::auto_spacing::Config;
         Config {
             minimum_distance: self.get(AUTO_SPACING_MINIMUM_DISTANCE),
-            threat_reach: None,
+            bait_interval: self.get(AUTO_SPACING_BAIT),
+            adaptive: self.get(AUTO_SPACING_ADAPT) == 1.,
+            corner_pressure: self.get(AUTO_SPACING_CORNER) == 1.,
             margin: self.get(AUTO_SPACING_MARGIN),
             pressure: self.get(AUTO_SPACING_AGGRESSION) / 100.,
             poke: self.get(AUTO_SPACING_POKE) as u8,
@@ -197,6 +202,7 @@ impl Tuning {
             air_retreat_stick: self.get(AUTO_SPACING_AIR_RETREAT_STICK),
             escape_frames: self.get(AUTO_SPACING_RETREAT_FORECAST),
             fighter_kind: kind,
+            ..Config::BASE
         }
     }
     /// Convert fighter-local attack coverage once for ranking and selection.
@@ -206,6 +212,7 @@ impl Tuning {
         let mut config = self.auto_spacing(kind);
         config.engagement_range *= scale;
         config.engagement_height *= scale;
+        config.grab_range = self.live_auto_grab_range(kind, 0., scale);
         Some(config)
     }
 
@@ -284,6 +291,8 @@ impl Tuning {
     pub fn bounds(i: usize) -> (f32, f32, f32) {
         if Self::is_bool(i) { return (0., 1., 1.); }
         match i {
+            AUTO_SPACING_BAIT => (0., 120., 1.),
+            AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER => (0., 1., 1.),
             AUTO_SPACING_MARGIN => (0., 20., 0.5),
             AUTO_SPACING_POKE => (0., 2., 1.),
             AUTO_SPACING_AGGRESSION | AUTO_WALK_LEDGE_PERCENT | AUTO_WALK_SPACING_PERCENT => (0., 100., 1.),
@@ -332,7 +341,7 @@ impl Tuning {
         };
         let (lo, hi, _) = Self::bounds(i);
         if !value.is_finite() || !(lo..=hi).contains(&value)
-            || i == AUTO_SPACING_POKE && value.fract() != 0.
+            || matches!(i, AUTO_SPACING_POKE | AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER) && value.fract() != 0.
         {
             return Err(format!("{key}: must be {lo}..{hi}"));
         }

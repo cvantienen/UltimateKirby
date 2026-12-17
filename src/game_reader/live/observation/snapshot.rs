@@ -109,6 +109,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         .policy()
         .is_some_and(LedgeTrap::file_timeline_active);
 
+    let spacing = state.presentation.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held());
     ObservationNeeds {
         find_trump_edge: state
             .combat
@@ -116,7 +117,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
             .as_ref()
             .is_none_or(|trump| trump.needs_edge(trump_held))
             && trump_held,
-        observe_ledge: config.assist.enabled && state.combat.ledge_active,
+        observe_ledge: config.assist.enabled && (state.combat.ledge_active || spacing),
         preview_start: preview_selected && !file_ledge_timeline,
         continue_ledge_response: state
             .combat
@@ -135,11 +136,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
             .policy()
             .is_some_and(LedgeTrap::file_needs_ground),
         observe_trump: trump_held || state.combat.trump.as_ref().is_some_and(LedgeTrump::active),
-        observe_spacing: state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .is_some_and(|m| m.auto_spacing_held()),
+        observe_spacing: spacing,
         observe_guard: state.presentation.settings_menu.as_ref().is_some_and(|m| {
             m.auto_shield_active(state.combat.ledge_active, config.autopilot_shield)
         }),

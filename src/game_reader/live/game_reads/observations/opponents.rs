@@ -206,18 +206,23 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         use kirby_assist_core::fighters::{fighter_data, native_states::status as st};
         if matches!(status, st::ATTACK..=st::ATTACK_AIR | st::CATCH | st::CATCH_DASH | st::CATCH_TURN) {
             let kind = reads.fighter_kind(enemy);
-            let recovered = predictions.motion.is_some_and(|motion| {
-                let last = if status >= st::CATCH {
-                    fighter_data::ordinary_grab(kind, status).map(|grab| u16::from(grab.last))
+            predictions.actionable_in = predictions.motion.and_then(|motion| {
+                let remaining = predictions.actionable_in?;
+                if remaining <= 0. || motion.rate <= 0. { return None; }
+                let (last, total) = if status >= st::CATCH {
+                    let grab = fighter_data::ordinary_grab(kind, status)?;
+                    (u16::from(grab.last), None)
                 } else {
-                    fighter_data::fighter(kind).and_then(|fighter| fighter.move_for_motion(motion.kind))
-                        .and_then(|data| data.last_active())
+                    let data = fighter_data::fighter(kind)?.move_for_motion(motion.kind)?;
+                    (data.last_active()?, data.total)
                 };
-                last.is_some_and(|frame| motion.frame >= f32::from(frame) + 1.)
+                if motion.frame < f32::from(last) + 1. { return None; }
+                // The animation can outlast the move. Use the earlier deadline.
+                let deadline = total.map_or(remaining, |end| {
+                    remaining.min((f32::from(end) - motion.frame) / motion.rate)
+                });
+                (deadline > 0.).then_some(deadline)
             });
-            if !recovered {
-                predictions.actionable_in = None;
-            }
         }
         let target = Opponent {
             id,

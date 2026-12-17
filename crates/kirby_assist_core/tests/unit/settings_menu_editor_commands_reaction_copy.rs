@@ -97,7 +97,7 @@ fn button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_dela
         .iter()
         .position(|f| matches!(f, Field::Buttons(0)))
         .unwrap();
-    assert_eq!(tap(&mut e, DPAD_RIGHT), Some((true, false)));
+    assert_eq!(tap(&mut e, MAPPER_A), Some((true, false)));
     for i in 0..INPUT_BUTTONS.len() {
         e.modal = Some(Modal::Buttons { slot: 0, item: i });
         assert_eq!(tap(&mut e, MAPPER_A), Some((true, true)));

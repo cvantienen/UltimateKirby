@@ -108,7 +108,7 @@ fn picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay()
     let mut e = editor();
     e.focus_slot(KEY, 1);
     let before = e.compiled(KEY).unwrap();
-    assert_eq!(tap(&mut e, DPAD_RIGHT), Some((true, false)));
+    assert_eq!(tap(&mut e, MAPPER_A), Some((true, false)));
     assert!(matches!(e.modal, Some(Modal::Picker { slot: 1, .. })));
     assert_eq!(
         e.command_input(KEY, 0, 0),
@@ -127,7 +127,7 @@ fn picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay()
     for kind in 0..PRESETS.len() {
         assert!(all.contains(&kind));
     }
-    tap(&mut e, DPAD_RIGHT);
+    tap(&mut e, MAPPER_A);
     tap(&mut e, DPAD_RIGHT);
     tap(&mut e, MAPPER_B);
     assert_eq!(e.compiled(KEY).unwrap(), before);

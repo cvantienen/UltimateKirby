@@ -294,10 +294,6 @@ impl MenuSelection {
                     pad == DPAD_DOWN,
                 );
             }
-        } else if pad == DPAD_RIGHT {
-            self.confirm_mode_rule(presets);
-        } else if pad == DPAD_LEFT {
-            self.show_quick();
         }
         self.content_changed();
         true

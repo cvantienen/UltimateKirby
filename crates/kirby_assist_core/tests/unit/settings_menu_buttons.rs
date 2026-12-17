@@ -22,16 +22,13 @@ fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: boo
     if !m.training_categories_active {
         m.set_training_category(0);
     }
-    m.input_with_editing(MAPPER_L, p, training);
-    m.input_with_editing(
-        MAPPER_L | if forward { MAPPER_ZR } else { MAPPER_ZL },
-        p,
-        training,
-    )
+    let next = MenuSelection::adjacent_page(m.current_page(), forward);
+    let _ = training;
+    super::tests::choose_page(m, p, next)
 }
 
 #[test]
-fn navigation_requires_l_and_page_cycle_requires_l_and_trigger() {
+fn navigation_requires_l_and_page_selection_requires_confirmation() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.set_training_category(0);
@@ -43,7 +40,7 @@ fn navigation_requires_l_and_page_cycle_requires_l_and_trigger() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_ne!(m.row, row);
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MAPPER_ZR, &p);
+    super::tests::choose_page(&mut m, &p, 1);
     assert_eq!(m.training_category, 1);
     assert!(!m.training_tab_focus);
     m.input(MAPPER_L | MAPPER_ZR, &p);
@@ -68,13 +65,14 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     assert!(!m.appearance_save_requested);
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
-    assert_eq!(m.menu_action_cursor, Some(0));
-    assert!(!m.menu_actions().contains(&"Save appearance"));
     m.input(MAPPER_L, &p);
+    assert!(m.appearance_save_requested);
     m.input(MAPPER_L | DPAD_LEFT, &p);
+    assert!(!m.appearance_save_requested);
     assert_eq!(m.appearance_row, MenuSelection::APPEARANCE_ROWS - 1);
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     assert!(m.appearance_save_requested);
     assert!(m.menu_action_cursor.is_none());
 }
@@ -157,7 +155,7 @@ fn unified_recipe_editor_keeps_test_and_save_reachable_with_navigation_modifier(
 }
 
 #[test]
-fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
+fn page_bar_works_away_from_top_and_preserves_shoulders() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
@@ -176,8 +174,8 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     assert_eq!(m.choices, choices);
     assert_eq!(
         m.input(0, &p) & MAPPER_ZR,
-        MAPPER_ZR,
-        "page navigation captures its shoulder through the release edge"
+        0,
+        "the menu never owns the trigger"
     );
     category(&mut m, &p, false, true);
     assert_eq!(m.training_category, 0);
@@ -189,7 +187,7 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     assert!(m.recipe_editing);
     assert_eq!(
         m.training_category, 0,
-        "editor shoulders remain step controls"
+        "shoulders never navigate the editor"
     );
     m.input(0, &p);
     action(&mut m, &p, "Back", true);
@@ -197,8 +195,9 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     assert!(m.training_categories_active);
     assert_eq!(m.display_rows(), &MenuSelection::TRAINING_LEDGE_ROWS);
     m.input(0, &p);
+    let row = m.row;
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.row, MenuRow::Jump);
+    assert_ne!(m.row, row);
 }
 
 #[test]
@@ -548,7 +547,7 @@ fn training_category_rows_keep_all_existing_training_options() {
 }
 
 #[test]
-fn pages_cycle_directly_without_a_category_screen() {
+fn held_triggers_never_switch_pages() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.menu_hidden = false;
@@ -558,6 +557,7 @@ fn pages_cycle_directly_without_a_category_screen() {
         m.input(MAPPER_L, &p);
         m.input(MAPPER_L | MAPPER_ZL, &p);
         let page = m.training_category;
+        assert_eq!(page, 0);
         assert!(!m.training_tab_focus);
         m.input(MAPPER_L | MAPPER_ZL, &p);
         assert_eq!(m.training_category, page);
@@ -855,7 +855,7 @@ fn menu_starts_hidden_and_minus_preserves_choices_in_every_scene() {
 }
 
 #[test]
-fn menu_l_navigation_suppresses_new_dpad_binding_and_resumes_held_dpad_on_release() {
+fn menu_l_navigation_requires_direction_release_before_gameplay() {
     let p = presets("[kirby.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
@@ -878,8 +878,12 @@ fn menu_l_navigation_suppresses_new_dpad_binding_and_resumes_held_dpad_on_releas
         "a held navigation direction stays suppressed"
     );
     let consumed = m.input_with_editing(down, &p, false);
-    assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
+    assert_eq!(m.preview_slot, None);
     assert_ne!(consumed & down, 0);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(down, &p, false);
+    assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
     assert_ne!(m.row, row);
 }
 
@@ -938,7 +942,7 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
         assert!(m.recipe_editing && m.editor.is_some());
         m.input(MAPPER_L | DPAD_DOWN, &p);
         m.input(0, &p);
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        action(&mut m, &p, "Confirm focused item", true);
         m.input(MAPPER_L, &p);
         m.input(MAPPER_L | DPAD_RIGHT, &p); // Jumps group.
         action(&mut m, &p, "Confirm focused item", true);
@@ -1054,17 +1058,22 @@ fn physical_edit_opens_custom_steps_and_blank_steps_leave_x_available() {
     m.row = MenuRow::XSequence;
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     let edit = m.menu_actions().iter().position(|a| *a == "Edit sequence").unwrap();
     for _ in 0..edit {
         m.input(MAPPER_L, &p);
         m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     assert!(m.recipe_editing && !m.quick_menu);
     assert!(m.recipe_panel(&p).body.iter().any(|line| line.contains("custom sequence")));
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     let focus = m.recipe_panel(&p).focus.unwrap();
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);

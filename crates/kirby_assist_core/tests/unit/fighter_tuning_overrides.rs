@@ -6,6 +6,9 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     tuning.set("auto_spacing_margin", "1.5").unwrap();
     tuning.set("auto_spacing_aggression", "75").unwrap();
     tuning.set("auto_spacing_poke", "2").unwrap();
+    tuning.set("auto_spacing_corner_pressure", "0").unwrap();
+    tuning.set("auto_spacing_adaptive", "0").unwrap();
+    tuning.set("auto_spacing_bait_interval", "14").unwrap();
     tuning.set("auto_spacing_air_retreat_stick", "0").unwrap();
     tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
     tuning.set("auto_spacing_retreat_forecast", "6.5").unwrap();
@@ -15,6 +18,8 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
     assert_eq!((config.margin, config.pressure, config.poke), (1.5, 0.75, 2));
+    assert!(!config.corner_pressure && !config.adaptive);
+    assert_eq!(config.bait_interval, 14.);
     assert_eq!(config.air_retreat_stick, 0.);
     assert_eq!(config.engagement_height, 7.5);
     assert_eq!(config.escape_frames, 6.5);

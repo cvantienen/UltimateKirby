@@ -870,7 +870,7 @@ impl MenuSelection {
                 .collect();
             format!("{base} copy")
         } else {
-            format!("New option {}", serial + 1)
+            format!("{} sequence {}", Self::QUICK_ROWS[slot as usize].label(), serial + 1)
         };
         self.catalog_mut().drafts.insert(
             (slot as usize, next),

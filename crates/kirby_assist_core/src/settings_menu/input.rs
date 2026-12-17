@@ -21,7 +21,7 @@ mod editor_commands {
         ) -> Option<u32> {
             let slot = self.row.slot()?;
             let key = (slot as usize, self.choices[slot as usize]);
-            if slot.is_button() && s.pad == DPAD_RIGHT && s.pad_pressed()
+            if slot.is_button() && s.pressed & MAPPER_A != 0
                 && self.choice_builtin(presets, slot, key.1).is_some()
             {
                 self.changed();
@@ -150,7 +150,7 @@ mod editor_commands {
             let mut edited = false;
             if let Some(editor) = self.editor.as_mut() {
                 if s.pad & DPAD_SIDES != 0 {
-                    edited = (s.pad_pressed() || editor.repeatable(key))
+                    edited = !editor.picker_field(key) && (s.pad_pressed() || editor.repeatable(key))
                         && editor.adjust(key, s.pad == DPAD_RIGHT);
                 } else {
                     editor.navigate(key, s.pad == DPAD_DOWN);
@@ -161,7 +161,7 @@ mod editor_commands {
                 self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
                 self.changed();
             } else {
-                self.view_changed();
+                self.content_changed();
             }
         }
     }
@@ -377,8 +377,7 @@ impl Sample {
 }
 
 impl MenuSelection {
-    /// Minus toggles visibility. Hold L for D-pad navigation, ZL previous page,
-    /// ZR next page, and R3 action-selector toggle.
+    /// Hold L to navigate. Tap R3 to select, hold it for pages.
     pub fn input(&mut self, buttons: u32, presets: &MenuPresets) -> u32 {
         self.input_with_editing(buttons, presets, true)
     }
@@ -404,7 +403,7 @@ impl MenuSelection {
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
         let mask = self.input_menu_sample(buttons, presets, allow_editing, allow_editing && allow_preview);
         if navigating {
-            let mask = mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR | MAPPER_MINUS);
+            let mask = mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS);
             self.binding_layout.binding_ownership(mask)
         } else {
             mask
@@ -431,16 +430,15 @@ impl MenuSelection {
         self.capture_binding_input(buttons, presets);
         if was_navigation_modifier
             && self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) == 0
-            && self.binding_physical & MAPPER_DPAD_BUTTONS != 0
         {
             let held_dpad = self.binding_physical & MAPPER_DPAD_BUTTONS;
-            self.binding_pressed |= held_dpad;
-            self.binding_ready |= held_dpad;
-            self.pad_quarantine &= !held_dpad;
+            self.pad_quarantine |= self.binding_layout.binding_ownership(held_dpad);
+            self.binding_ready &= !held_dpad;
         }
         let native = self.native_buttons(buttons);
-        let buttons = if !self.menu_hidden && self.binding_physical & MAPPER_L != 0
-            || buttons & MAPPER_MINUS != 0
+        let buttons = if !self.menu_hidden && self.binding_physical & MAPPER_L != 0 {
+            self.binding_physical & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
+        } else if buttons & MAPPER_MINUS != 0
         {
             self.binding_physical
                 & (MAPPER_L
@@ -449,7 +447,7 @@ impl MenuSelection {
                     | MAPPER_MINUS
                     | MAPPER_PLUS
                     | EDITOR_OWNED_BUTTONS)
-        } else if self.menu_hidden && buttons & MAPPER_MINUS == 0 {
+        } else if self.menu_hidden {
             native
         } else {
             buttons
@@ -458,11 +456,6 @@ impl MenuSelection {
         if permission_changed {
             self.content_changed();
         }
-        let buttons = if !self.menu_hidden && buttons & MAPPER_L != 0 {
-            buttons & !(EDITOR_OWNED_BUTTONS & !(MAPPER_ZL | MAPPER_ZR))
-        } else {
-            buttons
-        };
         let mut s = self.begin_sample(buttons, allow_editing, cancel_editor || cancel_preview);
         if s.toggled {
             self.toggle_menu();
@@ -471,13 +464,10 @@ impl MenuSelection {
         if s.navigation {
             self.pad_quarantine |= s.pad;
         }
-        if let Some(mask) = self.page_cycle_input(&s) {
-            return mask | s.quarantined;
-        }
-        if s.quarantined & (MAPPER_ZL | MAPPER_ZR) != 0 {
-            return s.consume(
-                s.quarantined | self.pad_quarantine | if s.navigation { MAPPER_L } else { 0 },
-            );
+        if !s.navigation || s.toggled {
+            self.page_hold = None;
+        } else if let Some(mask) = self.toolbar_input(presets, &s) {
+            return mask;
         }
         if !s.navigation && !s.toggled {
             if self.quick_menu
@@ -490,16 +480,6 @@ impl MenuSelection {
             let bound = self.process_bindings(presets, s.buttons, s.pressed, true, s.quarantined);
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
             return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
-        }
-        if s.navigation && !s.toggled && s.pad == 0 && s.pressed & MENU_STICK_CLICK != 0 {
-            self.menu_action_cursor = self.menu_action_cursor.is_none().then_some(0);
-            self.hold.reset();
-            self.content_changed();
-            self.pad_quarantine |= MENU_STICK_CLICK;
-            return s.consume(MAPPER_L);
-        }
-        if let Some(mask) = self.menu_actions_input(presets, &s) {
-            return mask;
         }
         if let Some(mask) = self.navigation_command_input(presets, &s) {
             return mask;
@@ -520,7 +500,7 @@ impl MenuSelection {
                 self.process_bindings(presets, s.buttons, s.pressed, !s.toggled, s.quarantined);
             return s.consume(bound | s.quarantined | self.pad_quarantine);
         }
-        if let Some(mask) = self.appearance_input(s.buttons, s.pressed, s.pad) {
+        if let Some(mask) = self.appearance_input(s.pressed, s.pad) {
             return mask;
         }
         if let Some(mask) = self.tuning_input(&s) {
@@ -555,13 +535,6 @@ impl MenuSelection {
         );
         if s.editing && self.quick_menu {
             return self.quick_page_input(presets, &s, bound);
-        }
-        if self.recipe_editing && s.allow_editing && !s.toggled && s.pad_pressed()
-            && s.pad & DPAD_SIDES != 0
-        {
-            if let Some(mask) = self.editor_command_input(presets, &s) {
-                return mask;
-            }
         }
         self.page_input(presets, &s, bound)
     }
@@ -618,12 +591,11 @@ impl MenuSelection {
         self.button_latch &= self.binding_layout.binding_ownership(self.binding_physical);
         self.passthrough_directions &= buttons;
         let previous = self.previous.unwrap_or(buttons);
-        let mut pressed = buttons & !previous;
+        self.navigation_blocked &= buttons;
         if buttons & MAPPER_L != 0 && previous & MAPPER_L == 0 {
-            // L deliberately resumes held navigation, except directions carried
-            // out of passthrough: those require a real physical release first.
-            pressed |= buttons & MAPPER_DPAD_BUTTONS & !self.passthrough_directions;
+            self.navigation_blocked |= buttons & previous & MAPPER_DPAD_BUTTONS;
         }
+        let pressed = buttons & !previous & !self.navigation_blocked;
         self.previous = Some(buttons);
         let navigation = self.menu_navigation();
         let directions = if navigation { MAPPER_DPAD_BUTTONS } else { 0 };
@@ -633,7 +605,7 @@ impl MenuSelection {
             buttons,
             pressed,
             directions,
-            pad: buttons & directions,
+            pad: buttons & directions & !self.navigation_blocked,
             quarantined,
             toggled: menu_toggle_pressed(buttons, pressed),
             editing: false,
@@ -671,10 +643,7 @@ impl MenuSelection {
         let repeat = self
             .hold
             .step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if s.pressed & MAPPER_B != 0 {
-            self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
-            self.open_page(MenuRow::LedgePage);
-        } else if !s.toggled && (s.pad_pressed() || repeat) {
+        if !s.toggled && (s.pad_pressed() || repeat) {
             if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
                 let steps = Self::navigation_steps(s.buttons);
                 let initial_row = self.tuning_row;

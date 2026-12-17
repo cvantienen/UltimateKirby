@@ -151,7 +151,6 @@ mod full {
         igPopTextWrapPos();
     }
     include!("../../../src/live/settings_menu/presentation.rs");
-    pub fn page_controls() -> &'static CStr { PAGE_CONTROLS }
     pub unsafe fn detail(detail: &view::Detail) {
         igBegin(
             c"##detail_test".as_ptr(),
@@ -198,10 +197,12 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
     if matches!(label, "Save appearance" | "Restore appearance defaults") {
         m.appearance_row = if label == "Save appearance" { 13 } else { 12 };
         input(m, p, MAPPER_L, training);
-        input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
+        input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+        input(m, p, MAPPER_L, training);
         return;
     }
     let label = match label {
+        "Back" if m.recipe_editing && !m.managing() && m.editor_tool_title().is_none() => "Close editor",
         "Categories" => "Back",
         "Button bindings" => "Go to Buttons",
         "Assist settings" => "Go to Assistance",
@@ -210,9 +211,15 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
     input(m, p, 0, training);
     input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
     input(m, p, MAPPER_L, training);
+    for _ in 0..2 {
+        if m.menu_actions().contains(&label) { break; }
+        input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
+        input(m, p, MAPPER_L, training);
+    }
     let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
     m.menu_action_cursor = Some(cursor);
-    input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
+    input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+    input(m, p, MAPPER_L, training);
 }
 
 fn is_context(snapshot: &Snapshot, text: &str) -> bool {

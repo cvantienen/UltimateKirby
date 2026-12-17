@@ -48,7 +48,7 @@ fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
     }
 }
 fn choose_short_hop(menu: &mut MenuSelection, presets: &MenuPresets) {
-    tap(menu, presets, DPAD_RIGHT);
+    run_action(menu, presets, "Confirm focused item");
     for _ in 0..4 {
         tap(menu, presets, DPAD_LEFT);
     }
@@ -208,7 +208,7 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
         let index = m.choices[0];
         let choice = m.choice(presets, PresetSlot::Neutral, index).unwrap();
         assert!(choice.allow_new);
-        assert!(choice.name.starts_with("New option"));
+        assert!(choice.name.starts_with("Neutral sequence"));
         assert!(
             !m.ledge_held(0) && m.preview_slot.is_none(),
             "a new recipe is idle until held or explicitly previewed"

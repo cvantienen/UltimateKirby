@@ -281,8 +281,21 @@ pub(super) unsafe fn collect_spacing(
             || game::cancel_enabled(p.object));
     let walking = available && target.is_some()
         && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND;
+    if let Some(enemy) = target.filter(|enemy| walking && spacing_config.corner_pressure
+        && enemy.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+        && (enemy.position[1] - position[1]).abs() <= 3.
+        && (enemy.position[0] - position[0]).abs() <= 60.)
+    {
+        let side = (enemy.position[0] - position[0]).signum();
+        let origin = game::Vector2 { x: enemy.position[0] + side * 8., y: enemy.position[1] + 2. };
+        let down = game::Vector2 { x: 0., y: -6. };
+        spacing_config.cornered = game::ray_check(p.object, &origin, &down, true) == 0;
+    }
     let mut context = GameplayContext {
         held: true,
+        can_grab: ground_ready && target.is_some() && spacing_config.grab_range > 0.
+            && game::transition_enabled(p.object,
+                kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH),
         ground_brake: walking.then(|| p.reads.ground_brake(p.object)).flatten(),
         walk_stick: walking.then(|| p.reads.walk_limit(p.object)).flatten(),
         position,

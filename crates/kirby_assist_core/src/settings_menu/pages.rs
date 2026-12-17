@@ -104,6 +104,7 @@ impl MenuSelection {
         Self::PAGE_ORDER.iter().position(|&page| page == category).unwrap_or(0)
     }
 
+    #[cfg(test)]
     pub(super) fn adjacent_page(category: u8, forward: bool) -> u8 {
         Self::PAGE_ORDER[cycle(Self::page_position(category), Self::PAGE_ORDER.len(), forward)]
     }
@@ -141,10 +142,6 @@ impl MenuSelection {
         }
     }
 
-    pub(super) fn cycle_menu_page(&mut self, forward: bool) {
-        let category = self.current_page();
-        self.set_training_category(Self::adjacent_page(category, forward));
-    }
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// Physical L is the sole menu-navigation modifier.
@@ -202,11 +199,19 @@ impl MenuSelection {
 
     /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
+        let current = self.current_page() as usize;
+        if current < self.page_rows.len() && !self.recipe_editing && !self.managing() && !self.assist_rule_page() {
+            self.page_rows[current] = Some(self.row);
+            if self.tuning_page { self.page_tuning_row = self.tuning_row; }
+        }
+        self.navigation_blocked |= self.binding_physical & MAPPER_DPAD_BUTTONS;
         if self.restore_mode_choices().is_some() {
             self.binding_roles_stamp = None;
         }
         self.close_tools();
+        self.page_hold = None;
         self.menu_action_cursor = None;
+        self.command_group = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.battle_log_section = 0;
@@ -227,7 +232,7 @@ impl MenuSelection {
             _ => MenuRow::Neutral,
         };
         if self.tuning_page {
-            self.tuning_row = self.tuning_visible_index(0);
+            self.tuning_row = self.tuning_visible_index(self.page_tuning_row);
         } else if let Some(row) = self
             .display_rows()
             .iter()
@@ -235,6 +240,9 @@ impl MenuSelection {
             .find(|row| self.row_visible(*row))
         {
             self.row = row;
+        }
+        if let Some(row) = self.page_rows[self.training_category as usize] {
+            if self.row_visible(row) { self.row = row; }
         }
         self.content_changed();
     }

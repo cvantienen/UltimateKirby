@@ -15,6 +15,7 @@ pub(super) enum Modal {
     Copy { group: usize, item: usize },
     /// `Tools` option in the `Modal` Smash policy state.
     Tools { slot: usize, item: usize },
+    Delete { slot: usize },
     /// `Picker` option in the `Modal` Smash policy state.
     Picker {
         slot: usize,
@@ -51,8 +52,8 @@ const PASTE_AFTER: usize = 10;
 const NO_ROOM: &str = "All 32 slots are occupied; remove a step first";
 /// `GROUPS` is a configuration value used by the Smash runtime.
 pub(super) const GROUPS: &[&str] = &[
-    "Attacks / aerials / tilts",
-    "Jumps / jump attacks",
+    "Attacks",
+    "Jumps",
     "Specials",
     "Shield / dodge / grab",
     "Movement / facing",
@@ -218,6 +219,7 @@ impl RecipeEditor {
             Modal::Copy { group, .. } => COPY_GROUPS[group],
             Modal::Tools { .. } => "Step tools",
             Modal::Buttons { .. } => "Button combination",
+            Modal::Delete { .. } => "Delete step?",
         })
     }
 
@@ -227,6 +229,7 @@ impl RecipeEditor {
             Some(Modal::Copy { .. }) => "Copy selected sequence",
             Some(Modal::Tools { item, .. }) => TOOLS[item],
             Some(Modal::Buttons { .. }) => "Toggle selected button",
+            Some(Modal::Delete { .. }) => "Delete step",
             None => "Apply selection",
         }
     }
@@ -299,13 +302,11 @@ impl RecipeEditor {
         true
     }
     fn undo_edit(&mut self, key: (usize, usize)) -> bool {
-        if !self.undo.as_ref().is_some_and(|u| u.0 == key) {
+        let Some(index) = self.undo.iter().rposition(|u| u.0 == key) else {
             self.last_edit = Some("No previous edit for this recipe".into());
             return false;
-        }
-        let Some(snapshot) = self.undo.take() else {
-            return false;
         };
+        let Some(snapshot) = self.undo.remove(index) else { return false; };
         let Some(current) = self.recipes.get_mut(&key) else {
             return false;
         };
@@ -385,9 +386,10 @@ impl RecipeEditor {
         if let Some(modal) = self.modal {
             return self.modal_input(key, modal, buttons, pressed);
         }
-        if pressed & (DPAD_LEFT | DPAD_RIGHT) == 0 {
+        if pressed & MAPPER_A == 0 {
             return None;
         }
+        self.compact_steps = false;
         match self.focused_field(key)? {
             Field::Buttons(slot) => self.open(Modal::Buttons { slot, item: 0 }),
             Field::Kind(slot) => self.open_picker(key, slot),
@@ -395,6 +397,18 @@ impl RecipeEditor {
         }
         Some((true, false))
     }
+    pub(in crate::settings_menu) fn tool_available(&self, key: (usize, usize), name: &str) -> bool {
+        let Some(r) = self.recipes.get(&key) else { return false; };
+        let slot = self.selected_slot(key).unwrap_or(0);
+        match name {
+            "Move up" => slot > 0,
+            "Move down" => slot + 1 < usize::from(r.sequence.len),
+            "Undo last edit" => self.undo.iter().any(|u| u.0 == key),
+            "Paste step before" | "Paste step after" => self.step_clipboard.is_some(),
+            _ => true,
+        }
+    }
+
     pub(in crate::settings_menu) fn apply_tool(
         &mut self,
         key: (usize, usize),
@@ -402,6 +416,10 @@ impl RecipeEditor {
     ) -> Option<bool> {
         let item = TOOLS.iter().position(|&label| label == name)?;
         let slot = self.selected_slot(key)?;
+        if item == DELETE {
+            self.open(Modal::Delete { slot });
+            return Some(false);
+        }
         self.tools_modal(key, slot, item, true, 0)
             .map(|(_, edited)| edited)
     }
@@ -451,6 +469,11 @@ impl RecipeEditor {
             return Some((false, false));
         }
         match modal {
+            Modal::Delete { slot } => {
+                let changed = confirm && self.structural(key, slot, DELETE);
+                if changed { self.dismiss(); }
+                Some((confirm, changed))
+            }
             Modal::Buttons { slot, item } => {
                 let item = step_item(item, INPUT_BUTTONS.len(), nav);
                 let toggle = confirm || nav & (DPAD_LEFT | DPAD_RIGHT) != 0;
@@ -632,6 +655,9 @@ impl RecipeEditor {
         let r = self.recipes.get(&key)?;
         let mut panel = RecipePanel::default();
         match modal {
+            Modal::Delete { slot } => {
+                panel.body.push(format!("Delete step {}: {}?", slot + 1, action_name(r, slot)));
+            }
             Modal::Buttons { slot, item } => buttons_panel(&mut panel, r, slot, item),
             Modal::Copy { group, item } => self.copy_panel(&mut panel, group, item),
             Modal::Tools { slot, item } => tools_panel(&mut panel, r, slot, item),
@@ -640,9 +666,6 @@ impl RecipeEditor {
         if let Some(message) = &self.last_edit {
             panel.footer.push(message.clone());
         }
-        panel
-            .footer
-            .push("Hold L + R3 for confirm, back, test and save".into());
         Some(panel)
     }
     /// Copies the panel.

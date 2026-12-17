@@ -96,8 +96,9 @@ fn panel_size_remains_independent_of_font_and_inside_screen() {
                 v.scale = scale;
                 let size = v.panel_size(width, height);
                 assert!(size[0] >= previous[0] && size[1] >= previous[1]);
-                assert!(size[0] < width && size[1] < height);
-                assert_eq!(size, [680.0 * width / 1280.0, 560.0 * height / 720.0]);
+                assert!(size[0] <= width && size[1] <= height);
+                assert_eq!(size, [(680.0 * width / 1280.0 * scale as f32 / 100.0).max(240.0_f32.min(width)).min(width), (560.0 * height / 720.0 * scale as f32 / 100.0).max(300.0_f32.min(height)).min(height)]);
+                assert_eq!(v.font_size(height), text_size as f32 * (height / 720.0).clamp(0.65, 3.0));
                 previous = size;
             }
         }
@@ -123,7 +124,7 @@ fn narrow_dimensions_survive_validation_saving_and_controller_adjustments() {
     assert_eq!(m.appearance.width, 240);
     let saved = Appearance::parse(&m.appearance.to_toml().unwrap()).unwrap();
     assert_eq!(saved.panel_size(1280.0, 720.0)[0], 240.0);
-    assert_eq!(saved.panel_size(640.0, 360.0)[0], 120.0);
+    assert_eq!(saved.panel_size(640.0, 360.0)[0], 240.0);
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
     assert_eq!(m.appearance.width, 260);
@@ -134,6 +135,7 @@ fn narrow_dimensions_survive_validation_saving_and_controller_adjustments() {
 fn ordered_appearance_fields_adjust_the_displayed_setting() {
     let p = MenuPresets::default();
     let mut m = MenuSelection::new(&p);
+    m.appearance_advanced = true;
     m.menu_hidden = false;
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     for (row, label) in [
@@ -161,6 +163,30 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
         }
         assert!(!m.appearance_save_requested);
     }
+}
+
+#[test]
+fn basic_appearance_skips_advanced_rows_and_preserves_their_values() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    m.menu_hidden = false;
+    m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    m.appearance.position_x = 80;
+    assert_eq!(m.appearance_panel().body.len(), 9);
+    m.appearance_row = 5;
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_eq!(m.appearance_row, 11);
+    assert_eq!(m.appearance_panel().focus, Some(6));
+    m.set_appearance_advanced(true);
+    assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
+    m.appearance_row = 6;
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    assert_eq!(m.appearance.position_x, 90);
+    m.set_appearance_advanced(false);
+    assert_eq!(m.appearance.position_x, 90);
+    assert_eq!(m.appearance_panel().body.len(), 9);
 }
 
 #[test]

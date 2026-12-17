@@ -10,6 +10,8 @@ Kirby Assist is an input-only Skyline plugin for Super Smash Bros. Ultimate. It 
 | [Assist features](docs/ASSISTS.md) · [Fighters](docs/FIGHTERS.md) | Check activation and fighter-specific support |
 | [Workbench](docs/WORKBENCH.md) · [Build](docs/BUILD.md) · [Development](docs/DEVELOPMENT.md) | Work locally, inspect recordings, or change the code |
 
-Press **Minus** to open the menu. Hold **L** to navigate, then press **R3** for Actions. Use **Open rule list** to edit reactions. Local menus support editing and saving, and live sequence tests require active Training gameplay.
+Press **Minus** to open or close the menu, including while saving. Hold **L** to navigate: D-pad Up/Down selects, Left/Right adjusts, and ZL/ZR changes pages. Release held directions before switching between navigation and gameplay; navigation held during a save must also be released before it resumes. Pages remember their selection. **R3** opens a compact command list; editor commands are grouped into **Sequence**, **Step**, and **More**. **Sequence → Steps** shows a compact step list, and **Sequence settings** jumps to global settings. Step deletion requires confirmation; Undo retains up to 16 edits. Use **Open rule list** to edit reactions. Local menus support editing and saving, and live sequence tests require active Training gameplay.
+
+The menu and editor respect the same window dimensions. **UI scale** adjusts panel dimensions and spacing; **Text size** independently adjusts the font. Minimum on-screen dimensions preserve readability. Appearance starts with basic controls; **R3 → Advanced appearance** exposes detailed placement and surface settings.
 
 Start with `sd:/ultimate/kirby_assist/configs.toml` and independent `fighters/<profile>.toml` files below the same directory. [Configuration layout](docs/SETTINGS_REFERENCE.md#files-and-precedence)

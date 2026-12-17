@@ -539,7 +539,9 @@ impl ProposalMetadata {
         situation: i32,
         fresh: bool,
     ) -> Option<[f32; 2]> {
-        if owner == Some(Owner::Spacing) && output.owned & MAPPER_A == 0 {
+        if owner == Some(Owner::Spacing) && output.owned & MAPPER_A == 0
+            && output.requested & MAPPER_R == 0
+        {
             return None;
         }
         if situation == crate::fighters::native_states::situation::GROUND

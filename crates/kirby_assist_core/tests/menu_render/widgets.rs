@@ -456,9 +456,9 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     assert!(!text.iter().any(|line| line == "REACTIONS"));
     assert!(text.iter().any(|line| line.contains("Auto Walk")));
     let controls = snapshot.control_legend().to_str().unwrap();
-    assert!(controls.contains("Hold L: Up/Down"));
+    assert!(controls.contains("Hold L | Up/Down"));
     assert!(controls.contains("R3 commands"));
-    assert!(text.iter().any(|line| line.contains("ZL/ZR: change page")));
+    assert!(!text.iter().any(|line| line.contains("ZL/ZR: change page")));
 }
 
 #[test]

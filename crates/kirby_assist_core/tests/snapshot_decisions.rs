@@ -410,14 +410,17 @@ fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
     config.assist.sequence_overrides[PresetSlot::Neutral as usize] = Some(
         Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=a:3").unwrap().entries()[0].sequence,
     );
-    for (owner, receipt) in [(Owner::RollRead, false), (Owner::Safety, false), (Owner::RollRead, true)] {
+    for (owner, receipt) in [(Owner::RollRead, false), (Owner::Safety, false), (Owner::RollRead, true),
+        (Owner::Spacing, false), (Owner::Spacing, true)] {
         let (mut state, publication) = ready_state();
         if receipt {
             state.combat.grab_handoff.mapped(5, Some(owner), true, true, true);
         }
-        state.combat.ledge_active = true;
+        state.combat.ledge_active = owner != Owner::Spacing;
         state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
         let mut captured = snapshot(&config);
+        captured.context.policy.spacing_held = owner == Owner::Spacing;
+        captured.context.needs.observe_ledge = true;
         captured.facts.ledge.observation = Some((GameplayContext {
             gameplay: true, held: true, can_act: true, can_control: true,
             facing: 1., motion_kind: 1, motion_rate: 1., ..Default::default()
@@ -643,6 +646,47 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
         });
     state.combat.ledge_active = true;
     (state, publication)
+}
+
+#[test]
+fn spacing_grab_uses_one_receipt_and_does_not_queue_a_second_input() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::shared::native_input::MAPPER_R;
+    let config = Config::default();
+    let (mut state, mut publication) = guard_state(&config);
+    state.combat.ledge_active = false;
+    state.delivery.action_owner.observe_manual(0, [0.; 4]);
+    let mut step = snapshot(&config);
+    step.context.policy.spacing_held = true;
+    let mut cfg = step.context.policy.analysis_settings.live_spacing(6, 1.).unwrap();
+    cfg.grab_range = 12.;
+    let own = GameplayContext { gameplay: true, can_grab: true, can_control: true,
+        facing: 1., situation: situation::GROUND, status: status::WAIT, ..Default::default() };
+    let foe = Opponent { id: 8, position: [8., 0.], status: status::GUARD,
+        situation: situation::GROUND, vulnerable: true, vulnerable_in: Some(0.),
+        actionable_in: Some(0.), attack_active: Some(false), ..Default::default() };
+    step.facts.spacing_observation = Some((cfg, own, Some(foe)));
+    decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+    assert_eq!(state.combat.spacing.output().controller.requested, MAPPER_R);
+    // Release L before delivery while the same shield is still in reach.
+    // Re-enter, deliver once, then suppress repeats through the receipt.
+    for (held, pending) in [(false, false), (true, false), (true, true), (false, true)] {
+        if pending && !state.combat.grab_handoff.pending() {
+            state.combat.grab_handoff.mapped(publication.tick, Some(Owner::Spacing), true, true, true);
+        }
+        step.context.policy.spacing_held = held;
+        publication.tick += 1;
+        state.delivery.raw_tick = publication.tick;
+        step.provenance.input_tick = publication.tick;
+        publication.snapshot.update += 1;
+        step.provenance.id = publication.snapshot;
+        decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+        assert_eq!(state.combat.grab_handoff.pending(), pending);
+        assert_eq!(state.combat.spacing.output().controller.requested,
+            if held && !pending { MAPPER_R } else { 0 });
+        assert_eq!(state.survival.oos.output().requested, 0);
+    }
 }
 
 #[test]

@@ -1273,3 +1273,130 @@ fn fighter_pokes_and_pressure_do_not_disable_verified_punishes() {
     }
     assert!(spacing.sample(3, true, passive, c, enemy(18., 0.)).attack);
 }
+
+#[test]
+fn spacing_grab_closes_on_shield_and_aborts_without_readiness() {
+    use crate::fighters::fighter_kinds::{KIRBY, LUCINA};
+    for kind in [KIRBY, LUCINA] {
+        let cfg = Config { fighter_kind: kind, grab_range: 12., threat_reach: Some(22.), ..config() };
+        let c = GameplayContext { can_grab: true, ..walking() };
+        let mut spacing = Spacing::default();
+        let shield = Opponent { status: status::GUARD, ..neutral(18., 0.) };
+        assert!(spacing.sample(1, true, cfg, c, Some(shield)).controller.stick.unwrap()[0] > 0.);
+        let near = Opponent { position: [10., 0.], ..shield };
+        let grab = spacing.sample(2, true, cfg, c, Some(near));
+        assert_eq!(grab.controller.requested, MAPPER_R);
+        assert_eq!(grab.controller.owned & MAPPER_A, 0);
+        assert_eq!(grab.controller.stick, Some([0.; 2]));
+        assert!(!grab.attack);
+        for enemy in [Opponent { position: [-10., 0.], ..near },
+            Opponent { velocity: [1., 0.], ..near },
+            Opponent { vulnerable: false, ..near },
+            Opponent { status: status::ESCAPE_F, ..near },
+            Opponent { attack_active: None, ..near },
+            Opponent { situation: situation::AIR, ..near }] {
+            assert_eq!(spacing.sample(3, true, cfg, c, Some(enemy)).controller.requested, 0);
+        }
+        for blocked in [GameplayContext { can_grab: false, ..c },
+            GameplayContext { stopped: true, ..c }, GameplayContext { shield_threat: true, ..c }] {
+            assert_eq!(spacing.sample(4, true, cfg, blocked, Some(near)).controller.requested, 0);
+        }
+    }
+}
+
+#[test]
+fn adaptive_baits_follow_native_progress_and_expire_on_target_change() {
+    let cfg = Config { bait_interval: 8., threat_reach: Some(20.), ..config() };
+    let mut spacing = Spacing::default();
+    let target = neutral(22., 0.);
+    let pose = |frame| GameplayContext { motion_kind: 1, motion_rate: 1., motion_frame: frame,
+        ..walking() };
+    for poll in 0..25 {
+        let out = spacing.sample(poll, true, cfg, pose(1.), Some(target));
+        assert_eq!(out, Output::default());
+    }
+    for frame in 2..=9 {
+        let step = spacing.sample(25 + frame, true, cfg, pose(frame as f32), Some(target));
+        assert_eq!(step.controller.stick.is_some(), frame == 9);
+        if frame == 9 { assert!(step.controller.stick.unwrap()[0] < 0.); }
+    }
+    let next = Opponent { id: 42, ..target };
+    assert_eq!(spacing.sample(35, true, cfg, pose(10.), Some(next)), Output::default());
+    let mut history = Pressure::default();
+    let mut base = cfg;
+    for status in [status::DASH, status::RUN, status::WAIT, status::DASH] {
+        history.observe(&mut base, pose(1.), Opponent { status, ..target });
+    }
+    assert_eq!(base.margin, cfg.margin + 1.);
+    let mut fixed = Config { adaptive: false, ..cfg };
+    history.observe(&mut fixed, pose(1.), target);
+    assert_eq!(fixed.margin, cfg.margin);
+}
+
+#[test]
+fn roster_replay_checks_every_pair_and_never_claims_late_contact() {
+    use crate::fighters::fighter_data;
+    use crate::fighters::fighter_tuning::Tuning;
+    let c = GameplayContext { input_delay: 2., can_grab: true, ..walking() };
+    let mut attempts = 0;
+    for fighter in fighter_data::all() {
+        let mut cfg = Tuning::default().live_spacing(fighter.kind, 1.).unwrap();
+        for foe in fighter_data::all() {
+            cfg.threat_reach = Some(fighter_data::spacing_reach(foe.kind, status::ATTACK_LW3, true));
+            let duration = fighter_data::named_move(foe.kind, "Down Tilt")
+                .and_then(|data| data.total?.checked_sub(data.last_active()? + 1)).map(f32::from);
+            let target = Opponent { status: status::ATTACK_LW3, actionable_in: duration,
+                ..neutral(8., 0.) };
+            let out = Spacing::default().sample(1, true, cfg, c, Some(target));
+            if out.attack {
+                let hit = attack_contact(cfg, c, target, out.right_stick).unwrap();
+                assert!(hit.in_frames < duration.unwrap());
+                attempts += 1;
+                for direction in [[0., 1.], [0., -1.], [1., 0.], [-1., 0.]] {
+                    if let Some(other) = attack_contact(cfg, c, target, direction) {
+                        assert!(hit.in_frames <= other.in_frames);
+                    }
+                }
+            } else if out.controller.requested == MAPPER_R {
+                let grab = fighter_data::ordinary_grab(fighter.kind, status::CATCH).unwrap();
+                assert!(f32::from(grab.first) + c.input_delay < duration.unwrap());
+            }
+            let blocked = GameplayContext { shield_threat: true, ..c };
+            assert_eq!(Spacing::default().sample(1, true, cfg, blocked, Some(target)), Output::default());
+        }
+    }
+    assert!(attempts > fighter_data::all().len());
+}
+
+#[test]
+fn aerial_crossing_requires_known_recovery_and_existing_momentum() {
+    let cfg = config();
+    let c = GameplayContext { velocity: [2., 0.], ..context(true) };
+    let foe = Opponent { status: status::ATTACK_LW3, actionable_in: Some(25.), ..neutral(5., 0.) };
+    let out = Spacing::default().sample(1, true, cfg, c, Some(foe));
+    assert!(out.attack);
+    assert_eq!(out.controller.stick, Some([1., 0.]));
+    for unsafe_foe in [Opponent { attack_active: Some(true), ..foe },
+        Opponent { actionable_in: None, ..foe }] {
+        let out = Spacing::default().sample(2, true, cfg, c, Some(unsafe_foe));
+        assert!(!out.attack);
+        assert_eq!(out.controller.stick, Some([-1., 0.]));
+    }
+}
+
+#[test]
+fn descending_target_only_draws_a_step_with_support_and_a_clear_landing() {
+    use crate::shared::observations::gameplay::AirPhysics;
+    let target = Opponent { status: status::FALL, situation: situation::AIR,
+        position: [32., 7.], velocity: [-1., -2.], air_physics: AirPhysics::new(0.1, 2.),
+        ..neutral(32., 0.) };
+    let c = walking();
+    let cfg = Config { threat_reach: Some(20.), ..config() };
+    let out = Spacing::default().sample(1, true, cfg, c, Some(target));
+    assert!(out.controller.stick.unwrap()[0] > 0.);
+    let edge = GameplayContext { safe_ground: [true, false], ..c };
+    assert_eq!(Spacing::default().sample(1, true, cfg, edge, Some(target)), Output::default());
+    let crossing = Opponent { velocity: [-5., -2.], ..target };
+    let out = Spacing::default().sample(1, true, cfg, c, Some(crossing));
+    assert!(out.controller.stick.is_none_or(|s| s[0] <= 0.));
+}

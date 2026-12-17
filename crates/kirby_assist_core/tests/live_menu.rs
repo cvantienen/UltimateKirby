@@ -52,20 +52,16 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
     selection.input(0, presets);
     selection.input(MAPPER_ZL, presets);
     assert_eq!(selection.training_category, 0, "pages require held L");
-    let mut pages = Vec::new();
-    for _ in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+    for page in MenuSelection::PAGE_ORDER {
+        selection.training_tab_focus = true;
+        selection.tab_cursor = page;
         selection.input(MAPPER_L, presets);
-        let mask = selection.input(MAPPER_L | MAPPER_ZR, presets);
-        assert_ne!(mask & MAPPER_ZR, 0);
+        let mask = selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+        assert_ne!(mask & MENU_STICK_CLICK, 0);
+        selection.input(MAPPER_L, presets);
+        assert_eq!(selection.training_category, page);
         assert!(!selection.training_tab_focus);
-        assert!(selection.menu_action_cursor.is_none());
-        pages.push(selection.training_category);
     }
-    assert_eq!(pages, vec![1, 2, 3, 4, 5, 0]);
-    selection.input(MAPPER_L, presets);
-    let mask = selection.input(MAPPER_L | MAPPER_ZL, presets);
-    assert_ne!(mask & MAPPER_ZL, 0);
-    assert_eq!(selection.training_category, MenuSelection::BATTLE_LOG_CATEGORY);
     selection.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
     let snapshot = menu_view::build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.battle_logs);
@@ -76,16 +72,30 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
         assert!(selection.battle_log_scroll > 0);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_RIGHT, presets);
-        assert_eq!(selection.battle_log_section, step % MenuSelection::BATTLE_LOG_SECTIONS.len());
+        assert_eq!(selection.battle_log_section, step - 1);
+        selection.input(MAPPER_L, presets);
+        selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+        selection.input(MAPPER_L, presets);
+        let report = step % MenuSelection::BATTLE_LOG_SECTIONS.len();
+        for _ in 0..report {
+            selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
+            selection.input(MAPPER_L, presets);
+        }
+        selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+        selection.input(MAPPER_L, presets);
+        assert_eq!(selection.battle_log_section, report);
         assert_eq!(selection.battle_log_scroll, 0);
         assert!(selection.battle_logs_page());
     }
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    selection.input(MAPPER_L, presets);
     assert_eq!(selection.menu_action_cursor, Some(0));
+    selection.input(MAPPER_L | MAPPER_DPAD_UP, presets);
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    assert!(selection.menu_action_cursor.is_none(), "R3 toggles actions on press");
+    selection.input(MAPPER_L, presets);
+    assert!(selection.menu_action_cursor.is_none(), "Back dismisses actions");
 }
 
 #[test]

@@ -797,6 +797,37 @@ fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
 }
 
 #[test]
+fn scripted_grabs_from_neutral_keep_their_owner_and_block_competing_inputs() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+    use kirby_assist_core::shared::native_input::MAPPER_R;
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+
+    for owner in [Owner::Ledge, Owner::RollRead, Owner::OptionRead] {
+        let mut handoff = GrabHandoff::default();
+        let mut control = ActionOwnership::new();
+        let mut requests = [intent(owner, true), intent(Owner::Posture, false)];
+        handoff.observe(true, status::WAIT, situation::GROUND);
+        handoff.restrict(&mut requests);
+        let winner = control.select(true, &requests);
+        assert_eq!(winner, Some(owner));
+        let packet = GrabHandoff::grab_packet(ControllerOutput {
+            requested: MAPPER_R,
+            owned: MAPPER_R,
+            ..Default::default()
+        });
+        assert_eq!(packet.requested, MAPPER_R);
+        assert!(handoff.permits(winner, packet, Some([0.; 2])));
+
+        handoff.mapped(1, winner, true, true, true);
+        handoff.restrict(&mut requests);
+        assert!(requests[0].present && !requests[1].present);
+        handoff.observe(true, status::CATCH, situation::GROUND);
+        assert!(!handoff.pending());
+    }
+}
+
+#[test]
 fn micro_steps_never_lock_reactions_or_share_a_guard_packet() {
     use kirby_assist_core::shared::controller::action_owner::MovementProposals;
     for owner in [Owner::GrabDodge, Owner::RollRead, Owner::OptionRead, Owner::OutOfShield,

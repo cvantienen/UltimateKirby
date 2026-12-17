@@ -287,6 +287,47 @@ fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_reti
 }
 
 #[test]
+fn all_fighter_pages_survive_match_reset_navigation_and_compact_presentation() {
+    let profiles = FighterProfiles::default();
+    for kind in 0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
+        let Some(profile) = profiles.profile(kind) else { continue; };
+        let p = &profile.menu_options;
+        let mut m = MenuSelection::new(p);
+        m.y_fighter_kind = kind;
+        for category in MenuSelection::PAGE_ORDER {
+            m.menu_hidden = false;
+            m.set_training_category(category);
+            let original_choices = m.choices;
+            for _ in 0..32 {
+                m.input_with_permissions(MAPPER_L, p, true, false);
+                m.input_with_permissions(MAPPER_L | DPAD_DOWN, p, true, false);
+                let panel = m.recipe_panel(p);
+                assert_eq!(panel.body.len(), panel.rows.len(), "fighter {kind}, page {category}");
+                assert!(panel.focus.is_none_or(|focus| focus < panel.body.len()));
+            }
+            m.input_with_permissions(MAPPER_L, p, true, false);
+            m.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, p, true, false);
+            let actions = m.menu_actions();
+            assert!(!actions.is_empty());
+            m.input_with_permissions(MAPPER_L, p, true, false);
+            m.input_with_permissions(MAPPER_L | DPAD_UP, p, true, false);
+            m.input_with_permissions(MAPPER_L, p, true, false);
+            m.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, p, true, false);
+            m.input_with_permissions(MAPPER_L, p, true, false);
+            assert!(m.menu_action_cursor.is_none());
+            assert_eq!(m.choices, original_choices);
+            m.begin_match();
+            m.input_with_permissions(0, p, true, false);
+            assert!(m.menu_hidden && m.preview_slot.is_none());
+            assert!(!m.save_requested && !m.delete_requested && !m.tuning_save_requested);
+            m.input_with_permissions(MAPPER_MINUS, p, true, false);
+            assert!(!m.menu_hidden);
+            assert!(m.row_visible(m.row));
+        }
+    }
+}
+
+#[test]
 fn leaving_training_rule_list_does_not_allocate_an_editor_or_leave_hidden_rule_rows() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
@@ -346,7 +387,7 @@ fn editor_controller_back_done_save_preview_and_manager_are_consistent() {
     let p = configured();
     let mut m = audit_editor(&p);
     tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, DPAD_RIGHT); // action picker
+    super::select_menu_action(&mut m, &p, "Confirm focused item", true);
     assert!(m.editor.as_ref().unwrap().command_active());
     tap(&mut m, &p, MAPPER_B);
     assert!(!m.editor.as_ref().unwrap().command_active());

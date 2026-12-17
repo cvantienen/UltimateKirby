@@ -256,14 +256,22 @@ fn open_rules(m: &mut MenuSelection, p: &MenuPresets) {
 
 fn local_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str, training: bool) {
     menu.input_with_permissions(0, presets, true, training);
-    let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
     menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
+    menu.input_with_permissions(MAPPER_L, presets, true, training);
+    let label = if label == "Back" && menu.tool_tab().is_some() { "Close editor" } else { label };
+    for _ in 0..2 {
+        if menu.menu_actions().contains(&label) { break; }
+        menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
+        menu.input_with_permissions(MAPPER_L, presets, true, training);
+    }
+    let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
     for _ in 0..index {
         menu.input_with_permissions(MAPPER_L, presets, true, training);
         menu.input_with_permissions(MAPPER_L | DPAD_DOWN, presets, true, training);
     }
     menu.input_with_permissions(MAPPER_L, presets, true, training);
-    menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
+    menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
+    menu.input_with_permissions(MAPPER_L, presets, true, training);
 }
 
 #[test]
@@ -285,7 +293,7 @@ fn compact_rule_launcher_returns_to_the_page_it_opened_from() {
     assert!(panel.body.iter().all(|label| label.starts_with("Add ")));
     assert!(menu.editor.is_none());
     menu.input_with_permissions(MAPPER_L, &presets, true, false);
-    menu.input_with_permissions(MAPPER_L | DPAD_LEFT, &presets, true, false);
+    local_action(&mut menu, &presets, "Back", false);
     assert!(menu.modes_menu && !menu.assist_rule_page());
 }
 
@@ -305,7 +313,7 @@ fn each_reaction_row_opens_its_own_editor_and_returns_to_assistance() {
         assert_eq!(panel.focus, Some(index));
         assert_eq!(panel.body[index], format!("Add {}", trigger.auto_name()));
         menu.input_with_permissions(MAPPER_L, &presets, true, false);
-        menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, &presets, true, false);
+        local_action(&mut menu, &presets, "Confirm focused item", false);
         assert!(menu.recipe_editing);
         let slot = menu.row.slot().unwrap();
         let recipe = menu.recipe_snapshot(&presets, slot, menu.choices[slot as usize]).unwrap();
@@ -313,7 +321,7 @@ fn each_reaction_row_opens_its_own_editor_and_returns_to_assistance() {
         local_action(&mut menu, &presets, "Back", false);
         assert!(menu.mode_rule_list);
         menu.input_with_permissions(MAPPER_L, &presets, true, false);
-        menu.input_with_permissions(MAPPER_L | DPAD_LEFT, &presets, true, false);
+        local_action(&mut menu, &presets, "Back", false);
         assert!(menu.modes_menu && !menu.assist_rule_page());
     }
 }
@@ -326,7 +334,7 @@ fn local_rules_can_be_added_saved_and_deleted_with_preview_gated_to_training() {
     menu.row = MenuRow::OutOfShield;
     local_action(&mut menu, &presets, "Open rule list", false);
     menu.input_with_permissions(MAPPER_L, &presets, true, false);
-    menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, &presets, true, false);
+    local_action(&mut menu, &presets, "Confirm focused item", false);
     let slot = PresetSlot::Attack;
     let index = menu.choices[slot as usize];
     assert!(menu.recipe_editing);

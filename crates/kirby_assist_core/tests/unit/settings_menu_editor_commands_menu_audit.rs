@@ -26,7 +26,7 @@ fn confirm_on_a_held_arrow_toggles_the_selected_button_without_moving_the_cursor
         .iter()
         .position(|f| matches!(f, Field::Buttons(0)))
         .unwrap();
-    tap(&mut e, DST, DPAD_RIGHT);
+    tap(&mut e, DST, MAPPER_A);
     tap(&mut e, DST, DPAD_DOWN);
     let Some(Modal::Buttons { item, .. }) = e.modal else {
         panic!()
@@ -146,7 +146,7 @@ fn identical_template_is_a_clean_noop_and_incompatible_copy_keeps_the_destinatio
     e.modal = Some(Modal::Copy { group: 5, item: 0 });
     assert!(!e.apply_template(DST, SRC, original));
     assert!(!e.edited(DST));
-    assert!(e.undo.is_none());
+    assert!(e.undo.is_empty());
     assert!(e.modal.is_none());
     let mut response = original;
     response.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
@@ -198,4 +198,40 @@ fn onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_t
         assert!(e.adjust(DST, true));
         assert!(!e.compiled(DST).unwrap().actions()[0].needs_ledge());
     }
+}
+
+#[test]
+fn deleting_a_step_requires_confirmation_and_can_be_cancelled() {
+    let mut e = RecipeEditor::default();
+    e.ensure(DST, recipe("a:4,b:4"));
+    e.cursor = fields(&e.recipes[&DST]).iter().position(|f| *f == Field::Kind(0)).unwrap();
+    let original = e.compiled(DST).unwrap();
+    assert_eq!(e.apply_tool(DST, "Delete step"), Some(false));
+    assert_eq!(e.compiled(DST), Some(original));
+    e.command_input(DST, MAPPER_B, MAPPER_B);
+    assert_eq!(e.compiled(DST), Some(original));
+    e.apply_tool(DST, "Delete step");
+    e.command_input(DST, MAPPER_A, MAPPER_A);
+    assert_eq!(e.compiled(DST).unwrap().len, 1);
+    assert!(e.undo_edit(DST));
+    assert_eq!(e.compiled(DST), Some(original));
+}
+
+#[test]
+fn bounded_undo_restores_multiple_edits_and_compact_steps_skip_fields() {
+    let mut e = RecipeEditor::default();
+    e.ensure(DST, recipe("a:4,b:4"));
+    let original = e.compiled(DST).unwrap();
+    e.cursor = 0;
+    for _ in 0..20 { assert!(e.adjust(DST, true)); }
+    assert_eq!(e.undo.len(), 16);
+    for _ in 0..16 { assert!(e.undo_edit(DST)); }
+    assert_eq!(e.compiled(DST).unwrap().start_delay, original.start_delay + 4);
+    assert!(!e.undo_edit(DST));
+    e.focus_steps(DST);
+    assert!(e.fields_panel(DST, true).rows.iter().all(|r| matches!(r.field, Some(crate::settings_menu::PanelField::Recipe(Field::Kind(_))))));
+    e.navigate(DST, true);
+    assert_eq!(e.focused_field(DST), Some(Field::Kind(1)));
+    e.focus_settings(DST);
+    assert!(field_slot(e.focused_field(DST).unwrap()).is_none());
 }

@@ -41,6 +41,7 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.appearance.width = 240;
+    menu.set_appearance_advanced(true);
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     for (row, label) in [(1, "UI scale"), (2, "Text size"), (3, "Width"),
         (4, "Height"), (6, "Position X"), (7, "Position Y"),
@@ -160,12 +161,17 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
         menu.input_with_editing(MAPPER_L, presets, true);
         menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
+        for _ in 0..2 {
+            if menu.menu_actions().contains(&label) { break; }
+            menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
+            menu.input_with_editing(MAPPER_L, presets, true);
+        }
         let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
         for _ in 0..index {
             menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets, true);
             menu.input_with_editing(MAPPER_L, presets, true);
         }
-        menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
+        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
     };
     command(&mut menu, "Edit sequence");

@@ -13,7 +13,8 @@ impl MenuSelection {
         self.training_tab_focus = false;
         if matches!(label, "Restore appearance defaults" | "Save appearance") {
             self.appearance_row = if label == "Save appearance" { 13 } else { 12 };
-            return self.input_with_editing(MAPPER_L | DPAD_RIGHT, presets, allow_editing);
+            self.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, allow_editing);
+            return self.input_with_editing(MAPPER_L, presets, allow_editing);
         }
         let sample = Sample {
             buttons: MAPPER_L,

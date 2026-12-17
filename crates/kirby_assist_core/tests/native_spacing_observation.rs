@@ -176,7 +176,7 @@ fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::{fighter_data, native_states::status};
     let mut own = Actor::new(1);
-    for (scale, frame, opening) in [(1., 1., false), (2., 20., true)] {
+    for (scale, frame, opening) in [(1., 1., false), (2., 13., true), (1., 29., false)] {
         let mut enemy = Box::new(Actor::new(2));
         enemy.position = [15., 0., 0.];
         enemy.active = false;
