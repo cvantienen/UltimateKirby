@@ -33,3 +33,25 @@ def test_diagnostic_is_forwarded_only_when_explicitly_selected():
         upload.main()
     assert all('--diagnostic' in call.args[0] and '--dry-run' in call.args[0]
                for call in run.call_args_list)
+
+
+def test_saved_hosts_and_ports_used_and_dry_run_does_not_claim_verification(tmp_path, capsys):
+    (tmp_path / "preferences.json").write_text('{"switch1_host":"10.1.1.9","switch1_port":5050}')
+    options = upload.parse_options(["-v", "1.7.6", "--dry-run"])
+    with patch.object(upload, "parse_options", return_value=options), patch.object(upload.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        upload.main()
+    args = run.call_args_list[0].args[0]
+    assert "10.1.1.9" in args and args[args.index("--port") + 1] == "5050"
+    assert "verified" not in capsys.readouterr().out
+
+
+def test_invalid_or_duplicate_routes_fail_before_first_upload(tmp_path):
+    import pytest
+    options = upload.parse_options(["-v", "1.7.6"])
+    for prefs in ("bad json", '{"switch2_port":0}', '{"switch2_host":"192.168.1.106"}'):
+        (tmp_path / "preferences.json").write_text(prefs)
+        with patch.object(upload, "parse_options", return_value=options), patch.object(upload.subprocess, "run") as run:
+            with pytest.raises(SystemExit, match="Invalid saved"):
+                upload.main()
+            run.assert_not_called()

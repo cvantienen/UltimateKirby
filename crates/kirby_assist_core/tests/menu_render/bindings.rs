@@ -212,6 +212,15 @@ pub mod bindings {
         let avail = igGetContentRegionAvail();
         let mut shown = false;
         record(|t| {
+            // ImGui places a same-line child at the previous item's top and
+            // advances the parent by the taller of the adjacent children.
+            if t.same_line {
+                if let Some(parent) = t.regions.last_mut() {
+                    parent.y = parent.last_start;
+                }
+                t.same_line = false;
+                t.join_text = false;
+            }
             t.children += 1;
             t.child_flags
                 .push((CStr::from_ptr(name).to_str().unwrap().into(), flags));
@@ -232,8 +241,10 @@ pub mod bindings {
             let child = t.regions.pop().unwrap();
             child.check_cursor_boundary();
             if let Some(parent) = t.regions.last_mut() {
-                parent.submit_item(parent.y + child.height);
-                parent.y += child.height + t.spacing;
+                parent.last_start = parent.y;
+                parent.last_end = (parent.y + child.height).max(parent.last_end);
+                parent.submit_item(parent.last_end);
+                parent.y = parent.last_end + t.spacing;
             }
             t.finished.push(child);
         });

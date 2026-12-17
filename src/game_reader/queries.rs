@@ -19,7 +19,7 @@ struct Observations {
     controller_len: usize,
     len: usize,
     coverage: super::recording::Coverage,
-    geometry: [Option<super::recording::GeometryObservation>; super::recording::GEOMETRY_LIMIT],
+    geometry: [super::recording::GeometryObservation; super::recording::GEOMETRY_LIMIT],
     geometry_len: usize,
     geometry_coverage: super::recording::GeometryCoverage,
 }
@@ -28,7 +28,10 @@ thread_local! {
         queries: [super::recording::QueryObservation { object: 0, update: 0, captured: Instant::now(), query: 1, value_type: 4, args: [0; 5], value: 0 }; CAPACITY],
         controllers: [super::recording::ControllerObservation { detached: false, mapped_captured: None, index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
         len: 0, controller_len: 0, coverage: super::recording::Coverage::default(),
-        geometry: [None; super::recording::GEOMETRY_LIMIT], geometry_len: 0,
+        geometry: [super::recording::GeometryObservation {
+            object: 0, update: 0, captured: Instant::now(), kind: 1, availability: 2,
+            args: [0; 2], node: 0, floats: [0.; 11], ints: [0; 4],
+        }; super::recording::GEOMETRY_LIMIT], geometry_len: 0,
         geometry_coverage: super::recording::GeometryCoverage::default(),
     });
 }
@@ -48,12 +51,8 @@ pub(crate) fn finish(sample: super::sampling::MatchSample) {
     if !recording_enabled() { return; }
     OBSERVATIONS.with(|o| {
         let o = o.borrow();
-        let details = o.geometry.map(|g| g.unwrap_or(super::recording::GeometryObservation {
-            object: 0, update: 0, captured: sample.captured, kind: 1, availability: 2,
-            args: [0; 2], node: 0, floats: [0.; 11], ints: [0; 4],
-        }));
         super::recorder::enrich(sample, &o.queries[..o.len], &o.controllers[..o.controller_len],
-            o.coverage, &details[..o.geometry_len], o.geometry_coverage);
+            o.coverage, &o.geometry[..o.geometry_len], o.geometry_coverage);
     });
 }
 

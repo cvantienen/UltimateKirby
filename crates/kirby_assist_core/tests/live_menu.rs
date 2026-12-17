@@ -61,11 +61,11 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
         assert!(selection.menu_action_cursor.is_none());
         pages.push(selection.training_category);
     }
-    assert_eq!(pages, vec![1, 5, 2, 3, 4, 0]);
+    assert_eq!(pages, vec![1, 2, 3, 4, 5, 0]);
     selection.input(MAPPER_L, presets);
     let mask = selection.input(MAPPER_L | MAPPER_ZL, presets);
     assert_ne!(mask & MAPPER_ZL, 0);
-    assert_eq!(selection.training_category, MenuSelection::APPEARANCE_CATEGORY);
+    assert_eq!(selection.training_category, MenuSelection::BATTLE_LOG_CATEGORY);
     selection.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
     let snapshot = menu_view::build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.battle_logs);

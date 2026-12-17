@@ -168,8 +168,8 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
         menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
     };
-    command(&mut menu, "Manage recipe");
-    command(&mut menu, "Confirm selected item / erase character");
+    command(&mut menu, "Edit sequence");
+    command(&mut menu, "Rename sequence");
     let (name, _, picker) = menu.rename_presentation().unwrap();
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     match &snapshot.body_widgets[0] {
@@ -182,12 +182,8 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     assert!(matches!(&snapshot.body_widgets[2], PanelWidget::Choice { value, .. } if value.to_str().unwrap() == picker));
     assert!(menu.delete_presentation(&profile.menu_options).is_none());
     command(&mut menu, "Back");
-    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
-    for _ in 0..3 {
-        menu.input_with_editing(MAPPER_L, &profile.menu_options, true);
-        menu.input_with_editing(MAPPER_L | DPAD_DOWN, &profile.menu_options, true);
-    }
-    command(&mut menu, "Confirm selected item / erase character");
+    assert!(!menu.managing());
+    command(&mut menu, "Delete sequence");
     assert!(menu.rename_presentation().is_none());
     let name = menu.delete_presentation(&profile.menu_options).unwrap();
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
@@ -248,17 +244,20 @@ fn button_picker_state_is_explicit_not_inferred_from_its_label() {
 }
 
 #[test]
-fn contextual_help_uses_selected_description_and_respects_visibility() {
-    let mut menu = MenuSelection::default();
-    menu.recipe_editing = true;
-    menu.appearance.show_help = true;
-    let panel = RecipePanel {
-        header: vec!["STEP 1 / 1 | Wait".into(), "Input schedule: 12f | done F13".into(), "Wait longer without changing animation speed.".into()],
-        ..RecipePanel::default()
-    };
-    assert_eq!(presentation::contextual_help(&menu, &panel).unwrap().to_str().unwrap(), "Wait longer without changing animation speed.");
-    menu.appearance.show_help = false;
-    assert!(presentation::contextual_help(&menu, &panel).is_none());
+fn legacy_help_setting_cannot_hide_actions_or_add_hints() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.set_training_category(0);
+    menu.menu_action_cursor = Some(0);
+    let bodies = [true, false].map(|help| {
+        menu.appearance.show_help = help;
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        assert!(snapshot.contextual_help.is_none());
+        assert!(!snapshot.commands.is_empty());
+        snapshot.commands
+    });
+    assert_eq!(bodies[0], bodies[1]);
 }
 
 #[test]

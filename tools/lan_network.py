@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import ftplib
 import ipaddress
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+import os
 import json
 import re
 import subprocess
@@ -19,6 +20,39 @@ def private_ipv4(value):
         return str(address)
     except (ValueError, AttributeError):
         raise ValueError('Use a numeric RFC1918 private IPv4 address') from None
+
+
+TARGETS = (("192.168.1.106", "switch1"), ("192.168.1.142", "switch2"))
+
+
+def lan_endpoint(host, port):
+    if (not isinstance(port, (str, int)) or not str(port).isascii()
+            or not str(port).isdecimal() or not 1 <= int(port) <= 65535):
+        raise ValueError('LAN port must be an integer from 1 to 65535')
+    return private_ipv4(host), int(port)
+
+
+def load_routes(project):
+    root = Path(os.environ.get("KIRBY_ASSIST_FROZEN_ROOT", project))
+    state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", root / ".mod-workbench")).expanduser()
+    try:
+        preferences = json.loads((state / "preferences.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        preferences = {}
+    if not isinstance(preferences, dict):
+        raise ValueError("Workbench preferences must be an object")
+    return preferences
+
+
+def saved_route(preferences, name):
+    default = next(host for host, target in TARGETS if target == name)
+    return lan_endpoint(preferences.get(name + '_host', default), preferences.get(name + '_port', 5000))
+
+
+def validate_distinct_hosts(hosts):
+    if len(set(hosts)) != len(hosts):
+        raise ValueError("Selected Switch routes require different IPv4 addresses, even with different FTP ports. "
+                         "For one Switch, select just its saved route.")
 
 
 def require_direct_lan_route(host):

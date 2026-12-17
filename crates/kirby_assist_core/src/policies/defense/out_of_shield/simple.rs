@@ -5,6 +5,7 @@ use crate::shared::observations::gameplay::Opponent;
 use crate::policies::ledge_trap::NativeAttempt;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::MAPPER_R;
+use crate::policies::move_input::DeliveryBudget;
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
 
 /// Reach and mode of one automatic grab admission.
@@ -23,6 +24,10 @@ pub(super) fn target_valid(
     e: Opponent,
     reach: Reach,
 ) -> bool {
+    grab_distance(c, lc, e, reach).is_some()
+}
+
+fn grab_distance(c: super::Context, lc: GameplayContext, e: Opponent, reach: Reach) -> Option<f32> {
     let Reach {
         range,
         height,
@@ -31,21 +36,22 @@ pub(super) fn target_valid(
         ..
     } = reach;
     let Some(frames) = startup.filter(|frames| (0.0..=120.0).contains(frames) && *frames > 0.) else {
-        return false;
+        return None;
     };
     if !lc.gameplay || !(0.0..=120.0).contains(&lc.input_delay) {
-        return false;
+        return None;
     }
     let frames = frames + lc.input_delay;
     let offset = projected_offset(c, lc, e, frames);
-    super::can_be_vulnerable(e)
+    (super::can_be_vulnerable(e)
         && super::automatic_grab_target_status_with_shield(e.status, shielded)
         && c.facing.is_finite()
         && c.facing.abs() >= 0.5
         && (e.position[0] - c.position[0]) * c.facing > 0.
         && offset[0] * c.facing > 0.
         && super::target_within_range([0.; 2], offset, range, height)
-        && timing_feasible(e, Some(frames))
+        && timing_feasible(e, Some(frames)))
+        .then_some(offset[0].abs())
 }
 
 pub(super) fn timing_feasible(e: Opponent, startup: Option<f32>) -> bool {
@@ -71,17 +77,9 @@ pub(super) fn projected_within_range(
 }
 
 pub(super) fn projected_offset(c: super::Context, lc: GameplayContext, e: Opponent, frames: f32) -> [f32; 2] {
-    use crate::fighters::native_states::situation::AIR;
-    let rise = |situation, air: Option<crate::shared::observations::gameplay::AirPhysics>, speed| {
-        (situation == AIR).then_some(air).flatten().map_or(speed * frames, |physics| {
-            physics.vertical_offset(speed, frames)
-        })
-    };
-    [
-        e.position[0] - c.position[0] + (e.velocity[0] - lc.velocity[0]) * frames,
-        e.position[1] - c.position[1] + rise(e.situation, e.air_physics, e.velocity[1])
-            - rise(lc.situation, lc.air_physics, lc.velocity[1]),
-    ]
+    use crate::shared::observations::trajectory::Motion;
+    let player = Motion { position: c.position, ..Motion::player(&lc) };
+    player.offset_to(Motion::target(&e), frames).unwrap_or([f32::NAN; 2])
 }
 
 /// Runtime Smash data carried by `Grab`.
@@ -90,10 +88,8 @@ pub(super) struct Grab {
     /// selected opponent/projectile target.
     target: Option<u32>,
     clock: NativeAttempt,
-    mapped: u8,
-    last_mapped: Option<i64>,
-    delivery_polls: u8,
-    last_delivery_poll: Option<i64>,
+    delivered: bool,
+    delivery_polls: DeliveryBudget,
 }
 impl Grab {
     /// Constructs a new value with the type’s initial state.
@@ -101,10 +97,8 @@ impl Grab {
         Self {
             target: None,
             clock: NativeAttempt::new(),
-            mapped: 0,
-            last_mapped: None,
-            delivery_polls: 0,
-            last_delivery_poll: None,
+            delivered: false,
+            delivery_polls: DeliveryBudget::new(),
         }
     }
     /// Returns the selected target observation.
@@ -125,27 +119,16 @@ impl Grab {
         }
     }
     pub fn delivery_pending(&self) -> bool {
-        self.active() && self.mapped > 0
+        self.active() && self.delivered
     }
     pub fn delivery_tick(&mut self, tick: i64) {
-        if self.active() && self.last_delivery_poll != Some(tick) {
-            self.delivery_polls = self.delivery_polls.saturating_add(1);
-            self.last_delivery_poll = Some(tick);
+        if self.active() {
+            self.delivery_polls.mapped(tick);
         }
     }
-    /// Cancels an unanswered grab attempt.
-    fn give_up(&mut self) {
-        self.cancel();
-    }
-    fn release_unless_delivered(&mut self) {
-        if !self.delivery_pending() {
-            self.cancel();
-        }
-    }
-    pub fn mapped_grab(&mut self, tick: i64, target: u32) {
-        if self.target == Some(target) && self.last_mapped != Some(tick) {
-            self.mapped = self.mapped.saturating_add(1);
-            self.last_mapped = Some(tick);
+    pub fn mapped_grab(&mut self, target: u32) {
+        if self.target == Some(target) {
+            self.delivered = true;
         }
     }
     fn output(buttons: u32) -> ControllerOutput {
@@ -166,13 +149,14 @@ impl Grab {
         follow: Option<Opponent>,
         reach: Reach,
     ) -> ControllerOutput {
-        if self.active() && !self.delivery_pending() && self.delivery_polls >= 4 {
-            self.give_up();
+        if self.active() && !self.delivery_pending() && self.delivery_polls.reached(4) {
+            self.cancel();
             return ControllerOutput::default();
         }
         // A mapped R may still be in the game's input queue. Once delivered,
         // release control instead of switching that unresolved request to Up+B.
-        if self.delivery_pending() && self.settle_delivered(c, lc, follow) {
+        if self.delivery_pending() {
+            self.settle_delivered(c, lc, follow);
             return ControllerOutput::default();
         }
         if self.admission_lost(allowed, c, lc) {
@@ -182,23 +166,19 @@ impl Grab {
             let valid = super::locked_enemy(self.target, follow, &targets)
                 .filter(|e| target_valid(c, lc, *e, reach));
             let Some(enemy) = valid else {
-                self.release_unless_delivered();
+                self.cancel();
                 return ControllerOutput::default();
             };
             enemy
         } else {
-            let Some(enemy) = super::nearest_enemy(c.position[0], &targets, follow, |e| {
-                target_valid(c, lc, e, reach)
+            let Some(enemy) = super::ranked_enemy(&targets, follow, |e| {
+                grab_distance(c, lc, e, reach)
             }) else {
                 return ControllerOutput::default();
             };
             self.acquire(enemy);
             enemy
         };
-        if self.mapped >= 4 {
-            self.cancel();
-            return ControllerOutput::default();
-        }
         self.clock.advance_pause(lc, Some(enemy), 120);
         if self.clock.expired || self.clock.elapsed() >= 4. {
             self.cancel();
@@ -212,7 +192,7 @@ impl Grab {
         c: super::Context,
         lc: GameplayContext,
         follow: Option<Opponent>,
-    ) -> bool {
+    ) {
         if matches!(
             c.status,
             crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
@@ -222,14 +202,12 @@ impl Grab {
             || crate::policies::ledge_trap::sequence_interrupted(c.status)
         {
             self.cancel();
-            return true;
+            return;
         }
         self.clock.advance_pause(lc, follow, 120);
-        if self.delivery_polls >= 24 || self.clock.expired || self.clock.elapsed() >= 24. {
-            self.give_up();
-            return true;
+        if self.delivery_polls.exhausted() || self.clock.expired || self.clock.elapsed() >= 24. {
+            self.cancel();
         }
-        true
     }
     /// True when no grab may be sampled now. Native incapacitation, a renewed
     /// shield hit or catch startup ends the previous tap; never queue it
@@ -263,7 +241,7 @@ impl Grab {
             && c.shield_ready
             && c.can_grab;
         if !own_ready {
-            self.release_unless_delivered();
+            self.cancel();
             return true;
         }
         false
@@ -271,7 +249,7 @@ impl Grab {
     fn acquire(&mut self, e: Opponent) {
         self.target = Some(e.id);
         self.clock = NativeAttempt::default();
-        self.mapped = 0;
-        self.last_mapped = None;
+        self.delivered = false;
+        self.delivery_polls = DeliveryBudget::new();
     }
 }

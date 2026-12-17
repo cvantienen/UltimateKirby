@@ -21,6 +21,15 @@ mod editor_commands {
         ) -> Option<u32> {
             let slot = self.row.slot()?;
             let key = (slot as usize, self.choices[slot as usize]);
+            if slot.is_button() && s.pad == DPAD_RIGHT && s.pad_pressed()
+                && self.choice_builtin(presets, slot, key.1).is_some()
+            {
+                self.changed();
+                self.choices[key.0] = presets.list(slot).options.len() + PresetSlot::BUTTON_CUSTOM_OFFSET;
+                self.open_editor(presets, slot);
+                self.hold.reset();
+                return Some(s.consume(MAPPER_L));
+            }
             let command_buttons = self.command_buttons(s.buttons);
             let command_pressed = self.command_buttons(s.pressed);
             let (ui_changed, mut recipe_changed) = self
@@ -31,7 +40,7 @@ mod editor_commands {
             self.pad_quarantine |= s.buttons & (s.directions | EDITOR_OWNED_BUTTONS);
             self.hold.reset();
             if recipe_changed {
-                self.recipes_edited("Unsaved changes — select Save sequence");
+                self.recipes_edited("Unsaved sequence");
                 self.changed();
             } else if ui_changed {
                 self.content_changed();
@@ -148,7 +157,7 @@ mod editor_commands {
                 }
             }
             if edited {
-                self.recipes_edited("Unsaved changes — select Save sequence");
+                self.recipes_edited("Unsaved sequence");
                 self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
                 self.changed();
             } else {
@@ -686,7 +695,7 @@ impl MenuSelection {
             }
         } else if s.pressed & MAPPER_X != 0 {
             self.tuning.0[self.tuning_row] = None;
-            self.recipes_edited("Default restored — hold L + Y to save");
+            self.recipes_edited("Default restored");
             self.changed();
         } else if s.pressed & MAPPER_Y != 0 {
             self.tuning_save_requested = self.command_buttons(s.buttons) == MAPPER_Y;
@@ -715,6 +724,6 @@ impl MenuSelection {
         let (lo, hi, step) = crate::fighters::fighter_tuning::Tuning::bounds(i);
         let value = self.resolved_tuning_value(i);
         self.tuning.0[i] = Some((value + if increase { step } else { -step }).clamp(lo, hi));
-        self.recipes_edited("Unsaved fighter settings — hold L + Y to save");
+        self.recipes_edited("Unsaved fighter settings");
     }
 }

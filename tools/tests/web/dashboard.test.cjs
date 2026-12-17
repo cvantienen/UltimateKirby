@@ -186,9 +186,10 @@ test("grouped editing, transfer and release controls preserve preview and confir
   w.runHelper();
   assert.equal(calls.at(-1).action, "helper");
   w.tab("ship");
+  const version = d.getElementById("release").value;
   d.getElementById("release").value = "1.2.3";
-  w.bump();
-  assert.equal(d.getElementById("release").value, "1.2.4");
+  d.getElementById("projectVersion").click();
+  assert.equal(d.getElementById("release").value, version);
   w.openFtpSettings();
   assert.equal(d.activeElement.id, "switch1Host");
   assert.equal(d.querySelector(".tab.active").id, "ship");
@@ -242,7 +243,8 @@ test("build/upload lock immediately and start a new visible log after explicit r
     calls = [];
   let release;
   w.refresh = async () => {};
-  w.confirm = () => true;
+  let prompt;
+  w.confirm = (message) => { prompt = message; return true; };
   w.api = async (path, data) => {
     calls.push({ path, data });
     return new Promise((resolve) => {
@@ -255,6 +257,7 @@ test("build/upload lock immediately and start a new visible log after explicit r
   d.getElementById("ready").checked = true;
   d.getElementById("target").value = "switch1";
   w.setConsoleOutput("previous operation log");
+  d.getElementById("replaceConfig").checked = true;
   const first = w.run("ship");
   await w.run("build");
   assert.equal(d.getElementById("output").textContent, "");
@@ -265,6 +268,11 @@ test("build/upload lock immediately and start a new visible log after explicit r
   assert.equal(d.getElementById("editorSave").disabled, true);
   release({});
   await first;
+  assert.ok(prompt.includes("switch1 at " + calls[0].data.switch1_host + ":" + calls[0].data.switch1_port));
+  assert.ok(!prompt.includes("switch2 at"));
+  assert.equal(calls[0].data.replace_config, true);
+  assert.equal(d.getElementById("replaceConfig").checked, false);
+  assert.equal(d.getElementById("ready").checked, false);
   w.close();
 });
 test("a pre-operation state response cannot unlock a newly accepted run", async () => {
@@ -404,9 +412,9 @@ test("helper safety flags after argument termination never bypass confirmation",
     calls = [];
   w.run = (action, extra) => calls.push({ action, extra });
   d.getElementById("helper").add(
-    new w.Option("upload_sequences.py", "upload_sequences.py"),
+    new w.Option("sync_sequences.py", "sync_sequences.py"),
   );
-  d.getElementById("helper").value = "upload_sequences.py";
+  d.getElementById("helper").value = "sync_sequences.py";
   w.confirm = () => false;
   for (const args of [
     "-- --help",

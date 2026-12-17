@@ -241,8 +241,16 @@ mod defense_collection {
         {
             return None;
         }
-        let offset = p.reads.pos_x(enemy) - p.reads.pos_x(p.object);
-        offset.is_finite().then_some(offset)
+        let delay = p.own.configured.sequence_input_delay;
+        let speed = |actor| if delay == 0. || p.reads.is_stop(actor) {
+            0.
+        } else {
+            p.reads.speed_x(actor)
+        };
+        kirby_assist_core::fighters::auto_counter::aim_offset(
+            p.reads.pos_x(enemy) - p.reads.pos_x(p.object),
+            speed(enemy) - speed(p.object), delay,
+        )
     }
 
     pub(super) unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {

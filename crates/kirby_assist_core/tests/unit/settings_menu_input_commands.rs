@@ -11,6 +11,10 @@ impl MenuSelection {
         // release here would cancel an active preview before Test / stop runs.
         self.input_with_editing(MAPPER_L, presets, allow_editing);
         self.training_tab_focus = false;
+        if matches!(label, "Restore appearance defaults" | "Save appearance") {
+            self.appearance_row = if label == "Save appearance" { 13 } else { 12 };
+            return self.input_with_editing(MAPPER_L | DPAD_RIGHT, presets, allow_editing);
+        }
         let sample = Sample {
             buttons: MAPPER_L,
             pressed: 0,
@@ -23,6 +27,14 @@ impl MenuSelection {
             navigation: true,
         };
         match label {
+            // Exercise the underlying catalog and tool state machines in isolation.
+            "Manage recipe" => self.manage_input(presets, MAPPER_B, MAPPER_B),
+            "Step tools" => {
+                if let Some(slot) = self.row.slot() {
+                    let key = (slot as usize, self.choices[slot as usize]);
+                    if let Some(editor) = self.editor.as_mut() { editor.open_step_tools(key); }
+                }
+            }
             "Categories" => self.set_training_category(self.training_category),
             "Ledge page" => self.open_page(MenuRow::LedgePage),
             "Button bindings" => self.open_page(MenuRow::ButtonsPage),

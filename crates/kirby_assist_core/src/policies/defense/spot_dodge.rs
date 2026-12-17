@@ -664,12 +664,23 @@ impl SpotDodge {
         let sequence = sequence.unwrap();
         let r = sequence.reaction;
         self.punish_target = None;
-        if !context.can_act
-            || (enemy.position[0] - context.position[0]).abs() > r.max
-            || (enemy.position[1] - context.position[1]).abs() > r.height
-        {
-            return ControllerOutput::default();
-        }
+        if !context.can_act { return ControllerOutput::default(); }
+        let contact = crate::policies::opening::Contact::reaction_recipe(
+            sequence, settings.fighter_kind,
+            crate::fighters::fighter_data::ordinary_grab(
+                settings.fighter_kind, crate::fighters::native_states::status::CATCH,
+            ).map(|grab| f32::from(grab.first)),
+            context, enemy,
+        );
+        // Preserve authored setup actions with no known strike time. For a
+        // timed strike, require range at contact rather than at dodge exit.
+        let in_range = if contact.startup.is_some() {
+            contact.projected_range(&context, enemy, r.max, r.height, context.input_delay)
+        } else {
+            (enemy.position[0] - context.position[0]).abs() <= r.max
+                && (enemy.position[1] - context.position[1]).abs() <= r.height
+        };
+        if !in_range { return ControllerOutput::default(); }
         if !self.response.start_sequence(*sequence, context, enemy) {
             return ControllerOutput::default();
         }

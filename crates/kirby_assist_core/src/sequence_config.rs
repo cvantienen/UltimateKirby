@@ -343,10 +343,14 @@ pub enum Condition {
     EnemyWithin,
     /// `EnemyOutside` option in the `Condition` Smash policy state.
     EnemyOutside,
+    EnemyYWithin,
+    EnemyYOutside,
+    EnemyNextXWithin,
+    EnemyNextXOutside,
 }
 impl Condition {
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 14] = [
         Self::SelfGrounded,
         Self::SelfAirborne,
         Self::EnemyGrounded,
@@ -357,6 +361,10 @@ impl Condition {
         Self::EnemyBehind,
         Self::EnemyWithin,
         Self::EnemyOutside,
+        Self::EnemyYWithin,
+        Self::EnemyYOutside,
+        Self::EnemyNextXWithin,
+        Self::EnemyNextXOutside,
     ];
     /// Returns the serialized token for the value.
     pub fn token(self) -> &'static str {
@@ -371,6 +379,10 @@ impl Condition {
             Self::EnemyBehind => "enemy_behind",
             Self::EnemyWithin => "enemy_within",
             Self::EnemyOutside => "enemy_outside",
+            Self::EnemyYWithin => "enemy_y_within",
+            Self::EnemyYOutside => "enemy_y_outside",
+            Self::EnemyNextXWithin => "enemy_next_x_within",
+            Self::EnemyNextXOutside => "enemy_next_x_outside",
         }
     }
     /// Parses the supplied token into the corresponding value.
@@ -381,9 +393,24 @@ impl Condition {
     pub fn needs_enemy(self) -> bool {
         !matches!(self, Self::SelfGrounded | Self::SelfAirborne)
     }
-    /// Checks whether distance.
     pub fn has_distance(self) -> bool {
-        matches!(self, Self::EnemyWithin | Self::EnemyOutside)
+        self.distance_choices().is_some()
+    }
+
+    pub(crate) fn is_max_distance(self) -> bool {
+        matches!(self, Self::EnemyWithin | Self::EnemyYWithin | Self::EnemyNextXWithin)
+    }
+
+    // Keep the comparison fixed when changing the measurement.
+    pub(crate) fn distance_choices(self) -> Option<[Self; 3]> {
+        use Condition::*;
+        match self {
+            EnemyWithin | EnemyYWithin | EnemyNextXWithin =>
+                Some([EnemyWithin, EnemyYWithin, EnemyNextXWithin]),
+            EnemyOutside | EnemyYOutside | EnemyNextXOutside =>
+                Some([EnemyOutside, EnemyYOutside, EnemyNextXOutside]),
+            _ => None,
+        }
     }
 }
 /// Specifies the reference frame for input directions.
@@ -610,6 +637,12 @@ pub struct Entry {
     pub default: bool,
     explicit_start: bool,
     pub sequence: Sequence,
+}
+
+impl Entry {
+    pub fn table_name(&self) -> String {
+        format!("{}.{}.{}", self.fighter, parser::slot_name(self.slot), self.choice)
+    }
 }
 
 /// Inert, fighter-independent Training editor starter; never a live response.

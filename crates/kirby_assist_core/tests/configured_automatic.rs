@@ -864,3 +864,18 @@ fn shield_tail_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe
         if expected == MAPPER_ZR { assert_eq!(out.requested & MAPPER_B, 0); }
     }
 }
+
+#[test]
+fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
+    let sequence = recipe("auto_grab_dodged", 7., 2., "down_tilt:1");
+    for (distance, player_speed, target_speed, expected) in [
+        (5., 0., 1., false), (5., 1., 1., true), (10., 0., -0.5, true),
+    ] {
+        let mut context = lc(own(15, 0, 0.));
+        context.velocity[0] = player_speed;
+        let mut enemy = follow(0., distance);
+        enemy.velocity[0] = target_speed;
+        let output = dodged().punish_automatic(true, Some(&sequence), settings(15), context, Some(enemy));
+        assert_eq!(output.requested & MAPPER_A != 0, expected);
+    }
+}

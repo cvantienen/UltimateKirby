@@ -296,17 +296,28 @@ pub(super) fn condition_met(
     let Some(enemy) = enemy else {
         return false;
     };
+    use Condition::*;
     let dx = enemy.position[0] - ctx.position[0];
-    match condition {
-        Condition::EnemyGrounded => enemy.situation == situation::GROUND,
-        Condition::EnemyAirborne => enemy.situation == situation::AIR,
-        Condition::EnemyShielding => shielding(enemy.status),
-        Condition::EnemyNotShielding => !shielding(enemy.status),
-        Condition::EnemyInFront => dx * ctx.facing > 0.001,
-        Condition::EnemyBehind => dx * ctx.facing < -0.001,
-        Condition::EnemyWithin => value.is_finite() && value >= 0.0 && dx.abs() <= value,
-        Condition::EnemyOutside => value.is_finite() && value >= 0.0 && dx.abs() >= value,
-        _ => false,
+    let distance = match condition {
+        EnemyGrounded => return enemy.situation == situation::GROUND,
+        EnemyAirborne => return enemy.situation == situation::AIR,
+        EnemyShielding => return shielding(enemy.status),
+        EnemyNotShielding => return enemy.status >= 0 && !shielding(enemy.status),
+        EnemyInFront => return facing_toward(ctx, enemy.position[0]) == Some(true),
+        EnemyBehind => return facing_toward(ctx, enemy.position[0]) == Some(false),
+        EnemyWithin | EnemyOutside => dx.abs(),
+        EnemyYWithin | EnemyYOutside => (enemy.position[1] - ctx.position[1]).abs(),
+        // One simulation frame of relative motion, including crossovers.
+        EnemyNextXWithin | EnemyNextXOutside => (dx + (enemy.velocity[0] - ctx.velocity[0])).abs(),
+        SelfGrounded | SelfAirborne => unreachable!(),
+    };
+    if !distance.is_finite() || !value.is_finite() || value < 0. {
+        return false;
+    }
+    if condition.is_max_distance() {
+        distance <= value
+    } else {
+        distance >= value
     }
 }
 pub(super) fn buffers_after_shield_release(action: Action) -> bool {

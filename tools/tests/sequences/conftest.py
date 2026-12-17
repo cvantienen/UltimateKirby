@@ -9,4 +9,4 @@ def offline_sequence_routes(monkeypatch):
 @pytest.fixture(autouse=True)
 def mock_runtime_semantics_for_workflow_units(monkeypatch):
     """Workflow fixtures are isolated; exact validator tests restore the runner."""
-    monkeypatch.setattr('sequence_validation.validate_semantics', lambda data, owner: None)
+    monkeypatch.setattr('sequence_validation.validate_semantics', lambda data, owner, **kwargs: None)

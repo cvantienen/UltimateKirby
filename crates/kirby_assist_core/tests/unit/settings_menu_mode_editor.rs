@@ -110,8 +110,8 @@ fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
     m.row = MenuRow::RollRules;
     open_rules(&mut m, &p);
     let panel = m.recipe_panel(&p);
-    assert!(panel.body[0].contains("auto_roll"));
-    assert!(panel.body[1].contains("auto_spot_dodge"));
+    assert!(panel.body[0].starts_with("Roll / "));
+    assert!(panel.body[1].starts_with("Enemy spot dodge / "));
     let revision = m.revision;
     for _ in 0..60 {
         m.input(0, &p);
@@ -275,16 +275,47 @@ fn compact_rule_launcher_returns_to_the_page_it_opened_from() {
     assert!(menu.appearance_page());
     assert!(!menu.assist_rule_page());
 
+    menu.input_with_permissions(0, &presets, true, false);
+    assert!(!menu.menu_actions().contains(&"Open rule list"));
+    local_action(&mut menu, &presets, "Go to Assistance", false);
     local_action(&mut menu, &presets, "Open rule list", false);
     assert!(menu.mode_rule_list);
-    assert!(!menu.appearance_page());
-    assert!(menu.recipe_panel(&presets).body[0].starts_with("+ Add"));
+    let panel = menu.recipe_panel(&presets);
+    assert_eq!(panel.body.len(), Trigger::AUTO_EVENTS.len());
+    assert!(panel.body.iter().all(|label| label.starts_with("Add ")));
     assert!(menu.editor.is_none());
-    assert!(!menu.menu_actions().contains(&"Open rule list"));
+    menu.input_with_permissions(MAPPER_L, &presets, true, false);
+    menu.input_with_permissions(MAPPER_L | DPAD_LEFT, &presets, true, false);
+    assert!(menu.modes_menu && !menu.assist_rule_page());
+}
 
-    local_action(&mut menu, &presets, "Back", false);
-    assert!(menu.appearance_page());
-    assert!(!menu.assist_rule_page());
+#[test]
+fn each_reaction_row_opens_its_own_editor_and_returns_to_assistance() {
+    let presets = MenuPresets::EMPTY;
+    for (index, trigger) in Trigger::AUTO_EVENTS.into_iter().enumerate() {
+        let mut menu = MenuSelection::new(&presets);
+        menu.show();
+        menu.set_training_category(2);
+        local_action(&mut menu, &presets, "Open rule list", false);
+        for _ in 0..index {
+            menu.input_with_permissions(MAPPER_L, &presets, true, false);
+            menu.input_with_permissions(MAPPER_L | DPAD_DOWN, &presets, true, false);
+        }
+        let panel = menu.recipe_panel(&presets);
+        assert_eq!(panel.focus, Some(index));
+        assert_eq!(panel.body[index], format!("Add {}", trigger.auto_name()));
+        menu.input_with_permissions(MAPPER_L, &presets, true, false);
+        menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, &presets, true, false);
+        assert!(menu.recipe_editing);
+        let slot = menu.row.slot().unwrap();
+        let recipe = menu.recipe_snapshot(&presets, slot, menu.choices[slot as usize]).unwrap();
+        assert_eq!(recipe.reaction.trigger, trigger);
+        local_action(&mut menu, &presets, "Back", false);
+        assert!(menu.mode_rule_list);
+        menu.input_with_permissions(MAPPER_L, &presets, true, false);
+        menu.input_with_permissions(MAPPER_L | DPAD_LEFT, &presets, true, false);
+        assert!(menu.modes_menu && !menu.assist_rule_page());
+    }
 }
 
 #[test]
@@ -294,7 +325,8 @@ fn local_rules_can_be_added_saved_and_deleted_with_preview_gated_to_training() {
     menu.show_modes();
     menu.row = MenuRow::OutOfShield;
     local_action(&mut menu, &presets, "Open rule list", false);
-    local_action(&mut menu, &presets, "Confirm focused item", false);
+    menu.input_with_permissions(MAPPER_L, &presets, true, false);
+    menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, &presets, true, false);
     let slot = PresetSlot::Attack;
     let index = menu.choices[slot as usize];
     assert!(menu.recipe_editing);
@@ -383,7 +415,7 @@ fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
 
     m.y_fighter_kind = 15;
     m.open_mode_list(MenuRow::RollRules);
-    m.auto_add_event = 4;
+    m.mode_rule_cursor = 4;
     m.add_mode_rule(&p, MenuRow::RollRules);
     let r = m.resolve_reactions(&p).unwrap();
     assert!(r.simple_sequence(4).is_none());
@@ -443,7 +475,7 @@ fn new_non_grab_events_start_blank_for_bowser_yoshi_and_wario() {
             m.y_fighter_kind = kind;
             m.tuning_values[1] = profiles.profile(kind).unwrap().grab.grab.standing_range;
             m.open_mode_list(MenuRow::RollRules);
-            m.auto_add_event = event;
+            m.mode_rule_cursor = event;
             m.add_mode_rule(&p, MenuRow::RollRules);
             let rules = m.resolve_reactions(&p).unwrap();
             let grab = event == 3;
@@ -498,4 +530,43 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
         format!("assist_auto_shield_grab_{}", next + 1)
     );
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 1);
+}
+
+#[test]
+fn conflicting_draft_suspends_only_the_ambiguous_event() {
+    let catalog = Catalog::parse(
+        "[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_b:4\n\
+         [bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_b:4\n",
+    ).unwrap();
+    let mut profiles = FighterProfiles::default();
+    profiles.add_sequence_choices(&catalog).unwrap();
+    let p = profiles.profile(15).unwrap().menu_options;
+    let mut m = MenuSelection::new(&p);
+    let duplicate = m.recipe_snapshot(&p, PresetSlot::Roll, 0).unwrap();
+    let slot = PresetSlot::Neutral;
+    let index = p.list(slot).options.len();
+    m.editor.get_or_insert_with(Default::default).ensure((slot as usize, index), duplicate);
+    let rules = m.resolve_reactions(&p).unwrap();
+    assert!(rules.simple_sequence(0).is_none());
+    assert!(rules.simple_sequence(1).is_some());
+    assert_eq!(rules.len, 1);
+}
+
+#[test]
+fn battle_start_restores_manual_choices_without_reopening_rule_actions() {
+    let p = MenuPresets::default();
+    let mut menu = MenuSelection::new(&p);
+    menu.set_training_category(2);
+    let choices = menu.choices;
+    menu.open_mode_list(MenuRow::RollRules);
+    menu.add_mode_rule(&p, MenuRow::RollRules);
+    menu.menu_action_cursor = Some(2);
+    menu.begin_match();
+    assert_eq!(menu.choices, choices);
+    assert!(!menu.recipe_editing && !menu.assist_rule_page());
+    assert!(menu.menu_action_cursor.is_none() && menu.menu_hidden);
+    menu.input(0, &p);
+    menu.input(MAPPER_MINUS, &p);
+    assert_eq!(menu.row, MenuRow::Neutral);
+    assert!(!menu.modes_menu && !menu.menu_hidden);
 }

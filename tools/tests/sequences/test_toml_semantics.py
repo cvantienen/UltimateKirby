@@ -64,3 +64,43 @@ def test_exact_runtime_rejects_invalid_action_and_unknown_setting(monkeypatch):
             validation.validate_document(raw, owner)
     validation.validate_document(b'[kirby.neutral.test]\nstart_delay=0\nname="Example"\nactions="wait:1"\n', 'kirby')
     validation.validate_document(b'[settings]\nenabled=true\n[menu]\nscale=100\n[template.jump]\nstart_delay=0\nname="Jump"\nactions="jump:2"\n', None)
+
+
+def test_web_editor_distance_conditions_survive_runtime_save_and_reload(tmp_path, monkeypatch):
+    import shutil
+    if not shutil.which('node'):
+        pytest.skip('Node required for browser draft checks')
+    monkeypatch.setattr(validation, 'validate_semantics', RUNTIME_VALIDATOR)
+    path = tmp_path / 'kirby.toml'
+    path.write_bytes(b'# unchanged\r\n[kirby.x.test]\r\nstart_delay=0\r\n'
+                     b'actions="check:enemy_within:5:7, up_special" # retain\r\n'
+                     b'[kirby.y.other]\r\nstart_delay=0\r\nactions="b:4"')
+    session = Session(tmp_path / 'edits')
+    endpoint = transfer.Endpoint('local', str(path))
+    session.load(endpoint)
+    loaded = session.get('kirby', session.load_id)['text']
+    assert len(session.controls['presets']) >= 50
+    assert 'up_special' not in session.controls['steps']['kirby.x.test']
+    script = r"""
+const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+const api=vm.runInNewContext(fs.readFileSync('tools/workbench_ui/sequences.js','utf8')+'\nSequenceEditor');
+const draft=fs.readFileSync(0,'utf8').replaceAll('\r\n','\n');
+const t=api.tables(draft)[0];
+const steps=[];
+for(const axis of ['', 'y_', 'next_x_'])for(const comparison of ['within','outside']){
+  const c=api.checkParts(t.actions.split(',')[0]);
+  const updated=api.checkToken({...c,measure:axis,comparison,limit:12.5});
+  assert.equal(updated,'check:enemy_'+axis+comparison+':12.5:7');
+  assert.equal(api.checkToken(api.checkParts(updated)),updated);
+  steps.push(updated);
+}
+process.stdout.write(api.patch(draft,t,{actions:[...steps,'up_special'].join(', ')}));
+"""
+    result = subprocess.run(['node', '-e', script], input=loaded, cwd=validation.PROJECT_ROOT,
+                            capture_output=True, text=True, check=True)
+    preview = session.prepare_text('kirby', result.stdout, session.load_id, 'test')
+    assert preview['changes']['changed'] == ['kirby.x.test']
+    session.commit(preview['plan_id'], confirmed=True)
+    session.load(endpoint)
+    assert 'check:enemy_next_x_outside:12.5:7' in session.controls['steps']['kirby.x.test']
+    assert path.read_bytes().endswith(b'# retain\r\n[kirby.y.other]\r\nstart_delay=0\r\nactions="b:4"')

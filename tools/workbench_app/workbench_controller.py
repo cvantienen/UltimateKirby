@@ -3,12 +3,8 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
-import re
 import secrets
 import shlex
-import stat
-import tempfile
 import threading
 from pathlib import Path
 
@@ -17,43 +13,7 @@ import sequence_sources as sources
 import sequence_transfer as transfer
 import upload_switch
 import workbench
-from tool_paths import tomllib
 from workbench import HELPERS, helper, version
-
-
-def set_version(manifest: Path, release: str):
-    """Change only the literal package version, atomically; preserve all other TOML."""
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?', release):
-        raise ValueError("Build version must look like 2.2.5")
-    upload_switch.release_version(release)
-    original = manifest.read_bytes()
-    text = original.decode()
-    before = tomllib.loads(text)
-    header = re.search(r'^\[package\][ \t]*\r?\n', text, re.M)
-    match = re.search(r'^(version\s*=\s*")([^"]+)(")', text[header.end():], re.M) if header else None
-    if not match or match[2] != before['package']['version']:
-        raise RuntimeError("Cannot identify the package version safely")
-    start = header.end() + match.start(2)
-    updated = text[:start] + release + text[start + len(match[2]):]
-    expected = tomllib.loads(text)
-    expected['package']['version'] = release
-    if tomllib.loads(updated) != expected:
-        raise RuntimeError("Version edit would change other manifest settings")
-    if updated == text:
-        return {"version": release, "unchanged": True}
-    descriptor, name = tempfile.mkstemp(prefix='.workbench-version-', dir=manifest.parent)
-    try:
-        with os.fdopen(descriptor, 'wb') as out:
-            out.write(updated.encode())
-            out.flush()
-            os.fsync(out.fileno())
-        os.chmod(name, stat.S_IMODE(manifest.stat().st_mode))
-        if manifest.read_bytes() != original:
-            raise RuntimeError("Cargo.toml changed during version edit; retry")
-        os.replace(name, manifest)
-    finally:
-        Path(name).unlink(missing_ok=True)
-    return {"previous": before['package']['version'], "version": release}
 
 
 class Output(io.TextIOBase):
@@ -165,7 +125,7 @@ class Controller:
             return transfer.Endpoint('local', str(path))
         if kind not in {'switch1', 'switch2'}:
             raise ValueError('Choose a configuration endpoint; legacy staging is unsupported')
-        return transfer.Endpoint(kind, str(path).strip() if path and str(path).strip().startswith('/') else transfer.ACTIVE, self.app.port(kind), self.app.host(kind))
+        return transfer.Endpoint(kind, str(path or '').strip() or transfer.ACTIVE, self.app.port(kind), self.app.host(kind))
 
     def perform(self, data):
         if self.app.offline_smoke:
@@ -233,32 +193,48 @@ class Controller:
             return self.app.run('validate', helper('sequence_validation.py', path), {'file': str(path)})
         if action == 'preview':
             source = self.endpoint(data.get('source'), data.get('source_file'))
-            destination = self.endpoint(data.get('destination'), data.get('destination_file'))
+            target = data.get('destination')
+            if target == 'both' and source.kind != 'local':
+                raise ValueError('Choose Computer as the source when syncing both Switches')
+            destinations = [self.endpoint(name, data.get('destination_file'))
+                            for name in (('switch1', 'switch2') if target == 'both' else (target,))]
             fighter = str(data.get('fighter', '')).strip() or None
-            plans = []
+            scope = data.get('scope', 'fighter' if fighter else 'all')
+            if scope == 'all' and not transfer.folder(source) and 'scope' in data:
+                raise ValueError('Select a configuration folder for a full sync')
+            if scope not in ('all', 'fighters', 'config', 'fighter') or (scope == 'fighter') != bool(fighter):
+                raise ValueError('Choose a transfer scope and specify an ID only for a single fighter')
+            parts = (scope,) if scope in ('fighters', 'config') else None
             def prepare():
-                plan = transfer.prepare(source, destination, fighter)
-                plans.append(plan)
-                return plan.details()
-            self.app.history.perform('sequence-preview', {'source': source.label(), 'destination': destination.label(), 'fighter': fighter}, prepare)
-            self.plan = plans[0]
-            for key in ('source', 'destination', 'source_file', 'destination_file', 'fighter'):
-                self.app.preferences['gui_' + key] = data.get(key, '')
+                plans = transfer.prepare_many(source, destinations, fighter, parts=parts)
+                self.plan = plans[0] if len(plans) == 1 else transfer.SwitchPair(plans)
+                return self.plan.details()
+            details = self.app.history.perform('sequence-preview', {
+                'source': source.label(), 'destination': [d.label() for d in destinations], 'scope': scope,
+                'fighter': fighter}, prepare)
+            form = {k: data.get(k, '') for k in ('source', 'destination', 'source_file', 'destination_file', 'fighter')}
+            form['scope'] = scope
+            for key, value in form.items():
+                self.app.preferences['gui_' + key] = value
             self.app.save_preferences()
             self.plan_id = secrets.token_hex(16)
-            self.preview = {**self.plan.details(), 'description': self.plan.description,
-                            'requires_ready': source.kind != 'local' or destination.kind != 'local',
-                            'form': {k: data.get(k, '') for k in ('source', 'destination', 'source_file', 'destination_file', 'fighter')}}
+            self.preview = {**details, 'description': self.plan.description,
+                            'requires_ready': source.kind != 'local' or target != 'local', 'form': form}
             return self.preview
         if action == 'commit':
             if not self.plan or data.get('plan_id') != self.plan_id or data.get('confirmed') is not True:
                 raise ValueError('Preview the transfer and confirm its replacement first')
-            if (self.plan.source.kind != 'local' or self.plan.destination.kind != 'local') and data.get('ready') is not True:
+            plan = self.plan
+            if (isinstance(plan, transfer.SwitchPair) or plan.source.kind != 'local' or plan.destination.kind != 'local') and data.get('ready') is not True:
                 raise ValueError('Close Smash on involved Switches and open FTP first')
-            result = self.app.history.perform('sequence-transfer', self.plan.details(),
-                lambda: transfer.commit(self.plan, self.app.history.directory / 'sequence-backups'))
+            if self.preview:
+                for pair in plan.plans if isinstance(plan, transfer.SwitchPair) else [plan]:
+                    for endpoint in (pair.source, pair.destination):
+                        if endpoint.kind != 'local' and self.endpoint(endpoint.kind, endpoint.path) != endpoint:
+                            raise ValueError('Switch connection changed. Preview the transfer again.')
             self.plan = self.plan_id = self.preview = None
-            return result
+            return self.app.history.perform('sequence-transfer', plan.details(),
+                lambda: transfer.commit(plan, self.app.history.directory / 'sequence-backups'))
         if action.startswith('editor-'):
             return self.edit(action, data)
         if action.startswith('breakdown-'):
@@ -277,7 +253,7 @@ class Controller:
             imports = not readonly and name == 'sequence_sources.py' and any(
                 a.startswith('--') and len(a.split('=', 1)[0]) > 2
                 and '--import-file'.startswith(a.split('=', 1)[0]) for a in args)
-            sequence_write = writes and name in {'sync_sequences.py', 'upload_sequences.py'} or imports
+            sequence_write = (writes and name == 'sync_sequences.py') or imports
             if writes and data.get('ready') is not True:
                 raise ValueError('Close Smash and open FTP first')
             if sequence_write and data.get('confirmed') is not True:
@@ -329,6 +305,8 @@ class Controller:
     def edit(self, action, data):
         """Single-fighter editing against one immutable snapshot of the chosen file."""
         if action == 'editor-discard':
+            if data.get('load_id', self.editor.load_id) != self.editor.load_id:
+                raise ValueError('The loaded file changed. Reload the fighter.')
             self.editor.discard()
             self.editor_fighter = None
             print('Pending fighter edit discarded; the loaded file is unchanged.')
@@ -343,10 +321,15 @@ class Controller:
                                                 lambda: self.editor.load(endpoint))
             print(f"Loaded {metadata['bytes']} bytes from {metadata['source']}; "
                   f"{len(metadata['fighters'])} fighters available to edit.")
+            metadata = {**metadata, **self.editor.controls, 'templates': sources.local_templates()}
+            if len(metadata['fighters']) == 1:
+                metadata['draft'] = self.editor.get(metadata['fighters'][0], metadata['load_id'])['text']
             return metadata
         if self.editor.original is None:
             raise ValueError('Load a sequence file into the editor first')
         load_id = self.editor.load_id
+        if data.get('load_id', load_id) != load_id:
+            raise ValueError('The loaded file changed. Read the fighter file again before editing.')
         if action == 'editor-fighter':
             current = self.editor.get(data.get('fighter', ''), load_id)
             self.editor_fighter = current['fighter']
@@ -363,6 +346,9 @@ class Controller:
             print(preview['diff'] or 'No textual change in this fighter.')
             return preview
         if action == 'editor-commit':
+            endpoint = self.editor.destination
+            if endpoint.kind != 'local' and self.endpoint(endpoint.kind, endpoint.path) != endpoint:
+                raise ValueError('Switch connection changed. Reload the fighter before saving.')
             if not self.editor.preview:
                 raise ValueError('Preview the fighter edit before confirming')
             details = {'destination': self.editor.destination.label(),

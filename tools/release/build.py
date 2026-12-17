@@ -143,6 +143,34 @@ def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
     return cargo, environment
 
 
+def publish(staged: list[Path], destination: Path) -> None:
+    """Keep the previous package recoverable until every replacement succeeds."""
+    if destination.is_symlink():
+        raise RuntimeError(f"Refusing symlink release directory: {destination}")
+    destination.mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix=".kirby-previous-", dir=destination))
+    moved = []
+    try:
+        for source in staged:
+            target = destination / source.name
+            if target.is_symlink() or (target.exists() and target.is_dir() != source.is_dir()):
+                raise RuntimeError(f"Unexpected release destination: {target}")
+            if target.exists():
+                target.rename(backup / source.name)
+            moved.append((source, target))
+            source.rename(target)
+    except BaseException:
+        for source, target in reversed(moved):
+            if target.exists():
+                target.rename(source)
+            previous = backup / source.name
+            if previous.exists():
+                previous.rename(target)
+        backup.rmdir()
+        raise
+    shutil.rmtree(backup)
+
+
 def build_standard(env: dict[str, str], *, diagnostic=False) -> Path:
     """Compile and package the selected isolated mode; Standard remains default."""
     label, feature = tool_paths.release_mode(diagnostic=diagnostic)
@@ -268,17 +296,15 @@ Restore Standard afterwards using the uploader without that flag.
         for relative, data in files.items():
             if archive.read(relative) != data:
                 raise RuntimeError(f"Packaged bytes differ: {relative}")
-    stage = releases / label
     with tempfile.TemporaryDirectory(prefix=f".{label.lower()}-", dir=releases) as temporary:
         staged = Path(temporary) / label
         for relative, data in files.items():
             target = staged / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        if stage.exists():
-            shutil.rmtree(stage)
-        shutil.move(str(staged), stage)
-    pending.replace(output)
+        archive = Path(temporary) / output.name
+        pending.rename(archive)
+        publish([staged, archive], releases)
     print(f"Verified {output.name}: {len(binary):,}-byte NRO", flush=True)
     return output
 
@@ -341,8 +367,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cargo-home", type=Path, help="Optional isolated Cargo cache")
     parser.add_argument("-upload", "--upload", action="store_true",
                         help="After a successful selected build, upload using the saved Switch routes")
-    options = parser.parse_args(argv)
-    return options
+    return parser.parse_args(argv)
 
 
 def upload_built_release(*, diagnostic=False) -> None:
@@ -372,8 +397,9 @@ def clean_repository_releases(release_zip: Path) -> None:
     label = "Diagnostic" if release_zip.name.endswith("-Diagnostic.zip") else "Standard"
     source_label = f"{label}-source" if label != "Standard" else "source"
     for entry in releases.iterdir():
-        if (entry == release_zip or entry.name in ("Standard", "Diagnostic", "DiagnosticConfig", "DiagnosticHook", "DiagnosticNative", "DiagnosticMapper", "DiagnosticAssist", "DiagnosticMenu", "DiagnosticImports", "DiagnosticRetained", "DiagnosticNoAttack")
-                or label == "Standard" and entry.name.endswith(("-Diagnostic-source.zip", "-DiagnosticConfig-source.zip", "-DiagnosticHook-source.zip", "-DiagnosticNative-source.zip", "-DiagnosticMapper-source.zip", "-DiagnosticAssist-source.zip", "-DiagnosticMenu-source.zip", "-DiagnosticImports-source.zip", "-DiagnosticRetained-source.zip", "-DiagnosticNoAttack-source.zip"))):
+        if entry == release_zip or entry.is_symlink():
+            continue
+        if label == "Standard" and re.search(r"-Diagnostic[A-Za-z]*-source\.zip$", entry.name):
             continue
         if entry.name in ("diagnostic", "silent") and entry.is_dir() and not entry.is_symlink():
             shutil.rmtree(entry)
@@ -402,12 +428,7 @@ def main() -> None:
         if feature:
             source_zip.rename(staged / f"kirby_assist-{RELEASE_VERSION}-{label}-source.zip")
         shutil.copy2(release_zip, staged / release_zip.name)
-        parent_release.mkdir(parents=True, exist_ok=True)
-        if latest_build.exists():
-            shutil.rmtree(latest_build)
-        shutil.move(str(staged / label), latest_build)
-        for archive in staged.glob("*.zip"):
-            archive.replace(parent_release / archive.name)
+        publish([staged / label, *staged.glob("*.zip")], parent_release)
     print(f"Copied: {label} build to {latest_build}", flush=True)
     clean_repository_releases(release_zip)
     print(f"Published: release and source ZIPs to {parent_release}", flush=True)

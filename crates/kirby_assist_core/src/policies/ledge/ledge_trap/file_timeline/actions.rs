@@ -33,17 +33,11 @@ impl Timeline {
         self.entered = true;
         self.manual_epoch = f.ctx.manual_input_epoch;
         self.origin = f.ctx.position[0];
-        match action {
-            Action::LedgePosition { offset, .. } => {
-                let Some(goal) = ledge_goal(f.ctx, f.anchor, f.inward, offset) else {
-                    return Some("ledge_position_unavailable");
-                };
-                self.origin = goal;
-            }
-            Action::Chase { gap, .. } => {
-                self.origin = if f.enemy_dx().abs() > gap { 1. } else { 0. };
-            }
-            _ => {}
+        if let Action::LedgePosition { offset, .. } = action {
+            let Some(goal) = ledge_goal(f.ctx, f.anchor, f.inward, offset) else {
+                return Some("ledge_position_unavailable");
+            };
+            self.origin = goal;
         }
         self.direction = match action {
             Action::Controller {
@@ -100,7 +94,9 @@ impl Timeline {
                 value,
                 wait,
             } => {
-                if condition_met(condition, f.ctx, f.fresh, value) {
+                if (wait == 0 || f.elapsed <= f32::from(wait))
+                    && condition_met(condition, f.ctx, f.fresh, value)
+                {
                     Step::Advance(f.now)
                 } else if f.elapsed >= f32::from(wait) {
                     Step::End("condition_failed_or_timeout")
@@ -113,7 +109,7 @@ impl Timeline {
             }
             Action::ShieldUntilManual => Step::Output(guard_hold()),
             Action::ShieldUntilBlock(frames) => {
-                self.blocked |= f.ctx.status == GUARD_DAMAGE;
+                self.observe_block(f.ctx.status, f.elapsed, frames);
                 if self.blocked
                     && !f.ctx.shield_threat
                     && (f.ctx.status != GUARD_DAMAGE
@@ -209,8 +205,10 @@ impl Timeline {
                 ..
             } => self.step_ledge_position(strength, tolerance, brake, frames, f),
             Action::Chase {
-                strength, frames, ..
-            } => self.step_chase(strength, frames, f),
+                strength,
+                frames,
+                gap,
+            } => self.step_chase(strength, frames, gap, f),
             Action::Approach {
                 airborne,
                 strength,
@@ -276,8 +274,8 @@ impl Timeline {
             Step::Output(controls([self.direction, 0.0], 0))
         }
     }
-    fn step_chase(&self, strength: f32, frames: u8, f: &Frame) -> Step {
-        if self.origin == 0. {
+    fn step_chase(&self, strength: f32, frames: u8, gap: f32, f: &Frame) -> Step {
+        if f.enemy_dx().abs() <= gap {
             return Step::Advance(f.now);
         }
         if let Some(end) = self.hold_ended(f, frames) {
@@ -363,9 +361,10 @@ impl Timeline {
         ) {
             self.direction = f.direction(d);
         }
-        if facing_satisfied(f.ctx, self.direction) {
+        let limit = f32::from(self.sequence.spatial_timeout);
+        if f.elapsed <= limit && facing_satisfied(f.ctx, self.direction) {
             Step::Advance(f.now)
-        } else if f.elapsed >= f32::from(self.sequence.spatial_timeout) {
+        } else if f.elapsed >= limit {
             Step::End("face_timeout")
         } else {
             Step::Output(controls([self.direction * 0.3, 0.0], 0))
@@ -445,16 +444,14 @@ impl Timeline {
             }
             RangeCheck::Ignore => unreachable!(),
         };
-        // Only the non-instant fighter grab range is an authored wait.
-        // Immediate checks must use the target from this observation.
-        if range != RangeCheck::FighterGrabRange && f.fresh.is_none() {
+        let waiting = range == RangeCheck::FighterGrabRange;
+        let limit = f32::from(self.sequence.spatial_timeout);
+        if waiting && f.elapsed > limit {
             return Step::End("range_check_failed");
         }
         if f.enemy_dx().abs() <= max {
             Step::Advance(f.now)
-        } else if range != RangeCheck::FighterGrabRange
-            || f.elapsed >= f32::from(self.sequence.spatial_timeout)
-        {
+        } else if !waiting || f.elapsed >= limit {
             Step::End("range_check_failed")
         } else if shielding(f.ctx.status) {
             Step::Output(guard_hold())

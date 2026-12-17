@@ -215,7 +215,7 @@ function metric(parent, label, value) {
 }
 function renderAvailableReadSummary(metrics) {
   for (const participant of summary.participants || []) {
-    node("div", `Participant object ${displayValue(participant.object)}: ${displayValue(participant.observed_samples)}/${displayValue(participant.roster_samples)} fighter samples · ${displayValue(participant.missing_samples)} missing · ${displayValue(participant.effective_input_samples)} effective-input samples · ${displayValue(participant.effective_input_complete_samples)} samples with all selected input fields`, metrics).className = "metric";
+    node("div", (participant.name ? participant.name + " · " : "") + `Participant object ${displayValue(participant.object)}: ${displayValue(participant.observed_samples)}/${displayValue(participant.roster_samples)} fighter samples · ${displayValue(participant.missing_samples)} missing · ${displayValue(participant.effective_input_samples)} effective-input samples · ${displayValue(participant.effective_input_complete_samples)} samples with all selected input fields`, metrics).className = "metric";
   }
   const coverage = summary.coverage;
   if (!coverage || !(summary.version >= 4)) return;
@@ -302,7 +302,30 @@ function overview() {
       metric(diagnostics, name, value);
     }
   }
+  if (summary.version >= 6) {
+    metric(diagnostics, "Geometry details", coverage?.geometry_observations ?? "unknown");
+    metric(diagnostics, "Duplicate geometry reads", coverage?.geometry_deduplicated ?? "unknown");
+    metric(diagnostics, "Dropped geometry", coverage?.geometry_dropped ?? "unknown");
+    metric(diagnostics, "Unavailable geometry", coverage?.geometry_unavailable ?? "unknown");
+  }
+  if (summary.quality) {
+    const report = node("details", "", details);
+    const complete = summary.quality.observation_coverage_complete;
+    const label = complete === "true" ? " · complete coverage" : complete === "false" ? " · partial coverage" : "";
+    node("summary", "Switch quality report" + label, report);
+    const download = node("button", "Save quality report", report);
+    download.onclick = () => {
+      const text = Object.entries(summary.quality).map(([k,v]) => k + "=" + v + "\n").join("");
+      save(new Blob([text], {type:"text/plain"}), exportName(identity, "bin") + ".quality.txt");
+    };
+    const grid = node("div", "", report);
+    grid.className = "metrics";
+    for (const [key, value] of Object.entries(summary.quality))
+      metric(grid, key.replaceAll("_", " "), value);
+  }
   renderAvailableReadSummary(diagnostics);
+  if (summary.stage != null) metric(diagnostics, "First observed stage", stageLabel(summary.stage));
+  if (summary.generation != null) metric(diagnostics, "Match number", summary.generation);
   if (summary.version >= 5) {
     for (const [label, key] of [["Retained loss ranges", "loss_observations"], ["Loss reason mask", "loss_reasons"], ["Loss domain mask", "loss_domains"], ["Loss details incomplete", "loss_details_incomplete"]])
       node("div", `${label}: ${displayValue(summary.coverage?.[key])}`, diagnostics).className = "metric";
@@ -917,6 +940,12 @@ async function openLog(id) {
     const result = await api(query());
     if (current !== generation) return;
     summary = result.summary;
+    const opened = archiveRows.find(row => row.id === id);
+    if (opened && summary.participants) {
+      opened.roster = summary.participants.map(p => p.name).filter(Boolean).join(" / ");
+      opened.stage = summary.stage;
+      describeLog($("archive-detail"), opened);
+    }
     records = result.records;
     pageStart = 0;
     overview();
@@ -930,36 +959,160 @@ async function openLog(id) {
     }
   }
 }
+let archiveRows = [], remoteRows = [], remoteReports = new Set();
+let stopDownloads = false, archiveKey = "";
+function matchInfo(name) {
+  const date = /^battle_(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)(\.\d+)?_UTC/.exec(name);
+  const match = /_match-(\d+)_stage-(unknown|\d+)_(\d+)m(\d+)s_(buffer-full|ended|interrupted|shutdown|gap|unfinished)/.exec(name);
+  const timestamp = date && Date.parse(date[1]+"T"+date[2]+":"+date[3]+":"+date[4]+(date[5] || "")+"Z");
+  return {
+    name, date: timestamp || 0, generation: match?.[1],
+    stage: match && match[2] !== "unknown" ? Number(match[2]) : null,
+    duration_us: match ? (Number(match[3])*60 + Number(match[4]))*1e6 : null,
+    finish: match?.[5],
+  };
+}
+function sourceLabel(target) {
+  return target === "switch1" ? "Switch 1" : target === "switch2" ? "Switch 2" : "Local";
+}
+function stageLabel(id) {
+  return id == null ? "" : "Stage " + id + " · " + BattleCanvas.stageInfo(id).name;
+}
+function logDuration(us) {
+  if (us == null) return "";
+  const s = Math.floor(us / 1e6);
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function logDate(ms) {
+  return ms ? new Date(ms).toISOString().slice(0,16).replace("T"," ") : "";
+}
+function archiveRow(log) {
+  const name = log.sources?.[0]?.name || "";
+  const info = matchInfo(name);
+  const recorded = info.date || log.sources?.map(source => matchInfo(source.name).date).find(Boolean);
+  return {...info, ...log, date: recorded || (log.saved_at || 0) * 1000, importedDate: !recorded,
+          roster: (log.fighters || []).join(" / ")};
+}
+function logLabel(row) {
+  const stamp = logDate(row.date);
+  return [stamp && stamp.slice(5), logDuration(row.duration_us),
+          row.roster || (row.stage != null ? "Stage " + row.stage : ""),
+          row.generation ? "#" + row.generation : row.name || row.id?.slice(0,8)].filter(Boolean).join(" · ");
+}
+function describeLog(parent, row) {
+  parent.replaceChildren();
+  if (!row) return;
+  node("strong", row.roster || row.name || row.id.slice(0,12), parent);
+  node("span", [logDate(row.date) && (row.importedDate ? "Archived " : "") + logDate(row.date) + " UTC", logDuration(row.duration_us),
+    row.finish, row.generation && "Match " + row.generation, stageLabel(row.stage),
+    row.bytes && (row.bytes / 1048576).toFixed(2) + " MiB"].filter(Boolean).join(" · "), parent);
+  for (const source of row.sources || [])
+    node("span", sourceLabel(source.target) + " · " + source.name, parent);
+  if (row.id) node("span", "ID " + row.id.slice(0,12) + (row.has_report ? " · Quality report" : ""), parent);
+}
+function filterLogs(rows, prefix) {
+  const search = $(prefix+"-search").value.toLowerCase().trim().split(/\s+/);
+  const order = $(prefix+"-sort").value;
+  return rows.filter(row => {
+    const text = [row.name, row.id, row.roster, row.finish, logDate(row.date), stageLabel(row.stage),
+      "match " + row.generation, ...(row.sources || []).map(s => s.name)].join(" ").toLowerCase();
+    return search.every(word => text.includes(word));
+  }).sort((a,b) => {
+    const diff = order === "duration" ? b.duration_us - a.duration_us :
+      order === "size" ? b.bytes - a.bytes :
+      order === "saved" ? b.saved_at - a.saved_at :
+      order === "fighters" ? a.roster.localeCompare(b.roster) :
+      order === "stage" ? (a.stage ?? Infinity) - (b.stage ?? Infinity) :
+      order === "old" ? a.date - b.date : b.date - a.date;
+    return diff || b.date - a.date || b.name.localeCompare(a.name, undefined, {numeric:true});
+  });
+}
+function renderArchive(selectedId = identity) {
+  const archive = $("library"), source = $("archive-source").value;
+  const rows = filterLogs(archiveRows.filter(row => !source ||
+    (row.sources?.length ? row.sources.some(s => (s.target || "local") === source) : source === "local")), "archive");
+  const scroll = archive.scrollTop;
+  const options = document.createDocumentFragment();
+  options.append(new Option("Choose a recording", ""));
+  for (const row of rows) options.append(new Option(logLabel(row), row.id));
+  if (selectedId && !rows.some(row => row.id === selectedId))
+    options.append(new Option("Loaded recording · " + selectedId.slice(0,12), selectedId));
+  archive.replaceChildren(options);
+  archive.value = selectedId;
+  archive.scrollTop = scroll;
+  $("archive-count").textContent = rows.length + " of " + archiveRows.length + " recordings · UTC";
+  describeLog($("archive-detail"), archiveRows.find(row => row.id === selectedId));
+}
 async function library(chosen = null) {
   const request = ++libraryGeneration;
   const result = await api("/api/battle/library");
   if (request !== libraryGeneration) return;
-  const archive = $("library");
   const key = JSON.stringify(result.logs);
-  if (archive.dataset.key === key && chosen === null) return;
-  archive.dataset.key = key;
-  const scroll = archive.scrollTop;
-  archive.replaceChildren(new Option("Choose a recording", ""));
-  for (const log of result.logs)
-    $("library").add(
-      new Option(
-        `${log.saved_at ? new Date(log.saved_at * 1000).toLocaleString() + " · " : ""}${log.id.slice(0, 12)} · ${(log.bytes / 1024).toFixed(1)} KiB`,
-        log.id,
-      ),
-    );
-  const selectedId = chosen ?? identity;
-  if (selectedId && !result.logs.some((log) => log.id === selectedId))
-    $("library").add(new Option(`Loaded recording · ${selectedId.slice(0, 12)}`, selectedId));
-  archive.value = selectedId;
-  archive.scrollTop = scroll;
-  if (result.limited) status("Showing the 500 newest archived logs.");
+  if (archiveKey === key && chosen === null) return;
+  archiveKey = key;
+  archiveRows = result.logs.map(archiveRow);
+  renderArchive(chosen ?? identity);
+  if (remoteRows.length) renderRemote();
 }
+function selectedFiles() {
+  return Array.from($("remote-file").selectedOptions, o => o.value).filter(Boolean);
+}
+function renderRemote() {
+  const select = $("remote-file"), selected = new Set(selectedFiles());
+  const saved = new Map();
+  for (const row of archiveRows) for (const source of row.sources || [])
+    if (source.target === $("target").value && !saved.has(source.name)) saved.set(source.name, row);
+  const filter = $("remote-filter").value;
+  const candidates = remoteRows.filter(row => {
+    row.saved = saved.get(row.name);
+    row.roster = row.saved?.roster;
+    if (filter === "new") return !row.saved;
+    if (filter === "saved") return !!row.saved;
+    if (filter === "ended") return row.finish === "ended";
+    if (filter === "partial") return row.finish && row.finish !== "ended";
+    return true;
+  });
+  const rows = filterLogs(candidates, "remote");
+  const options = document.createDocumentFragment();
+  const prompt = new Option(rows.length ? "Choose one or more matches" : "No matching recordings", "");
+  prompt.disabled = true;
+  options.append(prompt);
+  for (const row of rows) {
+    const option = new Option((row.saved ? "✓ " : "") + logLabel(row), row.name);
+    option.dataset.saved = row.saved ? "yes" : "no";
+    option.selected = selected.has(row.name);
+    options.append(option);
+  }
+  select.replaceChildren(options);
+  if (rows.length === 1 && !selected.size) select.value = rows[0].name;
+  $("remote-count").textContent = rows.length + " of " + remoteRows.length + " · UTC · ✓ archived";
+  updateDownload();
+}
+function updateDownload() {
+  const files = selectedFiles();
+  const disabled = busy || BATTLE_OFFLINE || $("remote-file").dataset.target !== $("target").value;
+  $("download").disabled = disabled || !files.length;
+  $("download").textContent = files.length > 1 ? "Download " + files.length + " matches" : "Download & open";
+  $("select-new").disabled = disabled || !$("remote-file").querySelector('[data-saved="no"]');
+  const detail = $("remote-detail");
+  const row = remoteRows.find(r => r.name === files[0]);
+  describeLog(detail, files.length === 1 && row);
+  if (files.length > 1) node("strong", files.length + " matches selected", detail);
+  if (files.length === 1 && row) node("span", [row.saved && "Archived by filename", remoteReports.has(row.name) && "Quality report included"].filter(Boolean).join(" · "), detail);
+}
+$("select-new").onclick = () => {
+  for (const option of $("remote-file").options) option.selected = option.dataset.saved === "no";
+  updateDownload();
+};
+$("archive-search").oninput = $("archive-sort").onchange = $("archive-source").onchange = () => renderArchive();
+$("remote-search").oninput = $("remote-sort").onchange = $("remote-filter").onchange = renderRemote;
 async function action(callback) {
   if (busy) return;
   busy = true;
   pause();
   const controls = [
-    "remote-list",
+    "archive-source", "archive-search", "archive-sort",
+    "remote-list", "remote-file", "remote-filter", "remote-sort", "remote-search", "select-new",
     "download",
     "import",
     "refresh",
@@ -984,50 +1137,90 @@ async function action(callback) {
     $("target").dispatchEvent(new Event("choices-state"));
   }
 }
+function clearRemote() {
+  remoteRows = [];
+  remoteReports.clear();
+  delete $("remote-file").dataset.target;
+  $("remote-file").replaceChildren(new Option("List logs first", ""));
+  $("remote-count").textContent = "Saved game logs";
+  $("transfer-results").replaceChildren();
+  updateDownload();
+}
 $("remote-list").onclick = () =>
   action(async () => {
+    clearRemote();
     status("Listing saved game logs over FTP…");
     const target = $("target").value;
     const result = await api("/api/battle", { operation: "list", target });
-    $("remote-file").replaceChildren(new Option("Choose a game log", ""));
-    result.files.forEach((name) => $("remote-file").add(new Option(name, name)));
-    if (result.files.length === 1) $("remote-file").value = result.files[0];
+    remoteRows = result.files.map(matchInfo);
+    remoteReports = new Set(result.reports || []);
     $("remote-file").dataset.target = target;
-    status(
-      `${result.files.length} logs in ${result.directory}. Choose one to download.`,
-    );
+    renderRemote();
+    status(result.files.length + " recordings on " + sourceLabel(target));
   });
-function updateDownload() {
-  $("download").disabled = busy || BATTLE_OFFLINE || !$("remote-file").value ||
-    $("remote-file").dataset.target !== $("target").value;
-}
 $("remote-file").onchange = updateDownload;
 $("target").onchange = () => {
-  $("remote-file").replaceChildren(new Option("List logs for this device", ""));
-  updateDownload();
+  clearRemote();
   if (!BATTLE_OFFLINE) status("List game logs for the selected Switch.");
+};
+$("stop-download").onclick = () => {
+  stopDownloads = true;
+  $("stop-download").disabled = true;
 };
 $("download").onclick = () =>
   action(async () => {
-    if (
-      !$("remote-file").value ||
-      $("remote-file").dataset.target !== $("target").value
-    )
+    const files = selectedFiles(), target = $("target").value;
+    if (!files.length || $("remote-file").dataset.target !== target)
       throw new Error("List and choose a log for the selected Switch first");
-    status("Downloading and validating battle log…");
-    const result = await api("/api/battle", {
-      operation: "download",
-      target: $("target").value,
-      name: $("remote-file").value,
-    });
-    await openLog(result.id);
-    await library(result.id);
+    const stop = $("stop-download"), progress = $("transfer-results");
+    stopDownloads = stop.disabled = false;
+    stop.hidden = files.length === 1;
+    progress.replaceChildren();
+    const label = node("strong", "", progress);
+    let completed = 0, failed = 0, lastId;
+    const remaining = new Set(files);
+    try {
+      for (const name of files) {
+        if (stopDownloads) break;
+        label.textContent = "Downloading " + (completed + failed + 1) + " of " + files.length + " · " + name;
+        try {
+          const result = await api("/api/battle", {
+            operation: "download", target, name, include_report: remoteReports.has(name),
+          });
+          lastId = result.id;
+          completed++;
+          remaining.delete(name);
+          if (remoteReports.has(name) && !result.summary?.quality)
+            node("p", name + " · Quality report unavailable or mismatched", progress);
+        } catch (error) {
+          failed++;
+          node("p", name + " · " + error.message, progress);
+        }
+      }
+    } finally {
+      stop.hidden = true;
+      label.textContent = completed + " saved · " + failed + " failed · " + (files.length - completed - failed) + " remaining";
+    }
+    if (completed) {
+      if (files.length === 1) await openLog(lastId);
+      await library(files.length === 1 ? lastId : null);
+      if (files.length > 1) {
+        for (const option of $("remote-file").options)
+          option.selected = remaining.has(option.value);
+      }
+    }
+    if (files.length > 1 || failed) status(label.textContent, failed > 0);
   });
 $("import").onchange = () =>
   action(async () => {
-    const file = $("import").files[0];
+    const files = Array.from($("import").files);
     $("import").value = "";
-    if (!file) return;
+    if (!files.length) return;
+    const file = files.find(f => !f.name || f.name.toLowerCase().endsWith(".bin"));
+    const companion = files.find(f => f !== file);
+    if (!file || files.length > 2 || (companion && companion.name !== file.name + ".quality.txt"))
+      throw new Error("Choose one .bin and optionally its matching .bin.quality.txt file.");
+    if (companion && companion.size > 8192) throw new Error("Quality report exceeds 8 KiB.");
     if (file.size > 24 * 1024 * 1024 || file.size < 128)
       throw new Error("Choose a battle .bin between 128 bytes and 24 MiB");
     status("Importing and validating local battle log…");
@@ -1037,12 +1230,16 @@ $("import").onchange = () =>
       reader.onload = () => resolve(String(reader.result).split(",")[1]);
       reader.readAsDataURL(file);
     });
-    const result = await api("/api/battle", { operation: "import", content });
+    const report = companion ? await companion.text() : undefined;
+    const result = await api("/api/battle", { operation: "import", name: file.name, content, report });
     await openLog(result.id);
     await library(result.id);
   });
 $("refresh").onclick = () => action(() => library());
-$("library").onchange = () => openLog($("library").value);
+$("library").onchange = () => {
+  describeLog($("archive-detail"), archiveRows.find(row => row.id === $("library").value));
+  openLog($("library").value);
+};
 $("seek").onchange = () => {
   pause();
   seek(Number($("seek").value));
@@ -1214,53 +1411,44 @@ function save(blob, name) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function exportName(id, extension) {
+  const row = archiveRows.find(item => item.id === id);
+  const name = row?.name?.replace(/\.bin$/i, "").replace(/-[0-9a-f]{12}$/, "").slice(0, 140) ||
+    (row?.generation ? "battle_match-" + row.generation : "battle");
+  return name + "-" + id.slice(0, 12) + "." + extension;
+}
 $("export-raw").onclick = () =>
   action(async () => {
     const response = await fetch("/api/battle/raw?id=" + identity, {
       headers: { "X-Workbench-Token": BATTLE_TOKEN },
     });
     if (!response.ok) throw new Error("Original recording unavailable");
-    save(await response.blob(), "battle-" + identity.slice(0, 12) + ".bin");
+    save(await response.blob(), exportName(identity, "bin"));
   });
 $("export-json").onclick = () =>
   action(async () => {
     status("Exporting complete analysis…");
-    const all = [],
-      timeline = [],
-      log = identity,
-      snapshot = summary;
-    for (let start = 0; start < snapshot.count; start += 250) {
-      const result = await api(
-        "/api/battle/log?" +
-          new URLSearchParams({ id: log, start: String(start), part: "records" }),
-      );
-      all.push(...result.records);
+    const log = identity, snapshot = summary;
+    // Serialize one page at a time to avoid retaining every decoded object.
+    const parts = ['{"id":', JSON.stringify(log), ',"summary":', JSON.stringify(snapshot)];
+    for (const [part, count, pageSize, cursor] of [
+      ["records", snapshot.count, 250, "start"],
+      ["events", snapshot.event_count, 100, "event_start"],
+    ]) {
+      parts.push(',"' + part + '":[');
+      for (let start = 0; start < count; start += pageSize) {
+        const params = new URLSearchParams({ id: log, part, [cursor]: String(start) });
+        if (part === "events") params.set("event_type", "all");
+        const page = (await api("/api/battle/log?" + params))[part];
+        if (page.length !== Math.min(pageSize, count - start))
+          throw new Error("Incomplete " + part + " page. Refresh the recording before exporting.");
+        if (start) parts.push(",");
+        parts.push(JSON.stringify(page).slice(1, -1));
+      }
+      parts.push("]");
     }
-    for (let start = 0; start < snapshot.event_count; start += 100) {
-      const result = await api(
-        "/api/battle/log?" +
-          new URLSearchParams({
-            id: log,
-            event_start: String(start),
-            event_type: "all",
-            part: "events",
-          }),
-      );
-      timeline.push(...result.events);
-    }
-    save(
-      new Blob(
-        [
-          JSON.stringify(
-            { id: log, summary: snapshot, records: all, events: timeline },
-            null,
-            2,
-          ),
-        ],
-        { type: "application/json" },
-      ),
-      "battle-" + log.slice(0, 12) + ".json",
-    );
+    parts.push("}");
+    save(new Blob(parts, { type: "application/json" }), exportName(log, "json"));
     status("Complete analysis JSON exported.");
   });
 if (BATTLE_OFFLINE) {

@@ -227,6 +227,7 @@ impl State {
                     super::recording::RecordingError::GenerationChanged => "match generation changed",
                     super::recording::RecordingError::TimestampOutOfOrder => "timestamp out of order",
                     super::recording::RecordingError::UpdateOutOfOrder => "sample update out of order",
+                    super::recording::RecordingError::Inactive if buffer.truncated() => "recording full",
                     super::recording::RecordingError::Inactive => "buffer finalized",
                     _ => "recording rejected sample",
                 });
@@ -277,7 +278,7 @@ impl State {
 
     pub(super) fn ended(&mut self, now: Instant) {
         self.end(now, EndReason::Ended);
-        if self.pending {
+        if self.pending && self.skipped_generation.is_none() {
             if let Some(buffer) = self.buffer.as_mut() { let _ = buffer.finish(EndReason::Ended); }
         }
         self.phase(false, now);
@@ -574,20 +575,45 @@ pub fn install(enabled: bool, max_mib: u32) {
 
 pub(crate) fn enabled() -> bool { SERVICE.get().is_some() && STARTUP_FAILURE.load(Ordering::Relaxed) == 0 }
 
-pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool) -> bool {
-    let Some(service) = SERVICE.get() else { return false; };
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum CaptureAction {
+    Enrich,
+    Retry,
+    Suspended,
+}
+
+impl State {
+    pub(super) fn capture_action(&self, sample: &MatchSample) -> CaptureAction {
+        if self.skipped_generation == Some(sample.generation) {
+            return CaptureAction::Suspended;
+        }
+        let Some(buffer) = self.buffer.as_ref().filter(|b| b.generation() == Some(sample.generation)) else {
+            return CaptureAction::Retry;
+        };
+        if buffer.truncated() {
+            CaptureAction::Suspended
+        } else if buffer.is_active() && self.last_observed_update == Some(sample.update)
+            && self.capture_error.is_none()
+        {
+            CaptureAction::Enrich
+        } else {
+            CaptureAction::Retry
+        }
+    }
+}
+
+pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool) -> CaptureAction {
+    let Some(service) = SERVICE.get() else { return CaptureAction::Retry; };
     service.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
     let Ok(mut state) = service.state.try_lock() else {
         service.contend(&sample, 0, 0, 1);
-        return false;
+        return CaptureAction::Retry;
     };
     service.apply_events(&mut state);
     service.drain(&mut state);
     state.observe_objects(sample, Instant::now(), objects, unresolved_entries, from_mapper);
     service.drain(&mut state);
-    state.buffer.as_ref().is_some_and(|buffer|
-        buffer.is_active() && buffer.generation() == Some(sample.generation)
-            && state.last_observed_update == Some(sample.update) && state.capture_error.is_none())
+    state.capture_action(&sample)
 }
 
 /// Attach only copied lease observations; contention is an explicit callback omission.
@@ -614,10 +640,11 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
         .filter(|(generation, _)| *generation == sample.generation);
     if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
         reset_packets(&mut packets);
-        let (packets, dropped) = packets.drain(fence, Instant::now());
+        let now = Instant::now();
+        let (packets, dropped) = packets.drain(fence, now);
         coverage.controller_dropped = coverage.controller_dropped.saturating_add(dropped);
         for packet in packets.into_iter().flatten() {
-            if buffer.accepts_local_packet(&packet, Instant::now()) {
+            if buffer.accepts_local_packet(&packet, now) {
                 combined[len] = Some(packet); len += 1;
             } else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
         }
@@ -685,6 +712,7 @@ pub fn status() -> Status {
 }
 
 fn writer() {
+    let mut unfinished = Vec::new();
     loop {
         std::thread::sleep(Duration::from_millis(50));
         let Some(service) = SERVICE.get() else { return; };
@@ -697,7 +725,7 @@ fn writer() {
             state.take_job(now, service.active()).map(|buffer| (buffer, state.quality))
         };
         let Some((buffer, quality)) = job else { continue; };
-        let outcome = save(buffer.bytes(), quality);
+        let outcome = save(buffer.bytes(), quality, &mut unfinished);
         if let Ok(mut state) = service.state.lock() {
             let outcome = outcome.map(|name| state.last_filename = Some(name));
             state.complete(buffer, outcome);
@@ -710,11 +738,11 @@ fn writer() {
 mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
-fn save(bytes: &[u8], quality: Option<MatchQuality>) -> Result<Arc<str>, SaveError> {
+fn save(bytes: &[u8], quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
     let active = || SERVICE.get().is_none_or(Service::active);
     if active() { return Err(SaveError::Active); }
     let summary = quality.map(|quality| quality_report(bytes, quality));
-    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), active,
+    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), unfinished, active,
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }
 
@@ -813,11 +841,21 @@ pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) 
 
 #[cfg(test)]
 pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
-    save_files(directory, bytes, None, None, active, stamp).map(|_| ())
+    save_files(directory, bytes, None, None, &mut Vec::new(), active, stamp).map(|_| ())
 }
 
-pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQuality>, quality: Option<&str>, active: impl Fn() -> bool, stamp: Duration) -> Result<Arc<str>, SaveError> {
+pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQuality>, quality: Option<&str>,
+    unfinished: &mut Vec<String>, active: impl Fn() -> bool, stamp: Duration) -> Result<Arc<str>, SaveError> {
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
+    idle()?;
+    // Only retry cleanup of files this writer created. Never scan or delete
+    // other temporary files, and do no cleanup I/O while a match is active.
+    while let Some(path) = unfinished.last() {
+        idle()?;
+        // A locked orphan must not prevent saving the retained recording.
+        let _ = fs::remove_file(path);
+        unfinished.pop();
+    }
     idle()?;
     fs::create_dir_all(directory).map_err(SaveError::Io)?;
     let descriptor = details.map(|q| {
@@ -849,6 +887,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(SaveError::Io(error)),
         };
+        unfinished.push(temporary.clone());
         let mut occupied = false;
         for candidate in [&path[..], &format!("{path}.quality.txt"), &format!("{path}.quality.txt.tmp")] {
             if std::path::Path::new(candidate).try_exists().map_err(SaveError::Io)? {
@@ -860,6 +899,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         drop(file);
         idle()?;
         fs::remove_file(temporary).map_err(SaveError::Io)?;
+        unfinished.pop();
     };
     let result = (|| {
         idle()?;
@@ -890,28 +930,24 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         if let Some(quality) = quality {
             let report = format!("{path}.quality.txt");
             let pending = format!("{report}.tmp");
-            let report_result = (|| {
-                let mut file = OpenOptions::new().write(true).create(true).create_new(true)
-                    .open(&pending).map_err(SaveError::Io)?;
-                file.set_len(quality.len() as u64).map_err(SaveError::Io)?;
-                file.write_all(quality.as_bytes()).map_err(SaveError::Io)?;
-                file.sync_all().map_err(SaveError::Io)?;
-                drop(file);
-                idle()?;
-                fs::rename(&pending, &report).map_err(SaveError::Io)?;
-                if let Err(error) = fs::rename(&temporary, &path) {
-                    if !active() { let _ = fs::remove_file(&report); }
-                    return Err(SaveError::Io(error));
-                }
-                Ok(())
-            })();
-            if report_result.is_err() && !active() { let _ = fs::remove_file(&pending); }
-            report_result
+            let mut file = OpenOptions::new().write(true).create(true).create_new(true)
+                .open(&pending).map_err(SaveError::Io)?;
+            unfinished.push(pending.clone());
+            idle()?;
+            file.set_len(quality.len() as u64).map_err(SaveError::Io)?;
+            file.write_all(quality.as_bytes()).map_err(SaveError::Io)?;
+            file.sync_all().map_err(SaveError::Io)?;
+            drop(file);
+            idle()?;
+            fs::rename(&pending, &report).map_err(SaveError::Io)?;
+            unfinished.pop();
+            unfinished.push(report);
+            fs::rename(&temporary, &path).map_err(SaveError::Io)
         } else {
             fs::rename(&temporary, &path).map_err(SaveError::Io)
         }
     })();
-    // Interrupted writes leave a .tmp file; do not perform cleanup I/O during a new match.
-    if result.is_err() && !active() { let _ = fs::remove_file(&temporary); }
-    result.map(|_| Arc::from(path.rsplit('/').next().unwrap_or(&path)))
+    result?;
+    unfinished.clear();
+    Ok(Arc::from(path.rsplit('/').next().unwrap_or(&path)))
 }

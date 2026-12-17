@@ -625,7 +625,7 @@ fn generic_template_is_named_selectable_undoable_and_never_changes_its_source() 
     m.row = MenuRow::Neutral;
     tap(&mut m, &p, MENU_STICK_CLICK);
     let original = m.recipe_snapshot(&p, PresetSlot::Neutral, 0).unwrap();
-    select_step_tool(&mut m, &p, "Copy recipe / use template...");
+    select_step_tool(&mut m, &p, "Use sequence or template");
     tap(&mut m, &p, DPAD_LEFT);
     let panel = m.recipe_panel(&p);
     assert!(panel.header.iter().any(|s| s.contains("Generic templates")));

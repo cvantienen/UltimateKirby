@@ -132,6 +132,7 @@ impl OutOfShield {
         config: AutomaticConfig<'_>,
     ) -> ControllerOutput {
         self.bind_actor(c);
+        let context = GameplayContext { can_jump: c.can_jump, ..context };
         if config.backup.is_none()
             && (self.shield_up_b.active() || self.configured_response && self.configured_backup)
         {
@@ -163,7 +164,7 @@ impl OutOfShield {
         if self.configured_response && self.response.up_b_delivery_started() {
             return self.continue_response(&f);
         }
-        if self.shield_up_b.delivery_started() {
+        if self.shield_up_b.receipt_pending() {
             return self.run_backup(&f, f.allowed, f.c);
         }
         if let Some(output) = self.sample_guard_tail(&f) {
@@ -263,15 +264,7 @@ impl OutOfShield {
         let motion = fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi"))
             .and_then(|data| data.active.iter().map(|span| span.first).min())
             .map(f32::from);
-        motion.or_else(|| {
-            [("outofshield.fastestmoves", "outofshield.1"),
-             ("outofshield.2ndfastestmoves", "outofshield.2"),
-             ("outofshield.3rdfastestmoves", "outofshield.3")]
-                .into_iter().filter_map(|(name, frames)| {
-                    (fighter.stat(name)? == "UpB").then(|| fighter.numeric_stat(frames)).flatten()
-                }).filter(|frames| frames.is_finite() && (1.0..=120.0).contains(frames))
-                .min_by(f32::total_cmp)
-        })
+        motion.or_else(|| fighter.out_of_shield_startup("UpB"))
     }
 
     fn sample_response_or_grab(&mut self, f: &Sample) -> ControllerOutput {

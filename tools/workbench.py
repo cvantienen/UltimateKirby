@@ -15,7 +15,6 @@ from datetime import datetime, timezone
 import fcntl
 import json
 import os
-import ipaddress
 import threading
 import time
 import re
@@ -30,7 +29,7 @@ import sequence_transfer as transfer
 from tool_paths import tomllib
 import upload_switch
 import workbench_history
-from upload_all_switches import TARGETS
+from lan_network import TARGETS, lan_endpoint, saved_route, validate_distinct_hosts
 from workbench_history import History, ROOT, STATE, command
 import sequence_sources
 
@@ -39,7 +38,7 @@ PROJECT_ROOT = ROOT
 DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/configs.toml"
 
 HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
-           "upload_sequences.py", "sync_sequences.py", "sequence_validation.py",
+           "sync_sequences.py", "sequence_validation.py",
            "sequence_sources.py")
 # Configuration files are independent of the build and plugin upload.
 
@@ -221,20 +220,6 @@ class LanClient:
             self.lock.release()
 
 
-def lan_endpoint(host, port):
-    if not isinstance(host, str):
-        raise ValueError('Use the Switch numeric private IPv4 address')
-    try:
-        address = ipaddress.IPv4Address(host.strip())
-    except ipaddress.AddressValueError:
-        raise ValueError('Use a numeric private IPv4 address, not a hostname or URL') from None
-    if not any(address in ipaddress.IPv4Network(network) for network in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
-        raise ValueError('Only RFC1918 private IPv4 addresses are allowed')
-    if isinstance(port, bool) or not isinstance(port, (str, int)) or not str(port).isascii() or not str(port).isdecimal() or not 1 <= int(port) <= 65535:
-        raise ValueError('LAN port must be an integer from 1 to 65535')
-    return str(address), int(port)
-
-
 class Workbench:
     def __init__(self, history: History, *, offline_smoke=False):
         self.history = history
@@ -266,16 +251,10 @@ class Workbench:
 
 
     def port(self, target):
-        port = int(self.preferences.get(target + "_port", 5000))
-        if not 1 <= port <= 65535:
-            raise ValueError("FTP port must be 1..65535")
-        return port
+        return saved_route(self.preferences, target)[1]
 
     def host(self, target):
-        saved = self.preferences.get(target + "_host")
-        host = str(saved or next(host for host, name in TARGETS if name == target))
-        host, _ = lan_endpoint(host, self.port(target))
-        return host
+        return saved_route(self.preferences, target)[0]
 
     def targets(self):
         return tuple((self.host(name), name) for name in ("switch1", "switch2"))
@@ -283,10 +262,7 @@ class Workbench:
     def validate_release_targets(self, targets):
         if not targets or any(target not in self.targets() for target in targets):
             raise ValueError("Only the saved Switch routes may be used")
-        if len({host for host, _ in targets}) != len(targets):
-            raise ValueError(
-                "Selected Switch routes require different IPv4 addresses, even with different FTP ports. "
-                "For one Switch, select just its saved route.")
+        validate_distinct_hosts([host for host, _ in targets])
 
     def run(self, action, argv, details=None):
         details = {**(details or {}), "command": argv}
@@ -323,7 +299,7 @@ class Workbench:
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, config_parts=None, diagnostic=False, **unused):
+    def upload_release(self, release, targets, *, verify=False, config_parts=None, diagnostic=False):
         """Verify plugins first, then replace explicitly selected configuration files."""
         label, feature = tool_paths.release_mode(diagnostic=diagnostic)
         upload_switch.release_version(release)
@@ -465,6 +441,8 @@ def main():
         PROJECT_ROOT = ROOT = project
         DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/configs.toml"
         workbench_history.ROOT = project
+        os.environ["KIRBY_ASSIST_PROJECT_ROOT"] = str(project)
+        os.environ["KIRBY_ASSIST_STATE_DIR"] = str(state_dir)
         workbench_history.STATE = state_dir
         workbench_history.TOOLS_DIR = TOOLS_DIR
         sequence_sources.ROOT = project
@@ -473,7 +451,6 @@ def main():
         sources.SOURCE = sequence_sources.SOURCE
         upload_switch.PROJECT_ROOT = project
         upload_switch.DEFAULT_RELEASE_ROOT = project.parent
-        upload_switch.DEPLOYMENT_CONFIG = sequence_sources.SOURCE
         import sequence_validation
         sequence_validation.PROJECT_ROOT = project
         import build

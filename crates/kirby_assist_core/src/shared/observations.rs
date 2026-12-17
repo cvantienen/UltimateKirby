@@ -108,6 +108,7 @@ pub mod battle_objects {
 }
 
 pub mod gameplay;
+pub mod trajectory;
 pub mod observation {
     //! One observation's lazy, fixed-size fighter facts. Never retain native pointers
     //! or reuse these facts across callbacks. Readiness queries remain live; the

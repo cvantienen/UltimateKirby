@@ -240,6 +240,14 @@ pub(super) struct SettingsMenu {
     /// Defers restoration of saved training state until gameplay resumes.
     resume_saved_state: bool,
 }
+// Both live and retained menu pages edit the same session preference.
+fn apply_mash_toggle(value: &mut Option<bool>, default: bool, selection: &MenuSelection) {
+    let enabled = value.get_or_insert(default);
+    if selection.toggle_mash {
+        *enabled = !*enabled;
+    }
+}
+
 impl SettingsMenu {
     #[cfg(test)]
     pub(super) fn test_view_revision(&self) -> Option<(u64, u64)> {
@@ -267,8 +275,6 @@ impl SettingsMenu {
     pub fn for_fighter(&self, kind: i32) -> Option<&Self> {
         (self.kind == Some(kind)).then_some(self)
     }
-
-    /// Finds a cached display label for a saved menu choice.
 
     /// Returns the active preview slot from the current selection.
     pub fn preview_slot(&self) -> Option<PresetSlot> {
@@ -566,6 +572,7 @@ impl SettingsMenu {
             },
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
+        apply_mash_toggle(&mut self.auto_mash, input.mash_default, selection);
         if selection.revision != previous_revision {
             self.view_revision = None;
         }
@@ -703,11 +710,7 @@ impl SettingsMenu {
             self.open_requested = false;
             selection.show_quick();
         }
-        let auto_mash = self.auto_mash.get_or_insert(mash_default);
-        if selection.toggle_mash {
-            *auto_mash = !*auto_mash;
-            self.view_revision = None;
-        }
+        apply_mash_toggle(&mut self.auto_mash, mash_default, selection);
         let changed = selection.cancel_pending || file_list_changed;
         if !gameplay && !bindings_blocked {
             selection.preview_slot = None;
@@ -720,7 +723,7 @@ impl SettingsMenu {
 
         #[cfg(not(test))]
         if self.view_revision != Some(selection.revision)
-            && menu::publish(profile, selection, *auto_mash)
+            && menu::publish(profile, selection, self.auto_mash.unwrap_or(mash_default))
         {
             self.view_revision = Some(selection.revision);
         }

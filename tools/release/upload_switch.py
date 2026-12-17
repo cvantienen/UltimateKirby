@@ -24,7 +24,6 @@ from pathlib import Path, PurePosixPath
 
 PROJECT_ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
 DEFAULT_RELEASE_ROOT = PROJECT_ROOT.parent
-DEPLOYMENT_CONFIG = PROJECT_ROOT / "deployment/ultimate/kirby_assist/configs.toml"
 PLUGIN = PurePosixPath("atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro")
 def verify_standard_summary(summary: bytes, *, diagnostic=False) -> None:
     """Require an unambiguous selected build label before any connection."""
@@ -53,12 +52,11 @@ def verify_diagnostic_metadata(path: Path) -> dict:
     return metadata
 
 
-def verify_plugin_identity(source: Path, data: bytes, label: str, version: str | None) -> None:
+def plugin_metadata(source: Path, label: str, version: str | None) -> dict | None:
     path = source / "VALIDATION.json"
     if label == "Diagnostic":
         metadata = verify_diagnostic_metadata(path)
-    elif not path.exists() and not path.is_symlink():
-        # Older flat Standard releases did not carry the validation manifest.
+    elif version is None and not path.exists() and not path.is_symlink():
         return
     else:
         if path.is_symlink() or not path.is_file():
@@ -71,7 +69,11 @@ def verify_plugin_identity(source: Path, data: bytes, label: str, version: str |
         raise RuntimeError(f"Plugin metadata does not identify a {label} build")
     if version is not None and metadata.get("build_id") != version:
         raise RuntimeError(f"Plugin metadata does not identify release {version}")
-    if metadata.get("plugin_sha256") != hashlib.sha256(data).hexdigest():
+    return metadata
+
+
+def verify_plugin_identity(metadata, data: bytes) -> None:
+    if metadata is not None and metadata.get("plugin_sha256") != hashlib.sha256(data).hexdigest():
         raise RuntimeError("Plugin SHA-256 does not match release metadata; rebuild this package")
 
 
@@ -139,15 +141,15 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         if summary.is_symlink() or not summary.is_file():
             raise RuntimeError(f"Release summary missing or a symlink: {summary}")
         verify_standard_summary(summary.read_bytes(), diagnostic=diagnostic)
-        verify_diagnostic_metadata(source / "VALIDATION.json")
     description = ("Diagnostic (independent feature switches; all default off; ATTACK experimental)"
                    if diagnostic else "Standard")
     print("Build: " + description, flush=True)
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
+    metadata = plugin_metadata(source, label, version)
     payloads = upload_payloads(source)
     for _, data in payloads:
-        verify_plugin_identity(source, data, label, version)
+        verify_plugin_identity(metadata, data)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
     print('Plugin verification first; unselected configuration files remain untouched.', flush=True)
     if config_parts is not None:
@@ -190,7 +192,7 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
     if config_direction:
         from sequence_transfer import Endpoint, prepare, commit
         from sequence_sources import SOURCE
-        from upload_all_switches import TARGETS
+        from lan_network import TARGETS
         target = next((name for address, name in TARGETS if address == host), 'switch1')
         local = Endpoint('local', str(repo_config or SOURCE.parent))
         remote = Endpoint(target, '/ultimate/kirby_assist', port, host)
@@ -242,7 +244,7 @@ def main() -> None:
                      repo_config=options.repo_config,
                      config_confirmed=options.confirm_config, smash_closed=options.smash_closed,
                      config_parts=options.config_parts, diagnostic=options.diagnostic)
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, ValueError, argparse.ArgumentTypeError) as error:
         raise SystemExit(str(error)) from error
 
 

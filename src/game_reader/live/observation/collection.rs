@@ -428,6 +428,12 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
                 held: true,
                 manual_input_epoch,
                 can_air_attack: airborne_reaction,
+                air_physics: airborne_reaction.then(|| reads.air_physics(object, false)).flatten(),
+                can_jump: !stopped && !clatter && !own_capture_link
+                    && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+                    && targets.iter().any(Option::is_some)
+                    && game::transition_enabled(object,
+                        kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON),
                 position,
                 velocity,
                 facing: reads.facing(object),

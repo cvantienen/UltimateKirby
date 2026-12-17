@@ -279,3 +279,50 @@ fn canonical_zl_is_an_out_of_shield_jump_not_a_shield_or_unrequested_jump() {
     );
     assert_eq!(out.requested, MAPPER_ZL | MAPPER_ZR);
 }
+
+#[test]
+fn distance_checks_use_the_selected_axis_and_both_velocities() {
+    for (check, x, vx, expected) in [
+        ("enemy_within", 10., -3., false),
+        ("enemy_y_within", 10., -3., true),
+        ("enemy_y_outside", 10., -3., true),
+        ("enemy_next_x_within", 10., -3., true),
+        ("enemy_next_x_outside", 10., -3., true),
+        ("enemy_next_x_within", 4., 5., false),
+        ("enemy_next_x_within", -10., 7., true),
+        ("enemy_next_x_within", 2., -7., false),
+        ("enemy_next_x_outside", 10., f32::INFINITY, false),
+        ("enemy_next_x_within", 1., f32::NAN, false),
+    ] {
+        let own = GameplayContext { position: [0., 3.], velocity: [2., 0.], ..context() };
+        let target = Opponent { position: [x, -2.], velocity: [vx, 0.], ..enemy(x) };
+        let mut t = timeline(&format!("check:{check}:5:0,up_b:4"), target);
+        let out = t.sample(AssistSettings::default(), own, Some(target), None, 0.);
+        assert_eq!(out.requested == MAPPER_B, expected, "{check}: {x}, {vx}");
+    }
+}
+
+#[test]
+fn chase_stops_on_the_first_observation_inside_the_gap() {
+    let mut t = timeline("chase_if_far:5:1:14,up_b:4", enemy(12.));
+    for (x, expected) in [(12., 0), (5., MAPPER_B)] {
+        let out = t.sample(AssistSettings::default(), context(), Some(enemy(x)), None, 0.);
+        assert_eq!(out.requested, expected);
+        if x > 5. {
+            assert_eq!(out.stick, Some([1., 0.]));
+        }
+    }
+}
+
+#[test]
+fn failed_or_ambiguous_conditions_never_send_the_following_input() {
+    for check in [
+        "enemy_airborne", "self_airborne", "enemy_shielding", "enemy_not_shielding",
+        "enemy_in_front", "enemy_behind", "enemy_within:4", "enemy_outside:6",
+    ] {
+        let own = GameplayContext { facing: 0.1, ..context() };
+        let target = Opponent { status: -1, ..enemy(5.) };
+        let mut t = timeline(&format!("check:{check}:0,up_b:4"), target);
+        assert_eq!(t.sample(AssistSettings::default(), own, Some(target), None, 0.).requested, 0, "{check}");
+    }
+}

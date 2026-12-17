@@ -107,18 +107,22 @@ pub(super) fn nearest_enemy(
     follow: Option<Opponent>,
     mut accept: impl FnMut(Opponent) -> bool,
 ) -> Option<Opponent> {
-    targets
-        .iter()
-        .flatten()
+    ranked_enemy(targets, follow, |e| accept(e).then_some((e.position[0] - origin).abs()))
+}
+
+/// Score once per candidate. A fresh follow sample supersedes the roster snapshot.
+fn ranked_enemy(
+    targets: &[Option<ObservedTarget>; 8],
+    follow: Option<Opponent>,
+    mut score: impl FnMut(Opponent) -> Option<f32>,
+) -> Option<Opponent> {
+    targets.iter().flatten()
         .filter(|target| follow.is_none_or(|enemy| enemy.id != target.id))
         .map(copied_target)
         .chain(follow)
-        .filter(|e| accept(*e))
-        .min_by(|a, b| {
-            (a.position[0] - origin)
-                .abs()
-                .total_cmp(&(b.position[0] - origin).abs())
-        })
+        .filter_map(|enemy| Some((score(enemy)?, enemy)))
+        .min_by(|(a, left), (b, right)| a.total_cmp(b).then(left.id.cmp(&right.id)))
+        .map(|(_, enemy)| enemy)
 }
 
 /// Checks whether target within range.
@@ -349,7 +353,7 @@ impl OutOfShield {
     }
     /// Acknowledge only an input packet actually passed to the native mapper.
     pub fn mapped_grab(&mut self, tick: i64, target: u32) {
-        self.simple.mapped_grab(tick, target);
+        self.simple.mapped_grab(target);
         if self.configured_response {
             self.response.mapped_grab(tick, target);
         }
@@ -453,7 +457,7 @@ impl OutOfShield {
         self.shield_up_b.active() || self.configured_response && self.response.automatic_up_b()
     }
     pub fn up_b_delivery_started(&self) -> bool {
-        self.shield_up_b.delivery_started()
+        self.shield_up_b.receipt_pending()
             || self.configured_response && self.response.up_b_delivery_started()
     }
     pub fn up_b_receipt_pending(&self) -> bool {

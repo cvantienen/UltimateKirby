@@ -16,27 +16,58 @@
     <main>
       <aside aria-label="Recording sources">
         <section>
-          <h2>Recordings</h2>
-          <label for="import">Import .bin</label>
-          <input id="import" type="file" accept=".bin" />
-          <label for="library">Local archive</label>
-          <select id="library" size="5"><option value="">Choose a recording</option></select>
+          <h2>Local archive</h2>
+          <label for="archive-search">Find a match</label>
+          <input type="search" id="archive-search" placeholder="Fighter, stage, date, filename…" />
+          <div class="log-filters">
+            <label>Sort by<select id="archive-sort">
+              <option value="recent">Newest match</option><option value="old">Oldest match</option>
+              <option value="saved">Last saved</option><option value="duration">Longest</option>
+              <option value="size">Largest</option><option value="fighters">Fighter A–Z</option>
+            </select></label>
+            <label>Source<select id="archive-source">
+              <option value="">All sources</option><option value="switch1">Switch 1</option>
+              <option value="switch2">Switch 2</option><option value="local">Local</option>
+            </select></label>
+          </div>
+          <label for="library" id="archive-count">Choose a recording</label>
+          <select id="library" size="6"><option value="">Choose a recording</option></select>
+          <div id="archive-detail" class="log-detail"></div>
           <div class="controls">
-            <button id="refresh">Refresh</button>
+            <button id="refresh">Refresh archive</button>
             <button id="export-raw" disabled>Save .bin</button>
             <button id="export-json" disabled>Export JSON</button>
           </div>
+          <label for="import">Import .bin with optional .bin.quality.txt</label>
+          <input id="import" type="file" accept=".bin,.txt" multiple />
         </section>
         <section>
-          <h2>Switch FTP</h2>
+          <h2>Switch recordings</h2>
           <label for="target">Device</label>
           <select id="target" data-buttons>
             <option value="switch1">Switch 1</option><option value="switch2">Switch 2</option>
           </select>
           <button id="remote-list">List game logs</button>
-          <label for="remote-file">Saved game logs</label>
-          <select id="remote-file" size="4"><option value="">List logs first</option></select>
+          <label for="remote-search">Filter by date, stage or match</label>
+          <input id="remote-search" type="search" placeholder="2026-12-16, stage 42…" />
+          <div class="log-filters">
+            <label>Sort by<select id="remote-sort">
+              <option value="recent">Newest</option><option value="old">Oldest</option>
+              <option value="duration">Longest</option><option value="stage">Stage ID</option>
+            </select></label>
+            <label>Show<select id="remote-filter">
+              <option value="">All files</option><option value="new">New only</option>
+              <option value="saved">Archived</option><option value="ended">Ended</option>
+              <option value="partial">Incomplete</option>
+            </select></label>
+          </div>
+          <label id="remote-count" for="remote-file">Saved game logs</label>
+          <select id="remote-file" size="6" multiple><option value="">List logs first</option></select>
+          <div id="remote-detail" class="log-detail"></div>
+          <button id="select-new" disabled>Select all new matches</button>
           <button id="download" disabled>Download &amp; open</button>
+          <button id="stop-download" hidden>Stop after current file</button>
+          <div id="transfer-results" role="status"></div>
         </section>
         <p id="status" role="status">Choose or import a recording.</p>
       </aside>

@@ -28,12 +28,18 @@ pub(in super::super) unsafe fn posture_opponent(
 ) -> Option<[f32; 2]> {
     let roster = reads.roster()?;
     let frames = input_delay.clamp(0., 4.);
-    let own_position = [reads.pos_x(own), reads.pos_y(own)];
-    let own_velocity = if reads.is_stop(own) || frames == 0. {
-        [0.; 2]
-    } else {
-        [reads.speed_x(own), reads.speed_y(own)]
+    use kirby_assist_core::shared::observations::trajectory::Motion;
+    let movement = |object| {
+        let moving = frames > 0. && !reads.is_stop(object);
+        Motion {
+            position: [reads.pos_x(object), reads.pos_y(object)],
+            velocity: if moving { [reads.speed_x(object), reads.speed_y(object)] } else { [0.; 2] },
+            air: (moving && reads.situation_kind(object)
+                == kirby_assist_core::fighters::native_states::situation::AIR)
+                .then(|| reads.air_physics(object, false)).flatten(),
+        }
     };
+    let player = movement(own);
     let team = reads.team(own);
     let mut nearest: Option<(f32, u32, [f32; 2])> = None;
     for id in roster.into_iter().flatten() {
@@ -47,15 +53,7 @@ pub(in super::super) unsafe fn posture_opponent(
         {
             continue;
         }
-        let velocity = if reads.is_stop(enemy) || frames == 0. {
-            [0.; 2]
-        } else {
-            [reads.speed_x(enemy), reads.speed_y(enemy)]
-        };
-        let offset = [
-            reads.pos_x(enemy) - own_position[0] + (velocity[0] - own_velocity[0]) * frames,
-            reads.pos_y(enemy) - own_position[1] + (velocity[1] - own_velocity[1]) * frames,
-        ];
+        let Some(offset) = player.offset_to(movement(enemy), frames) else { continue; };
         let distance = offset[0] * offset[0] + offset[1] * offset[1];
         if distance.is_finite() && nearest.is_none_or(|(old_distance, old_id, _)| {
             (distance, id) < (old_distance, old_id)

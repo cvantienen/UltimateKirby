@@ -457,7 +457,7 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     assert!(text.iter().any(|line| line.contains("Auto Walk")));
     let controls = snapshot.control_legend().to_str().unwrap();
     assert!(controls.contains("Hold L: Up/Down"));
-    assert!(controls.contains("R3 actions"));
+    assert!(controls.contains("R3 commands"));
     assert!(text.iter().any(|line| line.contains("ZL/ZR: change page")));
 }
 
@@ -726,16 +726,10 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     assert!(modes.contains(&1));
     menu.set_training_category(1);
     input(&mut menu, p, 0, true);
-    direct_command(&mut menu, p, "Manage recipe", true);
+    direct_command(&mut menu, p, "New sequence", true);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    assert_eq!(snapshot.mode, 2, "builtin library route");
-    input(&mut menu, p, 0, true);
-    direct_command(
-        &mut menu,
-        p,
-        "Confirm selected item / erase character",
-        true,
-    );
+    assert!(snapshot.editor_workspace);
+    direct_command(&mut menu, p, "Rename sequence", true);
     let rename = view::build(p, &menu, false, 0).unwrap();
     assert!(rename.focus.is_none());
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -754,7 +748,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
             assert!(t
                 .text
                 .iter()
-                .any(|text| text == "More content below; select an option to edit"));
+                .any(|text| text == "More below"));
         }
     });
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -822,7 +816,7 @@ fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
         assert!(t
             .text
             .iter()
-            .any(|text| text == "More content below; select an option to edit"));
+            .any(|text| text == "More below"));
         let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
         assert!(workspace.y <= workspace.height + 4.0);
     });

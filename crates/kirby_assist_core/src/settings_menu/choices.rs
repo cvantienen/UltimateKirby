@@ -207,12 +207,14 @@ impl MenuSelection {
         self.view_changed();
     }
 
-    /// Resolve at most eight tagged recipes only after configuration revisions.
+    /// Only unambiguous responses may run. A conflicting draft suspends its event alone.
     pub fn resolve_reactions(
         &self,
         presets: &MenuPresets,
     ) -> Result<crate::policies::reaction_rules::Resolved, String> {
-        let mut result = crate::policies::reaction_rules::Resolved::default();
+        use crate::policies::reaction_rules::{Candidate, Resolved, MAX_RULES};
+        let mut selected = [None; MAX_RULES];
+        let mut conflicts = [false; MAX_RULES];
         for slot in PresetSlot::ALL {
             for index in self.all_choices(presets, slot) {
                 // An incomplete draft suspends only its own rule. Never run a
@@ -226,11 +228,18 @@ impl MenuSelection {
                 {
                     continue;
                 }
-                result.add(crate::policies::reaction_rules::Candidate {
-                    slot: slot as usize,
-                    index,
-                    sequence,
-                })?;
+                if let Some(event) = sequence.reaction.trigger.simple() {
+                    conflicts[event] |= selected[event].replace((slot, index)).is_some();
+                }
+            }
+        }
+        let mut result = Resolved::default();
+        for (entry, conflict) in selected.into_iter().zip(conflicts) {
+            let Some((slot, index)) = entry.filter(|_| !conflict) else {
+                continue;
+            };
+            if let Some(sequence) = self.runtime_recipe_snapshot(presets, slot, index) {
+                result.add(Candidate { slot: slot as usize, index, sequence })?;
             }
         }
         Ok(result)
@@ -762,7 +771,7 @@ impl MenuSelection {
                 renamed.name = name;
                 renamed.dirty = true;
                 self.bump_recipes();
-                self.save_status = Some("Renamed in memory — Y: Save recipe".into());
+                self.save_status = Some("Name changed — save sequence".into());
                 self.open_editor(presets, slot);
             }
             catalog::Event::Add(copy) => self.add_choice(presets, slot, index, &draft, copy),
@@ -876,19 +885,20 @@ impl MenuSelection {
         );
         self.choices[slot as usize] = next;
         self.bump_recipes();
-        self.save_status = Some("New option in memory — configure actions, then Y: Save".into());
+        self.save_status = Some("New sequence".into());
         self.open_editor(presets, slot);
     }
     pub(super) fn open_editor(&mut self, presets: &MenuPresets, slot: PresetSlot) {
-        self.mode_rule_list = false;
         let index = self.choices[slot as usize];
-        if let Some(source) = self.source(presets, slot, index).map(|s| s.sequence()) {
-            if source.mode.is_none() && source.builtin.is_none() {
-                self.editor
-                    .get_or_insert_with(|| Box::new(editor::RecipeEditor::default()))
-                    .ensure((slot as usize, index), source);
-            }
-            self.recipe_editing = true;
+        let Some(source) = self.source(presets, slot, index) else { return };
+        let sequence = source.sequence();
+        if sequence.mode.is_none() && sequence.builtin.is_none() {
+            self.editor
+                .get_or_insert_with(|| Box::new(editor::RecipeEditor::default()))
+                .ensure((slot as usize, index), sequence);
         }
+        self.mode_rule_list = false;
+        self.quick_menu = false;
+        self.recipe_editing = true;
     }
 }

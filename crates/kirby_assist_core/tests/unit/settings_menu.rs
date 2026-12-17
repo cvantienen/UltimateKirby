@@ -76,6 +76,8 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZR);
     assert!(menu.appearance_page());
     tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZR);
+    assert!(menu.battle_logs_page());
+    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZR);
     assert_eq!(menu.training_category, 0);
 }
 
@@ -1145,14 +1147,10 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
 }
 
 #[test]
-fn assist_group_jump_focuses_the_section_without_toggling_its_first_option() {
-    let presets = MenuPresets::default();
-    let mut menu = MenuSelection::new(&presets);
-    menu.menu_hidden = false;
+fn assist_actions_offer_page_links_without_repeating_toggle_controls() {
+    let mut menu = MenuSelection::new(&MenuPresets::default());
     menu.set_training_category(2);
-    let before = menu.choices;
-    select_menu_action(&mut menu, &presets, "Jump to damage and escape", true);
-    assert_eq!(menu.row, MenuRow::AutoTech);
-    assert_eq!(menu.choices, before);
-    assert!(!menu.menu_actions().contains(&"Jump to damage and escape"));
+    menu.row = MenuRow::AutoTech;
+    assert_eq!(menu.menu_actions(), ["Go to Ledge", "Go to Buttons",
+        "Go to Fighter settings", "Go to Appearance", "Go to Battle logs"]);
 }

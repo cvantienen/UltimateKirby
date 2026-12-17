@@ -121,6 +121,14 @@ pub(super) struct Snapshot {
     pub(super) location: CString,
     pub(super) position: CString,
     pub(super) actions_open: bool,
+    pub(super) commands: Vec<CString>,
+    pub(super) command_cursor: Option<usize>,
+    pub(super) step_start: Option<usize>,
+    pub(super) editor_workspace: bool,
+    pub(super) editor_note: Option<CString>,
+    pub(super) draft: Vec<CString>,
+    pub(super) draft_focus: Option<usize>,
+    controls_text: &'static CStr,
     pub(super) battle_logs: bool,
     pub(super) battle_log_section: usize,
     pub(super) battle_log_scroll: u8,
@@ -306,17 +314,7 @@ pub(super) struct SavedChoice {
 }
 impl Snapshot {
     pub(super) fn control_legend(&self) -> &'static CStr {
-        if self.actions_open {
-            c"Hold L: Up/Down select · Right activate · R3 close actions"
-        } else if self.training_tab_focus {
-            c"Hold L: Up/Down choose page · R3 actions"
-        } else if self.battle_logs {
-            c"Hold L: Left/Right reports · Up/Down scroll · R3 actions"
-        } else if self.focus.is_some() {
-            c"Hold L: Up/Down select · Left/Right adjust · R3 actions"
-        } else {
-            c"Hold L: Up/Down select · Left/Right change · R3 actions"
-        }
+        self.controls_text
     }
 
     pub(super) fn row_window(&self) -> (usize, usize, usize) {
@@ -441,7 +439,7 @@ fn row_value(
     auto_mash: bool,
 ) -> Option<(String, usize, usize)> {
     if MenuSelection::page_link(row) {
-        return Some(("Open >".to_owned(), 0, 0));
+        return Some(("Right to open".to_owned(), 0, 0));
     }
     if let Some(slot) = row.slot() {
         return Some(slot_value(profile, selection, slot));
@@ -478,7 +476,7 @@ fn build_values(
     selection: &MenuSelection,
     auto_mash: bool,
 ) -> Result<Vec<SavedChoice>, &'static str> {
-    let rows: &[MenuRow] = if selection.assist_rule_page() {
+    let rows: &[MenuRow] = if selection.assist_rule_page() || selection.recipe_editing || selection.managing() {
         &[]
     } else {
         selection.display_rows()
@@ -495,10 +493,10 @@ fn build_values(
             continue;
         };
         let position = if index < count { index + 1 } else { 0 };
-        let position_label = if selection.modes_menu || count == 0 {
+        let position_label = if selection.modes_menu || count <= 1 || position == 0 {
             String::new()
         } else {
-            format!("  ({position} of {count})")
+            format!("  {position}/{count}")
         };
         #[cfg(test)]
         let line = text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
@@ -584,8 +582,8 @@ fn navigation_text(
 }
 
 /// Selects or constructs the panel content appropriate to the active editor page.
-fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePanel {
-    let mut panel = selection.recipe_panel(&profile.menu_options);
+fn workspace_panels(profile: &FighterProfile, selection: &MenuSelection) -> (RecipePanel, Option<RecipePanel>) {
+    let (mut panel, context) = selection.workspace_panels(&profile.menu_options);
     if selection.quick_menu && !selection.tuning_page && !selection.training_tab_focus {
         if selection.preview_slot.is_some() {
             panel.header.push("TEST RUNNING".into());
@@ -596,7 +594,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
                 .into(),
         ];
     }
-    panel
+    (panel, context)
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
@@ -620,7 +618,7 @@ pub(super) fn build(
         );
         Some(text_cache::copy_text(&text)?.ok_or("Invalid menu heading")?)
     };
-    let panel = recipe_panel(profile, selection);
+    let (panel, context) = workspace_panels(profile, selection);
     let status_source = if selection.appearance_page() {
         selection.appearance_status.as_deref()
     } else {
@@ -632,7 +630,6 @@ pub(super) fn build(
         .flatten();
     let timing = if selection.recipe_editing
         && !selection.training_tab_focus
-        && !selection.managing()
         && !selection.tuning_page
     {
         selection
@@ -680,17 +677,8 @@ pub(super) fn build(
         .collect();
     #[cfg(test)]
     let header = text_cache::copy_lines(&header_lines)?;
-    let show_details = selection.menu_action_cursor.is_some()
-        || selection.training_tab_focus
-        || selection.appearance.show_help
-        || selection.recipe_editing
-        || selection.managing()
-        || selection.tuning_page
-        || selection.appearance_page();
     let source_owned_body = panel.source_owned;
-    let body = if !show_details {
-        Vec::new()
-    } else if source_owned_body {
+    let body = if source_owned_body {
         panel
             .body
             .iter()
@@ -776,16 +764,23 @@ pub(super) fn build(
     #[cfg(test)]
     let row_context = Vec::new();
     let actions_open = selection.menu_action_cursor.is_some();
-    let section = if actions_open {
-        "Actions"
-    } else if selection.training_tab_focus {
+    let editor_workspace = selection.recipe_editing || selection.managing() || selection.assist_rule_page();
+    let commands = selection.workspace_commands().into_iter()
+        .map(|label| CString::new(label).map_err(|_| "Invalid menu command"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let step_start = commands.iter().position(|label| label.as_c_str() == c"Previous step");
+    let draft_focus = context.as_ref().and_then(|panel| panel.focus);
+    let draft = context.map(|panel| text_cache::copy_lines(&panel.body)).transpose()?.unwrap_or_default();
+    let section = if selection.training_tab_focus {
         "Choose page"
     } else if selection.managing() {
-        "Recipe library"
-    } else if selection.assist_rule_page() {
+        if selection.rename_presentation().is_some() { "Rename sequence" }
+        else if selection.delete_presentation(&profile.menu_options).is_some() { "Delete sequence?" }
+        else { "Sequence library" }
+    } else if selection.assist_rule_page() && !selection.recipe_editing {
         "Reaction rules"
     } else if selection.tuning_page {
-        "Fighter settings / Manual save"
+        "Fighter settings"
     } else if selection.appearance_page() {
         match panel.focus.unwrap_or(0) {
             0..=2 => "Theme and text",
@@ -798,7 +793,7 @@ pub(super) fn build(
         MenuSelection::BATTLE_LOG_SECTIONS.get(selection.battle_log_section)
             .copied().unwrap_or("Overview")
     } else if selection.recipe_editing {
-        "Sequence editor"
+        selection.editor_tool_title().unwrap_or("Sequence editor")
     } else if selection.preview_slot.is_some() {
         "Test running"
     } else {
@@ -817,14 +812,51 @@ pub(super) fn build(
             _ => "Ledge options",
         }
     };
-    let location = text_cache::copy_text(&format!("{} / {section}", profile.name))?
-        .ok_or("Invalid menu location")?;
-    let training_category = if selection.training_category as usize >= categories.len() {
-        if selection.tuning_page { 3 } else if selection.modes_menu { 2 } else if selection.button_menu { 1 } else { 0 }
+    let heading = if editor_workspace {
+        let name = selection.row.slot().filter(|_| selection.recipe_editing)
+            .and_then(|slot| selection.choice(&profile.menu_options, slot, selection.choices[slot as usize]))
+            .map(|choice| choice.name).unwrap_or(selection.row.label());
+        let tool = if section == "Sequence editor" { String::new() } else { format!(" / {section}") };
+        format!("{} / Sequence Editor / {name}{tool}", profile.name)
     } else {
-        selection.training_category
+        format!("{} / {section}", profile.name)
     };
-    let cursor = panel.focus.map(|i| (i, body.len())).or_else(|| {
+    let location = text_cache::copy_text(&heading)?
+        .ok_or("Invalid menu location")?;
+    let training_category = selection.current_page();
+    let controls_text = if actions_open {
+        c"Hold L: Up/Down select · Right activate · Left or R3 return"
+    } else if selection.battle_logs_page() {
+        c"Hold L: Left/Right report · Up/Down scroll · R3 commands"
+    } else if selection.rename_presentation().is_some() {
+        c"Hold L: Left/Right cursor · Up/Down change · R3 commands"
+    } else if selection.delete_presentation(&profile.menu_options).is_some() {
+        c"Hold L: R3 confirm or cancel"
+    } else if selection.managing() {
+        c"Hold L: Up/Down select · Right open · Left back"
+    } else if selection.appearance_page() && selection.appearance_row >= 12 {
+        c"Hold L: Up/Down select · Right activate · R3 commands"
+    } else if selection.assist_rule_page() && !selection.recipe_editing {
+        c"Hold L: Up/Down select · Right open · Left back"
+    } else if selection.tuning_page || selection.appearance_page() {
+        c"Hold L: Up/Down select · Left/Right adjust · R3 commands"
+    } else if selection.modes_menu && !selection.recipe_editing {
+        c"Hold L: Up/Down select · Left/Right toggle · R3 commands"
+    } else if let Some(tool) = selection.editor_tool_title() {
+        match tool {
+            "Button combination" => c"Hold L: Up/Down select · Left/Right toggle · R3 commands",
+            _ => c"Hold L: Up/Down select · Left/Right group · R3 commands",
+        }
+    } else if selection.recipe_editing && selection.row.slot().is_some_and(|slot|
+        selection.choice_builtin(&profile.menu_options, slot, selection.choices[slot as usize]).is_some())
+    {
+        c"Hold L: Right switch · R3 commands"
+    } else if selection.recipe_editing {
+        c"Hold L: Up/Down field · Left/Right edit · R3 commands"
+    } else {
+        c"Hold L: Up/Down select · Left/Right change · R3 commands"
+    };
+    let cursor = selection.menu_action_cursor.map(|i| (i, commands.len())).or_else(|| panel.focus.map(|i| (i, body.len()))).or_else(|| {
         values.iter().position(|v| v.row == selection.row).map(|i| (i, values.len()))
     });
     let position = match cursor {
@@ -838,6 +870,14 @@ pub(super) fn build(
         location,
         position,
         actions_open,
+        commands,
+        command_cursor: selection.menu_action_cursor,
+        step_start,
+        editor_workspace,
+        editor_note: selection.editor_note().map(text_cache::copy_text).transpose()?.flatten(),
+        draft,
+        draft_focus,
+        controls_text,
         battle_logs: selection.battle_logs_page(),
         battle_log_section: selection.battle_log_section,
         battle_log_scroll: selection.battle_log_scroll,

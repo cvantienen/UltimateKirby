@@ -7,8 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tool_paths
 import argparse
 import re
-from sequence_sources import SOURCE
-from upload_all_switches import TARGETS
+from sequence_sources import ROOT, SOURCE
+from lan_network import load_routes, saved_route
 ACTIVE = '/ultimate/kirby_assist'
 BACKUP_ROOT = SOURCE.parents[3] / '.sequence-sync-backups'
 
@@ -37,7 +37,7 @@ def main(argv=None):
     parser.add_argument('--target', required=True, choices=('switch1', 'switch2'))
     parser.add_argument('--repo', type=Path, default=SOURCE.parent)
     parser.add_argument('--fighter', type=fighter_id)
-    parser.add_argument('--port', type=int, default=5000)
+    parser.add_argument('--port', type=int)
     parser.add_argument('--dry-run', action='store_true', help='read and preview only, no writes')
     parser.add_argument('--confirm', action='store_true', help='confirm applying the printed immutable preview')
     parser.add_argument('--smash-closed', action='store_true')
@@ -48,7 +48,8 @@ def main(argv=None):
         parser.error('Close Smash and use --smash-closed before replacing device configuration')
     from sequence_transfer import Endpoint, prepare, commit
     local = Endpoint('local', str(args.repo))
-    remote = Endpoint(args.target, ACTIVE, args.port)
+    host, port = saved_route(load_routes(ROOT), args.target)
+    remote = Endpoint(args.target, ACTIVE, port if args.port is None else args.port, host)
     source, destination = (local, remote) if args.direction == 'repo-to-switch' else (remote, local)
     plan = prepare(source, destination, args.fighter)
     print(plan.description)

@@ -241,3 +241,9 @@ def test_truncated_nro_fails_before_connecting(tmp_path):
         with pytest.raises(RuntimeError, match="truncated"):
             upload.upload_files(source, "192.168.1.142")
         ftp.assert_not_called()
+
+
+def test_versioned_standard_requires_hash_manifest(tmp_path):
+    with patch.object(upload.ftplib, "FTP") as ftp, pytest.raises(RuntimeError, match="metadata"):
+        upload.upload_files(plugin(tmp_path), "192.168.1.142", version="1.7.6")
+    ftp.assert_not_called()

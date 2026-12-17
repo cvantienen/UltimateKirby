@@ -47,8 +47,8 @@ fn input_action(
     Ok(format!("{name}:{names}:{}:{}", stick[0], stick[1]))
 }
 
-/// Gets the action result.
-fn action(a: Action) -> Result<String, String> {
+/// Canonical action token shared with the host sequence editor.
+pub fn action(a: Action) -> Result<String, String> {
     Ok(match a {
         Action::Empty => return Err("Remove empty execution steps before saving".into()),
         Action::IfFacingLedge { away } => (if away {

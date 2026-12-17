@@ -662,3 +662,102 @@ test("playhead and event filters use separate page requests", async t => {
   await h.flush();
   assert.match(h.calls.at(-1).url, /event_index=1/);
 });
+
+
+test('archive sorts by match time, filters by fighter and device, and displays quality', async t => {
+  const h = await setup(false, {...summary, version:8, quality:{incomplete_fighter_states:"12"}});
+  t.after(() => h.dom.window.close());
+  const original = h.dom.window.fetch;
+  const name = "battle_2026-12-16_09-00-10_UTC_match-12_stage-2_1m20s_ended.bin";
+  const logs = [
+    {id:"def",saved_at:1234,bytes:4096,fighters:["Mario"],sources:[{name:"old.bin",target:"switch1"}]},
+    {id:"abc",saved_at:1,bytes:512,fighters:["Kirby","Yoshi"],sources:[{name,target:"switch2"}]},
+  ];
+  h.dom.window.fetch = async (url, opts) => url === "/api/battle/library"
+    ? {ok:true,json:async () => ({logs})} : original(url, opts);
+  h.$("refresh").click(); await h.flush();
+  assert.equal(h.$("library").options[1].value, "abc");
+  h.$("archive-sort").value = "size"; h.$("archive-sort").onchange();
+  assert.equal(h.$("library").options[1].value, "def");
+  h.$("archive-search").value = "kirby stage 2"; h.$("archive-search").oninput();
+  assert.equal(h.$("library").options.length, 2);
+  h.$("archive-source").value = "switch1"; h.$("archive-source").onchange();
+  assert.equal(h.$("library").options.length, 1);
+  h.$("archive-source").value = "switch2"; h.$("archive-source").onchange();
+  h.$("library").value = "abc"; h.$("library").onchange(); await h.flush();
+  assert.match(h.$("archive-detail").textContent, /Switch 2/);
+  assert.match(h.$("summary").textContent, /incomplete fighter states: 12/);
+  h.$("export-raw").click(); await h.flush();
+  assert.ok(h.downloads.includes(name.replace(".bin","-abc.bin")));
+  h.$("summary").querySelector("details button").click();
+  assert.ok(h.downloads.includes(name.replace(".bin","-abc.bin.quality.txt")));
+});
+
+test('FTP selects only unseen filenames for this device and continues after a failed transfer', async t => {
+  const h = await setup(); t.after(() => h.dom.window.close());
+  const files = [1,2,3].map(n => "battle_2026-12-16_09-00-0"+n+"_UTC_match-"+n+"_stage-2_0m30s_ended.bin");
+  const downloads = [];
+  h.dom.window.fetch = async (url, options) => {
+    if (url === "/api/battle/library") return {ok:true,json:async () => ({logs:[
+      {id:"abc",sources:[{name:files[0],target:"switch1"},{name:files[1],target:"switch2"}]},
+    ]})};
+    const body = JSON.parse(options.body);
+    if (body.operation === "list") return {ok:true,json:async () => ({files,reports:[files[1]]})};
+    downloads.push(body);
+    if (body.name === files[2]) throw new Error("Connection lost");
+    return {ok:true,json:async () => ({id:"def",summary:{quality:{}}})};
+  };
+  h.$("refresh").click(); await h.flush();
+  h.$("remote-list").click(); await h.flush();
+  h.$("select-new").click();
+  assert.equal(h.$("remote-file").selectedOptions.length, 2);
+  h.$("download").click(); await h.flush(); await h.flush();
+  assert.deepEqual(downloads.map(d => d.name), [files[2],files[1]]);
+  assert.equal(downloads[1].include_report,true);
+  assert.match(h.$("transfer-results").textContent,/1 saved · 1 failed/);
+  assert.match(h.$("transfer-results").textContent,/Connection lost/);
+  assert.deepEqual(Array.from(h.$("remote-file").selectedOptions, o => o.value), [files[2]]);
+});
+
+test('local report import pairs by filename regardless of selection order', async t => {
+  const h = await setup(true); t.after(() => h.dom.window.close());
+  const report = {name:"other.bin.quality.txt",size:8,text:async () => "generation=7\n"};
+  Object.defineProperty(h.$("import"),"files",{get:() => [report,{name:"game.bin",size:256}]});
+  h.dom.window.FileReader = class {readAsDataURL(){this.result="data:;base64,AAAA";this.onload();}};
+  h.$("import").onchange(); await h.flush();
+  assert.match(h.$("status").textContent,/matching/);
+  report.name = "game.bin.quality.txt";
+  h.$("import").onchange(); await h.flush(); await h.flush();
+  const call = h.calls.find(c => c.url === "/api/battle");
+  assert.equal(JSON.parse(call.options.body).report, "generation=7\n");
+});
+
+test('JSON export spans multiple pages and refuses incomplete results', async t => {
+  const h = await setup(false, {...summary, count:251, event_count:101});
+  t.after(() => h.dom.window.close());
+  h.$("library").value = "abc";
+  h.$("library").onchange(); await h.flush();
+  let truncate = false;
+  h.dom.window.fetch = async url => {
+    const q = new URL(url, h.dom.window.location).searchParams;
+    const events = q.get("part") === "events";
+    const start = Number(q.get(events ? "event_start" : "start"));
+    const length = start ? (truncate ? 0 : 1) : (events ? 100 : 250);
+    return {ok:true,json:async () => ({[q.get("part")]:Array.from({length},(_,i)=>({index:start+i}))})};
+  };
+  h.$("export-json").click(); await h.flush(); await h.flush();
+  const blob = h.downloads.find(item => item instanceof h.dom.window.Blob);
+  const text = await new Promise(resolve => {
+    const reader = new h.dom.window.FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.readAsText(blob);
+  });
+  const result = JSON.parse(text);
+  assert.equal(result.records[250].index, 250);
+  assert.equal(result.events[100].index, 100);
+  const before = h.downloads.length;
+  truncate = true;
+  h.$("export-json").click(); await h.flush(); await h.flush();
+  assert.equal(h.downloads.length, before);
+  assert.match(h.$("status").textContent,/Incomplete records/);
+});

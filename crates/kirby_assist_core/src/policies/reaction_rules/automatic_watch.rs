@@ -418,7 +418,7 @@ impl Engine {
                 opportunity.within_known_opening()
             }) {
             Some(Feedback::Opening)
-        } else if !contact.projected_range(c.position, c.velocity, enemy,
+        } else if !contact.projected_range(&c, enemy,
             sequence.reaction.max, sequence.reaction.height, c.input_delay) {
             Some(Feedback::Range)
         } else { None }

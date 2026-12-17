@@ -167,6 +167,42 @@ fn skipped_match_result_cannot_contaminate_pending_recording() {
 }
 
 #[test]
+fn skipped_battle_cannot_finalize_an_earlier_interrupted_match() {
+    let now = Instant::now();
+    let mut state = state(now, 2048);
+    state.observe(sample(now, 1, 1), now);
+    state.phase(false, now);
+    state.phase(true, now);
+    let skipped = sample(now, 2, 1);
+    state.observe(skipped, now);
+    assert_eq!(state.capture_action(&skipped), recorder::CaptureAction::Suspended);
+    state.result(recording::MatchResult { winners: 2 });
+    state.ended(now);
+    let saved = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(saved.finish_reason(), Some(EndReason::Interrupted));
+    assert_eq!(saved.bytes()[13] & 16, 0);
+    state.complete(saved, Ok(()));
+    assert_eq!(state.capture_action(&skipped), recorder::CaptureAction::Suspended);
+    let next = sample(now, 3, 1);
+    state.observe(next, now);
+    assert_eq!(state.capture_action(&next), recorder::CaptureAction::Enrich);
+}
+
+#[test]
+fn capture_retries_transient_rejections_but_suspends_after_truncation() {
+    let now = Instant::now();
+    let mut state = state(now, HEADER_LEN + 37);
+    let first = sample(now, 1, 1);
+    state.observe(first, now);
+    assert_eq!(state.capture_action(&first), recorder::CaptureAction::Enrich);
+    state.observe(first, now);
+    assert_eq!(state.capture_action(&first), recorder::CaptureAction::Retry);
+    let full = sample(now, 1, 2);
+    state.observe(full, now);
+    assert_eq!(state.capture_action(&full), recorder::CaptureAction::Suspended);
+}
+
+#[test]
 fn late_verified_result_refines_interrupted_recording() {
     let now = Instant::now();
     let mut state = state(now, 1024);
@@ -186,6 +222,7 @@ fn full_buffer_does_not_restart_before_verified_end() {
     assert!(!state.status().recording);
     assert!(!state.status().pending);
     state.observe(sample(now, 7, 3), now);
+    assert_eq!(state.status().capture_error, Some("recording full"));
     assert!(!state.status().recording);
     state.end(now, EndReason::Interrupted);
     assert!(state.take_job(now + Duration::from_secs(2), true).is_none());
@@ -367,6 +404,32 @@ fn filename_collision_preserves_saved_recording_and_uses_timestamp_precision() {
 }
 
 #[test]
+fn interrupted_save_cleans_only_its_own_temporary_files_on_idle_retry() {
+    let dir = std::env::temp_dir().join(format!("kirby-save-retry-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.to_str().unwrap();
+    let name = recorder::filename(Duration::ZERO, false);
+    let pending = dir.join(format!("{name}.quality.txt.tmp"));
+    let unrelated = dir.join("unrelated.tmp");
+    std::fs::write(&unrelated, b"keep").unwrap();
+    let mut unfinished = Vec::new();
+    let mut save = |active: &dyn Fn() -> bool| {
+        recorder::save_files(path, b"match", None, Some("summary"), &mut unfinished, active, Duration::ZERO)
+    };
+    assert!(matches!(save(&|| pending.exists()), Err(SaveError::Active)));
+    assert!(matches!(save(&|| true), Err(SaveError::Active)));
+    assert!(pending.exists());
+    let saved = save(&|| false).map_err(|_| "idle retry failed").unwrap();
+    assert_eq!(&*saved, name);
+    assert!(!pending.exists());
+    assert!(!dir.join(format!("{name}.tmp")).exists());
+    assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"match");
+    assert_eq!(std::fs::read(unrelated).unwrap(), b"keep");
+    assert!(unfinished.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn sd_worker_writes_exact_bytes_and_active_gate_creates_no_files() {
     let directory = std::env::temp_dir().join(format!("kirby-battle-save-test-{}", std::process::id()));
     assert!(!directory.exists());
@@ -537,7 +600,7 @@ fn retained_capture_names_the_binary_and_quality_report_together() {
     assert_eq!(quality.capacity, 4096);
     let directory = std::env::temp_dir().join(format!("kirby-descriptive-save-{}", std::process::id()));
     let name = recorder::save_files(directory.to_str().unwrap(), buffer.bytes(), Some(quality),
-        Some("verified"), || false, Duration::ZERO).map_err(|_| "save failed").unwrap();
+        Some("verified"), &mut Vec::new(), || false, Duration::ZERO).map_err(|_| "save failed").unwrap();
     assert_eq!(&*name, "battle_1970-01-01_00-00-00_UTC_match-12_stage-42_0m00s_ended.bin");
     assert_eq!(std::fs::read(directory.join(&*name)).unwrap(), buffer.bytes());
     assert_eq!(std::fs::read_to_string(directory.join(format!("{name}.quality.txt"))).unwrap(), "verified");

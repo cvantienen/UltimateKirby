@@ -136,18 +136,10 @@
 
       <div class="row">
         <div class="field version">
-          <label for="release"
-            >Version · press <kbd>Enter</kbd> to build + upload</label
-          ><input id="release" spellcheck="false" />
+          <label for="release">Release version</label>
+          <input id="release" spellcheck="false" />
         </div>
-        <button
-          class="bump"
-          id="bump"
-          onclick="bump()"
-          title="Increase the last number"
-        >
-          +1
-        </button>
+        <button id="projectVersion" data-run>Use project version</button>
         <div class="field">
           <label for="target"
             >Upload / verify destination</label
@@ -272,40 +264,21 @@
   </section>
   <section id="editor" class="tab">
     <div class="card">
-      <h2>Edit one fighter</h2>
-      <p class="muted">
-        Read a file once, change a single fighter's sections, review the diff,
-        then save. Other fighters and general settings are preserved.
-      </p>
+      <h2>Sequence editor</h2>
+      <datalist id="fighterIds"></datalist>
       <div class="row">
-        <div class="field">
-          <label for="editorEndpoint">File to edit</label
-          ><select id="editorEndpoint" size="3"></select>
-        </div>
-        <div class="field">
-          <label for="editorFile">Computer file</label
-          ><input id="editorFile" spellcheck="false" />
-        </div>
-        <button data-run onclick="editorLoad()">Read file</button>
+        <div class="field"><label for="editorEndpoint">Read and save on</label><select id="editorEndpoint"></select></div>
+        <div class="field"><label for="editorId">Fighter ID</label><input id="editorId" list="fighterIds" spellcheck="false"></div>
+        <button data-run onclick="editorLoad()">Load fighter</button>
       </div>
+      <label for="editorFile">Fighter TOML path</label>
+      <input id="editorFile" spellcheck="false">
       <p id="editorLoaded" class="help"></p>
-      <div class="row" style="margin-top: 4px">
-        <div class="field">
-          <label for="editorFighter">Fighter</label
-          ><select id="editorFighter" size="5" disabled></select>
-        </div>
-        <button data-run id="editorOpen" disabled onclick="editorOpenFighter()">
-          Open fighter
-        </button>
-      </div>
-      <label for="editorText" style="margin-top: 16px"
-        >Sections for this fighter</label
-      ><textarea
-        id="editorText"
-        spellcheck="false"
-        disabled
-        placeholder="Read a file and open a fighter to edit their sections here."
-      ></textarea>
+      <fieldset id="sequenceBuilder" hidden></fieldset>
+      <details id="rawDraft">
+        <summary>Edit raw fighter TOML</summary>
+        <textarea id="editorText" aria-label="Fighter TOML draft" spellcheck="false" disabled></textarea>
+      </details>
       <div class="actions">
         <button
           data-run
@@ -327,14 +300,12 @@
         </button>
       </div>
       <pre id="editorDiff"></pre>
+      <button id="syncFighter" hidden data-run onclick="syncLoadedFighter()">Go to sync saved fighter</button>
       <button onclick="openFtpSettings()">
         FTP destinations &amp; readiness
       </button>
       <p class="help">
-        Deleting all text removes the fighter from the file. Saving validates
-        with the current parser, keeps a recovery backup and verifies the
-        written bytes. A Switch destination also requires the shared FTP
-        readiness checkbox under Build &amp; releases.
+        Preview checks the draft with the game parser. Saving backs up the original and verifies the written file.
       </p>
     </div>
   </section>
@@ -391,36 +362,37 @@
   </section>
   <section id="sequences" class="tab">
     <div class="card">
-      <h2>Transfer a configuration folder or one fighter</h2>
-      <p class="muted">
-        Choose repo→Switch or Switch→repo explicitly. Copy configs.toml and
-        fighters/*.toml, or select one fighter. No timestamp authority guessing;
-        previews and verified backups precede config overwrites.
-      </p>
+      <h2>Sync sequences</h2>
+      <p class="muted">Copy changed files from the source you choose. Destination-only files stay in place.</p>
       <div class="row">
         <div class="endpoint">
           <label for="source">From</label
-          ><select id="source" size="3"></select
+          ><select id="source"></select
           ><label for="sourceFile">Config folder / TOML path</label
           ><input id="sourceFile" spellcheck="false" />
         </div>
         <div class="endpoint">
           <label for="destination">To</label
-          ><select id="destination" size="3"></select
+          ><select id="destination"></select
           ><label for="destinationFile">Config folder / TOML path</label
           ><input id="destinationFile" spellcheck="false" />
         </div>
       </div>
       <div class="row" style="margin-top: 16px">
         <div class="field">
-          <label for="fighter"
-            >Fighter ID · leave empty for the whole config folder</label
-          ><input
-            id="fighter"
-            placeholder="e.g. bowser, kirby, yoshi"
-            spellcheck="false"
-          />
+          <label for="syncScope">Files to compare</label>
+          <select id="syncScope">
+            <option value="fighter">One fighter</option>
+            <option value="fighters">All fighter files only</option>
+            <option value="config">Settings, menu and templates only</option>
+            <option value="all">Settings and all fighters</option>
+          </select>
         </div>
+        <div class="field" id="fighterField">
+          <label for="fighter">Fighter ID</label>
+          <input id="fighter" list="fighterIds" placeholder="kirby" spellcheck="false">
+        </div>
+        <button data-run id="swapEndpoints" onclick="swapEndpoints()">Swap source and destination</button>
       </div>
       <div class="actions">
         <button data-run onclick="validateFile()">Validate local file</button
@@ -432,7 +404,7 @@
           disabled
           onclick="commitTransfer()"
         >
-          Confirm replacement…
+          Sync changed files…
         </button>
       </div>
       <pre id="preview"></pre>
@@ -613,5 +585,6 @@
       $ = (id) => document.getElementById(id);
   </script>
   <script src="/ui/dashboard.js"></script>
+  <script src="/ui/sequences.js"></script>
   <script src="/ui/operations.js"></script>
 </html>

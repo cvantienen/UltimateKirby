@@ -1828,3 +1828,18 @@ fn replay_counter_cancels_unmapped_pulse_when_contact_moves_out_of_range() {
     assert_eq!(policy.sample(true, Some(config()), context(), Some(hit)), ControllerOutput::NONE);
     assert!(!policy.active());
 }
+
+#[test]
+fn counter_startup_accounts_for_relative_gravity_and_aim_crossings() {
+    let air = crate::shared::observations::gameplay::AirPhysics::new(1., 4.);
+    let predict = |physics| predicted_attack_with_air(
+        config(), [0.; 3], [0.; 2], [0., 26., 0.], [0.; 2],
+        crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
+        crate::fighters::native_states::status::ATTACK_AIR, 10., 1., physics,
+    );
+    assert!(predict([None, air]).is_some());
+    assert!(predict([air, air]).is_none());
+    assert_eq!(aim_offset(3., -2., 2.), Some(-1.));
+    assert_eq!(aim_offset(4., -2., 2.), None);
+    assert_eq!(aim_offset(3., f32::NAN, 2.), None);
+}

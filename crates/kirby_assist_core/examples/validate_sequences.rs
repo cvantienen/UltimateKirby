@@ -4,7 +4,7 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::io::{self, Read};
 
-fn validate(toml_owner: Option<&str>) -> Result<(usize, usize), String> {
+fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), String> {
     let mut bytes = Vec::new();
     io::stdin()
         .take(MAX_FILE_BYTES + 1)
@@ -18,6 +18,16 @@ fn validate(toml_owner: Option<&str>) -> Result<(usize, usize), String> {
     let profiles = FighterProfiles::default();
     profiles.validate()?;
     catalog.validate(&profiles)?;
+    if editor {
+        use kirby_assist_core::sequence_config::persist::action;
+        for (group, name, preset) in kirby_assist_core::settings_menu::action_presets() {
+            println!("preset\t{group}\t{name}\t{}\t{}", action(preset)?, preset.needs_ledge());
+        }
+        for entry in catalog.entries() {
+            let steps = entry.sequence.actions().iter().copied().map(action).collect::<Result<Vec<_>, _>>()?;
+            println!("steps\t{}\t{}", entry.table_name(), steps.join(", "));
+        }
+    }
     Ok((catalog.entries().len(), catalog.tuning.len()))
 }
 
@@ -85,6 +95,8 @@ fn main() {
         }
         return;
     }
+    let editor = args.first().is_some_and(|arg| arg == "--editor");
+    let args = &args[usize::from(editor)..];
     let owner = if args.first().is_some_and(|arg| arg == "--toml") {
         if args.len() != 3 || args[1] != "--owner" || args[2].is_empty() {
             eprintln!("usage: --toml --owner config|FIGHTER (document on stdin)");
@@ -97,7 +109,7 @@ fn main() {
         eprintln!("usage: --toml --owner config|FIGHTER (document on stdin)");
         std::process::exit(1);
     };
-    match validate(owner) {
+    match validate(owner, editor) {
         Ok((count, settings)) => {
             println!(
                 "Validated {count} sequence sections and {settings} fighter settings sections."

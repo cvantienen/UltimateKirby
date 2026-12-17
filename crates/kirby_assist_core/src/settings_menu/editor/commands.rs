@@ -23,7 +23,7 @@ pub(super) enum Modal {
     },
 }
 /// `TOOLS` is a configuration value used by the Smash runtime.
-const TOOLS: &[&str] = &[
+pub(in crate::settings_menu) const TOOLS: &[&str] = &[
     "Insert before",
     "Insert after",
     "Duplicate step",
@@ -31,7 +31,7 @@ const TOOLS: &[&str] = &[
     "Move down",
     "Delete step",
     "Undo last edit",
-    "Copy recipe / use template...",
+    "Use sequence or template",
     "Copy step",
     "Paste step before",
     "Paste step after",
@@ -50,15 +50,15 @@ const PASTE_AFTER: usize = 10;
 /// `NO_ROOM` is a configuration value used by the Smash runtime.
 const NO_ROOM: &str = "All 32 slots are occupied; remove a step first";
 /// `GROUPS` is a configuration value used by the Smash runtime.
-const GROUPS: &[&str] = &[
+pub(super) const GROUPS: &[&str] = &[
     "Attacks / aerials / tilts",
     "Jumps / jump attacks",
     "Specials",
     "Shield / dodge / grab",
     "Movement / facing",
-    "Buttons / combinations",
+    "Custom inputs / taps / clear",
     "Conditions / checks",
-    "Repeated taps",
+    "Facing branches",
     "Saved inputs",
 ];
 /// `SAVED_INPUTS_GROUP` is a configuration value used by the Smash runtime.
@@ -85,23 +85,21 @@ const TEMPLATE_GROUP: usize = COPY_GROUPS.len() - 1;
 /// `DPAD` is a configuration value used by the Smash runtime.
 const DPAD: u32 = DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT;
 /// Picker category of a preset action.
-fn group(action: Action) -> usize {
+pub(super) fn group(action: Action) -> usize {
     match action {
-        Action::Check { .. }
-        | Action::Range(_)
-        | Action::ShieldUntilBlock(_)
-        | Action::IfFacingLedge { .. }
+        Action::Check { .. } | Action::Range(_) => 6,
+        Action::IfFacingLedge { .. }
         | Action::IfFacingOpponent { .. }
         | Action::ElseFacing
-        | Action::EndFacing => 6,
-        Action::ShieldUntilManual => 3,
-        Action::Tap { .. } => 7,
-        Action::Controller { .. } => 5,
+        | Action::EndFacing => 7,
+        Action::ShieldUntilBlock(_) | Action::ShieldUntilManual => 3,
+        Action::Tap { .. } | Action::Controller { .. } => 5,
         Action::Face(_)
         | Action::Walk { .. }
         | Action::Run { .. }
         | Action::LedgePosition { .. }
         | Action::Approach { .. }
+        | Action::Chase { .. }
         | Action::Drift { .. } => 4,
         Action::Input { buttons, .. } | Action::OpponentInput { buttons, .. } => {
             if buttons & MAPPER_X != 0 {
@@ -214,6 +212,25 @@ impl RecipeEditor {
         self.copy_requested = false;
         self.copy_apply = None;
     }
+    pub fn tool_title(&self) -> Option<&'static str> {
+        Some(match self.modal? {
+            Modal::Picker { group, .. } => GROUPS[group],
+            Modal::Copy { group, .. } => COPY_GROUPS[group],
+            Modal::Tools { .. } => "Step tools",
+            Modal::Buttons { .. } => "Button combination",
+        })
+    }
+
+    pub fn confirm_label(&self) -> &'static str {
+        match self.modal {
+            Some(Modal::Picker { .. }) => "Use selected action",
+            Some(Modal::Copy { .. }) => "Copy selected sequence",
+            Some(Modal::Tools { item, .. }) => TOOLS[item],
+            Some(Modal::Buttons { .. }) => "Toggle selected button",
+            None => "Apply selection",
+        }
+    }
+
     pub fn command_active(&self) -> bool {
         self.modal.is_some()
     }
@@ -238,7 +255,7 @@ impl RecipeEditor {
         let Some(r) = self.recipes.get(&key) else {
             return;
         };
-        let kind = r.kinds[slot];
+        let kind = current_preset(r, slot).unwrap_or(r.kinds[slot]);
         let category = if kind >= PRESETS.len() {
             SAVED_INPUTS_GROUP
         } else {
@@ -272,7 +289,8 @@ impl RecipeEditor {
     ) -> bool {
         if !self.commit_edit(key, next) {
             if self.limited {
-                self.last_edit = Some("Too many expanded steps; undo or remove a step first".into());
+                self.last_edit =
+                    Some("Too many expanded steps; undo or remove a step first".into());
             }
             return false;
         }
@@ -377,6 +395,18 @@ impl RecipeEditor {
         }
         Some((true, false))
     }
+    pub(in crate::settings_menu) fn apply_tool(
+        &mut self,
+        key: (usize, usize),
+        name: &str,
+    ) -> Option<bool> {
+        let item = TOOLS.iter().position(|&label| label == name)?;
+        let slot = self.selected_slot(key)?;
+        self.tools_modal(key, slot, item, true, 0)
+            .map(|(_, edited)| edited)
+    }
+
+    #[cfg(test)]
     pub fn open_step_tools(&mut self, key: (usize, usize)) -> Option<()> {
         let slot = self.selected_slot(key)?;
         self.open(Modal::Tools { slot, item: 0 });
@@ -568,11 +598,15 @@ impl RecipeEditor {
         kind: usize,
     ) -> Option<(bool, bool)> {
         let r = self.recipes.get(&key)?;
-        if r.kinds[slot] == kind {
+        let previous = r.sequence.actions[slot];
+        let mut action = r.action_for(kind);
+        if previous == action
+            || current_preset(r, slot) == Some(kind)
+            || (r.kinds[slot] == kind && matches!(previous, Action::Controller { .. }))
+        {
             self.dismiss();
             return Some((true, false));
         }
-        let mut action = r.action_for(kind);
         if kind < PRESETS.len()
             && !matches!(
                 action,
@@ -711,6 +745,24 @@ fn picker_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, group: usize, 
     group_header(panel, GROUPS, group);
     for (i, kind) in candidates(r, group).into_iter().enumerate() {
         match PRESETS.get(kind) {
+            Some((_, Action::Empty)) => numbered_row(panel, i, item, "Clear action (keep delay)"),
+            Some((
+                _,
+                Action::Check {
+                    condition: Condition::EnemyWithin,
+                    ..
+                },
+            )) => numbered_row(panel, i, item, "Distance at most (<=)"),
+            Some((
+                _,
+                Action::Check {
+                    condition: Condition::EnemyOutside,
+                    ..
+                },
+            )) => numbered_row(panel, i, item, "Distance at least (>=)"),
+            Some((_, Action::Range(RangeCheck::FighterGrabRange))) => {
+                numbered_row(panel, i, item, "Wait for horizontal grab reach")
+            }
             Some((name, _)) => numbered_row(panel, i, item, name),
             None => numbered_row(
                 panel,

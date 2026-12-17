@@ -4,41 +4,47 @@ use crate::fighters::fighter_tuning;
 use crate::fighters::fighter_tuning::Tuning;
 
 impl MenuSelection {
+    pub fn editor_note(&self) -> Option<&str> {
+        if !self.recipe_editing || self.managing() { return None; }
+        let editor = self.editor.as_ref()?;
+        let slot = self.row.slot()? as usize;
+        if !editor.has((slot, self.choices[slot])) { return None; }
+        editor.last_change().filter(|note| !note.starts_with("Last change: "))
+    }
+
+    pub fn editor_tool_title(&self) -> Option<&'static str> {
+        if !self.recipe_editing || self.managing() { return None; }
+        self.editor.as_ref()?.tool_title()
+    }
+
+    /// Moving to the command buttons never replaces the active form.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
-        let mut panel = if let Some(cursor) = self.menu_action_cursor {
-            RecipePanel {
-                header: vec!["Actions".into()],
-                body: self
-                    .menu_actions()
-                    .iter()
-                    .map(|label| (*label).into())
-                    .collect(),
-                focus: Some(cursor),
-                ..Default::default()
-            }
-        } else {
-            self.recipe_panel_contents(presets)
-        };
-        if self.menu_action_cursor.is_some() {
-            panel.rows = panel
-                .body
-                .iter()
-                .map(|label| PanelRow {
-                    field: None,
-                    widget: PanelWidget::Action {
-                        label: label.clone(),
-                    },
-                })
-                .collect();
+        self.workspace_panels(presets).0
+    }
+
+    pub fn workspace_panels(&self, presets: &MenuPresets) -> (RecipePanel, Option<RecipePanel>) {
+        if self.mode_rule_list && !self.managing() {
+            return self.mode_rules_panel(presets);
         }
-        while panel.rows.len() < panel.body.len() {
-            panel.rows.push(PanelRow {
-                field: None,
-                widget: PanelWidget::Text,
-            });
-        }
+        let mut panel = self.recipe_panel_contents(presets);
+        panel.rows.resize_with(panel.body.len(), || PanelRow { field: None, widget: PanelWidget::Text });
         panel.footer.clear();
-        panel
+        (panel, self.workspace_context(presets))
+    }
+
+    pub fn workspace_commands(&self) -> Vec<&'static str> {
+        self.menu_actions().into_iter().map(|a| self.action_label(a)).collect()
+    }
+
+    /// The current draft stays visible beside an inline picker, rename or confirmation.
+    fn workspace_context(&self, presets: &MenuPresets) -> Option<RecipePanel> {
+        let slot = self.row.slot()?;
+        let index = self.choices[slot as usize];
+        if !self.managing() && self.editor_tool_title().is_none() { return None; }
+        if let Some(editor) = self.editor.as_ref().filter(|e| e.has((slot as usize, index))) {
+            return Some(editor.fields_panel((slot as usize, index), true));
+        }
+        self.source(presets, slot, index).map(|s| editor::RecipeEditor::preview_panel(s.sequence()))
     }
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
@@ -54,9 +60,6 @@ impl MenuSelection {
         if self.battle_logs_page() { return RecipePanel::default(); }
         if self.appearance_page() {
             return self.appearance_panel();
-        }
-        if self.mode_rule_list && !self.managing() {
-            return self.mode_rules_panel(presets);
         }
         if self.tuning_page {
             return self.tuning_panel();
@@ -77,6 +80,18 @@ impl MenuSelection {
         if let Some(builtin) = builtin {
             return RecipePanel {
                 header: vec![builtin.label().into()],
+                body: if self.recipe_editing && slot.is_button() {
+                    vec![format!("{} (built-in)", builtin.label()), "Switch to custom sequence".into()]
+                } else {
+                    Vec::new()
+                },
+                focus: (self.recipe_editing && slot.is_button()).then_some(1),
+                rows: if self.recipe_editing && slot.is_button() {
+                    vec![
+                        PanelRow { field: None, widget: PanelWidget::Text },
+                        PanelRow { field: None, widget: PanelWidget::Action { label: "Switch to custom sequence".into() } },
+                    ]
+                } else { Vec::new() },
                 ..Default::default()
             };
         }
@@ -136,16 +151,7 @@ impl MenuSelection {
         } else {
             format!("{value:.decimals$} units")
         };
-        let origin = if self.tuning.0[i].is_some() {
-            " [custom]"
-        } else if i == fighter_tuning::GRAB_RANGE {
-            " [fighter reference]"
-        } else if Tuning::frames(i) {
-            " [policy default]"
-        } else {
-            " [estimate]"
-        };
-        format!("{shown}{origin}")
+        if self.tuning.0[i].is_some() { format!("{shown} *") } else { shown }
     }
     fn catalog_panel(&self, catalog: &catalog::Catalog, presets: &MenuPresets) -> RecipePanel {
         let mut header = catalog.lines();
@@ -179,6 +185,7 @@ impl MenuSelection {
                 cursor,
                 picker,
             } => {
+                panel.body.truncate(3);
                 let name = String::from_utf8_lossy(text);
                 let position = name[..*cursor].chars().count() + 1;
                 let character = name[*cursor..].chars().next().unwrap_or(' ');
@@ -194,11 +201,7 @@ impl MenuSelection {
                         field: None,
                         widget: PanelWidget::Field {
                             label: "Character".into(),
-                            value: format!(
-                                "{position} of {}: {character}\n{}",
-                                name.chars().count(),
-                                panel.body[1]
-                            ),
+                            value: format!("{position}/{}  {character}", name.chars().count()),
                         },
                     },
                     PanelRow {
@@ -215,12 +218,13 @@ impl MenuSelection {
                 ];
             }
             catalog::Mode::Delete => {
+                panel.body.truncate(1);
                 if let Some(name) = self.delete_presentation(presets) {
                     panel.rows.push(PanelRow {
                         field: None,
                         widget: PanelWidget::Field {
                             label: "Delete option".into(),
-                            value: format!("{name}\n{}", panel.body[0]),
+                            value: name.to_owned(),
                         },
                     });
                 }

@@ -106,7 +106,7 @@ pub(super) fn manual_auto_walk(
 ) -> Option<[f32; 2]> {
     if !gate.manual_scope
         || !gate.fresh
-        || gate.policy_buttons & MAPPER_L == 0
+        || !state.combat.ledge_walk_ready
         || turbo_stick.is_some()
         || state
             .presentation
@@ -121,7 +121,8 @@ pub(super) fn manual_auto_walk(
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.auto_spacing_held());
-    if !spacing && (!state.combat.ledge_active || !state.combat.ledge_walk_ready) {
+    // Spacing owns physical L and removes it from the ledge policy buttons.
+    if !spacing && (!state.combat.ledge_active || gate.policy_buttons & MAPPER_L == 0) {
         return None;
     }
     let settings = state.presentation.settings_menu.as_ref().map_or_else(

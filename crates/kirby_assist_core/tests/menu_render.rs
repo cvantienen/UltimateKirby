@@ -195,11 +195,16 @@ fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool
 }
 
 fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, training: bool) {
-    if label == "Button bindings" { m.row = MenuRow::ButtonsPage; }
-    if label == "Assist settings" { m.row = MenuRow::ModesPage; }
+    if matches!(label, "Save appearance" | "Restore appearance defaults") {
+        m.appearance_row = if label == "Save appearance" { 13 } else { 12 };
+        input(m, p, MAPPER_L, training);
+        input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
+        return;
+    }
     let label = match label {
         "Categories" => "Back",
-        "Button bindings" | "Assist settings" => "Open selected page",
+        "Button bindings" => "Go to Buttons",
+        "Assist settings" => "Go to Assistance",
         other => other,
     };
     input(m, p, 0, training);

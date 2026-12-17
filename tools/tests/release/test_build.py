@@ -179,6 +179,19 @@ class BuildTests(unittest.TestCase):
             builder.upload_built_release(diagnostic=True)
         self.assertEqual(run.call_args.args[0][-1], "--diagnostic")
 
+    def test_partial_publish_restores_previous_plugin_and_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            staged, latest = Path(folder) / "staged", Path(folder) / "latest"
+            for directory, payload in ((latest, b"old"), (staged, b"new")):
+                (directory / "Standard").mkdir(parents=True)
+                (directory / "Standard/plugin").write_bytes(payload)
+                (directory / "release.zip").write_bytes(payload)
+            with self.assertRaises(FileNotFoundError):
+                builder.publish([staged / "Standard", staged / "release.zip", staged / "missing"], latest)
+            self.assertEqual((latest / "Standard/plugin").read_bytes(), b"old")
+            self.assertEqual((latest / "release.zip").read_bytes(), b"old")
+            self.assertEqual((staged / "Standard/plugin").read_bytes(), b"new")
+
     def test_cleanup_preserves_retired_stage_artifacts(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory)

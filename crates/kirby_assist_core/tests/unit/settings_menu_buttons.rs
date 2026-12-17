@@ -69,12 +69,10 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert_eq!(m.menu_action_cursor, Some(0));
-    let save = m.menu_actions().iter().position(|a| *a == "Save appearance").unwrap();
-    for _ in 0..save {
-        m.input(MAPPER_L, &p);
-        m.input(MAPPER_L | DPAD_DOWN, &p);
-    }
-    assert_eq!(m.recipe_panel(&p).focus, Some(save));
+    assert!(!m.menu_actions().contains(&"Save appearance"));
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_LEFT, &p);
+    assert_eq!(m.appearance_row, MenuSelection::APPEARANCE_ROWS - 1);
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
     assert!(m.appearance_save_requested);
@@ -1046,4 +1044,32 @@ fn saved_builtin_choices_are_not_duplicated_and_legacy_default_names_are_normali
         .unwrap();
     assert_eq!(choice.id, "new_normal");
     assert_eq!(choice.name, "Default");
+}
+
+#[test]
+fn physical_edit_opens_custom_steps_and_blank_steps_leave_x_available() {
+    let p = presets("");
+    let mut m = MenuSelection::new(&p);
+    m.show_quick();
+    m.row = MenuRow::XSequence;
+    m.input(0, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    let edit = m.menu_actions().iter().position(|a| *a == "Edit sequence").unwrap();
+    for _ in 0..edit {
+        m.input(MAPPER_L, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
+    }
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    assert!(m.recipe_editing && !m.quick_menu);
+    assert!(m.recipe_panel(&p).body.iter().any(|line| line.contains("custom sequence")));
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    let focus = m.recipe_panel(&p).focus.unwrap();
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_ne!(m.recipe_panel(&p).focus, Some(focus));
+    m.input(0, &p);
+    assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
+    assert_eq!(m.preview_slot, None);
 }

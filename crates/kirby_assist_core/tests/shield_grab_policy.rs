@@ -648,3 +648,44 @@ fn replay_grab_rejects_even_slow_crossovers_at_point_blank_range() {
     ts[0].as_mut().unwrap().velocity[0] = -0.001;
     assert_eq!(sample(&mut tool, c, ts, true, false).requested, 0);
 }
+
+#[test]
+fn grab_ranks_front_targets_at_contact_and_rejects_crossovers() {
+    let c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
+    let mut ts = target(0x36, 3., 0.);
+    let mut approaching = ts[0].unwrap();
+    approaching.id = 3;
+    approaching.position[0] = 12.;
+    approaching.velocity[0] = -0.75;
+    ts[1] = Some(approaching);
+    ts[0].as_mut().unwrap().velocity[0] = 0.5;
+    let mut tool = OutOfShield::new();
+    assert_ne!(sample(&mut tool, c, ts, true, false).requested & MAPPER_R, 0);
+    assert_eq!(tool.target(), Some(3));
+
+    ts[1].as_mut().unwrap().velocity[0] = -2.;
+    let mut tool = OutOfShield::new();
+    assert_ne!(sample(&mut tool, c, ts, true, false).requested & MAPPER_R, 0);
+    assert_eq!(tool.target(), Some(2));
+}
+
+#[test]
+fn neutral_air_backup_needs_jump_permission_and_an_opening_through_contact() {
+    use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_X};
+    let backup = recipe("auto_shield_backup", 12., 12., "opponent_input:a+x:0:0:1");
+    for (jump, opening, expected) in [(false, 30., false), (true, 5., false), (true, 12., true)] {
+        let mut c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
+        c.kind = kirby_assist_core::fighters::fighter_kinds::LUIGI;
+        c.can_jump = jump;
+        c.can_grab = false;
+        c.can_up_special = false;
+        let mut ts = target(0x36, 6., 0.);
+        ts[0].as_mut().unwrap().actionable_in = Some(opening);
+        let out = OutOfShield::new().sample_automatic_configured(
+            true, c, lc(c), ts, None, true, 10., None,
+            AssistSettings { fighter_kind: c.kind, ..Default::default() },
+            AutomaticConfig { shield_grab: None, backup: Some(&backup) },
+        );
+        assert_eq!(out.requested & (MAPPER_A | MAPPER_X), if expected { MAPPER_A | MAPPER_X } else { 0 });
+    }
+}

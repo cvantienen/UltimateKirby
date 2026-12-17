@@ -42,7 +42,7 @@ use crate::shared::native_input::MAPPER_ZL;
 use crate::shared::native_input::MAPPER_ZR;
 pub use appearance::Appearance;
 pub use choices::Choice;
-pub use editor::RecipeField;
+pub use editor::{action_presets, RecipeField};
 
 /// `MENU_STICK_CLICK` is a configuration value used by the Smash runtime.
 pub const MENU_STICK_CLICK: u32 = 1 << 17; // Physical right-stick click (R3).
@@ -362,6 +362,7 @@ pub struct MenuSelection {
     counter_toggled: bool,
     pub builtin_consumed: u32,
     binding_sources: u32,
+    recipe_sources: u32,
     pub row: MenuRow,
     /// Stable indices into five ledge lists and two manual-button lists.
     pub choices: [usize; PresetSlot::COUNT],
@@ -381,7 +382,6 @@ pub struct MenuSelection {
     mode_editor_origin: Option<mode_editor::RuleEditorOrigin>,
     mode_rule_list: bool,
     mode_rule_cursor: usize,
-    auto_add_event: usize,
     pub recipe_editing: bool,
     pub preview_slot: Option<PresetSlot>,
     // Suppress a bound physical button until release, even after its tape ends.
@@ -532,7 +532,7 @@ impl MenuSelection {
         if let Some(index) = Self::tuning_toggle_index(row) {
             let enabled = self.tuning.0[index].unwrap_or(self.tuning_values[index]) == 1.0;
             self.tuning.0[index] = Some(f32::from(!enabled));
-            self.recipes_edited("Unsaved fighter settings — Fighter settings / Y: Save");
+            self.recipes_edited("Unsaved fighter settings");
         } else if row == MenuRow::AutoMash {
             self.toggle_mash = true;
         } else if let Some(flag) = self.mode_flag(row) {
@@ -714,6 +714,8 @@ impl MenuSelection {
 
     /// Resets the inputs.
     pub fn reset_inputs(&mut self) {
+        self.menu_action_cursor = None;
+        self.menu_preview_active = false;
         self.l_spacing_selected = false;
         self.binding_roles_stamp = None;
         self.counter_toggled = false;
@@ -848,6 +850,8 @@ impl MenuSelection {
     /// Resolve the new battle's visibility on its first scene-aware input.
     /// Every battle starts with the menu hidden; Minus opens it.
     pub fn begin_match(&mut self) {
+        // Restore temporary rule choices before setting the new battle's page.
+        self.reset_inputs();
         self.training_category = u8::MAX;
         self.training_categories_active = false;
         self.training_tab_focus = false;
@@ -858,7 +862,6 @@ impl MenuSelection {
         self.modes_menu = false;
         self.row = MenuRow::Neutral;
         self.content_changed();
-        self.reset_inputs();
     }
 }
 /// Advances the selected choice to the next value.

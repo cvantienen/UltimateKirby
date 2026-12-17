@@ -26,11 +26,15 @@ $("destinationFile").value = INITIAL.destination_file;
 $("fighter").value = INITIAL.fighter;
 for (const id of ["source", "destination", "editorEndpoint"])
   for (const [value, text] of [
-    ["local", "Repository config folder / fighter TOML"],
-    ["switch1", "Switch 1 · config folder"],
-    ["switch2", "Switch 2 · config folder"],
+    ["local", "Computer"],
+    ["switch1", "Switch 1"],
+    ["switch2", "Switch 2"],
   ])
     $(id).add(new Option(text, value));
+$("destination").add(new Option("Both Switches", "both"));
+$("syncScope").value = INITIAL.scope;
+$("fighterField").hidden = INITIAL.scope !== "fighter";
+for (const id of INITIAL.fighters) $("fighterIds").append(new Option(id, id));
 $("source").value = INITIAL.source;
 $("destination").value = INITIAL.destination;
 for (const helper of INITIAL.helpers)
@@ -38,6 +42,46 @@ for (const helper of INITIAL.helpers)
 $("helper").selectedIndex = INITIAL.helpers.length ? 0 : -1;
 $("editorEndpoint").value = INITIAL.editor_endpoint;
 $("editorFile").value = INITIAL.editor_file;
+$("editorId").value = INITIAL.editor_file
+  .split("/")
+  .pop()
+  .replace(/\.toml$/, "");
+$("editorFile").addEventListener("input", () => {
+  $("editorId").value = $("editorFile")
+    .value.split("/")
+    .pop()
+    .replace(/\.toml$/, "");
+});
+function chooseFighterPath() {
+  const root =
+    $("editorEndpoint").value === "local"
+      ? INITIAL.repo
+      : "/ultimate/kirby_assist";
+  $("editorFile").value =
+    root + "/fighters/" + $("editorId").value.trim() + ".toml";
+}
+$("editorEndpoint").addEventListener("change", chooseFighterPath);
+$("editorId").addEventListener("input", chooseFighterPath);
+function syncLoadedFighter() {
+  if (!editorLoadId || !editorFighter || dirty())
+    return showError("Save or revert your draft before syncing the file.");
+  const local = $("editorEndpoint").value === "local";
+  $("source").value = $("editorEndpoint").value;
+  const path = $("editorFile").value;
+  const standard = path.endsWith("/fighters/" + editorFighter + ".toml");
+  $("sourceFile").value = standard
+    ? path.slice(0, path.lastIndexOf("/fighters/"))
+    : path;
+  $("destination").value = local ? "switch1" : "local";
+  $("destinationFile").value =
+    (local ? "/ultimate/kirby_assist" : INITIAL.repo) +
+    (standard ? "" : "/fighters/" + editorFighter + ".toml");
+  $("syncScope").value = "fighter";
+  $("fighterField").hidden = false;
+  $("fighter").value = editorFighter;
+  invalidate();
+  navigateWorkspace("sequences");
+}
 $("breakdownEndpoint").add(new Option("Local legacy export", "local"));
 $("breakdownEndpoint").value = "local";
 $("breakdownEndpoint").value = INITIAL.breakdown_endpoint;
@@ -145,7 +189,7 @@ function settings() {
   };
 }
 function operationControls() {
-  for (const b of document.querySelectorAll("[data-run],#bump,#close"))
+  for (const b of document.querySelectorAll("[data-run],#close"))
     b.disabled = busy;
   for (const input of document.querySelectorAll("input,select,textarea"))
     if (
@@ -154,11 +198,12 @@ function operationControls() {
       )
     )
       input.disabled = busy;
-  $("editorFighter").disabled = busy || !editorLoadId;
-  $("editorOpen").disabled = busy || !editorLoadId || !$("editorFighter").value;
-  $("editorText").disabled = busy || !editorFighter;
-  $("editorPreview").disabled = busy || !editorFighter;
-  $("editorSave").disabled = busy || !editorPlan;
+  $("sequenceBuilder").disabled = busy || !editorLoadId;
+  $("swapEndpoints").disabled = busy || $("destination").value === "both";
+  $("syncFighter").hidden = !editorFighter;
+  $("editorText").disabled = busy || !editorLoadId || !editorFighter;
+  $("editorPreview").disabled = busy || !editorFighter || !editorLoadId;
+  $("editorSave").disabled = busy || !editorPlan || !editorLoadId;
   $("commit").disabled = busy || !planId;
   $("breakdownCommit").disabled = busy || !breakdownPlan;
   lanControls();
@@ -173,11 +218,22 @@ async function run(action, extra = {}) {
   if (busy || runPending || lanBusy) return;
   showError("");
   try {
-    if (["ship", "upload"].includes(action) && !$("ready").checked)
+    const request = { ...settings(), ...extra, action };
+    if (["ship", "upload"].includes(action) && !request.ready)
       throw Error(
         "Close Smash and open FTP on selected Switches. Then check the ready box.",
       );
     if (["ship", "upload"].includes(action)) {
+      const devices = ["switch1", "switch2"]
+        .filter((name) => request.target === "all" || request.target === name)
+        .map(
+          (name) =>
+            name +
+            " at " +
+            request[name + "_host"] +
+            ":" +
+            request[name + "_port"],
+        );
       const selected = [
         ["replaceFighters", "all local fighter TOMLs"],
         ["replaceConfig", "configs.toml (settings + menu + shared templates)"],
@@ -186,7 +242,7 @@ async function run(action, extra = {}) {
         .map(([, label]) => label);
       if (
         !confirm(
-          `Upload and verify ${$("diagnosticStage").value === "diagnostic" ? "Diagnostic (independent feature switches; all default off; ATTACK experimental; may recover saved files)" : "Standard"} on selected Switches?\n\n` +
+          `Upload and verify ${request.diagnostic ? "Diagnostic (independent feature switches; all default off; ATTACK experimental; may recover saved files)" : "Standard"} ${request.version} on ${devices.join(", ")}?\n\n` +
             (selected.length
               ? "Then REPLACE from local sources: " +
                 selected.join(", ") +
@@ -196,7 +252,6 @@ async function run(action, extra = {}) {
       )
         return;
     }
-    const request = { ...settings(), ...extra, action };
     runPending = true;
     busy = true;
     stateGeneration++;
@@ -204,6 +259,11 @@ async function run(action, extra = {}) {
     lastOut = "";
     resetConsoleOutput("");
     await api("/api/run", request);
+    if (["ship", "upload", "commit", "editor-commit"].includes(action)) {
+      $("ready").checked = false;
+      $("replaceFighters").checked = false;
+      $("replaceConfig").checked = false;
+    }
   } catch (e) {
     showError(e.message);
   } finally {
@@ -213,36 +273,26 @@ async function run(action, extra = {}) {
     }
   }
 }
-$("release").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    run("ship");
-  }
-});
-function bump() {
-  const match = $("release")
-    .value.trim()
-    .match(/^(\d+)\.(\d+)\.(\d+)$/);
-  if (!match) {
-    showError("Use a version like 2.2.5 before bumping.");
-    return;
-  }
-  $("release").value = `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+$("projectVersion").addEventListener("click", () => {
+  $("release").value = INITIAL.version;
   showError("");
-}
+});
 function transferSettings() {
   return {
     source: $("source").value,
     destination: $("destination").value,
     source_file: $("sourceFile").value,
     destination_file: $("destinationFile").value,
-    fighter: $("fighter").value.trim(),
+    scope: $("syncScope").value,
+    fighter:
+      $("syncScope").value === "fighter" ? $("fighter").value.trim() : "",
   };
 }
 function invalidate() {
   planId = null;
   preview = null;
   $("commit").disabled = true;
+  delete $("preview").dataset.complete;
   $("preview").style.display = "none";
 }
 for (const id of [
@@ -251,16 +301,43 @@ for (const id of [
   "sourceFile",
   "destinationFile",
   "fighter",
+  "syncScope",
 ])
   $(id).addEventListener("input", invalidate);
-for (const [endpoint, file] of [["source", "sourceFile"], ["destination", "destinationFile"]])
+function swapEndpoints() {
+  if ($("destination").value === "both") return;
+  for (const [a, b] of [
+    ["source", "destination"],
+    ["sourceFile", "destinationFile"],
+  ])
+    [$(a).value, $(b).value] = [$(b).value, $(a).value];
+  invalidate();
+}
+$("syncScope").addEventListener("change", () => {
+  $("fighterField").hidden = $("syncScope").value !== "fighter";
+  for (const id of ["sourceFile", "destinationFile"])
+    $(id).value = $(id).value.replace(/\/fighters\/[a-z0-9_]+\.toml$/, "");
+  invalidate();
+});
+for (const [endpoint, file] of [
+  ["source", "sourceFile"],
+  ["destination", "destinationFile"],
+])
   $(endpoint).addEventListener("change", () => {
-    $(file).value = $(endpoint).value === "local"
-      ? INITIAL.file
-      : "/ultimate/kirby_assist";
+    $(file).value =
+      $(endpoint).value === "local"
+        ? INITIAL.repo || INITIAL.file
+        : "/ultimate/kirby_assist";
+    const other = $(
+      endpoint === "source" ? "destinationFile" : "sourceFile",
+    ).value;
+    if (other && /\/fighters\/[a-z0-9_]+\.toml$/.test(other))
+      $(file).value += "/fighters/" + other.split("/").pop();
     invalidate();
   });
 function previewTransfer() {
+  if ($("syncScope").value === "fighter" && !$("fighter").value.trim())
+    return showError("Choose the fighter to sync.");
   invalidate();
   run("preview", transferSettings());
 }
@@ -297,11 +374,13 @@ function runHelper() {
   const name = $("helper").value,
     args = $("arguments").value;
   let confirmed = false;
-  const imports = name === "sequence_sources.py" &&
-    Array.from(args.matchAll(/(?:^|\s)["']?(--[A-Za-z-]+)(?==|\s|["']|$)/g))
-      .some((match) => "--import-file".startsWith(match[1]));
+  const imports =
+    name === "sequence_sources.py" &&
+    Array.from(
+      args.matchAll(/(?:^|\s)["']?(--[A-Za-z-]+)(?==|\s|["']|$)/g),
+    ).some((match) => "--import-file".startsWith(match[1]));
   if (
-    (["sync_sequences.py", "upload_sequences.py"].includes(name) || imports) &&
+    (name === "sync_sequences.py" || imports) &&
     !["--help", "-h"].includes(args.trim())
   ) {
     confirmed = confirm(
@@ -322,49 +401,49 @@ function editorInvalidate() {
   $("editorSave").disabled = true;
   $("editorDiff").style.display = "none";
 }
+function dirty() {
+  return editorBaseline !== null && $("editorText").value !== editorBaseline;
+}
+window.addEventListener("beforeunload", (e) => {
+  if (dirty()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 function editorLoad() {
-  if (busy || lanBusy) return;
-  editorLoadId = editorFighter = editorBaseline = null;
-  $("editorFighter").replaceChildren();
-  $("editorFighter").disabled = true;
-  $("editorOpen").disabled = true;
-  $("editorText").value = "";
-  $("editorText").disabled = true;
-  $("editorPreview").disabled = true;
-  editorInvalidate();
-  run("editor-load", editorSettings());
-}
-function editorClearFighter() {
-  editorFighter = editorBaseline = null;
-  $("editorText").value = "";
-  $("editorText").disabled = true;
-  $("editorPreview").disabled = true;
-  editorInvalidate();
-}
-function editorOpenFighter() {
-  if (busy || !editorLoadId || !$("editorFighter").value) return;
-  editorClearFighter();
-  run("editor-fighter", { fighter: $("editorFighter").value });
-}
-function editorPreviewEdit() {
   if (
     busy ||
-    !editorLoadId ||
-    !editorFighter ||
-    editorFighter !== $("editorFighter").value
+    lanBusy ||
+    (dirty() && !confirm("Discard unsaved edits and load this file?"))
   )
     return;
   editorInvalidate();
+  run("editor-load", editorSettings());
+}
+function editorPreviewEdit() {
+  if (busy || !editorLoadId || !editorFighter) return;
+  const invalid = $("sequenceBuilder").querySelector("input:invalid");
+  if (invalid) {
+    invalid.reportValidity();
+    return;
+  }
+  editorInvalidate();
   run("editor-preview", {
+    load_id: editorLoadId,
     fighter: editorFighter,
     text: $("editorText").value,
   });
 }
 function editorRevert() {
-  if (editorBaseline === null) return;
+  if (
+    editorBaseline === null ||
+    (dirty() && !confirm("Revert all edits since the last load or save?"))
+  )
+    return;
   $("editorText").value = editorBaseline;
+  SequenceEditor.fromText();
   editorInvalidate();
-  run("editor-discard");
+  run("editor-discard", { load_id: editorLoadId });
 }
 function editorCommit() {
   if (!editorPlan) return;
@@ -380,7 +459,11 @@ function editorCommit() {
       `Save ${editorPlan.fighter} to ${editorPlan.destination}?\n\n${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} deleted sections.\n\nOther fighters and general settings are preserved. A recovery backup is kept.\n\nContinue?`,
     )
   )
-    run("editor-commit", { plan_id: editorPlan.plan_id, confirmed: true });
+    run("editor-commit", {
+      load_id: editorLoadId,
+      plan_id: editorPlan.plan_id,
+      confirmed: true,
+    });
 }
 function drawDiff(text) {
   const target = $("editorDiff");
@@ -414,21 +497,14 @@ function applyResult(state) {
     showLanSetup(result);
   } else if (state.action === "editor-load") {
     editorLoadId = result.load_id;
-    $("editorFighter").replaceChildren();
-    for (const name of result.fighters)
-      $("editorFighter").add(new Option(name, name));
-    $("editorFighter").value = result.fighters.includes(INITIAL.editor_fighter)
-      ? INITIAL.editor_fighter : result.fighters[0] ?? "";
-    $("editorFighter").disabled = $("editorOpen").disabled = !result.fighters.length;
-    $("editorLoaded").textContent =
-      `Loaded ${result.bytes.toLocaleString()} bytes from ${result.source} · ${result.fighters.length} fighters · SHA256 ${result.sha256.slice(0, 16)}…`;
-  } else if (state.action === "editor-fighter") {
-    editorFighter = result.fighter;
-    editorBaseline = result.text;
-    $("editorText").value = result.text;
-    $("editorText").disabled = false;
-    $("editorPreview").disabled = false;
+    editorFighter = result.fighters[0];
+    editorBaseline = (result.draft || "").replaceAll("\r\n", "\n");
+    $("editorText").value = editorBaseline;
+    $("editorLoaded").textContent = "Editing " + result.source;
+    SequenceEditor.load(result);
   } else if (state.action === "editor-preview") {
+    if (result.load_id !== editorLoadId || result.fighter !== editorFighter)
+      return;
     editorPlan = result;
     $("editorSave").disabled = false;
     drawDiff(
@@ -440,8 +516,19 @@ function applyResult(state) {
     $("editorSave").disabled = true;
     $("editorDiff").style.display = "none";
     $("editorLoaded").textContent =
-      `Saved ${state.editor ? state.editor.source : ""} · reload to continue editing.`;
+      `Saved ${state.editor ? state.editor.source : ""}.`;
     if (state.editor) editorLoadId = state.editor.load_id;
+  } else if (state.action === "commit") {
+    const rows = result.destinations || [result];
+    $("preview").textContent = rows
+      .map(
+        (r) =>
+          r.destination +
+          " · " +
+          (r.unchanged ? "Already identical" : "Verified · backup " + r.backup),
+      )
+      .join("\n");
+    $("preview").dataset.complete = "true";
   } else if (state.action === "breakdown-commit") {
     breakdownInvalidate();
     showError("");
@@ -451,18 +538,18 @@ function applyResult(state) {
       `Wrote source files: ${result.created.length} new, ${result.updated.length} replaced, ${result.removed.length} removed.\nBackup: ${result.backup}`;
   }
 }
-for (const id of ["editorEndpoint", "editorFile"])
+for (const id of ["editorEndpoint", "editorFile", "editorId"])
   $(id).addEventListener("input", () => {
     editorLoadId = null;
-    $("editorFighter").replaceChildren();
-    $("editorFighter").disabled = true;
-    $("editorOpen").disabled = true;
+    operationControls();
     $("editorLoaded").textContent =
-      "Source changed · read the selected file before editing.";
-    editorClearFighter();
+      "Source changed. Load the selected file before saving.";
+    editorInvalidate();
   });
-$("editorFighter").addEventListener("input", editorClearFighter);
-$("editorText").addEventListener("input", editorInvalidate);
+$("editorText").addEventListener("input", () => {
+  editorInvalidate();
+  SequenceEditor.fromText();
+});
 function breakdownSettings() {
   return {
     breakdown_endpoint: $("breakdownEndpoint").value,
@@ -535,7 +622,9 @@ function shippedCards(target_el, shipped) {
       `${target === "switch1" ? "Switch 1" : "Switch 2"} · ${$(target + "Host").value}`,
     );
     const v = document.createElement("strong");
-    v.textContent = record ? `${record.details.version} · ${record.details.build || "Standard"}` : "none verified";
+    v.textContent = record
+      ? `${record.details.version} · ${record.details.build || "Standard"}`
+      : "none verified";
     card.append(v);
     const when = document.createElement("span");
     when.textContent = record
@@ -560,7 +649,12 @@ function drawHistory(rows, shipped) {
     const meta = document.createElement("div");
     meta.className = "meta";
     const title = document.createElement("strong");
-    title.textContent = [r.action, r.details.version, r.details.build, r.details.target]
+    title.textContent = [
+      r.action,
+      r.details.version,
+      r.details.build,
+      r.details.target,
+    ]
       .filter(Boolean)
       .join(" · ");
     const detail = document.createElement("div");
@@ -618,12 +712,29 @@ async function refresh() {
         );
     planId = matches ? state.plan_id : null;
     preview = matches ? state.preview : null;
-    $("preview").style.display = preview ? "block" : "none";
-    $("commit").disabled = busy || !planId;
+    $("preview").style.display =
+      preview || $("preview").dataset.complete ? "block" : "none";
+    $("commit").disabled = busy || !planId || !preview.changed_bytes;
     if (preview) {
-      $("preview").style.display = "block";
-      $("preview").textContent =
-        `FROM  ${preview.source}\nTO    ${preview.destination}\n${preview.description}\n${preview.bytes.toLocaleString()} bytes · ${preview.files?.length ?? 1} selected files\n${(preview.files || []).map((f) => `${f.path} · SHA256 ${f.sha256}`).join("\n")}`;
+      const files = preview.files.filter((f) => f.status !== "unchanged");
+      const lines = files.map((f) =>
+        [
+          f.device,
+          f.status.toUpperCase(),
+          f.path,
+          f.bytes.toLocaleString() + " bytes",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+      $("preview").textContent = [
+        preview.source + " → " + preview.destination,
+        preview.description,
+        files.length
+          ? preview.changed_bytes.toLocaleString() + " bytes to copy"
+          : "Already identical",
+        ...lines,
+      ].join("\n");
     }
     if (lastOut !== null && lastOut !== state.output) {
       setConsoleOutput(state.output);
@@ -647,7 +758,8 @@ async function refresh() {
   }
 }
 async function closeApp() {
-  if (busy) return;
+  if (busy || (dirty() && !confirm("Close the workbench with unsaved edits?")))
+    return;
   try {
     await api("/api/close", {});
     $("status").textContent = "Workbench closed. You can close this tab.";

@@ -105,6 +105,7 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(initial['destination_file'], '/ultimate/kirby_assist')
                 self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
+                self.assertEqual(request('GET', '/ui/sequences.js')[0], 200)
                 self.assertEqual(request('GET', '/battle/')[0], 200)
                 for module in ('assets', 'animation', 'fighters', 'stages', 'objects', 'effects'):
                     self.assertEqual(request('GET', f'/ui/battle_{module}.js')[0], 200)
@@ -396,22 +397,15 @@ input('ready').checked = true;
             self.assertIsNone(self.gui.thread)
 
 
-    def test_manifest_version_changes_only_requested_literal_and_is_atomic(self):
+    def test_mismatched_build_version_cannot_rewrite_project(self):
         manifest = self.root / 'Cargo.toml'
-        original = b'[package]\nname="test"\nversion = "2.2.4" # retain comment\ndescription="version 2.2.4 remains here"\n[lib]\ncrate-type=["rlib"]\n'
+        original = b'[package]\nversion = "2.2.4"\n'
         manifest.write_bytes(original)
-        gui.set_version(manifest, '2.2.5')
-        self.assertEqual(manifest.read_bytes(), original.replace(b'version = "2.2.4"', b'version = "2.2.5"'))
-        saved = manifest.read_bytes()
-        with patch.object(controller_module.os, 'replace', side_effect=OSError('no rename')):
-            with self.assertRaises(OSError):
-                gui.set_version(manifest, '2.2.6')
-        self.assertEqual(manifest.read_bytes(), saved)
-        self.assertEqual(list(self.root.glob('.workbench-version-*')), [])
-        for version in ['../2.2.7', '2.2', '$(touch x)', '2.2.5\n']:
-            with self.assertRaises(ValueError):
-                gui.set_version(manifest, version)
-        self.assertEqual(manifest.read_bytes(), saved)
+        with patch.object(workbench, 'ROOT', self.root), patch.object(self.app, 'build_release') as build:
+            with self.assertRaisesRegex(ValueError, 'current project version'):
+                self.gui.perform({'action': 'build', 'version': '2.2.5'})
+            build.assert_not_called()
+        self.assertEqual(manifest.read_bytes(), original)
 
     def test_build_failure_prevents_upload_and_does_not_fall_back_to_old_release(self):
         with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
@@ -421,14 +415,13 @@ input('ready').checked = true;
 
     def test_ship_builds_then_previews_plugin_only_without_config_reads(self):
         events = []
-        with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(sources, 'config_files') as config_read, patch.object(self.app, 'build_release', side_effect=lambda *a: events.append('build')), patch.object(self.app, 'run', side_effect=lambda *a: events.append(a)), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(gui, 'set_version') as set_version:
+        with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(sources, 'config_files') as config_read, patch.object(self.app, 'build_release', side_effect=lambda *a: events.append('build')), patch.object(self.app, 'run', side_effect=lambda *a: events.append(a)), patch.object(self.app, 'upload_release', return_value=True) as upload:
             self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
         assert events[0] == 'build'
         previews = [event[1] for event in events[1:]]
         assert len(previews) == 2
         assert all('--dry-run' in command and '--replace-sequences' not in command for command in previews)
         config_read.assert_not_called()
-        set_version.assert_not_called()
         upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False)
 
     def test_retired_and_invalid_diagnostic_api_options_are_rejected(self):
@@ -479,6 +472,40 @@ input('ready').checked = true;
         saved = self.gui.perform({'action': 'commit', 'plan_id': self.gui.plan_id, 'confirmed': True})
         assert saved['unchanged']
 
+    def test_changed_only_sync_to_both_switches_with_independent_backups(self):
+        source = self.root / 'repo'
+        (source / 'fighters').mkdir(parents=True)
+        raw = b'[kirby.x.test]\nstart_delay=0\nactions="check:enemy_next_x_within:5:2,grab"\n'
+        (source / 'fighters/kirby.toml').write_bytes(raw)
+        path = '/ultimate/kirby_assist/fighters/kirby.toml'
+        old = b'[kirby.x.test]\nstart_delay=0\nactions="wait:1"\n'
+        files = {'switch1': {path: old}, 'switch2': {path: raw}}
+        writes = []
+        class Device:
+            def __init__(self, endpoint):
+                self.name = endpoint.kind
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def cwd(self, path): pass
+            def storbinary(self, command, handle):
+                writes.append((self.name, command[5:]))
+                files[self.name][command[5:]] = handle.read()
+        data = {'action': 'preview', 'source': 'local', 'source_file': str(source),
+                'destination': 'both', 'destination_file': '/ultimate/kirby_assist',
+                'scope': 'fighters', 'switch1_host': '192.168.1.2', 'switch2_host': '192.168.1.3'}
+        with patch.object(controller_module.transfer, 'connect', Device), \
+             patch.object(controller_module.transfer, 'remote_read', lambda peer, name: files[peer.name].get(name)):
+            preview = self.gui.perform(data)
+            assert preview['changed_bytes'] == len(raw)
+            assert not writes
+            commit = {'action': 'commit', 'plan_id': self.gui.plan_id, 'ready': True, 'confirmed': True}
+            result = self.gui.perform(commit)
+            assert result['destinations'][0]['verified']
+            assert result['destinations'][1]['unchanged']
+            assert writes == [('switch1', path + '.workbench.bak'), ('switch1', path)]
+            assert files['switch1'][path] == raw
+            assert files['switch1'][path + '.workbench.bak'] == old
+
     def test_single_device_upload_uses_selected_device_only(self):
         with patch.object(self.app, 'run') as preview, patch.object(self.app, 'upload_release', return_value=True) as upload:
             self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True})
@@ -506,7 +533,6 @@ input('ready').checked = true;
         for action in ('ship', 'upload', 'verify'):
             for switch2_port in (5000, 6000):
                 with self.subTest(action=action, port=switch2_port), \
-                     patch.object(gui, 'set_version') as set_version, \
                      patch.object(self.app, 'build_release') as build, \
                      patch.object(self.app, 'run') as preview, \
                      patch.object(self.app, 'upload_release') as upload:
@@ -514,12 +540,11 @@ input('ready').checked = true;
                         self.gui.perform({'action': action, 'version': '2.2.5', 'target': 'all',
                                           'ready': True, 'switch1_host': '10.0.0.2',
                                           'switch2_host': '10.0.0.2', 'switch2_port': switch2_port})
-                    for operation in (set_version, build, preview, upload):
+                    for operation in (build, preview, upload):
                         operation.assert_not_called()
 
     def test_one_switch_can_build_standard_without_uploading(self):
-        with patch.object(gui, 'set_version', return_value={}), \
-             patch.object(controller_module, 'version', return_value='2.2.5'), \
+        with patch.object(controller_module, 'version', return_value='2.2.5'), \
              patch.object(self.app, 'build_release') as build, \
              patch.object(self.app, 'upload_release') as upload:
             self.gui.perform({'action': 'build', 'version': '2.2.5', 'target': 'all',
@@ -554,9 +579,9 @@ input('ready').checked = true;
             with self.assertRaises(ValueError):
                 self.gui.perform({'action': 'helper', 'helper': '../not-allowed.py'})
             with self.assertRaisesRegex(ValueError, 'Confirm sequence'):
-                self.gui.perform({'action': 'helper', 'helper': 'upload_sequences.py', 'arguments': '--replace --smash-closed', 'ready': True})
+                self.gui.perform({'action': 'helper', 'helper': 'sync_sequences.py', 'arguments': '--replace --smash-closed', 'ready': True})
             run.assert_not_called()
-            self.gui.perform({'action': 'helper', 'helper': 'upload_sequences.py', 'arguments': '--help'})
+            self.gui.perform({'action': 'helper', 'helper': 'sync_sequences.py', 'arguments': '--help'})
             self.assertIn('--help', run.call_args.args[1])
 
     def test_new_job_cannot_overlap_and_failure_releases_busy_state(self):
@@ -602,9 +627,6 @@ class BreakdownTests(unittest.TestCase):
         (self.source.parent / 'fighters' / 'retired.toml').write_bytes(b'[retired.neutral.a]\nactions=\"wait:0\"\n')
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
-        validator = patch.object(controller_module.transfer, 'validate_sequences')
-        validator.start()
-        self.addCleanup(validator.stop)
 
     def preview(self, combined):
         export = self.root / 'legacy.txt'

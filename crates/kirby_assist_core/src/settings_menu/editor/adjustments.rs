@@ -1,12 +1,9 @@
 //! Bounded action accessors and recipe field adjustments.
 use super::*;
 
-/// Advances the state machine by one step.
-/// Moves the state machine to its next step.
 fn step(v: f32, delta: f32, min: f32, max: f32) -> f32 {
     ((v + delta).clamp(min, max) * 100.).round() / 100.
 }
-/// Updates byte.
 fn byte(v: &mut u8, up: bool, min: u8) {
     *v = if up {
         v.saturating_add(1)
@@ -17,12 +14,12 @@ fn byte(v: &mut u8, up: bool, min: u8) {
 /// 16-bit frame counts share one ceiling.
 fn wide(v: &mut u16, up: bool, min: u16) {
     *v = if up {
-        v.saturating_add(1).min(3600)
+        v.saturating_add(1)
+            .min(crate::sequence_config::MAX_SEQUENCE_FRAME_COUNT)
     } else {
         v.saturating_sub(1).max(min)
     };
 }
-/// Updates direction.
 pub(super) fn direction(v: &mut D, up: bool, onstage: bool) {
     let mut i = DIRECTIONS.iter().position(|d| d == v).unwrap_or(0);
     for _ in 0..DIRECTIONS.len() {
@@ -51,12 +48,10 @@ pub(super) fn frames_mut(a: &mut Action) -> Option<(&mut u8, u8)> {
     }
 }
 /// Returns the configured frame count.
-/// Gets the number of frames.
 pub(super) fn frames(mut a: Action) -> Option<u8> {
     frames_mut(&mut a).map(|(frames, _)| *frames)
 }
 /// Returns mutable access to the stick value.
-/// Provides mutable access to stick.
 fn stick_mut(a: &mut Action) -> Option<&mut [f32; 2]> {
     match a {
         Action::Input { stick, .. }
@@ -67,7 +62,6 @@ fn stick_mut(a: &mut Action) -> Option<&mut [f32; 2]> {
     }
 }
 /// Returns mutable access to the direction value.
-/// Provides mutable access to direction.
 pub(super) fn direction_mut(a: &mut Action) -> Option<&mut D> {
     match a {
         Action::Face(d)
@@ -85,7 +79,6 @@ struct Scalar<'a> {
     scale: f32,
 }
 /// Returns mutable access to the scalar value.
-/// Provides mutable access to scalar.
 fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
     let (value, min, max, scale) = match (a, field) {
         (Action::Controller { cstick, .. }, Field::CX(_)) => (&mut cstick[0], -1., 1., 0.01),
@@ -113,9 +106,8 @@ fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
             Field::Distance(_),
         ) => (value, 0., 100., 1.),
         (Action::Range(RangeCheck::Verify(value)), Field::Distance(_)) => (value, 0., 60., 1.),
-        (Action::Chase { gap, .. } | Action::Approach { gap, .. }, Field::Gap(_)) => {
-            (gap, 0., 60., 1.)
-        }
+        (Action::Chase { gap, .. }, Field::Gap(_)) => (gap, 0., 100., 1.),
+        (Action::Approach { gap, .. }, Field::Gap(_)) => (gap, 0., 60., 1.),
         _ => return None,
     };
     Some(Scalar {
@@ -129,15 +121,8 @@ fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
 pub(super) fn scalar(mut a: Action, field: Field) -> Option<f32> {
     scalar_mut(&mut a, field).map(|s| *s.value)
 }
-/// Updates cycle tap input.
 fn cycle_tap_input(action: &mut Action, up: bool) {
-    let Action::Tap {
-        buttons,
-        stick,
-        hold,
-        ..
-    } = action
-    else {
+    let Action::Tap { buttons, stick, .. } = action else {
         return;
     };
     let current = TAP_BUTTONS
@@ -149,13 +134,18 @@ fn cycle_tap_input(action: &mut Action, up: bool) {
         None => TAP_BUTTONS.len() - 1,
     };
     (*buttons, *stick, _) = TAP_BUTTONS[index];
-    *hold = 1;
 }
-/// Updates adjust action.
 fn adjust_action(action: &mut Action, field: Field, up: bool, onstage: bool) {
     let delta = if up { 1. } else { -1. };
     match (&mut *action, field) {
+        (Action::Check { condition, .. }, Field::Measure(_)) => {
+            if let Some(choices) = condition.distance_choices() {
+                let current = choices.iter().position(|c| c == condition).unwrap();
+                *condition = choices[cycle(current, choices.len(), up)];
+            }
+        }
         (_, Field::TapButtons(_)) => cycle_tap_input(action, up),
+        (Action::Tap { hold, .. }, Field::TapHold(_)) => byte(hold, up, 1),
         (Action::Tap { gap, .. }, Field::TapGap(_)) => byte(gap, up, 1),
         (Action::Tap { frames, .. }, Field::Duration(_))
         | (Action::LedgePosition { frames, .. }, Field::PositionTimeout(_)) => wide(frames, up, 1),
@@ -198,7 +188,6 @@ fn adjust_action(action: &mut Action, field: Field, up: bool, onstage: bool) {
         }
     }
 }
-/// Updates adjust reference.
 fn adjust_reference(recipe: &mut Recipe, index: usize, right: bool, up: bool) {
     let old = input_reference(recipe.sequence.actions[index], right);
     let current = IR::ALL.iter().position(|value| *value == old).unwrap_or(0);
@@ -206,7 +195,6 @@ fn adjust_reference(recipe: &mut Recipe, index: usize, right: bool, up: bool) {
     set_input_reference(&mut recipe.sequence.actions[index], IR::ALL[next], right);
 }
 
-/// Updates adjust action kind.
 fn adjust_action_kind(recipe: &mut Recipe, index: usize, up: bool) {
     let count = PRESETS.len() + recipe.imported.len();
     let mut kind = recipe.kinds[index];
@@ -234,7 +222,6 @@ fn toggle_shield_hold(recipe: &mut Recipe, index: usize) {
     }
 }
 
-/// Updates adjust slots.
 fn adjust_slots(recipe: &mut Recipe, up: bool) {
     let len = usize::from(recipe.sequence.len);
     if up && len < MAX_ACTIONS {
@@ -244,7 +231,6 @@ fn adjust_slots(recipe: &mut Recipe, up: bool) {
     }
 }
 
-/// Checks whether adjust field.
 pub(super) fn adjust_field(recipe: &mut Recipe, field: Field, up: bool, onstage: bool) -> bool {
     match field {
         Field::Reaction(0) => return false,
@@ -254,6 +240,8 @@ pub(super) fn adjust_field(recipe: &mut Recipe, field: Field, up: bool, onstage:
         Field::Buttons(_) => return false,
         Field::Reference(index) => adjust_reference(recipe, index, false, up),
         Field::CReference(index) => adjust_reference(recipe, index, true, up),
+        Field::Timeout => wide(&mut recipe.sequence.timeout, up, 1),
+        Field::SpatialTimeout => wide(&mut recipe.sequence.spatial_timeout, up, 1),
         Field::Start => wide(&mut recipe.sequence.start_delay, up, 0),
         Field::Slots => adjust_slots(recipe, up),
         Field::Before(index) => byte(&mut recipe.before[index], up, 0),

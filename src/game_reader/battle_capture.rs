@@ -20,6 +20,7 @@ struct Capture {
     generation: u64,
     update: u64,
     active: Option<bool>,
+    suspended: bool,
     result: Option<Option<super::recording::MatchResult>>,
     last_attempt: Option<Instant>,
     last_mapper: Option<Instant>,
@@ -29,6 +30,7 @@ static CAPTURE: Mutex<Capture> = Mutex::new(Capture {
     generation: 0,
     update: 0,
     active: None,
+    suspended: false,
     result: None,
     last_attempt: None,
     last_mapper: None,
@@ -70,10 +72,13 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
     if observations::recording_result() == Some(true) {
         capture.active = Some(false);
         ACTIVE_GENERATION.store(0, Ordering::Release);
+        if matches!(capture.result, Some(Some(_))) {
+            return;
+        }
         let result = observations::recording_match_result();
         // Keep retrying an unresolved result. Once the winner mask is verified,
         // only a new battle can make a subsequent result eligible.
-        if capture.result.is_none() || capture.result == Some(None) && result.is_some() {
+        if capture.result.is_none() || result.is_some() {
             capture.result = Some(result);
             recorder::ended(result);
         }
@@ -85,10 +90,10 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
                 capture.generation = capture.generation.wrapping_add(1).max(1);
                 capture.update = 0;
                 capture.active = Some(true);
+                capture.suspended = false;
                 capture.result = None;
                 recorder::phase(true);
             }
-            ACTIVE_GENERATION.store(capture.generation, Ordering::Release);
         }
         Some(false) => {
             ACTIVE_GENERATION.store(0, Ordering::Release);
@@ -108,12 +113,27 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
     }
 
     capture.update = capture.update.saturating_add(1);
+    let mut sample = MatchSample {
+        generation: capture.generation,
+        update: capture.update,
+        captured: now,
+        local: super::recording::NO_LOCAL_FIGHTER,
+        stage_id: None,
+        roster_ids: [None; CAPACITY],
+        fighters: [None; CAPACITY],
+    };
+    if capture.suspended {
+        // Full and skipped sessions cannot resume within this generation.
+        // Keep accounting for missed updates without acquiring native data.
+        recorder::observe(sample, &[], 0, from_mapper);
+        return;
+    }
+    ACTIVE_GENERATION.store(capture.generation, Ordering::Release);
     let stage_id = super::native::stage_id();
     let stage_id = (stage_id >= 0).then_some(stage_id);
     let (roster_ids, unresolved_entries) =
         observations::roster_with_missing_entries().unwrap_or(([None; CAPACITY], 0));
     let mut source = NativeSource::for_recording();
-    let mut fighters = [None; CAPACITY];
     for (slot, id) in roster_ids.iter().copied().enumerate() {
         let Some(id) = id else {
             continue;
@@ -122,8 +142,8 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
             ACTIVE_GENERATION.store(0, Ordering::Release);
             return;
         }
-        fighters[slot] = source.fighter(id).map(|mut fighter| {
-            if BATTLE_LOG.stocks {
+        sample.fighters[slot] = source.fighter(id).map(|mut fighter| {
+            if BATTLE_LOG.stocks && fighter.has_combat_state() {
                 super::capture_profile::count_additional_read();
                 fighter.stocks = observations::fighter_stock_count(id);
             }
@@ -138,15 +158,8 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
         ACTIVE_GENERATION.store(0, Ordering::Release);
         return;
     }
-    let sample = MatchSample {
-        generation: capture.generation,
-        update: capture.update,
-        captured: now,
-        local: super::recording::NO_LOCAL_FIGHTER,
-        stage_id,
-        roster_ids,
-        fighters,
-    };
+    sample.stage_id = stage_id;
+    sample.roster_ids = roster_ids;
     let mut objects = [ObjectSample::default(); OBJECT_CAPACITY];
     let mut count = 0;
     for object in object_samples.into_iter().flatten() {
@@ -156,13 +169,19 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
     #[cfg(test)]
     super::objects::publish(&sample, object_samples);
 
-    if !recorder::observe(sample, &objects[..count], unresolved_entries, from_mapper) {
-        return;
+    match recorder::observe(sample, &objects[..count], unresolved_entries, from_mapper) {
+        recorder::CaptureAction::Suspended => {
+            capture.suspended = true;
+            ACTIVE_GENERATION.store(0, Ordering::Release);
+            return;
+        }
+        recorder::CaptureAction::Retry => return,
+        recorder::CaptureAction::Enrich => {}
     }
 
     // The scalar cache uses a live fighter as an identity anchor. The anchor
     // exists only inside this isolated lease and does not identify a local player.
-    let anchored = fighters
+    let anchored = sample.fighters
         .iter()
         .flatten()
         .find(|fighter| fighter.has_combat_state())

@@ -338,3 +338,23 @@ header nav a:hover { background: #172338; }
   section { padding: 18px; }
   aside, .inspection-grid, .telemetry-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Recording library and transfer controls */
+aside section, .log-filters label { min-width: 0; }
+aside input[type="search"], .log-filters select, aside select[size] {
+  width: 100%; min-width: 0; color: inherit; background: #101b2d;
+  border: 1px solid #354663; border-radius: 8px; padding: 10px;
+}
+.log-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.log-filters select { display: block; font-size: 13px; padding: 6px; margin-top: 6px; }
+aside select[size] { padding: 4px; font-variant-numeric: tabular-nums; }
+aside option { padding: 8px 5px; }
+.log-detail, #transfer-results { overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; }
+.log-detail:not(:empty), #transfer-results:not(:empty) { padding: 12px 0; }
+.log-detail strong, .log-detail span { display: block; }
+aside #refresh { grid-column: 1 / -1; }
+#download, #stop-download, #remote-list { margin-top: 10px; }
+#stop-download[hidden] { display: none; }
+@media (min-width: 1101px) {
+  main { grid-template-columns: clamp(340px, 28vw, 440px) minmax(0, 1fr); }
+}

@@ -6,14 +6,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tool_paths
 from dataclasses import dataclass
 import ftplib
-import hashlib
 import io
-import os
 import re
 import secrets
-from sequence_sources import SOURCE, MAX_BYTES, ID, validate_toml, write_generated
-from sequence_validation import validate_sequences, validate_document
-from upload_all_switches import TARGETS
+from sequence_sources import MAX_BYTES, ID, write_generated
+from sequence_validation import validate_document
+from lan_network import TARGETS
 from workbench_history import digest
 
 ACTIVE = '/ultimate/kirby_assist'
@@ -161,21 +159,6 @@ def read(endpoint):
 
 
 @dataclass(frozen=True)
-class Plan:
-    source: Endpoint
-    destination: Endpoint
-    fighter: str | None
-    source_data: bytes
-    original: bytes | None
-    updated: bytes
-    description: str
-
-    def details(self):
-        return {'source': self.source.label(), 'destination': self.destination.label(), 'fighter': self.fighter,
-                'sha256': digest(self.updated), 'bytes': len(self.updated), 'original_sha256': digest(self.original) if self.original is not None else None}
-
-
-@dataclass(frozen=True)
 class FolderPlan:
     source: Endpoint
     destination: Endpoint
@@ -186,33 +169,72 @@ class FolderPlan:
     parts: tuple[str, ...] | None = None
 
     def details(self):
+        files = []
+        for name, data in self.source_files.items():
+            old = self.originals[name]
+            status = 'new' if old is None else 'unchanged' if old == data else 'replace'
+            files.append({'path': name, 'bytes': len(data), 'status': status,
+                          'sha256': digest(data), 'original_sha256': digest(old) if old is not None else None})
         return {'source': self.source.label(), 'destination': self.destination.label(), 'fighter': self.fighter,
-                'bytes': sum(map(len, self.source_files.values())), 'files': [
-                    {'path': name, 'bytes': len(data), 'sha256': digest(data), 'original_sha256': digest(self.originals[name]) if self.originals[name] is not None else None}
-                    for name, data in self.source_files.items()]}
+                'bytes': sum(map(len, self.source_files.values())), 'files': files,
+                'changed_bytes': sum(f['bytes'] for f in files if f['status'] != 'unchanged')}
+
+
+@dataclass(frozen=True)
+class SwitchPair:
+    plans: list
+
+    @property
+    def description(self):
+        return ' / '.join(f'{p.destination.kind}: {p.description}' for p in self.plans)
+
+    def details(self):
+        files = [dict(file, device=p.destination.kind)
+                 for p in self.plans for file in p.details()['files']]
+        return {'source': self.plans[0].source.label(),
+                'destination': ' + '.join(p.destination.label() for p in self.plans),
+                'files': files, 'bytes': sum(f['bytes'] for f in files),
+                'changed_bytes': sum(f['bytes'] for f in files if f['status'] != 'unchanged')}
+
+
+def read_files(endpoint, names):
+    if endpoint.kind == 'local':
+        return {name: read_file(endpoint, name) for name in names}
+    with connect(endpoint) as ftp:
+        return {name: remote_read(ftp, path_for(endpoint, name)) for name in names}
 
 
 def prepare(source, destination, fighter=None, *, parts=None):
-    if source == destination:
-        raise ValueError('Source and destination are identical')
-    if folder(source) != folder(destination):
-        raise ValueError('Choose two configuration folders or two fighter TOML files')
+    return prepare_many(source, [destination], fighter, parts=parts)[0]
+
+
+def prepare_many(source, destinations, fighter=None, *, parts=None):
+    seen = set()
+    for endpoint in [source, *destinations]:
+        device = None if endpoint.kind == 'local' else (endpoint.host, endpoint.port)
+        key = (device, base(endpoint))
+        if key in seen:
+            raise ValueError('Select distinct source and destination devices or folders')
+        seen.add(key)
+        if folder(source) != folder(endpoint):
+            raise ValueError('Choose two configuration folders or two fighter TOML files')
+        if not folder(source) and PurePosixPath(endpoint.path).name != PurePosixPath(source.path).name:
+            raise ValueError('Fighter filenames must match')
     if fighter and not folder(source) and PurePosixPath(source.path).stem != fighter:
         raise ValueError('Selected fighter does not match the source file')
-    names = file_names(source, fighter, parts)
-    files, originals = {}, {}
-    for name in names:
-        data = read_file(source, name)
+    files = read_files(source, file_names(source, fighter, parts))
+    for name, data in files.items():
         if data is None:
             raise ValueError('Source file is missing: ' + name)
         validate_file(name, data)
-        if not folder(destination) and PurePosixPath(destination.path).name != name:
-            raise ValueError('Fighter filenames must match')
-        files[name] = data
-        originals[name] = read_file(destination, name)
-    return FolderPlan(source, destination, fighter, files, originals,
-                      f'Copy {len(files)} selected files; all unselected files are preserved. No timestamp authority selection.',
-                      tuple(parts) if parts is not None else None)
+    plans = []
+    for destination in destinations:
+        originals = read_files(destination, files)
+        changed = sum(raw != originals[name] for name, raw in files.items())
+        plans.append(FolderPlan(source, destination, fighter, files, originals,
+                                f'{changed} changed, {len(files) - changed} identical. Unselected files stay untouched.',
+                                tuple(parts) if parts is not None else None))
+    return plans
 
 
 def store_verified(ftp, path, data):
@@ -232,30 +254,52 @@ def ensure_parent(ftp, path):
 
 
 def commit(plan, backup_root):
-    if isinstance(plan, Plan):
-        if read(plan.source) != plan.source_data:
-            raise RuntimeError('Source changed after preview')
-        name = 'configs.toml' if folder(plan.destination) else PurePosixPath(plan.destination.path).name
-        validate_file(name, plan.updated)
-        plan = FolderPlan(plan.source, plan.destination, plan.fighter, {name: plan.updated}, {name: plan.original}, plan.description)
-    else:
-        if file_names(plan.source, plan.fighter, plan.parts) != sorted(plan.source_files):
-            raise RuntimeError('Source file selection changed after preview')
-        for name, raw in plan.source_files.items():
-            if read_file(plan.source, name) != raw:
-                raise RuntimeError('Source changed after preview: ' + name)
-    for name, raw in plan.source_files.items():
+    if isinstance(plan, SwitchPair):
+        results = commit_many(plan.plans, backup_root)
+        return {'destinations': results, 'unchanged': all(r.get('unchanged') for r in results)}
+    return commit_many([plan], backup_root)[0]
+
+
+def commit_many(plans, backup_root):
+    # Freeze one source and preflight every destination before writing to any device.
+    first = plans[0]
+    if file_names(first.source, first.fighter, first.parts) != sorted(first.source_files):
+        raise RuntimeError('Source file selection changed after preview')
+    current = read_files(first.source, first.source_files)
+    for name, raw in first.source_files.items():
+        if current[name] != raw:
+            raise RuntimeError('Source changed after preview: ' + name)
         validate_file(name, raw)
-    for name, original in plan.originals.items():
-        if read_file(plan.destination, name) != original:
-            raise RuntimeError('Destination changed after preview: ' + name)
-    if all(plan.source_files[name] == original for name, original in plan.originals.items()):
+    for plan in plans:
+        if plan.source != first.source or plan.source_files != first.source_files:
+            raise ValueError('All destinations must share the same previewed source')
+        latest = read_files(plan.destination, plan.originals)
+        for name, original in plan.originals.items():
+            if latest[name] != original:
+                raise RuntimeError('Destination changed after preview: ' + plan.destination.label() + ' / ' + name)
+    results = []
+    for plan in plans:
+        try:
+            results.append(write_changes(plan, backup_root))
+        except Exception as error:
+            if len(plans) == 1:
+                raise
+            done = ', '.join(item['destination'] for item in results) or 'none'
+            raise RuntimeError(f'Completed: {done}. Failed at {plan.destination.label()}: {error}. '
+                               f'Inspect backups in {backup_root} and preview again.') from error
+    return results
+
+
+def write_changes(plan, backup_root):
+    files = {name: raw for name, raw in plan.source_files.items() if raw != plan.originals[name]}
+    if not files:
         return {'unchanged': True, **plan.details()}
+    originals = {name: plan.originals[name] for name in files}
     snapshot = Path(backup_root) / secrets.token_hex(12)
     snapshot.mkdir(parents=True)
-    for name, raw in plan.source_files.items():
+    for name, raw in files.items():
         write_generated(raw, snapshot / 'source' / name)
-    for name, original in plan.originals.items():
+    for name, original in originals.items():
         if original is not None:
             write_generated(original, snapshot / 'before' / name)
             if (snapshot / 'before' / name).read_bytes() != original:
@@ -264,26 +308,26 @@ def commit(plan, backup_root):
     if endpoint.kind != 'local':
         with connect(endpoint) as ftp:
             # Back up EVERY selected existing file before the first config overwrite.
-            for name, original in plan.originals.items():
+            for name, original in originals.items():
                 path = path_for(endpoint, name)
                 if remote_read(ftp, path) != original:
                     raise RuntimeError('Destination changed before backup: ' + name)
                 if original is not None:
                     store_verified(ftp, path + '.workbench.bak', original)
-            for name, original in plan.originals.items():
+            for name, original in originals.items():
                 if remote_read(ftp, path_for(endpoint, name)) != original:
                     raise RuntimeError('Destination changed during backup: ' + name)
-            for name, raw in plan.source_files.items():
+            for name, raw in files.items():
                 path = path_for(endpoint, name)
                 if remote_read(ftp, path) != plan.originals[name]:
                     raise RuntimeError('Destination changed before overwrite: ' + name + '; recovery: ' + str(snapshot))
                 ensure_parent(ftp, path)
                 store_verified(ftp, path, raw)
     else:
-        for name, original in plan.originals.items():
+        for name, original in originals.items():
             if read_file(endpoint, name) != original:
                 raise RuntimeError('Destination changed during backup: ' + name)
-        for name, raw in plan.source_files.items():
+        for name, raw in files.items():
             path = Path(path_for(endpoint, name))
             if read_file(endpoint, name) != plan.originals[name]:
                 raise RuntimeError('Destination changed before overwrite: ' + name + '; recovery: ' + str(snapshot))

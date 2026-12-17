@@ -522,17 +522,22 @@ impl Timeline {
         let waiting_predicate = self.entered && current.is_some_and(is_waiting_predicate);
         inside_hold || inside_continuous || resume_boundary || waiting_handoff || waiting_predicate
     }
+    // A hit confirmed by the deadline stays valid through hitstop and shield stun.
+    fn observe_block(&mut self, status: i32, elapsed: f32, limit: u8) {
+        self.blocked |= status == GUARD_DAMAGE && elapsed <= f32::from(limit);
+    }
+
     fn stopped_output(&mut self, ctx: GameplayContext, now: f32) -> ControllerOutput {
         if self.shield_handoff && matches!(ctx.status, GUARD_ON | GUARD | GUARD_DAMAGE) {
             self.entered = false;
             self.right_stick = [0.; 2];
             return self.hold_neutral();
         }
-        if now >= f32::from(self.sequence.start_delay)
-            && matches!(self.current(), Some(Action::ShieldUntilBlock(_)))
-        {
-            self.blocked |= ctx.status == GUARD_DAMAGE;
-            self.output = guard_hold();
+        if let Some(Action::ShieldUntilBlock(limit)) = self.current() {
+            if now >= self.step_start {
+                self.observe_block(ctx.status, now - self.step_start, limit);
+                self.output = guard_hold();
+            }
         }
         self.output
     }

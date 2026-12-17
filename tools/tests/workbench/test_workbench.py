@@ -155,8 +155,7 @@ class HistoryAndLauncherTests(unittest.TestCase):
                      patch.object(app, 'execute', return_value={'exit_code': 0}) as execute, \
                      patch.object(workbench.upload_switch, 'selected_source', return_value=Path(folder)), \
                      patch.object(workbench.upload_switch, 'upload_payloads', return_value=[]):
-                    self.assertTrue(app.upload_release('2.2.5', [(app.host(variant), variant)],
-                                                       sequences_synced=True))
+                    self.assertTrue(app.upload_release('2.2.5', [(app.host(variant), variant)]))
                     argv = execute.call_args.args[0]
                     self.assertEqual(execute.call_count, 1)
                     self.assertNotIn('-s', argv)

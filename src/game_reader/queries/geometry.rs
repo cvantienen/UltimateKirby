@@ -16,7 +16,7 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
     }
     OBSERVATIONS.with(|o| {
         let mut o = o.borrow_mut();
-        if o.geometry[..o.geometry_len].iter().flatten().any(|g| {
+        if o.geometry[..o.geometry_len].iter().any(|g| {
             g.object == detail.object
                 && g.kind == detail.kind
                 && g.args == detail.args
@@ -36,7 +36,7 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
             return;
         }
         let index = o.geometry_len;
-        o.geometry[index] = Some(detail);
+        o.geometry[index] = detail;
         o.geometry_len += 1;
     });
 }

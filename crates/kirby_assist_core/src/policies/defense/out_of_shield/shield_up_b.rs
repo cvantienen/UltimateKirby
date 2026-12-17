@@ -31,8 +31,7 @@ pub(super) struct ShieldUpB {
     /// selected opponent/projectile target.
     target: Option<u32>,
     clock: NativeAttempt,
-    mapped: u8,
-    last_mapped: Option<i64>,
+    attempts: crate::policies::move_input::DeliveryBudget,
     receipt: crate::policies::move_input::UpBReceipt,
     waiting: bool,
 }
@@ -42,8 +41,7 @@ impl ShieldUpB {
         Self {
             target: None,
             clock: NativeAttempt::new(),
-            mapped: 0,
-            last_mapped: None,
+            attempts: crate::policies::move_input::DeliveryBudget::new(),
             receipt: crate::policies::move_input::UpBReceipt::new(),
             waiting: false,
         }
@@ -61,9 +59,8 @@ impl ShieldUpB {
         *self = Self::new();
     }
     pub fn attempted(&mut self, tick: i64, target: u32) {
-        if self.target == Some(target) && self.last_mapped != Some(tick) {
-            self.mapped = self.mapped.saturating_add(1);
-            self.last_mapped = Some(tick);
+        if self.target == Some(target) {
+            self.attempts.mapped(tick);
         }
     }
     /// Checks whether the requested input was acknowledged by the mapper.
@@ -72,9 +69,6 @@ impl ShieldUpB {
         if self.target == Some(target) {
             self.receipt.mapped(tick);
         }
-    }
-    pub fn delivery_started(&self) -> bool {
-        self.active() && self.receipt.sent()
     }
     pub fn receipt_pending(&self) -> bool {
         self.active() && self.receipt.sent()
@@ -150,7 +144,7 @@ impl ShieldUpB {
             && (self.waiting
                 || !ready
                 || !valid(enemy)
-                || self.mapped >= timing.delivery
+                || self.attempts.reached(timing.delivery)
                 || self.clock.elapsed() >= f32::from(timing.delivery))
         {
             self.waiting = true;
@@ -160,7 +154,7 @@ impl ShieldUpB {
             self.target = Some(enemy.id);
         }
         self.clock.advance_pause(lc, Some(enemy), timing.timeout);
-        if self.mapped >= timing.delivery
+        if self.attempts.reached(timing.delivery)
             || self.clock.expired
             || self.clock.elapsed() >= f32::from(timing.delivery)
         {

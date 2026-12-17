@@ -72,7 +72,7 @@ mod prediction;
 pub use prediction::{
     active_melee_contact, active_melee_threat, active_remaining, attacker_relevant,
     contact_horizon, forecast_horizon, incoming_contact, incoming_contact_with_air, melee_status, nearby_attacker,
-    observed_active_window, observed_melee_horizon, predicted_attack, prefer_incoming,
+    observed_active_window, observed_melee_horizon, predicted_attack, predicted_attack_with_air, prefer_incoming,
     projectile_threat,
 };
 
@@ -98,6 +98,13 @@ pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
     ready(status, situation)
         || recovery_input
             && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
+}
+
+/// Avoid a left/right reversal when the projected target is nearly centered.
+pub fn aim_offset(distance: f32, relative_speed: f32, delay: f32) -> Option<f32> {
+    if !(0.0..=120.0).contains(&delay) { return None; }
+    let x = distance + relative_speed * delay.min(4.);
+    (x.is_finite() && x.abs() > 0.5).then_some(x)
 }
 
 pub fn aim_confirmed(

@@ -1,4 +1,5 @@
 //! Held, input-only spacing. Distances are root-based estimates, not hitbox edits.
+use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status;
 use crate::shared::native_input::GAMEPLAY_BUTTONS;
@@ -413,7 +414,7 @@ fn attack_contact(
         let end = f32::from(span.last) + 1. + c.input_delay;
         let start = first.max(vulnerable_from);
         let stop = end.min(120.).min(if wall_out { end } else { enemy.actionable_in? });
-        continuous_range_contact(c, enemy, bounds, start, stop, |time| {
+        Motion::player(&c).search(Motion::target(&enemy), bounds, start, stop, |time| {
             if time >= end { return None; }
             eligible(time)
         })
@@ -445,144 +446,13 @@ pub fn proximity_entry(c: GameplayContext, enemy: Opponent, horizon: f32, reach:
         return None;
     }
     let bounds = reach.map(|axis| [-axis, axis]);
-    continuous_range_contact(c, enemy, bounds, 0., horizon.min(120.), |time| {
-        inside_bounds(projected_offset(c, enemy, time)?, bounds).then_some(time)
-    })
-}
-
-/// Partition the forecast at terminal-speed changes and configured range crossings.
-/// Within each partition membership is constant; these are not native hitboxes.
-fn continuous_range_contact<T>(
-    c: GameplayContext, enemy: Opponent, bounds: [[f32; 2]; 2],
-    start: f32, stop: f32,
-    eligible: impl Fn(f32) -> Option<T>,
-) -> Option<T> {
-    if !start.is_finite() || !stop.is_finite() || start < 0. || start > stop
-        || !bounds.iter().all(|[low, high]| low.is_finite() && high.is_finite() && low <= high) {
-        return None;
-    }
-    projected_offset(c, enemy, start)?;
-    if let Some(contact) = eligible(start) {
-        return Some(contact);
-    }
-    let physics = |situation, air: Option<crate::shared::observations::gameplay::AirPhysics>| {
-        (situation == situation::AIR).then_some(air).flatten()
-            .and_then(|a| crate::shared::observations::gameplay::AirPhysics::new(a.gravity, a.terminal_speed))
-    };
-    let own_air = physics(c.situation, c.air_physics);
-    let target_air = physics(enemy.situation, enemy.air_physics);
-    let terminal_time = |v: f32, air: crate::shared::observations::gameplay::AirPhysics| {
-        ((f64::from(v) + f64::from(air.terminal_speed).max(-f64::from(v))) / f64::from(air.gravity)).max(0.)
-    };
-    let mut phases = [f64::from(start), f64::from(stop), 0., 0.];
-    let mut phase_count = 2;
-    for (v, air) in [(c.velocity[1], own_air), (enemy.velocity[1], target_air)] {
-        if let Some(air) = air {
-            let time = terminal_time(v, air);
-            if time > f64::from(start) && time < f64::from(stop) {
-                phases[phase_count] = time;
-                phase_count += 1;
-            }
-        }
-    }
-    phases[..phase_count].sort_unstable_by(f64::total_cmp);
-    let displacement = |v: f32, air: Option<crate::shared::observations::gameplay::AirPhysics>, time: f64| {
-        let v = f64::from(v);
-        match air {
-            Some(air) if time >= terminal_time(v as f32, air) => {
-                let terminal = f64::from(air.terminal_speed).max(-v);
-                let t = terminal_time(v as f32, air);
-                [v * t - 0.5 * f64::from(air.gravity) * t * t + terminal * t, -terminal, 0.]
-            }
-            Some(air) => [0., v, -0.5 * f64::from(air.gravity)],
-            None => [0., v, 0.],
-        }
-    };
-    for phase in phases[..phase_count].windows(2) {
-        let middle = (phase[0] + phase[1]) * 0.5;
-        let own = displacement(c.velocity[1], own_air, middle);
-        let target = displacement(enemy.velocity[1], target_air, middle);
-        let curves = [
-            [f64::from(enemy.position[0]) - f64::from(c.position[0]),
-             f64::from(enemy.velocity[0]) - f64::from(c.velocity[0]), 0.],
-            [f64::from(enemy.position[1]) - f64::from(c.position[1]) + target[0] - own[0],
-             target[1] - own[1], target[2] - own[2]],
-        ];
-        // Two endpoints plus at most two roots for each of four slab boundaries.
-        let mut cuts = [0.; 10];
-        cuts[..2].copy_from_slice(phase);
-        let mut count = 2;
-        for axis in 0..2 {
-            for bound in bounds[axis] {
-                let [constant, linear, quadratic] = curves[axis];
-                let constant = constant - f64::from(bound);
-                let mut roots = [f64::NAN; 2];
-                if quadratic == 0. {
-                    if linear != 0. { roots[0] = -constant / linear; }
-                } else {
-                    let discriminant = linear * linear - 4. * quadratic * constant;
-                    if discriminant >= 0. {
-                        let q = -0.5 * (linear + discriminant.sqrt().copysign(linear));
-                        if q == 0. { roots[0] = -linear / (2. * quadratic); }
-                        else { roots = [q / quadratic, constant / q]; }
-                    }
-                }
-                for root in roots {
-                    if root.is_finite() && root > phase[0] && root < phase[1] {
-                        cuts[count] = root;
-                        count += 1;
-                    }
-                }
-            }
-        }
-        cuts[..count].sort_unstable_by(f64::total_cmp);
-        for interval in cuts[..count].windows(2) {
-            // Round entry inward. A midpoint is a fallback for f32 projection
-            // cancellation at a boundary, not a sub-frame sampling grid.
-            let mut entry = interval[0] as f32;
-            if f64::from(entry) < interval[0] { entry = entry.next_up(); }
-            for time in [entry, ((interval[0] + interval[1]) * 0.5) as f32] {
-                if f64::from(time) >= interval[0] && f64::from(time) <= interval[1] {
-                    if let Some(contact) = eligible(time) { return Some(contact); }
-                }
-            }
-        }
-    }
-    eligible(stop)
+    if !c.input_delay.is_finite() || c.input_delay < 0. { return None; }
+    Motion::player(&c).entry(Motion::target(&enemy), bounds, 0., horizon.min(120.))
 }
 
 fn projected_offset(c: GameplayContext, enemy: Opponent, horizon: f32) -> Option<[f32; 2]> {
-    if !c.input_delay.is_finite() || c.input_delay < 0. || !horizon.is_finite() || !(0.0..=240.).contains(&horizon)
-        || !c.velocity.iter().chain(enemy.velocity.iter()).all(|v| v.is_finite()) { return None; }
-    let current = [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]];
-    let displacement =
-        |velocity: [f32; 2], air: Option<crate::shared::observations::gameplay::AirPhysics>| {
-            let y = if let Some(air) = air.and_then(|a| {
-                crate::shared::observations::gameplay::AirPhysics::new(a.gravity, a.terminal_speed)
-            }) {
-                air.vertical_offset(velocity[1], horizon)
-            } else {
-                velocity[1] * horizon
-            };
-            [velocity[0] * horizon, y]
-        };
-    let own = displacement(
-        c.velocity,
-        (c.situation == situation::AIR)
-            .then_some(c.air_physics)
-            .flatten(),
-    );
-    let target = displacement(
-        enemy.velocity,
-        (enemy.situation == situation::AIR)
-            .then_some(enemy.air_physics)
-            .flatten(),
-    );
-    let projected = [
-        current[0] + target[0] - own[0],
-        current[1] + target[1] - own[1],
-    ];
-    projected.iter().all(|v| v.is_finite()).then_some(projected)
+    if !c.input_delay.is_finite() || c.input_delay < 0. { return None; }
+    Motion::player(&c).offset_to(Motion::target(&enemy), horizon)
 }
 
 /// Late ordinary airborne damage may accept fresh inputs, not resume an old tape.

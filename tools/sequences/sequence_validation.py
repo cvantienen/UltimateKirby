@@ -11,17 +11,28 @@ from sequence_sources import MAX_BYTES, validate_toml, config_files
 PROJECT_ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).resolve()
 
 
-def validate_semantics(data: bytes, owner: str | None) -> None:
+def validate_semantics(data: bytes, owner: str | None, *, editor=False):
     """Validate frozen bytes with the runtime parser and catalog constraints."""
     result = subprocess.run(
         ['cargo', '+stable', 'run', '--quiet', '--offline', '--manifest-path',
          str(PROJECT_ROOT / 'crates/kirby_assist_core/Cargo.toml'),
-         '--example', 'validate_sequences', '--', '--toml', '--owner', owner or 'config'],
+         '--example', 'validate_sequences', '--', *(['--editor'] if editor else []), '--toml', '--owner', owner or 'config'],
         input=data, capture_output=True, cwd=PROJECT_ROOT,
     )
     if result.returncode:
         detail = result.stderr.decode('utf-8', errors='replace').strip()
         raise ValueError((detail or 'Runtime TOML semantic validation failed') + '\nNo configuration was overwritten.')
+
+    if editor:
+        presets, steps = [], {}
+        for line in result.stdout.decode().splitlines():
+            kind, *fields = line.split('\t')
+            if kind == 'preset':
+                group, name, token, ledge = fields
+                presets.append(dict(group=group, name=name, token=token, ledge=ledge == 'true'))
+            elif kind == 'steps':
+                steps[fields[0]] = fields[1]
+        return {'presets': presets, 'steps': steps}
 
 
 def validate_document(data: bytes, owner: str | None) -> None:

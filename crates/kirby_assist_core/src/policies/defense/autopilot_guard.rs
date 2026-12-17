@@ -1,6 +1,8 @@
 //! Small geometric warning envelope, not native hitbox/hurtbox collision data.
 //! Only use this for a fighter with an active or verified imminent attack.
 
+use crate::shared::observations::trajectory::Motion;
+
 /// Incoming evidence is not proof of native collision. Observed hitboxes still
 /// use an estimated defender body; warnings never supply contact timing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +18,8 @@ impl IncomingAssessment {
     pub fn merge(self, candidate: Self) -> Self {
         let rank = |value: Self| match value {
             Self::ObservedGeometry { time: Some(time), hit: true, .. }
+                if time.is_finite() && time >= 0. => (4, -time),
+            Self::CatalogEstimate { time: Some(time), .. }
                 if time.is_finite() && time >= 0. => (3, -time),
             value if value.requires_guard() => (2, 0.),
             Self::ObservedGeometry { .. } => (1, 0.),
@@ -146,29 +150,18 @@ pub fn approaching_active_attack_with(
     enemy_velocity: [f32; 2],
     e: Envelope,
 ) -> bool {
-    if !finite(&[&own, &own_velocity, &enemy, &enemy_velocity])
-        || ![e.forecast, e.warning_x, e.warning_y]
-            .iter()
-            .all(|value| value.is_finite() && *value >= 0.)
-    {
-        return false;
-    }
-    let relative = [enemy[0] - own[0], enemy[1] - own[1]];
-    let velocity = [
-        enemy_velocity[0] - own_velocity[0],
-        enemy_velocity[1] - own_velocity[1],
-    ];
-    if !finite(&[&relative, &velocity]) {
-        return false;
-    }
-    // Swept segment against a rectangular warning envelope: no missed crossing
-    let mut window = [0.0_f32, e.forecast];
-    [(0, e.warning_x), (1, e.warning_y)]
-        .into_iter()
-        .all(|(axis, radius)| {
-            let p = relative[axis];
-            sweep_axis(&mut window, p, p, -radius, radius, velocity[axis])
-        })
+    nearby_contact(
+        Motion { position: own, velocity: own_velocity, air: None },
+        Motion { position: enemy, velocity: enemy_velocity, air: None }, e,
+    ).is_some()
+}
+
+pub fn nearby_contact(own: Motion, enemy: Motion, e: Envelope) -> Option<f32> {
+    own.entry(enemy, warning_bounds(e), 0., e.forecast)
+}
+
+fn warning_bounds(e: Envelope) -> [[f32; 2]; 2] {
+    [[-e.warning_x, e.warning_x], [-e.warning_y, e.warning_y]]
 }
 
 /// Root-space startup evidence must overlap proximity and an active window at
@@ -184,52 +177,29 @@ pub fn referenced_attack_approaches(
     rate: f32,
     e: Envelope,
 ) -> bool {
-    if !finite(&[&own, &own_velocity, &enemy, &enemy_velocity])
-        || !frame.is_finite() || frame < 0.0
-        || !rate.is_finite() || rate <= 0.0
-        || ![e.forecast, e.warning_x, e.warning_y].iter()
-            .all(|v| v.is_finite() && *v >= 0.0)
-    {
-        return false;
-    }
-    let Some(attack) = crate::fighters::fighter_data::fighter(kind)
-        .and_then(|p| p.move_for_motion(motion))
-        .filter(|m| m.has_damage_data())
-    else {
-        return false;
-    };
-    attack.active.iter().any(|active| {
-        let start = ((f32::from(active.first) - frame) / rate).max(0.0);
-        let end = (f32::from(active.last) + 1.0 - frame) / rate;
-        let mut window = [start, end.min(e.forecast)];
-        if end <= 0.0 || window[0] > window[1] {
-            return false;
-        }
-        [(0, e.warning_x), (1, e.warning_y)].into_iter().all(|(axis, radius)| {
-            let p = enemy[axis] - own[axis];
-            let speed = enemy_velocity[axis] - own_velocity[axis];
-            p.is_finite() && speed.is_finite()
-                && sweep_axis(&mut window, p, p, -radius, radius, speed)
-        }) && window[0] < end
-    })
+    startup_contact(
+        Motion { position: own, velocity: own_velocity, air: None },
+        Motion { position: enemy, velocity: enemy_velocity, air: None },
+        kind, motion, frame, rate, e,
+    ).is_some()
 }
 
-/// Checks whether finite.
-fn finite(groups: &[&[f32]]) -> bool {
-    groups.iter().all(|g| g.iter().all(|v| v.is_finite()))
-}
-/// One axis of a swept overlap test. A span `[lo, hi]` moving at `velocity`
-/// overlaps `[low, high]` during some time interval; narrow `window`
-/// (`[enter, leave]`) to it and report whether any time is left.
-fn sweep_axis(window: &mut [f32; 2], lo: f32, hi: f32, low: f32, high: f32, velocity: f32) -> bool {
-    if velocity.abs() < 0.0001 {
-        return hi >= low && lo <= high;
-    }
-    let a = (low - hi) / velocity;
-    let b = (high - lo) / velocity;
-    window[0] = window[0].max(a.min(b));
-    window[1] = window[1].min(a.max(b));
-    window[0] <= window[1]
+/// Earliest overlap with a catalog active window. This is only a root estimate.
+pub fn startup_contact(
+    own: Motion, enemy: Motion, kind: i32, motion: u64,
+    frame: f32, rate: f32, e: Envelope,
+) -> Option<f32> {
+    if !frame.is_finite() || frame < 0. || !rate.is_finite() || rate <= 0.
+        || !e.forecast.is_finite() { return None; }
+    let attack = crate::fighters::fighter_data::fighter(kind)?
+        .move_for_motion(motion)?;
+    if !attack.has_damage_data() { return None; }
+    attack.active.iter().filter_map(|active| {
+        let start = ((f32::from(active.first) - frame) / rate).max(0.);
+        let end = (f32::from(active.last) + 1. - frame) / rate;
+        own.entry(enemy, warning_bounds(e), start, end.min(e.forecast))
+            .filter(|time| *time < end)
+    }).min_by(f32::total_cmp)
 }
 
 /// A nearby Up-B can reach the stage before its first active-hitbox observation.

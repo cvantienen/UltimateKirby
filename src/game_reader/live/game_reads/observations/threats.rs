@@ -190,6 +190,9 @@ unsafe fn scan_incoming_fighter_attack(
         let enemy_air = (fighter && !stopped && reads.situation_kind(enemy)
             == kirby_assist_core::fighters::native_states::situation::AIR)
             .then(|| reads.air_physics(enemy, false)).flatten();
+        use kirby_assist_core::shared::observations::trajectory::Motion;
+        let player = Motion { position, velocity, air: own_air };
+        let attacker = Motion { position: target, velocity: target_velocity, air: enemy_air };
         let mut active_envelope = envelope;
         if fighter && !stopped {
             if let Some(window) = kirby_assist_core::fighters::auto_counter::observed_active_window(
@@ -215,9 +218,9 @@ unsafe fn scan_incoming_fighter_attack(
                 own_scale: &mut own_scale,
                 observed_active: &mut observed_active,
                 air: [own_air, enemy_air],
-                nearby_warning: kirby_assist_core::policies::autopilot_guard::approaching_active_attack_with(
-                    position, velocity, target, target_velocity, active_envelope,
-                ),
+                nearby_warning: kirby_assist_core::policies::autopilot_guard::nearby_contact(
+                    player, attacker, active_envelope,
+                ).is_some(),
             },
         );
         let observed = match observed {
@@ -260,20 +263,13 @@ unsafe fn scan_incoming_fighter_attack(
         if !fighter || stopped {
             continue;
         }
-        // Check for imminent attacks from nearby opponents.
-        // determine if the opponent is about to perform an imminent
-        // attack based on their motion and envelope.
-        let kind = reads.fighter_kind(enemy);
-        let motion = reads.motion_kind(enemy);
-        let frame = reads.motion_frame(enemy);
-        let rate = reads.motion_rate(enemy);
-        // Catalog startup warning only; no future hitbox shape is observed.
-        let imminent = kirby_assist_core::policies::autopilot_guard::referenced_attack_approaches(
-            position, velocity, target, target_velocity,
-            kind, motion, frame, rate, envelope,
-        );
-        if imminent {
-            result = result.merge(IncomingAssessment::CatalogEstimate { source: Some(id), time: None });
+        if let Some(time) = kirby_assist_core::policies::autopilot_guard::startup_contact(
+            player, attacker, reads.fighter_kind(enemy), reads.motion_kind(enemy),
+            reads.motion_frame(enemy), reads.motion_rate(enemy), envelope,
+        ) {
+            result = result.merge(IncomingAssessment::CatalogEstimate {
+                source: Some(id), time: Some(time),
+            });
         }
     }
     result

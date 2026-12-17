@@ -24,7 +24,7 @@ from urllib.parse import urlsplit, parse_qs
 import sequence_sources as sources
 from workbench import DEFAULT_FILE, HELPERS, version
 import workbench
-from workbench_controller import Controller, set_version
+from workbench_controller import Controller
 
 GUI_IDLE_TIMEOUT_SECONDS = 90
 GUI_IDLE_CHECK_SECONDS = 5
@@ -91,6 +91,9 @@ def launch(app):
                'source_file': app.preferences.get('gui_source_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_source', 'local') == 'local' else workbench.transfer.ACTIVE),
                'destination_file': app.preferences.get('gui_destination_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_destination', 'switch1') == 'local' else workbench.transfer.ACTIVE),
                'fighter': app.preferences.get('gui_fighter', ''),
+               'scope': app.preferences.get('gui_scope', 'fighter' if app.preferences.get('gui_fighter') else 'all'),
+               'repo': str(sources.SOURCE.parent),
+               'fighters': sorted(p.stem for p in (sources.SOURCE.parent / 'fighters').glob('*.toml')),
                'editor_endpoint': app.preferences.get('gui_editor_endpoint', 'local'),
                'editor_file': app.preferences.get('gui_editor_file', str(sources.SOURCE.parent / 'fighters/kirby.toml')),
                'editor_fighter': app.preferences.get('gui_editor_fighter', ''),
@@ -158,10 +161,7 @@ def launch(app):
                                                     query.get('part', ['all'])[0],
                                                     int(query['event_index'][0]) if 'event_index' in query else None))
                     elif route.path == '/api/battle/raw':
-                        with battle.path(identity).open('rb') as stream:
-                            raw = stream.read(MAX_BYTES + 1)
-                        if len(raw) > MAX_BYTES:
-                            raise ValueError('Battle log exceeds 24 MiB')
+                        raw = battle.read_raw(identity)
                         self.respond(200, raw, 'application/octet-stream')
                     else:
                         self.respond(404, {'error': 'Unknown battle log route'})
@@ -190,6 +190,7 @@ def launch(app):
                 assets = {
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),
                     '/ui/dashboard.js': ('dashboard.js', 'text/javascript'),
+                    '/ui/sequences.js': ('sequences.js', 'text/javascript'),
                     '/ui/operations.js': ('operations.js', 'text/javascript'),
                     '/ui/battle.js': ('battle.js', 'text/javascript'),
                     '/ui/battle_canvas.js': ('battle_canvas.js', 'text/javascript'),
@@ -250,7 +251,7 @@ def launch(app):
                 if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length', [])) > 1:
                     raise ValueError('Unsupported request framing')
                 size = int(self.headers.get('Content-Length', '0'))
-                limit = ((MAX_BYTES + 2) // 3 * 4 + 1024) if route.path == '/api/battle' else 4 * 1024 * 1024 if self.path == '/api/lan' else 65536
+                limit = ((MAX_BYTES + 2) // 3 * 4 + 16384) if route.path == '/api/battle' else 4 * 1024 * 1024 if self.path in ('/api/lan', '/api/run') else 65536
                 if not 0 < size <= limit:
                     raise ValueError('Invalid request size')
                 body = self.rfile.read(size)
@@ -269,6 +270,8 @@ def launch(app):
                     arguments = {key: data[key] for key in ('host', 'port', 'transport', 'token', 'text', 'confirmed') if key in data}
                     self.respond(200, app.lan.perform(operation, **arguments))
                 elif self.path == '/api/run':
+                    if not isinstance(data, dict) or (size > 65536 and data.get('action') != 'editor-preview'):
+                        raise ValueError('Invalid operation request')
                     controller.start(data)
                     self.respond(202, {'started': True})
                 elif self.path == '/api/close':

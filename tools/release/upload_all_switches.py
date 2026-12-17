@@ -15,21 +15,17 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
-import os
 
 import upload_switch
+from lan_network import TARGETS, load_routes, saved_route, validate_distinct_hosts
 
 
-TARGETS = (
-    ("192.168.1.106", "switch1"),
-    ("192.168.1.142", "switch2"),
-)
-
-
-def deployment_plan(version: str) -> tuple[tuple[str, str], ...]:
-    """Return configured device routes; each receives the same explicitly selected package."""
+def deployment_plan(version: str):
     upload_switch.release_version(version)
-    return TARGETS
+    preferences = load_routes(upload_switch.PROJECT_ROOT)
+    routes = [(*saved_route(preferences, name), name) for _, name in TARGETS]
+    validate_distinct_hosts([host for host, _, _ in routes])
+    return routes
 
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
@@ -43,32 +39,29 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--verify-only", action="store_true")
-    options = parser.parse_args(argv)
-    return options
+    return parser.parse_args(argv)
 
 
 def main() -> None:
-    if os.environ.get("KIRBY_ASSIST_FROZEN_ROOT"):
-        import upload_switch
-        from pathlib import Path
-
-        project_root = Path(os.environ["KIRBY_ASSIST_FROZEN_ROOT"]).resolve()
-        upload_switch.PROJECT_ROOT = project_root
-        upload_switch.DEFAULT_RELEASE_ROOT = project_root.parent
-        upload_switch.DEPLOYMENT_CONFIG = project_root / "deployment/ultimate/kirby_assist/configs.toml"
     options = parse_options()
+    if options.config_direction == "switch-to-repo":
+        raise SystemExit("Import from one Switch at a time with upload_switch.py to avoid overwriting the first import")
+    try:
+        routes = deployment_plan(options.version)
+    except (ValueError, OSError) as error:
+        raise SystemExit(f"Invalid saved Switch routes: {error}") from error
     failures: list[str] = []
     uploader = tool_paths.helper_path(tool_paths.TOOLS_ROOT, "upload_switch.py")
     bundled = getattr(sys, "frozen", False) and not uploader.is_file()
     label, feature = tool_paths.release_mode(diagnostic=options.diagnostic)
-    for host, target in deployment_plan(options.version):
-        print(f"\n=== {host}: {target.upper()} {options.version} {label} ===", flush=True)
+    for host, port, target in routes:
+        print(f"\n=== {host}:{port}: {target.upper()} {options.version} {label} ===", flush=True)
         command = [
             sys.executable,
             *( ["--workbench-helper", "upload_switch"] if bundled else [str(uploader)] ),
             host,
             "-v",
-            options.version,
+            options.version, "--port", str(port),
         ]
         if feature:
             command.append("--" + feature)
@@ -90,7 +83,7 @@ def main() -> None:
             print(f"FAILED: {failures[-1]}", flush=True)
     if failures:
         raise SystemExit("\nDeployment finished with failures:\n  " + "\n  ".join(failures))
-    print("\nDeployment complete: every configured Switch verified.", flush=True)
+    print("Dry run complete. No devices contacted." if options.dry_run else "Every configured Switch verified.", flush=True)
 
 
 if __name__ == "__main__":

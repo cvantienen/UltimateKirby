@@ -54,8 +54,22 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
     assert!(!poll.contains("counter_held()"));
     assert!(poll.contains("if fresh && auto_mash"));
     assert!(poll.contains("state.delivery.mash_stick"));
-    assert!(proposals.contains("mash_active: mash_stick.is_some()"));
-    assert!(proposals.contains("damage_active: damage_stick.is_some()"));
+    let safety = proposals
+        .split_once("Owner::Safety,")
+        .expect("mapper must propose safety input")
+        .1
+        .split_once("committed_intent(")
+        .expect("end of the safety proposal")
+        .0;
+    for condition in [
+        "state.survival.tech_output.press",
+        "state.survival.tech_output.owns_guard",
+        "gate.mash_stick.is_some()",
+        "samples.damage.damage_stick.is_some()",
+    ] {
+        assert!(safety.contains(condition), "missing safety input {condition}");
+    }
+    assert!(!safety.contains("counter_held"));
 
     use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent};
     let mut ownership = ActionOwnership::new();

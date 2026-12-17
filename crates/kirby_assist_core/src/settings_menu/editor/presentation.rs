@@ -6,119 +6,35 @@ use std::borrow::Cow;
 /// Available `Field` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
-    /// `Reaction` option in the `Field` Smash policy state.
-    Reaction(
-        /// Carries the reaction field index in `Field`.
-        u8,
-    ),
-    /// `WhileHeld` option in the `Field` Smash policy state.
+    Reaction(u8),
     WhileHeld,
-    /// `GroundOnly` option in the `Field` Smash policy state.
     GroundOnly,
-    /// `TapButtons` option in the `Field` Smash policy state.
-    TapButtons(
-        /// Carries the tap-button field index in `Field`.
-        usize,
-    ),
-    /// `TapGap` option in the `Field` Smash policy state.
-    TapGap(
-        /// Carries the tap-gap field index in `Field`.
-        usize,
-    ),
-    /// `ShieldHold` option in the `Field` Smash policy state.
-    ShieldHold(
-        /// Carries the shield-hold field index in `Field`.
-        usize,
-    ),
-    /// `Start` option in the `Field` Smash policy state.
+    Timeout,
+    SpatialTimeout,
+    TapButtons(usize),
+    TapHold(usize),
+    TapGap(usize),
+    ShieldHold(usize),
     Start,
-    /// `Slots` option in the `Field` Smash policy state.
     Slots,
-    /// `Kind` option in the `Field` Smash policy state.
-    Kind(
-        /// Carries the action-kind field index in `Field`.
-        usize,
-    ),
-    /// `Before` option in the `Field` Smash policy state.
-    Before(
-        /// Carries the pre-action delay field index in `Field`.
-        usize,
-    ),
-    /// `Duration` option in the `Field` Smash policy state.
-    Duration(
-        /// Carries the action-duration field index in `Field`.
-        usize,
-    ),
-    /// `Buttons` option in the `Field` Smash policy state.
-    Buttons(
-        /// Carries the button field index in `Field`.
-        usize,
-    ),
-    /// `Reference` option in the `Field` Smash policy state.
-    Reference(
-        /// Carries the reference field index in `Field`.
-        usize,
-    ),
-    /// `CReference` option in the `Field` Smash policy state.
-    CReference(
-        /// Carries the center-reference field index in `Field`.
-        usize,
-    ),
-    /// `CX` option in the `Field` Smash policy state.
-    CX(
-        /// Carries the center X-coordinate field index in `Field`.
-        usize,
-    ),
-    /// `CY` option in the `Field` Smash policy state.
-    CY(
-        /// Carries the center Y-coordinate field index in `Field`.
-        usize,
-    ),
-    /// `X` option in the `Field` Smash policy state.
-    X(
-        /// Carries the X-coordinate field index in `Field`.
-        usize,
-    ),
-    /// `Y` option in the `Field` Smash policy state.
-    Y(
-        /// Carries the Y-coordinate field index in `Field`.
-        usize,
-    ),
-    /// `Strength` option in the `Field` Smash policy state.
-    Strength(
-        /// Carries the input-strength field index in `Field`.
-        usize,
-    ),
-    /// `Tolerance` option in the `Field` Smash policy state.
-    Tolerance(
-        /// Carries the tolerance field index in `Field`.
-        usize,
-    ),
-    /// `Brake` option in the `Field` Smash policy state.
-    Brake(
-        /// Carries the braking field index in `Field`.
-        usize,
-    ),
-    /// `PositionTimeout` option in the `Field` Smash policy state.
-    PositionTimeout(
-        /// Carries the position-timeout field index in `Field`.
-        usize,
-    ),
-    /// `Distance` option in the `Field` Smash policy state.
-    Distance(
-        /// Carries the distance field index in `Field`.
-        usize,
-    ),
-    /// `Gap` option in the `Field` Smash policy state.
-    Gap(
-        /// Carries the gap field index in `Field`.
-        usize,
-    ),
-    /// `Direction` option in the `Field` Smash policy state.
-    Direction(
-        /// Carries the direction field index in `Field`.
-        usize,
-    ),
+    Kind(usize),
+    Before(usize),
+    Duration(usize),
+    Buttons(usize),
+    Reference(usize),
+    CReference(usize),
+    CX(usize),
+    CY(usize),
+    X(usize),
+    Y(usize),
+    Strength(usize),
+    Tolerance(usize),
+    Brake(usize),
+    PositionTimeout(usize),
+    Measure(usize),
+    Distance(usize),
+    Gap(usize),
+    Direction(usize),
 }
 /// Adds the action fields.
 fn push_action_fields(out: &mut Vec<Field>, action: Action, i: usize) {
@@ -153,9 +69,12 @@ fn push_action_fields(out: &mut Vec<Field>, action: Action, i: usize) {
             Field::Y(i),
         ]),
         Action::CStick { .. } => out.extend([Field::Duration(i), Field::X(i), Field::Y(i)]),
-        Action::Tap { .. } => {
-            out.extend([Field::TapButtons(i), Field::TapGap(i), Field::Duration(i)])
-        }
+        Action::Tap { .. } => out.extend([
+            Field::TapButtons(i),
+            Field::TapHold(i),
+            Field::TapGap(i),
+            Field::Duration(i),
+        ]),
         Action::ShieldUntilManual => out.push(Field::ShieldHold(i)),
         Action::Wait(_) | Action::ShieldUntilBlock(_) => out.push(Field::Duration(i)),
         Action::Face(_) => out.push(Field::Direction(i)),
@@ -180,10 +99,10 @@ fn push_action_fields(out: &mut Vec<Field>, action: Action, i: usize) {
             out.extend([Field::Direction(i), Field::Strength(i), Field::Duration(i)])
         }
         Action::Check { condition, .. } => {
-            out.push(Field::Duration(i));
             if condition.has_distance() {
-                out.push(Field::Distance(i));
+                out.extend([Field::Measure(i), Field::Distance(i)]);
             }
+            out.push(Field::Duration(i));
         }
         Action::Range(RangeCheck::Verify(_)) => out.push(Field::Distance(i)),
         _ => {}
@@ -206,8 +125,20 @@ pub(super) fn fields(r: &Recipe) -> Vec<Field> {
     }
     if reaction.active() {
         out.extend([1, 2].map(Field::Reaction));
-    } else if r.sequence.ground_only {
+    } else {
         out.push(Field::GroundOnly);
+    }
+    out.push(Field::Timeout);
+    if r.sequence.actions().iter().any(|a| {
+        matches!(
+            a,
+            Action::Face(_)
+                | Action::Walk { .. }
+                | Action::Run { .. }
+                | Action::Range(RangeCheck::FighterGrabRange)
+        )
+    }) {
+        out.push(Field::SpatialTimeout);
     }
     out.push(Field::Slots);
     out
@@ -215,9 +146,13 @@ pub(super) fn fields(r: &Recipe) -> Vec<Field> {
 /// Gets field slot if it is available.
 pub(super) fn field_slot(f: Field) -> Option<usize> {
     match f {
-        Field::Start | Field::Slots | Field::WhileHeld | Field::GroundOnly | Field::Reaction(_) => {
-            None
-        }
+        Field::Start
+        | Field::Timeout
+        | Field::SpatialTimeout
+        | Field::Slots
+        | Field::WhileHeld
+        | Field::GroundOnly
+        | Field::Reaction(_) => None,
         Field::Buttons(i)
         | Field::Reference(i)
         | Field::CReference(i)
@@ -225,6 +160,7 @@ pub(super) fn field_slot(f: Field) -> Option<usize> {
         | Field::CY(i)
         | Field::ShieldHold(i)
         | Field::TapButtons(i)
+        | Field::TapHold(i)
         | Field::TapGap(i)
         | Field::Kind(i)
         | Field::Before(i)
@@ -235,40 +171,12 @@ pub(super) fn field_slot(f: Field) -> Option<usize> {
         | Field::Tolerance(i)
         | Field::Brake(i)
         | Field::PositionTimeout(i)
+        | Field::Measure(i)
         | Field::Distance(i)
         | Field::Gap(i)
         | Field::Direction(i) => Some(i),
     }
 }
-fn field_help(field: Field) -> &'static str {
-    match field {
-        Field::Reaction(0) => "Choose the observed event that starts this recipe. Missing observations cannot trigger it.",
-        Field::Reaction(1) => "Maximum horizontal separation in world units. Increase to allow farther targets; decrease to require closer ones. It does not extend hitboxes.",
-        Field::Reaction(_) => "Maximum vertical separation in world units.",
-        Field::WhileHeld => "Run once starts one playback per press. Loop repeats only while the assigned button stays held; release stops it.",
-        Field::GroundOnly => "ON stops this recipe when you become airborne. OFF allows air playback; it does not guarantee the move is available.",
-        Field::Start => "Wait this many frames after recognition before starting. Increase for a later response; decrease for an earlier one. Move startup is separate.",
-        Field::Slots => "Add or remove recipe steps. More slots allow more inputs; empty slots do nothing. At most 32 steps are supported.",
-        Field::Kind(_) => "Choose what this step does. Inputs ask the game to act; waits, checks and movement steps may delay later inputs.",
-        Field::Before(_) => "Wait this many frames before this step. Increase to delay it; decrease to run it sooner. This does not change animation speed.",
-        Field::Duration(_) => "Length or maximum wait in frames for this step. Increase to hold or wait longer; decrease to finish sooner. Checks may finish early.",
-        Field::Buttons(_) => "Choose buttons held by this step (A opens the picker). The resulting move depends on fighter state and your control layout.",
-        Field::TapButtons(_) => "Choose the input repeated by this step. Taps alternate held input and release; they do not guarantee a move each time.",
-        Field::TapGap(_) => "Released frames between taps. Increase for slower repetition; decrease for faster repetition. The game may ignore inputs while busy.",
-        Field::ShieldHold(_) => "Choose a timed hold or hold until manual takeover. Manual input ends the latter; unavailable actions are not forced.",
-        Field::Reference(_) | Field::CReference(_) => "Choose how horizontal stick direction is interpreted: fixed, facing-relative, or target-relative. It does not change move definitions.",
-        Field::X(_) | Field::CX(_) => "Horizontal stick input in percent, from -100 left to +100 right before the selected reference is applied. Larger magnitude pushes harder; zero is neutral.",
-        Field::Y(_) | Field::CY(_) => "Vertical stick input in percent: -100 down, +100 up. Increase to push upward; decrease to push downward. Zero is neutral.",
-        Field::Strength(_) => "Stick magnitude in percent. Increase for stronger movement; decrease for gentler movement. Fighter speed and game state still limit motion.",
-        Field::Tolerance(_) => "Allowed arrival error in world units. Increase to finish farther from the target; decrease to require a closer position.",
-        Field::Brake(_) => "Distance in world units at which movement slows near arrival. Increase to brake earlier; decrease to brake later. Zero disables braking.",
-        Field::PositionTimeout(_) => "Maximum frames allowed to reach the position. Increase to allow more travel time; decrease to give up sooner. Arrival can finish early.",
-        Field::Distance(_) => "Target distance or range in world units. Increase for a farther position or wider check; decrease for a nearer one. It never increases real attack reach.",
-        Field::Gap(_) => "Separation in world units at which movement stops or chase is skipped. Increase to stay farther away; decrease to approach closer. Off removes this limit.",
-        Field::Direction(_) => "Choose movement direction relative to the stage, fighter or opponent. Only controller direction changes; safety gates still apply.",
-    }
-}
-
 /// Full label and value of a field.
 pub(super) fn field_value(r: &Recipe, f: Field) -> String {
     field_text(r, f, false)
@@ -283,6 +191,11 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
     let percent = |field| scalar(action, field).unwrap_or(0.) * 100.;
     match f {
         Field::Reaction(n) => sequence.reaction.field(n),
+        Field::Timeout => format!("Sequence timeout: {}{unit}", sequence.timeout),
+        Field::SpatialTimeout => format!(
+            "Movement / range timeout: {}{unit}",
+            sequence.spatial_timeout
+        ),
         Field::GroundOnly => format!(
             "Stop if airborne: {}",
             if sequence.ground_only { "ON" } else { "OFF" }
@@ -300,7 +213,7 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
         Field::Kind(i) => action_name(r, i),
         Field::Before(i) => format!("{}: {}{unit}", pick("Delay before", "Delay"), r.before[i]),
         Field::Buttons(_) => format!(
-            "Buttons: {} (A: edit)",
+            "Buttons: {}",
             buttons_text(input_buttons(action).unwrap_or(0), "None (stick only)")
         ),
         Field::Reference(_) | Field::CReference(_) => {
@@ -330,7 +243,7 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
             }
         }
         Field::ShieldHold(_) => format!(
-            "Hold input: {}",
+            "Hold mode: {}",
             if matches!(
                 action,
                 Action::ShieldUntilManual | Action::Input { frames: 0, .. }
@@ -348,6 +261,10 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
                     .find(|(mask, axes, _)| *mask == buttons && *axes == stick)
                     .map_or("Saved input (not in picker)", |(_, _, name)| *name)
             ),
+            _ => String::new(),
+        },
+        Field::TapHold(_) => match action {
+            Action::Tap { hold, .. } => format!("Hold each tap: {hold}{unit}"),
             _ => String::new(),
         },
         Field::TapGap(_) => match action {
@@ -389,11 +306,17 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
             }
         ),
         Field::Strength(_) => format!("{}: {:.0}%", pick("Stick strength", "Stick"), percent(f)),
+        Field::Measure(_) => match action {
+            Action::Check { condition, .. } => format!("Measure: {}", distance_measure(condition)),
+            _ => String::new(),
+        },
         Field::Distance(_) => format!(
             "{}: {:.1}",
             match action {
                 Action::LedgePosition { .. } => "Inward distance from ledge",
-                Action::Range(_) => pick("Distance / range", "Range"),
+                Action::Range(_) => "Max X distance",
+                Action::Check { condition, .. } if condition.is_max_distance() => "Max distance",
+                Action::Check { .. } => "Min distance",
                 _ => pick("Distance / range", "Distance"),
             },
             scalar(action, f).unwrap_or(0.)
@@ -404,13 +327,8 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
                 _ => scalar(action, f),
             };
             format!(
-                "{}: {}",
-                if matches!(action, Action::Chase { .. }) {
-                    "Skip chase within"
-                } else {
-                    "Stop gap"
-                },
-                gap.map_or_else(|| "Off".into(), |v| format!("{v:.0} units"))
+                "Stop gap: {}",
+                gap.map_or_else(|| "Off".into(), |v| format!("{v} units"))
             )
         }
         Field::Direction(_) => {
@@ -441,6 +359,7 @@ fn field_widget(r: &Recipe, field: Field, text: &str) -> super::super::PanelWidg
         | Field::Reference(_)
         | Field::CReference(_)
         | Field::TapButtons(_)
+        | Field::Measure(_)
         | Field::Direction(_)
         | Field::ShieldHold(_)
         | Field::Reaction(0) => PanelWidget::Choice { label, value },
@@ -574,7 +493,7 @@ pub(super) fn recipe_panel(
     panel.header.push(match selected {
         None => format!("{} action slots | Full sequence", r.sequence.len),
         Some(field) => field_slot(field).map_or_else(
-            || "SEQUENCE | Start and action count".into(),
+            || "SEQUENCE | Settings".into(),
             |i| {
                 format!(
                     "STEP {} / {} | {}",
@@ -592,12 +511,6 @@ pub(super) fn recipe_panel(
         )
     });
     panel.header.push(timing_summary(r, branched));
-    if let Some(field) = selected {
-        panel.header.push(field_help(field).into());
-    }
-    panel
-        .footer
-        .push("F1 = recognition update; move startup/recovery excluded".into());
     let is_selected = |f: Field| selected == Some(f);
     let mut rest = fs.iter().copied().peekable();
     rest.next_if_eq(&Field::Start);
@@ -661,6 +574,9 @@ pub(super) fn recipe_panel(
         let mut collapsed = String::new();
         while let Some(f) = rest.next_if(|f| field_slot(*f) == Some(i)) {
             if matches!(f, Field::Kind(_)) {
+                continue;
+            }
+            if !expanded && selected.is_some() {
                 continue;
             }
             let text = field_text(r, f, true);

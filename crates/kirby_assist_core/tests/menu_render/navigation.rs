@@ -527,25 +527,27 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
     menu.set_training_category(0);
     direct_command(&mut menu, p, "Edit sequence", true);
     assert!(menu.recipe_editing);
-    direct_command(&mut menu, p, "Step tools", true);
-    assert!(menu
-        .recipe_panel(&p.menu_options)
-        .header
-        .iter()
-        .any(|line| line == "STEP TOOLS"));
+    let initial = view::build(p, &menu, false, 0).unwrap();
+    assert!(initial.editor_workspace);
+    let original = initial.timing.len();
+    let labels = draw(&initial, false);
+    for label in ["Save sequence", "Insert after", "Duplicate step", "Undo last edit", "Rename sequence"] {
+        assert!(labels.iter().any(|text| text == label), "{label}");
+    }
+    direct_command(&mut menu, p, "Duplicate step", true);
+    let edited = view::build(p, &menu, false, 0).unwrap();
+    assert_eq!(edited.timing.len(), original + 1);
+    direct_command(&mut menu, p, "Undo last edit", true);
+    assert_eq!(view::build(p, &menu, false, 0).unwrap().timing.len(), original);
+    direct_command(&mut menu, p, "Rename sequence", true);
+    let rename = view::build(p, &menu, false, 0).unwrap();
+    assert!(menu.managing() && !rename.draft.is_empty());
+    assert!(draw(&rename, false).iter().any(|line| line == "Current sequence"));
     direct_command(&mut menu, p, "Back", true);
-    assert!(!menu
-        .recipe_panel(&p.menu_options)
-        .header
-        .iter()
-        .any(|line| line == "STEP TOOLS"));
-    assert!(menu.recipe_editing);
+    assert!(menu.recipe_editing && !menu.managing());
     direct_command(&mut menu, p, "Back", true);
     assert!(!menu.recipe_editing);
-    direct_command(&mut menu, p, "Manage recipe", true);
-    assert!(menu.managing());
-    direct_command(&mut menu, p, "Back", true);
-    assert!(!menu.managing());
+
 }
 
 #[test]
@@ -819,7 +821,7 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
 }
 
 #[test]
-fn auto_shield_hint_shares_the_header_and_respects_help_visibility() {
+fn legacy_help_preference_never_adds_tooltips() {
     let profiles = profiles();
     let profile = profiles.profile(6).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -830,14 +832,14 @@ fn auto_shield_hint_shares_the_header_and_respects_help_visibility() {
         menu.appearance.show_help = help;
         let snapshot = view::build(profile, &menu, false, 0).unwrap();
         let text = draw(&snapshot, false);
-        assert_eq!(text.iter().any(|s| s.contains("Ledge defense has its own setting")), help);
+        assert!(!text.iter().any(|s| s.contains("Ledge defense has its own setting")));
         TRACE.with(|t| t.borrow().window_size[1])
     });
     assert_eq!(heights[0], heights[1]);
 }
 
 #[test]
-fn page_strip_tracks_every_page_and_actions_replace_the_preview() {
+fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -858,14 +860,16 @@ fn page_strip_tracks_every_page_and_actions_replace_the_preview() {
         assert!(lines.iter().any(|s| s == label));
         assert_eq!(lines.iter().filter(|s| s.starts_with("Hold L")).count(), 1);
     }
+    input(&mut menu, profile, 0, true);
     menu.set_training_category(0);
     menu.menu_action_cursor = Some(0);
     menu.appearance.width = 680;
     let actions = view::build(profile, &menu, false, 0).unwrap();
     let lines = draw(&actions, false);
-    assert!(lines.iter().any(|s| s.ends_with("/ Actions")));
+    assert!(lines.iter().any(|s| s == "Commands"));
+    assert!(lines.iter().any(|s| s == "Open Sequence Editor"));
     assert!(!lines.iter().any(|s| s == "SEQUENCE PREVIEW"));
-    assert!(lines.iter().any(|s| s.contains("Right activate") && s.contains("R3 close actions")));
+    assert!(lines.iter().any(|s| s.contains("Right activate") && s.contains("R3 return")));
 }
 
 #[test]
@@ -886,4 +890,98 @@ fn short_numeric_settings_fit_on_one_line_and_stack_at_small_widths() {
             assert!(t.item_widths[0] > 0.0 && t.item_widths[0] <= width);
         });
     }
+}
+
+#[test]
+fn rule_list_is_interactive_content_even_with_help_hidden() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.appearance.show_help = false;
+    menu.set_training_category(2);
+    direct_command(&mut menu, p, "Open rule list", true);
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    assert!(menu.assist_rule_page());
+    assert!(snapshot.focus.is_some_and(|i| i < snapshot.body.len()));
+    assert_eq!(snapshot.body.len(), snapshot.body_widgets.len());
+}
+
+#[test]
+fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    input(&mut menu, p, 0, true);
+    for page in MenuSelection::PAGE_ORDER {
+        menu.set_training_category(page);
+        let before = view::build(p, &menu, false, 0).unwrap();
+        input(&mut menu, p, MAPPER_L, true);
+        input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+        let focused = view::build(p, &menu, false, 0).unwrap();
+        assert_eq!(focused.command_cursor, Some(0));
+        assert_eq!(focused.body, before.body);
+        assert_eq!(focused.row, before.row);
+        assert_eq!(focused.location, before.location);
+        assert_eq!(focused.commands, before.commands);
+        assert!(focused.commands.iter().filter(|s| s.as_bytes().starts_with(b"Go to ")).count() >= 5);
+        for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
+            TRACE.with(|t| *t.borrow_mut() = Trace::default());
+            unsafe { full::render(&focused, width, height); }
+            TRACE.with(|t| {
+                let t = t.borrow();
+                for id in ["##page_content", "##page_commands"] {
+                    assert!(t.finished.iter().any(|r| r.name == id && r.height > 0. && r.width > 0.));
+                }
+                assert_eq!((t.children, t.vars, t.colors, t.fonts), (0, 0, 0, 0));
+            });
+        }
+        input(&mut menu, p, MAPPER_L, true);
+        input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT, true);
+        assert!(menu.menu_action_cursor.is_none());
+    }
+}
+
+#[test]
+fn editor_uses_full_display_and_keeps_draft_visible_when_choosing_actions() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    menu.appearance.width = 240;
+    menu.appearance.height = 360;
+    let saved = menu.appearance;
+    direct_command(&mut menu, p, "Edit sequence", true);
+    let editor = view::build(p, &menu, false, 0).unwrap();
+    assert!(editor.location.to_str().unwrap().contains("Sequence Editor"));
+    assert!(editor.step_start.is_some());
+    assert!(!menu.menu_actions().iter().any(|a| matches!(*a, "Step tools" | "Manage recipe")));
+    for key in [kirby_assist_core::policies::ledge_trap::DPAD_DOWN, kirby_assist_core::manual_controls::DPAD_RIGHT] {
+        input(&mut menu, p, MAPPER_L, true);
+        input(&mut menu, p, MAPPER_L | key, true);
+    }
+    let picker = view::build(p, &menu, false, 0).unwrap();
+    assert!(!picker.draft.is_empty());
+    assert_eq!(editor.timing, picker.timing);
+    for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
+        for view in [&editor, &picker] {
+            TRACE.with(|t| *t.borrow_mut() = Trace::default());
+            unsafe { full::render(view, width, height); }
+            TRACE.with(|t| {
+                let t = t.borrow();
+                assert!(t.window_size[0] > width * 0.95 && t.window_size[1] > height * 0.95);
+                for id in ["##workspace", "##saved_options"] {
+                    let region = t.finished.iter().find(|r| r.name == id).unwrap();
+                    assert!(region.y <= region.height + 4., "{id} overflow at {width}");
+                }
+                let pane = if view.step_start.is_some() { "##step_commands" } else { "##sequence_draft" };
+                assert!(t.finished.iter().any(|r| r.name == pane && r.width > 0.0), "{pane} at {width}");
+            });
+        }
+    }
+    direct_command(&mut menu, p, "Back", true);
+    assert_eq!(menu.appearance, saved);
+    assert!(menu.recipe_editing);
 }

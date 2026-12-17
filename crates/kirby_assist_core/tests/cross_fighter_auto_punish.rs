@@ -742,3 +742,18 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
         }
     }
 }
+
+#[test]
+fn grounded_jump_attack_uses_the_fighters_combined_startup_and_jump_permission() {
+    use kirby_assist_core::fighters::{fighter_kinds::YOSHI, native_states::ESCAPE_F};
+    let rules = rules(&[("auto_roll", "opponent_input:a+x:0:0:1")]);
+    for (can_jump, deadline, expected) in [(false, 15., false), (true, 6., false), (true, 7., true)] {
+        let mut target = targets(ESCAPE_F, 8., 0.);
+        target[0].as_mut().unwrap().vulnerable_in = Some(0.);
+        target[0].as_mut().unwrap().actionable_in = Some(deadline);
+        let output = Engine::default().sample_simple_ready(true, &rules,
+            AssistSettings { fighter_kind: YOSHI, ..Default::default() },
+            GameplayContext { can_jump, ..context() }, target, None, [true; 3]);
+        assert_eq!(output.requested & MAPPER_A != 0, expected);
+    }
+}

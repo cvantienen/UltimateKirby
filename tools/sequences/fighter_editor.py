@@ -20,6 +20,7 @@ import secrets
 import shutil
 
 import sequence_transfer as transfer
+import sequence_validation
 from sequence_validation import MAX_BYTES, validate_sequences
 from sync_sequences import fighter_id, sections
 
@@ -78,13 +79,15 @@ def merge(data: bytes, fighter: str, drafts: list):
         if any(line.strip() and not line.lstrip().startswith(b'#') for line in prefix.splitlines()):
             raise ValueError('Fields must appear under a section header')
         seen.add(name)
-        replacement.append(raw if raw.endswith(b'\n') else raw + b'\n')
+        replacement.append(raw)
     spans = index(data)
     old = [(name, data[start:end]) for owner, name, start, end in spans if owner == fighter]
     # Preserve even a missing final newline for a completely unedited fighter.
     if [draft['text'].encode() for draft in drafts] == [raw for _, raw in old]:
         return data, {'added': [], 'removed': [], 'changed': []}
-    body = b''.join(replacement)
+    newline = b'\r\n' if b'\r\n' in data else b'\n'
+    body = b''.join(raw if raw.endswith(b'\n') or (i == len(replacement) - 1 and spans and spans[-1][0] == fighter)
+                    else raw + newline for i, raw in enumerate(replacement))
     output = bytearray()
     cursor, inserted = 0, False
     for owner, _, start, end in spans:
@@ -118,6 +121,7 @@ def merge(data: bytes, fighter: str, drafts: list):
 class Session:
     def __init__(self, directory: Path):
         self.directory = directory
+        self.controls = {}
         self.original = None
         self.destination = None
         self.load_id = None
@@ -129,6 +133,7 @@ class Session:
         if len(data) > MAX_BYTES:
             raise ValueError('Sequence file exceeds size limit')
         index(data)
+        self.controls = {}
         self.original, self.destination = data, destination
         self.load_id = secrets.token_hex(16)
         self.loaded_at = datetime.now(timezone.utc).isoformat()
@@ -141,8 +146,11 @@ class Session:
         data = transfer.read(endpoint)
         if data is None:
             raise ValueError(f'No sequence file to edit at {endpoint.label()}')
-        validate_sequences(data)
+        owner = Path(endpoint.path).stem
+        sequence_validation.validate_toml(data, owner)
+        controls = sequence_validation.validate_semantics(data, owner, editor=True)
         self.loaded(data, endpoint)
+        self.controls = controls or {}
         return self.metadata()
 
     def discard(self):
@@ -183,8 +191,8 @@ class Session:
         folder.mkdir(parents=True)
         source = folder / (Path(self.destination.path).name if self.destination.path.endswith('.toml') else 'configs.toml')
         source.write_bytes(updated)
-        plan = transfer.Plan(transfer.Endpoint('local', str(source)), self.destination, fighter,
-            updated, self.original, updated,
+        plan = transfer.FolderPlan(transfer.Endpoint('local', str(source)), self.destination, fighter,
+            {source.name: updated}, {source.name: self.original},
             f"Update only {fighter}: {len(changes['added'])} added, {len(changes['changed'])} changed, {len(changes['removed'])} deleted sections. Other fighters/universal settings preserved.")
         before = ''.join(d['text'] for d in current['sections'])
         after = ''.join(d['text'] for d in fighter_sections(updated, fighter))
@@ -203,6 +211,8 @@ class Session:
         """Preview one edited text block instead of a pre-split section list."""
         if not isinstance(text, str):
             raise ValueError('Provide the edited fighter text')
+        if self.original and b'\r\n' in self.original:
+            text = text.replace('\r\n', '\n').replace('\n', '\r\n')
         return self.prepare(fighter, split_drafts(text), load_id, request_id)
 
     def commit(self, plan_id, *, confirmed=False, ready=False):
@@ -215,5 +225,5 @@ class Session:
             raise ValueError('Preview the fighter edit first')
         plan = self.pending[1]
         result = transfer.commit(plan, self.directory / 'backups')
-        self.loaded(plan.updated, plan.destination)
+        self.loaded(plan.source_files[Path(plan.destination.path).name], plan.destination)
         return result

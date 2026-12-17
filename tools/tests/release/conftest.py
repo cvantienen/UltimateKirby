@@ -2,7 +2,8 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def offline_upload_routes(monkeypatch):
+def offline_upload_routes(monkeypatch, tmp_path):
+    monkeypatch.setenv("KIRBY_ASSIST_STATE_DIR", str(tmp_path))
     monkeypatch.setattr('lan_network.require_direct_lan_route', lambda host: host)
 
 

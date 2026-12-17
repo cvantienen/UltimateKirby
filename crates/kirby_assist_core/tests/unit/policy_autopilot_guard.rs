@@ -82,3 +82,21 @@ fn native_size_scales_body_contact_without_changing_warning_distances() {
         assert!(base.scaled_body(invalid).is_none());
     }
 }
+
+#[test]
+fn shield_startup_tracks_both_fall_curves_and_prefers_observed_hits() {
+    use crate::shared::observations::gameplay::AirPhysics;
+    let own = Motion { position: [0.; 2], velocity: [0.; 2], air: None };
+    let air = AirPhysics::new(1., 4.);
+    let enemy = Motion { position: [0., 6.], air, ..own };
+    let forecast = |player| startup_contact(player, enemy, 6,
+        crate::shared::timing::motion_hash("attack_lw3"), 1., 1.,
+        Envelope { warning_y: 2., forecast: 6., ..Default::default() });
+    assert_eq!(forecast(own), Some(3.));
+    assert_eq!(forecast(Motion { air, ..own }), None);
+    let later = IncomingAssessment::CatalogEstimate { source: Some(1), time: Some(5.) };
+    let sooner = IncomingAssessment::CatalogEstimate { source: Some(2), time: Some(3.) };
+    let observed = IncomingAssessment::ObservedGeometry { source: Some(3), hit: true, time: Some(6.) };
+    assert_eq!(later.merge(sooner), sooner);
+    assert_eq!(sooner.merge(observed), observed);
+}

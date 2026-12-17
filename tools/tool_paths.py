@@ -66,7 +66,6 @@ HELPER_FOLDERS = {
     "build.py": "release",
     "upload_switch.py": "release",
     "upload_all_switches.py": "release",
-    "upload_sequences.py": "sequences",
     "sync_sequences.py": "sequences",
     "sequence_sources.py": "sequences",
     "sequence_validation.py": "sequences",

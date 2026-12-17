@@ -460,12 +460,20 @@ fn physical_l_swap_works_in_both_layouts_without_special_or_double_activation() 
             menu.native_buttons(layout.policy_buttons(MAPPER_L)) & (MAPPER_B | MAPPER_L),
             0
         );
+        let walk = |menu: &MenuSelection| {
+            crate::manual_controls::auto_walk_input(
+                [1., 0.], [0.; 2], menu.native_buttons(layout.policy_buttons(menu.binding_physical)),
+                MAPPER_R, AssistSettings::default().auto_walk_spacing_percent,
+            )
+        };
+        assert_eq!(walk(&menu), Some([0.49, 0.]));
         menu.set_binding_input(MAPPER_L | MAPPER_B, layout);
         menu.input(layout.policy_buttons(MAPPER_L | MAPPER_B), &presets);
         assert_ne!(
             menu.native_buttons(layout.policy_buttons(MAPPER_L | MAPPER_B)) & MAPPER_B,
             0
         );
+        assert_eq!(walk(&menu), None);
         menu.set_binding_input(MAPPER_L | DPAD_UP, layout);
         menu.input(layout.policy_buttons(MAPPER_L | DPAD_UP), &presets);
         assert!(!menu.auto_spacing_held());

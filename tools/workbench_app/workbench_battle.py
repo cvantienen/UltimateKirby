@@ -6,6 +6,8 @@ import bisect
 import hashlib
 import json
 import math
+import os
+import tempfile
 from pathlib import Path
 import re
 import stat
@@ -418,22 +420,33 @@ def decode(data, vocabulary=None):
                            'loss': loss})
     events.sort(key=lambda event: event['index'])
     intervals = sorted(row['interval_us'] for row in records[1:])
-    participant_coverage = []
-    for identity in sorted({entry['id'] for row in records for entry in row['roster']}):
-        roster_samples = sum(any(entry['id'] == identity for entry in row['roster']) for row in records)
-        observed_samples = sum(any(fighter['id'] == identity for fighter in row['fighters']) for row in records)
-        effective_samples = sum(any(query['object'] == identity and 42 <= query['query'] <= 45
-                                    for query in row['queries']) for row in records)
-        effective_complete = sum(
-            {(query['query'], query['args'][0]) for query in row['queries'] if query['object'] == identity}
-            >= ({(42, str(button)) for button in (0, 1, 2, 3, 5, 6, 7, 8, 9)}
+    participants = {}
+    required = ({(42, str(button)) for button in (0, 1, 2, 3, 5, 6, 7, 8, 9)}
                 | {(43, '0'), (44, '0')} | {(45, str(category)) for category in range(4)})
-            for row in records)
-        participant_coverage.append({'object': identity, 'roster_samples': roster_samples,
-                                     'observed_samples': observed_samples,
-                                     'missing_samples': roster_samples - observed_samples,
-                                     'effective_input_samples': effective_samples,
-                                     'effective_input_complete_samples': effective_complete})
+    stage = None
+    for row in records:
+        if stage is None:
+            stage = row['stage']
+        for identity in {entry['id'] for entry in row['roster']}:
+            if identity not in participants:
+                participants[identity] = dict(object=identity, roster_samples=0, observed_samples=0,
+                                              effective_input_samples=0, effective_input_complete_samples=0)
+            participants[identity]['roster_samples'] += 1
+        for fighter_state in {f['id']: f for f in row['fighters']}.values():
+            participant = participants[fighter_state['id']]
+            participant['observed_samples'] += 1
+            participant.setdefault('name', fighter_state['name'])
+        inputs = {}
+        for query in row['queries']:
+            if 42 <= query['query'] <= 45 and query['object'] in participants:
+                inputs.setdefault(query['object'], set()).add((query['query'], query['args'][0]))
+        for identity, keys in inputs.items():
+            participant = participants[identity]
+            participant['effective_input_samples'] += 1
+            participant['effective_input_complete_samples'] += int(keys >= required)
+    participant_coverage = [participants[key] for key in sorted(participants)]
+    for participant in participant_coverage:
+        participant['missing_samples'] = participant['roster_samples'] - participant['observed_samples']
     coverage = {
         'timing': 'Callback observations; simulation-frame coverage is not verified',
         'mean_interval_us': sum(intervals) / len(intervals) if intervals else None,
@@ -446,6 +459,10 @@ def decode(data, vocabulary=None):
         'object_samples': sum(bool(row['objects']) for row in records),
         'unique_objects': len({obj['id'] for row in records for obj in row['objects']}),
         'surface_samples': sum(any(f['surfaces'] for f in row['fighters']) for row in records),
+        'geometry_observations': sum(len(row['geometry']) for row in records),
+        'geometry_deduplicated': sum((row['geometry_coverage'] or {}).get('deduplicated', 0) for row in records),
+        'geometry_dropped': sum((row['geometry_coverage'] or {}).get('dropped', 0) for row in records),
+        'geometry_unavailable': sum((row['geometry_coverage'] or {}).get('unavailable', 0) for row in records),
         'query_observations': sum(len(row['queries']) for row in records),
         'controller_observations': sum(len(row['controllers']) for row in records),
         'capture_records': sum(row['capture_coverage'] is not None for row in records),
@@ -468,7 +485,7 @@ def decode(data, vocabulary=None):
     if version >= 4:
         warnings.extend([
             'Native queries are successful auxiliary reads with their own callback update and timestamp; not a full reconstruction',
-            'Capture scope covers instrumented scalar leases, controller callbacks and bounded objects only; geometry and direct reads are excluded',
+            ('Geometry is limited to sampled native details; it is not a complete collision history' if version >= 6 else 'Geometry was not recorded in this format'),
             'Mapped controller axes are raw native i8 values, not normalized; mapped triggers are unavailable',
             'Local mapper packets are bounded latest-slot observations; unknown update/fighter association is not remote or CPU physical input',
         ])
@@ -492,7 +509,7 @@ def decode(data, vocabulary=None):
     return {'summary': {**{key: str(value) if key not in ('count', 'duration_us', 'byte_length') else value for key, value in header.items()},
                         'recording_sha256': hashlib.sha256(data).hexdigest(),
                         'checksum_scope': 'captured-state-v1; stage/local/roster/fighters/objects including availability; excludes clocks, inputs and geometry',
-                        'participants': participant_coverage,
+                        'participants': participant_coverage, 'stage': stage,
                         'version': version, 'finish': REASONS[reason], 'warnings': warnings,
                         'event_count': len(events), 'input_recorded': bool(flags & 1), 'coverage': coverage,
                         'winner_entries': [entry for entry in range(8) if data[120] & (1 << entry)] if result_present else None},
@@ -516,12 +533,51 @@ def vocabulary(root):
     return result
 
 
+def atomic_write(path, data):
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix='.battle-')
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def quality_report(raw, summary):
+    # The writer publishes the companion report before the binary. Check the
+    # shared counters before attributing the extra diagnostics to this match.
+    fields = {}
+    for line in raw.decode('ascii').splitlines():
+        key, sep, value = line.partition('=')
+        if not sep or not re.fullmatch(r'[a-z_]+', key) or key in fields or len(value) > 100:
+            raise ValueError('Invalid quality report')
+        fields[key] = value
+    for key, field in [('generation', 'generation'), ('retained_observations', 'count'),
+                       ('omitted_observations', 'omitted_callbacks'), ('capture_gaps', 'gaps'),
+                       ('gap_microseconds', 'gap_us'), ('buffer_full_drops', 'full_drops')]:
+        if fields.get(key) != str(summary[field]):
+            raise ValueError('Quality report does not match the recording')
+    if 'end_reason' in fields and fields['end_reason'] != 'Some(' + summary['finish'] + ')':
+        raise ValueError('Quality report finish does not match')
+    if 'authoritative_result' in fields and fields['authoritative_result'] != str(summary['winner_entries'] is not None).lower():
+        raise ValueError('Quality report match result does not match')
+    return fields
+
+
+def catalog_entry(summary):
+    return {**{k: summary[k] for k in ('generation', 'stage', 'duration_us', 'finish', 'count', 'version')},
+            'fighters': [item['name'] for item in summary['participants'] if 'name' in item][:16]}
+
+
 class BattleLogs:
     def __init__(self, app):
         self.app = app
         self.directory = app.history.directory / 'battle-logs'
         self.lock = threading.RLock()
         self.cached = None
+        self.entries = {}
         self.words = vocabulary(__import__('workbench').PROJECT_ROOT)
 
     def path(self, identity):
@@ -532,10 +588,26 @@ class BattleLogs:
             raise ValueError('Symlink battle logs are unsupported')
         return path
 
+    def metadata(self, path):
+        sidecar = path.with_suffix('.catalog.json')
+        if sidecar.is_symlink():
+            return {}
+        try:
+            with sidecar.open('rb') as stream:
+                entry = json.loads(stream.read(65537))
+            if (isinstance(entry, dict) and entry.get('id') == path.stem
+                    and isinstance(entry.get('sources'), list)
+                    and all(isinstance(source, dict) and isinstance(source.get('name'), str)
+                            for source in entry['sources'])
+                    and isinstance(entry.get('fighters'), list)
+                    and isinstance(entry.get('quality', {}), dict)):
+                return entry
+        except (OSError, ValueError):
+            pass
+        return {}
+
     def library(self):
         with self.lock:
-            if not self.directory.exists():
-                return {'logs': []}
             files = []
             for path in self.directory.glob('*.bin'):
                 if not re.fullmatch(r'[0-9a-f]{64}', path.stem) or path.is_symlink():
@@ -544,30 +616,78 @@ class BattleLogs:
                     info = path.stat()
                 except FileNotFoundError:
                     continue
-                if stat.S_ISREG(info.st_mode):
-                    files.append({'id': path.stem, 'bytes': info.st_size, 'saved_at': info.st_mtime})
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if path.stem not in self.entries:
+                    entry = self.metadata(path)
+                    if not entry:
+                        # Older archives lack a catalog. Read only the fixed header
+                        # until the user opens one and we can index its fighters.
+                        with path.open('rb') as stream:
+                            header = stream.read(128)
+                        if len(header) == 128 and header[:8] == b'KBRYREC\0':
+                            entry = dict(generation=str(struct.unpack_from('<Q', header, 32)[0]),
+                                         duration_us=struct.unpack_from('<Q', header, 96)[0],
+                                         finish=REASONS.get(header[14]))
+                    self.entries[path.stem] = entry
+                entry = self.entries[path.stem].copy()
+                entry['has_report'] = bool(entry.pop('quality', None))
+                files.append({**entry, 'id': path.stem, 'bytes': info.st_size, 'saved_at': info.st_mtime})
             files.sort(key=lambda entry: (entry['saved_at'], entry['id']), reverse=True)
-            return {'logs': files[:500], 'total': len(files), 'limited': len(files) > 500}
+            return {'logs': files, 'total': len(files), 'limited': False}
 
-    def archive(self, data):
+    def _index(self, path, parsed, name=None, target=None, report=None):
+        summary = parsed['summary']
+        previous = self.metadata(path)
+        entry = dict(id=path.stem, **catalog_entry(summary))
+        sources = previous.get('sources', [])
+        if name:
+            source = {'name': name, 'target': target}
+            sources = [source] + [item for item in sources if item != source][:15]
+        entry['sources'] = sources
+        summary['sources'] = sources
+        if report is not None:
+            try:
+                entry['quality'] = quality_report(report, summary)
+            except ValueError:
+                summary['warnings'].append('The Switch quality report was invalid or mismatched and was ignored.')
+        if 'quality' not in entry and 'quality' in previous:
+            entry['quality'] = previous['quality']
+        if report is not None and 'quality' not in entry:
+            entry['report_missing'] = True
+        elif report is None and previous.get('report_missing'):
+            entry['report_missing'] = True
+            summary['warnings'].append('The companion quality report could not be verified.')
+        if 'quality' in entry:
+            summary['quality'] = entry['quality']
+        if previous != entry:
+            try:
+                atomic_write(path.with_suffix('.catalog.json'), json.dumps(entry).encode())
+            except OSError:
+                summary['warnings'].append('The recording is readable, but its catalog metadata could not be saved.')
+        self.entries[path.stem] = entry
+
+    def archive(self, data, name=None, target=None, report=None):
         parsed = decode(data, self.words)
-        identity = hashlib.sha256(data).hexdigest()
+        identity = parsed['summary']['recording_sha256']
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.path(identity)
-        if not path.exists():
-            import os
-            import tempfile
-            descriptor, temporary = tempfile.mkstemp(dir=self.directory, prefix='.battle-')
-            try:
-                with os.fdopen(descriptor, 'wb') as stream:
-                    stream.write(data)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, path)
-            finally:
-                Path(temporary).unlink(missing_ok=True)
-        self.cached = (identity, parsed)
+        if not path.exists() or self._read(path) != data:
+            atomic_write(path, data)
+        self._index(path, parsed, name, target, report)
+        self.cached = (identity, parsed, path.stat().st_mtime_ns)
         return {'id': identity, 'summary': parsed['summary']}
+
+    @staticmethod
+    def _read(path):
+        with path.open('rb') as stream:
+            return stream.read(MAX_BYTES + 1)
+
+    def read_raw(self, identity):
+        data = self._read(self.path(identity))
+        if hashlib.sha256(data).hexdigest() != identity:
+            raise ValueError('Battle log does not match its archive ID')
+        return data
 
     def get(self, identity, start=0, time_us=None, event_start=0, event_type='all',
             part='all', event_index=None):
@@ -578,12 +698,10 @@ class BattleLogs:
             raise ValueError('Invalid battle log page')
         with self.lock:
             path = self.path(identity)
-            if not self.cached or self.cached[0] != identity:
-                with path.open('rb') as stream:
-                    data = stream.read(MAX_BYTES + 1)
-                if hashlib.sha256(data).hexdigest() != identity:
-                    raise ValueError('Battle log does not match its archive ID')
-                self.cached = (identity, decode(data, self.words))
+            if not self.cached or self.cached[0] != identity or self.cached[2] != path.stat().st_mtime_ns:
+                parsed = decode(self.read_raw(identity), self.words)
+                self._index(path, parsed)
+                self.cached = (identity, parsed, path.stat().st_mtime_ns)
             parsed = self.cached[1]
         result = {'id': identity}
         if part != 'events':
@@ -609,7 +727,13 @@ class BattleLogs:
             raise ValueError('Invalid battle log request')
         operation = data.get('operation')
         if operation == 'import':
+            name = data.get('name')
             content = data.get('content')
+            report = data.get('report')
+            if report is not None:
+                if not isinstance(report, str) or len(report) > 8192:
+                    raise ValueError('Invalid quality report or size exceeds 8 KiB')
+                report = report.encode('utf-8')
             if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
                 raise ValueError('Battle log import exceeds 24 MiB')
             try:
@@ -617,7 +741,8 @@ class BattleLogs:
             except ValueError as error:
                 raise ValueError('Invalid base64 battle log') from error
             with self.lock:
-                return self.archive(raw)
+                local_name = name if isinstance(name, str) and re.fullmatch(r'[^/\\\x00-\x1f]{1,240}\.bin', name, re.I) else None
+                return self.archive(raw, local_name, report=report)
         if operation not in ('list', 'download'):
             raise ValueError('Unknown battle log operation')
         if self.app.offline_smoke:
@@ -642,24 +767,39 @@ class BattleLogs:
         with connection() as ftp:
             ftp.cwd(REMOTE_DIRECTORY)
             if operation == 'list':
-                names = []
+                names = set()
+                reports = set()
                 lines = 0
                 def receive(line):
                     nonlocal lines
                     lines += 1
-                    if lines > 2000:
+                    if lines > 20000:
                         raise ValueError('Too many remote battle logs; narrow the folder on the device')
                     candidate = line.removeprefix(REMOTE_DIRECTORY + '/')
                     if NAME.fullmatch(candidate):
-                        names.append(candidate)
+                        names.add(candidate)
+                    elif candidate.endswith('.quality.txt') and NAME.fullmatch(candidate[:-12]):
+                        reports.add(candidate[:-12])
                 ftp.retrlines('NLST', receive)
-                return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(set(names), reverse=True)}
+                return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(names, reverse=True),
+                        'reports': sorted(reports & names)}
             raw = bytearray()
             def receive(block):
                 if len(raw) + len(block) > MAX_BYTES:
                     raise ValueError('Remote battle log exceeds 24 MiB')
                 raw.extend(block)
             ftp.retrbinary('RETR ' + name, receive)
-            with self.lock:
-                result = self.archive(bytes(raw))
-            return {**result, 'name': name, 'target': target}
+            report = None
+            if data.get('include_report') is True:
+                report = bytearray()
+                def receive_report(block):
+                    if len(report) + len(block) > 8192:
+                        raise ValueError('Oversized quality report')
+                    report.extend(block)
+                try:
+                    ftp.retrbinary('RETR ' + name + '.quality.txt', receive_report)
+                except (ftplib.Error, OSError, EOFError, ValueError):
+                    report = b''
+        with self.lock:
+            result = self.archive(bytes(raw), name, target, report)
+        return {**result, 'name': name, 'target': target}

@@ -1,18 +1,18 @@
 //! Native-input scheduling, spatial ledge placement and zero-frame branches.
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Action;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
 fn recipe(actions: &str) -> Sequence {
     Catalog::parse(&format!(
         "[bowser.attack.test]\nstart_delay=0\ntimeout=3600\nactions={actions}\n"
@@ -502,4 +502,53 @@ fn arrival_tolerance_includes_projected_coast_instead_of_allowing_a_second_toler
         0,
         "coasting would stop outside the requested tolerance"
     );
+}
+
+#[test]
+fn check_and_grab_wait_deadlines_include_the_limit_but_reject_late_observations() {
+    for action in ["check:enemy_within:10:2", "range:fighter_range"] {
+        for (frame, expected) in [(2., MAPPER_A), (3., 0)] {
+            let mut sequence = recipe(&format!("{action},input:a:0:0:3"));
+            sequence.spatial_timeout = 2;
+            let mut t = InputTimeline::new(sequence, enemy(0., 40.));
+            assert_eq!(sample(&mut t, own(0., 0., 1.), 40., None, 0.).requested, 0);
+            assert_eq!(
+                sample(&mut t, own(frame, 0., 1.), 4., None, 0.).requested,
+                expected,
+                "{action} at {frame}"
+            );
+        }
+    }
+}
+
+#[test]
+fn facing_and_shield_confirmation_accept_the_deadline_but_not_later_samples() {
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    for (frame, accepted) in [(2., true), (3., false)] {
+        let mut turn = recipe("face:opponent,input:a:0:0:3");
+        turn.spatial_timeout = 2;
+        let mut t = InputTimeline::new(turn, enemy(0., 10.));
+        sample(&mut t, own(0., 0., -1.), 10., None, 0.);
+        let out = sample(&mut t, own(frame, 0., 1.), 10., None, 0.);
+        assert_eq!(out.requested == MAPPER_A, accepted);
+
+        let mut t = InputTimeline::new(recipe("shield_until_block:2,grab"), enemy(0., 10.));
+        // A status transition accounts for one tick. Observe the preceding
+        // guard frames so the hit actually lands at the requested deadline.
+        for tick in 0..=frame as u32 {
+            let time = tick as f32;
+            let status = if time == frame { GUARD_DAMAGE } else { GUARD };
+            let c = GameplayContext {
+                status,
+                ..own(time, 0., 1.)
+            };
+            sample(&mut t, c, 10., None, 0.);
+        }
+        let c = GameplayContext {
+            status: GUARD,
+            ..own(frame + 1., 0., 1.)
+        };
+        let out = sample(&mut t, c, 10., None, 0.);
+        assert_eq!(out.requested & MAPPER_R != 0, accepted);
+    }
 }

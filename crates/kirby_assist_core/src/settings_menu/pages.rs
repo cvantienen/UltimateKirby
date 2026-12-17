@@ -98,7 +98,7 @@ impl MenuSelection {
         "Battle logs",
     ];
     // Page IDs are also used by saved menu state. Navigation has its own order.
-    pub const PAGE_ORDER: [u8; 6] = [0, 1, 5, 2, 3, 4];
+    pub const PAGE_ORDER: [u8; 6] = [0, 1, 2, 3, 4, 5];
 
     pub fn page_position(category: u8) -> usize {
         Self::PAGE_ORDER.iter().position(|&page| page == category).unwrap_or(0)
@@ -127,8 +127,8 @@ impl MenuSelection {
         }
     }
 
-    pub(super) fn cycle_menu_page(&mut self, forward: bool) {
-        let category = if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
+    pub fn current_page(&self) -> u8 {
+        if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
             self.training_category
         } else if self.tuning_page {
             3
@@ -138,7 +138,11 @@ impl MenuSelection {
             1
         } else {
             0
-        };
+        }
+    }
+
+    pub(super) fn cycle_menu_page(&mut self, forward: bool) {
+        let category = self.current_page();
         self.set_training_category(Self::adjacent_page(category, forward));
     }
     /// Numeric settings available on the final Training category.

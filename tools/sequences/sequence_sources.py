@@ -42,6 +42,17 @@ def validate_toml(data: bytes, owner: str | None = None) -> dict:
     return parsed
 
 
+def local_templates():
+    """Optional local starters never block opening a Switch fighter."""
+    try:
+        parsed = validate_toml(SOURCE.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    templates = parsed.get('template', {})
+    return {key: table['actions'] for key, table in templates.items()
+            if isinstance(table, dict) and isinstance(table.get('actions'), str)}
+
+
 def legacy_to_toml(data: bytes | str) -> bytes:
     """Quote legacy text values; retain numeric/bool types and comments."""
     text = data.decode('utf-8') if isinstance(data, bytes) else data

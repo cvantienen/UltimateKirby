@@ -1,5 +1,6 @@
 //! Read-only threat forecasting for the input-only counter.
 use super::{Config, Threat};
+use crate::shared::observations::{gameplay::AirPhysics, trajectory::Motion};
 
 /// Best-effort catalog startup estimate when no live hitbox exists yet.
 /// Root positions cannot establish the exact reach of a future disjoint.
@@ -15,6 +16,24 @@ pub fn predicted_attack(
     status: i32,
     frame: f32,
     rate: f32,
+) -> Option<Threat> {
+    predicted_attack_with_air(config, origin, own_velocity, enemy_position, enemy_velocity,
+        kind, id, motion, status, frame, rate, [None; 2])
+}
+
+pub fn predicted_attack_with_air(
+    config: Config,
+    origin: [f32; 3],
+    own_velocity: [f32; 2],
+    enemy_position: [f32; 3],
+    enemy_velocity: [f32; 2],
+    kind: i32,
+    id: u32,
+    motion: u64,
+    status: i32,
+    frame: f32,
+    rate: f32,
+    air: [Option<AirPhysics>; 2],
 ) -> Option<Threat> {
     if !origin
         .iter()
@@ -55,7 +74,7 @@ pub fn predicted_attack(
             if first > config.activation() + config.margin.min(1.) {
                 return None;
             }
-            let last = ((f32::from(window.last) + 1.0 - frame) / rate).min(config.horizon());
+            let end = (f32::from(window.last) + 1.0 - frame) / rate;
             root_contact(
                 config,
                 origin,
@@ -63,10 +82,11 @@ pub fn predicted_attack(
                 enemy_position,
                 enemy_velocity,
                 first,
-                last,
+                end.min(config.horizon()),
                 12.0,
                 6.0,
-            )
+                air,
+            ).filter(|time| *time < end)
         })
         .min_by(|a, b| a.total_cmp(b))?;
     Some(Threat {
@@ -137,6 +157,7 @@ pub fn nearby_attacker(
             config.horizon(),
             18.0,
             12.0,
+            [None; 2],
         )
         .is_some()
 }
@@ -152,37 +173,17 @@ fn root_contact(
     last: f32,
     horizontal_margin: f32,
     vertical_margin: f32,
+    air: [Option<AirPhysics>; 2],
 ) -> Option<f32> {
     if first > last || (enemy_position[2] - origin[2]).abs() > config.half_depth + 4.0 {
         return None;
     }
-    let mut enter = f64::from(first);
-    let mut leave = f64::from(last);
-    for (axis, low, high) in [
-        (
-            0,
-            -config.half_width - horizontal_margin,
-            config.half_width + horizontal_margin,
-        ),
-        (1, -vertical_margin, config.height + vertical_margin),
-    ] {
-        let position = f64::from(enemy_position[axis]) - f64::from(origin[axis]);
-        let speed = f64::from(enemy_velocity[axis]) - f64::from(own_velocity[axis]);
-        if speed == 0.0 {
-            if position < f64::from(low) || position > f64::from(high) {
-                return None;
-            }
-        } else {
-            let first = (f64::from(low) - position) / speed;
-            let last = (f64::from(high) - position) / speed;
-            enter = enter.max(first.min(last));
-            leave = leave.min(first.max(last));
-            if enter > leave {
-                return None;
-            }
-        }
-    }
-    Some(enter as f32)
+    let own = Motion { position: [origin[0], origin[1]], velocity: own_velocity, air: air[0] };
+    let enemy = Motion {
+        position: [enemy_position[0], enemy_position[1]], velocity: enemy_velocity, air: air[1],
+    };
+    let width = config.half_width + horizontal_margin;
+    own.entry(enemy, [[-width, width], [-vertical_margin, config.height + vertical_margin]], first, last)
 }
 
 /// A disjoint hitbox can reach the defender even if the attacking fighter's

@@ -1191,3 +1191,28 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     assert!(JOBS.lock().unwrap().last().unwrap().2);
     assert!(!save::busy());
 }
+
+#[test]
+fn retained_menu_applies_auto_mash_once_without_granting_gameplay_scope() {
+    use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_DPAD_RIGHT};
+    let _guard = save_test_guard();
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let profile = PROFILES.get_or_init(FighterProfiles::default).profile(kind).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.set_training_category(2);
+    selection.menu_hidden = false;
+    selection.row = MenuRow::AutoMash;
+    let mut menu = SettingsMenu::default();
+    menu.kind = Some(kind);
+    menu.selections.insert(kind, selection);
+    for buttons in [0, MAPPER_L, MAPPER_L | MAPPER_DPAD_RIGHT, MAPPER_L | MAPPER_DPAD_RIGHT, 0] {
+        menu.input_retained_presentation(MenuInput {
+            available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
+            fighter_kind: Some(kind), buttons, physical: buttons, layout: ControlLayout::Default,
+            base: AssistSettings::default(), mash_default: false, grab_default: false,
+            tech_default: false, damage_defaults: [false; 2], training: false,
+        });
+        assert!(!menu.scope && !menu.ledge_held);
+    }
+    assert!(menu.auto_mash(false));
+}

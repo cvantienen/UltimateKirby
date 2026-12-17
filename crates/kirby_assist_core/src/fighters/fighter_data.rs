@@ -192,6 +192,20 @@ impl FighterData {
             .map(|stat| stat.value.as_str())
     }
 
+    /// The catalog includes jump squat in these out-of-shield startup times.
+    pub(crate) fn out_of_shield_startup(&self, action: &str) -> Option<f32> {
+        [
+            ("outofshield.fastestmoves", "outofshield.1"),
+            ("outofshield.2ndfastestmoves", "outofshield.2"),
+            ("outofshield.3rdfastestmoves", "outofshield.3"),
+        ].into_iter().filter_map(|(moves, frames)| {
+            let listed = self.stat(moves)?.split(',').flat_map(|group| group.split(" or "))
+                .map(str::trim).any(|name| name.eq_ignore_ascii_case(action));
+            if !listed { return None; }
+            self.numeric_stat(frames).filter(|t| (1.0..=120.0).contains(t))
+        }).min_by(f32::total_cmp)
+    }
+
     /// Returns the numeric fighter statistic selected by the key.
     pub fn numeric_stat(&self, key: &str) -> Option<f32> {
         self.stat(key)?.parse().ok()

@@ -169,10 +169,6 @@ impl MenuSelection {
                 "Restore defaults".into(),
                 "Save appearance".into(),
             ],
-            footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
-                "Hold L + D-pad: adjust | Select Save appearance to save | Release L: gameplay"
-                    .into()
-            })],
             focus: Some(self.appearance_row),
             ..Default::default()
         };
@@ -226,32 +222,24 @@ impl MenuSelection {
         {
             return None;
         }
-        let row_count = Self::APPEARANCE_ROWS;
-        let repeat = pad.count_ones() == 1 && self.hold.step(pad);
-        if pad.count_ones() == 1 && (pressed & pad != 0 || repeat) {
-            if pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                self.appearance_row = cycle(self.appearance_row, row_count, pad == DPAD_DOWN);
-            } else {
-                self.adjust_appearance(pad == DPAD_RIGHT);
+        let single = pad.count_ones() == 1;
+        let repeat = self.hold.step(if single { pad } else { 0 });
+        if single && (pressed & pad != 0 || repeat) {
+            match pad {
+                DPAD_UP | DPAD_DOWN => {
+                    self.appearance_row = cycle(self.appearance_row, Self::APPEARANCE_ROWS, pad == DPAD_DOWN);
+                }
+                DPAD_RIGHT if self.appearance_row == 12 && pressed & pad != 0 => {
+                    self.appearance = Appearance::default();
+                    self.appearance_status = Some("Defaults restored".into());
+                }
+                DPAD_RIGHT if self.appearance_row == 13 && pressed & pad != 0 => {
+                    self.appearance_save_requested = true;
+                }
+                _ if self.appearance_row < 12 => self.adjust_appearance(pad == DPAD_RIGHT),
+                _ => {}
             }
-            self.view_changed();
-        } else if pad == 0 {
-            self.hold.reset();
-        }
-        let defaults_row = 12;
-        let save_row = defaults_row + 1;
-        if pressed & MAPPER_A != 0 && self.appearance_row == defaults_row || pressed & MAPPER_X != 0
-        {
-            self.appearance = Appearance::default();
-            self.appearance_status = Some("Defaults restored — select Save appearance".into());
-            self.view_changed();
-        }
-        if pressed & MAPPER_Y != 0 || pressed & MAPPER_A != 0 && self.appearance_row == save_row {
-            self.appearance_save_requested = true;
-            self.view_changed();
-        }
-        if pressed & MAPPER_B != 0 {
-            self.set_training_category(Self::APPEARANCE_CATEGORY);
+            self.content_changed();
         }
         self.pad_quarantine |= pad | (buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y));
         Some(
@@ -295,7 +283,7 @@ impl MenuSelection {
             _ => {}
         }
         if self.appearance_row < 12 {
-            self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
+            self.appearance_status = Some("Unsaved appearance".into());
         }
     }
 }

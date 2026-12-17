@@ -38,8 +38,11 @@ impl DeliveryBudget {
             self.last_tick = Some(tick);
         }
     }
+    pub fn reached(&self, limit: u8) -> bool {
+        self.attempts >= limit
+    }
     pub fn exhausted(&self) -> bool {
-        self.attempts >= MAX_DELIVERY_PACKETS
+        self.reached(MAX_DELIVERY_PACKETS)
     }
 }
 /// A delivered automatic Up-B may appear in native status after shield hitstop

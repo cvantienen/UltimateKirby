@@ -147,48 +147,6 @@ pub(super) fn field_source(value: &str) -> &str {
     }
 }
 
-#[cfg(test)]
-pub(super) fn contextual_help(
-    selection: &super::MenuSelection,
-    panel: &super::RecipePanel,
-) -> Option<CString> {
-    if !selection.appearance.show_help || selection.training_tab_focus || selection.managing() {
-        return None;
-    }
-    let source = if selection.tuning_page {
-        panel.header.get(1)
-    } else if selection.recipe_editing {
-        panel.header.windows(2).find_map(|pair| {
-            ["Input schedule:", "Timed parts:", "Conditional timing:"]
-                .iter()
-                .any(|prefix| pair[0].starts_with(prefix))
-                .then_some(&pair[1])
-        })
-    } else if !selection.appearance_page()
-        && !selection.assist_rule_page()
-        && panel.focus.is_none()
-        && (selection.row.slot().is_none()
-            || !panel
-                .header
-                .iter()
-                .any(|h| h.contains("action slots | Full sequence")))
-    {
-        panel.body.first()
-    } else {
-        None
-    }?;
-    let sentence = source
-        .split_once(". ")
-        .map_or(source.as_str(), |(first, _)| first);
-    let mut short: String = sentence.chars().take(110).collect();
-    if sentence.chars().count() > 110 {
-        short.push_str("...");
-    }
-    (!short.is_empty())
-        .then(|| CString::new(short).ok())
-        .flatten()
-}
-
 pub(super) fn is_control_line(value: &str) -> bool {
     value.split(" | ").any(|part| {
         part.split_once(':')

@@ -73,13 +73,13 @@ impl MenuSelection {
     }
     /// Actual manual gameplay roles after custom bindings. Automatic rule
     /// buttons are explicit commands to their own rule, not manual jump intent.
-    pub fn manual_native_actions(&self, p: &MenuPresets) -> u32 {
+    pub fn manual_native_actions(&self, _p: &MenuPresets) -> u32 {
         let mut actions = self
             .native_buttons(self.binding_layout.policy_buttons(self.binding_physical))
             & (MAPPER_A | MAPPER_B | MAPPER_R | SEQUENCE_JUMP_BUTTONS);
         if self.binding_layout == ControlLayout::Default
             && self.binding_physical & MAPPER_X != 0
-            && self.selected_builtin(p, PresetSlot::X) == Some(Some(Builtin::Normal))
+            && self.binding_sources & MAPPER_X == 0
         {
             actions |= MAPPER_X;
         }
@@ -215,7 +215,7 @@ impl MenuSelection {
                 continue; // Safety routes this literal one-frame jump as input, not a tape.
             }
             // Identity-only checks: never copy/format a full recipe per poll.
-            if !matches!(self.selected_builtin(p, slot), Some(None)) {
+            if self.recipe_sources & button == 0 {
                 continue;
             }
             bound |= layout.binding_ownership(button);
@@ -311,6 +311,7 @@ impl MenuSelection {
         self.counter_sources = 0;
         self.counter_toggle_sources = 0;
         self.binding_sources = 0;
+        self.recipe_sources = 0;
         self.single_jump_sources = 0;
         self.builtin_consumed = layout.binding_ownership(MAPPER_L);
         if !self.l_spacing_selected && !self.held_ledge_disabled {
@@ -332,14 +333,19 @@ impl MenuSelection {
                 Some(Builtin::Counter) => &mut self.counter_sources,
                 Some(Builtin::CounterToggle) => &mut self.counter_toggle_sources,
                 None => {
-                    self.binding_sources |= button;
-                    // Only inspect literal jump tapes when recovering from damage;
-                    // ordinary gameplay needs only the existing binding identity.
-                    if self.binding_safety_jump
-                        && self
-                            .runtime_source(p, slot, self.runtime_choice_index(slot))
-                            .is_some_and(|s| is_single_jump_tape(&s.sequence()))
+                    // Validate only when roles change. An unfinished recipe
+                    // must not claim its physical button or suspend assists.
+                    let Some(sequence) = self.runtime_recipe_snapshot(
+                        p, slot, self.runtime_choice_index(slot),
+                    ) else { continue };
+                    if choices::is_blank(&sequence) || sequence.reaction.active()
+                        || crate::policies::reaction_rules::validate_response(sequence).is_err()
                     {
+                        continue;
+                    }
+                    self.recipe_sources |= button;
+                    self.binding_sources |= button;
+                    if self.binding_safety_jump && is_single_jump_tape(&sequence) {
                         self.single_jump_sources |= button;
                         self.builtin_consumed |= layout.binding_ownership(button);
                     }

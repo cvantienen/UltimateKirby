@@ -94,11 +94,26 @@ impl Contact {
                     };
                 }
                 if buttons & (MAPPER_X | MAPPER_Y) != 0 && !airborne {
-                    // A grounded jump needs native jump-squat timing before an aerial can be predicted.
-                    return Self {
-                        setup,
-                        ..Self::default()
-                    };
+                    // Only a simultaneous, unambiguous jump attack has a catalog
+                    // startup. Split jumps and directional mixups need more facts.
+                    let jump = buttons & (MAPPER_X | MAPPER_Y);
+                    let ready = observation.is_none_or(|(c, _)| {
+                        c.can_jump && !c.stopped
+                            && c.situation == crate::fighters::native_states::situation::GROUND
+                    });
+                    let startup = if ready && setup == 0. && jump.count_ones() == 1
+                        && buttons == (jump | MAPPER_A) && cstick == [0.; 2]
+                    {
+                        let name = match stick {
+                            [0., 0.] => Some("Nair"),
+                            [0., 1.] => Some("Uair"),
+                            [0., -1.] => Some("Dair"),
+                            _ => None,
+                        };
+                        name.and_then(|name| crate::fighters::fighter_data::fighter(kind)?
+                            .out_of_shield_startup(name))
+                    } else { None };
+                    return Self { setup, startup, ..Self::default() };
                 }
                 let grab = buttons & MAPPER_R != 0;
                 if grab || buttons & (MAPPER_A | MAPPER_B) != 0 || cstick != [0.; 2] {
@@ -313,8 +328,7 @@ impl Contact {
 
     pub(crate) fn projected_range(
         self,
-        own: [f32; 2],
-        velocity: [f32; 2],
+        context: &crate::shared::observations::gameplay::GameplayContext,
         enemy: Opponent,
         range: f32,
         height: f32,
@@ -330,12 +344,6 @@ impl Contact {
             || range < 0.
             || !height.is_finite()
             || height < 0.
-            || !own
-                .iter()
-                .chain(velocity.iter())
-                .chain(enemy.position.iter())
-                .chain(enemy.velocity.iter())
-                .all(|v| v.is_finite())
         {
             return false;
         }
@@ -347,23 +355,13 @@ impl Contact {
         {
             return false;
         }
-        let offset_at = |time| {
-            let vertical = if enemy.situation == crate::fighters::native_states::situation::AIR {
-                enemy.air_physics.map_or(enemy.velocity[1] * time, |air| {
-                    air.vertical_offset(enemy.velocity[1], time)
-                })
-            } else {
-                enemy.velocity[1] * time
-            };
-            [
-                enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * time,
-                enemy.position[1] - own[1] + vertical - velocity[1] * time,
-            ]
-        };
-        let offset = offset_at(frames);
+        use crate::shared::observations::trajectory::Motion;
+        let own = Motion::player(context);
+        let target = Motion::target(&enemy);
+        let Some(offset) = own.offset_to(target, frames) else { return false; };
         let earliest = self.earliest_startup.unwrap_or(startup);
         let first = self.setup + earliest + delay;
-        let early_offset = offset_at(first);
+        let Some(early_offset) = own.offset_to(target, first) else { return false; };
         offset[0].abs() <= range
             && offset[1].abs() <= height
             && early_offset[0].abs() <= range

@@ -295,3 +295,25 @@ fn cancelling_copy_drops_temporary_names_without_changing_recipes() {
     assert_eq!(e.copy_sources.capacity(), 0);
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
+
+#[test]
+fn jump_label_and_picker_follow_edited_duration() {
+    let mut e = RecipeEditor::default();
+    let mut source = Sequence::default();
+    source.len = 1;
+    source.actions[0] = key(MAPPER_X, 0., 0., 1);
+    e.ensure(KEY, source);
+    e.cursor = e.field_index(KEY, Field::Duration(0)).unwrap();
+    assert!(e.adjust(KEY, true));
+    assert!(!action_name(&e.recipes[&KEY], 0).contains("Short hop"));
+    assert!(e.adjust(KEY, true));
+    assert!(e.adjust(KEY, true));
+    assert_eq!(action_name(&e.recipes[&KEY], 0), "Full hop hold");
+    e.open_picker(KEY, 0);
+    let Some(Modal::Picker { group, item, .. }) = e.modal else { panic!() };
+    let kind = candidates(&e.recipes[&KEY], group)[item];
+    assert_eq!(PRESETS[kind].0, "Full hop hold");
+    let short = preset_kind(source.actions[0]).unwrap();
+    assert_eq!(e.apply_kind(KEY, 0, short), Some((true, true)));
+    assert_eq!(e.compiled(KEY).unwrap().actions(), source.actions());
+}

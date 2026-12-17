@@ -125,3 +125,61 @@ def test_remote_backup_failure_prevents_all_configuration_overwrites(tmp_path, m
     with pytest.raises(RuntimeError, match='Read-back verification failed'):
         transfer.commit(plan, tmp_path / 'backups')
     assert events == ['STOR ' + transfer.ACTIVE + '/configs.toml.workbench.bak']
+
+
+def test_explicit_direction_target_confirmation_required_before_connection():
+    from unittest.mock import patch
+    import sync_sequences as sync
+    with patch('sequence_transfer.connect') as connection:
+        for args in ([], ['--direction', 'repo-to-switch', '--target', 'switch1'],
+                     ['--direction', 'repo-to-switch', '--target', 'switch1', '--confirm']):
+            with pytest.raises(SystemExit):
+                sync.main(args)
+        connection.assert_not_called()
+
+
+def test_cli_preview_uses_saved_switch_route(tmp_path, monkeypatch):
+    import sync_sequences as sync
+    from unittest.mock import patch
+    monkeypatch.setenv("KIRBY_ASSIST_STATE_DIR", str(tmp_path))
+    (tmp_path / "preferences.json").write_text('{"switch2_host":"10.0.0.8","switch2_port":5100}')
+    with patch.object(transfer, "prepare") as prepare, patch.object(transfer, "commit") as commit:
+        sync.main(["--direction", "repo-to-switch", "--target", "switch2", "--dry-run"])
+        destination = prepare.call_args.args[1]
+        assert (destination.host, destination.port) == ("10.0.0.8", 5100)
+        commit.assert_not_called()
+
+
+def test_two_targets_recheck_before_any_write_and_skip_identical_files(tmp_path):
+    roots = [tmp_path / name for name in ('source', 'one', 'two')]
+    for i, root in enumerate(roots):
+        catalog(root, i == 0)
+    source, first, second = [transfer.Endpoint('local', str(root)) for root in roots]
+    backup = tmp_path / 'backups'
+    pair = transfer.SwitchPair(transfer.prepare_many(source, [first, second]))
+    assert [row['status'] for row in pair.details()['files']] == ['replace', 'unchanged'] * 2
+    original = (roots[1] / 'configs.toml').read_bytes()
+    (roots[2] / 'configs.toml').write_text('[menu]\nscale=85\n')
+    with pytest.raises(RuntimeError, match='Destination changed'):
+        transfer.commit(pair, backup)
+    assert (roots[1] / 'configs.toml').read_bytes() == original
+    assert not backup.exists()
+    fighter = roots[1] / 'fighters/kirby.toml'
+    before = fighter.stat()
+    plans = transfer.prepare_many(source, [first, second])
+    result = transfer.commit(transfer.SwitchPair(plans), backup)
+    assert len(result['destinations']) == 2
+    for item, root in zip(result['destinations'], roots[1:]):
+        assert item['verified']
+        assert (root / 'configs.toml').read_bytes() == (roots[0] / 'configs.toml').read_bytes()
+        assert not (Path(item['backup']) / 'before/fighters/kirby.toml').exists()
+    assert fighter.stat().st_mtime_ns == before.st_mtime_ns
+    assert fighter.stat().st_ino == before.st_ino
+
+
+def test_duplicate_switch_addresses_are_rejected_before_reading(tmp_path):
+    local = transfer.Endpoint('local', str(tmp_path))
+    switches = [transfer.Endpoint(name, transfer.ACTIVE, 5000, '192.168.1.7')
+                for name in ('switch1', 'switch2')]
+    with pytest.raises(ValueError, match='distinct'):
+        transfer.prepare_many(local, switches)

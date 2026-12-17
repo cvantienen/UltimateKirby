@@ -228,10 +228,10 @@ pub(super) unsafe fn observe(
             best = policy::prefer_incoming(config, best, attack);
         } else if !stopped && !scan.active {
             // Keep startup estimates available only if no live capsule threatens.
-            if let Some(attack) = policy::predicted_attack(geometry_config, origin, own_velocity,
+            if let Some(attack) = policy::predicted_attack_with_air(geometry_config, origin, own_velocity,
                 [reads.pos_x(enemy), reads.pos_y(enemy), game::pos_z(enemy)], velocity,
                 reads.fighter_kind(enemy), id, enemy_motion, enemy_status, enemy_frame,
-                reads.motion_rate(enemy)) {
+                reads.motion_rate(enemy), [air, enemy_air]) {
                 estimated = policy::prefer_incoming(config, estimated, attack);
             }
         }

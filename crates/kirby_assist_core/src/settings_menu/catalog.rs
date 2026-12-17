@@ -290,13 +290,13 @@ impl Catalog {
         match &self.mode {
             Mode::Closed => vec![],
             Mode::Actions(selected) => {
-                let mut lines = vec!["LIST MANAGER | Hold L + R3 for actions".into()];
+                let mut lines = vec!["Sequence library".into()];
                 for (i, label) in [
-                    "Rename option",
+                    "Rename sequence",
                     "Add blank option",
-                    "Duplicate current option",
-                    "Delete option...",
-                    "Save as startup default",
+                    "Duplicate sequence",
+                    "Delete sequence",
+                    "Set as default",
                 ]
                 .iter()
                 .take(if self.assist { 4 } else { 5 })
@@ -328,19 +328,9 @@ impl Catalog {
                     NamePicker::Terms => "Hold L: Up/Down chooses a predefined term",
                 }
                 .into(),
-                "Actions: Alphabet / term picker".into(),
-                "Actions: Insert character / erase character".into(),
-                "Actions: Save name or Back; then Save sequence in editor".into(),
+                "Name picker".into(),
             ],
-            Mode::Delete if self.assist => vec![
-                "DELETE THIS REACTION RULE?".into(),
-                "Actions: Confirm selected item to delete, Back to cancel".into(),
-            ],
-            Mode::Delete => vec![
-                "DELETE THIS OPTION FROM THE FIGHTER TOML FILE?".into(),
-                "Actions: Confirm selected item to delete, Back to cancel".into(),
-                "A backup is created before file replacement.".into(),
-            ],
+            Mode::Delete => vec!["Confirm deletion".into(), "Delete sequence".into()],
         }
     }
 }

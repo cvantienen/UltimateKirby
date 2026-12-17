@@ -25,10 +25,9 @@ def isolate_repository_sequence_sources(tmp_path, monkeypatch):
     monkeypatch.setattr(workbench.workbench_history, "ROOT", tmp_path)
     monkeypatch.setattr(workbench.upload_switch, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(workbench.upload_switch, "DEFAULT_RELEASE_ROOT", tmp_path.parent)
-    monkeypatch.setattr(workbench.upload_switch, "DEPLOYMENT_CONFIG", sequences)
 
 
 @pytest.fixture(autouse=True)
 def mock_runtime_semantics_for_workflow_units(monkeypatch):
     """Workflow fixtures are isolated; exact validator tests restore the runner."""
-    monkeypatch.setattr('sequence_validation.validate_semantics', lambda data, owner: None)
+    monkeypatch.setattr('sequence_validation.validate_semantics', lambda data, owner, **kwargs: None)

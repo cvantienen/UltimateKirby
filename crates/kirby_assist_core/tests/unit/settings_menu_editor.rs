@@ -236,10 +236,7 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     }
     assert_eq!(menu.revision, revision);
     tap(&mut menu, &p, MAPPER_Y);
-    assert!(
-        menu.save_requested,
-        "Save sequence works from tools too"
-    );
+    assert!(menu.save_requested, "Save sequence works from tools too");
     tap(&mut menu, &p, MAPPER_B); // Close tools first.
     assert!(menu.recipe_editing);
     tap(&mut menu, &p, MAPPER_B); // Then return to the page.
@@ -596,9 +593,8 @@ fn button_hold_duration_changes_only_the_input_hold() {
     assert_eq!(result.start_delay, 0);
     assert!(editor.lines(key).join("\n").contains("Hold input: 10f"));
 }
-/// Regression test for `full_sequence_panel_retains_all_moves_settings_and_exact_focus`.
 #[test]
-fn full_sequence_panel_retains_all_moves_settings_and_exact_focus() {
+fn only_the_focused_step_expands_and_preview_keeps_all_settings() {
     let mut sequence = RecipeEditor::custom();
     sequence.len = 32;
     sequence.actions.fill(key(MAPPER_A, 0.5, -0.25, 4));
@@ -611,20 +607,22 @@ fn full_sequence_panel_retains_all_moves_settings_and_exact_focus() {
         .unwrap(); // Exact field, independent of added settings.
     let panel = editor.panel(key, true);
     let body = panel.body.join("\n");
-    assert!(body.contains("01  "));
-    assert!(body.contains("32  "));
-    assert_eq!(body.matches("Hold input: 4f").count(), 32);
-    assert_eq!(body.matches("Left X: 50%").count(), 32);
-    assert_eq!(body.matches("Left Y: -25%").count(), 32);
+    for step in 1..=32 {
+        assert!(body.contains(&format!("{step:02}  ")));
+    }
+    let settings = ["Hold input: 4f", "Left X: 50%", "Left Y: -25%"];
+    for field in settings {
+        assert_eq!(body.matches(field).count(), 1);
+    }
     let focused = &panel.body[panel.focus.unwrap()];
     assert!(focused.contains("[Delay: 0f]"));
     assert!(panel.header.iter().any(|s| s.contains("STEP 32 / 32")));
     let preview = editor.panel(key, false);
     assert!(preview.focus.is_none());
-    assert!(
-        preview.body.len() < panel.body.len(),
-        "only the focused step expands its settings"
-    );
+    let preview_body = preview.body.join("\n");
+    for field in settings {
+        assert_eq!(preview_body.matches(field).count(), 32);
+    }
 }
 /// Regression test for `numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state`.
 #[test]
@@ -1034,30 +1032,114 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
 }
 
 #[test]
-fn selected_editor_field_explains_units_adjustment_and_game_limits() {
+fn editor_fields_keep_units_without_explanatory_tooltips() {
     let recipe = Recipe::new(Sequence::default());
-    let delay = recipe_panel(&recipe, &fields(&recipe), Some(Field::Start), false, None)
-        .header
-        .join(" ");
-    assert!(delay.contains("frames after recognition"));
-    assert!(delay.contains("Increase for a later response"));
-    assert!(delay.contains("Move startup is separate"));
-    let range = recipe_panel(
-        &recipe,
-        &fields(&recipe),
-        Some(Field::Reaction(1)),
-        false,
-        None,
-    )
-    .header
-    .join(" ");
-    assert!(range.contains("world units"));
-    assert!(range.contains("decrease to require closer"));
-    assert!(range.contains("does not extend hitboxes"));
+    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Start), false, None);
+    assert!(panel.body[panel.focus.unwrap()].contains("frames"));
+    assert_eq!(panel.header.len(), 2, "step title and timing only");
+    assert!(panel.header.iter().all(|line| !line.contains("Increase")));
 }
 
 impl RecipeEditor {
     pub fn lines(&self, key: (usize, usize)) -> Vec<String> {
         self.panel(key, true).into_lines()
+    }
+}
+
+#[test]
+fn tap_and_sequence_settings_survive_save_and_reload() {
+    use crate::sequence_config::{persist, Catalog};
+    let text = "[kirby.x.test]\nstart_delay=0\ntimeout=300\nactions=tap:a:0:0:3:11:120, chase_if_far:80:1:14, face:opponent\n";
+    let original = Catalog::parse(text).unwrap().entries()[0].sequence;
+    let key = (5, 0);
+    let mut editor = RecipeEditor::default();
+    editor.ensure(key, original);
+    for field in [
+        Field::TapButtons(0),
+        Field::TapHold(0),
+        Field::Gap(1),
+        Field::GroundOnly,
+        Field::GroundOnly,
+        Field::GroundOnly,
+        Field::Timeout,
+        Field::SpatialTimeout,
+    ] {
+        editor.cursor = fields(&editor.recipes[&key])
+            .iter()
+            .position(|f| *f == field)
+            .unwrap();
+        assert!(editor.adjust(key, true), "{field:?}");
+    }
+    let edited = editor.compiled(key).unwrap();
+    assert!(matches!(
+        edited.actions[0],
+        Action::Tap {
+            buttons: MAPPER_B,
+            hold: 4,
+            gap: 11,
+            frames: 120,
+            ..
+        }
+    ));
+    assert!(matches!(edited.actions[1], Action::Chase { gap: 81., .. }));
+    assert!(edited.ground_only);
+    assert_eq!(edited.timeout, original.timeout + 1);
+    assert_eq!(edited.spatial_timeout, original.spatial_timeout + 1);
+    let saved = persist::update(text, 6, PresetSlot::X, "test", edited, false).unwrap();
+    assert_eq!(
+        Catalog::parse(&saved).unwrap().entries()[0].sequence,
+        edited
+    );
+}
+
+#[test]
+fn every_preset_has_unique_labeled_fields_that_respond_to_edits() {
+    for &(name, action) in PRESETS {
+        let mut sequence = Sequence::default();
+        sequence.len = 1;
+        sequence.actions[0] = action;
+        let recipe = Recipe::new(sequence);
+        let fs = fields(&recipe);
+        for (index, &field) in fs.iter().enumerate() {
+            assert!(!fs[..index].contains(&field), "{name}: {field:?}");
+            assert!(!field_value(&recipe, field).is_empty(), "{name}: {field:?}");
+            if matches!(field, Field::Buttons(_) | Field::Kind(_)) {
+                continue; // These fields open pickers.
+            }
+            assert!(
+                [true, false].into_iter().any(|up| {
+                    let mut next = recipe.clone();
+                    adjust_field(&mut next, field, up, false)
+                        && field_value(&next, field) != field_value(&recipe, field)
+                }),
+                "{name}: {field:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn distance_measurement_roundtrips_without_changing_limit_or_wait() {
+    use crate::sequence_config::{persist, Catalog};
+    for comparison in ["within", "outside"] {
+        let text =
+            format!("[kirby.x.test]\nstart_delay=0\nactions=check:enemy_{comparison}:17:6,grab\n");
+        let mut editor = RecipeEditor::default();
+        let key = (5, 0);
+        editor.ensure(key, Catalog::parse(&text).unwrap().entries()[0].sequence);
+        editor.cursor = fields(&editor.recipes[&key])
+            .iter()
+            .position(|f| *f == Field::Measure(0))
+            .unwrap();
+        for axis in ["y_", "next_x_", ""] {
+            assert!(editor.adjust(key, true));
+            let edited = editor.compiled(key).unwrap();
+            let saved = persist::update(&text, 6, PresetSlot::X, "test", edited, false).unwrap();
+            assert!(saved.contains(&format!("check:enemy_{axis}{comparison}:17:6")));
+            assert_eq!(
+                Catalog::parse(&saved).unwrap().entries()[0].sequence,
+                edited
+            );
+        }
     }
 }

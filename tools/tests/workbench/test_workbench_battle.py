@@ -758,3 +758,69 @@ def test_library_skips_invalid_entries_and_checks_archive_identity(tmp_path):
     logs.path(identity).write_bytes(recording(samples=3))
     with pytest.raises(ValueError, match='archive ID'):
         BattleLogs(app(tmp_path)).get(identity)
+
+
+def test_switch_report_and_match_catalog_survive_restart_and_duplicate_import(tmp_path):
+    name = 'battle_2026-12-16_08-30-40_UTC_match-7_stage-2_0m00s_ended.bin'
+    report = (b'generation=7\nretained_observations=3\nomitted_observations=0\ncapture_gaps=0\n'
+              b'gap_microseconds=0\nbuffer_full_drops=0\nincomplete_fighter_states=2\n')
+
+    class FTP:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cwd(self, path): assert path == '/ultimate/kirby_assist/battle_logs'
+        def retrlines(self, command, receive):
+            for suffix in ('', '.quality.txt', '.tmp', '.quality.txt.tmp'):
+                receive(name + suffix)
+        def retrbinary(self, command, receive):
+            receive({'RETR ' + name: recording(), 'RETR ' + name + '.quality.txt': report}[command])
+
+    logs = BattleLogs(app(tmp_path, False))
+    logs.words = {'fighters': {6: 'Kirby'}}
+    with patch('sequence_transfer.connect', return_value=FTP()):
+        listing = logs.perform({'operation': 'list', 'target': 'switch2'})
+        assert listing['files'] == listing['reports'] == [name]
+        result = logs.perform({'operation': 'download', 'target': 'switch2', 'name': name, 'include_report': True})
+    logs.perform({'operation': 'import', 'name': 'Local match 7.bin', 'content': base64.b64encode(recording()).decode()})
+    reopened = BattleLogs(app(tmp_path))
+    entry, = reopened.library()['logs']
+    assert entry['sources'] == [{'name': 'Local match 7.bin', 'target': None}, {'name': name, 'target': 'switch2'}]
+    assert entry['finish'] == 'Ended' and entry['stage'] == 2 and entry['fighters'] == ['Kirby']
+    assert entry['has_report'] and 'quality' not in entry
+    assert reopened.get(result['id'])['summary']['quality']['incomplete_fighter_states'] == '2'
+    assert reopened.read_raw(result['id']) == recording()
+
+
+def test_mismatched_report_does_not_discard_valid_binary(tmp_path):
+    logs = BattleLogs(app(tmp_path))
+    result = logs.archive(recording(), report=b'generation=123\nretained_observations=3\n')
+    assert 'quality' not in result['summary']
+    assert any('mismatched' in warning for warning in result['summary']['warnings'])
+    assert logs.read_raw(result['id']) == recording()
+    logs.path(result['id']).write_bytes(b'bad')
+    with pytest.raises(ValueError, match='archive ID'):
+        logs.read_raw(result['id'])
+
+
+def test_legacy_archive_header_and_lazy_fighter_index(tmp_path):
+    logs = BattleLogs(app(tmp_path))
+    identity = logs.archive(recording())['id']
+    logs.path(identity).with_suffix('.catalog.json').unlink()
+    reopened = BattleLogs(app(tmp_path))
+    entry, = reopened.library()['logs']
+    assert entry['generation'] == '7' and entry['duration_us'] == 33334
+    reopened.words = {'fighters': {6: 'Kirby'}}
+    reopened.get(identity)
+    assert reopened.library()['logs'][0]['fighters'] == ['Kirby']
+
+
+def test_local_report_import_and_missing_quality_fields(tmp_path):
+    logs = BattleLogs(app(tmp_path))
+    raw = recording()
+    request = dict(operation='import', content=base64.b64encode(raw).decode(), name='example.bin',
+                   report='generation=7\nretained_observations=3\nomitted_observations=0\n'
+                          'capture_gaps=0\ngap_microseconds=0\nbuffer_full_drops=0\n')
+    result = logs.perform(request)
+    assert result['summary']['quality']['generation'] == '7'
+    with pytest.raises(ValueError, match='8 KiB'):
+        logs.perform({**request, 'report': 'x' * 8193})

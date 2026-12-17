@@ -13,6 +13,7 @@ use adjustments::direction;
 use adjustments::{adjust_field, direction_mut, frames, frames_mut, scalar};
 #[path = "editor/commands.rs"]
 mod commands;
+pub(super) use commands::TOOLS;
 #[path = "editor/presentation.rs"]
 mod presentation;
 pub use presentation::Field as RecipeField;
@@ -30,6 +31,13 @@ const fn key(buttons: u32, x: f32, y: f32, frames: u8) -> Action {
         relative: true,
     }
 }
+/// Host workbench picker uses exactly the actions offered by the in-game editor.
+pub fn action_presets() -> impl Iterator<Item = (&'static str, &'static str, Action)> {
+    PRESETS.iter().filter_map(|&(name, action)| {
+        (action != Action::Empty).then(|| (commands::GROUPS[commands::group(action)], name, action))
+    })
+}
+
 const fn check(condition: Condition, value: f32) -> Action {
     Action::Check {
         condition,
@@ -110,10 +118,6 @@ const PRESETS: &[(&str, Action)] = &[
         },
     ),
     ("Wait for shield hit", Action::ShieldUntilBlock(90)),
-    (
-        "Check opponent distance",
-        Action::Range(RangeCheck::Verify(10.)),
-    ),
     (
         "Check fighter grab reach",
         Action::Range(RangeCheck::FighterGrabRange),
@@ -207,6 +211,9 @@ const PRESETS: &[(&str, Action)] = &[
 const TAP_BUTTONS: &[(u32, [f32; 2], &str)] = &[
     (MAPPER_A, [0., 0.], "A"),
     (MAPPER_B, [0., 0.], "B"),
+    (MAPPER_X, [0., 0.], "Jump"),
+    (MAPPER_R, [0., 0.], "Grab"),
+    (MAPPER_ZR, [0., 0.], "Shield"),
     (MAPPER_A, [0.6, 0.], "Forward tilt"),
     (MAPPER_A, [0., 0.6], "Up tilt"),
     (MAPPER_A, [0., -0.6], "Down tilt"),
@@ -247,15 +254,20 @@ fn same_preset_shape(action: Action, preset: Action) -> bool {
                 buttons,
                 stick,
                 relative,
-                ..
+                frames,
             },
             Action::Input {
                 buttons: preset_buttons,
                 stick: preset_stick,
                 relative: preset_relative,
-                ..
+                frames: preset_frames,
             },
-        ) => buttons == preset_buttons && stick == preset_stick && relative == preset_relative,
+        ) => {
+            buttons == preset_buttons
+                && stick == preset_stick
+                && relative == preset_relative
+                && (buttons != MAPPER_X || frames == preset_frames)
+        }
         (
             Action::Approach {
                 airborne: action_airborne,
@@ -275,7 +287,8 @@ fn same_preset_shape(action: Action, preset: Action) -> bool {
                 condition: preset_condition,
                 ..
             },
-        ) => action_condition == preset_condition,
+        ) => action_condition == preset_condition
+            || action_condition.distance_choices().is_some_and(|choices| choices.contains(&preset_condition)),
         (
             Action::IfFacingLedge { away: action_away },
             Action::IfFacingLedge { away: preset_away },
@@ -472,20 +485,41 @@ impl Recipe {
         Some(result)
     }
 }
-/// Gets the action name result.
+// Button, axis and duration edits can turn one preset into another.
+fn current_preset(r: &Recipe, i: usize) -> Option<usize> {
+    let kind = r.kinds[i];
+    let action = r.sequence.actions[i];
+    if PRESETS.get(kind).is_some_and(|(_, preset)| same_preset_shape(action, *preset)) {
+        Some(kind)
+    } else {
+        preset_kind(action)
+    }
+}
+
+fn distance_measure(condition: Condition) -> &'static str {
+    match condition {
+        Condition::EnemyYWithin | Condition::EnemyYOutside => "Y",
+        Condition::EnemyNextXWithin | Condition::EnemyNextXOutside => "predicted X (+1f)",
+        _ => "X",
+    }
+}
+
 fn action_name(r: &Recipe, i: usize) -> String {
     let action = r.sequence.actions[i];
-    if let Some((name, preset)) = PRESETS.get(r.kinds[i]) {
-        let same = match (action, *preset) {
-            (Action::Input { .. }, Action::Input { .. }) => same_preset_shape(action, *preset),
-            (Action::Controller { .. }, _) => false,
-            _ => true,
-        };
-        if same {
-            return (*name).into();
+    if let Action::Check { condition, .. } = action {
+        if condition.has_distance() {
+            let comparison = if condition.is_max_distance() {
+                "within (<=)"
+            } else {
+                "at least (>=)"
+            };
+            return format!("Check: enemy {} distance {comparison}", distance_measure(condition));
         }
     }
-    describe_action(action)
+    match current_preset(r, i) {
+        Some(kind) if !matches!(action, Action::Controller { .. }) => PRESETS[kind].0.into(),
+        _ => describe_action(action),
+    }
 }
 /// `INPUT_BUTTONS` is a configuration value used by the Smash runtime.
 const INPUT_BUTTONS: &[(u32, &str)] = &[
@@ -653,6 +687,7 @@ fn describe_action(action: Action) -> String {
         }
         Action::ElseFacing => "Otherwise (instant facing branch)".into(),
         Action::ShieldUntilManual => "Shield until manual takeover (saved input)".into(),
+        Action::Range(RangeCheck::Verify(_)) => "Check opponent distance".into(),
         Action::Range(RangeCheck::Ignore) => "Skip range check (saved input)".into(),
         Action::OpponentInput {
             buttons,
@@ -746,6 +781,10 @@ impl RecipeEditor {
         self.limited = false;
         self.last_edit = None;
     }
+    pub(super) fn last_change(&self) -> Option<&str> {
+        self.last_edit.as_deref()
+    }
+
     pub fn edited(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|r| r.modified)
     }
@@ -800,6 +839,7 @@ impl RecipeEditor {
                 field,
                 Field::Kind(_)
                     | Field::ShieldHold(_)
+                    | Field::Measure(_)
                     | Field::Direction(_)
                     | Field::TapButtons(_)
                     | Field::WhileHeld
@@ -866,29 +906,22 @@ impl RecipeEditor {
                 return panel;
             }
         }
+        self.fields_panel(key, editing)
+    }
+
+    pub(super) fn fields_panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
         let Some(r) = self.recipes.get(&key) else {
             return super::RecipePanel::default();
         };
         let fs = fields(r);
         let cursor = self.cursor.min(fs.len() - 1);
-        let mut panel = recipe_panel(
+        recipe_panel(
             r,
             &fs,
             editing.then_some(fs[cursor]),
             self.limited,
             self.last_edit.as_deref(),
-        );
-        if editing {
-            panel.header.push(format!(
-                "Field {} / {} | * marks an unsaved slot",
-                cursor + 1,
-                fs.len()
-            ));
-            panel
-                .footer
-                .push("Hold L: Up/Down select field, Left/Right edit | R3 actions".into());
-        }
-        panel
+        )
     }
 }
 

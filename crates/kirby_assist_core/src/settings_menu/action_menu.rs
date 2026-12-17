@@ -9,83 +9,150 @@ const PAGE_ACTIONS: [&str; MenuSelection::TRAINING_CATEGORIES.len()] = [
     "Go to Battle logs",
 ];
 
-const ASSIST_GROUPS: [(&str, MenuRow); 6] = [
-    ("Jump to shield punishes", MenuRow::OutOfShield),
-    ("Jump to defense", MenuRow::GrabDodge),
-    ("Jump to ledge and spacing", MenuRow::HeldLedge),
-    ("Jump to damage and escape", MenuRow::AutoTech),
-    ("Jump to follow-ups", MenuRow::ComboAssist),
-    ("Jump to movement", MenuRow::TiltTurn),
+const SEQUENCE_ACTIONS: [&str; 5] = [
+    "Rename sequence", "New sequence", "Duplicate sequence", "Delete sequence", "Set as default",
 ];
 
 impl MenuSelection {
-    fn assist_group_jumps(&self) -> impl Iterator<Item = (&'static str, MenuRow)> + '_ {
-        let browsing = self.training_categories_active && self.training_category == 2
-            && !self.training_tab_focus && !self.recipe_editing && !self.mode_rule_list && !self.managing();
-        ASSIST_GROUPS.into_iter().filter(move |&(_, row)| browsing && row != self.row && self.row_visible(row))
-    }
-
+    // Page links belong to the main pages. Editors expose only local commands.
     pub fn menu_actions(&self) -> Vec<&'static str> {
-        let mut actions = vec!["Return to page"];
-        if self.managing() || self.recipe_editing || self.mode_rule_list {
+        let mut actions = Vec::new();
+        if self.managing() {
+            if self.rename_presentation().is_some() {
+                actions.extend([
+                    "Save name",
+                    "Insert character",
+                    "Confirm selected item / erase character",
+                    "Alphabet / term picker",
+                ]);
+            } else if self
+                .catalog
+                .as_ref()
+                .is_some_and(|c| matches!(c.mode, catalog::Mode::Delete))
+            {
+                // Never select a destructive operation by default.
+                return vec!["Back", "Confirm selected item / erase character"];
+            } else {
+                self.append_page_actions(&mut actions);
+                return actions;
+            }
             actions.push("Back");
-        }
-        if self.editing_allowed() && !self.assist_rule_page() && !self.recipe_editing && !self.managing() {
-            actions.push("Open rule list");
-        }
-        if self.battle_logs_page() {
-            self.append_page_actions(&mut actions);
             return actions;
         }
-        if self.appearance_page() {
-            actions.extend(["Restore appearance defaults", "Save appearance"]);
-        } else if self.tuning_page {
-            actions.extend(["Restore selected setting", "Save fighter settings"]);
-        } else if self.editing_allowed() {
-            if self.managing() {
-                actions.push("Confirm selected item / erase character");
-                if self.catalog.as_ref().is_some_and(|catalog| matches!(catalog.mode, catalog::Mode::Name { .. })) {
-                    actions.extend(["Insert character", "Save name", "Alphabet / term picker"]);
-                }
-            } else if self.mode_rule_list {
-                actions.push("Confirm focused item");
-            } else if self.recipe_editing {
-                if self.preview_allowed() {
-                    actions.push("Test / stop sequence");
-                }
-                actions.push("Save sequence");
-                if self.editor.as_ref().is_some_and(|editor| editor.command_active()) {
-                    actions.push("Confirm focused item");
-                } else {
-                    actions.extend(["Previous step", "Next step", "Step tools"]);
+        if self.mode_rule_list {
+            return vec!["Back"];
+        }
+        if self.recipe_editing && self.editor.as_ref().is_some_and(|e| e.command_active()) {
+            return vec!["Confirm focused item", "Back"];
+        }
+        if self.tuning_page {
+            actions.extend(["Save fighter settings", "Restore selected setting"]);
+        } else if self.editing_allowed() && !self.appearance_page() && !self.battle_logs_page() {
+            if let Some(slot) = self.row.slot() {
+                let has_steps = self
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.has((slot as usize, self.choices[slot as usize])));
+                if self.recipe_editing {
+                    // A fixed button action has no editable steps or user-owned name.
+                    if !has_steps && !self.assist_rule_page() {
+                        return vec!["Save sequence", "New sequence", "Back"];
+                    }
+                    actions.push("Save sequence");
+                    if self.preview_allowed() && has_steps {
+                        actions.push("Test / stop sequence");
+                    }
+                    actions.push("Back");
                     if self.assist_rule_page() {
                         actions.extend(["Rename rule", "Delete rule"]);
                     } else {
-                        actions.push("Manage recipe");
+                        actions.extend_from_slice(&SEQUENCE_ACTIONS);
                     }
+                    if has_steps {
+                        actions.extend(["Previous step", "Next step"]);
+                        actions.extend_from_slice(editor::TOOLS);
+                    }
+                    return actions;
                 }
-            } else if self.row.slot().is_some() {
-                actions.extend(["Edit sequence", "Manage recipe", "Save sequence"]);
+                actions.extend(["Edit sequence", "New sequence"]);
                 if self.preview_allowed() {
                     actions.push("Test / stop sequence");
                 }
             }
+            if matches!(
+                self.row,
+                MenuRow::RollRules
+                    | MenuRow::GrabDodge
+                    | MenuRow::OutOfShield
+                    | MenuRow::AutoGrab
+                    | MenuRow::ShieldBackup
+            ) || self.row.slot().is_some()
+            {
+                actions.push("Open rule list");
+            }
         }
-        if Self::page_link(self.row) && !self.tuning_page {
-            actions.push("Open selected page");
-        }
-        if !self.assist_rule_page() && self.focused_assistance_editable() {
-            actions.push("Change focused field");
-        }
-        actions.extend(self.assist_group_jumps().map(|(label, _)| label));
         self.append_page_actions(&mut actions);
         actions
     }
 
+    pub(in crate::settings_menu) fn action_label(&self, action: &'static str) -> &'static str {
+        match action {
+            "Open rule list" => match self.row {
+                MenuRow::GrabDodge => "Go to grab dodge rules",
+                MenuRow::OutOfShield | MenuRow::AutoGrab | MenuRow::ShieldBackup => {
+                    "Go to shield rules"
+                }
+                _ => "Go to reaction rules",
+            },
+            "Edit sequence" => "Open Sequence Editor",
+            "Save sequence" if self.row.slot().is_some_and(|slot| {
+                !self.editor.as_ref().is_some_and(|editor| editor.has((slot as usize, self.choices[slot as usize])))
+            }) => "Save as startup default",
+            "Set as default" => "Set startup default",
+            "New sequence" => "Create sequence",
+            "Test / stop sequence" if self.preview_slot.is_some() => "Stop test",
+            "Test / stop sequence" => "Test sequence",
+            "Confirm selected item / erase character" if self.rename_presentation().is_some() => {
+                "Erase character"
+            }
+            "Confirm selected item / erase character"
+                if self
+                    .catalog
+                    .as_ref()
+                    .is_some_and(|c| matches!(c.mode, catalog::Mode::Delete)) =>
+            {
+                "Confirm deletion"
+            }
+            "Confirm selected item / erase character" => "Confirm selection",
+            "Confirm focused item" => self
+                .editor
+                .as_ref()
+                .map_or("Apply selection", |e| e.confirm_label()),
+            "Alphabet / term picker"
+                if self
+                    .rename_presentation()
+                    .is_some_and(|(_, _, p)| p == "Alphabet") =>
+            {
+                "Use move names"
+            }
+            "Alphabet / term picker" => "Use alphabet",
+            "Back" if self.managing() => "Cancel",
+            "Back" if self.mode_rule_list => "Close editor",
+            "Back" if self.editor.as_ref().is_some_and(|e| e.command_active()) => "Return to sequence",
+            "Back" if self.assist_rule_page() => "Choose another rule",
+            "Back" => "Close editor",
+            other => other,
+        }
+    }
+
     fn append_page_actions(&self, actions: &mut Vec<&'static str>) {
-        actions.extend(Self::PAGE_ORDER.into_iter()
-            .filter(|&page| page != self.training_category)
-            .map(|page| PAGE_ACTIONS[page as usize]));
+        let current = self.current_page();
+        actions.extend(
+            Self::PAGE_ORDER
+                .into_iter()
+                .filter(|&page| page != current)
+                .map(|page| PAGE_ACTIONS[page as usize]),
+        );
     }
 
     pub(super) fn page_cycle_input(&mut self, s: &Sample) -> Option<u32> {
@@ -105,15 +172,21 @@ impl MenuSelection {
             return None;
         }
         if let Some(cursor) = self.menu_action_cursor {
-            let actions = self.menu_actions();
             let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
             if vertical && (s.pad_pressed() || repeat) {
-                self.menu_action_cursor = Some(cycle(cursor, actions.len(), s.pad == DPAD_DOWN));
+                let count = self.menu_actions().len();
+                self.menu_action_cursor = Some(cycle(cursor, count, s.pad == DPAD_DOWN));
+                self.content_changed();
+            } else if s.pad == DPAD_LEFT && s.pad_pressed() {
+                self.menu_action_cursor = None;
                 self.content_changed();
             } else if s.pad == DPAD_RIGHT && s.pad_pressed() {
+                let actions = self.menu_actions();
                 self.menu_action_cursor = None;
-                self.activate_menu_action(presets, s, actions[cursor.min(actions.len() - 1)]);
+                if let Some(action) = actions.get(cursor) {
+                    self.activate_menu_action(presets, s, action);
+                }
                 self.content_changed();
             }
         } else {
@@ -131,6 +204,15 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
+        if Self::page_link(self.row)
+            && !self.tuning_page
+            && !self.training_tab_focus
+            && s.pad == DPAD_RIGHT
+            && s.pad_pressed()
+        {
+            self.open_page(self.row);
+            return Some(s.consume(MAPPER_L));
+        }
         if self.battle_logs_page() && !self.training_tab_focus {
             let vertical = matches!(s.pad, DPAD_UP | DPAD_DOWN);
             let horizontal = matches!(s.pad, DPAD_LEFT | DPAD_RIGHT);
@@ -146,7 +228,9 @@ impl MenuSelection {
             } else if vertical && (s.pad_pressed() || repeat) {
                 let previous = self.battle_log_scroll;
                 self.battle_log_scroll = if s.pad == DPAD_DOWN {
-                    previous.saturating_add(1).min(Self::BATTLE_LOG_SCROLL_STEPS)
+                    previous
+                        .saturating_add(1)
+                        .min(Self::BATTLE_LOG_SCROLL_STEPS)
                 } else {
                     previous.saturating_sub(1)
                 };
@@ -160,7 +244,8 @@ impl MenuSelection {
             let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
             if vertical && (s.pad_pressed() || repeat) {
-                self.training_category = Self::adjacent_page(self.training_category, s.pad == DPAD_DOWN);
+                self.training_category =
+                    Self::adjacent_page(self.training_category, s.pad == DPAD_DOWN);
                 self.content_changed();
             }
             return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
@@ -169,30 +254,48 @@ impl MenuSelection {
             return None;
         }
         if self.managing() {
+            if s.pad_pressed()
+                && self
+                    .catalog
+                    .as_ref()
+                    .is_some_and(|c| matches!(c.mode, catalog::Mode::Actions(_)))
+            {
+                let action = match s.pad {
+                    DPAD_RIGHT => Some("Confirm selected item / erase character"),
+                    DPAD_LEFT => Some("Back"),
+                    _ => None,
+                };
+                if let Some(action) = action {
+                    self.activate_menu_action(presets, s, action);
+                    self.content_changed();
+                    return Some(s.consume(MAPPER_L));
+                }
+            }
             return Some(self.manage_page_input(presets, s));
         }
-        if self.recipe_editing && self.editor.as_ref().is_some_and(|editor| editor.command_active()) {
+        if self.recipe_editing
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.command_active())
+        {
             return self.editor_command_input(presets, s);
         }
         None
     }
 
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, s: &Sample, action: &str) {
-        if let Some(category) = PAGE_ACTIONS.iter().position(|candidate| *candidate == action) {
+        if let Some(category) = PAGE_ACTIONS
+            .iter()
+            .position(|candidate| *candidate == action)
+        {
             self.set_training_category(category as u8);
-            return;
-        }
-        let group = self.assist_group_jumps().find(|(label, _)| *label == action);
-        if let Some((_, row)) = group {
-            self.row = row;
-            self.hold.reset();
-            self.content_changed();
             return;
         }
         let mut command = *s;
         command.pad = 0;
         let button = match action {
-            "Back" | "Manage recipe" => MAPPER_B,
+            "Back" => MAPPER_B,
             "Restore selected setting" | "Insert character" => MAPPER_X,
             "Save fighter settings" | "Save name" => MAPPER_Y,
             _ => MAPPER_A,
@@ -200,7 +303,6 @@ impl MenuSelection {
         command.buttons = MAPPER_L | button;
         command.pressed = button;
         match action {
-            "Return to page" => {}
             "Confirm focused item" if self.mode_rule_list => {
                 self.confirm_mode_rule(presets);
             }
@@ -217,7 +319,8 @@ impl MenuSelection {
                 self.editor_command_input(presets, &command);
             }
             "Back" if self.managing() => {
-                self.manage_page_input(presets, &command);
+                self.catalog_mut().close();
+                self.hold.reset();
             }
             "Back" if self.mode_rule_list => {
                 self.show_quick();
@@ -227,54 +330,57 @@ impl MenuSelection {
                 self.show_quick();
             }
             "Back" => self.set_training_category(self.training_category),
-            "Restore appearance defaults" => {
-                self.appearance = Appearance::default();
-                self.appearance_status = Some("Defaults restored - select Save appearance".into());
-            }
-            "Save appearance" => self.appearance_save_requested = true,
             "Restore selected setting" | "Save fighter settings" => {
                 self.tuning_input(&command);
             }
-            "Edit sequence" if s.allow_editing => {
-                if !self.recipe_editing {
-                    self.quick_menu = false;
-                    if let Some(slot) = self.row.slot() {
-                        self.open_editor(presets, slot);
-                    }
-                }
-            }
             "Open rule list" => self.open_mode_list(self.row),
-            "Manage recipe" | "Confirm selected item / erase character" | "Insert character"
+            "Confirm selected item / erase character"
+            | "Insert character"
             | "Save name" => {
                 self.manage_page_input(presets, &command);
             }
             "Test / stop sequence" if self.preview_allowed() => {
                 self.toggle_recipe_test(presets);
             }
-            "Save sequence" if s.allow_editing => {
+            "Edit sequence" | "Save sequence" if s.allow_editing => {
+                let Some(slot) = self.row.slot() else { return };
                 if !self.recipe_editing {
-                    self.quick_menu = false;
-                    if let Some(slot) = self.row.slot() {
-                        self.open_editor(presets, slot);
-                    }
+                    self.open_editor(presets, slot);
                 }
-                self.request_recipe_save(presets);
+                if action == "Save sequence" && self.recipe_editing {
+                    self.request_recipe_save(presets);
+                }
             }
             "Rename rule" => self.open_rule_rename(presets),
             "Delete rule" => self.open_rule_delete(),
-            "Change focused field" => self.toggle_focused_assistance(),
-            "Step tools" | "Previous step" | "Next step" => {
-                if let Some(slot) = self.row.slot() {
-                    let key = (slot as usize, self.choices[slot as usize]);
-                    if let Some(editor) = self.editor.as_mut() {
-                        if action == "Step tools" {
-                            editor.open_step_tools(key);
-                        } else {
-                            editor.jump_step(key, action == "Next step");
-                        }
-                        self.hold.reset();
+            name if s.allow_editing && SEQUENCE_ACTIONS.contains(&name) => {
+                let Some(slot) = self.row.slot() else { return };
+                if self.assist_rule_page() { return; }
+                let index = SEQUENCE_ACTIONS.iter().position(|&a| a == name).unwrap();
+                if !self.recipe_editing {
+                    self.open_editor(presets, slot);
+                }
+                if self.recipe_editing {
+                    // Reuse validation and draft handling without entering a library screen.
+                    self.changed();
+                    self.catalog_mut().mode = catalog::Mode::Actions(index);
+                    self.manage_page_input(presets, &command);
+                }
+            }
+            name if s.allow_editing && self.recipe_editing && !self.managing() => {
+                let Some(slot) = self.row.slot() else { return };
+                let key = (slot as usize, self.choices[slot as usize]);
+                let Some(editor) = self.editor.as_mut() else { return };
+                if matches!(name, "Previous step" | "Next step") {
+                    editor.jump_step(key, name == "Next step");
+                } else if let Some(edited) = editor.apply_tool(key, name) {
+                    let copied = self.service_editor_requests(presets, key);
+                    if edited || copied {
+                        self.recipes_edited("Unsaved sequence");
+                        self.changed();
                     }
                 }
+                self.hold.reset();
             }
             "Alphabet / term picker" => {
                 command.buttons = MAPPER_L | MAPPER_ZL;
@@ -304,7 +410,6 @@ impl MenuSelection {
 #[cfg(test)]
 #[path = "../../tests/unit/settings_menu_input_commands.rs"]
 mod test_helpers;
-
 
 #[cfg(test)]
 #[test]
