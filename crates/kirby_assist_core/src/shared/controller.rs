@@ -2,7 +2,7 @@
 
 pub mod action_owner {
     //! One committed action owner, independent of controller polling frequency.
-    //! Priority admits new work; only native safety interrupts a committed tape.
+    //! Mode rules govern admission and explicit handoffs.
     //! Explicit cancellation and completion release both input and decision locks.
     use super::mode_rules::ModeRules;
     use crate::shared::observations::gameplay::ControllerOutput;
@@ -16,39 +16,12 @@ pub mod action_owner {
         )
     }
 
-    /// The owner of a committed action,
-    /// determining which gameplay source controls the input.
+    /// Discriminants are stable trace bits. Priority lives in mode_rules::feature.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(u8)]
     pub enum Owner {
-        /// `Safety` option in the `Owner` Smash policy state.
-        Safety,
-        /// `GrabDodge` option in the `Owner` Smash policy state.
-        GrabDodge,
-        /// `OptionRead` option in the `Owner` Smash policy state.
-        OptionRead,
-        /// `Trip` option in the `Owner` Smash policy state.
-        Trip,
-        /// `Fair` option in the `Owner` Smash policy state.
-        Fair,
-        /// `Trump` option in the `Owner` Smash policy state.
-        Trump,
-        /// `Ledge` option in the `Owner` Smash policy state.
-        Ledge,
-        /// `RollRead` option in the `Owner` Smash policy state.
-        RollRead,
-        /// `Defense` option in the `Owner` Smash policy state.
-        Defense,
-        /// `Turbo` option in the `Owner` Smash policy state.
-        Turbo,
-        /// `Posture` option in the `Owner` Smash policy state.
-        Posture,
-        /// `OutOfShield` option in the `Owner` Smash policy state.
-        OutOfShield,
-        /// `Reflect` option in the `Owner` Smash policy state.
-        Reflect,
-        /// Configured melee counter.
-        Counter,
-        Spacing,
+        Safety, GrabDodge, OptionRead, Trip, Fair, Trump, Ledge, RollRead,
+        Defense, Turbo, Posture, OutOfShield, Reflect, Counter, Spacing,
     }
 
     /// Select the base physical escape request for automatic special owners.
@@ -202,6 +175,8 @@ pub mod action_owner {
             Self {
                 locked: None,
                 modes: ModeRules {
+                    awaiting_grab: false,
+                    guard_threat: false,
                     ledge_priority: false,
                     automatic_suspended: false,
                     counter_held: false,
@@ -223,33 +198,27 @@ pub mod action_owner {
         /// Revalidate the observed ledge reservation and admit movement packets.
         pub fn movement_intents(&mut self, input: MovementProposals) -> [Intent; 2] {
             let ledge_buttons = input.ledge.owned != 0;
-            let ledge_priority = self.ledge_priority()
-                && input.eligible
-                && input.ledge_active
-                && (input.ledge_pending || !input.spacing_held)
-                && input
-                    .ledge_observing
-                    .is_some_and(|observing| observing || ledge_buttons);
+            let ledge_priority = input.eligible && input.ledge_active
+                && (input.ledge_pending || self.ledge_priority() && !input.spacing_held
+                    && input.ledge_observing.is_some_and(|watching| watching || ledge_buttons));
             self.set_ledge_priority(ledge_priority);
 
-            let ledge_committed = input.ledge_pending || ledge_buttons && !input.auto_guarding;
-            // An idle ledge watch yields to defense and Turbo. An acquired visit
-            // tolerates movement and out-of-shield proposals until it finishes.
+            let ledge_committed = input.ledge_pending || ledge_buttons;
+            // An idle ledge watch yields to defense and Turbo.
             let ledge_admitted = ledge_committed
-                || self.current_owner() == Some(Owner::Ledge)
                 || !input.auto_guarding
                     && (ledge_priority || !input.turbo_active && !input.out_of_shield_owns_buttons);
             [
                 Intent {
                     owner: Owner::Ledge,
-                    present: input.ledge_active
+                    present: input.eligible && input.ledge_active
                         && ledge_admitted
                         && (ledge_buttons || input.ledge.stick.is_some() || input.ledge_pending),
                     committed: ledge_committed,
                 },
                 Intent {
                     owner: Owner::Spacing,
-                    present: input.spacing_held
+                    present: input.eligible && input.spacing_held
                         && input.spacing_requested
                         && !input.auto_guarding
                         && !input.out_of_shield_owns_buttons,
@@ -283,6 +252,12 @@ pub mod action_owner {
             displaced
         }
 
+        pub fn set_grab_wait(&mut self, pending: bool) {
+            self.modes.awaiting_grab = pending;
+        }
+        pub fn set_guard_threat(&mut self, incoming: bool) {
+            self.modes.guard_threat = incoming;
+        }
         pub fn set_counter_watch(&mut self, enabled: bool) {
             self.modes.counter_watch = enabled;
         }
@@ -313,12 +288,8 @@ pub mod action_owner {
         pub fn current_owner(&self) -> Option<Owner> {
             self.locked
         }
-        /// Checks whether the supplied owner is managed automatically.
-        fn automatic(owner: Owner) -> bool {
-            ModeRules::automatic(owner)
-        }
         pub fn automatic_active(&self) -> bool {
-            self.locked.is_some_and(Self::automatic)
+            self.locked.is_some_and(ModeRules::automatic)
         }
         /// Observe fresh physical intent continuously, but freeze the automatic
         /// admission/movement view for the lifetime of the committed owner. Explicit
@@ -361,8 +332,7 @@ pub mod action_owner {
         pub fn rules(&self) -> ModeRules {
             self.modes
         }
-        /// Safety assists preempt committed work except during counter-only hold.
-        /// Other contenders wait for cancellation or completion of the current owner.
+        /// Native safety can always interrupt a committed owner.
         pub fn allows(&self, owner: Owner) -> bool {
             self.rules().allows(owner, self.locked)
         }
@@ -398,10 +368,7 @@ pub mod action_owner {
                 .iter()
                 .filter(|intent| intent.present && self.allows(intent.owner))
                 .inspect(|intent| eligible |= 1 << intent.owner as u8)
-                .max_by_key(|intent| (
-                    self.rules().selection_priority(intent.owner),
-                    super::mode_rules::feature(intent.owner).priority,
-                ));
+                .max_by_key(|intent| self.modes.selection_priority(intent.owner));
             let committed_owner = winning_intent
                 .filter(|intent| intent.committed)
                 .map(|intent| intent.owner);
@@ -480,32 +447,34 @@ pub mod mode_rules {
         }
     }
 
+    /// Highest rank wins among new proposals. Each row also defines activation,
+    /// full-packet ownership, compatibility with a ledge reservation and fighter support.
+    /// Committed actions and native delivery receipts are checked before ranking.
     pub const fn feature(owner: Owner) -> FeatureRule {
+        rule(owner, false, true)
+    }
+
+    // A shield tail protects movement without suppressing a new punish.
+    // An acquired ledge response takes precedence over that tail.
+    const fn rule(owner: Owner, ledge_reserved: bool, incoming: bool) -> FeatureRule {
         use Activation::*;
         use Owner::*;
-        let (priority, activation, exclusive_output, ledge_compatible) = match owner {
-            Safety => (103, PassiveOrExplicit, true, true),
-            Counter => (101, HeldCounter, true, false),
-            Spacing => (100, PassiveOrExplicit, false, false),
-            GrabDodge => (99, Automatic, true, false),
-            OptionRead => (98, Automatic, true, false),
-            RollRead => (97, Automatic, true, false),
-            Ledge => (95, PassiveOrExplicit, true, true),
-            OutOfShield => (92, Automatic, true, false),
-            Trip => (90, Automatic, true, false),
-            Fair => (80, Automatic, true, false),
-            Trump => (70, PassiveOrExplicit, true, false),
-            Reflect => (35, Automatic, true, false),
-            Defense => (30, PassiveOrExplicit, false, true),
-            Turbo => (10, PassiveOrExplicit, false, true),
-            Posture => (5, PassiveOrExplicit, false, true),
-        };
-        let capability = match owner {
-            Counter => Some(Capability::MeleeCounter),
-            Reflect => Some(Capability::ProjectileReflector),
-            Fair => Some(Capability::FairFollowup),
-            Trip => Some(Capability::TripFollowup),
-            _ => None,
+        let (priority, activation, exclusive_output, ledge_compatible, capability) = match owner {
+            Safety      => (17, PassiveOrExplicit, true , true,  None),
+            GrabDodge   => (16, Automatic,         true,  false, None),
+            Counter     => (15, HeldCounter,       true,  false, Some(Capability::MeleeCounter)),
+            Reflect     => (14, Automatic,         true,  false, Some(Capability::ProjectileReflector)),
+            OutOfShield => (13, Automatic,         true,  false, None),
+            Defense     => (if incoming { 12 } else { 6 }, PassiveOrExplicit, false, true, None),
+            OptionRead  => (10, Automatic,         true,  false, None),
+            RollRead    => ( 9, Automatic,         true,  false, None),
+            Trip        => ( 8, Automatic,         true,  false, Some(Capability::TripFollowup)),
+            Fair        => ( 7, Automatic,         true,  false, Some(Capability::FairFollowup)),
+            Trump       => ( 5, PassiveOrExplicit, true,  false, None),
+            Ledge       => (if ledge_reserved { 11 } else { 4 }, PassiveOrExplicit, true, true, None),
+            Spacing     => ( 3, PassiveOrExplicit, false, false, None),
+            Turbo       => ( 2, PassiveOrExplicit, false, true,  None),
+            Posture     => ( 1, PassiveOrExplicit, false, true,  None),
         };
         FeatureRule {
             priority,
@@ -516,10 +485,11 @@ pub mod mode_rules {
         }
     }
 
-    /// Independent observations are retained: Counter hold overrides both ledge and
-    /// automatic suspension, while spacing's GrabDodge exception still obeys ledge.
+    /// Held controls are reservations only after acquisition.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ModeRules {
+        pub awaiting_grab: bool,
+        pub guard_threat: bool,
         pub ledge_priority: bool,
         pub automatic_suspended: bool,
         pub counter_held: bool,
@@ -548,7 +518,7 @@ pub mod mode_rules {
             reserves_automatic: bool,
         ) -> Self {
             if committed_ledge {
-                Self::resolve(None, false, true, false, true)
+                Self { l_owner: Some(Owner::Ledge), ..Self::resolve(None, false, true, false, true) }
             } else {
                 Self::resolve(defensive_owner, spacing_held, ledge_requested,
                     custom_button, reserves_automatic)
@@ -567,19 +537,14 @@ pub mod mode_rules {
                 None
             } else if spacing_held {
                 Some(Owner::Spacing)
-            } else if ledge_active {
-                Some(Owner::Ledge)
             } else {
                 None
             };
             Self {
                 ledge_active,
                 l_owner,
-                automatic_suspended: defensive_owner.is_some()
-                    || ledge_active
-                    || custom_button
-                    || reserves_automatic,
-                spacing_active: spacing_held && !custom_button,
+                automatic_suspended: defensive_owner.is_some() || custom_button || reserves_automatic,
+                spacing_active: l_owner == Some(Owner::Spacing),
             }
         }
     }
@@ -608,8 +573,7 @@ pub mod mode_rules {
             PreemptionPlan {
                 keep_counter: winner == Some(Owner::Counter)
                     || winner == Some(Owner::GrabDodge) && self.counter_held,
-                keep_spacing: winner == Some(Owner::Spacing)
-                    || winner == Some(Owner::GrabDodge) && self.spacing_held,
+                keep_spacing: winner == Some(Owner::Spacing),
                 keep_ledge_defense: matches!(winner, Some(Owner::Ledge | Owner::Defense))
                     || spacing_defense,
                 keep_out_of_shield: winner == Some(Owner::OutOfShield) || spacing_defense
@@ -619,6 +583,10 @@ pub mod mode_rules {
                     || matches!(winner, Some(Owner::Spacing | Owner::Counter))
                         && self.grab_dodge_enabled,
             }
+        }
+
+        pub fn spacing_reaction(self, committed: Option<Owner>) -> bool {
+            self.spacing_held && committed == Some(Owner::RollRead)
         }
 
         pub fn retain_suspended_counter(self, awaiting_receipt: bool) -> bool {
@@ -635,15 +603,10 @@ pub mod mode_rules {
     }
 
     impl ModeRules {
+        // Spacing can yield even during its attack/release pair. A held L
+        // must not displace the same response on the next controller poll.
         fn spacing_response(owner: Owner) -> bool {
-            matches!(
-                owner,
-                Owner::GrabDodge
-                    | Owner::OutOfShield
-                    | Owner::Defense
-                    | Owner::RollRead
-                    | Owner::OptionRead
-            )
+            Self::automatic(owner) || owner == Owner::Defense
         }
 
         pub fn automatic(owner: Owner) -> bool {
@@ -653,12 +616,19 @@ pub mod mode_rules {
             )
         }
 
+        pub fn selection_priority(self, owner: Owner) -> u8 {
+            rule(owner, self.ledge_priority, self.guard_threat).priority
+        }
+
         pub fn admits(self, owner: Owner) -> bool {
+            if self.awaiting_grab && !Self::permits_grab_wait(owner, None) {
+                return false;
+            }
             if self.counter_held {
                 return matches!(owner, Owner::Safety | Owner::Counter | Owner::GrabDodge);
             }
             if feature(owner).activation == Activation::HeldCounter {
-                return self.counter_watch && !self.ledge_priority;
+                return self.counter_watch && !self.ledge_priority && !self.automatic_suspended;
             }
             (!self.automatic_suspended
                 || !Self::automatic(owner)
@@ -666,41 +636,37 @@ pub mod mode_rules {
                 && (!self.ledge_priority || feature(owner).ledge_compatible)
         }
 
-        /// Admission governs new work; committed work survives changing automatic
-        /// gates. Counter hold and the spacing dodge handoff are explicit exceptions.
+        /// A committed tape includes its neutral waits and release. Only
+        /// safety, interruptible spacing and the counter-to-dodge handoff cross it.
         pub fn allows(self, owner: Owner, committed: Option<Owner>) -> bool {
-            // Safety proposals are present only for native survival phases.
-            if owner == Owner::Safety {
+            if owner == Owner::Safety || committed == Some(owner) {
                 return true;
             }
-            if self.counter_held {
-                return self.admits(owner)
-                    && (committed.is_none()
-                        || committed == Some(owner)
-                        || owner == Owner::GrabDodge && committed == Some(Owner::Counter));
+            if !self.admits(owner) {
+                return false;
             }
-            self.spacing_held
-                && Self::spacing_response(owner)
-                && self.admits(owner)
-                && matches!(committed, None | Some(Owner::Spacing))
-                || committed == Some(owner)
-                || self.admits(owner) && committed.is_none()
+            match committed {
+                None => true,
+                Some(Owner::Spacing) => self.spacing_held && Self::spacing_response(owner),
+                Some(Owner::Counter) => self.counter_held && owner == Owner::GrabDodge,
+                _ => false,
+            }
         }
 
-        pub fn selection_priority(self, owner: Owner) -> u8 {
-            if (self.spacing_held || self.counter_held) && owner == Owner::GrabDodge {
-                102
-            } else if self.spacing_held {
-                // A lingering guard must yield even when proposed last.
-                match owner {
-                    Owner::OutOfShield | Owner::RollRead | Owner::OptionRead => 101,
-                    Owner::Defense => 100,
-                    Owner::Spacing => 99,
-                    _ => feature(owner).priority,
-                }
-            } else {
-                feature(owner).priority
-            }
+        /// Only an observed cliff option may interrupt a general read. Never
+        /// break an outstanding native receipt or a defensive reservation.
+        pub fn ledge_displaces(owner: Owner) -> bool {
+            matches!(owner, Owner::Spacing | Owner::RollRead | Owner::OptionRead
+                | Owner::Trip | Owner::Fair | Owner::Trump)
+        }
+
+        pub fn permits_grab_wait(owner: Owner, source: Option<Owner>) -> bool {
+            matches!(owner, Owner::Safety | Owner::Defense) || Some(owner) == source
+        }
+
+        pub fn permits_walk(owner: Option<Owner>, output: crate::shared::observations::gameplay::ControllerOutput) -> bool {
+            matches!(owner, None | Some(Owner::Spacing | Owner::Ledge))
+                && output.owned == 0 && output.requested == 0 && output.stick.is_none()
         }
 
         pub fn l_hold_displaces(mode: Option<Owner>, committed: Owner) -> bool {

@@ -12,6 +12,7 @@ pub enum Rejection {
     TransitionDisabled,
     ResourceUnavailable,
     Ownership,
+    Priority,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -88,6 +89,21 @@ pub struct DecisionRecord {
     pub tech_cooldown: u16,
 }
 
+impl DecisionRecord {
+    /// Decode a competing proposal without growing the recording or logging in combat.
+    /// No rejection is reported for the selected owner or an absent proposal.
+    pub fn blocked_reason(&self, candidate: Owner) -> Option<Rejection> {
+        let bit = 1u16 << candidate as u8;
+        if self.owner == Some(candidate) || self.proposed & bit == 0 {
+            None
+        } else if self.blocked & bit != 0 {
+            Some(self.rejection.unwrap_or(Rejection::Ownership))
+        } else {
+            Some(Rejection::Priority)
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClockIdentity {
     pub simulation: Option<u64>,
@@ -153,7 +169,8 @@ impl<const N: usize> Default for DecisionTrace<N> {
     fn default() -> Self { Self::new() }
 }
 
-/// Whole-phase timing in microseconds, not simulation time or hardware certification.
+/// Added mapper-hook work in microseconds, excluding the original game mapper.
+/// These counters are not simulation time or hardware certification.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Latency {
     pub samples: u64,

@@ -95,6 +95,10 @@ pub mod presets {
                     Self::CUSTOM_OFFSET
                 }
         }
+        /// Saving a shortcut does not assign it. Ledge lists still start on their first recipe.
+        pub fn selected_index(self, saved: usize, selected: Option<usize>, first: Option<usize>) -> usize {
+            selected.or(first.filter(|_| !self.is_button())).unwrap_or_else(|| self.default_index(saved))
+        }
         /// Custom recipe offset within a button slot's template choices.
         pub const BUTTON_CUSTOM_OFFSET: usize = 1;
         /// Universal B-reverse offset within a button slot's template choices.
@@ -454,9 +458,7 @@ impl FighterProfiles {
                     let sequence = Box::leak(Box::new(entry.sequence));
                     options.push(presets::SavedChoice::file(id, name, sequence));
                 }
-                list.selected = selected
-                    .or(first_regular)
-                    .unwrap_or_else(|| slot.default_index(options.len()));
+                list.selected = slot.selected_index(options.len(), selected, first_regular);
                 list.options = Box::leak(options.into_boxed_slice());
             }
         }

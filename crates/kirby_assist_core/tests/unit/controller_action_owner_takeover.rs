@@ -113,15 +113,15 @@ mod takeover_tests {
             Owner::Defense,
             Owner::RollRead,
             Owner::OptionRead,
+            Owner::Fair,
+            Owner::Trip,
+            Owner::Reflect,
         ] {
             assert!(rules.allows(owner, Some(Owner::Spacing)));
             assert!(!ModeRules::l_hold_displaces(Some(Owner::Spacing), owner));
             assert!(!rules.allows(owner, Some(Owner::Safety)));
         }
         for owner in [
-            Owner::Fair,
-            Owner::Trip,
-            Owner::Reflect,
             Owner::Turbo,
             Owner::Posture,
         ] {

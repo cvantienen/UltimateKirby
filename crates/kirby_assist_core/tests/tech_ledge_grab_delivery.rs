@@ -361,17 +361,15 @@ fn a_tech_preempts_committed_automatic_modes_and_keeps_mapped_guard_override_ava
 }
 #[test]
 fn guard_needs_a_release_before_a_second_press() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let guard = layout.physical_buttons(MAPPER_ZR);
-        let mut overlay = ManualOverlay::default();
-        let mut poll = |requested| overlay.apply_controls(
-            ButtonTrace::default(), [0.; 2], TurboOutput::default(), 0, requested, guard,
-        ).buttons;
-        assert_eq!(poll(guard).pressed, guard);
-        assert_eq!(poll(guard).pressed, 0);
-        assert_eq!(poll(0).released, guard);
-        assert_eq!(poll(guard).pressed, guard);
-    }
+    let guard = MAPPER_ZR;
+    let mut overlay = ManualOverlay::default();
+    let mut poll = |requested| overlay.apply_controls(
+        ButtonTrace::default(), [0.; 2], TurboOutput::default(), 0, requested, guard,
+    ).buttons;
+    assert_eq!(poll(guard).pressed, guard);
+    assert_eq!(poll(guard).pressed, 0);
+    assert_eq!(poll(0).released, guard);
+    assert_eq!(poll(guard).pressed, guard);
 }
 
 #[test]

@@ -21,40 +21,30 @@ fn scene_menu_hid_conversion_preserves_navigation_without_changing_assist_conver
 }
 
 #[test]
-fn brother_layout_translates_actions_without_turning_grab_or_special_into_triggers() {
-    use crate::manual_controls::TURBO_TRIGGER;
-    let layout = ControlLayout::Brother;
-    assert_eq!(layout.policy_buttons(MAPPER_A), MAPPER_A); // physical A = Attack
-    assert_eq!(layout.policy_buttons(MAPPER_X), MAPPER_R); // physical X = Grab
-    assert_eq!(layout.policy_buttons(MAPPER_L), MAPPER_B); // physical L = Special
-    assert_eq!(layout.policy_buttons(MAPPER_ZL), MAPPER_ZR); // physical ZL = Shield
-    assert_eq!(layout.policy_buttons(MAPPER_R), 0); // native Jump, not X shortcut
-    assert_eq!(layout.policy_buttons(MAPPER_ZR), 0); // native Jump, not X shortcut
-    assert_eq!(layout.policy_buttons(TURBO_TRIGGER), TURBO_TRIGGER);
-    assert_eq!(layout.binding_ownership(TURBO_TRIGGER), TURBO_TRIGGER);
-    assert_eq!(layout.physical_buttons(MAPPER_R), MAPPER_X);
-    assert_eq!(layout.physical_buttons(MAPPER_B), MAPPER_L);
-    assert_eq!(layout.physical_buttons(MAPPER_ZR), MAPPER_ZL);
-    assert_eq!(
-        layout.physical_buttons(MAPPER_X | MAPPER_ZL),
-        MAPPER_R | MAPPER_ZR
-    );
-    assert_eq!(layout.physical_buttons(MAPPER_L), MAPPER_L);
-    assert_eq!(layout.physical_buttons(MAPPER_A), MAPPER_A);
-    assert_eq!(
-        layout.physical_buttons(crate::policies::move_input::SHORT_HOP_ATTACK),
-        MAPPER_R | MAPPER_A,
-        "Brother short-hop Nair must remain Jump+neutral Attack"
-    );
-    let directions_and_menu = MAPPER_DPAD_BUTTONS | MAPPER_PLUS | MAPPER_MINUS | MAPPER_Y;
-    assert_eq!(
-        layout.policy_buttons(directions_and_menu),
-        directions_and_menu
-    );
-    assert_eq!(
-        layout.physical_buttons(directions_and_menu),
-        directions_and_menu
-    );
+fn custom_reservations_precede_grab_aliasing() {
+    let layout = ControlLayout::Default;
+    assert_eq!(layout.policy_buttons(MAPPER_Y), MAPPER_R);
+    assert_eq!(layout.policy_buttons(MAPPER_X | MAPPER_ZL), MAPPER_X | MAPPER_ZL);
+    assert_eq!(layout.unreserved_buttons(MAPPER_Y | MAPPER_X, MAPPER_Y), MAPPER_X);
+    assert_eq!(menu_button_reservation(true, MAPPER_Y, 0), MAPPER_Y);
+    for jump in [MAPPER_X, MAPPER_ZL] {
+        let raw = jump;
+        assert_eq!(raw & MAPPER_Y, 0);
+        assert_ne!(raw & (MAPPER_X | MAPPER_ZL), 0);
+        assert_eq!(spacing_controls(layout, raw, MAPPER_A, [0.; 2], [1., 0.]).0, 0);
+    }
+}
+
+#[test]
+fn grab_sources_are_independent_and_never_jump() {
+    let layout = ControlLayout::Default;
+    for grab in [MAPPER_R, MAPPER_Y] {
+        assert_eq!(layout.policy_buttons(grab), MAPPER_R);
+        assert_eq!(grab & SEQUENCE_JUMP_BUTTONS, 0);
+        assert!(automatic_escape(layout, grab, 0, false, false, 0));
+        assert_ne!(mapped_literal_buttons(0, grab) & MAPPED_CATCH, 0);
+        assert_eq!(layout.unreserved_buttons(MAPPER_Y | MAPPER_R, grab), SEQUENCE_GRAB_BUTTONS ^ grab);
+    }
 }
 
 #[test]
@@ -266,45 +256,35 @@ fn exclusive_reaction_packet_removes_unrequested_physical_actions() {
 }
 
 #[test]
-fn full_gameplay_ownership_covers_unused_raw_buttons_in_both_layouts() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let owned = layout.physical_owned_buttons(GAMEPLAY_BUTTONS);
-        assert_eq!(owned & GAMEPLAY_BUTTONS, GAMEPLAY_BUTTONS);
-        assert_eq!(
-            owned & (MAPPER_MENU | crate::manual_controls::LEFT_STICK_DIRECTIONS),
-            0
-        );
+fn full_gameplay_ownership_covers_unused_raw_buttons() {
+    assert_eq!(GAMEPLAY_BUTTONS & (MAPPER_MENU | crate::manual_controls::LEFT_STICK_DIRECTIONS), 0);
+    for button in [MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y, MAPPER_L, MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
+        assert_ne!(GAMEPLAY_BUTTONS & button, 0);
     }
-    assert_eq!(
-        ControlLayout::Brother.physical_owned_buttons(MAPPER_ZR),
-        MAPPER_ZL
-    );
 }
 
 #[test]
 fn aerial_spacing_preserves_retreat_and_jump_handback_for_every_attack_axis() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for aim in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
-            let drift = [-0.65, 0.];
-            assert_eq!(spacing_air_controls(layout, 0, MAPPER_A, drift, aim),
-                (MAPPER_A, drift, aim));
-            for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
-                assert_eq!(spacing_air_controls(layout, layout.physical_buttons(jump), MAPPER_A, drift, aim),
-                    (0, drift, [0.; 2]));
-            }
+    let layout = ControlLayout::Default;
+    for aim in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
+        let drift = [-0.65, 0.];
+        assert_eq!(spacing_air_controls(layout, 0, MAPPER_A, drift, aim),
+            (MAPPER_A, drift, aim));
+        for jump in [MAPPER_X, MAPPER_ZL] {
+            assert_eq!(spacing_air_controls(layout, jump, MAPPER_A, drift, aim),
+                (0, drift, [0.; 2]));
         }
     }
 }
 
 #[test]
 fn grounded_spacing_preserves_jump_and_aims_without_left_stick_movement() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
-            let held = layout.physical_buttons(jump);
-            assert_eq!(spacing_controls(layout, held, MAPPER_A, [-1., 0.], [0., 1.]),
-                (0, [0.; 2], [0.; 2]));
-        }
-        assert_eq!(spacing_controls(layout, 0, MAPPER_A, [0.; 2], [0., 1.]),
-            (MAPPER_A, [0.; 2], [0., 1.]));
+    let layout = ControlLayout::Default;
+    for jump in [MAPPER_X, MAPPER_ZL] {
+        let held = jump;
+        assert_eq!(spacing_controls(layout, held, MAPPER_A, [-1., 0.], [0., 1.]),
+            (0, [0.; 2], [0.; 2]));
     }
+    assert_eq!(spacing_controls(layout, 0, MAPPER_A, [0.; 2], [0., 1.]),
+        (MAPPER_A, [0.; 2], [0., 1.]));
 }

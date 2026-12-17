@@ -191,7 +191,9 @@ fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
         }.unwrap();
         assert_eq!(radius, reach * scale);
         assert_eq!(target.actionable_in.is_some(), opening);
-        assert_eq!(unsafe { reads.walk_limit(own.object()) }, Some(95. / 127.));
+        let (min, max) = unsafe { reads.walk_limits(own.object()) }.unwrap();
+        assert!(min > 0. && min < max);
+        assert_eq!(max, 95. / 127.);
     }
 }
 
@@ -339,6 +341,8 @@ fn ground_movement_rejects_a_gap_even_if_the_destination_is_supported() {
     own.narrow_platform = true;
     unsafe {
         assert_eq!(observations::ground_support(own.object(), [0., 0.], 3.), [true, false]);
+        assert!(!observations::supported_path(own.object(), [0., 0.], 1., 16.));
+        assert!(observations::supported_path(own.object(), [0., 0.], -1., 16.));
         assert_eq!(observations::ground_support(own.object(), [10., 0.], -3.), [false, true]);
         assert_eq!(observations::ground_support(own.object(), [0., 0.], f32::NAN), [false; 2]);
     }

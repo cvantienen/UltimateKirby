@@ -189,16 +189,7 @@ impl MenuSelection {
                     }
                 }
             }
-            self.choices[slot as usize] = selected.or(first).unwrap_or_else(|| {
-                if slot == PresetSlot::Y && crate::fighters::auto_counter::supports(kind) {
-                    options.len()
-                        + crate::config::button_bindings::Builtin::Counter
-                            .visible_template_offset()
-                            .unwrap()
-                } else {
-                    slot.default_index(options.len())
-                }
-            });
+            self.choices[slot as usize] = slot.selected_index(options.len(), selected, first);
         }
         if !records.drafts.is_empty() {
             self.catalog = Some(Box::new(records));
@@ -736,6 +727,11 @@ impl MenuSelection {
         } else {
             String::new()
         };
+        if pressed & MAPPER_Y != 0 && self.rename_presentation().is_some_and(|(text, _, _)| text.trim().is_empty()) {
+            self.save_status = Some("Enter a name before applying".into());
+            self.content_changed();
+            return;
+        }
         let assist = self.mode_editor_origin.is_some();
         let c = self.catalog_mut();
         c.assist = assist;
@@ -757,6 +753,12 @@ impl MenuSelection {
         match event {
             catalog::Event::None => {}
             catalog::Event::MakeDefault => {
+                if !permanent {
+                    if let Some(error) = self.recipe_input_error(presets) {
+                        self.save_status = Some(format!("Cannot set default: {error}"));
+                        return;
+                    }
+                }
                 self.default_requested = true;
                 self.save_requested = true;
                 self.save_status = Some("Save as startup default requested".into());
@@ -779,9 +781,9 @@ impl MenuSelection {
                 if draft.id == Source::Custom.id() && draft.new {
                     self.save_status =
                         Some("Custom is a template; choose a saved option to delete".into());
-                } else if assist && draft.new {
+                } else if draft.new {
                     self.complete_recipe_deletion(presets, slot, index);
-                    self.save_status = Some("Unsaved rule deleted".into());
+                    self.save_status = Some(if assist { "Unsaved rule deleted" } else { "Unsaved sequence discarded" }.into());
                 } else {
                     self.delete_requested = true;
                     self.save_status = Some("Deleting option...".into());

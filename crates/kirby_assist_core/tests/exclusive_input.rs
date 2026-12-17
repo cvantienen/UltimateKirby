@@ -67,64 +67,63 @@ fn every_committed_owner_rejects_every_unrelated_sequence_even_after_reservation
 
 #[test]
 fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_neutral_gaps() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for owner in SEQUENCES {
-            let mut overlay = ManualOverlay::default();
-            let human = ButtonTrace {
-                held: GAMEPLAY_BUTTONS,
-                previous: GAMEPLAY_BUTTONS,
-                pressed: GAMEPLAY_BUTTONS,
-                released: GAMEPLAY_BUTTONS,
-            };
-            for requested in [MAPPER_A, 0, MAPPER_B, 0, MAPPER_R, 0, MAPPER_ZR, 0] {
-                let packet = exclusive_output(
-                    Some(owner),
-                    true,
-                    ControllerOutput {
-                        requested,
-                        owned: requested,
-                        ..Default::default()
-                    },
-                );
-                assert_eq!(packet.owned & SEQUENCE_BUTTONS, SEQUENCE_BUTTONS);
-                let frame = overlay.apply_controls(
-                    human,
-                    [-1., 1.],
-                    TurboOutput {
-                        stick: packet.stick,
-                        ..Default::default()
-                    },
-                    0,
-                    layout.physical_buttons(packet.requested),
-                    layout.physical_owned_buttons(packet.owned),
-                );
-                assert_eq!(
-                    frame.buttons.held,
-                    layout.physical_buttons(requested),
-                    "{owner:?} {layout:?}"
-                );
-                assert_eq!(frame.stick, [0.; 2]);
-                assert_eq!(frame.buttons.pressed & !frame.buttons.held, 0);
-                assert_eq!(frame.buttons.released & frame.buttons.held, 0);
-                assert_eq!(
-                    native_input::owned_trigger_axes([1.; 2], frame.owned_buttons),
-                    [0.; 2]
-                );
-                assert!(kirby_assist_core::policies::move_input::blocks_physical_c_stick(
-                    packet.owned
-                ));
-            }
-            let frame = overlay.apply_controls(human, [-1., 1.], TurboOutput::default(), 0, 0, 0);
-            assert_eq!(
-                frame.buttons.held, human.held,
-                "manual buttons restore on completion"
+    let layout = ControlLayout::Default;
+    for owner in SEQUENCES {
+        let mut overlay = ManualOverlay::default();
+        let human = ButtonTrace {
+            held: GAMEPLAY_BUTTONS,
+            previous: GAMEPLAY_BUTTONS,
+            pressed: GAMEPLAY_BUTTONS,
+            released: GAMEPLAY_BUTTONS,
+        };
+        for requested in [MAPPER_A, 0, MAPPER_B, 0, MAPPER_R, 0, MAPPER_ZR, 0] {
+            let packet = exclusive_output(
+                Some(owner),
+                true,
+                ControllerOutput {
+                    requested,
+                    owned: requested,
+                    ..Default::default()
+                },
             );
-            assert_eq!(frame.stick, [-1., 1.]);
+            assert_eq!(packet.owned & SEQUENCE_BUTTONS, SEQUENCE_BUTTONS);
+            let frame = overlay.apply_controls(
+                human,
+                [-1., 1.],
+                TurboOutput {
+                    stick: packet.stick,
+                    ..Default::default()
+                },
+                0,
+                packet.requested,
+                packet.owned,
+            );
+            assert_eq!(
+                frame.buttons.held,
+                requested,
+                "{owner:?} {layout:?}"
+            );
+            assert_eq!(frame.stick, [0.; 2]);
+            assert_eq!(frame.buttons.pressed & !frame.buttons.held, 0);
+            assert_eq!(frame.buttons.released & frame.buttons.held, 0);
             assert_eq!(
                 native_input::owned_trigger_axes([1.; 2], frame.owned_buttons),
-                [1.; 2]
+                [0.; 2]
             );
+            assert!(kirby_assist_core::policies::move_input::blocks_physical_c_stick(
+                packet.owned
+            ));
         }
+        let frame = overlay.apply_controls(human, [-1., 1.], TurboOutput::default(), 0, 0, 0);
+        assert_eq!(
+            frame.buttons.held, human.held,
+            "manual buttons restore on completion"
+        );
+        assert_eq!(frame.stick, [-1., 1.]);
+        assert_eq!(
+            native_input::owned_trigger_axes([1.; 2], frame.owned_buttons),
+            [1.; 2]
+        );
     }
 }
 

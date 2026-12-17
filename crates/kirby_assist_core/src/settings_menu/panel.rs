@@ -48,15 +48,6 @@ impl MenuSelection {
     }
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
-        if self.training_tab_focus {
-            return RecipePanel {
-                body: Self::PAGE_ORDER.into_iter()
-                    .map(|page| Self::TRAINING_CATEGORIES[page as usize].into())
-                    .collect(),
-                focus: Some(Self::page_position(self.tab_cursor)),
-                ..Default::default()
-            };
-        }
         if self.battle_logs_page() { return RecipePanel::default(); }
         if self.appearance_page() {
             return self.appearance_panel();
@@ -151,7 +142,17 @@ impl MenuSelection {
             match value as u8 {
                 1 => "Forward tilt",
                 2 => "Down tilt",
-                _ => "Fighter default",
+                3 => "Up tilt",
+                _ => "Automatic",
+            }.to_owned()
+        } else if i == fighter_tuning::AUTO_SPACING_AERIAL {
+            match value as u8 {
+                1 => "Fair / Bair",
+                2 => "Forward air",
+                3 => "Back air",
+                4 => "Up air",
+                5 => "Down air",
+                _ => "Automatic",
             }.to_owned()
         } else if i == fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK {
             format!("{:.0}%", value * 100.0)

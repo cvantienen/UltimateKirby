@@ -202,7 +202,7 @@ impl FrameReads {
         value
     }
     /// Read the common walk/dash thresholds only for held ground spacing.
-    pub unsafe fn walk_limit(&self, object: *mut game::Object) -> Option<f32> {
+    pub unsafe fn walk_limits(&self, object: *mut game::Object) -> Option<(f32, f32)> {
         use kirby_assist_core::shared::timing::motion_hash;
         const COMMON: u64 = motion_hash("common");
         const WALK_STICK_X: u64 = motion_hash("walk_stick_x");
@@ -210,7 +210,8 @@ impl FrameReads {
         let walk = game::param_float(object, COMMON, WALK_STICK_X);
         let dash = game::param_float(object, COMMON, DASH_STICK_X);
         if walk <= 0. { return None; }
-        kirby_assist_core::shared::native_input::fastest_walk_stick(walk, dash)
+        let max = kirby_assist_core::shared::native_input::fastest_walk_stick(walk, dash)?;
+        Some(((walk * 120.).ceil() / 127., max))
     }
 
     /// Average horizontal speed over a short input delay. Only native braking

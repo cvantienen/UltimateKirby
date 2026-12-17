@@ -3,7 +3,7 @@ use super::*;
 use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
 use crate::shared::native_input::MAPPER_B;
-use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
 use crate::shared::native_input::MAPPER_ZR;
 use crate::sequence_config::Action;
 use crate::sequence_config::Sequence;
@@ -440,7 +440,7 @@ impl OutOfShield {
             self.end_response();
             return ControllerOutput::default();
         }
-        if !self.simple.delivery_pending() && output.requested & MAPPER_R != 0 {
+        if !self.simple.delivery_pending() && output.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             self.simple.rebase_custom_delivery();
         }
         if self.response.target().is_none() {
@@ -463,7 +463,7 @@ impl OutOfShield {
         if grab.owned == 0 && !fallback_ended && !delivered && !self.simple.delivery_pending() {
             return None;
         }
-        if grab.requested & MAPPER_R != 0 {
+        if grab.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             if let Some(s) = f.config.shield_grab {
                 return Some(self.commit_configured(*s, f, false));
             }
@@ -543,7 +543,7 @@ impl OutOfShield {
             Action::Input { buttons, .. }
             | Action::OpponentInput { buttons, .. }
             | Action::Controller { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & MAPPER_R != 0,
+            | Action::Tap { buttons, .. } => buttons & SEQUENCE_GRAB_BUTTONS != 0,
             _ => false,
         });
         let output = self
@@ -553,14 +553,14 @@ impl OutOfShield {
             self.cancel_pending();
             return ControllerOutput::default();
         }
-        if output.requested & MAPPER_R != 0 {
+        if output.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             self.simple.rebase_custom_delivery();
         }
         output
     }
 
     fn validate_attack_output(&mut self, f: &Sample, enemy: Option<Opponent>, output: ControllerOutput) -> bool {
-        if output.requested & (crate::shared::native_input::MAPPER_A | MAPPER_B | MAPPER_R) == 0
+        if output.requested & (crate::shared::native_input::MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) == 0
             && self.response.right_stick().is_none_or(|stick| stick == [0.; 2]) {
             return true;
         }

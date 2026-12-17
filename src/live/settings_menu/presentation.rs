@@ -231,7 +231,14 @@ fn tab_rail_uses_smaller_grids_as_text_takes_more_space() {
 
 unsafe fn page_strip(view: &Snapshot, scale: f32) {
     let active = (view.training_category as usize).min(view.categories.len() - 1);
-    icon_label(&view.location, if view.editor_workspace { MenuIcon::Edit } else { category_icon(active) }, scale, accent(view));
+    icon_label(&view.location, category_icon(active), scale, accent(view));
+    let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"Logs"];
+    let font = igGetTextLineHeight();
+    let required: f32 = labels.iter().map(|label| measure_text(label, 0.0).x + 8.0 * scale).sum();
+    let width = igGetContentRegionAvail().x;
+    igPushFont(std::ptr::null_mut(), font * (width / required.max(1.0)).min(1.0));
+    draw_tabs(view, scale, 6, active, &labels);
+    igPopFont();
 }
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
@@ -352,11 +359,8 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
 
 /// Keep the selected item in view while choosing its command.
 unsafe fn draw_commands(view: &Snapshot, scale: f32) {
-    let target = view.focus.and_then(|i| view.body.get(i));
-    if let Some(label) = target.filter(|_| view.editor_workspace) {
-        section(label, palette::muted());
-    }
-    section(&view.position, accent(view));
+    section(c"Actions", accent(view));
+    section(&view.position, palette::muted());
     for index in 0..view.commands.len() {
         let label = &view.commands[index];
         let focused = view.command_cursor == Some(index);
@@ -371,26 +375,14 @@ unsafe fn draw_commands(view: &Snapshot, scale: f32) {
 unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
     let region = igGetContentRegionAvail();
     let line = igGetTextLineHeightWithSpacing();
-    if view.training_tab_focus {
-        let columns = tab_columns(region.x, line * 8.0);
-        draw_tabs(view, scale, columns, view.tab_cursor as usize, &[
-            &view.categories[0], &view.categories[1], &view.categories[2],
-            &view.categories[3], &view.categories[4], &view.categories[5], c"Back"
-        ]);
-        return;
-    }
     let mut pane_height = region.y;
     if view.editor_workspace {
-        if let Some(active) = view.tool_tab {
-            draw_tabs(view, scale, 3, active, &[c"Sequence", c"Step", c"More"]);
-        } else {
-            if let Some(note) = &view.editor_note { section(note, palette::muted()); }
-            draw_timing_preview(view, scale);
-        }
+        if let Some(note) = &view.editor_note { section(note, palette::muted()); }
+        if region.y >= line * 12.0 { draw_timing_preview(view, scale); }
         let available = igGetContentRegionAvail();
         pane_height = available.y;
         let wide = available.x >= line * 24.0;
-        if !view.draft.is_empty() && (wide || available.y > line * 4.0) {
+        if !view.draft.is_empty() && wide {
             let size = if wide {
                 ImVec2_c { x: available.x * 0.34, y: (available.y - 4.0 * scale).max(1.0) }
             } else {
@@ -413,16 +405,21 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
             }
         }
     }
-    if view.actions_open {
-        if begin_child(c"##commands", ImVec2_c { x: 0.0, y: (pane_height - 4.0 * scale).max(1.0) }, true) {
-            draw_commands(view, scale);
-        }
-        igEndChild();
-    } else if view.editor_workspace {
-        draw_recipe_body(view, display, scale, pane_height);
-    } else {
-        draw_page(view, display, scale, log);
+    let available = igGetContentRegionAvail();
+    let command_size = ImVec2_c { x: available.x * 0.32, y: (pane_height - 4.0 * scale).max(1.0) };
+    if begin_child(c"##commands", command_size, true) {
+        draw_commands(view, scale);
     }
+    igEndChild();
+    igSameLine(0.0, 6.0 * scale);
+    if begin_child(c"##page_content", ImVec2_c { x: 0.0, y: (pane_height - 4.0 * scale).max(1.0) }, true) {
+        if view.editor_workspace {
+            draw_recipe_body(view, display, scale, igGetContentRegionAvail().y);
+        } else {
+            draw_page(view, display, scale, log);
+        }
+    }
+    igEndChild();
 }
 
 unsafe fn draw_tabs(view: &Snapshot, scale: f32, columns: usize, active: usize, labels: &[&CStr]) {

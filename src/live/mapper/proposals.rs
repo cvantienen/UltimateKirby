@@ -43,12 +43,9 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
     let turbo_active = samples.turbo_stick.is_some();
-    let manual_attack = samples.posture.manual_tilt
-        || gate.policy_buttons & (MAPPER_A | MAPPER_B) != 0;
-    let spacing_grab = spacing.controller.requested
-        & kirby_assist_core::shared::native_input::MAPPER_R != 0;
-    let manual_jump = gate.policy_buttons
-        & kirby_assist_core::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0;
+    use kirby_assist_core::shared::native_input::SEQUENCE_GUARD_INPUTS;
+    let manual_action = samples.posture.manual_tilt
+        || gate.policy_buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS) != 0;
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
@@ -56,10 +53,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
         ledge: state.combat.ledge.output(),
         spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
-        spacing_committed: spacing.controller.owned & MAPPER_A != 0 || spacing_grab,
-        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_attack, spacing)
-            && (!spacing_grab || !manual_jump && !state.combat.grab_handoff.pending()
-                && menu.is_some_and(|m| m.auto_grab_enabled()))
+        spacing_committed: spacing.controller.owned & MAPPER_A != 0,
+        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing)
             && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
@@ -74,8 +69,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             Owner::Counter,
             state.combat.counter.output().owned != 0 || state.combat.counter.policy().active(),
         ),
-        // Preserve the automation reservation while R may be queued; a
-        // neutral output still leaves movement manual.
+        // An outstanding receipt reserves the neutral wait between pulses.
         committed_intent(
             Owner::OutOfShield,
             state.survival.oos.output().owned != 0
@@ -135,7 +129,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             Owner::Defense,
             state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
         ),
-        passive_intent(Owner::Turbo, !manual_attack && (turbo_active || samples.pivot_stick.is_some())),
+        passive_intent(Owner::Turbo, !manual_action && (turbo_active || samples.pivot_stick.is_some())),
         passive_intent(
             Owner::Posture,
             samples.posture.output.stick.is_some() || samples.posture.output.owned != 0,
@@ -175,7 +169,6 @@ pub(super) fn selected_owner_output(
         Some(Owner::Spacing) => state.combat.spacing.output().controller,
         Some(Owner::OutOfShield) => state.survival.oos.output(),
         Some(Owner::Posture) => posture,
-        Some(Owner::Ledge) if state.survival.autopilot_guarding => state.survival.guard_output,
         Some(Owner::Ledge) => state.combat.ledge.output(),
         Some(Owner::Defense) => state.survival.guard_output,
         Some(Owner::RollRead) => state.combat.reactions.output(),
@@ -194,7 +187,7 @@ pub(super) fn grab_release_right_stick(
     situation: i32,
 ) -> Option<[f32; 2]> {
     (situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && selected.requested & kirby_assist_core::shared::native_input::MAPPER_R != 0)
+        && selected.requested & kirby_assist_core::shared::native_input::SEQUENCE_GRAB_BUTTONS != 0)
         .then_some([0.; 2])
 }
 
@@ -206,7 +199,7 @@ pub(super) fn owner_metadata(
     let right_stick = match winner {
         Some(Owner::Spacing) => (state.combat.spacing.output().controller.owned & MAPPER_A != 0)
             .then_some(state.combat.spacing.output().right_stick),
-        Some(Owner::Ledge | Owner::Defense) if state.survival.autopilot_guarding => Some([0.; 2]),
+        Some(Owner::Defense) => Some([0.; 2]),
         Some(Owner::Ledge) => state
             .combat
             .ledge
@@ -226,8 +219,8 @@ pub(super) fn owner_metadata(
         _ => None,
     };
     let walking = match winner {
-        Some(Owner::Spacing) => state.combat.spacing.output().controller.requested == 0
-            && state.combat.spacing.output().controller.owned & MAPPER_A == 0,
+        Some(Owner::Spacing) => state.combat.spacing.output().controller.stick
+            .is_some_and(|stick| stick[0].abs() < 1.),
         Some(Owner::Ledge) => state.combat.ledge.policy()
             .and_then(LedgeTrap::requested_walk_stick).is_some(),
         Some(Owner::RollRead) => state.combat.reactions.policy().is_some_and(|r| r.walking()),
@@ -399,6 +392,8 @@ pub(super) fn arbitrate_owner(
         .observe_native(manual_scope, handoff_context);
     let proposed = intents.iter().filter(|i| i.present)
         .fold(0u16, |bits, i| bits | (1 << i.owner as u8));
+    state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending()
+        && state.delivery.action_owner.current_owner().is_none());
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);
@@ -485,13 +480,7 @@ pub(super) fn winner_left_stick(
     match winner {
         Some(Owner::Safety) => selected.stick,
         Some(Owner::Turbo) => turbo_stick.or(pivot_stick),
-        // An armed ledge wait reserves priority without an
-        // attack stick. Keep its shared physical walk cap;
-        // owned releases and active recipes must never fall through.
-        Some(Owner::Ledge) if selected.owned == 0 && selected.requested == 0 => {
-            selected.stick.or(manual_walk_stick)
-        }
-        None | Some(Owner::Spacing) => selected.stick.or(manual_walk_stick),
+        _ if kirby_assist_core::shared::controller::mode_rules::ModeRules::permits_walk(winner, selected) => manual_walk_stick,
         _ => selected.stick,
     }
 }

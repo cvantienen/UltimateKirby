@@ -218,7 +218,6 @@ pub mod button_bindings {
 pub mod settings {
     //! Settings shared by ledge and defense-response policies.
     use crate::fighters::fighter_profiles::FighterGrabData;
-    use crate::shared::native_input::MAPPER_R;
 
     /// Validated assistance settings. Defaults and response timing are shared by both builds.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -249,9 +248,6 @@ pub mod settings {
         pub auto_walk_spacing_percent: f32,
         /// Heuristic stage-side stance offset, not a universal optimal location.
         pub stand_distance: f32,
-        /// Legacy parsed setting. Captures always return control to the player.
-        /// Native mask of the button mapped to Grab; R for this user's controls.
-        pub grab_button: u32,
     }
 
     impl Default for AssistSettings {
@@ -270,7 +266,6 @@ pub mod settings {
                 auto_walk_ledge_percent: 35.,
                 auto_walk_spacing_percent: 49.,
                 stand_distance: 8.0,
-                grab_button: MAPPER_R,
             }
         }
     }

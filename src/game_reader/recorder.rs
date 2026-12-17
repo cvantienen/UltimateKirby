@@ -1,4 +1,5 @@
-//! Bounded callback recording; the writer receives copied bytes, never game pointers.
+//! Bounded RAM-only combat recording; the writer saves after battle activity ends.
+//! The writer receives copied bytes, never game pointers.
 #[path = "frame_clock.rs"]
 pub(crate) mod frame_clock;
 use super::{recording::{EndReason, Recording, LossObservation, LossReason, RecordingError}, sampling::MatchSample};
@@ -83,7 +84,6 @@ pub(super) struct State {
     spare: Option<Recording>,
     queued: Option<(Recording, MatchQuality)>,
     writing_quality: Option<MatchQuality>,
-    streaming: bool,
     last_observed_update: Option<u64>,
     pending: bool,
     generation: Option<u64>,
@@ -107,7 +107,7 @@ impl State {
     pub(super) fn new(buffer: Recording, now: Instant) -> Self {
         Self {
             quality: None, last_capture: None,
-            spare: None, queued: None, writing_quality: None, streaming: false,
+            spare: None, queued: None, writing_quality: None,
             buffer: Some(buffer), last_observed_update: None,
             pending: false, generation: None, skipped_generation: None, writing: false,
             last_sample: None, inactive_since: now, phase_active: true,
@@ -115,31 +115,6 @@ impl State {
             last_error: None, last_os_error: None, samples: 0, capture_error: None,
             counted_contention: [None; 8],
         }
-    }
-
-    // Swap ownership only between observations, never between a sample and its details.
-    fn rotate(&mut self, generation: u64) {
-        let continuing = self.generation == Some(generation);
-        if self.spare.is_none() { return; }
-        if !self.pending && !(continuing && self.buffer.as_ref().is_some_and(Recording::needs_rotation)) {
-            return;
-        }
-        let Some(mut quality) = self.match_quality() else { return; };
-        let Some(current) = self.buffer.as_mut() else { return; };
-        let mut next = self.spare.take().unwrap();
-        if continuing {
-            // Keep existing binary end codes readable by older tools.
-            let _ = current.finish(EndReason::Interrupted);
-            quality.continues = true;
-            quality.end_reason = current.finish_reason();
-            next.continue_from(current);
-            self.quality = Some(MatchQuality { generation, stage: quality.stage,
-                part: quality.part + 1, last_tick: quality.last_tick,
-                ..Default::default() });
-        }
-        self.pending = false;
-        std::mem::swap(current, &mut next);
-        self.queued = Some((next, quality));
     }
 
     #[cfg(test)]
@@ -151,7 +126,6 @@ impl State {
         if self.generation.is_some_and(|generation| generation != sample.generation) {
             self.end(now, EndReason::Interrupted);
         }
-        self.rotate(sample.generation);
         if self.generation != Some(sample.generation)
             && self.skipped_generation != Some(sample.generation)
         {
@@ -168,7 +142,7 @@ impl State {
             }
         }
         self.last_sample = Some(now);
-        if self.pending || self.buffer.is_none() || (!self.streaming && self.skipped_generation == Some(sample.generation)) {
+        if self.pending || self.buffer.is_none() || self.skipped_generation == Some(sample.generation) {
             self.skipped_generation = Some(sample.generation);
             self.skipped = self.skipped.saturating_add(1);
             return;
@@ -345,16 +319,15 @@ impl State {
     }
 
     pub(super) fn take_job(&mut self, now: Instant, active: bool) -> Option<Recording> {
-        if self.writing || self.retry_after.is_some_and(|deadline| now < deadline) { return None; }
+        if active || self.phase_active
+            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE
+            || self.writing || self.retry_after.is_some_and(|deadline| now < deadline) { return None; }
         if let Some((buffer, quality)) = self.queued.take() {
             self.writing = true;
             self.writing_quality = Some(quality);
             return Some(buffer);
         }
-        if active || self.phase_active || !self.pending
-            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE {
-            return None;
-        }
+        if !self.pending { return None; }
         self.quality = self.match_quality();
         let buffer = self.buffer.take()?;
         self.buffer = self.spare.take();
@@ -621,7 +594,6 @@ pub fn install(enabled: bool, max_mib: u32) {
     };
     let mut state = State::new(buffer, Instant::now());
     state.spare = Some(spare);
-    state.streaming = true;
     let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(state), losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     if SERVICE.set(service).is_err() { return; }
     if std::thread::Builder::new().name("kirby-battle-save".into())
@@ -646,12 +618,12 @@ pub(super) enum CaptureAction {
 impl State {
     pub(super) fn capture_action(&self, sample: &MatchSample) -> CaptureAction {
         if self.skipped_generation == Some(sample.generation) {
-            return if self.streaming { CaptureAction::Retry } else { CaptureAction::Suspended };
+            return CaptureAction::Suspended;
         }
         let Some(buffer) = self.buffer.as_ref().filter(|b| b.generation() == Some(sample.generation)) else {
             return CaptureAction::Retry;
         };
-        if buffer.truncated() && !self.streaming {
+        if buffer.truncated() {
             CaptureAction::Suspended
         } else if buffer.is_active() && self.last_observed_update == Some(sample.update)
             && self.capture_error.is_none()
@@ -804,15 +776,15 @@ mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
 fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
-    // Only the dedicated writer touches the filesystem. Waiting for idle here
-    // would prevent the second buffer from ever becoming available mid-match.
+    // The callback publishes battle activity; the worker never reads native state.
     let bytes = buffer.bytes();
     let summary = quality.map(|quality| {
         let mut report = quality_report(bytes, quality);
         append_ticks(&mut report, buffer.ticks());
         report
     });
-    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), unfinished, || false,
+    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), unfinished,
+        || SERVICE.get().is_some_and(Service::active),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }
 

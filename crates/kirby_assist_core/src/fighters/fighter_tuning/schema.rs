@@ -128,8 +128,10 @@ fields! {
         "1 adapts to repeated approaches, shields and evasions while held. 0 uses the base spacing settings."),
     AUTO_SPACING_CORNER: "auto_spacing_corner_pressure" => ("Spacing: corner pressure",
         "1 holds stage position near a floor edge and uses enabled ledge responses. 0 leaves ledge trapping to its own mode."),
-    AUTO_SPACING_POKE: "auto_spacing_poke" => ("Spacing: ground poke",
-        "0 uses the fighter preference, 1 prefers forward tilt, 2 prefers down tilt. Airborne targets and timed punishes use available coverage and startup."),
+    AUTO_SPACING_POKE: "auto_spacing_poke" => ("Spacing: ground attack",
+        "Automatic picks a tilt by timing and position. A selected tilt is used exclusively, including during punishes."),
+    AUTO_SPACING_AERIAL: "auto_spacing_aerial" => ("Spacing: air attack",
+        "Fair / Bair attacks toward the opponent using current facing. A single selected aerial never falls back to another attack."),
 }
 
 // These keys were accepted by older saves but never affected the current policies.

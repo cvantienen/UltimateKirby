@@ -170,14 +170,6 @@ mod navigation {
     use super::*;
 
     impl MenuSelection {
-        pub(super) fn navigation_steps(buttons: u32) -> usize {
-            if buttons & MAPPER_R != 0 {
-                8
-            } else {
-                1
-            }
-        }
-
         /// Repeat rows and saved choices, but never repeatedly toggle an assist.
         pub(super) fn row_repeat(&mut self, pad: u32) -> bool {
             if pad.count_ones() == 1 && (pad & (DPAD_UP | DPAD_DOWN) != 0 || self.row.slot().is_some())
@@ -216,10 +208,7 @@ mod navigation {
                     self.page_direction(presets, s);
                 } else if let Some(slot) = self.row.slot() {
                     let before = self.choices[slot as usize];
-                    for _ in 0..Self::navigation_steps(s.buttons) {
-                        self.choices[slot as usize] =
-                            self.cycle_quick_choice(presets, slot, pad == DPAD_RIGHT);
-                    }
+                    self.choices[slot as usize] = self.cycle_quick_choice(presets, slot, pad == DPAD_RIGHT);
                     if self.choices[slot as usize] != before {
                         self.changed();
                     }
@@ -289,14 +278,10 @@ mod navigation {
         pub(super) fn page_direction(&mut self, presets: &MenuPresets, s: &Sample) {
             let cursor_only = s.pad & (DPAD_UP | DPAD_DOWN) != 0;
             let positive = s.pad & (DPAD_DOWN | DPAD_RIGHT) != 0;
-            if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                for _ in 0..Self::navigation_steps(s.buttons) {
-                    self.navigate_row(positive);
-                }
+            if cursor_only {
+                self.navigate_row(positive);
             } else if let Some(slot) = self.row.slot() {
-                for _ in 0..Self::navigation_steps(s.buttons) {
-                    self.choices[slot as usize] = self.cycle_choice(presets, slot, positive);
-                }
+                self.choices[slot as usize] = self.cycle_choice(presets, slot, positive);
             }
             if cursor_only {
                 self.view_changed();
@@ -377,7 +362,7 @@ impl Sample {
 }
 
 impl MenuSelection {
-    /// Hold L to navigate. Tap R3 to select, hold it for pages.
+    /// Hold L to navigate; ZL/ZR switch pages and R3 selects inline actions.
     pub fn input(&mut self, buttons: u32, presets: &MenuPresets) -> u32 {
         self.input_with_editing(buttons, presets, true)
     }
@@ -403,8 +388,7 @@ impl MenuSelection {
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
         let mask = self.input_menu_sample(buttons, presets, allow_editing, allow_editing && allow_preview);
         if navigating {
-            let mask = mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS);
-            self.binding_layout.binding_ownership(mask)
+            mask & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS)
         } else {
             mask
         }
@@ -425,19 +409,19 @@ impl MenuSelection {
             && self.preview_slot.take().is_some();
         self.appearance_save_requested = false;
         let was_navigation_modifier =
-            self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) != 0
+            self.binding_physical & MAPPER_L != 0
                 && (!self.menu_hidden || self.pad_quarantine & MAPPER_DPAD_BUTTONS != 0);
         self.capture_binding_input(buttons, presets);
         if was_navigation_modifier
-            && self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) == 0
+            && self.binding_physical & MAPPER_L == 0
         {
             let held_dpad = self.binding_physical & MAPPER_DPAD_BUTTONS;
-            self.pad_quarantine |= self.binding_layout.binding_ownership(held_dpad);
+            self.pad_quarantine |= held_dpad;
             self.binding_ready &= !held_dpad;
         }
         let native = self.native_buttons(buttons);
         let buttons = if !self.menu_hidden && self.binding_physical & MAPPER_L != 0 {
-            self.binding_physical & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
+            self.binding_physical & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
         } else if buttons & MAPPER_MINUS != 0
         {
             self.binding_physical
@@ -465,7 +449,7 @@ impl MenuSelection {
             self.pad_quarantine |= s.pad;
         }
         if !s.navigation || s.toggled {
-            self.page_hold = None;
+            self.select_pending = false;
         } else if let Some(mask) = self.toolbar_input(presets, &s) {
             return mask;
         }
@@ -486,9 +470,6 @@ impl MenuSelection {
         }
         if let Some(mask) = self.mode_rule_command_input(presets, &s) {
             return mask;
-        }
-        if s.editing && !self.recipe_editing && s.pad != 0 {
-            self.pad_quarantine |= s.buttons & MAPPER_R;
         }
         if !s.editing && !s.toggled {
             let bound =
@@ -588,7 +569,7 @@ impl MenuSelection {
         self.cancel_pending = cancel_editor;
         self.toggle_mash = false;
         self.clear_requests();
-        self.button_latch &= self.binding_layout.binding_ownership(self.binding_physical);
+        self.button_latch &= self.binding_physical;
         self.passthrough_directions &= buttons;
         let previous = self.previous.unwrap_or(buttons);
         self.navigation_blocked &= buttons;
@@ -600,7 +581,7 @@ impl MenuSelection {
         let navigation = self.menu_navigation();
         let directions = if navigation { MAPPER_DPAD_BUTTONS } else { 0 };
         let quarantined = self.pad_quarantine;
-        self.pad_quarantine &= self.binding_layout.binding_ownership(self.binding_physical);
+        self.pad_quarantine &= self.binding_physical;
         Sample {
             buttons,
             pressed,
@@ -621,13 +602,8 @@ impl MenuSelection {
                 && !self.button_menu
                 && !self.modes_menu
             {
+                self.set_training_category(0);
                 self.quick_menu = true;
-                self.row = MenuRow::Neutral;
-                {
-                    self.set_training_category(0);
-                    self.quick_menu = true;
-                    self.training_tab_focus = false;
-                }
             }
             self.menu_hidden = false;
         } else {
@@ -645,15 +621,7 @@ impl MenuSelection {
             .step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
         if !s.toggled && (s.pad_pressed() || repeat) {
             if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                let steps = Self::navigation_steps(s.buttons);
-                let initial_row = self.tuning_row;
-                for _ in 0..steps {
-                    let next = self.next_tuning_row(s.pad == DPAD_DOWN);
-                    if next == initial_row {
-                        break;
-                    }
-                    self.tuning_row = next;
-                }
+                self.tuning_row = self.next_tuning_row(s.pad == DPAD_DOWN);
             } else if self.tuning_row < crate::fighters::fighter_tuning::COUNT {
                 self.adjust_tuning(s.pad == DPAD_RIGHT);
             }
@@ -662,21 +630,9 @@ impl MenuSelection {
             } else {
                 self.changed();
             }
-        } else if s.pressed & MAPPER_X != 0 {
-            self.tuning.0[self.tuning_row] = None;
-            self.recipes_edited("Default restored");
-            self.changed();
-        } else if s.pressed & MAPPER_Y != 0 {
-            self.tuning_save_requested = self.command_buttons(s.buttons) == MAPPER_Y;
-            if !self.tuning_save_requested {
-                self.save_status = Some("Select Actions > Save fighter settings".into());
-            }
-            self.changed();
         }
-        self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
-        Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS))
+        Some(s.consume(MAPPER_L))
     }
-    /// Next visible fighter-setting row, wrapping; stays put when none is visible.
     pub(super) fn next_tuning_row(&self, forward: bool) -> usize {
         let mut row = self.tuning_row;
         let count = crate::fighters::fighter_tuning::COUNT;

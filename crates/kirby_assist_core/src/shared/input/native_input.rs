@@ -103,15 +103,12 @@ pub const MAPPER_PLUS: u32 = 1 << 18;
 pub const MAPPER_MINUS: u32 = 1 << 19;
 /// `MAPPER_MENU` is a configuration value used by the Smash runtime.
 pub const MAPPER_MENU: u32 = MAPPER_PLUS | MAPPER_MINUS;
-// Established recipe layout, BEFORE physical custom-button bindings. Brother
-// translates these canonical inputs only at the existing physical overlay.
-/// `SEQUENCE_JUMP_BUTTONS` is a configuration value used by the Smash runtime.
-pub const SEQUENCE_JUMP_BUTTONS: u32 = MAPPER_X | MAPPER_Y | MAPPER_ZL;
-/// `SEQUENCE_GUARD_BUTTONS` is a configuration value used by the Smash runtime.
+/// Physical gameplay buttons shared by authored sequences and live controls.
+pub const SEQUENCE_JUMP_BUTTONS: u32 = MAPPER_X | MAPPER_ZL;
+pub const SEQUENCE_GRAB_BUTTONS: u32 = MAPPER_R | MAPPER_Y;
 pub const SEQUENCE_GUARD_BUTTONS: u32 = MAPPER_ZR;
-/// Native Grab also expands to Guard/Attack; it is a guard-producing alias,
-/// while canonical X/Y/ZL remain jump inputs.
-pub const SEQUENCE_GUARD_INPUTS: u32 = SEQUENCE_GUARD_BUTTONS | MAPPER_R;
+/// Native Grab also produces Guard and Attack.
+pub const SEQUENCE_GUARD_INPUTS: u32 = SEQUENCE_GUARD_BUTTONS | SEQUENCE_GRAB_BUTTONS;
 // Native Controller channels outside the ordinary face/shoulder words.
 /// `MAPPER_DIGITAL_L` is a configuration value used by the Smash runtime.
 pub const MAPPER_DIGITAL_L: u32 = 1 << 28;
@@ -225,8 +222,7 @@ pub fn selected_requests(owned: u32, selected: u32, other: u32) -> u32 {
     }
 }
 
-/// Fixed native jump triggers are never custom-binding sources. Manual escape
-/// suspends automatic modes rather than mixing human input into their tapes.
+/// Check unreserved physical inputs for a manual override.
 pub fn automatic_escape(
     layout: ControlLayout,
     held: u32,
@@ -235,15 +231,12 @@ pub fn automatic_escape(
     grounded: bool,
     requested: u32,
 ) -> bool {
-    let jumps = match layout {
-        ControlLayout::Default => MAPPER_ZL,
-        ControlLayout::Brother => MAPPER_R | MAPPER_ZR,
-    };
+    let jumps = layout.physical_jump_buttons();
     let starting_grounded_special = grounded && requested & MAPPER_B != 0;
-    held & (jumps | layout.physical_buttons(MAPPER_R)) != 0
+    held & (jumps | SEQUENCE_GRAB_BUTTONS) != 0
         || reacting
             && !starting_grounded_special
-            && pressed & layout.physical_buttons(SEQUENCE_GUARD_BUTTONS) != 0
+            && pressed & SEQUENCE_GUARD_BUTTONS != 0
 }
 
 /// Arm a passive Up-B receipt only after final native Special + Up delivery.
@@ -292,102 +285,22 @@ pub fn fastest_walk_stick(walk_threshold: f32, dash_threshold: f32) -> Option<f3
         .map(|byte| byte as f32 / 127.0)
 }
 
-/// Drop every `sources` bit, then add each pair's destination when any of its
-/// source bits is held. Bits outside `sources` pass through unchanged.
-fn remap_buttons(buttons: u32, sources: u32, pairs: &[(u32, u32)]) -> u32 {
-    pairs
-        .iter()
-        .fold(buttons & !sources, |mapped, &(from, to)| {
-            mapped | bits_if(buttons & from != 0, to)
-        })
-}
-
-/// Available `ControlLayout` choices for the Smash assistance menu.
+/// Fixed physical profile. L is reserved for assists and menu navigation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ControlLayout {
     #[default]
-    /// `Default` option in the `ControlLayout` Smash policy state.
     Default,
-    /// A=Attack, L=Special, R/ZR=Jump, ZL=Shield, X=Grab.
-    /// Turbo t-bag remains an independent, configurable button role.
-    Brother,
 }
 impl ControlLayout {
-    /// Convert physical assist triggers into the canonical controls consumed by
-    /// policies. Native R/ZR jumps are deliberately hidden from the old X
-    /// shortcut while still passing untouched to the game's mapper.
+    pub fn physical_jump_buttons(self) -> u32 { SEQUENCE_JUMP_BUTTONS }
+
+    /// Collapse the two Grab sources only for gameplay decisions.
     pub fn policy_buttons(self, physical: u32) -> u32 {
-        if self == Self::Default {
-            return physical;
-        }
-        remap_buttons(
-            physical,
-            MAPPER_B | MAPPER_X | MAPPER_L | MAPPER_R | MAPPER_ZL | MAPPER_ZR,
-            &[
-                (MAPPER_B | MAPPER_L, MAPPER_B),
-                (MAPPER_X, MAPPER_R),
-                (MAPPER_ZL, MAPPER_ZR),
-            ],
-        )
+        (physical & !MAPPER_Y) | bits_if(physical & MAPPER_Y != 0, MAPPER_R)
     }
 
-    /// One-to-one ownership conversion for physical custom binding sources.
-    /// Unlike policy_buttons this retains jump buttons hidden from old helpers.
-    pub fn binding_ownership(self, physical: u32) -> u32 {
-        if self == Self::Default {
-            return physical;
-        }
-        remap_buttons(
-            physical,
-            MAPPER_X | MAPPER_R | MAPPER_L | MAPPER_ZL | MAPPER_ZR,
-            &[
-                (MAPPER_X, MAPPER_R),
-                (MAPPER_R, MAPPER_X),
-                (MAPPER_L, MAPPER_B),
-                (MAPPER_ZL, MAPPER_ZR),
-                (MAPPER_ZR, MAPPER_ZL),
-            ],
-        )
-    }
-
-    /// Manual intent includes jump buttons hidden from shortcut policy.
-    pub fn takeover_buttons(self, physical: u32) -> u32 {
-        let buttons = self.policy_buttons(physical);
-        if self == Self::Default {
-            return buttons;
-        }
-        buttons
-            | bits_if(physical & MAPPER_R != 0, MAPPER_X)
-            | bits_if(physical & MAPPER_ZR != 0, MAPPER_Y)
-    }
-
-    /// Filter physical binding sources before converting shared gameplay roles.
-    pub fn unreserved_buttons(self, physical: u32, menu_reserved: u32) -> u32 {
-        physical & !reserved_button_aliases(self.physical_buttons(menu_reserved), physical)
-    }
-
-    /// Full takeovers suppress every raw gameplay button, including buttons
-    /// unused by the simulated layout that may still map to shield/jump in-game.
-    pub fn physical_owned_buttons(self, canonical: u32) -> u32 {
-        self.physical_buttons(canonical) | bits_if(fully_owned(canonical), GAMEPLAY_BUTTONS)
-    }
-
-    /// Convert canonical assist buttons back to this layout's physical buttons.
-    pub fn physical_buttons(self, canonical: u32) -> u32 {
-        if self == Self::Default {
-            return canonical;
-        }
-        remap_buttons(
-            canonical,
-            MAPPER_B | MAPPER_X | MAPPER_R | MAPPER_ZL | MAPPER_ZR,
-            &[
-                (MAPPER_B, MAPPER_L),
-                (MAPPER_X, MAPPER_R),
-                (MAPPER_ZL, MAPPER_ZR),
-                (MAPPER_R, MAPPER_X),
-                (MAPPER_ZR, MAPPER_ZL),
-            ],
-        )
+    pub fn unreserved_buttons(self, physical: u32, reserved: u32) -> u32 {
+        physical & !reserved_button_aliases(reserved, physical)
     }
 }
 
@@ -422,7 +335,7 @@ fn spacing_packet(
     left: [f32; 2],
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
-    let jumping = held & layout.physical_buttons(SEQUENCE_JUMP_BUTTONS) != 0;
+    let jumping = held & layout.physical_jump_buttons() != 0;
     let directional = right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
     if jumping {
         (requested & !MAPPER_A, left, [0.; 2])
@@ -431,16 +344,6 @@ fn spacing_packet(
     } else {
         (requested, left, [0.; 2])
     }
-}
-
-/// Battle fallback still reserves built-in assist keys without a fighter proposal.
-pub fn fallback_menu_buttons(
-    layout: ControlLayout,
-    battle: bool,
-    consumed: u32,
-    builtin: u32,
-) -> u32 {
-    layout.physical_buttons(menu_button_reservation(battle, consumed, builtin))
 }
 
 /// Menu ownership is independent of whether a fighter policy can send a report.
@@ -540,12 +443,12 @@ impl ProposalMetadata {
         fresh: bool,
     ) -> Option<[f32; 2]> {
         if owner == Some(Owner::Spacing) && output.owned & MAPPER_A == 0
-            && output.requested & MAPPER_R == 0
+            && output.requested & SEQUENCE_GRAB_BUTTONS == 0
         {
             return None;
         }
         if situation == crate::fighters::native_states::situation::GROUND
-            && output.requested & MAPPER_R != 0
+            && output.requested & SEQUENCE_GRAB_BUTTONS != 0
             || fresh && owner == Some(Owner::Counter)
         {
             return Some([0.; 2]);

@@ -214,18 +214,6 @@ impl MenuSelection {
                 widget,
             });
         }
-        if !self.appearance_advanced {
-            let mut body = Vec::new();
-            let mut rows = Vec::new();
-            let mut focus = None;
-            for (i, (text, row)) in panel.body.into_iter().zip(panel.rows).enumerate() {
-                if self.appearance_visible(i) {
-                    if i == self.appearance_row { focus = Some(body.len()); }
-                    body.push(text); rows.push(row);
-                }
-            }
-            panel.body = body; panel.rows = rows; panel.focus = focus;
-        }
         panel
     }
 
@@ -236,7 +224,7 @@ impl MenuSelection {
     }
 
     fn appearance_visible(&self, row: usize) -> bool {
-        self.appearance_advanced || matches!(row, 0..=5 | 11..=13) || row == self.appearance_row
+        row < Self::APPEARANCE_ROWS
     }
 
     pub(super) fn apply_appearance_action(&mut self) {

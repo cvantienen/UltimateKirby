@@ -772,3 +772,27 @@ fn contended_delivery_is_applied_once_after_the_lock_is_released() {
     }
     assert_eq!(applied, 1);
 }
+
+#[test]
+fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
+    let mut state = callback_state::State::new();
+    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX });
+    let packet = ControllerOutput { owned: 1, requested: 1, stick: Some([1., 0.]), ..ControllerOutput::NONE };
+    for winner in [Owner::Spacing, Owner::Defense, Owner::GrabDodge, Owner::Safety] {
+        state.survival.guard_output = packet;
+        state.survival.autopilot_guarding = true;
+        state.survival.oos.evaluate(|_| packet);
+        state.survival.spot_dodge.evaluate(|_| packet);
+        state.combat.ledge.evaluate(|_| packet);
+        state.combat.counter.evaluate(|_| packet);
+        for _ in 0..2 {
+            state.cancel_non_owner(Some(winner));
+            assert_eq!(state.survival.autopilot_guarding, winner == Owner::Defense);
+            assert_eq!(state.survival.guard_output.owned != 0, winner == Owner::Defense);
+            assert_eq!(state.survival.spot_dodge.output().owned != 0, winner == Owner::GrabDodge);
+            assert_eq!(state.survival.oos.output().owned, 0);
+            assert_eq!(state.combat.ledge.output().owned, 0);
+            assert_eq!(state.combat.counter.output().owned, 0);
+        }
+    }
+}

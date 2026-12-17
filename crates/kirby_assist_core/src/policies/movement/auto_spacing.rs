@@ -3,7 +3,7 @@ use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status;
 use crate::shared::native_input::GAMEPLAY_BUTTONS;
-use crate::shared::native_input::{MAPPER_A, MAPPER_R};
+use crate::shared::native_input::MAPPER_A;
 use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
@@ -18,7 +18,10 @@ pub struct Config {
     pub pressure: f32,
     pub approach: f32,
     pub poke: u8,
-    pub grab_range: f32,
+    pub aerial: u8,
+    /// Smallest native walk input and extra floor clearance for a dash away.
+    pub walk_min: f32,
+    pub dash_safe: bool,
     pub bait_interval: f32,
     pub adaptive: bool,
     pub corner_pressure: bool,
@@ -39,7 +42,9 @@ impl Config {
         pressure: 0.8,
         approach: 0.49,
         poke: 0,
-        grab_range: 0.,
+        aerial: 0,
+        walk_min: 0.,
+        dash_safe: false,
         bait_interval: 32.,
         adaptive: true,
         corner_pressure: true,
@@ -228,7 +233,7 @@ impl Runtime {
                 } else {
                     let gap = forecast_gap(config, context, enemy)?;
                     if gap > config.guard_distance() + 2. && !incoming_contact { return None; }
-                    retreat_step(context, enemy)
+                    retreat_step(config, context, enemy, gap)
                 };
                 Some(movement([x, physical_stick[1]]))
             })
@@ -325,8 +330,6 @@ impl Spacing {
         let releasing = self.delivered_tick.is_some_and(|press| {
             self.release_tick.is_none_or(|release| release <= press || tick <= release)
         });
-        let grab = target.filter(|_| !releasing && !bait)
-            .and_then(|enemy| grab_contact(config, c, enemy));
         let attack = target.filter(|_| !bait).and_then(|enemy| {
             // A neutral poke cannot outrank an imminent crossing. A measured
             // recovery window still permits a punish from the current position.
@@ -351,33 +354,12 @@ impl Spacing {
             if releasing {
                 return None;
             }
-            select_attack(config, c, enemy, |hit| grab.is_none_or(|time| hit.in_frames <= time))
+            select_attack(config, c, enemy, |_| true)
         });
-        if grab.is_some() && attack.is_none() && previous_attack.is_none() {
-            // GrabHandoff observes delivery, native catch and expiry for every owner.
-            self.output.controller = ControllerOutput {
-                requested: MAPPER_R,
-                owned: MAPPER_R | AIM_AXES,
-                stick: Some([0.; 2]),
-                ..ControllerOutput::NONE
-            };
-            return self.output;
-        }
         if previous_attack.is_some() && repeated_poll && attack.is_none() && !releasing {
             return self.output;
         }
         let drift = target.filter(|_| airborne && c.can_control).and_then(|enemy| {
-            // Carry an existing aerial crossing through a confirmed recovery.
-            // Never start a blind dash or jump through an active hitbox.
-            if attack.is_some() && recovery(enemy) && !c.shield_threat
-                && enemy.attack_active == Some(false) && enemy.situation == situation::GROUND
-                && c.velocity[0] * side(c, enemy) > 0.
-            {
-                let window = enemy.actionable_in?.min(config.escape_frames + c.input_delay);
-                if projected_offset(c, enemy, window)?[0] * side(c, enemy) < 0. {
-                    return Some([side(c, enemy) * config.air_retreat_stick, 0.]);
-                }
-            }
             (attack.is_some() || releasing || self.air_retreating)
                 .then(|| air_drift(config, c, enemy))
         });
@@ -397,7 +379,7 @@ impl Spacing {
         } else {
             let step = drift.or_else(|| target.and_then(|enemy| {
                 if bait && c.walk_stick.is_some() {
-                    Some([retreat_step(c, enemy), 0.])
+                    Some([retreat_step(config, c, enemy, config.guard_distance()), 0.])
                 } else {
                     ground_step(config, c, enemy)
                 }
@@ -466,45 +448,33 @@ fn forecast_gap(config: Config, c: GameplayContext, enemy: Opponent) -> Option<f
         - stop.max(inward * horizon))
 }
 
-fn retreat_step(c: GameplayContext, enemy: Opponent) -> f32 {
+// Reserve a full flick for a large predicted intrusion by a rushing opponent.
+// The live reader checks the longer escape path only for these candidates.
+pub fn dash_retreat(config: Config, c: GameplayContext, enemy: Opponent) -> Option<f32> {
     let away = -side(c, enemy);
-    if c.safe_ground[usize::from(away > 0.)] {
-        away * c.walk_stick.filter(|v| (0. ..=1.).contains(v)).unwrap_or(0.)
-    } else {
-        0.
-    }
+    (c.can_control && !c.stopped && !c.shield_threat
+        && c.situation == situation::GROUND && enemy.situation == situation::GROUND
+        && matches!(c.status, status::WAIT | status::WALK)
+        && c.safe_ground[usize::from(away > 0.)] && c.walk_stick.is_some()
+        && enemy.velocity[0] * away >= 1.5
+        && forecast_gap(config, c, enemy)? <= config.guard_distance() - 4.)
+        .then_some(away)
 }
 
-fn shielding(enemy: Opponent) -> bool {
-    matches!(enemy.status, status::GUARD_ON | status::GUARD)
-        && enemy.vulnerable && enemy.vulnerable_in == Some(0.)
-        && enemy.attack_active == Some(false) && enemy.actionable_in == Some(0.)
-        && enemy.situation == situation::GROUND
+fn walk_strength(config: Config, limit: f32, error: f32) -> f32 {
+    if limit < config.walk_min { return 0.; }
+    let slow = config.walk_min.max(limit * 0.4);
+    slow + (limit - slow) * (error / 4.).clamp(0., 1.)
 }
 
-/// The shared mapper owns the grab receipt. Only originate a neutral R when
-/// a front shield is observed or the grab beats a verified recovery deadline.
-fn grab_contact(cfg: Config, c: GameplayContext, enemy: Opponent) -> Option<f32> {
-    if !c.can_grab || c.shield_threat || c.situation != situation::GROUND
-        || !matches!(c.status, status::WAIT | status::WALK | status::TURN)
-        || enemy.situation != situation::GROUND || enemy.attack_active != Some(false)
-        || !enemy.vulnerable || enemy.vulnerable_in != Some(0.) || cfg.grab_range <= 0.
-        || !c.facing.is_finite() || c.facing.abs() < 0.5
-        || (enemy.position[0] - c.position[0]) * c.facing <= 0.
-        || crate::fighters::native_states::ordinary_grab_immune(enemy.status)
-    {
-        return None;
-    }
-    let grab = crate::fighters::fighter_data::ordinary_grab(cfg.fighter_kind, status::CATCH)?;
-    let time = f32::from(grab.first) + c.input_delay;
-    if shielding(enemy) {
-        if cfg.pressure == 0. { return None; }
-    } else if !recovery(enemy) || !enemy.actionable_in.is_some_and(|end| end.is_finite() && end > time) {
-        return None;
-    }
-    let [x, y] = projected_offset(c, enemy, time)?;
-    (x * c.facing > 0. && x.abs() <= cfg.grab_range && y.abs() <= cfg.engagement_height.min(8.))
-        .then_some(time)
+fn retreat_step(config: Config, c: GameplayContext, enemy: Opponent, gap: f32) -> f32 {
+    let away = -side(c, enemy);
+    if !c.safe_ground[usize::from(away > 0.)] { return 0.; }
+    if config.dash_safe && dash_retreat(config, c, enemy).is_some() { return away; }
+    let limit = c.walk_stick.filter(|v| (0. ..=1.).contains(v)).unwrap_or(0.);
+    let inward = (enemy.velocity[0] - c.velocity[0]) * away;
+    let error = (config.guard_distance() - gap).max(inward * 4.);
+    away * walk_strength(config, limit, error)
 }
 
 fn recovery(enemy: Opponent) -> bool {
@@ -541,33 +511,23 @@ fn ground_step(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f
         let time = proximity_entry(c, enemy, horizon, [distance + 1., 2.])?;
         let landing = projected_offset(c, enemy, time)?[0] * direction;
         if landing > config.guard_distance() + 2. {
-            return Some([direction * limit.min(config.approach), 0.]);
+            let error = landing.min(gap) - config.guard_distance() - 2.;
+            return Some([direction * walk_strength(config, limit.min(config.approach), error), 0.]);
         }
     }
     let opening = enemy.attack_active == Some(false) && enemy.vulnerable
         && enemy.vulnerable_in == Some(0.)
         && enemy.actionable_in.is_some_and(|frames| frames.is_finite() && frames > horizon + 1.)
         && recovery(enemy);
-    // While they cannot act, close just enough to reach a punish. Restore
-    // the full threat distance as soon as the recovery window runs short.
-    let pursue_grab = shielding(enemy) && c.can_grab && config.grab_range > 0.
-        && direction * c.facing > 0. && config.pressure > 0.
-        && enemy.velocity[0].abs() < 0.2;
-    let floor = if pursue_grab {
-        (config.grab_range - 2.).max(0.)
-    } else if opening && config.pressure > 0. && config.engagement_range > 0. {
-        config.minimum_distance
-    } else {
-        config.guard_distance()
-    };
+    let floor = config.guard_distance();
     if gap < floor {
-        return Some([retreat_step(c, enemy), 0.]);
+        return Some([retreat_step(config, c, enemy, gap), 0.]);
     }
     // Leave a small band for the next step. Never follow a roll, chase an
     // airborne target, or walk into an attack whose timing is uncertain.
-    let band = if opening || pursue_grab || config.cornered { 1. }
+    let band = if opening || config.cornered { 1. }
         else { 1. + (1. - config.pressure) * 4. };
-    if gap <= floor + band || config.pressure == 0.
+    if config.pressure == 0.
         || config.approach == 0. || config.engagement_range == 0.
         || !c.safe_ground[usize::from(direction > 0.)]
         || enemy.situation != situation::GROUND || enemy.attack_active != Some(false)
@@ -578,7 +538,12 @@ fn ground_step(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f
     {
         return None;
     }
-    Some([direction * limit.min(config.approach), 0.])
+    // After retreating, turn with a small walk only with room to spare.
+    // Wait for observed facing before sending down tilt.
+    let turn = config.poke == 2 && direction * c.facing < 0. && gap > floor + 0.5;
+    if gap <= floor + band && !turn { return None; }
+    let strength = walk_strength(config, limit.min(config.approach), gap - floor - band);
+    (strength > 0.).then_some([direction * strength, 0.])
 }
 
 fn emergency_output(
@@ -624,12 +589,37 @@ fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, already_d
 
 type AttackContact = crate::shared::observations::gameplay::ContactEstimate;
 
+// Zero keeps automatic selection. Explicit moves never fall back to a
+// different tilt or aerial when the chosen attack is unavailable.
+fn fixed_aim(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
+    if c.situation == situation::AIR {
+        match config.aerial {
+            1 => Some([side(c, enemy), 0.]),
+            2 => Some([c.facing.signum(), 0.]),
+            3 => Some([-c.facing.signum(), 0.]),
+            4 => Some([0., 1.]),
+            5 => Some([0., -1.]),
+            _ => None,
+        }
+    } else {
+        match config.poke {
+            1 => Some([side(c, enemy), 0.]),
+            2 => Some([0., -1.]),
+            3 => Some([0., 1.]),
+            _ => None,
+        }
+    }
+}
+
 fn select_attack(
     config: Config,
     c: GameplayContext,
     enemy: Opponent,
     accept: impl Fn(AttackContact) -> bool,
 ) -> Option<[f32; 2]> {
+    if let Some(direction) = fixed_aim(config, c, enemy) {
+        return attack_contact(config, c, enemy, direction).is_some_and(accept).then_some(direction);
+    }
     let [x, y] = [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]];
     let horizontal = [if x.abs() <= 0.001 { c.facing.signum() } else { x.signum() }, 0.];
     let vertical = [0., if y < 0. { -1. } else { 1. }];
@@ -655,8 +645,7 @@ fn select_attack(
         && y.abs() <= 1. && x * c.facing > 0.
     {
         let down = [0., -1.];
-        let prefer_low = config.poke == 2 || config.poke == 0
-            && config.fighter_kind == crate::fighters::fighter_kinds::KIRBY;
+        let prefer_low = config.fighter_kind == crate::fighters::fighter_kinds::KIRBY;
         let timed = enemy.actionable_in.is_some_and(|frames| frames > 0.);
         if prefer_low || timed {
             if let Some(low) = attack_contact(config, c, enemy, down).filter(|v| accept(*v)) {
@@ -715,6 +704,7 @@ fn attack_contact(
 ) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     if !ready(c, direction) || config.engagement_range <= 0.
+        || fixed_aim(config, c, enemy).is_some_and(|aim| aim != direction)
         || config.threat_reach.is_some() && !recovery(enemy)
             && !crate::policies::reaction_rules::automatic_start_status(enemy.status)
             && !crate::fighters::native_states::jump_or_fall(enemy.status)
@@ -742,7 +732,14 @@ fn attack_contact(
         && enemy.attack_active == Some(false)
         && enemy.actionable_in == Some(0.);
     if wall_out && config.pressure == 0. { return None; }
-    let bounds = attack_bounds(config, c.situation, direction);
+    let mut bounds = attack_bounds(config, c.situation, direction);
+    if c.situation == situation::GROUND && config.poke == 2 {
+        // A down tilt cannot turn behind us or cover an overhead target.
+        if side(c, enemy) * c.facing < 0. { return None; }
+        bounds[0][usize::from(c.facing < 0.)] = 0.;
+        let low = config.engagement_height.min(4.);
+        bounds[1] = [-low, low];
+    }
     let eligible = |time: f32| {
         let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
         let opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
@@ -837,7 +834,6 @@ fn valid_context(config: Config, c: GameplayContext) -> bool {
             config.minimum_distance,
             config.margin,
             config.bait_interval,
-            config.grab_range,
             config.engagement_range,
             config.engagement_height,
             config.escape_frames,
@@ -846,7 +842,8 @@ fn valid_context(config: Config, c: GameplayContext) -> bool {
         .into_iter()
         .all(|v| v.is_finite() && v >= 0.)
         && config.threat_reach.is_none_or(|reach| reach.is_finite() && reach >= 0.)
-        && [config.air_retreat_stick, config.approach, config.pressure]
+        && config.poke <= 3 && config.aerial <= 5
+        && [config.walk_min, config.air_retreat_stick, config.approach, config.pressure]
             .into_iter().all(|v| (0. ..=1.).contains(&v))
         && c.position
             .iter()

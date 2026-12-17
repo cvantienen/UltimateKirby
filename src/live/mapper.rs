@@ -117,7 +117,7 @@ pub(super) unsafe fn prepare_poll(
         if let Some(saved) = prep.restore.take() {
             saved.restore();
         }
-        let reserved = admission.config.control_layout.physical_buttons(prep.menu_consumed);
+        let reserved = prep.menu_consumed;
         return controller::consume_menu_input(admission.controller, reserved)
             .map_or(Poll::Pass, Poll::Menu);
     }
@@ -248,7 +248,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
 
     let request = compose_native_request(frame, &gate, &samples, &arbitration, prep);
     let manual = apply_manual_overlay(state, frame, &request);
-    let modified = plan_delivery_feedback(state, frame, &arbitration, &samples, &manual, prep);
+    let modified = plan_delivery_feedback(state, &arbitration, &samples, &manual, prep);
 
     commit_overlay(frame, &request, &manual, modified, prep);
     if let Some(mut record) = prep.decision {

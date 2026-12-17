@@ -14,112 +14,106 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 #[test]
-fn reliability_replay_preserves_reports_and_delivery_identity_in_both_layouts() {
+fn reliability_replay_preserves_reports_and_delivery_identity() {
     use kirby_assist_core::shared::reliability::{ActionLifecycle, ActionPhase, ClockDomain, DecisionRecord, DecisionTrace};
     use kirby_assist_core::shared::observations::observation::SnapshotId;
     use kirby_assist_core::shared::controller::action_owner::Owner;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let replay = || {
-            let mut overlay = ManualOverlay::default();
-            let mut trace = DecisionTrace::<16>::new();
-            trace.set_enabled(true);
-            let mut lifecycle = ActionLifecycle::default();
-            let snapshot = SnapshotId { generation: 1, update: 1, local: 2 };
-            let mut reports = Vec::new();
-            for (tick, requested) in [MAPPER_A, MAPPER_A, 0, 0].into_iter().enumerate() {
-                lifecycle.select(snapshot);
-                assert!(lifecycle.submit(snapshot));
-                let raw = ButtonTrace { held: MAPPER_L, previous: MAPPER_L, ..Default::default() };
-                let consumed = fallback_menu_buttons(layout, true, 0, layout.binding_ownership(MAPPER_L));
-                let report = overlay.apply_controls(raw, [0.; 2], TurboOutput::default(),
-                    consumed, layout.physical_buttons(requested), layout.physical_owned_buttons(MAPPER_A));
-                assert_eq!(report.buttons.held & MAPPER_L, 0);
-                assert!(lifecycle.mapped(snapshot));
-                assert!(!lifecycle.confirm(snapshot, false));
-                trace.push(DecisionRecord { snapshot, input_tick: tick as i64,
-                    owner: Some(Owner::Ledge), target: None, phase: ActionPhase::Mapped,
-                    clock: ClockDomain::DeliveryPoll, requested, observed: report.buttons.held,
-                    rejection: None, proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 });
-                reports.push(report.buttons);
-            }
-            (reports, trace.records().copied().collect::<Vec<_>>())
-        };
-        let first = replay();
-        assert_eq!(first, replay());
-        assert_ne!(first.0[0].pressed, 0);
-        assert_eq!(first.0[1].pressed, 0);
-        assert_ne!(first.0[2].released, 0);
-        assert_eq!(first.0[3].held, 0);
-    }
+    let replay = || {
+        let mut overlay = ManualOverlay::default();
+        let mut trace = DecisionTrace::<16>::new();
+        trace.set_enabled(true);
+        let mut lifecycle = ActionLifecycle::default();
+        let snapshot = SnapshotId { generation: 1, update: 1, local: 2 };
+        let mut reports = Vec::new();
+        for (tick, requested) in [MAPPER_A, MAPPER_A, 0, 0].into_iter().enumerate() {
+            lifecycle.select(snapshot);
+            assert!(lifecycle.submit(snapshot));
+            let raw = ButtonTrace { held: MAPPER_L, previous: MAPPER_L, ..Default::default() };
+            let consumed = menu_button_reservation(true, 0, MAPPER_L);
+            let report = overlay.apply_controls(raw, [0.; 2], TurboOutput::default(),
+                consumed, requested, MAPPER_A);
+            assert_eq!(report.buttons.held & MAPPER_L, 0);
+            assert!(lifecycle.mapped(snapshot));
+            assert!(!lifecycle.confirm(snapshot, false));
+            trace.push(DecisionRecord { snapshot, input_tick: tick as i64,
+                owner: Some(Owner::Ledge), target: None, phase: ActionPhase::Mapped,
+                clock: ClockDomain::DeliveryPoll, requested, observed: report.buttons.held,
+                rejection: None, proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 });
+            reports.push(report.buttons);
+        }
+        (reports, trace.records().copied().collect::<Vec<_>>())
+    };
+    let first = replay();
+    assert_eq!(first, replay());
+    assert_ne!(first.0[0].pressed, 0);
+    assert_eq!(first.0[1].pressed, 0);
+    assert_ne!(first.0[2].released, 0);
+    assert_eq!(first.0[3].held, 0);
 }
 
 #[test]
-fn battle_fallback_reserves_l_in_both_layouts_without_eating_normal_actions() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let builtin = layout.binding_ownership(MAPPER_L);
-        let reserved = fallback_menu_buttons(layout, true, MAPPER_MINUS, builtin);
-        let mut overlay = ManualOverlay::default();
-        let raw = ButtonTrace {
-            held: MAPPER_L | MAPPER_A,
-            previous: MAPPER_L,
-            pressed: MAPPER_A,
-            released: 0,
-        };
-        let result = overlay.apply_controls(raw, [0.; 2], TurboOutput::default(), reserved, 0, 0);
-        assert_eq!(result.buttons.held, MAPPER_A);
-        assert_eq!(result.buttons.previous & MAPPER_L, 0);
-        assert_eq!(
-            fallback_menu_buttons(layout, false, builtin | MAPPER_MINUS, builtin),
-            MAPPER_MINUS
-        );
-    }
+fn battle_fallback_reserves_l_without_eating_normal_actions() {
+    let builtin = MAPPER_L;
+    let reserved = menu_button_reservation(true, MAPPER_MINUS, builtin);
+    let mut overlay = ManualOverlay::default();
+    let raw = ButtonTrace {
+        held: MAPPER_L | MAPPER_A,
+        previous: MAPPER_L,
+        pressed: MAPPER_A,
+        released: 0,
+    };
+    let result = overlay.apply_controls(raw, [0.; 2], TurboOutput::default(), reserved, 0, 0);
+    assert_eq!(result.buttons.held, MAPPER_A);
+    assert_eq!(result.buttons.previous & MAPPER_L, 0);
+    assert_eq!(
+        menu_button_reservation(false, builtin | MAPPER_MINUS, builtin),
+        MAPPER_MINUS
+    );
 }
 
 #[test]
 fn reserved_counter_and_spacing_keys_do_not_count_as_manual_attacks_or_jumps() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::manual_controls::ManualTakeover;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let held = MAPPER_L | MAPPER_X;
-        let reserved = menu_button_reservation(true, 0, layout.binding_ownership(held));
-        let mut manual = ManualTakeover::default();
-        manual.sample(layout.takeover_buttons(layout.unreserved_buttons(held, reserved)), [0.; 4]);
-        assert!(manual.stationary_assist(status::WAIT));
-        let (attack, _, aim) = spacing_air_controls(
-            layout, layout.unreserved_buttons(held, reserved), MAPPER_A, [-1., 0.], [1., 0.],
-        );
-        assert_eq!((attack, aim), (MAPPER_A, [1., 0.]));
+    let layout = ControlLayout::Default;
+    let held = MAPPER_L | MAPPER_X;
+    let reserved = menu_button_reservation(true, 0, held);
+    let mut manual = ManualTakeover::default();
+    manual.sample(layout.policy_buttons(layout.unreserved_buttons(held, reserved)), [0.; 4]);
+    assert!(manual.stationary_assist(status::WAIT));
+    let (attack, _, aim) = spacing_air_controls(
+        layout, layout.unreserved_buttons(held, reserved), MAPPER_A, [-1., 0.], [1., 0.],
+    );
+    assert_eq!((attack, aim), (MAPPER_A, [1., 0.]));
 
-        let held_with_jump = held | layout.physical_buttons(MAPPER_Y);
-        let (attack, _, aim) = spacing_air_controls(
-            layout, layout.unreserved_buttons(held_with_jump, reserved), MAPPER_A, [-1., 0.], [1., 0.],
-        );
-        assert_eq!((attack, aim), (0, [0.; 2]));
-        let held_with_special = held | MAPPER_B;
-        manual.sample(
-            layout.takeover_buttons(layout.unreserved_buttons(held_with_special, reserved)),
-            [0.; 4],
-        );
-        assert!(!manual.stationary_assist(status::WAIT));
-    }
+    let jump = MAPPER_ZL;
+    let held_with_jump = held | jump;
+    let (attack, _, aim) = spacing_air_controls(
+        layout, layout.unreserved_buttons(held_with_jump, reserved), MAPPER_A, [-1., 0.], [1., 0.],
+    );
+    assert_eq!((attack, aim), (0, [0.; 2]));
+    let held_with_special = held | MAPPER_B;
+    manual.sample(
+        layout.policy_buttons(layout.unreserved_buttons(held_with_special, reserved)),
+        [0.; 4],
+    );
+    assert!(!manual.stationary_assist(status::WAIT));
 }
 
 #[test]
 fn raw_attack_tap_preserves_manual_jump_and_releases_without_rewriting_history() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let jump = layout.physical_buttons(MAPPER_X);
-        let attack = layout.physical_buttons(MAPPER_A);
-        let human = ButtonTrace { held: jump, previous: jump, ..Default::default() };
-        let mut overlay = ManualOverlay::default();
-        let mut poll = |requested| overlay.apply_controls(
-            human, [0.; 2], TurboOutput::default(), 0, requested, attack,
-        ).buttons;
-        let first = poll(attack);
-        assert_eq!((first.held, first.pressed), (jump | attack, attack));
-        assert_eq!(poll(attack).pressed, 0);
-        let last = poll(0);
-        assert_eq!((last.held, last.released), (jump, attack));
-    }
+    let jump = MAPPER_X;
+    let attack = MAPPER_A;
+    let human = ButtonTrace { held: jump, previous: jump, ..Default::default() };
+    let mut overlay = ManualOverlay::default();
+    let mut poll = |requested| overlay.apply_controls(
+        human, [0.; 2], TurboOutput::default(), 0, requested, attack,
+    ).buttons;
+    let first = poll(attack);
+    assert_eq!((first.held, first.pressed), (jump | attack, attack));
+    assert_eq!(poll(attack).pressed, 0);
+    let last = poll(0);
+    assert_eq!((last.held, last.released), (jump, attack));
 }
 
 #[test]
@@ -242,87 +236,85 @@ fn spacing_delivery_drifts_in_air_and_preserves_manual_ground_input() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::auto_spacing::Config;
     use kirby_assist_core::policies::auto_spacing::Spacing;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for airborne in [false, true] {
-            for side in [-1., 1.] {
-                for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
-                    let cfg = Config {
-                        engagement_range: 0.,
-                        ..Config::default()
-                    };
-                    let c = GameplayContext {
-                        gameplay: true,
-                        can_control: true,
-                        can_act: true,
-                        can_air_attack: true,
-                        can_tilt: true,
-                        can_down_tilt: true,
-                        safe_ground: [true; 2],
-                        facing: if direction[0] != 0. { side } else { 1. },
-                        situation: if airborne {
-                            situation::AIR
-                        } else {
-                            situation::GROUND
+    for airborne in [false, true] {
+        for side in [-1., 1.] {
+            for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
+                let cfg = Config {
+                    engagement_range: 0.,
+                    ..Config::default()
+                };
+                let c = GameplayContext {
+                    gameplay: true,
+                    can_control: true,
+                    can_act: true,
+                    can_air_attack: true,
+                    can_tilt: true,
+                    can_down_tilt: true,
+                    safe_ground: [true; 2],
+                    facing: if direction[0] != 0. { side } else { 1. },
+                    situation: if airborne {
+                        situation::AIR
+                    } else {
+                        situation::GROUND
+                    },
+                    status: if airborne { status::FALL } else { status::WAIT },
+                    ..Default::default()
+                };
+                let mut spacing = Spacing::default();
+                let mut overlay = ManualOverlay::default();
+                for tick in 1..=5 {
+                    let out = spacing.sample(
+                        tick,
+                        true,
+                        cfg,
+                        c,
+                        Some(Opponent {
+                            position: [direction[0] * 10., direction[1] * 10.],
+                            ..Default::default()
+                        }),
+                    );
+                    let raw = overlay.apply_controls(
+                        ButtonTrace {
+                            held: (MAPPER_X | MAPPER_B),
+                            ..Default::default()
                         },
-                        status: if airborne { status::FALL } else { status::WAIT },
-                        ..Default::default()
+                        [side, -1.],
+                        TurboOutput {
+                            stick: out.controller.stick,
+                        },
+                        MAPPER_LEFT_STICK_HORIZONTAL,
+                        out.controller.requested,
+                        out.controller.owned,
+                    );
+                    assert!(!out.attack);
+                    let selected = if airborne {
+                        [-if direction[0] < 0. { -1. } else { 1. }, 0.]
+                    } else {
+                        [side, -1.]
                     };
-                    let mut spacing = Spacing::default();
-                    let mut overlay = ManualOverlay::default();
-                    for tick in 1..=5 {
-                        let out = spacing.sample(
-                            tick,
-                            true,
-                            cfg,
-                            c,
-                            Some(Opponent {
-                                position: [direction[0] * 10., direction[1] * 10.],
-                                ..Default::default()
-                            }),
-                        );
-                        let raw = overlay.apply_controls(
-                            ButtonTrace {
-                                held: layout.physical_buttons(MAPPER_X | MAPPER_B),
-                                ..Default::default()
-                            },
-                            [side, -1.],
-                            TurboOutput {
-                                stick: out.controller.stick,
-                            },
-                            MAPPER_LEFT_STICK_HORIZONTAL,
-                            layout.physical_buttons(out.controller.requested),
-                            layout.physical_owned_buttons(out.controller.owned),
-                        );
-                        assert!(!out.attack);
-                        let selected = if airborne {
-                            [-if direction[0] < 0. { -1. } else { 1. }, 0.]
-                        } else {
-                            [side, -1.]
-                        };
-                        assert_eq!(raw.stick, selected);
-                        assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
-                        assert_eq!(
-                            raw.buttons.held & layout.physical_buttons(MAPPER_B),
-                            layout.physical_buttons(MAPPER_B)
-                        );
-                        assert_eq!(
-                            raw.buttons.held & layout.physical_buttons(MAPPER_X),
-                            layout.physical_buttons(MAPPER_X)
-                        );
-                        let (buttons, left, right) = mapped_spacing_input(
-                            MAPPED_JUMP | MAPPED_SPECIAL | MAPPED_GUARD | MAPPED_CATCH,
-                            out.attack,
-                            raw.stick,
-                            out.right_stick,
-                        );
-                        assert_eq!(left, selected);
-                        assert_eq!(right, [0.; 2]);
-                        assert_eq!(buttons, MAPPED_JUMP);
-                        let (attack_buttons, _, _) =
-                            mapped_spacing_input(0, false, selected, out.right_stick);
-                        assert_eq!(attack_buttons, mapped_spacing_attack(0, false, false));
-                        spacing.mapped(tick);
-                    }
+                    assert_eq!(raw.stick, selected);
+                    assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
+                    assert_eq!(
+                        raw.buttons.held & MAPPER_B,
+                        MAPPER_B
+                    );
+                    assert_eq!(
+                        raw.buttons.held & MAPPER_X,
+                        MAPPER_X
+                    );
+                    let (buttons, left, right) = mapped_spacing_input(
+                        MAPPED_JUMP | MAPPED_SPECIAL | MAPPED_GUARD | MAPPED_CATCH,
+                        out.attack,
+                        raw.stick,
+                        out.right_stick,
+                    );
+                    assert_eq!(left, selected);
+                    assert_eq!(right, [0.; 2]);
+                    assert_eq!(buttons, MAPPED_JUMP);
+                    let (attack_buttons, _, _) =
+                        mapped_spacing_input(0, false, selected, out.right_stick);
+                    assert_eq!(attack_buttons, mapped_spacing_attack(0, false, false));
+                    spacing.mapped(tick);
                 }
             }
         }
@@ -395,7 +387,7 @@ fn aerial_spacing_drift_delivers_exact_percentage() {
 }
 
 #[test]
-fn counter_literal_delivery_survives_raw_mapping_loss_in_both_layouts() {
+fn counter_literal_delivery_survives_raw_mapping_loss() {
     use kirby_assist_core::fighters::auto_counter::Config;
     use kirby_assist_core::fighters::auto_counter::Context;
     use kirby_assist_core::fighters::auto_counter::Counter;
@@ -404,51 +396,49 @@ fn counter_literal_delivery_survives_raw_mapping_loss_in_both_layouts() {
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::shared::timing::AnimationSample;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut counter = Counter::new();
-        let c = Context {
-            kind: fighter_kinds::LUCINA,
-            situation: situation::AIR,
-            recovery_input: false,
-            can_special: true,
-            stopped: false,
-            animation: AnimationSample {
-                object: 1,
-                status: status::FALL,
-                kind: 1,
-                frame: 1.,
-                auxiliary: 0.,
-            },
-        };
-        let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
-        let out = counter.sample(
-            true,
-            Some(config),
-            c,
-            Some(Threat {
-                id: 7,
-                motion: 9,
-                status: status::ATTACK,
-                frame: 3.,
-                in_frames: 1.,
-            }),
-        );
-        assert_eq!(out.requested, MAPPER_B);
-        let raw = ManualOverlay::default().apply_controls(
-            ButtonTrace::default(),
-            [1., 0.],
-            TurboOutput { stick: out.stick },
-            0,
-            layout.physical_buttons(out.requested),
-            layout.physical_owned_buttons(out.owned),
-        );
-        assert_eq!(raw.stick, [0., -1.]);
-        let mapped = mapped_literal_buttons(MAPPED_ATTACK | MAPPED_GUARD, out.requested);
-        assert_eq!(mapped & MAPPED_SPECIAL, MAPPED_SPECIAL);
-        assert_eq!(mapped & (MAPPED_ATTACK | MAPPED_GUARD), 0);
-        counter.mapped();
-        assert!(counter.awaiting_receipt());
-    }
+    let mut counter = Counter::new();
+    let c = Context {
+        kind: fighter_kinds::LUCINA,
+        situation: situation::AIR,
+        recovery_input: false,
+        can_special: true,
+        stopped: false,
+        animation: AnimationSample {
+            object: 1,
+            status: status::FALL,
+            kind: 1,
+            frame: 1.,
+            auxiliary: 0.,
+        },
+    };
+    let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
+    let out = counter.sample(
+        true,
+        Some(config),
+        c,
+        Some(Threat {
+            id: 7,
+            motion: 9,
+            status: status::ATTACK,
+            frame: 3.,
+            in_frames: 1.,
+        }),
+    );
+    assert_eq!(out.requested, MAPPER_B);
+    let raw = ManualOverlay::default().apply_controls(
+        ButtonTrace::default(),
+        [1., 0.],
+        TurboOutput { stick: out.stick },
+        0,
+        out.requested,
+        out.owned,
+    );
+    assert_eq!(raw.stick, [0., -1.]);
+    let mapped = mapped_literal_buttons(MAPPED_ATTACK | MAPPED_GUARD, out.requested);
+    assert_eq!(mapped & MAPPED_SPECIAL, MAPPED_SPECIAL);
+    assert_eq!(mapped & (MAPPED_ATTACK | MAPPED_GUARD), 0);
+    counter.mapped();
+    assert!(counter.awaiting_receipt());
 }
 
 #[test]
@@ -783,31 +773,29 @@ fn a_one_frame_dash_advances_directly_to_up_b_without_manual_guard_or_jump() {
 }
 #[test]
 fn trigger_click_aliases_and_axes_cannot_leak_through_full_or_partial_takeovers() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut overlay = ManualOverlay::default();
-        let raw = overlay.apply_controls(
-            ButtonTrace {
-                held: GAMEPLAY_BUTTONS,
-                previous: GAMEPLAY_BUTTONS,
-                pressed: GAMEPLAY_BUTTONS,
-                ..Default::default()
-            },
-            [1., 1.],
-            TurboOutput {
-                stick: Some([1., 0.]),
-                ..Default::default()
-            },
-            0,
-            0,
-            layout.physical_owned_buttons(SEQUENCE_BUTTONS),
-        );
-        assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, 0);
-        assert_eq!(raw.buttons.pressed & GAMEPLAY_BUTTONS, 0);
-        assert_eq!(
-            owned_trigger_axes([0.9, 0.8], raw.owned_buttons),
-            [0., 0.]
-        );
-    }
+    let mut overlay = ManualOverlay::default();
+    let raw = overlay.apply_controls(
+        ButtonTrace {
+            held: GAMEPLAY_BUTTONS,
+            previous: GAMEPLAY_BUTTONS,
+            pressed: GAMEPLAY_BUTTONS,
+            ..Default::default()
+        },
+        [1., 1.],
+        TurboOutput {
+            stick: Some([1., 0.]),
+            ..Default::default()
+        },
+        0,
+        0,
+        SEQUENCE_BUTTONS,
+    );
+    assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, 0);
+    assert_eq!(raw.buttons.pressed & GAMEPLAY_BUTTONS, 0);
+    assert_eq!(
+        owned_trigger_axes([0.9, 0.8], raw.owned_buttons),
+        [0., 0.]
+    );
     let raw = ManualOverlay::default().apply_controls(
         ButtonTrace {
             held: MAPPER_L | MAPPER_DIGITAL_L | MAPPER_R | MAPPER_DIGITAL_R,
@@ -908,110 +896,107 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
         Catalog::parse("[bowser.r.rebound]\ndefault=true\nbuiltin=normal\n").unwrap_err(),
         "line 1: unknown situation r"
     );
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for builtin in [
-            Builtin::Normal,
-            Builtin::LedgeAssist,
-            Builtin::TurboTeabag,
-            Builtin::LedgeTrump,
-            Builtin::Counter,
-            Builtin::CounterToggle,
-            Builtin::LModeSwap,
-        ] {
-            let source=format!("[bowser.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[bowser.r3.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
-            let cat = Catalog::parse(&source).unwrap();
-            let mut profiles = FighterProfiles::default();
-            profiles.add_sequence_choices(&cat).unwrap();
-            let p = &profiles.profile(15).unwrap().menu_options;
-            let mut menu = MenuSelection::new(p);
-            menu.set_binding_input(0, layout);
-            menu.input_with_editing(0, p, false);
-            menu.set_binding_input(MAPPER_Y, layout);
-            let consumed = menu.input_with_editing(layout.policy_buttons(MAPPER_Y), p, false);
-            assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
-            let selected = menu
-                .choice(p, PresetSlot::Y, menu.choices[PresetSlot::Y as usize])
-                .unwrap()
-                .sequence;
-            let e = Opponent {
-                id: 2,
-                position: [10., 0.],
+    let layout = ControlLayout::Default;
+    for builtin in [
+        Builtin::Normal,
+        Builtin::LedgeAssist,
+        Builtin::TurboTeabag,
+        Builtin::LedgeTrump,
+        Builtin::Counter,
+        Builtin::CounterToggle,
+        Builtin::LModeSwap,
+    ] {
+        let source=format!("[bowser.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[bowser.r3.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
+        let cat = Catalog::parse(&source).unwrap();
+        let mut profiles = FighterProfiles::default();
+        profiles.add_sequence_choices(&cat).unwrap();
+        let p = &profiles.profile(15).unwrap().menu_options;
+        let mut menu = MenuSelection::new(p);
+        menu.set_binding_input(0, layout);
+        menu.input_with_editing(0, p, false);
+        menu.set_binding_input(MAPPER_Y, layout);
+        let consumed = menu.input_with_editing(layout.policy_buttons(MAPPER_Y), p, false);
+        assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
+        let selected = menu
+            .choice(p, PresetSlot::Y, menu.choices[PresetSlot::Y as usize])
+            .unwrap()
+            .sequence;
+        let e = Opponent {
+            id: 2,
+            position: [10., 0.],
+            ..Default::default()
+        };
+        let mut t = InputTimeline::new(selected, e);
+        let dash = t.sample(AssistSettings::default(), context(0.), Some(e), None, 0.);
+        assert_eq!(dash.stick, Some([1., 0.]));
+        assert_eq!(dash.requested, 0);
+        let mut overlay = ManualOverlay::default();
+        let human = ButtonTrace {
+            held: MAPPER_Y,
+            pressed: MAPPER_Y,
+            ..Default::default()
+        };
+        overlay.apply_controls(
+            human,
+            [0.; 2],
+            TurboOutput {
+                stick: dash.stick,
                 ..Default::default()
-            };
-            let mut t = InputTimeline::new(selected, e);
-            let dash = t.sample(AssistSettings::default(), context(0.), Some(e), None, 0.);
-            assert_eq!(dash.stick, Some([1., 0.]));
-            assert_eq!(dash.requested, 0);
-            let mut overlay = ManualOverlay::default();
-            let human = ButtonTrace {
-                held: MAPPER_Y,
-                pressed: MAPPER_Y,
+            },
+            consumed,
+            dash.requested,
+            dash.owned,
+        );
+        let grab = t.sample(AssistSettings::default(), context(1.), Some(e), None, 0.);
+        assert_eq!(grab.requested, MAPPER_R);
+        let out = overlay.apply_controls(
+            human,
+            [0.; 2],
+            TurboOutput {
+                stick: grab.stick,
                 ..Default::default()
-            };
-            overlay.apply_controls(
-                human,
-                [0.; 2],
-                TurboOutput {
-                    stick: dash.stick,
-                    ..Default::default()
-                },
-                layout.physical_buttons(consumed),
-                layout.physical_buttons(dash.requested),
-                layout.physical_owned_buttons(dash.owned),
-            );
-            let grab = t.sample(AssistSettings::default(), context(1.), Some(e), None, 0.);
-            assert_eq!(grab.requested, MAPPER_R);
-            let out = overlay.apply_controls(
-                human,
-                [0.; 2],
-                TurboOutput {
-                    stick: grab.stick,
-                    ..Default::default()
-                },
-                layout.physical_buttons(consumed),
-                layout.physical_buttons(grab.requested),
-                layout.physical_owned_buttons(grab.owned),
-            );
-            let native_grab = layout.physical_buttons(MAPPER_R);
-            assert_eq!(
-                out.buttons.held & GAMEPLAY_BUTTONS,
-                native_grab,
-                "{layout:?} {builtin:?}"
-            );
-            assert_eq!(out.buttons.pressed & native_grab, native_grab);
-            assert_eq!(
-                menu.preview_slot,
-                Some(PresetSlot::Y),
-                "generated native R never starts the custom R3 binding"
-            );
-            assert_eq!(
-                mapped_sequence_cstick(0x219, [0.; 2]),
-                0x219,
-                "native grab does not turn into a jab"
-            );
-        }
+            },
+            consumed,
+            grab.requested,
+            grab.owned,
+        );
+        let native_grab = MAPPER_R;
+        assert_eq!(
+            out.buttons.held & GAMEPLAY_BUTTONS,
+            native_grab,
+            "{layout:?} {builtin:?}"
+        );
+        assert_eq!(out.buttons.pressed & native_grab, native_grab);
+        assert_eq!(
+            menu.preview_slot,
+            Some(PresetSlot::Y),
+            "generated native R never starts the custom R3 binding"
+        );
+        assert_eq!(
+            mapped_sequence_cstick(0x219, [0.; 2]),
+            0x219,
+            "native grab does not turn into a jab"
+        );
     }
 }
 #[test]
 fn shield_handback_never_quarantines_the_canonical_zl_jump_button() {
     use kirby_assist_core::manual_controls::AssistGuardHandoff;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let guard = layout.physical_buttons(SEQUENCE_GUARD_BUTTONS);
-        let jump = layout.physical_buttons(MAPPER_ZL);
-        let human = ButtonTrace {
-            held: guard | jump,
-            previous: guard | jump,
-            ..Default::default()
-        };
-        let mut handback = AssistGuardHandoff::new();
-        assert_eq!(
-            handback.sample(true, human, guard, GAMEPLAY_BUTTONS, 0),
-            guard
-        );
-        let blocked = handback.sample(false, human, guard, 0, 0);
-        assert_eq!(blocked, guard);
-        assert_eq!(blocked & jump, 0);
-    }
+    let guard = SEQUENCE_GUARD_BUTTONS;
+    let jump = MAPPER_ZL;
+    let human = ButtonTrace {
+        held: guard | jump,
+        previous: guard | jump,
+        ..Default::default()
+    };
+    let mut handback = AssistGuardHandoff::new();
+    assert_eq!(
+        handback.sample(true, human, guard, GAMEPLAY_BUTTONS, 0),
+        guard
+    );
+    let blocked = handback.sample(false, human, guard, 0, 0);
+    assert_eq!(blocked, guard);
+    assert_eq!(blocked & jump, 0);
 }
 
 #[test]
@@ -1019,92 +1004,87 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
     use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::controller::action_owner::Owner;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let jumps = if layout == ControlLayout::Default {
-            MAPPER_ZL
-        } else {
-            MAPPER_R | MAPPER_ZR
-        };
-        let shield = layout.physical_buttons(MAPPER_ZR);
-        assert!(automatic_escape(layout, jumps, 0, true, true, MAPPER_B));
-        assert!(automatic_escape(
-            layout, shield, shield, true, false, MAPPER_B
-        ));
-        assert!(
-            !automatic_escape(layout, shield, 0, true, true, MAPPER_B),
-            "held shield still permits OOS reactions"
-        );
-        assert!(
-            !automatic_escape(layout, shield, shield, false, true, 0),
-            "ordinary shield does not disable automatic grabs"
-        );
-        assert!(
-            !automatic_escape(layout, shield, shield, true, true, MAPPER_B),
-            "fresh shield cannot cancel the grounded Up-B input"
-        );
-        assert!(
-            automatic_escape(layout, shield, shield, true, true, 0),
-            "fresh shield can leave follow-through"
-        );
-        let mut owner = ActionOwnership::default();
-        owner.select(
-            true,
-            &[Intent::input_sequence(
-                Owner::RollRead,
-                kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
-            )],
-        );
-        owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
-        assert!(owner.allows(Owner::RollRead));
-        assert!(!owner.allows(Owner::OutOfShield));
-        owner.release(Owner::RollRead);
-        assert!(
-            !owner.allows(Owner::RollRead),
-            "suspension still blocks new admission after explicit cancellation"
-        );
-        let mut overlay = ManualOverlay::default();
-        overlay.apply_controls(
-            ButtonTrace::default(),
-            [0.; 2],
-            TurboOutput::default(),
-            0,
-            layout.physical_buttons(MAPPER_B),
-            GAMEPLAY_BUTTONS,
-        );
-        let out = overlay.apply_controls(
-            ButtonTrace {
-                held: jumps,
-                pressed: jumps,
-                ..Default::default()
-            },
-            [0.; 2],
-            TurboOutput::default(),
-            0,
-            0,
-            0,
-        );
-        assert_eq!(out.buttons.held & jumps, jumps);
-        assert_eq!(out.buttons.held & layout.physical_buttons(MAPPER_B), 0);
-        let mut ledge = ActionOwnership::default();
-        ledge.select(
-            true,
-            &[Intent::input_sequence(
-                Owner::Ledge,
-                kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
-            )],
-        );
-        ledge.set_automatic_suspended(true);
-        assert_eq!(ledge.current_owner(), Some(Owner::Ledge));
-        assert!(
-            ledge.allows(Owner::Safety),
-            "native safety may preempt a committed ledge tape"
-        );
-        ledge.release(Owner::Ledge);
-        assert!(
-            ledge.allows(Owner::Safety),
-            "suspension does not block safety after release"
-        );
-    }
+    let layout = ControlLayout::Default;
+    let jumps = MAPPER_ZL;
+    let shield = MAPPER_ZR;
+    assert!(automatic_escape(layout, jumps, 0, true, true, MAPPER_B));
+    assert!(automatic_escape(
+        layout, shield, shield, true, false, MAPPER_B
+    ));
+    assert!(
+        !automatic_escape(layout, shield, 0, true, true, MAPPER_B),
+        "held shield still permits OOS reactions"
+    );
+    assert!(
+        !automatic_escape(layout, shield, shield, false, true, 0),
+        "ordinary shield does not disable automatic grabs"
+    );
+    assert!(
+        !automatic_escape(layout, shield, shield, true, true, MAPPER_B),
+        "fresh shield cannot cancel the grounded Up-B input"
+    );
+    assert!(
+        automatic_escape(layout, shield, shield, true, true, 0),
+        "fresh shield can leave follow-through"
+    );
+    let mut owner = ActionOwnership::default();
+    owner.select(
+        true,
+        &[Intent::input_sequence(
+            Owner::RollRead,
+            kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
+        )],
+    );
+    owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
+    assert!(owner.allows(Owner::RollRead));
+    assert!(!owner.allows(Owner::OutOfShield));
+    owner.release(Owner::RollRead);
+    assert!(
+        !owner.allows(Owner::RollRead),
+        "suspension still blocks new admission after explicit cancellation"
+    );
+    let mut overlay = ManualOverlay::default();
+    overlay.apply_controls(
+        ButtonTrace::default(),
+        [0.; 2],
+        TurboOutput::default(),
+        0,
+        MAPPER_B,
+        GAMEPLAY_BUTTONS,
+    );
+    let out = overlay.apply_controls(
+        ButtonTrace {
+            held: jumps,
+            pressed: jumps,
+            ..Default::default()
+        },
+        [0.; 2],
+        TurboOutput::default(),
+        0,
+        0,
+        0,
+    );
+    assert_eq!(out.buttons.held & jumps, jumps);
+    assert_eq!(out.buttons.held & MAPPER_B, 0);
+    let mut ledge = ActionOwnership::default();
+    ledge.select(
+        true,
+        &[Intent::input_sequence(
+            Owner::Ledge,
+            kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
+        )],
+    );
+    ledge.set_automatic_suspended(true);
+    assert_eq!(ledge.current_owner(), Some(Owner::Ledge));
+    assert!(
+        ledge.allows(Owner::Safety),
+        "native safety may preempt a committed ledge tape"
+    );
+    ledge.release(Owner::Ledge);
+    assert!(
+        ledge.allows(Owner::Safety),
+        "suspension does not block safety after release"
+    );
 }
 
 #[test]
@@ -1120,10 +1100,10 @@ fn up_b_mapper_filter_removes_unrequested_jump_guard_but_preserves_native_grab_a
         0x1 | 0x2 | 0x2000,
         "drift must not roll from stale Guard"
     );
-    for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
+    for jump in [MAPPER_X, MAPPER_ZL] {
         assert_eq!(mapped_automatic_actions(native, jump) & (0x4 | 0x40), 0x4);
     }
-    for guard in [MAPPER_R, MAPPER_ZR] {
+    for guard in [MAPPER_R, MAPPER_Y, MAPPER_ZR] {
         assert_eq!(
             mapped_automatic_actions(native, guard) & (0x8 | 0x1),
             0x8 | 0x1,

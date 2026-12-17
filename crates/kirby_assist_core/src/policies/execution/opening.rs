@@ -1,6 +1,6 @@
 //! Shared timing admission for automatic recovery punishes; range is checked separately.
 use crate::sequence_config::{Action, InputReference, Sequence};
-use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_Y};
+use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
 use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate, Opponent};
 
 #[derive(Clone, Copy, Default)]
@@ -93,10 +93,10 @@ impl Contact {
                         ..Self::default()
                     };
                 }
-                if buttons & (MAPPER_X | MAPPER_Y) != 0 && !airborne {
+                if buttons & SEQUENCE_JUMP_BUTTONS != 0 && !airborne {
                     // Only a simultaneous, unambiguous jump attack has a catalog
                     // startup. Split jumps and directional mixups need more facts.
-                    let jump = buttons & (MAPPER_X | MAPPER_Y);
+                    let jump = buttons & SEQUENCE_JUMP_BUTTONS;
                     let ready = observation.is_none_or(|(c, _)| {
                         c.can_jump && !c.stopped
                             && c.situation == crate::fighters::native_states::situation::GROUND
@@ -115,7 +115,7 @@ impl Contact {
                     } else { None };
                     return Self { setup, startup, ..Self::default() };
                 }
-                let grab = buttons & MAPPER_R != 0;
+                let grab = buttons & SEQUENCE_GRAB_BUTTONS != 0;
                 if grab || buttons & (MAPPER_A | MAPPER_B) != 0 || cstick != [0.; 2] {
                     let startup = if grab
                         && !airborne
@@ -225,10 +225,10 @@ impl Contact {
         sequence.actions().iter().any(|action| match action {
             Action::Input { buttons, .. }
             | Action::OpponentInput { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0,
+            | Action::Tap { buttons, .. } => buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0,
             Action::Controller {
                 buttons, cstick, ..
-            } => buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0 || *cstick != [0.; 2],
+            } => buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0 || *cstick != [0.; 2],
             Action::CStick { .. } => true,
             _ => false,
         })
@@ -267,8 +267,8 @@ impl Contact {
         {
             return None;
         }
-        let attack_buttons = buttons & (MAPPER_A | MAPPER_B | MAPPER_R);
-        if buttons & (MAPPER_X | MAPPER_Y) != 0 {
+        let attack_buttons = buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS);
+        if buttons & SEQUENCE_JUMP_BUTTONS != 0 {
             return None;
         }
         if attack_buttons == MAPPER_A || attack_buttons == 0 && cstick != [0.; 2] {

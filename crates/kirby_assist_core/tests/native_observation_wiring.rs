@@ -1131,6 +1131,19 @@ fn unknown_defender_bounds_or_unsupported_attack_size_cannot_prove_a_guard_gap()
 }
 
 #[test]
+fn ordinary_combat_states_never_enter_native_tech_prediction() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::status;
+    let mut own = Actor::new(1);
+    for current in [status::WAIT, status::ATTACK_LW3, status::ATTACK_AIR, status::SPECIAL_N] {
+        own.status = current;
+        let assessment = assess_native_tech(&mut own, Default::default());
+        assert_eq!(assessment.reason, "not_tech_status");
+        assert_eq!(assessment.contact_in, None);
+    }
+}
+
+#[test]
 fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::native_states::situation;

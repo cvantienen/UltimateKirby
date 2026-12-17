@@ -282,6 +282,45 @@ fn automatic_buffer_does_not_feed_attacks_into_shieldstun_or_shield_hold() {
 }
 
 #[test]
+fn automatic_reaction_and_defense_keep_shield_handoff_across_observation_gaps() {
+    use kirby_assist_core::policies::reaction_rules::{Engine, Rule};
+    use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_OFF, ESCAPE};
+    let mut s = sequence("down_smash:4");
+    s.reaction = Rule::parse("auto_spot_dodge:30:12").unwrap();
+    let mut rules = Resolved::default();
+    rules.add(Candidate { slot: 0, index: 0, sequence: s }).unwrap();
+    let target = ObservedOpponent {
+        id: 2, status: ESCAPE, motion: 2, frame: 0., rate: 1.,
+        position: [10., 0.], situation: 0, velocity: [0.; 2], air_physics: None,
+        vulnerable_in: Some(0.), actionable_in: Some(120.),
+    };
+    let enemy = target.opponent(0, Some(120.));
+    let mut engine = Engine::default();
+    let mut defense = Response::new();
+    assert!(defense.start_sequence(s, GameplayContext {
+        can_act: true, ..context(GUARD, 0.)
+    }, enemy));
+    for (status, frame, requested) in [
+        (GUARD, 0., 0), (GUARD_OFF, 1., MAPPER_A),
+        (GUARD_OFF, 5., MAPPER_A), (0, 6., MAPPER_A),
+        (0, 7., MAPPER_A), (0, 8., MAPPER_A), (0, 9., MAPPER_A),
+        (0, 10., 0),
+    ] {
+        let c = context(status, frame);
+        let reaction = engine.sample_simple_ready(true, &rules, AssistSettings::default(), c,
+            [Some(target), None, None, None, None, None, None, None], Some(enemy), [true; 3]);
+        let response = defense.sample(true, AssistSettings::default(), c, Some(enemy));
+        for out in [reaction, response] {
+            assert_eq!(out.requested, requested, "status {status}, frame {frame}");
+            if requested != 0 { assert_eq!(out.stick, Some([0., -1.])); }
+        }
+    }
+    assert!(!engine.committed());
+    assert_eq!(defense.target(), None);
+}
+
+#[test]
 fn shared_response_and_movement_cannot_feed_directions_into_shield() {
     for action in [
         "down_smash:4",

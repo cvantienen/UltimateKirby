@@ -416,55 +416,53 @@ fn roll_up_b_wins_before_new_shield_fallback_and_active_fallback_cannot_become_a
     assert!(!o.automatic_grab_pending());
 }
 #[test]
-fn fallback_reaches_both_layouts_without_stale_grab_cstick_or_tap_jump_input() {
+fn fallback_reaches_without_stale_grab_cstick_or_tap_jump_input() {
     let mut o = OutOfShield::new();
     let out = sample(&mut o, true, c(0.), lc(0.), targets(-10.));
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut overlay = ManualOverlay::default();
-        overlay.apply_controls(
-            ButtonTrace::default(),
-            [0.; 2],
-            TurboOutput::default(),
-            0,
-            layout.physical_buttons(MAPPER_R),
-            layout.physical_owned_buttons(SEQUENCE_BUTTONS),
-        );
-        let raw = overlay.apply_controls(
-            ButtonTrace {
-                held: GAMEPLAY_BUTTONS,
-                previous: GAMEPLAY_BUTTONS,
-                ..Default::default()
-            },
-            [-1., -1.],
-            TurboOutput {
-                stick: out.stick,
-                ..Default::default()
-            },
-            0,
-            layout.physical_buttons(out.requested),
-            layout.physical_owned_buttons(out.owned),
-        );
-        assert_eq!(
-            raw.buttons.held & GAMEPLAY_BUTTONS,
-            layout.physical_buttons(MAPPER_B | MAPPER_ZR)
-        );
-        assert_ne!(raw.buttons.pressed & layout.physical_buttons(MAPPER_B), 0);
-        assert_eq!(
-            exclusive_sequence_stick(out.owned, out.stick),
-            Some([0., 1.])
-        );
-        assert_eq!(
-            mapped_automatic_actions(mapped_sequence_cstick(0xffff, [0.; 2]), out.requested)
-                & (0x4 | 0x40 | 0x80),
-            0
-        );
-        assert_ne!(
-            mapped_automatic_actions(0xffff, out.requested) & 0x8,
-            0,
-            "explicit guard is retained for direct OOS"
-        );
-        assert_eq!(mapped_sequence_cstick(0x882, [0.; 2]), 0x802);
-    }
+    let mut overlay = ManualOverlay::default();
+    overlay.apply_controls(
+        ButtonTrace::default(),
+        [0.; 2],
+        TurboOutput::default(),
+        0,
+        MAPPER_R,
+        SEQUENCE_BUTTONS,
+    );
+    let raw = overlay.apply_controls(
+        ButtonTrace {
+            held: GAMEPLAY_BUTTONS,
+            previous: GAMEPLAY_BUTTONS,
+            ..Default::default()
+        },
+        [-1., -1.],
+        TurboOutput {
+            stick: out.stick,
+            ..Default::default()
+        },
+        0,
+        out.requested,
+        out.owned,
+    );
+    assert_eq!(
+        raw.buttons.held & GAMEPLAY_BUTTONS,
+        (MAPPER_B | MAPPER_ZR)
+    );
+    assert_ne!(raw.buttons.pressed & MAPPER_B, 0);
+    assert_eq!(
+        exclusive_sequence_stick(out.owned, out.stick),
+        Some([0., 1.])
+    );
+    assert_eq!(
+        mapped_automatic_actions(mapped_sequence_cstick(0xffff, [0.; 2]), out.requested)
+            & (0x4 | 0x40 | 0x80),
+        0
+    );
+    assert_ne!(
+        mapped_automatic_actions(0xffff, out.requested) & 0x8,
+        0,
+        "explicit guard is retained for direct OOS"
+    );
+    assert_eq!(mapped_sequence_cstick(0x882, [0.; 2]), 0x802);
 }
 
 #[test]

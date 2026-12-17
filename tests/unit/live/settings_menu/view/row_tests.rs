@@ -23,9 +23,9 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     selection.menu_hidden = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.control_legend().to_str().unwrap().contains("R3"));
-    assert_eq!(snapshot.body.len(), 9);
-    assert!(matches!(snapshot.body_widgets[7], PanelWidget::Action { .. }));
-    assert!(matches!(snapshot.body_widgets[8], PanelWidget::Action { .. }));
+    assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
+    assert!(matches!(snapshot.body_widgets[12], PanelWidget::Action { .. }));
+    assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));
     assert!(!snapshot.body.iter().any(|line| line.to_bytes().starts_with(b"Show help")));
 }
 
@@ -80,7 +80,7 @@ fn settings_snapshot_keeps_appearance_focus_and_rejects_stale_requests() {
     selection.appearance.show_help = false;
     let snapshot = build(profile, &selection, false, 7).unwrap();
     assert_eq!(snapshot.focus, Some(4));
-    assert_eq!(snapshot.body.len(), 9);
+    assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(snapshot.matches_request(0, selection.revision, 7));
     assert!(!snapshot.matches_request(1, selection.revision, 7));
     assert!(!snapshot.matches_request(0, selection.revision, 8));
@@ -128,7 +128,7 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
         if *fraction == 1.0 && value.to_bytes() == b"200%")
     );
     assert!(matches!(
-        snapshot.body_widgets[7],
+        snapshot.body_widgets[12],
         PanelWidget::Action { .. }
     ));
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
@@ -140,10 +140,8 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
         !snapshot.body.is_empty(),
         "category navigation remains visible with help off"
     );
-    assert!(snapshot
-        .body_widgets
-        .iter()
-        .all(|widget| matches!(widget, PanelWidget::Text)));
+    assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
+    assert!(matches!(snapshot.body_widgets[12], PanelWidget::Action { .. }));
 }
 
 #[test]
@@ -213,6 +211,6 @@ fn focused_pages_disclose_row_count_without_hiding_settings() {
     assert_eq!(snapshot.body_widgets.len(), count);
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let appearance = build(profile, &selection, false, 0).unwrap();
-    assert_eq!(appearance.body.len(), 9);
-    assert!(appearance.position.to_str().unwrap().ends_with("/ 9"));
+    assert_eq!(appearance.body.len(), MenuSelection::APPEARANCE_ROWS);
+    assert!(appearance.position.to_str().unwrap().ends_with("/ 14"));
 }

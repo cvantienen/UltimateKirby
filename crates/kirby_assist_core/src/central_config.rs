@@ -41,14 +41,16 @@ fn templates(value: &Value) -> Result<Catalog, String> {
     Catalog::parse_toml(&template_source(value)?)
 }
 
-/// Recover invalid recipe activation/actions only; shared settings remain strictly validated.
+/// Recover invalid recipes and appearance without weakening gameplay settings validation.
 pub fn parse_for_startup(source: &str) -> Result<(LiveConfig, Catalog, Vec<String>), String> {
     let value = document(source)?;
-    if let Some(menu) = value.get("menu") {
-        Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
-    }
     let config = settings(&value)?;
-    let (catalog, warnings) = Catalog::parse_toml_for_startup(&template_source(&value)?)?;
+    let (catalog, mut warnings) = Catalog::parse_toml_for_startup(&template_source(&value)?)?;
+    if let Some(menu) = value.get("menu") {
+        if let Err(error) = Appearance::from_toml_value(menu.clone()) {
+            warnings.push(format!("menu: {error}; using safe appearance defaults"));
+        }
+    }
     Ok((config, catalog, warnings))
 }
 

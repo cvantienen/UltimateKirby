@@ -306,6 +306,8 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
+    let timing = CONFIG.get().is_some_and(|config| config.decision_trace_enabled)
+        .then(Instant::now);
     let capture = game::controller_capture::begin(wrapper, index, output);
     if passive_execution() {
         static FIRST_CALL: AtomicBool = AtomicBool::new(false);
@@ -315,15 +317,26 @@ unsafe fn map_controls(
         }
         let restore = CONFIG.get().filter(|config| startup_systems(config).1)
             .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
+        let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
+        let native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
         if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
         if first {
             println!("[kirby_assist] DIAGNOSTIC mapper: first original call completed");
         }
+        drop(capture);
+        record_mapper_latency(timing, native_elapsed);
         return;
     }
+    let native_elapsed;
     {
-        let sample = game::sample_mapper(wrapper, index, capture.baseline.as_ref());
+        let sample = if RUNTIME_ENABLED.load(Ordering::Acquire)
+            && CONFIG.get().is_some_and(|config| config.controls.enabled)
+        {
+            game::sample_mapper(wrapper, index, capture.baseline.as_ref())
+        } else {
+            None
+        };
         let _sample_lease = game::SampleLease::install(sample);
         let _capture_lease = game::queries::CaptureLease::acquire();
         #[cfg(feature = "training-trace")]
@@ -333,11 +346,24 @@ unsafe fn map_controls(
         if let Some(trace) = trace.as_mut() {
             trace.submitted(&poll);
         }
+        let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
+        native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
         poll.finish(output, index);
         #[cfg(feature = "training-trace")]
         if let Some(trace) = trace {
             trace.finish(output);
+        }
+    }
+    drop(capture);
+    record_mapper_latency(timing, native_elapsed);
+}
+
+fn record_mapper_latency(start: Option<Instant>, native_elapsed: Duration) {
+    if let Some(start) = start {
+        let elapsed = start.elapsed().saturating_sub(native_elapsed);
+        if let Ok(mut state) = STATE.try_lock() {
+            state.delivery.latency.observe(elapsed.as_micros().min(u128::from(u64::MAX)) as u64);
         }
     }
 }

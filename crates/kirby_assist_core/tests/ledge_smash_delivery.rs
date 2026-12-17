@@ -71,46 +71,45 @@ fn source(frame: f32) -> Option<(u32, GuardClock)> {
 }
 #[test]
 fn all_smash_axes_keep_attack_when_native_mapping_only_preserves_movement() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for (action, stick) in [
-            ("forward_smash:1", [1., 0.]),
-            ("up_smash:1", [0., 1.]),
-            ("down_smash:1", [0., -1.]),
-            ("opponent_input:a:1:0:5", [1., 0.]),
-        ] {
-            let mut t = tape(action);
-            let out = t.sample(
-                AssistSettings::default(),
-                own(0.),
-                Some(enemy(0.)),
-                None,
-                0.,
-            );
-            assert_eq!(out.stick, Some(stick));
-            assert_eq!(out.requested, MAPPER_A);
-            let raw = ManualOverlay::default().apply_controls(
-                ButtonTrace::default(),
-                [0.; 2],
-                TurboOutput {
-                    stick: out.stick,
-                    ..Default::default()
-                },
-                0,
-                layout.physical_buttons(out.requested),
-                layout.physical_owned_buttons(out.owned),
-            );
-            assert_ne!(raw.buttons.held & layout.physical_buttons(MAPPER_A), 0);
-            // Native mapper returned movement and unrelated bits, but lost A.
-            let mapped = mapped_literal_buttons(0x800, out.requested);
-            assert_eq!(mapped, 0xa01, "{layout:?} {action}");
-            assert_eq!(
-                [mapped_stick_axis(stick[0]), mapped_stick_axis(stick[1])],
-                [
-                    mapped_stick_axis(raw.stick[0]),
-                    mapped_stick_axis(raw.stick[1])
-                ]
-            );
-        }
+    let layout = ControlLayout::Default;
+    for (action, stick) in [
+        ("forward_smash:1", [1., 0.]),
+        ("up_smash:1", [0., 1.]),
+        ("down_smash:1", [0., -1.]),
+        ("opponent_input:a:1:0:5", [1., 0.]),
+    ] {
+        let mut t = tape(action);
+        let out = t.sample(
+            AssistSettings::default(),
+            own(0.),
+            Some(enemy(0.)),
+            None,
+            0.,
+        );
+        assert_eq!(out.stick, Some(stick));
+        assert_eq!(out.requested, MAPPER_A);
+        let raw = ManualOverlay::default().apply_controls(
+            ButtonTrace::default(),
+            [0.; 2],
+            TurboOutput {
+                stick: out.stick,
+                ..Default::default()
+            },
+            0,
+            out.requested,
+            out.owned,
+        );
+        assert_ne!(raw.buttons.held & MAPPER_A, 0);
+        // Native mapper returned movement and unrelated bits, but lost A.
+        let mapped = mapped_literal_buttons(0x800, out.requested);
+        assert_eq!(mapped, 0xa01, "{layout:?} {action}");
+        assert_eq!(
+            [mapped_stick_axis(stick[0]), mapped_stick_axis(stick[1])],
+            [
+                mapped_stick_axis(raw.stick[0]),
+                mapped_stick_axis(raw.stick[1])
+            ]
+        );
     }
 }
 #[test]

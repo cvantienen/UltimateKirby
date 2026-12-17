@@ -159,7 +159,7 @@ pub fn airborne_sequence(sequence: &Sequence) -> bool {
             Action::Input { buttons, .. }
             | Action::OpponentInput { buttons, .. }
             | Action::Controller { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & crate::shared::native_input::MAPPER_R == 0,
+            | Action::Tap { buttons, .. } => buttons & crate::shared::native_input::SEQUENCE_GRAB_BUTTONS == 0,
             Action::Wait(_) | Action::CStick { .. } | Action::Empty => true,
             _ => false,
         })

@@ -119,8 +119,8 @@ fn controller_save_roundtrip_preserves_all_fields_and_rejects_invalid_values() {
 #[test]
 fn replay_manual_walk_hands_back_attacks_and_invalid_samples() {
     use kirby_assist_core::manual_controls::auto_walk_input;
-    use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_R};
-    let sample = |x, buttons| auto_walk_input([x, 0.2], [0.; 2], buttons, MAPPER_R, 40.);
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    let sample = |x, buttons| auto_walk_input([x, 0.2], [0.; 2], buttons, 40.);
     assert_eq!(sample(1., 0), Some([0.4, 0.2]));
     assert_eq!(sample(1., MAPPER_A), None);
     assert_eq!(sample(f32::NAN, 0), None);

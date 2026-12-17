@@ -11,12 +11,18 @@ fn startup_recovery_retains_settings_and_valid_templates() {
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("[template.invalid]"));
     assert!(parse_for_startup("[settings]\nauto_tech='true'\n").is_err());
-    assert!(parse_for_startup("[menu]\nscale='large'\n").is_err());
+    let source = "[settings]\nauto_tech=true\n[menu]\nscale='large'\n[template.valid]\nstart_delay=0\nactions='wait:1'\n";
+    let (config, catalog, warnings) = parse_for_startup(source).unwrap();
+    assert!(config.controls.enabled);
+    assert!(config.controls.auto_tech);
+    assert_eq!(catalog.templates.len(), 1);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("safe appearance defaults"));
 }
 
 #[test]
 fn shared_settings_templates_and_menu_use_structured_sections() {
-    let source = "[settings]\nauto_tech=true\ncontrol_layout='brother'\n[menu]\ntheme=3\n[template.defend]\nname='Shared shield'\nstart_delay=0\nactions='shield:4'\n";
+    let source = "[settings]\nauto_tech=true\ncontrol_layout='default'\n[menu]\ntheme=3\n[template.defend]\nname='Shared shield'\nstart_delay=0\nactions='shield:4'\n";
     let (config, catalog) = parse(source).unwrap();
     assert!(config.controls.auto_tech);
     assert_eq!(catalog.templates.len(), 1);

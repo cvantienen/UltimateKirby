@@ -296,55 +296,53 @@ fn only_native_shield_states_use_standing_catch_readiness() {
     );
 }
 #[test]
-fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut tool = OutOfShield::new();
-        let guard = kirby_assist_core::fighters::native_states::GUARD;
-        let out = tool.sample_automatic(
+fn shield_grab_neutralizes_and_releases_on_catch_or_air_takeover() {
+    let mut tool = OutOfShield::new();
+    let guard = kirby_assist_core::fighters::native_states::GUARD;
+    let out = tool.sample_automatic(
+        true,
+        c(guard),
+        lc(guard),
+        targets(15.),
+        None,
+        true,
+        22.,
+        Some(8.),
+    );
+    assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
+    assert_eq!(out.owned, SEQUENCE_BUTTONS);
+    let mapped = ManualOverlay::default().apply_controls(
+        ButtonTrace {
+            held: GAMEPLAY_BUTTONS,
+            ..Default::default()
+        },
+        [0.65, -1.],
+        TurboOutput { stick: out.stick },
+        0,
+        out.requested,
+        out.owned,
+    );
+    assert_eq!(mapped.stick, [0.; 2]);
+    assert_eq!(
+        mapped.buttons.held & GAMEPLAY_BUTTONS,
+        out.requested
+    );
+    tool.mapped_grab(0, 2);
+    let caught = kirby_assist_core::fighters::native_states::CATCH;
+    assert_eq!(
+        tool.sample_automatic(
             true,
-            c(guard),
-            lc(guard),
+            c(caught),
+            lc(caught),
             targets(15.),
             None,
             true,
             22.,
-            Some(8.),
-        );
-        assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
-        assert_eq!(out.owned, SEQUENCE_BUTTONS);
-        let mapped = ManualOverlay::default().apply_controls(
-            ButtonTrace {
-                held: GAMEPLAY_BUTTONS,
-                ..Default::default()
-            },
-            [0.65, -1.],
-            TurboOutput { stick: out.stick },
-            0,
-            layout.physical_buttons(out.requested),
-            layout.physical_owned_buttons(out.owned),
-        );
-        assert_eq!(mapped.stick, [0.; 2]);
-        assert_eq!(
-            mapped.buttons.held & GAMEPLAY_BUTTONS,
-            layout.physical_buttons(out.requested)
-        );
-        tool.mapped_grab(0, 2);
-        let caught = kirby_assist_core::fighters::native_states::CATCH;
-        assert_eq!(
-            tool.sample_automatic(
-                true,
-                c(caught),
-                lc(caught),
-                targets(15.),
-                None,
-                true,
-                22.,
-                Some(8.)
-            ),
-            Default::default()
-        );
-        assert!(tool.target().is_none());
-    }
+            Some(8.)
+        ),
+        Default::default()
+    );
+    assert!(tool.target().is_none());
     let mut tool = OutOfShield::new();
     let guard = kirby_assist_core::fighters::native_states::GUARD;
     assert_ne!(

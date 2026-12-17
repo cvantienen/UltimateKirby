@@ -1,5 +1,23 @@
 use super::*;
 #[test]
+fn unchanged_appearance_status_retains_its_owned_text_during_polling() {
+    let _guard = super::super::save_test_guard();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
+    let mut selection = MenuSelection::new(&profiles.profile(6).unwrap().menu_options);
+    selection.appearance_status = Some("Appearance saved".into());
+    let mut appearance = selection.appearance;
+    let mut status = selection.appearance_status.clone();
+    let pointer = status.as_ref().unwrap().as_ptr();
+    for _ in 0..8 {
+        update_appearance(&mut selection, &mut appearance, &mut status);
+        assert_eq!(status.as_ref().unwrap().as_ptr(), pointer);
+    }
+    selection.appearance_status = Some("Changed appearance".into());
+    update_appearance(&mut selection, &mut appearance, &mut status);
+    assert_eq!(status, selection.appearance_status);
+}
+
+#[test]
 fn completion_does_not_claim_newer_appearance_edits_were_saved() {
     let _guard = super::super::save_test_guard();
     let saved = Appearance::default();

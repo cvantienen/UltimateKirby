@@ -166,17 +166,17 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
 }
 
 #[test]
-fn basic_appearance_skips_advanced_rows_and_preserves_their_values() {
+fn appearance_shows_all_fields_and_preserves_their_values() {
     let p = MenuPresets::EMPTY;
     let mut m = MenuSelection::new(&p);
     m.menu_hidden = false;
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     m.appearance.position_x = 80;
-    assert_eq!(m.appearance_panel().body.len(), 9);
+    assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
     m.appearance_row = 5;
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.appearance_row, 11);
+    assert_eq!(m.appearance_row, 6);
     assert_eq!(m.appearance_panel().focus, Some(6));
     m.set_appearance_advanced(true);
     assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
@@ -186,7 +186,7 @@ fn basic_appearance_skips_advanced_rows_and_preserves_their_values() {
     assert_eq!(m.appearance.position_x, 90);
     m.set_appearance_advanced(false);
     assert_eq!(m.appearance.position_x, 90);
-    assert_eq!(m.appearance_panel().body.len(), 9);
+    assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
 }
 
 #[test]

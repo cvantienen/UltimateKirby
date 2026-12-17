@@ -248,7 +248,7 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     assert!(menu.recipe_panel(&p).header.join(" ").contains("STEP 1 /"));
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
     menu.input(0, &p);
-    assert_eq!(menu.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    assert_ne!(menu.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
     assert_eq!(

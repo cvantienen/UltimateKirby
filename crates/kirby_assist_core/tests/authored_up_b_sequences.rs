@@ -507,43 +507,41 @@ fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
 }
 
 #[test]
-fn authored_drift_owns_physical_buttons_and_sticks_in_both_layouts() {
+fn authored_drift_owns_physical_buttons_and_sticks() {
     use kirby_assist_core::manual_controls::ManualOverlay;
     use kirby_assist_core::manual_controls::TurboOutput;
     use kirby_assist_core::shared::native_input::ButtonTrace;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut overlay = ManualOverlay::default();
-        let mut r = Response::default();
-        let h = history();
-        assert!(r.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
-        for frame in 0..60 {
-            let out = r.sample(true, settings(), context(frame, &h), Some(enemy(frame)));
-            let raw = overlay.apply_controls(
-                ButtonTrace {
-                    held: GAMEPLAY_BUTTONS & !MAPPER_L,
-                    pressed: GAMEPLAY_BUTTONS & !MAPPER_L,
-                    ..Default::default()
-                },
-                [-1., 1.],
-                TurboOutput {
-                    stick: out.stick,
-                    ..Default::default()
-                },
-                0,
-                layout.physical_buttons(out.requested),
-                layout.physical_owned_buttons(out.owned),
-            );
-            assert_eq!(
-                raw.buttons.held & GAMEPLAY_BUTTONS,
-                layout.physical_buttons(out.requested)
-            );
-            assert_eq!(raw.stick, out.stick.unwrap());
-            if frame >= 4 {
-                assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, 0);
-                assert_eq!(raw.stick, [enemy(frame).position[0].signum(), 0.]);
-            }
-            assert_eq!(mapped_sequence_cstick(0x80, [0.; 2]) & 0x80, 0);
+    let mut overlay = ManualOverlay::default();
+    let mut r = Response::default();
+    let h = history();
+    assert!(r.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
+    for frame in 0..60 {
+        let out = r.sample(true, settings(), context(frame, &h), Some(enemy(frame)));
+        let raw = overlay.apply_controls(
+            ButtonTrace {
+                held: GAMEPLAY_BUTTONS & !MAPPER_L,
+                pressed: GAMEPLAY_BUTTONS & !MAPPER_L,
+                ..Default::default()
+            },
+            [-1., 1.],
+            TurboOutput {
+                stick: out.stick,
+                ..Default::default()
+            },
+            0,
+            out.requested,
+            out.owned,
+        );
+        assert_eq!(
+            raw.buttons.held & GAMEPLAY_BUTTONS,
+            out.requested
+        );
+        assert_eq!(raw.stick, out.stick.unwrap());
+        if frame >= 4 {
+            assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, 0);
+            assert_eq!(raw.stick, [enemy(frame).position[0].signum(), 0.]);
         }
+        assert_eq!(mapped_sequence_cstick(0x80, [0.; 2]) & 0x80, 0);
     }
 }
 

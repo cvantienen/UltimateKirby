@@ -116,7 +116,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     let manual = layout.unreserved_buttons(frame.tested_held, reserved);
     let [x, y] = frame.physical_stick;
     let [cx, cy] = frame.physical_right_stick;
-    state.delivery.action_owner.observe_manual(layout.takeover_buttons(manual), [x, y, cx, cy]);
+    state.delivery.action_owner.observe_manual(layout.policy_buttons(manual), [x, y, cx, cy]);
     if state.presentation.menu_battle_active
         && state.session_route.fighter_kind.is_some()
         && local_route_current(&state, frame.index)
@@ -209,8 +209,6 @@ pub(super) fn run_settings_menu(
     }
     // L remains an assist trigger; Up remains available to bindings
     // diagonals. Menu-consumed sides/Down never reach tools.
-    // Preserve Y for the first native-readiness check;
-    // the overlay consumes the corresponding physical button before mapping.
     let (policy_buttons, helper_consumed) = match state.presentation.settings_menu.as_ref() {
         Some(menu) => {
             menu.display_battle(state.presentation.menu_battle_active);
@@ -231,52 +229,39 @@ fn apply_menu_modes(state: &mut State) {
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
     let custom_button = menu.and_then(|m| m.preview_slot())
         .is_some_and(|slot| slot.is_button());
-    let defensive_owner = menu.and_then(|m| m.defensive_owner());
+    let counter_watch = !committed_ledge && menu.is_some_and(|m| m.counter_held());
+    let counter_active = counter_watch && (state.combat.counter.policy().active()
+        || state.combat.counter.output().owned != 0);
     let modes = kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_committed_ledge(
         committed_ledge,
-        defensive_owner.filter(|owner| *owner != Owner::Counter
-            || state.combat.counter.policy().active() || state.combat.counter.output().owned != 0),
+        counter_active.then_some(Owner::Counter),
         spacing_held,
         menu.is_some_and(|menu| menu.ledge_held),
         custom_button,
         menu.is_some_and(|m| m.reserves_automatic_modes()),
     );
-    let defensive_owner = defensive_owner.filter(|_| !committed_ledge);
     let ledge_held = modes.ledge_active || modes.spacing_active && state.combat.ledge_active;
     attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
-    let counter_held = defensive_owner == Some(Owner::Counter);
-    let counter_acquired = counter_held && (state.combat.counter.policy().active()
-        || state.combat.counter.output().owned != 0);
-    let ledge_inputs_reserved = committed_ledge || counter_acquired
-        || custom_button
-        || defensive_owner.is_some_and(|owner| owner != Owner::Counter);
-    state.delivery.action_owner.set_counter_watch(counter_held);
-    state.delivery.action_owner.set_counter_hold(counter_acquired);
-    if defensive_owner.is_some() && (!counter_held || counter_acquired) {
-        state.cancel_non_owner(defensive_owner);
-    }
-    if defensive_owner != Some(Owner::Counter) {
+    state.delivery.action_owner.set_counter_watch(counter_watch);
+    state.delivery.action_owner.set_counter_hold(counter_active);
+    if !counter_watch {
         state.combat.counter.cancel();
         state.delivery.action_owner.release(Owner::Counter);
     }
-    let l_mode_owner = modes.l_owner.filter(|owner| {
-        !counter_acquired && (*owner != Owner::Ledge || committed_ledge)
-    });
-    let displaced = state.delivery.action_owner.set_l_mode_hold(l_mode_owner);
-    // Spacing shares control with reactions. Let arbitration settle compatible
-    // requests, including a dodge handoff between simulation observations.
-    if displaced.is_some() || l_mode_owner == Some(Owner::Ledge) {
-        state.cancel_non_owner(l_mode_owner);
+    let displaced = state.delivery.action_owner.set_l_mode_hold(modes.l_owner);
+    // Discard displaced work, but leave simultaneous candidates for selection.
+    if let Some(owner) = displaced {
+        state.cancel_rejected_sequence(owner);
     }
     if !modes.spacing_active {
         state.combat.spacing.reset();
         state.delivery.action_owner.release(Owner::Spacing);
     }
-    state.delivery.action_owner.set_automatic_suspended(ledge_inputs_reserved);
-    if ledge_inputs_reserved {
+    state.delivery.action_owner.set_automatic_suspended(modes.automatic_suspended);
+    if modes.automatic_suspended {
         state.suspend_automatic_punishes();
     }
-    if ledge_inputs_reserved
+    if modes.automatic_suspended
         && state.delivery.action_owner.current_owner().is_none()
         && state.combat.grab_handoff.reserve_ledge_inputs()
     {

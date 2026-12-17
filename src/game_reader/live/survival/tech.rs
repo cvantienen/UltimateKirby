@@ -81,6 +81,17 @@ pub(super) unsafe fn assess_tech(
         };
     }
 
+    if !kirby_assist_core::shared::survival::tech_prediction::is_tech_status(status) {
+        return TechAssessment {
+            status,
+            situation,
+            contact_in: None,
+            remaining_stop: 0,
+            #[cfg(test)]
+            reason: "not_tech_status",
+        };
+    }
+
     // A collision forecast alone cannot make Guard safe during native air escape.
     if game::transition_enabled(
         object,

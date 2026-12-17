@@ -480,8 +480,7 @@ fn tools_recipe_options_support_rename_duplicate_add_and_delete_through_controll
     }
     tap(&mut m, &p, MAPPER_A);
     tap(&mut m, &p, MAPPER_A);
-    assert!(m.delete_requested);
-    m.complete_recipe_deletion(&p, slot, duplicate);
+    assert!(!m.delete_requested, "an unsaved copy has no file entry to delete");
     assert!(m.choice(&p, slot, duplicate).is_none());
     assert_eq!(m.recipe_snapshot(&p, slot, old), Some(original));
     tap(&mut m, &p, MENU_STICK_CLICK); // edit currently selected recipe again

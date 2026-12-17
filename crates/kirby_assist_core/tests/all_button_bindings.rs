@@ -56,68 +56,66 @@ fn input(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayout
     m.input(layout.policy_buttons(raw), p)
 }
 #[test]
-fn every_physical_button_runs_only_its_custom_recipe_in_both_layouts() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
+fn every_physical_button_runs_only_its_custom_recipe() {
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        let consumed = input(&mut m, &p, slot.button(), layout);
+        assert_eq!(m.preview_slot, Some(slot), "{layout:?} {slot:?}");
+        assert_ne!(
+            consumed & slot.button(),
+            0,
+            "source ownership {layout:?} {slot:?}"
+        );
+        assert_eq!(
+            m.native_buttons(layout.policy_buttons(slot.button()))
+                & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
+            0,
+            "custom must not double-activate native helper: {layout:?} {slot:?}"
+        );
+    }
+}
+#[test]
+fn battle_button_sequences_survive_committed_polls() {
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        for held in [false, true] {
             let p = presets(&format!(
                 "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
                 token(slot)
             ));
             let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            let consumed = input(&mut m, &p, slot.button(), layout);
-            assert_eq!(m.preview_slot, Some(slot), "{layout:?} {slot:?}");
-            assert_ne!(
-                layout.physical_buttons(consumed) & slot.button(),
-                0,
-                "source ownership {layout:?} {slot:?}"
-            );
-            assert_eq!(
-                m.native_buttons(layout.policy_buttons(slot.button()))
-                    & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
-                0,
-                "custom must not double-activate native helper: {layout:?} {slot:?}"
-            );
-        }
-    }
-}
-#[test]
-fn battle_button_sequences_survive_committed_polls_in_both_layouts() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            for held in [false, true] {
-                let p = presets(&format!(
-                    "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
-                    token(slot)
-                ));
-                let mut m = MenuSelection::new(&p);
-                m.set_binding_input(0, layout);
-                m.input_with_editing(0, &p, false);
-                m.set_binding_input(slot.button(), layout);
-                m.input_with_editing(layout.policy_buttons(slot.button()), &p, false);
-                assert_eq!(m.preview_slot, Some(slot));
-                m.block_binding_starts(true);
-                let raw = if held { slot.button() } else { 0 };
-                for _ in 0..4 {
-                    m.set_binding_input(raw, layout);
-                    m.input_with_editing(layout.policy_buttons(raw), &p, false);
-                    assert_eq!(
-                        m.preview_slot,
-                        Some(slot),
-                        "{layout:?} {slot:?} held={held}"
-                    );
-                    assert!(!m.cancel_pending);
-                    assert!(
-                        m.settings(
-                            &p,
-                            kirby_assist_core::config::settings::AssistSettings {
-                                enabled: false,
-                                ..Default::default()
-                            }
-                        )
-                        .enabled
-                    );
-                }
+            m.set_binding_input(0, layout);
+            m.input_with_editing(0, &p, false);
+            m.set_binding_input(slot.button(), layout);
+            m.input_with_editing(layout.policy_buttons(slot.button()), &p, false);
+            assert_eq!(m.preview_slot, Some(slot));
+            m.block_binding_starts(true);
+            let raw = if held { slot.button() } else { 0 };
+            for _ in 0..4 {
+                m.set_binding_input(raw, layout);
+                m.input_with_editing(layout.policy_buttons(raw), &p, false);
+                assert_eq!(
+                    m.preview_slot,
+                    Some(slot),
+                    "{layout:?} {slot:?} held={held}"
+                );
+                assert!(!m.cancel_pending);
+                assert!(
+                    m.settings(
+                        &p,
+                        kirby_assist_core::config::settings::AssistSettings {
+                            enabled: false,
+                            ..Default::default()
+                        }
+                    )
+                    .enabled
+                );
             }
         }
     }
@@ -144,94 +142,105 @@ fn battle_still_cancels_training_only_previews_and_editors() {
 
 #[test]
 fn each_native_helper_can_be_assigned_to_every_physical_button() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        assert_eq!(
-            layout.policy_buttons(TURBO_TRIGGER) & MAPPER_L,
-            0,
-            "a Turbo t-bag source must never become the ledge-assist trigger: {layout:?}"
-        );
-        for slot in PresetSlot::BUTTONS {
-            for (builtin, expected) in [
-                (Builtin::LedgeAssist, MAPPER_L),
-                (Builtin::TurboTeabag, TURBO_TRIGGER),
-                (Builtin::LedgeTrump, 0),
-            ] {
-                let p = presets(&format!(
-                    "[bowser.{}.native]\nbuiltin={}\ndefault=true\n",
-                    token(slot),
-                    builtin.token()
-                ));
-                let mut m = MenuSelection::new(&p);
-                m.menu_hidden = true;
-                input(&mut m, &p, 0, layout);
-                let consumed = input(&mut m, &p, slot.button(), layout);
-                assert!(
-                    m.preview_slot.is_none(),
-                    "native must not start a tape: {layout:?} {slot:?} {builtin:?}"
-                );
-                assert_eq!(
-                    m.native_buttons(layout.policy_buttons(slot.button()))
-                        & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
-                    expected,
-                    "{layout:?} {slot:?} {builtin:?}"
-                );
-                assert_ne!(layout.physical_buttons(consumed) & slot.button(), 0);
-                assert_eq!(
-                    m.ledge_trump_held(),
-                    builtin == Builtin::LedgeTrump,
-                    "{layout:?} {slot:?} {builtin:?}"
-                );
-            }
+    let layout = ControlLayout::Default;
+    assert_eq!(
+        layout.policy_buttons(TURBO_TRIGGER) & MAPPER_L,
+        0,
+        "a Turbo t-bag source must never become the ledge-assist trigger: {layout:?}"
+    );
+    for slot in PresetSlot::BUTTONS {
+        for (builtin, expected) in [
+            (Builtin::LedgeAssist, MAPPER_L),
+            (Builtin::TurboTeabag, TURBO_TRIGGER),
+            (Builtin::LedgeTrump, 0),
+        ] {
+            let p = presets(&format!(
+                "[bowser.{}.native]\nbuiltin={}\ndefault=true\n",
+                token(slot),
+                builtin.token()
+            ));
+            let mut m = MenuSelection::new(&p);
+            m.menu_hidden = true;
+            input(&mut m, &p, 0, layout);
+            let consumed = input(&mut m, &p, slot.button(), layout);
+            assert!(
+                m.preview_slot.is_none(),
+                "native must not start a tape: {layout:?} {slot:?} {builtin:?}"
+            );
+            assert_eq!(
+                m.native_buttons(layout.policy_buttons(slot.button()))
+                    & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
+                expected,
+                "{layout:?} {slot:?} {builtin:?}"
+            );
+            assert_ne!(consumed & slot.button(), 0);
+            assert_eq!(
+                m.ledge_trump_held(),
+                builtin == Builtin::LedgeTrump,
+                "{layout:?} {slot:?} {builtin:?}"
+            );
         }
     }
 }
 #[test]
 fn normal_choice_removes_assistance_and_returns_physical_button_to_game() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            let p = presets(&format!(
-                "[bowser.{}.normal]\nbuiltin=normal\ndefault=true\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            let consumed = input(&mut m, &p, slot.button(), layout);
-            assert_eq!(
-                layout.physical_buttons(consumed) & slot.button(),
-                0,
-                "normal source must pass: {layout:?} {slot:?}"
-            );
-            assert_eq!(
-                m.native_buttons(layout.policy_buttons(slot.button()))
-                    & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
-                0
-            );
-        }
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.normal]\nbuiltin=normal\ndefault=true\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        let consumed = input(&mut m, &p, slot.button(), layout);
+        assert_eq!(
+            consumed & slot.button(),
+            0,
+            "normal source must pass: {layout:?} {slot:?}"
+        );
+        assert_eq!(
+            m.native_buttons(layout.policy_buttons(slot.button()))
+                & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
+            slot.button() & MAPPER_X
+        );
     }
 }
 #[test]
-fn fresh_profiles_use_requested_physical_defaults_in_both_layouts() {
+fn custom_y_reserves_only_its_own_grab_source() {
+    let p = presets("[bowser.y.custom]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
+    let layout = ControlLayout::Default;
+    for raw in [MAPPER_Y, MAPPER_R, MAPPER_Y | MAPPER_R] {
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        let consumed = input(&mut m, &p, raw, layout);
+        assert_eq!(consumed & MAPPER_R, 0);
+        assert_eq!(m.manual_native_actions(&p) & (MAPPER_R | MAPPER_X), raw & MAPPER_R);
+        assert_eq!(m.native_buttons(layout.policy_buttons(raw)) & MAPPER_R, raw & MAPPER_R);
+    }
+}
+
+#[test]
+fn fresh_profiles_use_requested_physical_defaults() {
     let p = presets("");
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for (source, expected) in [
-            (MAPPER_L, MAPPER_L),
-            (MAPPER_X, 0),
-            (4, 0),
-            (TURBO_TRIGGER, 0),
-            (MAPPER_Y, 0),
-            (MAPPER_R, 0),
-            (MAPPER_ZR, 0),
-        ] {
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, source, layout);
-            assert_eq!(
-                m.native_buttons(layout.policy_buttons(source))
-                    & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
-                expected,
-                "{layout:?} source {source:#x}"
-            );
-        }
+    let layout = ControlLayout::Default;
+    for (source, expected) in [
+        (MAPPER_L, MAPPER_L),
+        (MAPPER_X, MAPPER_X),
+        (4, 0),
+        (TURBO_TRIGGER, 0),
+        (MAPPER_Y, 0),
+        (MAPPER_R, 0),
+        (MAPPER_ZR, 0),
+    ] {
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        input(&mut m, &p, source, layout);
+        assert_eq!(
+            m.native_buttons(layout.policy_buttons(source))
+                & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
+            expected,
+            "{layout:?} source {source:#x}"
+        );
     }
 }
 #[test]
@@ -386,7 +395,7 @@ fn compact_helpers_keep_their_bindings_and_test_action_previews_the_hovered_reci
     training.show_quick();
     input(&mut training, &p, 0, ControlLayout::Default);
     input(&mut training, &p, MAPPER_X, ControlLayout::Default);
-    assert_eq!(training.native_buttons(MAPPER_X) & MAPPER_X, 0);
+    assert_eq!(training.native_buttons(MAPPER_X) & MAPPER_X, MAPPER_X);
     assert!(training.preview_slot.is_none());
     input(&mut training, &p, 0, ControlLayout::Default);
     input(&mut training, &p, 1 << 16, ControlLayout::Default);
@@ -397,29 +406,28 @@ fn compact_helpers_keep_their_bindings_and_test_action_previews_the_hovered_reci
     battle.input_with_editing(0, &p, false);
     battle.show_quick();
     battle.input_with_editing(MAPPER_X, &p, false);
-    assert_eq!(battle.native_buttons(MAPPER_X) & MAPPER_X, 0);
+    assert_eq!(battle.native_buttons(MAPPER_X) & MAPPER_X, MAPPER_X);
 }
 #[test]
 fn new_trigger_loops_stop_on_release_and_do_not_replay_passthrough_holds() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in [PresetSlot::L3, PresetSlot::R3] {
-            let p=presets(&format!("[bowser.{}.loop]\nstart_delay=0\ndefault=true\nwhile_held=true\nactions=grab:4,wait:1\n",token(slot)));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            m.observe_physical_passthrough(slot.button(), layout);
-            input(&mut m, &p, slot.button(), layout);
-            assert!(m.preview_slot.is_none());
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, slot.button(), layout);
-            assert_eq!(m.preview_slot, Some(slot));
-            input(&mut m, &p, slot.button(), layout);
-            assert!(!m.cancel_pending);
-            input(&mut m, &p, 0, layout);
-            assert!(
-                m.cancel_pending && m.preview_slot.is_none(),
-                "release {layout:?} {slot:?}"
-            );
-        }
+    let layout = ControlLayout::Default;
+    for slot in [PresetSlot::L3, PresetSlot::R3] {
+        let p=presets(&format!("[bowser.{}.loop]\nstart_delay=0\ndefault=true\nwhile_held=true\nactions=grab:4,wait:1\n",token(slot)));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        m.observe_physical_passthrough(slot.button(), layout);
+        input(&mut m, &p, slot.button(), layout);
+        assert!(m.preview_slot.is_none());
+        input(&mut m, &p, 0, layout);
+        input(&mut m, &p, slot.button(), layout);
+        assert_eq!(m.preview_slot, Some(slot));
+        input(&mut m, &p, slot.button(), layout);
+        assert!(!m.cancel_pending);
+        input(&mut m, &p, 0, layout);
+        assert!(
+            m.cancel_pending && m.preview_slot.is_none(),
+            "release {layout:?} {slot:?}"
+        );
     }
 }
 #[test]
@@ -494,140 +502,135 @@ fn every_button_slot_executes_its_saved_tape_on_ground_and_in_air() {
 
 #[test]
 fn busy_owner_does_not_queue_custom_buttons_or_resurrect_held_helpers() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            let p = presets(&format!(
-                "[bowser.{}.test]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            m.block_binding_starts(true);
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.test]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        m.block_binding_starts(true);
+        input(&mut m, &p, slot.button(), layout);
+        assert!(m.preview_slot.is_none(), "{layout:?} {slot:?}");
+        assert!(!m.cancel_pending);
+        m.block_binding_starts(false);
+        for _ in 0..4 {
             input(&mut m, &p, slot.button(), layout);
-            assert!(m.preview_slot.is_none(), "{layout:?} {slot:?}");
-            assert!(!m.cancel_pending);
-            m.block_binding_starts(false);
-            for _ in 0..4 {
-                input(&mut m, &p, slot.button(), layout);
-                assert!(m.preview_slot.is_none());
-            }
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, slot.button(), layout);
-            assert_eq!(
-                m.preview_slot,
-                Some(slot),
-                "fresh release rearms {layout:?} {slot:?}"
-            );
+            assert!(m.preview_slot.is_none());
         }
-        for builtin in [Builtin::TurboTeabag] {
-            let p = presets(&format!(
-                "[bowser.y.helper]\nbuiltin={}\ndefault=true\n",
-                builtin.token()
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            m.block_binding_starts(true);
-            input(&mut m, &p, MAPPER_Y, layout);
-            m.block_binding_starts(false);
-            input(&mut m, &p, MAPPER_Y, layout);
-            let dest = TURBO_TRIGGER;
-            assert_eq!(m.native_buttons(layout.policy_buttons(MAPPER_Y)) & dest, 0);
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, MAPPER_Y, layout);
-            assert_ne!(m.native_buttons(layout.policy_buttons(MAPPER_Y)) & dest, 0);
-        }
+        input(&mut m, &p, 0, layout);
+        input(&mut m, &p, slot.button(), layout);
+        assert_eq!(
+            m.preview_slot,
+            Some(slot),
+            "fresh release rearms {layout:?} {slot:?}"
+        );
     }
-}
-#[test]
-fn busy_bindings_keep_held_ledge_helper_and_menu_navigation_available() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let p = presets("[bowser.y.ledge]\nbuiltin=ledge_assist\ndefault=true\n");
+    for builtin in [Builtin::TurboTeabag] {
+        let p = presets(&format!(
+            "[bowser.y.helper]\nbuiltin={}\ndefault=true\n",
+            builtin.token()
+        ));
         let mut m = MenuSelection::new(&p);
         input(&mut m, &p, 0, layout);
         m.block_binding_starts(true);
         input(&mut m, &p, MAPPER_Y, layout);
-        assert_ne!(
-            m.native_buttons(layout.policy_buttons(MAPPER_Y)) & MAPPER_L,
-            0
-        );
+        m.block_binding_starts(false);
+        input(&mut m, &p, MAPPER_Y, layout);
+        let dest = TURBO_TRIGGER;
+        assert_eq!(m.native_buttons(layout.policy_buttons(MAPPER_Y)) & dest, 0);
         input(&mut m, &p, 0, layout);
-        input(&mut m, &p, MAPPER_MINUS, layout);
-        assert!(!m.menu_hidden);
+        input(&mut m, &p, MAPPER_Y, layout);
+        assert_ne!(m.native_buttons(layout.policy_buttons(MAPPER_Y)) & dest, 0);
     }
+}
+#[test]
+fn busy_bindings_keep_held_ledge_helper_and_menu_navigation_available() {
+    let layout = ControlLayout::Default;
+    let p = presets("[bowser.y.ledge]\nbuiltin=ledge_assist\ndefault=true\n");
+    let mut m = MenuSelection::new(&p);
+    input(&mut m, &p, 0, layout);
+    m.block_binding_starts(true);
+    input(&mut m, &p, MAPPER_Y, layout);
+    assert_ne!(
+        m.native_buttons(layout.policy_buttons(MAPPER_Y)) & MAPPER_L,
+        0
+    );
+    input(&mut m, &p, 0, layout);
+    input(&mut m, &p, MAPPER_MINUS, layout);
+    assert!(!m.menu_hidden);
 }
 
 #[test]
 fn held_ledge_binding_survives_its_own_committed_sequence_on_every_source() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            let p = presets(&format!(
-                "[bowser.{}.ledge]\nbuiltin=ledge_assist\ndefault=true\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, slot.button(), layout);
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.ledge]\nbuiltin=ledge_assist\ndefault=true\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        input(&mut m, &p, slot.button(), layout);
+        input(&mut m, &p, slot.button(), layout);
+        assert!(
+            m.ledge_held(layout.policy_buttons(slot.button())),
+            "initial {layout:?} {slot:?}"
+        );
+        for _ in 0..5 {
+            m.block_binding_starts(true);
             input(&mut m, &p, slot.button(), layout);
             assert!(
                 m.ledge_held(layout.policy_buttons(slot.button())),
-                "initial {layout:?} {slot:?}"
+                "own sequence must retain L: {layout:?} {slot:?}"
             );
-            for _ in 0..5 {
-                m.block_binding_starts(true);
-                input(&mut m, &p, slot.button(), layout);
-                assert!(
-                    m.ledge_held(layout.policy_buttons(slot.button())),
-                    "own sequence must retain L: {layout:?} {slot:?}"
-                );
-                assert!(!m.cancel_pending);
-            }
-            m.block_binding_starts(false);
-            input(&mut m, &p, 0, layout);
-            assert!(!m.ledge_held(0));
+            assert!(!m.cancel_pending);
         }
+        m.block_binding_starts(false);
+        input(&mut m, &p, 0, layout);
+        assert!(!m.ledge_held(0));
     }
 }
 #[test]
 fn logical_helper_routing_does_not_apply_a_swapped_mapping_twice() {
     let p=presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.r3.hop]\nbuiltin=turbo_teabag\ndefault=true\n");
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut m = MenuSelection::new(&p);
+    let layout = ControlLayout::Default;
+    let mut m = MenuSelection::new(&p);
+    input(&mut m, &p, 0, layout);
+    for (physical, expected) in [(MAPPER_X, MAPPER_L), (1 << 17, TURBO_TRIGGER)] {
         input(&mut m, &p, 0, layout);
-        for (physical, expected) in [(MAPPER_X, MAPPER_L), (1 << 17, TURBO_TRIGGER)] {
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, physical, layout);
-            let logical = m.native_buttons(layout.policy_buttons(physical));
-            assert_eq!(logical & (MAPPER_X | MAPPER_L | TURBO_TRIGGER), expected);
-            assert_eq!(
-                m.native_buttons(logical) & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
-                expected,
-                "second routing {layout:?}"
-            );
-        }
+        input(&mut m, &p, physical, layout);
+        let logical = m.native_buttons(layout.policy_buttons(physical));
+        assert_eq!(logical & (MAPPER_X | MAPPER_L | TURBO_TRIGGER), expected);
+        assert_eq!(
+            m.native_buttons(logical) & (MAPPER_X | MAPPER_L | TURBO_TRIGGER),
+            expected,
+            "second routing {layout:?}"
+        );
     }
 }
 #[test]
 fn remapped_held_source_requires_actual_release_after_quarantine() {
     let p = presets("[bowser.x.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut m = MenuSelection::new(&p);
-        input(&mut m, &p, 0, layout);
-        m.reset_inputs();
-        for _ in 0..5 {
-            input(&mut m, &p, MAPPER_X, layout);
-            assert_eq!(
-                m.native_buttons(layout.policy_buttons(MAPPER_X)) & TURBO_TRIGGER,
-                0,
-                "held source must stay quarantined: {layout:?}"
-            );
-        }
-        input(&mut m, &p, 0, layout);
+    let layout = ControlLayout::Default;
+    let mut m = MenuSelection::new(&p);
+    input(&mut m, &p, 0, layout);
+    m.reset_inputs();
+    for _ in 0..5 {
         input(&mut m, &p, MAPPER_X, layout);
-        assert_ne!(
+        assert_eq!(
             m.native_buttons(layout.policy_buttons(MAPPER_X)) & TURBO_TRIGGER,
-            0
+            0,
+            "held source must stay quarantined: {layout:?}"
         );
     }
+    input(&mut m, &p, 0, layout);
+    input(&mut m, &p, MAPPER_X, layout);
+    assert_ne!(
+        m.native_buttons(layout.policy_buttons(MAPPER_X)) & TURBO_TRIGGER,
+        0
+    );
 }
 #[test]
 fn visible_menu_dpad_remaps_work_without_the_menu_modifier() {
@@ -686,23 +689,22 @@ fn simulated_sequences_use_default_button_meanings_without_running_custom_bindin
         "line 1: unknown situation l"
     );
     let p=presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut m = MenuSelection::new(&p);
-        let consumed = input(&mut m, &p, 0, layout);
-        for requested in [MAPPER_X, MAPPER_L, MAPPER_R, MAPPER_ZR, MAPPER_Y, 4] {
-            let before = m.native_buttons(0);
-            let frame = ManualOverlay::default().apply_controls(
-                ButtonTrace::default(),
-                [0.; 2],
-                TurboOutput::default(),
-                layout.physical_buttons(consumed),
-                layout.physical_buttons(requested),
-                layout.physical_owned_buttons(SEQUENCE_BUTTONS),
-            );
-            assert_eq!(frame.buttons.held, layout.physical_buttons(requested));
-            assert!(m.preview_slot.is_none());
-            assert_eq!(m.native_buttons(0), before);
-        }
+    let layout = ControlLayout::Default;
+    let mut m = MenuSelection::new(&p);
+    let consumed = input(&mut m, &p, 0, layout);
+    for requested in [MAPPER_X, MAPPER_L, MAPPER_R, MAPPER_ZR, MAPPER_Y, 4] {
+        let before = m.native_buttons(0);
+        let frame = ManualOverlay::default().apply_controls(
+            ButtonTrace::default(),
+            [0.; 2],
+            TurboOutput::default(),
+            consumed,
+            requested,
+            SEQUENCE_BUTTONS,
+        );
+        assert_eq!(frame.buttons.held, requested);
+        assert!(m.preview_slot.is_none());
+        assert_eq!(m.native_buttons(0), before);
     }
 }
 
@@ -743,7 +745,7 @@ fn compact_menu_preserves_fixed_l_and_defaults_x_to_normal() {
     poll(&mut m, 0);
     let consumed = poll(&mut m, MAPPER_X);
     assert_eq!(
-        layout.physical_buttons(consumed) & MAPPER_X,
+        consumed & MAPPER_X,
         0,
         "unconfigured X passes through as a normal button"
     );
@@ -755,157 +757,154 @@ fn turbo_binding_alternates_each_local_input_update_without_delayed_pose_confirm
     use kirby_assist_core::manual_controls::TurboState;
     use kirby_assist_core::shared::timing::AnimationClock;
     use kirby_assist_core::shared::timing::AnimationSample;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            let p = presets(&format!(
-                "[bowser.{}.tbag]\nbuiltin=turbo_teabag\ndefault=true\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            let mut turbo = TurboState::default();
-            let settings = TurboSettings::default();
-            let mut animation = AnimationClock::default();
-            let frozen = AnimationSample {
-                object: 1,
-                status: kirby_assist_core::fighters::native_states::status::SQUAT_WAIT,
-                kind: 1,
-                frame: 10.,
-                auxiliary: 0.,
-            };
-            let pose_tick = animation.observe(frozen, false);
-            for input_tick in 0..20 {
-                input(&mut m, &p, slot.button(), layout);
-                let held =
-                    m.native_buttons(layout.policy_buttons(slot.button())) & TURBO_TRIGGER != 0;
-                assert_eq!(
-                    animation.observe(frozen, false),
-                    pose_tick,
-                    "a delayed/frozen pose is not an input clock"
-                );
-                let out = turbo.sample_teabag(settings, input_tick, held, 1., true, true);
-                assert_eq!(
-                    out.stick.unwrap()[1],
-                    if input_tick % 2 == 0 { -1. } else { 0. },
-                    "{layout:?} {slot:?} input {input_tick}"
-                );
-                assert_eq!(
-                    turbo.sample_teabag(settings, input_tick, held, 1., true, true),
-                    out,
-                    "duplicate update cannot consume another phase"
-                );
-            }
-            assert!(turbo
-                .sample_teabag(settings, 20, false, 1., true, true)
-                .stick
-                .is_none());
-            assert!(turbo
-                .sample_teabag(settings, 21, true, 1., true, false)
-                .stick
-                .is_none());
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.tbag]\nbuiltin=turbo_teabag\ndefault=true\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        let mut turbo = TurboState::default();
+        let settings = TurboSettings::default();
+        let mut animation = AnimationClock::default();
+        let frozen = AnimationSample {
+            object: 1,
+            status: kirby_assist_core::fighters::native_states::status::SQUAT_WAIT,
+            kind: 1,
+            frame: 10.,
+            auxiliary: 0.,
+        };
+        let pose_tick = animation.observe(frozen, false);
+        for input_tick in 0..20 {
+            input(&mut m, &p, slot.button(), layout);
+            let held =
+                m.native_buttons(layout.policy_buttons(slot.button())) & TURBO_TRIGGER != 0;
+            assert_eq!(
+                animation.observe(frozen, false),
+                pose_tick,
+                "a delayed/frozen pose is not an input clock"
+            );
+            let out = turbo.sample_teabag(settings, input_tick, held, 1., true, true);
+            assert_eq!(
+                out.stick.unwrap()[1],
+                if input_tick % 2 == 0 { -1. } else { 0. },
+                "{layout:?} {slot:?} input {input_tick}"
+            );
+            assert_eq!(
+                turbo.sample_teabag(settings, input_tick, held, 1., true, true),
+                out,
+                "duplicate update cannot consume another phase"
+            );
         }
+        assert!(turbo
+            .sample_teabag(settings, 20, false, 1., true, true)
+            .stick
+            .is_none());
+        assert!(turbo
+            .sample_teabag(settings, 21, true, 1., true, false)
+            .stick
+            .is_none());
     }
 }
 
 #[test]
 fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            let p = presets(&format!(
-                "[bowser.{}.ledge]\nbuiltin=ledge_assist\ndefault=true\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            assert!(!m.reserves_automatic_modes());
-            input(&mut m, &p, slot.button(), layout);
-            assert!(
-                !m.reserves_automatic_modes() && m.ledge_held(layout.policy_buttons(slot.button())),
-                "first press: {layout:?} {slot:?}"
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.ledge]\nbuiltin=ledge_assist\ndefault=true\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        assert!(!m.reserves_automatic_modes());
+        input(&mut m, &p, slot.button(), layout);
+        assert!(
+            !m.reserves_automatic_modes() && m.ledge_held(layout.policy_buttons(slot.button())),
+            "first press: {layout:?} {slot:?}"
+        );
+        assert!(
+            !m.reserves_automatic_modes(),
+            "idle ledge watch must allow automatic responses"
+        );
+        use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+        use kirby_assist_core::shared::controller::action_owner::Intent;
+        use kirby_assist_core::shared::controller::action_owner::Owner;
+        for read in [
+            Owner::RollRead,
+            Owner::OutOfShield,
+            Owner::GrabDodge,
+            Owner::OptionRead,
+        ] {
+            let mut owner = ActionOwnership::new();
+            owner.set_automatic_suspended(m.reserves_automatic_modes());
+            assert!(owner.allows(read));
+            owner.set_ledge_priority(true);
+            assert!(!owner.allows(read));
+            assert_eq!(
+                owner.select(
+                    true,
+                    &[Intent {
+                        owner: read,
+                        present: true,
+                        committed: true
+                    }]
+                ),
+                None
             );
-            assert!(
-                !m.reserves_automatic_modes(),
-                "idle ledge watch must allow automatic responses"
+            assert_eq!(
+                owner.select(
+                    true,
+                    &[Intent {
+                        owner: Owner::Ledge,
+                        present: true,
+                        committed: true
+                    }]
+                ),
+                Some(Owner::Ledge)
             );
-            use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-            use kirby_assist_core::shared::controller::action_owner::Intent;
-            use kirby_assist_core::shared::controller::action_owner::Owner;
-            for read in [
-                Owner::RollRead,
-                Owner::OutOfShield,
-                Owner::GrabDodge,
-                Owner::OptionRead,
-            ] {
-                let mut owner = ActionOwnership::new();
-                owner.set_automatic_suspended(m.reserves_automatic_modes());
-                assert!(owner.allows(read));
-                owner.set_ledge_priority(true);
-                assert!(!owner.allows(read));
-                assert_eq!(
-                    owner.select(
-                        true,
-                        &[Intent {
-                            owner: read,
-                            present: true,
-                            committed: true
-                        }]
-                    ),
-                    None
-                );
-                assert_eq!(
-                    owner.select(
-                        true,
-                        &[Intent {
-                            owner: Owner::Ledge,
-                            present: true,
-                            committed: true
-                        }]
-                    ),
-                    Some(Owner::Ledge)
-                );
-                owner.set_ledge_priority(false);
-                owner.release(Owner::Ledge);
-                owner.set_automatic_suspended(false);
-                assert!(owner.allows(read));
-            }
-            input(&mut m, &p, 0, layout);
-            assert!(!m.ledge_held(0) && !m.reserves_automatic_modes());
-            m.preview_slot = Some(slot);
-            assert!(
-                m.reserves_automatic_modes(),
-                "explicit preview still reserves controls"
-            );
+            owner.set_ledge_priority(false);
+            owner.release(Owner::Ledge);
+            owner.set_automatic_suspended(false);
+            assert!(owner.allows(read));
         }
+        input(&mut m, &p, 0, layout);
+        assert!(!m.ledge_held(0) && !m.reserves_automatic_modes());
+        m.preview_slot = Some(slot);
+        assert!(
+            m.reserves_automatic_modes(),
+            "explicit preview still reserves controls"
+        );
     }
 }
 
 #[test]
 fn safety_preserves_configured_one_frame_jump_recipes_on_every_button_binding() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in PresetSlot::BUTTONS {
-            let p = presets(&format!(
-                "[bowser.{}.jump]\ndefault=true\nstart_delay=0\nactions=facing_input:x:0:0:1\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            // Damage safety delivers a literal one-frame jump without starting its tape.
-            m.block_binding_starts(true);
-            input(&mut m, &p, slot.button(), layout);
-            m.block_binding_starts(true);
-            m.preserve_safety_jump(true);
-            input(&mut m, &p, slot.button(), layout);
-            assert_ne!(
-                m.manual_native_actions(&p) & SEQUENCE_JUMP_BUTTONS,
-                0,
-                "{layout:?} {slot:?}"
-            );
-            assert!(m.preview_slot.is_none(), "safety must not start a new tape");
-            m.block_binding_starts(false);
-            input(&mut m, &p, 0, layout);
-            input(&mut m, &p, slot.button(), layout);
-            assert_eq!(m.preview_slot, Some(slot));
-        }
+    let layout = ControlLayout::Default;
+    for slot in PresetSlot::BUTTONS {
+        let p = presets(&format!(
+            "[bowser.{}.jump]\ndefault=true\nstart_delay=0\nactions=facing_input:x:0:0:1\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        // Damage safety delivers a literal one-frame jump without starting its tape.
+        m.block_binding_starts(true);
+        input(&mut m, &p, slot.button(), layout);
+        m.block_binding_starts(true);
+        m.preserve_safety_jump(true);
+        input(&mut m, &p, slot.button(), layout);
+        assert_ne!(
+            m.manual_native_actions(&p) & SEQUENCE_JUMP_BUTTONS,
+            0,
+            "{layout:?} {slot:?}"
+        );
+        assert!(m.preview_slot.is_none(), "safety must not start a new tape");
+        m.block_binding_starts(false);
+        input(&mut m, &p, 0, layout);
+        input(&mut m, &p, slot.button(), layout);
+        assert_eq!(m.preview_slot, Some(slot));
     }
 }
 
@@ -948,33 +947,32 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
     assert_eq!(cat.entries().len(), 1);
     let p = presets(source);
     assert_eq!(PresetSlot::BUTTONS.len(), 8);
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
-            let mut m = MenuSelection::new(&p);
-            input(&mut m, &p, 0, layout);
-            for blocked in [false, true] {
-                m.block_binding_starts(blocked);
-                let consumed = input(&mut m, &p, source, layout);
-                assert!(m.preview_slot.is_none());
-                let physical = ButtonTrace {
-                    held: source,
-                    pressed: source,
-                    ..Default::default()
-                };
-                let out = ManualOverlay::default().apply_controls(
-                    physical,
-                    [0.; 2],
-                    TurboOutput::default(),
-                    layout.physical_buttons(consumed),
-                    0,
-                    0,
-                );
-                assert_eq!(
-                    out.buttons.held & source,
-                    source,
-                    "native trigger must pass {layout:?} {source:#x}"
-                );
-            }
+    let layout = ControlLayout::Default;
+    for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
+        let mut m = MenuSelection::new(&p);
+        input(&mut m, &p, 0, layout);
+        for blocked in [false, true] {
+            m.block_binding_starts(blocked);
+            let consumed = input(&mut m, &p, source, layout);
+            assert!(m.preview_slot.is_none());
+            let physical = ButtonTrace {
+                held: source,
+                pressed: source,
+                ..Default::default()
+            };
+            let out = ManualOverlay::default().apply_controls(
+                physical,
+                [0.; 2],
+                TurboOutput::default(),
+                consumed,
+                0,
+                0,
+            );
+            assert_eq!(
+                out.buttons.held & source,
+                source,
+                "native trigger must pass {layout:?} {source:#x}"
+            );
         }
     }
     let mut m = MenuSelection::new(&p);
@@ -1007,42 +1005,41 @@ fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
         );
     }
     let p = presets("");
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
-            let mut m = MenuSelection::new(&p);
-            let poll = |m: &mut MenuSelection, raw| {
-                m.set_binding_input(raw, layout);
-                m.input_with_editing(layout.policy_buttons(raw), &p, false)
-            };
-            poll(&mut m, 0);
-            for state in 0..3 {
-                if state > 0 {
-                    poll(&mut m, 0);
-                    poll(&mut m, MAPPER_MINUS);
-                    poll(&mut m, 0);
-                }
-                for blocked in [false, true] {
-                    m.block_binding_starts(blocked);
-                    let consumed = poll(&mut m, source);
-                    let out = ManualOverlay::default().apply_controls(
-                        ButtonTrace {
-                            held: source,
-                            previous: source,
-                            ..Default::default()
-                        },
-                        [0.; 2],
-                        TurboOutput::default(),
-                        layout.physical_buttons(consumed),
-                        0,
-                        0,
-                    );
-                    assert_eq!(
-                        out.buttons.held & source,
-                        source,
-                        "{layout:?} trigger={source:#x} selector-state={state} blocked={blocked}"
-                    );
-                    assert!(m.preview_slot.is_none());
-                }
+    let layout = ControlLayout::Default;
+    for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
+        let mut m = MenuSelection::new(&p);
+        let poll = |m: &mut MenuSelection, raw| {
+            m.set_binding_input(raw, layout);
+            m.input_with_editing(layout.policy_buttons(raw), &p, false)
+        };
+        poll(&mut m, 0);
+        for state in 0..3 {
+            if state > 0 {
+                poll(&mut m, 0);
+                poll(&mut m, MAPPER_MINUS);
+                poll(&mut m, 0);
+            }
+            for blocked in [false, true] {
+                m.block_binding_starts(blocked);
+                let consumed = poll(&mut m, source);
+                let out = ManualOverlay::default().apply_controls(
+                    ButtonTrace {
+                        held: source,
+                        previous: source,
+                        ..Default::default()
+                    },
+                    [0.; 2],
+                    TurboOutput::default(),
+                    consumed,
+                    0,
+                    0,
+                );
+                assert_eq!(
+                    out.buttons.held & source,
+                    source,
+                    "{layout:?} trigger={source:#x} selector-state={state} blocked={blocked}"
+                );
+                assert!(m.preview_slot.is_none());
             }
         }
     }
@@ -1053,72 +1050,70 @@ fn battle_input(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: Contro
     m.input_with_editing(layout.policy_buttons(raw), p, false)
 }
 #[test]
-fn visible_menu_custom_dpad_works_without_modifier_in_both_layouts() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for slot in [
-            PresetSlot::DpadUp,
-            PresetSlot::DpadDown,
-            PresetSlot::DpadLeft,
-            PresetSlot::DpadRight,
-        ] {
-            let p = presets(&format!(
-                "[bowser.{}.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n",
-                token(slot)
-            ));
-            let mut m = MenuSelection::new(&p);
-            battle_input(&mut m, &p, 0, layout);
-            battle_input(&mut m, &p, MAPPER_MINUS, layout);
-            battle_input(&mut m, &p, 0, layout);
-            let row = m.row;
-            let choices = m.choices;
-            let consumed = battle_input(&mut m, &p, slot.button(), layout);
-            assert_eq!(m.preview_slot, Some(slot));
-            assert_eq!(m.row, row);
-            assert_eq!(m.choices, choices);
-            assert_ne!(layout.physical_buttons(consumed) & slot.button(), 0);
-            let revision = m.revision;
-            for _ in 0..120 {
-                battle_input(&mut m, &p, slot.button(), layout);
-                assert_eq!(m.revision, revision);
-            }
-            assert!(!m.recipe_editing && !m.managing());
+fn visible_menu_custom_dpad_works_without_modifier() {
+    let layout = ControlLayout::Default;
+    for slot in [
+        PresetSlot::DpadUp,
+        PresetSlot::DpadDown,
+        PresetSlot::DpadLeft,
+        PresetSlot::DpadRight,
+    ] {
+        let p = presets(&format!(
+            "[bowser.{}.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n",
+            token(slot)
+        ));
+        let mut m = MenuSelection::new(&p);
+        battle_input(&mut m, &p, 0, layout);
+        battle_input(&mut m, &p, MAPPER_MINUS, layout);
+        battle_input(&mut m, &p, 0, layout);
+        let row = m.row;
+        let choices = m.choices;
+        let consumed = battle_input(&mut m, &p, slot.button(), layout);
+        assert_eq!(m.preview_slot, Some(slot));
+        assert_eq!(m.row, row);
+        assert_eq!(m.choices, choices);
+        assert_ne!(consumed & slot.button(), 0);
+        let revision = m.revision;
+        for _ in 0..120 {
+            battle_input(&mut m, &p, slot.button(), layout);
+            assert_eq!(m.revision, revision);
         }
+        assert!(!m.recipe_editing && !m.managing());
     }
 }
 #[test]
 fn menu_navigation_dpad_requires_release_before_custom_action() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let p=presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
-        let mut m = MenuSelection::new(&p);
-        let modifier = layout.physical_buttons(MAPPER_L);
-        let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
-        battle_input(&mut m, &p, 0, layout);
-        battle_input(&mut m, &p, MAPPER_MINUS, layout);
-        battle_input(&mut m, &p, 0, layout);
-        assert!(!m.menu_hidden);
-        battle_input(&mut m, &p, modifier, layout);
-        let consumed = battle_input(&mut m, &p, modifier | down, layout);
+    let layout = ControlLayout::Default;
+    let p=presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
+    let mut m = MenuSelection::new(&p);
+    let modifier = MAPPER_L;
+    let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    battle_input(&mut m, &p, 0, layout);
+    battle_input(&mut m, &p, MAPPER_MINUS, layout);
+    battle_input(&mut m, &p, 0, layout);
+    assert!(!m.menu_hidden);
+    battle_input(&mut m, &p, modifier, layout);
+    let consumed = battle_input(&mut m, &p, modifier | down, layout);
+    assert_ne!(consumed & down, 0);
+    assert_eq!(m.row, MenuRow::Jump);
+    assert!(m.preview_slot.is_none());
+    for _ in 0..10 {
+        let consumed = battle_input(&mut m, &p, down, layout);
         assert_ne!(consumed & down, 0);
-        assert_eq!(m.row, MenuRow::Jump);
-        assert!(m.preview_slot.is_none());
-        for _ in 0..10 {
-            let consumed = battle_input(&mut m, &p, down, layout);
-            assert_ne!(consumed & down, 0);
-            assert_eq!(m.preview_slot, None);
-        }
-        battle_input(&mut m, &p, 0, layout);
-        battle_input(&mut m, &p, down, layout);
-        assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
-        // Entering L navigation cancels the action before menu input owns the pad.
-        battle_input(&mut m, &p, modifier, layout);
-        assert!(m.preview_slot.is_none());
-        m.preview_slot = None;
-        // L3 Turbo must not turn into the L ledge-assist role.
-        battle_input(&mut m, &p, modifier, layout);
-        assert_eq!(m.ledge_held(layout.policy_buttons(modifier)), true);
-        battle_input(&mut m, &p, TURBO_TRIGGER, layout);
-        assert!(!m.ledge_held(layout.policy_buttons(TURBO_TRIGGER)));
+        assert_eq!(m.preview_slot, None);
     }
+    battle_input(&mut m, &p, 0, layout);
+    battle_input(&mut m, &p, down, layout);
+    assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
+    // Entering L navigation cancels the action before menu input owns the pad.
+    battle_input(&mut m, &p, modifier, layout);
+    assert!(m.preview_slot.is_none());
+    m.preview_slot = None;
+    // L3 Turbo must not turn into the L ledge-assist role.
+    battle_input(&mut m, &p, modifier, layout);
+    assert_eq!(m.ledge_held(layout.policy_buttons(modifier)), true);
+    battle_input(&mut m, &p, TURBO_TRIGGER, layout);
+    assert!(!m.ledge_held(layout.policy_buttons(TURBO_TRIGGER)));
 }
 #[test]
 fn unassigned_dpad_passes_to_game_without_changing_the_open_menu() {
@@ -1144,63 +1139,61 @@ fn unassigned_dpad_passes_to_game_without_changing_the_open_menu() {
 
 #[test]
 fn r3_default_swaps_visible_menu_but_l_r3_only_navigates() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let p = presets("");
-        let mut menu = MenuSelection::new(&p);
-        let r3 = PresetSlot::R3.button();
-        let modifier = layout.physical_buttons(MAPPER_L);
-        battle_input(&mut menu, &p, 0, layout);
-        battle_input(&mut menu, &p, MAPPER_MINUS, layout);
-        battle_input(&mut menu, &p, 0, layout);
-        let row = menu.row;
-        battle_input(&mut menu, &p, r3, layout);
-        assert!(menu.l_spacing_selected());
-        assert_eq!(menu.row, row);
-        assert!(!menu.button_menu && !menu.modes_menu);
-        battle_input(&mut menu, &p, r3, layout);
-        assert!(menu.l_spacing_selected(), "held R3 is one edge");
-        battle_input(&mut menu, &p, 0, layout);
-        let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
-        assert_ne!(layout.physical_buttons(consumed) & r3, 0);
-        assert!(
-            !menu.recipe_editing,
-            "outside Training modified R3 must not open an editor"
-        );
-        assert!(menu.l_spacing_selected(), "menu gesture cannot double-swap");
-        battle_input(&mut menu, &p, r3, layout);
-        assert!(menu.l_spacing_selected(), "page press remains quarantined");
-        battle_input(&mut menu, &p, 0, layout);
-        battle_input(&mut menu, &p, r3, layout);
-        assert!(!menu.l_spacing_selected());
-        assert!(!menu.button_menu, "bare R3 never changes page");
-        battle_input(&mut menu, &p, 0, layout);
-        let before = menu.choices;
-        battle_input(&mut menu, &p, PresetSlot::DpadUp.button(), layout);
-        assert_eq!(menu.choices, before);
-        assert!(!menu.l_spacing_selected(), "Up is normal");
-    }
+    let layout = ControlLayout::Default;
+    let p = presets("");
+    let mut menu = MenuSelection::new(&p);
+    let r3 = PresetSlot::R3.button();
+    let modifier = MAPPER_L;
+    battle_input(&mut menu, &p, 0, layout);
+    battle_input(&mut menu, &p, MAPPER_MINUS, layout);
+    battle_input(&mut menu, &p, 0, layout);
+    let row = menu.row;
+    battle_input(&mut menu, &p, r3, layout);
+    assert!(menu.l_spacing_selected());
+    assert_eq!(menu.row, row);
+    assert!(!menu.button_menu && !menu.modes_menu);
+    battle_input(&mut menu, &p, r3, layout);
+    assert!(menu.l_spacing_selected(), "held R3 is one edge");
+    battle_input(&mut menu, &p, 0, layout);
+    let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
+    assert_ne!(consumed & r3, 0);
+    assert!(
+        !menu.recipe_editing,
+        "outside Training modified R3 must not open an editor"
+    );
+    assert!(menu.l_spacing_selected(), "menu gesture cannot double-swap");
+    battle_input(&mut menu, &p, r3, layout);
+    assert!(menu.l_spacing_selected(), "page press remains quarantined");
+    battle_input(&mut menu, &p, 0, layout);
+    battle_input(&mut menu, &p, r3, layout);
+    assert!(!menu.l_spacing_selected());
+    assert!(!menu.button_menu, "bare R3 never changes page");
+    battle_input(&mut menu, &p, 0, layout);
+    let before = menu.choices;
+    battle_input(&mut menu, &p, PresetSlot::DpadUp.button(), layout);
+    assert_eq!(menu.choices, before);
+    assert!(!menu.l_spacing_selected(), "Up is normal");
 }
 
 #[test]
 fn menu_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let p = presets("[bowser.r3.mine]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
-        let mut menu = MenuSelection::new(&p);
-        let r3 = PresetSlot::R3.button();
-        let modifier = layout.physical_buttons(MAPPER_L);
-        battle_input(&mut menu, &p, 0, layout);
-        battle_input(&mut menu, &p, r3, layout);
-        assert_eq!(menu.preview_slot, Some(PresetSlot::R3));
-        assert!(!menu.l_spacing_selected());
-        menu.preview_slot = None;
-        battle_input(&mut menu, &p, 0, layout);
-        let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
-        assert!(menu.preview_slot.is_none());
-        assert_ne!(layout.physical_buttons(consumed) & r3, 0);
-        assert!(
-            !menu.recipe_editing,
-            "outside Training modified R3 must not open an editor"
-        );
-        assert!(!menu.l_spacing_selected());
-    }
+    let layout = ControlLayout::Default;
+    let p = presets("[bowser.r3.mine]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
+    let mut menu = MenuSelection::new(&p);
+    let r3 = PresetSlot::R3.button();
+    let modifier = MAPPER_L;
+    battle_input(&mut menu, &p, 0, layout);
+    battle_input(&mut menu, &p, r3, layout);
+    assert_eq!(menu.preview_slot, Some(PresetSlot::R3));
+    assert!(!menu.l_spacing_selected());
+    menu.preview_slot = None;
+    battle_input(&mut menu, &p, 0, layout);
+    let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
+    assert!(menu.preview_slot.is_none());
+    assert_ne!(consumed & r3, 0);
+    assert!(
+        !menu.recipe_editing,
+        "outside Training modified R3 must not open an editor"
+    );
+    assert!(!menu.l_spacing_selected());
 }

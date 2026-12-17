@@ -57,8 +57,7 @@ pub(super) fn compose_native_request(
         || matches!(winner, Some(Owner::Trip | Owner::Fair));
     let owned_direction_flick = !direction_flick_reserved;
     let walk_cap_flick = manual_walk_stick.is_some()
-        && matches!(winner, None | Some(Owner::Ledge | Owner::Spacing))
-        && selected.owned == 0;
+        && kirby_assist_core::shared::controller::mode_rules::ModeRules::permits_walk(winner, selected);
     let consumed = kirby_assist_core::shared::native_input::sequence_flick_consumption(
         selected.owned,
         metadata.walking,
@@ -118,7 +117,6 @@ pub(super) fn apply_manual_overlay(
     request: &NativeRequest,
 ) -> ManualFrame {
     let OverlayFrame {
-        config,
         physical,
         physical_stick,
         ..
@@ -126,13 +124,6 @@ pub(super) fn apply_manual_overlay(
     let turbo_output = TurboOutput {
         stick: request.left_stick,
     };
-    let NativeRequest {
-        consumed: canonical_consumed,
-        requested: canonical_requested,
-        owned: canonical_owned,
-        ..
-    } = *request;
-    let layout = config.control_layout;
     state
         .delivery
         .manual_overlay
@@ -141,9 +132,9 @@ pub(super) fn apply_manual_overlay(
             physical,
             physical_stick,
             turbo_output,
-            layout.physical_buttons(canonical_consumed),
-            layout.physical_buttons(canonical_requested),
-            layout.physical_owned_buttons(canonical_owned),
+            request.consumed,
+            request.requested,
+            request.owned,
         )
 }
 

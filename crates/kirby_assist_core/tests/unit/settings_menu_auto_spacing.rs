@@ -279,6 +279,7 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
         true,
     )
     .unwrap();
+    let saved = persist::set_default(&saved, crate::fighters::fighter_kinds::KIRBY, PresetSlot::Y, "saved_spacing").unwrap();
     let catalog = Catalog::parse(&saved).unwrap();
     profiles.add_sequence_choices(&catalog).unwrap();
     let startup = profiles
@@ -308,20 +309,19 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
 
 #[test]
 fn idle_counter_and_spacing_holds_coexist_when_binding_starts_are_blocked() {
-    use crate::shared::controller::action_owner::Owner;
     let (mut selection, presets) = spacing_selection();
     selection.choices[PresetSlot::X as usize] = presets.list(PresetSlot::X).options.len()
         + Builtin::Counter.visible_template_offset().unwrap();
     selection.block_binding_starts(true);
     selection.capture_binding_input(MAPPER_X | MAPPER_L, &presets);
-    assert_eq!(selection.defensive_owner(), Some(Owner::Counter));
+    assert!(selection.counter_held());
     assert!(selection.auto_spacing_held());
     assert!(!selection.reserves_automatic_modes());
     selection.capture_binding_input(MAPPER_X, &presets);
-    assert_eq!(selection.defensive_owner(), Some(Owner::Counter));
+    assert!(selection.counter_held());
     assert!(!selection.auto_spacing_held());
     selection.capture_binding_input(0, &presets);
-    assert_eq!(selection.defensive_owner(), None);
+    assert!(!selection.counter_held());
     assert!(!selection.reserves_automatic_modes());
 }
 
@@ -357,11 +357,7 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
         }
         let mut fresh = MenuSelection::new(&presets);
         fresh.load_saved_recipes(&presets, &Catalog::parse("").unwrap(), kind);
-        let expected = if crate::fighters::auto_counter::supports(kind) {
-            Builtin::Counter
-        } else {
-            Builtin::Normal
-        };
+        let expected = Builtin::Normal;
         assert_eq!(
             fresh
                 .choice(
@@ -375,10 +371,7 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
         );
         fresh.menu_hidden = true;
         fresh.capture_binding_input(PresetSlot::Y.button(), &presets);
-        assert_eq!(
-            fresh.counter_held(),
-            crate::fighters::auto_counter::supports(kind)
-        );
+        assert!(!fresh.counter_held());
         let saved = persist::update(
             "",
             kind,
@@ -391,6 +384,7 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
             true,
         )
         .unwrap();
+        let saved = persist::set_default(&saved, kind, PresetSlot::L3, "saved_turbo").unwrap();
         let catalog = Catalog::parse(&saved).unwrap();
         let mut selection = selection;
         selection.load_saved_recipes(&presets, &catalog, kind);
@@ -445,44 +439,43 @@ fn auto_spacing_hold_releases_without_toggling_or_latching() {
 }
 
 #[test]
-fn physical_l_swap_works_in_both_layouts_without_special_or_double_activation() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let (mut menu, presets) = spacing_selection();
-        menu.reset_inputs();
-        menu.menu_hidden = true;
-        menu.set_binding_input(0, layout);
-        menu.input(0, &presets);
-        menu.set_binding_input(DPAD_UP, layout);
-        menu.input(DPAD_UP, &presets);
-        menu.set_binding_input(MAPPER_L, layout);
-        menu.input(layout.policy_buttons(MAPPER_L), &presets);
-        assert!(menu.auto_spacing_held());
-        assert_eq!(
-            menu.native_buttons(layout.policy_buttons(MAPPER_L)) & (MAPPER_B | MAPPER_L),
-            0
-        );
-        let walk = |menu: &MenuSelection| {
-            crate::manual_controls::auto_walk_input(
-                [1., 0.], [0.; 2], menu.native_buttons(layout.policy_buttons(menu.binding_physical)),
-                MAPPER_R, AssistSettings::default().auto_walk_spacing_percent,
-            )
-        };
-        assert_eq!(walk(&menu), Some([0.49, 0.]));
-        menu.set_binding_input(MAPPER_L | MAPPER_B, layout);
-        menu.input(layout.policy_buttons(MAPPER_L | MAPPER_B), &presets);
-        assert_ne!(
-            menu.native_buttons(layout.policy_buttons(MAPPER_L | MAPPER_B)) & MAPPER_B,
-            0
-        );
-        assert_eq!(walk(&menu), None);
-        menu.set_binding_input(MAPPER_L | DPAD_UP, layout);
-        menu.input(layout.policy_buttons(MAPPER_L | DPAD_UP), &presets);
-        assert!(!menu.auto_spacing_held());
-        assert_eq!(
-            menu.native_buttons(layout.policy_buttons(MAPPER_L)) & MAPPER_L,
-            MAPPER_L
-        );
-    }
+fn physical_l_swap_works_without_special_or_double_activation() {
+    let layout = ControlLayout::Default;
+    let (mut menu, presets) = spacing_selection();
+    menu.reset_inputs();
+    menu.menu_hidden = true;
+    menu.set_binding_input(0, layout);
+    menu.input(0, &presets);
+    menu.set_binding_input(DPAD_UP, layout);
+    menu.input(DPAD_UP, &presets);
+    menu.set_binding_input(MAPPER_L, layout);
+    menu.input(layout.policy_buttons(MAPPER_L), &presets);
+    assert!(menu.auto_spacing_held());
+    assert_eq!(
+        menu.native_buttons(layout.policy_buttons(MAPPER_L)) & (MAPPER_B | MAPPER_L),
+        0
+    );
+    let walk = |menu: &MenuSelection| {
+        crate::manual_controls::auto_walk_input(
+            [1., 0.], [0.; 2], menu.native_buttons(layout.policy_buttons(menu.binding_physical)),
+            AssistSettings::default().auto_walk_spacing_percent,
+        )
+    };
+    assert_eq!(walk(&menu), Some([0.49, 0.]));
+    menu.set_binding_input(MAPPER_L | MAPPER_B, layout);
+    menu.input(layout.policy_buttons(MAPPER_L | MAPPER_B), &presets);
+    assert_ne!(
+        menu.native_buttons(layout.policy_buttons(MAPPER_L | MAPPER_B)) & MAPPER_B,
+        0
+    );
+    assert_eq!(walk(&menu), None);
+    menu.set_binding_input(MAPPER_L | DPAD_UP, layout);
+    menu.input(layout.policy_buttons(MAPPER_L | DPAD_UP), &presets);
+    assert!(!menu.auto_spacing_held());
+    assert_eq!(
+        menu.native_buttons(layout.policy_buttons(MAPPER_L)) & MAPPER_L,
+        MAPPER_L
+    );
 }
 
 #[test]
@@ -539,7 +532,7 @@ fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges()
 }
 
 #[test]
-fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
+fn l_modes_reserve_custom_buttons_and_menu_states() {
     use crate::fighters::fighter_profiles::FighterProfiles;
     use crate::sequence_config::Catalog;
     let mut profiles = FighterProfiles::default();
@@ -553,32 +546,31 @@ fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
         .profile(crate::fighters::fighter_kinds::KIRBY)
         .unwrap()
         .menu_options;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for hidden in [false, true] {
-            for spacing in [false, true] {
-                let mut menu = MenuSelection::new(&presets);
-                menu.menu_hidden = hidden;
-                menu.l_spacing_selected = spacing;
-                for physical in [0, MAPPER_L, MAPPER_L | MAPPER_Y] {
-                    menu.set_binding_input(physical, layout);
-                    menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
-                }
-                assert!(
-                    menu.preview_slot.is_none(),
-                    "{layout:?}, hidden={hidden}, spacing={spacing}"
-                );
-                assert_eq!(
-                    menu.auto_spacing_held(),
-                    spacing,
-                    "layout={layout:?}, hidden={hidden}, spacing={spacing}, cancel={}",
-                    menu.cancel_pending
-                );
-                for physical in [0, MAPPER_Y] {
-                    menu.set_binding_input(physical, layout);
-                    menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
-                }
-                assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
+    let layout = ControlLayout::Default;
+    for hidden in [false, true] {
+        for spacing in [false, true] {
+            let mut menu = MenuSelection::new(&presets);
+            menu.menu_hidden = hidden;
+            menu.l_spacing_selected = spacing;
+            for physical in [0, MAPPER_L, MAPPER_L | MAPPER_Y] {
+                menu.set_binding_input(physical, layout);
+                menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
             }
+            assert!(
+                menu.preview_slot.is_none(),
+                "{layout:?}, hidden={hidden}, spacing={spacing}"
+            );
+            assert_eq!(
+                menu.auto_spacing_held(),
+                spacing,
+                "layout={layout:?}, hidden={hidden}, spacing={spacing}, cancel={}",
+                menu.cancel_pending
+            );
+            for physical in [0, MAPPER_Y] {
+                menu.set_binding_input(physical, layout);
+                menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
+            }
+            assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
         }
     }
 }

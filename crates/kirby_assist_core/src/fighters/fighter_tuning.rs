@@ -196,6 +196,7 @@ impl Tuning {
             margin: self.get(AUTO_SPACING_MARGIN),
             pressure: self.get(AUTO_SPACING_AGGRESSION) / 100.,
             poke: self.get(AUTO_SPACING_POKE) as u8,
+            aerial: self.get(AUTO_SPACING_AERIAL) as u8,
             approach: self.get(AUTO_WALK_SPACING_PERCENT) / 100.,
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
             engagement_height: self.get(AUTO_SPACING_ENGAGEMENT_HEIGHT),
@@ -212,7 +213,6 @@ impl Tuning {
         let mut config = self.auto_spacing(kind);
         config.engagement_range *= scale;
         config.engagement_height *= scale;
-        config.grab_range = self.live_auto_grab_range(kind, 0., scale);
         Some(config)
     }
 
@@ -294,7 +294,8 @@ impl Tuning {
             AUTO_SPACING_BAIT => (0., 120., 1.),
             AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER => (0., 1., 1.),
             AUTO_SPACING_MARGIN => (0., 20., 0.5),
-            AUTO_SPACING_POKE => (0., 2., 1.),
+            AUTO_SPACING_POKE => (0., 3., 1.),
+            AUTO_SPACING_AERIAL => (0., 5., 1.),
             AUTO_SPACING_AGGRESSION | AUTO_WALK_LEDGE_PERCENT | AUTO_WALK_SPACING_PERCENT => (0., 100., 1.),
             AUTO_SPACING_AIR_RETREAT_STICK => (0., 1., 0.01),
             AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => (0., 150., 0.5),
@@ -341,7 +342,7 @@ impl Tuning {
         };
         let (lo, hi, _) = Self::bounds(i);
         if !value.is_finite() || !(lo..=hi).contains(&value)
-            || matches!(i, AUTO_SPACING_POKE | AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER) && value.fract() != 0.
+            || matches!(i, AUTO_SPACING_POKE | AUTO_SPACING_AERIAL | AUTO_SPACING_ADAPT | AUTO_SPACING_CORNER) && value.fract() != 0.
         {
             return Err(format!("{key}: must be {lo}..{hi}"));
         }

@@ -69,7 +69,7 @@ fn idle_counter_hold_preserves_spacing_until_runtime_acquisition() {
     let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
     m.load_saved_recipes(
         &p,
-        &Catalog::parse("").unwrap(),
+        &Catalog::parse("[lucina.y.counter]\nbuiltin=counter_hold\ndefault=true\n").unwrap(),
         crate::fighters::fighter_kinds::LUCINA,
     );
     m.menu_hidden = true;
@@ -134,6 +134,7 @@ fn saved_turbo_binding_survives_reload_without_changing_identity() {
         true,
     )
     .unwrap();
+    let saved = persist::set_default(&saved, 6, PresetSlot::Y, "saved_turbo").unwrap();
     let (p, mut m) = setup(&saved, 6);
     m.load_saved_recipes(&p, &Catalog::parse(&saved).unwrap(), 6);
     assert_eq!(
@@ -199,11 +200,10 @@ fn idle_gameplay_reuses_button_roles_and_configuration_changes_refresh_them() {
         m.input_with_editing(0, &p, false);
     }
     assert_eq!(m.binding_roles_rebuilds, first);
-    for change in 0..4 {
+    for change in 0..3 {
         match change {
             0 => m.choices[PresetSlot::X as usize] += 1,
             1 => m.recipe_revision += 1,
-            2 => m.binding_layout = crate::shared::native_input::ControlLayout::Brother,
             _ => m.binding_safety_jump = true,
         }
         m.refresh_native_bindings(&p);
@@ -301,14 +301,17 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
     }
 }
 #[test]
-fn legacy_default_mode_keeps_saved_sequences_and_starts_on_first_regular_recipe() {
+fn legacy_mode_keeps_unselected_recipes_available_without_binding_them() {
     let text = "[yoshi.x.recipe]\ndefault=false\nstart_delay=0\nactions=short_hop_nair:4\n\
         [yoshi.x.old_mode]\ndefault=true\nmode=out_of_shield\nactivation=toggle\n\
         [yoshi.x.old_ledge]\nmode=ledge_trap\nactivation=toggle\n";
     let (p, mut m) = setup(text, 5);
     assert_eq!(p.list(PresetSlot::X).options.len(), 1);
     assert_eq!(p.list(PresetSlot::X).options[0].id, "recipe");
-    assert_eq!(m.choices[PresetSlot::X as usize], 0);
+    let normal = PresetSlot::X.default_index(1);
+    assert_eq!(m.choices[PresetSlot::X as usize], normal);
+    m.load_saved_recipes(&p, &Catalog::parse(text).unwrap(), 5);
+    assert_eq!(m.choices[PresetSlot::X as usize], normal);
     assert_eq!(m.choice(&p, PresetSlot::X, 0).unwrap().id, "recipe");
     m.show_quick();
     m.button_menu = true;
@@ -479,27 +482,26 @@ fn obsolete_defense_builtins_are_rejected_before_reload() {
 }
 
 #[test]
-fn held_y_counter_consumes_normal_y_in_both_control_layouts_and_releases() {
+fn held_y_counter_consumes_normal_y_and_releases() {
     use crate::shared::native_input::ControlLayout;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
-        m.load_saved_recipes(
-            &p,
-            &Catalog::parse("").unwrap(),
-            crate::fighters::fighter_kinds::LUCINA,
-        );
-        m.binding_input = Some((0, layout));
-        m.input(0, &p);
-        m.binding_input = Some((MAPPER_Y, layout));
-        let consumed = m.input(layout.policy_buttons(MAPPER_Y), &p);
-        assert_eq!(
-            consumed & layout.binding_ownership(MAPPER_Y),
-            layout.binding_ownership(MAPPER_Y)
-        );
-        assert!(m.counter_held());
-        assert_eq!(m.native_buttons(MAPPER_Y) & MAPPER_Y, 0);
-        assert!(m.preview_slot.is_none());
-        m.input(0, &p);
-        assert!(!m.counter_held());
-    }
+    let layout = ControlLayout::Default;
+    let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
+    m.load_saved_recipes(
+        &p,
+        &Catalog::parse("[lucina.y.counter]\nbuiltin=counter_hold\ndefault=true\n").unwrap(),
+        crate::fighters::fighter_kinds::LUCINA,
+    );
+    m.binding_input = Some((0, layout));
+    m.input(0, &p);
+    m.binding_input = Some((MAPPER_Y, layout));
+    let consumed = m.input(layout.policy_buttons(MAPPER_Y), &p);
+    assert_eq!(
+        consumed & MAPPER_Y,
+        MAPPER_Y
+    );
+    assert!(m.counter_held());
+    assert_eq!(m.native_buttons(MAPPER_Y) & MAPPER_Y, 0);
+    assert!(m.preview_slot.is_none());
+    m.input(0, &p);
+    assert!(!m.counter_held());
 }

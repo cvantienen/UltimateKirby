@@ -932,7 +932,10 @@ impl RecipeEditor {
     }
     pub fn panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
         if editing {
-            if let Some(panel) = self.command_panel(key) {
+            if let Some(mut panel) = self.command_panel(key) {
+                let fields = self.fields_panel(key, false);
+                panel.body.extend(fields.body);
+                panel.rows.extend(fields.rows);
                 return panel;
             }
         }
@@ -964,7 +967,7 @@ impl RecipeEditor {
             self.limited,
             self.last_edit.as_deref(),
         );
-        if editing && self.compact_steps {
+        if editing && self.compact_steps && self.modal.is_none() {
             let mut body = Vec::new();
             let mut rows = Vec::new();
             let mut focus = None;

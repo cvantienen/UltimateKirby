@@ -189,10 +189,6 @@ fn bundled_config_keeps_analog_mash_and_extended_prediction() {
     )).unwrap();
     assert!(config.assist.enabled);
     assert_eq!(config.assist.stand_distance, 10.0);
-    assert_eq!(
-        config.assist.grab_button,
-        crate::shared::native_input::MAPPER_R
-    );
     assert_eq!(config.turbo.walk_strength, 0.35);
     assert_eq!(config.lookahead, 5.0);
 }
@@ -274,12 +270,8 @@ fn retired_aerial_settings_are_rejected_and_active_ledge_settings_remain_valid()
     ] {
         assert_unsupported_setting(key, value);
     }
-    let config = LiveConfig::parse("ledge_trap = true\nledge_grab_button = l").unwrap();
+    let config = LiveConfig::parse("ledge_trap = true\nledge_grab_button = r").unwrap();
     assert!(config.assist.enabled);
-    assert_eq!(
-        config.assist.grab_button,
-        crate::shared::native_input::MAPPER_L
-    );
     assert!(!config.controls.auto_mash);
     assert!(!config.controls.auto_tech);
 }
@@ -344,15 +336,9 @@ fn startup_config_handles_comments_toggles_and_rejects_mistakes() {
 }
 
 #[test]
-fn control_layout_parses_explicit_presets_and_rejects_unknown_names() {
+fn control_layout_parses_default_and_rejects_unknown_names() {
     use crate::shared::native_input::ControlLayout;
     assert_eq!(LiveConfig::default().control_layout, ControlLayout::Default);
-    assert_eq!(
-        LiveConfig::parse("control_layout = brother")
-            .unwrap()
-            .control_layout,
-        ControlLayout::Brother
-    );
     assert_eq!(
         LiveConfig::parse("control_layout = DEFAULT")
             .unwrap()
@@ -644,8 +630,6 @@ fn config_errors_name_the_offending_line_and_validation_group() {
 
 #[test]
 fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
-    use crate::shared::native_input::MAPPER_L;
-    use crate::shared::native_input::MAPPER_ZL;
     assert!(LiveConfig::parse("auto_di_mode = Survival").is_err());
     assert_eq!(
         LiveConfig::parse("auto_di_mode = escape")
@@ -654,9 +638,8 @@ fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
             .mode,
         crate::shared::survival::auto_di::Mode::Escape
     );
-    for (value, button) in [("l", MAPPER_L), ("Zl", MAPPER_ZL)] {
-        let config = LiveConfig::parse(&format!("ledge_grab_button = {value}")).unwrap();
-        assert_eq!(config.assist.grab_button, button);
+    for value in ["l", "Zl"] {
+        assert!(LiveConfig::parse(&format!("ledge_grab_button = {value}")).is_err());
     }
     assert_unsupported_setting("ledge_roll_distance", "AUTO");
     let config = LiveConfig::parse("tech_cooldown_frames = 9\ntech_cooldown_frames = 12").unwrap();

@@ -123,8 +123,7 @@ pub(in crate::live) unsafe fn prepare_standalone_menu(
             menu.consumed
         };
         menu.display_battle(battle_active);
-        kirby_assist_core::shared::native_input::fallback_menu_buttons(
-            config.control_layout,
+        kirby_assist_core::shared::native_input::menu_button_reservation(
             battle_active,
             menu_consumed,
             menu.builtin_consumed,

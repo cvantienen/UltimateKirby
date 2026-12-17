@@ -233,64 +233,50 @@ fn identity_only_fighters_count_as_incomplete_only_during_combat() {
 }
 
 #[test]
-fn rollover_preserves_timeline_and_retries_without_overwriting_live_data() {
+fn full_recording_stops_capture_and_waits_for_match_end_before_saving() {
     let now = Instant::now();
-    let start = now - Duration::from_millis(2);
-    let mut state = State::new(Recording::new(4096).unwrap(), start);
-    state.spare = Some(Recording::new(4096).unwrap());
-    state.streaming = true;
-    state.observe(sample(start, 7, 1), start);
-    state.observe(sample(now, 7, 2), now);
-    let first = state.take_job(now, true).unwrap();
-    assert!(state.writing_quality.unwrap().continues);
-    let bytes = first.bytes().to_vec();
-    state.complete(first, Err(SaveError::Io(std::io::ErrorKind::Interrupted.into())));
-    state.observe(sample(now, 7, 3), now);
-    assert!(state.take_job(now, true).is_none());
-    let retry = state.take_job(now + Duration::from_secs(6), true).unwrap();
-    assert_eq!(retry.bytes(), bytes);
-    state.complete(retry, Ok(()));
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    state.spare = Some(Recording::new(512).unwrap());
+    let mut update = 1;
+    loop {
+        let observation = sample(now, 7, update);
+        state.observe(observation, now);
+        if state.capture_action(&observation) == CaptureAction::Suspended { break; }
+        update += 1;
+        assert!(update < 100);
+    }
+    let bytes = state.buffer.as_ref().unwrap().bytes().to_vec();
+    assert!(state.buffer.as_ref().unwrap().truncated());
+    state.observe(sample(now, 7, update + 1), now);
+    let header = super::super::recording::HEADER_LEN;
+    assert_eq!(&state.buffer.as_ref().unwrap().bytes()[header..], &bytes[header..]);
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().records, 10);
+    assert!(state.queued.is_none());
+    assert!(state.take_job(now + Duration::from_secs(1), false).is_none());
     state.ended(now);
-    let last = state.take_job(now + SAVE_GRACE, false).unwrap();
-    let quality = state.writing_quality.unwrap();
-    assert_eq!(quality.part, 2);
-    assert!(!quality.continues);
-    assert_eq!(last.metrics().records, 2);
-    assert_eq!(last.metrics().omitted_callbacks, 0);
-    assert_eq!(last.captured_duration(), Duration::from_millis(2));
-    assert_eq!(&last.bytes()[80..88], &2u64.to_le_bytes());
-    assert_eq!(&last.bytes()[88..96], &3u64.to_le_bytes());
-    assert!(quality_report(last.bytes(), quality).contains("framing_valid=true"));
-    state.observe(sample(now, 8, 1), now);
-    state.complete(last, Ok(()));
-    assert_eq!(state.buffer.as_ref().unwrap().generation(), Some(8));
-    assert_eq!(state.status().records, 1);
+    assert!(state.take_job(now + SAVE_GRACE, true).is_none());
+    let buffer = state.take_job(now + SAVE_GRACE, false).unwrap();
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
+    assert!(buffer.metrics().records > 0);
 }
 
 #[test]
-fn busy_writer_recovers_next_match_and_reports_missed_opening() {
+fn failed_save_retry_cannot_run_during_the_next_match() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
     state.spare = Some(Recording::new(4096).unwrap());
-    state.streaming = true;
     state.observe(sample(now, 1, 1), now);
     state.ended(now);
     let first = state.take_job(now + SAVE_GRACE, false).unwrap();
-    state.observe(sample(now, 2, 1), now);
-    state.ended(now);
-    let mut opening = sample(now, 3, 1);
-    opening.local = super::super::recording::NO_LOCAL_FIGHTER;
-    state.observe(opening, now);
-    assert_eq!(state.capture_action(&opening), CaptureAction::Retry);
-    state.complete(first, Ok(()));
-    opening.update = 2;
-    state.observe(opening, now);
-    assert_eq!(state.capture_action(&opening), CaptureAction::Enrich);
-    assert_eq!(state.status().quality.unwrap().metrics.omitted_callbacks, 1);
-    let second = state.take_job(now, true).unwrap();
-    assert_eq!(second.generation(), Some(2));
-    state.complete(second, Ok(()));
-    assert_eq!(state.buffer.as_ref().unwrap().generation(), Some(3));
+    let bytes = first.bytes().to_vec();
+    state.complete(first, Err(SaveError::Io(std::io::ErrorKind::Interrupted.into())));
+    let later = Instant::now() + Duration::from_secs(6);
+    state.phase(true, now);
+    assert!(state.take_job(later, false).is_none());
+    state.phase(false, now);
+    assert!(state.take_job(later, true).is_none());
+    let retry = state.take_job(later, false).unwrap();
+    assert_eq!(retry.bytes(), bytes);
 }
 
 #[test]
@@ -347,7 +333,7 @@ fn counter_index_keeps_fallback_gaps_and_resets_with_buffer() {
 }
 
 #[test]
-fn counter_gap_across_rotation_is_charged_once_and_fallback_breaks_continuity() {
+fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
     let now = Instant::now();
     let mut state = State::new(Recording::with_ticks(4096).unwrap(), now);
     state.spare = Some(Recording::with_ticks(4096).unwrap());
@@ -355,11 +341,9 @@ fn counter_gap_across_rotation_is_charged_once_and_fallback_breaks_continuity() 
         state.observe(sample(now, 1, i as u64 + 1), now);
         state.record_tick(tick);
     }
-    let (first, quality) = state.queued.as_ref().unwrap();
-    assert_eq!(quality.skipped_ticks, 0);
-    assert_eq!(first.ticks(), &[Some(u32::MAX)]);
+    assert!(state.queued.is_none());
     let last = state.buffer.as_ref().unwrap();
-    assert_eq!(last.ticks(), &[Some(2), None, Some(100)]);
+    assert_eq!(last.ticks(), &[Some(u32::MAX), Some(2), None, Some(100)]);
     let report = quality_report(last.bytes(), state.match_quality().unwrap());
     assert!(report.contains("global_counter_skipped=2"));
 }

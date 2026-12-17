@@ -111,22 +111,6 @@ impl Recording {
         self.0.finish_reason() == Some(FinishReason::Truncated)
     }
 
-    // Leave room for a complete observation including geometry and query details.
-    pub(super) fn needs_rotation(&self) -> bool {
-        self.metrics.records != 0 && (self.metrics.records >= self.max_records
-            || self.payload_limit - self.bytes().len() < 128 * 1024)
-    }
-
-    pub(super) fn continue_from(&mut self, previous: &Recording) {
-        self.reset();
-        self.0.bytes.resize(HEADER_LEN, 0);
-        self.generation = previous.generation;
-        self.origin = previous.origin;
-        self.last_elapsed = previous.last_elapsed;
-        self.last_update = previous.last_update;
-        self.active = true;
-        self.finalize_header();
-    }
 }
 
 impl std::ops::Deref for Recording {

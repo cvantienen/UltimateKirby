@@ -100,13 +100,13 @@ pub fn mapped_literal_buttons(buttons: u32, requested: u32) -> u32 {
     }
 
     let catch =
-        requested & MAPPER_R != 0 || requested & (MAPPER_A | MAPPER_ZR) == (MAPPER_A | MAPPER_ZR);
+        requested & SEQUENCE_GRAB_BUTTONS != 0 || requested & (MAPPER_A | MAPPER_ZR) == (MAPPER_A | MAPPER_ZR);
     if !catch {
         mapped &= !MAPPED_CATCH;
     }
     mapped_attack_hold(mapped, requested & MAPPER_A != 0)
         | bits_if(requested & MAPPER_B != 0, MAPPED_SPECIAL)
-        | bits_if(requested & MAPPER_R != 0, MAPPED_CATCH | MAPPED_GUARD)
+        | bits_if(requested & SEQUENCE_GRAB_BUTTONS != 0, MAPPED_CATCH | MAPPED_GUARD)
         | bits_if(requested & MAPPER_ZR != 0, MAPPED_GUARD)
 }
 

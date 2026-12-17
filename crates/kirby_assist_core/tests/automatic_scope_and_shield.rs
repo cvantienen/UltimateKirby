@@ -250,22 +250,21 @@ fn failed_shielded_requests_leave_the_physically_held_shield_intact() {
     }
 }
 #[test]
-fn manual_grab_preempts_up_b_before_native_catch_in_both_layouts() {
+fn manual_grab_preempts_up_b_before_native_catch() {
     use kirby_assist_core::shared::native_input::automatic_escape;
     use kirby_assist_core::shared::native_input::ControlLayout;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let human_grab = layout.physical_buttons(MAPPER_R);
-        assert!(automatic_escape(
-            layout, human_grab, 0, true, true, MAPPER_B
-        ));
-        assert!(automatic_escape(
-            layout, human_grab, human_grab, false, true, 0
-        ));
-        assert!(
-            !automatic_escape(layout, 0, 0, true, true, MAPPER_R),
-            "synthetic grab is not human input"
-        );
-    }
+    let layout = ControlLayout::Default;
+    let human_grab = MAPPER_R;
+    assert!(automatic_escape(
+        layout, human_grab, 0, true, true, MAPPER_B
+    ));
+    assert!(automatic_escape(
+        layout, human_grab, human_grab, false, true, 0
+    ));
+    assert!(
+        !automatic_escape(layout, 0, 0, true, true, MAPPER_R),
+        "synthetic grab is not human input"
+    );
 }
 #[test]
 fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release() {

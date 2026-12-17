@@ -45,7 +45,6 @@ fn sample_mapper_posture(
     manual_context: Option<ManualContext>,
 ) -> PostureSample {
     use kirby_assist_core::policies::posture::Posture;
-    use kirby_assist_core::shared::native_input::SEQUENCE_JUMP_BUTTONS;
 
     let Some(context) = manual_context.filter(|_| gate.fresh && gate.manual_scope) else {
         return PostureSample::default();
@@ -63,9 +62,7 @@ fn sample_mapper_posture(
         .as_ref()
         .and_then(|menu| menu.for_fighter(state.session_route.fighter_kind?))
         .map_or_else(|| (false, config.auto_tilt_settings(None)), |menu| menu.posture_modes(config));
-    // Include physical jump inputs that the custom layout omits from shortcut policy.
-    let jump = config.control_layout.takeover_buttons(physical.held) & SEQUENCE_JUMP_BUTTONS;
-    let trace = ButtonTrace { held: gate.policy_buttons | jump, ..physical };
+    let trace = ButtonTrace { held: gate.policy_buttons, ..physical };
     if let Some(tilt) = Posture::aim_tilt(
         tilts,
         config.auto_turn_tilts_c_stick_tilt_mapping,
@@ -108,6 +105,8 @@ pub(super) fn manual_auto_walk(
 ) -> Option<[f32; 2]> {
     if !gate.manual_scope
         || !gate.fresh
+        || gate.native_grab
+        || state.combat.grab_handoff.pending()
         || !state.combat.ledge_walk_ready
         || turbo_stick.is_some()
         || state
@@ -148,7 +147,6 @@ pub(super) fn manual_auto_walk(
         frame.physical_stick,
         frame.physical_right_stick,
         gate.policy_buttons,
-        settings.grab_button,
         percent,
     )?;
     if !spacing {

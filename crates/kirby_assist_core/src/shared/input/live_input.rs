@@ -371,7 +371,7 @@ impl Default for LiveConfig {
             down_tilt_trip_smash: true,
             auto_turn_tilts_active: false,
             auto_turn_tilts: crate::policies::posture::TiltSettings::default(),
-            auto_turn_tilts_c_stick_tilt_mapping: false,
+            auto_turn_tilts_c_stick_tilt_mapping: true,
             kirby_fair1_smash: true,
             auto_sdi: false,
             auto_di: crate::shared::survival::auto_di::Settings {
@@ -549,16 +549,7 @@ impl LiveConfig {
             "enabled" => setting.set(&mut self.controls.enabled)?,
             "control_layout" => {
                 self.control_layout = setting.choice(
-                    &[
-                        (
-                            "default",
-                            crate::shared::native_input::ControlLayout::Default,
-                        ),
-                        (
-                            "brother",
-                            crate::shared::native_input::ControlLayout::Brother,
-                        ),
-                    ],
+                    &[("default", crate::shared::native_input::ControlLayout::Default)],
                     true,
                 )?
             }
@@ -572,16 +563,8 @@ impl LiveConfig {
             "auto_walk_ledge_percent" => setting.set(&mut self.assist.auto_walk_ledge_percent)?,
             "auto_walk_spacing_percent" => setting.set(&mut self.assist.auto_walk_spacing_percent)?,
             "ledge_stand_distance" => setting.set(&mut self.assist.stand_distance)?,
-            "ledge_grab_button" => {
-                self.assist.grab_button = setting.choice(
-                    &[
-                        ("R", crate::shared::native_input::MAPPER_R),
-                        ("L", crate::shared::native_input::MAPPER_L),
-                        ("ZL", crate::shared::native_input::MAPPER_ZL),
-                    ],
-                    true,
-                )?
-            }
+            // Accept existing settings files without a second gameplay mapping.
+            "ledge_grab_button" => setting.choice(&[("R", ())], true)?,
             "turbo_walk_strength" => setting.set(&mut self.turbo.walk_strength)?,
             "player_index" => setting.set(&mut self.player_index)?,
             "tech_lookahead_frames" => setting.set(&mut self.lookahead)?,

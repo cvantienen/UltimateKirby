@@ -26,6 +26,7 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, false);
+    input(&mut m, p, MAPPER_MINUS, false);
     direct_command(&mut m, p, "Button bindings", false);
     let mut snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot.values.len() > 7);

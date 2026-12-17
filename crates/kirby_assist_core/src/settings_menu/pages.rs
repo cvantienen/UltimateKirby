@@ -169,7 +169,7 @@ impl MenuSelection {
         } else if self.browsing_training_page() {
             match self.training_category {
                 1 => &Self::TRAINING_BUTTON_ROWS,
-                2 => &Self::ASSIST_ROWS,
+                2 => &Self::ASSIST_ROWS[..20],
                 _ => &Self::TRAINING_LEDGE_ROWS,
             }
         } else if self.modes_menu {
@@ -209,9 +209,8 @@ impl MenuSelection {
             self.binding_roles_stamp = None;
         }
         self.close_tools();
-        self.page_hold = None;
+        self.select_pending = false;
         self.menu_action_cursor = None;
-        self.command_group = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.battle_log_section = 0;

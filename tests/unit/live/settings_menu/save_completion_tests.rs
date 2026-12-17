@@ -33,64 +33,60 @@ fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
 fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
-    for layout in [
-        kirby_assist_core::shared::native_input::ControlLayout::Default,
-        kirby_assist_core::shared::native_input::ControlLayout::Brother,
+    let layout = kirby_assist_core::shared::native_input::ControlLayout::Default;
+    let mut menu = SettingsMenu::default();
+    let gameplay =
+        kirby_assist_core::runtime::session::battle_scope_active(true, Some(true), false, true);
+    let mut input = MenuInput {
+        available: true,
+        gameplay,
+        bindings_blocked: false,
+        safety_jump: false,
+        fighter_kind: Some(kirby_assist_core::fighters::fighter_kinds::KIRBY),
+        buttons: 0,
+        physical: 0,
+        layout,
+        base: AssistSettings::default(),
+        mash_default: true,
+        grab_default: true,
+        tech_default: true,
+        damage_defaults: [true; 2],
+        training: false,
+    };
+    menu.input(input);
+    assert!(menu.scope);
+    let l = MAPPER_L;
+    for (physical, spacing_selected, ledge_held, spacing_held) in [
+        (0, false, false, false),
+        (l, false, true, false),
+        (0, false, false, false),
+        (MENU_STICK_CLICK, true, false, false),
+        (MENU_STICK_CLICK, true, false, false),
+        (l, true, false, true),
+        (0, true, false, false),
+        (MENU_STICK_CLICK, false, false, false),
+        (l, false, true, false),
+        (0, false, false, false),
     ] {
-        let mut menu = SettingsMenu::default();
-        let gameplay =
-            kirby_assist_core::runtime::session::battle_scope_active(true, Some(true), false, true);
-        let mut input = MenuInput {
-            available: true,
-            gameplay,
-            bindings_blocked: false,
-            safety_jump: false,
-            fighter_kind: Some(kirby_assist_core::fighters::fighter_kinds::KIRBY),
-            buttons: 0,
-            physical: 0,
-            layout,
-            base: AssistSettings::default(),
-            mash_default: true,
-            grab_default: true,
-            tech_default: true,
-            damage_defaults: [true; 2],
-            training: false,
-        };
+        input.physical = physical;
+        input.buttons = layout.policy_buttons(physical);
         menu.input(input);
-        assert!(menu.scope);
-        let l = layout.physical_buttons(MAPPER_L);
-        for (physical, spacing_selected, ledge_held, spacing_held) in [
-            (0, false, false, false),
-            (l, false, true, false),
-            (0, false, false, false),
-            (MENU_STICK_CLICK, true, false, false),
-            (MENU_STICK_CLICK, true, false, false),
-            (l, true, false, true),
-            (0, true, false, false),
-            (MENU_STICK_CLICK, false, false, false),
-            (l, false, true, false),
-            (0, false, false, false),
-        ] {
-            input.physical = physical;
-            input.buttons = layout.policy_buttons(physical);
-            menu.input(input);
-            assert_eq!(menu.current().unwrap().l_spacing_selected(), spacing_selected);
-            assert_eq!(menu.ledge_held, ledge_held);
-            assert_eq!(menu.auto_spacing_held(), spacing_held);
-            assert_eq!(menu.sequence_enabled(false), ledge_held);
-            assert!(!menu.reserves_automatic_modes(), "the menu leaves reactions available");
-            assert!(menu.auto_tech(false));
-            assert_eq!(
-                menu.damage_sticks(
-                    kirby_assist_core::fighters::fighter_kinds::KIRBY,
-                    input.damage_defaults
-                ),
-                [true; 2]
-            );
-        }
-        assert!(!menu.ledge_held && !menu.auto_spacing_held());
-        assert!(!menu.reserves_automatic_modes());
+        assert_eq!(menu.current().unwrap().l_spacing_selected(), spacing_selected);
+        assert_eq!(menu.ledge_held, ledge_held);
+        assert_eq!(menu.auto_spacing_held(), spacing_held);
+        assert_eq!(menu.sequence_enabled(false), ledge_held);
+        assert!(!menu.reserves_automatic_modes(), "the menu leaves reactions available");
+        assert!(menu.auto_tech(false));
+        assert_eq!(
+            menu.damage_sticks(
+                kirby_assist_core::fighters::fighter_kinds::KIRBY,
+                input.damage_defaults
+            ),
+            [true; 2]
+        );
     }
+    assert!(!menu.ledge_held && !menu.auto_spacing_held());
+    assert!(!menu.reserves_automatic_modes());
 }
 
 #[test]
@@ -314,8 +310,8 @@ fn missing_sequence_library_preserves_r3_mode_swap_for_counter_fighters() {
     assert!(selection.auto_spacing_held());
     assert!(!selection.counter_held());
     selection.input(0, presets);
-    selection.input(MAPPER_Y, presets);
-    assert!(selection.counter_held());
+    assert_eq!(selection.input(MAPPER_Y, presets) & MAPPER_Y, 0);
+    assert!(!selection.counter_held());
 }
 
 fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) {

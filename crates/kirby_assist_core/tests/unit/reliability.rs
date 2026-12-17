@@ -42,6 +42,15 @@ fn disabled_and_saturated_trace_never_invent_records() {
     let record = DecisionRecord { snapshot: SnapshotId { generation: 1, update: 2, local: 3 },
         input_tick: 4, owner: Some(Owner::Ledge), target: Some(5), phase: ActionPhase::Mapped,
         clock: ClockDomain::DeliveryPoll, requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 };
+    let competition = DecisionRecord {
+        proposed: (1 << Owner::Ledge as u8) | (1 << Owner::Spacing as u8) | (1 << Owner::Turbo as u8),
+        blocked: 1 << Owner::Spacing as u8,
+        ..record
+    };
+    assert_eq!(competition.blocked_reason(Owner::Spacing), Some(Rejection::Ownership));
+    assert_eq!(competition.blocked_reason(Owner::Turbo), Some(Rejection::Priority));
+    assert_eq!(competition.blocked_reason(Owner::Ledge), None);
+    assert_eq!(competition.blocked_reason(Owner::Counter), None);
     let mut trace = DecisionTrace::<2>::new();
     trace.push(record);
     assert_eq!(trace.records().count(), 0);

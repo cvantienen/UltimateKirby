@@ -20,7 +20,9 @@ pub(super) fn update_appearance(
     status: &mut Option<String>,
 ) {
     *appearance = selection.appearance;
-    *status = selection.appearance_status.clone();
+    if *status != selection.appearance_status {
+        status.clone_from(&selection.appearance_status);
+    }
     if let Some(message) = poll(*appearance) {
         *status = Some(message.clone());
         selection.appearance_status = Some(message);

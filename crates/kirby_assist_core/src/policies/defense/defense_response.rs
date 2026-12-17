@@ -291,7 +291,7 @@ impl Response {
             }
             UpBVerdict::Continue | UpBVerdict::Confirm => {}
         }
-        if self.grab_sent && output.requested & crate::shared::native_input::MAPPER_R == 0 {
+        if self.grab_sent && output.requested & crate::shared::native_input::SEQUENCE_GRAB_BUTTONS == 0 {
             self.plan = None;
             self.grab_settling = true;
             return ControllerOutput::default();

@@ -6,6 +6,11 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     tuning.set("auto_spacing_margin", "1.5").unwrap();
     tuning.set("auto_spacing_aggression", "75").unwrap();
     tuning.set("auto_spacing_poke", "2").unwrap();
+    tuning.set("auto_spacing_aerial", "1").unwrap();
+    for (key, invalid) in [("auto_spacing_poke", "4"), ("auto_spacing_aerial", "6"),
+        ("auto_spacing_aerial", "1.5")] {
+        assert!(Tuning::default().set(key, invalid).is_err());
+    }
     tuning.set("auto_spacing_corner_pressure", "0").unwrap();
     tuning.set("auto_spacing_adaptive", "0").unwrap();
     tuning.set("auto_spacing_bait_interval", "14").unwrap();
@@ -18,6 +23,7 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
     assert_eq!((config.margin, config.pressure, config.poke), (1.5, 0.75, 2));
+    assert_eq!(config.aerial, 1);
     assert!(!config.corner_pressure && !config.adaptive);
     assert_eq!(config.bait_interval, 14.);
     assert_eq!(config.air_retreat_stick, 0.);
@@ -40,6 +46,8 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
         if label == "Spacing: estimated cross-axis coverage (units)" && value == "7.5 units *"
     )));
     let body = panel.body.join("\n");
+    assert!(body.contains("Spacing: ground attack: Down tilt"), "{body}");
+    assert!(body.contains("Spacing: air attack: Fair / Bair"), "{body}");
     assert!(!body.contains("Spacing: legacy ground retreat"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
     assert!(body.contains("Spacing: retreat forecast: 6.5 frames"), "{body}");

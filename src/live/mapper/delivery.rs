@@ -1,9 +1,6 @@
 //! Mapped-output finalization, delivery receipts, and physical controller restoration.
 use super::*;
 
-fn physical_held(config: &Config, trace: ButtonTrace, button: u32) -> bool {
-    trace.held & config.control_layout.physical_buttons(button) != 0
-}
 /// A submitted grab can wait for native Catch even after its raw pulse ends.
 #[derive(Clone, Copy)]
 struct GrabDelivery {
@@ -229,13 +226,11 @@ fn record_mapped_delivery(
 /// returns the button history after posture side-tilt aliasing.
 pub(super) fn plan_delivery_feedback(
     state: &mut State,
-    frame: &OverlayFrame,
     arbitration: &Arbitration,
     samples: &ToolSamples,
     manual: &ManualFrame,
     prep: &mut MapperPreparation,
 ) -> ButtonTrace {
-    let OverlayFrame { config, .. } = *frame;
     let Arbitration {
         winner,
         selected,
@@ -262,28 +257,19 @@ pub(super) fn plan_delivery_feedback(
         state.combat.posture_side_aliases = Default::default();
         manual.buttons
     };
-    let r_delivered = selected.requested & kirby_assist_core::shared::native_input::MAPPER_R != 0
-        && physical_held(
-            config,
-            modified,
-            kirby_assist_core::shared::native_input::MAPPER_R,
-        );
-    let b_delivered = selected.requested & kirby_assist_core::shared::native_input::MAPPER_B != 0
-        && physical_held(
-            config,
-            modified,
-            kirby_assist_core::shared::native_input::MAPPER_B,
-        );
+    let submitted = selected.requested & modified.held;
+    let grab_delivered = submitted & kirby_assist_core::shared::native_input::SEQUENCE_GRAB_BUTTONS != 0;
+    let b_delivered = submitted & kirby_assist_core::shared::native_input::MAPPER_B != 0;
     let tick = state.delivery.raw_tick;
     feedback.grab_handoff = Some(GrabDelivery {
         tick,
         owner: winner,
-        submitted: r_delivered,
+        submitted: grab_delivered,
         eligible: grab_eligible,
     });
     feedback.tech_applied = tech_press;
     feedback.reflector_tick = receipts.reflect.then_some(tick);
-    let delivered = receipts.with_raw_delivery(r_delivered, b_delivered);
+    let delivered = receipts.with_raw_delivery(grab_delivered, b_delivered);
     feedback.reflect = delivered.reflect;
     feedback.counter = delivered.counter;
     feedback.spacing_tick = delivered.spacing.then_some(tick);

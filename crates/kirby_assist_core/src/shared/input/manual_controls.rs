@@ -184,13 +184,12 @@ pub fn auto_walk_input(
     physical: [f32; 2],
     right: [f32; 2],
     buttons: u32,
-    grab: u32,
     percent: f32,
 ) -> Option<[f32; 2]> {
-    use crate::shared::native_input::{MAPPER_A, MAPPER_B};
+    use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS};
     if !physical.iter().all(|axis| (-1.0..=1.0).contains(axis))
         || !(0.0..=100.0).contains(&percent)
-        || buttons & (MAPPER_A | MAPPER_B | grab | RIGHT_STICK_DIRECTIONS) != 0
+        || buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | RIGHT_STICK_DIRECTIONS) != 0
         || right.iter().any(|v| !v.is_finite() || *v != 0.0)
     {
         None

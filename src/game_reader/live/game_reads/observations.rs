@@ -47,19 +47,30 @@ mod stage {
             return [false; 2];
         }
         let distance = (vx.abs() * 4.0 + 4.0).clamp(4.0, 16.0);
-        // A second platform can support the endpoint across a gap. Check
-        // the intervening path in both directions, stopping at the first miss.
+        [-1., 1.].map(|direction| supported_path(object, position, direction, distance))
+    }
+
+    /// Check intervening floor too. A second platform may support just the endpoint.
+    pub(in super::super) unsafe fn supported_path(
+        object: *mut game::Object,
+        position: [f32; 2],
+        direction: f32,
+        distance: f32,
+    ) -> bool {
+        if !position.iter().all(|v| v.is_finite()) || direction.abs() != 1.
+            || !(4. ..=16.).contains(&distance)
+        {
+            return false;
+        }
         let intervals = ((distance - 1.5) / 2.).ceil() as u32;
-        [-1.0, 1.0].map(|direction| {
-            (0..=intervals).all(|i| {
-                let step = 1.5 + (distance - 1.5) * (i as f32 / intervals as f32);
-                let origin = game::Vector2 {
-                    x: position[0] + direction * step,
-                    y: position[1] + 2.0,
-                };
-                let delta = game::Vector2 { x: 0.0, y: -6.0 };
-                game::ray_check(object, &origin, &delta, true) != 0
-            })
+        (0..=intervals).all(|i| {
+            let step = 1.5 + (distance - 1.5) * (i as f32 / intervals as f32);
+            let origin = game::Vector2 {
+                x: position[0] + direction * step,
+                y: position[1] + 2.0,
+            };
+            let delta = game::Vector2 { x: 0.0, y: -6.0 };
+            game::ray_check(object, &origin, &delta, true) != 0
         })
     }
 }
@@ -71,7 +82,7 @@ mod identity;
 #[cfg(test)]
 pub(super) use opponents::spacing_opponent;
 pub(super) use threats::{incoming_fighter_attack, incoming_fighter_assessment};
-pub(super) use stage::ground_support;
+pub(super) use stage::{ground_support, supported_path};
 pub(super) use opponents::{posture_opponent, spacing_opponent_ranked, combat_targets, rule_targets,
     RuleTargetQuery, tracked_ledge_clock, nearest_ledge_opponent, grab_targets};
 pub(crate) use identity::{battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count, recording_active, recording_entry_count, recording_result, recording_match_result};

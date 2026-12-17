@@ -65,23 +65,24 @@ fn button(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayou
 }
 #[test]
 fn manual_jump_roles_follow_fixed_layout_jump() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let p = presets("");
-        for raw in if layout == ControlLayout::Default {
-            vec![MAPPER_Y, MAPPER_ZL]
-        } else {
-            vec![MAPPER_R, MAPPER_ZR]
-        } {
-            let mut m = MenuSelection::new(&p);
-            button(&mut m, &p, 0, layout);
-            button(&mut m, &p, raw, layout);
-            assert_ne!(
-                m.manual_native_actions(&p) & SEQUENCE_JUMP_BUTTONS,
-                0,
-                "{layout:?} {raw:#x}"
-            );
-        }
+    let layout = ControlLayout::Default;
+    let p = presets("");
+    for raw in [MAPPER_X, MAPPER_ZL] {
+        let mut m = MenuSelection::new(&p);
+        button(&mut m, &p, 0, layout);
+        button(&mut m, &p, raw, layout);
+        assert_ne!(
+            m.manual_native_actions(&p) & SEQUENCE_JUMP_BUTTONS,
+            0,
+            "{layout:?} {raw:#x}"
+        );
     }
+    let p = presets("[bowser.y.normal]\nbuiltin=normal\ndefault=true\n");
+    let mut grab = MenuSelection::new(&p);
+    button(&mut grab, &p, 0, ControlLayout::Default);
+    button(&mut grab, &p, MAPPER_Y, ControlLayout::Default);
+    assert_eq!(grab.manual_native_actions(&p) & SEQUENCE_JUMP_BUTTONS, 0);
+    assert_ne!(grab.manual_native_actions(&p) & MAPPER_R, 0);
     let p = presets("[bowser.x.normal]\nbuiltin=normal\ndefault=true\n");
     let mut m = MenuSelection::new(&p);
     button(&mut m, &p, 0, ControlLayout::Default);

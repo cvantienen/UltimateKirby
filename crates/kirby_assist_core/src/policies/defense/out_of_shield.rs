@@ -211,9 +211,9 @@ pub(crate) fn direct_shield_input(
 pub(crate) fn is_direct_shield_cancel(buttons: u32, stick: [f32; 2], right: [f32; 2]) -> bool {
     use crate::shared::native_input::MAPPER_A;
     use crate::shared::native_input::MAPPER_B;
-    use crate::shared::native_input::MAPPER_R;
+    use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
     use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
-    buttons & MAPPER_R != 0 && stick[1] >= 0.
+    buttons & SEQUENCE_GRAB_BUTTONS != 0 && stick[1] >= 0.
         || buttons & SEQUENCE_JUMP_BUTTONS != 0 && stick[1] >= 0.
         || buttons & MAPPER_A != 0 && stick[1] >= 0.95
         || buttons & MAPPER_B != 0 && stick[1] > 0.5

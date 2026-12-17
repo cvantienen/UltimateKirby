@@ -53,12 +53,12 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
     selection.input(MAPPER_ZL, presets);
     assert_eq!(selection.training_category, 0, "pages require held L");
     for page in MenuSelection::PAGE_ORDER {
-        selection.training_tab_focus = true;
-        selection.tab_cursor = page;
         selection.input(MAPPER_L, presets);
-        let mask = selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-        assert_ne!(mask & MENU_STICK_CLICK, 0);
-        selection.input(MAPPER_L, presets);
+        while selection.training_category != page {
+            let mask = selection.input(MAPPER_L | MAPPER_ZR, presets);
+            assert_ne!(mask & MAPPER_ZR, 0);
+            selection.input(MAPPER_L, presets);
+        }
         assert_eq!(selection.training_category, page);
         assert!(!selection.training_tab_focus);
     }

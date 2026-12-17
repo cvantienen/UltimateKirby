@@ -27,11 +27,11 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
     let lifecycle = include_str!("../../../src/live/session/state.rs");
     assert!(lifecycle.contains("if !modes.retain_suspended_out_of_shield()"));
     let admission = include_str!("../../../src/live/mapper/admission.rs");
-    assert!(admission.contains("fallback_menu_buttons("));
+    assert!(admission.contains("menu_button_reservation("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
     let mapper = include_str!("../../../src/live/mapper.rs");
     let fallback = mapper.split("if prep.restore.is_none() ||").nth(1).unwrap();
-    assert!(fallback.contains("physical_buttons(prep.menu_consumed)"));
+    assert!(fallback.contains("let reserved = prep.menu_consumed;"));
     assert!(fallback.contains("consume_menu_input(admission.controller, reserved)"));
     assert!(fallback.contains("map_or(Poll::Pass, Poll::Menu)"));
     let gate = mapper.find("if !gate.fresh || !gate.manual_scope").unwrap();
@@ -48,7 +48,11 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     let lease = capture.split("impl Drop for RecordingLease").nth(1).unwrap();
     assert!(map.find("controller_capture::begin").unwrap() < map.find("passive_execution()").unwrap());
     assert!(map.find("controller_capture::begin").unwrap() < map.find("game::sample_mapper").unwrap());
-    let active = map.split("let sample = game::sample_mapper").nth(1).unwrap();
+    let active = map.split("let native_elapsed;").nth(1).unwrap();
+    let acquisition = active.split("let _sample_lease").next().unwrap();
+    assert!(acquisition.find("RUNTIME_ENABLED.load(Ordering::Acquire)").unwrap()
+        < acquisition.find("game::sample_mapper").unwrap());
+    assert!(acquisition.contains("config.controls.enabled"));
     assert_eq!(active.matches("original!()").count(), 1);
     assert!(active.find("mapper::prepare_poll").unwrap() < active.find("original!()").unwrap());
     assert!(active.find("original!()").unwrap() < active.find("poll.finish").unwrap());
@@ -183,60 +187,58 @@ fn raw_overlay_only_changes_controller_reports_and_restores_them() {
 #[test]
 fn menu_only_fallback_reserves_both_held_assists_even_with_an_invalid_axis() {
     use kirby_assist_core::shared::native_input::*;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let bound = MAPPER_L | MAPPER_X;
-        let reserved = fallback_menu_buttons(layout, true, 0, layout.binding_ownership(bound));
-        let bound = bound | MAPPER_DIGITAL_L;
-        let mut native: controller::Controller = unsafe { std::mem::zeroed() };
-        native.left_stick_x = f32::NAN;
-        native.left_trigger = 0.75;
-        native.right_trigger = 0.5;
-        for physical in [
-            ButtonTrace { held: bound | MAPPER_A, pressed: bound | MAPPER_A, ..Default::default() },
-            ButtonTrace { held: bound | MAPPER_A, previous: bound | MAPPER_A, ..Default::default() },
-            ButtonTrace { held: MAPPER_A, previous: bound | MAPPER_A, released: bound, ..Default::default() },
-        ] {
-            native.current_buttons = physical.held;
-            native.previous_buttons = physical.previous;
-            native.just_down = physical.pressed;
-            native.just_release = physical.released;
-            let saved = unsafe { controller::consume_menu_input(&mut native, reserved) }.unwrap();
-            let mapped = unsafe { controller::trace(&native) };
-            assert_eq!(mapped.held, MAPPER_A);
-            assert_eq!(mapped.previous, physical.previous & MAPPER_A);
-            assert_eq!(mapped.pressed, physical.pressed & MAPPER_A);
-            assert_eq!(mapped.released, 0);
-            assert!(native.left_stick_x.is_nan());
-            assert_eq!([native.left_trigger, native.right_trigger], [0., 0.5]);
-            unsafe { saved.restore() };
-            assert_eq!(unsafe { controller::trace(&native) }, physical);
-            assert_eq!([native.left_trigger, native.right_trigger], [0.75, 0.5]);
-        }
+    let bound = MAPPER_L | MAPPER_X;
+    let reserved = menu_button_reservation(true, 0, bound);
+    let bound = bound | MAPPER_DIGITAL_L;
+    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+    native.left_stick_x = f32::NAN;
+    native.left_trigger = 0.75;
+    native.right_trigger = 0.5;
+    for physical in [
+        ButtonTrace { held: bound | MAPPER_A, pressed: bound | MAPPER_A, ..Default::default() },
+        ButtonTrace { held: bound | MAPPER_A, previous: bound | MAPPER_A, ..Default::default() },
+        ButtonTrace { held: MAPPER_A, previous: bound | MAPPER_A, released: bound, ..Default::default() },
+    ] {
+        native.current_buttons = physical.held;
+        native.previous_buttons = physical.previous;
+        native.just_down = physical.pressed;
+        native.just_release = physical.released;
+        let saved = unsafe { controller::consume_menu_input(&mut native, reserved) }.unwrap();
+        let mapped = unsafe { controller::trace(&native) };
+        assert_eq!(mapped.held, MAPPER_A);
+        assert_eq!(mapped.previous, physical.previous & MAPPER_A);
+        assert_eq!(mapped.pressed, physical.pressed & MAPPER_A);
+        assert_eq!(mapped.released, 0);
+        assert!(native.left_stick_x.is_nan());
+        assert_eq!([native.left_trigger, native.right_trigger], [0., 0.5]);
+        unsafe { saved.restore() };
+        assert_eq!(unsafe { controller::trace(&native) }, physical);
+        assert_eq!([native.left_trigger, native.right_trigger], [0.75, 0.5]);
     }
 }
 
 #[test]
-fn reserving_l_preserves_brother_layout_manual_zl_shield() {
+fn reserving_l_preserves_manual_zl_jump() {
     use kirby_assist_core::shared::native_input::*;
     use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
     let mut native: controller::Controller = unsafe { std::mem::zeroed() };
-    let shield = MAPPER_ZL | MAPPER_DIGITAL_L;
-    native.current_buttons = MAPPER_L | shield;
-    native.just_down = MAPPER_L | shield;
+    let jump = MAPPER_ZL | MAPPER_DIGITAL_L;
+    native.current_buttons = MAPPER_L | jump;
+    native.just_down = MAPPER_L | jump;
     native.left_trigger = 0.75;
-    let reserved = fallback_menu_buttons(ControlLayout::Brother, true, 0, MAPPER_B);
+    let reserved = menu_button_reservation(true, 0, MAPPER_L);
     let saved = unsafe { controller::consume_menu_input(&mut native, reserved) }.unwrap();
-    assert_eq!(unsafe { controller::trace(&native) }.held, shield);
+    assert_eq!(unsafe { controller::trace(&native) }.held, jump);
     assert_eq!(native.left_trigger, 0.75);
 
     let manual = ManualOverlay::default().apply_controls(
         saved.physical, [0.; 2], TurboOutput::default(), reserved, 0, 0,
     );
     assert!(unsafe { saved.apply(manual.buttons, manual.stick, [0.; 2], manual.owned_buttons) });
-    assert_eq!(unsafe { controller::trace(&native) }.held, shield);
+    assert_eq!(unsafe { controller::trace(&native) }.held, jump);
     assert_eq!(native.left_trigger, 0.75);
     unsafe { saved.restore() };
-    assert_eq!(unsafe { controller::trace(&native) }.held, MAPPER_L | shield);
+    assert_eq!(unsafe { controller::trace(&native) }.held, MAPPER_L | jump);
 }
 
 #[test]

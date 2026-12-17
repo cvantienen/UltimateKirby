@@ -15,7 +15,7 @@ use crate::sequence_config::{
 };
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::native_input::MAPPER_B;
-use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
 use crate::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
 use crate::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
 use crate::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
@@ -145,7 +145,7 @@ impl Timeline {
         self.grounded_automatic_actions = true;
         self.automatic_ground_steps = step_mask(self.sequence.actions(), |a| {
             literal(*a).is_some_and(|l| {
-                l.buttons & MAPPER_R != 0 || l.buttons & MAPPER_B != 0 && l.stick[1] > 0.5
+                l.buttons & SEQUENCE_GRAB_BUTTONS != 0 || l.buttons & MAPPER_B != 0 && l.stick[1] > 0.5
             })
         });
     }
@@ -306,7 +306,7 @@ impl Timeline {
         }
         let out = self.sample_inner(settings, ctx, enemy, anchor, inward);
         if takeoff {
-            let grab = out.requested & MAPPER_R != 0;
+            let grab = out.requested & SEQUENCE_GRAB_BUTTONS != 0;
             let special =
                 out.requested & MAPPER_B != 0 && out.stick.is_some_and(|s| s[1] > 0.5) && !up_b;
             if grab || special {
@@ -512,10 +512,10 @@ impl Timeline {
                 }
                 _ => false,
             };
-        // Auto react's neutral shield-release wait has already been delivered.
-        // A short observation gap cannot skip an action here: its configured
-        // duration starts only after guard-off ends. Keep strict ledge timing.
-        let waiting_handoff = self.continuous_progress && self.shield_handoff;
+        // Shield-release recovery does not spend the pending action's duration.
+        // A gap here cannot skip an input boundary; all sequence consumers must
+        // preserve the handoff until the native shield-drop state ends.
+        let waiting_handoff = self.shield_handoff;
         // Waiting predicates have no scheduled input boundary to miss. Evaluate
         // current native facts after a short gap; a successful check starts the
         // next action NOW, with its entire configured duration intact.

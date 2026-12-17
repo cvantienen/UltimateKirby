@@ -18,6 +18,7 @@ use std::{
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(not(test))]
 pub(super) fn init_counter() {
     use skyline::hooks::{getRegionAddress, Region};
     let mut version = nnsdk::nn::oe::DisplayVersion { name: [0; 16] };
@@ -241,7 +242,6 @@ pub(crate) unsafe fn pulse(from_mapper: bool) -> Option<(MatchSample, u32)> {
         recorder::enrich(sample, &[], &[], super::recording::Coverage {
             unavailable_queries: 1, ..Default::default()
         }, &[], Default::default());
-    } else {
         return None;
     }
     super::queries::finish(sample);
@@ -253,6 +253,10 @@ pub(crate) unsafe fn pulse(from_mapper: bool) -> Option<(MatchSample, u32)> {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/game_reader/battle_capture.rs"]
+mod tests;
 
 pub(super) unsafe fn current(sample: &MatchSample) -> bool {
     packet_fence().is_some_and(|(generation, _)| generation == sample.generation)

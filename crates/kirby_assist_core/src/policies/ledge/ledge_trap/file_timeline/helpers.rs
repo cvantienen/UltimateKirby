@@ -271,7 +271,7 @@ pub(super) fn shield_grab_input(
     out: ControllerOutput,
     right: [f32; 2],
 ) -> ControllerOutput {
-    if out.requested & MAPPER_R != 0 {
+    if out.requested & SEQUENCE_GRAB_BUTTONS != 0 {
         crate::policies::out_of_shield::direct_shield_input(status, out, right)
     } else {
         out

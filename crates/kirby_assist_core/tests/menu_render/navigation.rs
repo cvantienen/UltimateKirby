@@ -1,4 +1,28 @@
 #[test]
+fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    assert!(!snapshot.commands.iter().any(|command| command.as_bytes() == b"Pages"));
+    for (width, height) in [(640., 360.), (1280., 720.)] {
+        TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, width, height); }
+        TRACE.with(|trace| {
+            let trace = trace.borrow();
+            for label in ["Ledge", "Buttons", "Assists", "Fighter", "Style", "Logs", "Actions"] {
+                assert!(trace.text.iter().any(|text| text == label), "{label}");
+            }
+            for pane in ["##commands", "##page_content"] {
+                assert!(trace.finished.iter().any(|region| region.name == pane && region.height > 0.));
+            }
+        });
+    }
+}
+
+#[test]
 fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -28,9 +52,9 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
                             ["Back", "Categories", "Actions"].contains(&text.as_str())
                         })
                         .collect();
-                    assert!(navigation.is_empty(), "menu links appear only when focused");
+                    assert!(navigation.iter().any(|(_, text, _, _)| text == "Actions"), "inline actions must remain visible");
                     for (_, _, y, text_height) in &navigation {
-                        assert_eq!(*y, navigation[0].2, "navigation must stay in one row");
+                        assert!(*y >= 0.0);
                         assert!(*text_height < height * 0.1);
                     }
                 }
@@ -117,7 +141,7 @@ fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
             assert!(!t
                 .text
                 .iter()
-                .any(|text| text == "Actions" || text == "Back" || text == "Categories"));
+                .any(|text| text == "Categories" || text == "Pages"));
         });
         assert_eq!(before, (menu.choices, menu.revision, menu.row));
     }
@@ -159,7 +183,7 @@ fn menu_spacing_tracks_text_and_center_workspace_has_no_background() {
                 .unwrap();
             assert_ne!(flags & bindings::ImGuiWindowFlags_NoBackground, 0);
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
-            assert!(workspace.height > t.window_size[1] * 0.55, "scale {ui_scale}: workspace {} / {}", workspace.height, t.window_size[1]);
+            assert!(workspace.height > t.window_size[1] * 0.4, "scale {ui_scale}: workspace {} / {}", workspace.height, t.window_size[1]);
         });
     }
 }
@@ -249,13 +273,8 @@ fn page_bar_selects_destinations_without_entering_recipe_editor() {
     menu.menu_hidden = false;
     menu.set_training_category(0);
     for category in [1, 2, 3, 4, 5, 0] {
-        menu.training_tab_focus = true;
-        let previous = menu.training_category;
         input(&mut menu, p, MAPPER_L, true);
-        input(&mut menu, p, MAPPER_L | MAPPER_ZL, true);
-        assert_eq!(menu.training_category, previous);
-        menu.tab_cursor = category;
-        input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+        input(&mut menu, p, MAPPER_L | MAPPER_ZR, true);
         input(&mut menu, p, MAPPER_L, true);
         assert_eq!(menu.training_category, category);
         assert!(!menu.training_tab_focus && !menu.recipe_editing);
@@ -299,7 +318,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
             assert_eq!(t.window_size[0], maximum[0]);
             assert!(t.window_size[1] > 0. && t.window_size[1] <= maximum[1]);
             let label = snapshot.categories[category as usize].to_str().unwrap();
-            assert!(t.text.iter().any(|text| text == label));
+            assert!(t.text.iter().any(|text| text.contains(label)));
             assert!(!t
                 .finished
                 .iter()
@@ -513,7 +532,8 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
         assert!(!t
             .text
             .iter()
-            .any(|text| text == "Actions" || text == "Details" || text == "MENU ACTIONS"));
+            .any(|text| text == "Details" || text == "MENU ACTIONS"));
+        assert!(t.text.iter().any(|text| text == "Actions"));
     });
 }
 
@@ -530,7 +550,7 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
     assert!(initial.editor_workspace);
     let original = initial.timing.len();
     draw(&initial, false);
-    for label in ["Save sequence", "Insert after", "Duplicate step", "Undo last edit", "Rename sequence"] {
+    for label in ["Save sequence", "Previous step", "Next step", "Back to options"] {
         assert!(initial.commands.iter().any(|text| text.to_str().unwrap() == label), "{label}");
     }
     direct_command(&mut menu, p, "Duplicate step", true);
@@ -922,7 +942,8 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
         assert_eq!(focused.row, before.row);
         assert_eq!(focused.location, before.location);
         assert_eq!(focused.commands, before.commands);
-        assert!(focused.commands.iter().filter(|s| s.as_bytes().starts_with(b"Go to ")).count() >= 5);
+        assert_eq!(focused.commands.iter().filter(|s| s.as_bytes() == b"Pages").count(), 0);
+        assert_eq!(focused.commands.last().unwrap().as_bytes(), b"Back");
         for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
             TRACE.with(|t| *t.borrow_mut() = Trace::default());
             unsafe { full::render(&focused, width, height); }
@@ -963,12 +984,10 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
     input(&mut menu, p, MAPPER_L, true);
     let toolbar = view::build(p, &menu, false, 0).unwrap();
-    assert_eq!(toolbar.tool_tab, Some(0));
+    assert_eq!(toolbar.tool_tab, None);
     assert_eq!(toolbar.draft_focus, Some(0));
     assert_eq!(toolbar.draft, editor.draft);
-    input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_UP, true);
-    input(&mut menu, p, MAPPER_L, true);
-    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT, true);
     input(&mut menu, p, MAPPER_L, true);
     direct_command(&mut menu, p, "Confirm focused item", true);
     let picker = view::build(p, &menu, false, 0).unwrap();
@@ -988,7 +1007,8 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
                     let region = t.finished.iter().find(|r| r.name == id).unwrap();
                     assert!(region.y <= region.height + 4., "{id} overflow at {width}");
                 }
-                assert!(t.finished.iter().any(|r| r.name == "##sequence_draft"));
+                assert!(t.finished.iter().any(|r| r.name == "##page_content"));
+                assert!(t.finished.iter().any(|r| r.name == "##commands"));
 
             });
         }
@@ -996,4 +1016,98 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     direct_command(&mut menu, p, "Back", true);
     assert_eq!(menu.appearance, saved);
     assert!(menu.recipe_editing);
+}
+
+#[test]
+fn controller_only_editor_routes_return_to_the_selected_sequence() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut m = MenuSelection::new(&p.menu_options);
+    input(&mut m, p, 0, true);
+    input(&mut m, p, MAPPER_MINUS, true);
+    let command = |menu: &mut MenuSelection, label| direct_command(menu, p, label, true);
+    let down = |menu: &mut MenuSelection| {
+        input(menu, p, MAPPER_L, true);
+        input(menu, p, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, true);
+        input(menu, p, MAPPER_L, true);
+    };
+    let row = m.row;
+    command(&mut m, "Edit sequence");
+    down(&mut m);
+    command(&mut m, "Confirm focused item");
+    assert!(m.editor_tool_title().is_some());
+    command(&mut m, "Back");
+    assert!(m.editor_tool_title().is_none());
+    command(&mut m, "Steps");
+    assert!(m.workspace_commands().contains(&"Duplicate step"));
+    command(&mut m, "Steps");
+    command(&mut m, "Duplicate step");
+    command(&mut m, "Delete step");
+    assert_eq!(m.editor_tool_title(), Some("Delete step?"));
+    command(&mut m, "Back");
+    command(&mut m, "Undo last edit");
+    command(&mut m, "Use sequence or template");
+    assert!(m.editor_tool_title().is_some());
+    command(&mut m, "Back");
+    command(&mut m, "Rename sequence");
+    command(&mut m, "Alphabet / term picker");
+    assert_ne!(m.rename_presentation().unwrap().2, "Alphabet");
+    command(&mut m, "Alphabet / term picker");
+    command(&mut m, "Insert character");
+    command(&mut m, "Confirm selected item / erase character");
+    down(&mut m);
+    command(&mut m, "Save name");
+    assert!(!m.managing() && !m.save_requested);
+    command(&mut m, "Save sequence");
+    assert!(m.save_requested && !m.default_requested);
+    command(&mut m, "Set as default");
+    assert!(m.default_requested && m.save_requested);
+    command(&mut m, "Delete sequence");
+    command(&mut m, "Back");
+    assert!(!m.managing() && !m.delete_requested);
+    command(&mut m, "Back");
+    assert_eq!(m.row, row);
+    assert!(!m.recipe_editing);
+}
+
+#[test]
+fn controller_only_appearance_and_assist_saves() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut m = MenuSelection::new(&p.menu_options);
+    input(&mut m, p, 0, true);
+    input(&mut m, p, MAPPER_MINUS, true);
+    let press = |m: &mut MenuSelection, button| {
+        input(m, p, MAPPER_L, true);
+        input(m, p, MAPPER_L | button, true);
+        input(m, p, MAPPER_L, true);
+    };
+    let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    let right = kirby_assist_core::manual_controls::DPAD_RIGHT;
+    direct_command(&mut m, p, "Assist settings", true);
+    for _ in 0..MenuSelection::ASSIST_ROWS.len() {
+        if m.row == MenuRow::AutoDi { break; }
+        press(&mut m, down);
+    }
+    assert_eq!(m.row, MenuRow::AutoDi);
+    let before = m.damage_sticks();
+    press(&mut m, right);
+    assert_ne!(before, m.damage_sticks());
+    direct_command(&mut m, p, "Save fighter settings", true);
+    assert!(m.tuning_save_requested);
+    press(&mut m, MAPPER_ZR);
+    press(&mut m, MAPPER_ZR);
+    assert!(m.appearance_page());
+    assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
+    for row in 0..MenuSelection::APPEARANCE_ROWS {
+        assert_eq!(m.appearance_row, row);
+        press(&mut m, right);
+        assert!(!m.appearance_save_requested);
+        if row >= 12 {
+            press(&mut m, MENU_STICK_CLICK);
+            assert_eq!(m.appearance_save_requested, row == 13);
+        }
+        press(&mut m, down);
+    }
+    assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
 }

@@ -531,93 +531,91 @@ fn tech_preparation_and_delivery_mask_guard_aliases_without_erasing_jump_attack_
     use crate::manual_controls::ManualOverlay;
     use crate::manual_controls::TurboOutput;
     use crate::shared::native_input::*;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut t = TechInput::default();
-        let mut overlay = ManualOverlay::default();
-        let mut owner = ActionOwnership::default();
-        let physical = ButtonTrace {
-            held: GAMEPLAY_BUTTONS,
-            previous: GAMEPLAY_BUTTONS,
-            ..Default::default()
-        };
-        // Even a pre-existing committed sequence cannot block tech preparation.
+    let mut t = TechInput::default();
+    let mut overlay = ManualOverlay::default();
+    let mut owner = ActionOwnership::default();
+    let physical = ButtonTrace {
+        held: GAMEPLAY_BUTTONS,
+        previous: GAMEPLAY_BUTTONS,
+        ..Default::default()
+    };
+    // Even a pre-existing committed sequence cannot block tech preparation.
+    owner.select(
+        true,
+        &[Intent {
+            owner: Owner::Ledge,
+            present: true,
+            committed: true,
+        }],
+    );
+    owner.set_ledge_priority(true);
+    let released = t.sample(
+        true,
+        true,
+        40,
+        TechContext {
+            prepare_guard: true,
+            previous_guard: true,
+            ..ctx(0.)
+        },
+    );
+    assert_eq!(
         owner.select(
             true,
             &[Intent {
-                owner: Owner::Ledge,
-                present: true,
-                committed: true,
-            }],
-        );
-        owner.set_ledge_priority(true);
-        let released = t.sample(
-            true,
-            true,
-            40,
-            TechContext {
-                prepare_guard: true,
-                previous_guard: true,
-                ..ctx(0.)
-            },
-        );
-        assert_eq!(
-            owner.select(
-                true,
-                &[Intent {
-                    owner: Owner::Safety,
-                    present: released.owns_guard,
-                    committed: false
-                }]
-            ),
-            Some(Owner::Safety)
-        );
-        let out = overlay.apply_controls(
-            physical,
-            [-0.7, 0.2],
-            TurboOutput::default(),
-            0,
-            0,
-            layout.physical_owned_buttons(released.owned_buttons()),
-        );
-        let suppressed =
-            physical_button_aliases(layout.physical_owned_buttons(released.owned_buttons()));
-        assert_eq!(
-            out.buttons.held & GAMEPLAY_BUTTONS,
-            physical.held & !suppressed
-        );
-        assert_eq!(
-            out.buttons.held & (MAPPER_A | MAPPER_B | MAPPER_Y),
-            MAPPER_A | MAPPER_B | MAPPER_Y
-        );
-        assert_eq!(out.stick, [-0.7, 0.2]);
-        let pressed = t.sample(
-            true,
-            true,
-            40,
-            TechContext {
-                prepare_guard: true,
-                previous_guard: false,
-                ..ctx(0.)
-            },
-        );
-        assert!(pressed.press);
-        let guard = layout.physical_buttons(MAPPER_ZR);
-        let out = overlay.apply_controls(
-            physical,
-            [-0.7, 0.2],
-            TurboOutput::default(),
-            0,
-            guard,
-            layout.physical_owned_buttons(pressed.owned_buttons()),
-        );
-        assert_eq!(
-            out.buttons.held & GAMEPLAY_BUTTONS,
-            (physical.held & !suppressed) | guard
-        );
-        assert_eq!(out.buttons.pressed & guard, guard);
-        t.mapped_press();
-        assert_eq!(t.cooldown_remaining(), 40.);
-    }
+                owner: Owner::Safety,
+                present: released.owns_guard,
+                committed: false
+            }]
+        ),
+        Some(Owner::Safety)
+    );
+    let out = overlay.apply_controls(
+        physical,
+        [-0.7, 0.2],
+        TurboOutput::default(),
+        0,
+        0,
+        released.owned_buttons(),
+    );
+    let suppressed =
+        physical_button_aliases(released.owned_buttons());
+    assert_eq!(
+        out.buttons.held & GAMEPLAY_BUTTONS,
+        physical.held & !suppressed
+    );
+    assert_eq!(
+        out.buttons.held & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZL | MAPPER_Y | MAPPER_R),
+        MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZL
+    );
+    assert_eq!(out.stick, [-0.7, 0.2]);
+    let pressed = t.sample(
+        true,
+        true,
+        40,
+        TechContext {
+            prepare_guard: true,
+            previous_guard: false,
+            ..ctx(0.)
+        },
+    );
+    assert!(pressed.press);
+    let guard = MAPPER_ZR;
+    let out = overlay.apply_controls(
+        physical,
+        [-0.7, 0.2],
+        TurboOutput::default(),
+        0,
+        guard,
+        pressed.owned_buttons(),
+    );
+    assert_eq!(
+        out.buttons.held & GAMEPLAY_BUTTONS,
+        (physical.held & !suppressed) | guard
+    );
+    assert_eq!(out.buttons.pressed & guard, guard);
+    t.mapped_press();
+    assert_eq!(t.cooldown_remaining(), 40.);
 }
 
 #[test]
@@ -700,51 +698,49 @@ fn guard_handback_after_tech_never_manufactures_a_held_shield_or_grab_edge() {
     use crate::manual_controls::ManualOverlay;
     use crate::manual_controls::TurboOutput;
     use crate::shared::native_input::*;
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let mut handback = AssistGuardHandoff::new();
-        let mut overlay = ManualOverlay::default();
-        let guards = layout.physical_buttons(SEQUENCE_GUARD_INPUTS);
-        let jumps = layout.physical_buttons(SEQUENCE_JUMP_BUTTONS);
-        let held = guards | jumps | MAPPER_A | MAPPER_B;
-        let trace = ButtonTrace {
-            held,
-            previous: held,
+    let mut handback = AssistGuardHandoff::new();
+    let mut overlay = ManualOverlay::default();
+    let guards = SEQUENCE_GUARD_INPUTS;
+    let jumps = SEQUENCE_JUMP_BUTTONS;
+    let held = guards | jumps | MAPPER_A | MAPPER_B;
+    let trace = ButtonTrace {
+        held,
+        previous: held,
+        ..Default::default()
+    };
+    handback.sample(false, trace, guards, 0, 0);
+    let blocked = handback.sample(true, trace, guards, guards, 0);
+    let out = overlay.apply_controls(
+        trace,
+        [0.; 2],
+        TurboOutput::default(),
+        0,
+        0,
+        guards | blocked,
+    );
+    assert_eq!(out.buttons.held & jumps, jumps);
+    assert_eq!(out.buttons.held & guards, 0);
+    let blocked = handback.sample(false, trace, guards, 0, 0);
+    let out = overlay.apply_controls(trace, [0.; 2], TurboOutput::default(), 0, 0, blocked);
+    assert_eq!(
+        out.buttons.held & guards,
+        0,
+        "no old shield resurrected on handback"
+    );
+    handback.sample(
+        false,
+        ButtonTrace {
+            held: 0,
             ..Default::default()
-        };
-        handback.sample(false, trace, guards, 0, 0);
-        let blocked = handback.sample(true, trace, guards, guards, 0);
-        let out = overlay.apply_controls(
-            trace,
-            [0.; 2],
-            TurboOutput::default(),
-            0,
-            0,
-            guards | blocked,
-        );
-        assert_eq!(out.buttons.held & jumps, jumps);
-        assert_eq!(out.buttons.held & guards, 0);
-        let blocked = handback.sample(false, trace, guards, 0, 0);
-        let out = overlay.apply_controls(trace, [0.; 2], TurboOutput::default(), 0, 0, blocked);
-        assert_eq!(
-            out.buttons.held & guards,
-            0,
-            "no old shield resurrected on handback"
-        );
-        handback.sample(
-            false,
-            ButtonTrace {
-                held: 0,
-                ..Default::default()
-            },
-            guards,
-            0,
-            0,
-        );
-        let blocked = handback.sample(false, trace, guards, 0, 0);
-        assert_eq!(
-            blocked & guards,
-            0,
-            "a fresh manual press rearms immediately"
-        );
-    }
+        },
+        guards,
+        0,
+        0,
+    );
+    let blocked = handback.sample(false, trace, guards, 0, 0);
+    assert_eq!(
+        blocked & guards,
+        0,
+        "a fresh manual press rearms immediately"
+    );
 }

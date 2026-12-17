@@ -344,9 +344,14 @@ impl Snapshot {
             && self.damage_sticks == selection.damage_sticks()
             && self.appearance == selection.appearance
             && self.status.as_ref().map(|status| status.to_bytes())
-                == selection.save_status.as_deref().map(str::as_bytes)
+                == if selection.appearance_page() {
+                    selection.appearance_status.as_deref()
+                } else {
+                    selection.save_status.as_deref()
+                }.map(str::as_bytes)
             && self.buttons == selection.button_menu
             && self.modes == selection.modes_menu
+            && (!self.modes || self.row == selection.row)
             && self.quick == (selection.quick_menu && !selection.tuning_page)
             && self.values.iter().any(|v| v.row == selection.row)
     }
@@ -591,7 +596,7 @@ fn workspace_panels(profile: &FighterProfile, selection: &MenuSelection) -> (Rec
         }
         panel.header.extend(selection.save_status.clone());
         panel.footer = vec![
-            "Hold L | D-pad adjust · R3 commands · Hold R3 pages · Minus close"
+            "Hold L | ZL/ZR pages · D-pad adjust · R3 actions · Minus close"
                 .into(),
         ];
     }
@@ -771,9 +776,7 @@ pub(super) fn build(
         .collect::<Result<Vec<_>, _>>()?;
     let draft_focus = context.as_ref().and_then(|panel| panel.focus);
     let draft = context.map(|panel| text_cache::copy_lines(&panel.body)).transpose()?.unwrap_or_default();
-    let section = if selection.training_tab_focus {
-        "Choose page"
-    } else if selection.managing() {
+    let section = if selection.managing() {
         if selection.rename_presentation().is_some() { "Rename sequence" }
         else if selection.delete_presentation(&profile.menu_options).is_some() { "Delete sequence?" }
         else { "Sequence library" }
@@ -812,7 +815,7 @@ pub(super) fn build(
             _ => "Ledge options",
         }
     };
-    let heading = if selection.training_tab_focus { format!("{} / Pages", profile.name) } else if editor_workspace {
+    let heading = if editor_workspace {
         let name = selection.row.slot().filter(|_| selection.recipe_editing)
             .and_then(|slot| selection.choice(&profile.menu_options, slot, selection.choices[slot as usize]))
             .map(|choice| choice.name).unwrap_or(selection.row.label());
@@ -826,11 +829,7 @@ pub(super) fn build(
     let location = text_cache::copy_text(&heading)?
         .ok_or("Invalid menu location")?;
     let training_category = selection.current_page();
-    let keys = if selection.training_tab_focus {
-        "D-pad highlight · R3 select"
-    } else if selection.tool_tab().is_some() {
-        "Left/Right tools · Up/Down highlight · R3 select"
-    } else if actions_open {
+    let keys = if actions_open {
         "Up/Down highlight · R3 select"
     } else if selection.battle_logs_page() {
         "Up/Down scroll · R3 reports"
@@ -840,12 +839,18 @@ pub(super) fn build(
         "Up/Down highlight · R3 select"
     } else if selection.managing() || selection.assist_rule_page() && !selection.recipe_editing {
         "Up/Down highlight · R3 commands"
+    } else if selection.modes_menu && !selection.recipe_editing {
+        if MenuSelection::tuning_toggle_index(selection.row).is_some() {
+            "Up/Down select · Left/Right change · R3 commands to save"
+        } else {
+            "Up/Down select · Left/Right toggle for session · R3 commands"
+        }
     } else if selection.recipe_editing {
         "Up/Down field · Left/Right edit · R3 tools"
     } else {
         "Up/Down select · Left/Right change · R3 commands"
     };
-    let pages = if selection.training_tab_focus { "" } else { " · Hold R3 pages" };
+    let pages = " · ZL/ZR pages";
     let controls_text = CString::new(format!("Hold L | {keys}{pages} · Minus close"))
         .map_err(|_| "Invalid menu controls")?;
     let cursor = selection.menu_action_cursor.map(|i| (i, commands.len())).or_else(|| panel.focus.map(|i| (i, body.len()))).or_else(|| {
@@ -904,7 +909,7 @@ pub(super) fn build(
         buttons: selection.button_menu,
         #[cfg(test)]
         modes: selection.modes_menu,
-        training_tab_focus: selection.training_tab_focus,
+        training_tab_focus: false,
         #[cfg(test)]
         training_categories_active: selection.training_categories_active,
         training_category,

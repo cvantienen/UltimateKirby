@@ -236,7 +236,7 @@ impl State {
         if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {
             self.combat.counter.cancel();
         }
-        if !(modes.spacing_held && self.delivery.action_owner.current_owner() == Some(Owner::RollRead)) {
+        if !modes.spacing_reaction(self.delivery.action_owner.current_owner()) {
             self.combat.reactions.suspend();
         }
         if !modes.retain_suspended_out_of_shield() {
@@ -259,13 +259,14 @@ impl State {
             Owner::RollRead => self.combat.reactions.cancel(),
             Owner::OutOfShield => self.survival.oos.cancel_pending(),
             Owner::OptionRead | Owner::GrabDodge => self.survival.spot_dodge.preempt(false),
-            Owner::Trip => {
-                self.combat.cancel_trip();
-            }
-            Owner::Fair => {
-                self.combat.cancel_fair();
-            }
-            _ => {}
+            Owner::Trip => self.combat.cancel_trip(),
+            Owner::Fair => self.combat.cancel_fair(),
+            Owner::Trump => self.combat.cancel_trump(),
+            Owner::Reflect => self.combat.reflector.cancel(),
+            Owner::Counter => self.combat.counter.cancel(),
+            Owner::Spacing => self.combat.spacing.suspend_for_manual(),
+            Owner::Defense => self.survival.clear_guard(),
+            Owner::Safety | Owner::Posture | Owner::Turbo => {}
         }
         self.delivery.action_owner.release(owner);
     }
@@ -279,6 +280,8 @@ impl State {
         }
         if !plan.keep_counter {
             self.combat.counter.cancel();
+        } else if keep != Some(Owner::Counter) {
+            self.combat.counter.clear_output();
         }
         if keep.is_some_and(|owner| owner != Owner::Turbo) {
             self.combat.turbo = None;
@@ -286,58 +289,50 @@ impl State {
                 tool.cancel_pending();
             }
         }
-        if keep != Some(Owner::Trip) {
-            if self.combat.trip_output.owned != 0 {
-                self.combat.cancel_trip();
-            } else {
-                self.combat.trip_output = ControllerOutput::NONE;
-            }
+        if keep != Some(Owner::Trip) && self.combat.trip_output.owned != 0 {
+            self.combat.cancel_trip();
         }
-        if keep != Some(Owner::Fair) {
-            if self.combat.fair_output.owned != 0 {
-                self.combat.cancel_fair();
-            } else {
-                self.combat.fair_output = ControllerOutput::NONE;
-            }
+        if keep != Some(Owner::Fair) && self.combat.fair_output.owned != 0 {
+            self.combat.cancel_fair();
         }
         if keep != Some(Owner::RollRead)
-            && !(keep == Some(Owner::Spacing) && modes.spacing_held
-                && self.delivery.action_owner.current_owner() == Some(Owner::RollRead))
-        {
+            && !(plan.keep_spacing && modes.spacing_reaction(self.delivery.action_owner.current_owner())) {
             self.combat.reactions.suspend();
         }
         if !plan.keep_ledge_defense {
-            // A preempted test is cancelled, never rearmed on the next mapper poll.
-            if self
-                .presentation
-                .settings_menu
-                .as_ref()
-                .is_some_and(|m| m.preview_slot().is_some())
-            {
-                if let Some(menu) = self.presentation.settings_menu.as_mut() {
-                    menu.finish_preview();
-                }
-                self.combat.ledge.discard_policy();
-            }
-            if self.combat.ledge.output().owned != 0
-                || self
-                    .combat
-                    .ledge
-                    .policy()
-                    .is_some_and(LedgeTrap::committed_input_pending)
+            let preview = self.presentation.settings_menu.as_mut()
+                .filter(|menu| menu.preview_slot().is_some());
+            if preview.is_some() || self.combat.ledge.output().owned != 0
+                || self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
             {
                 self.combat.ledge.discard_policy();
             }
-            self.combat.ledge.clear_output();
-            self.survival.clear_guard();
+            if let Some(menu) = preview {
+                menu.finish_preview();
+            }
+            self.survival.guard_hold = None;
         }
         if !plan.keep_out_of_shield
             && (self.survival.oos.output().owned != 0 || self.survival.oos.policy().target().is_some())
         {
             self.survival.oos.cancel_pending();
         }
+        // A compatible watch can retain timing, never a losing controller packet.
+        if keep != Some(Owner::OutOfShield) {
+            self.survival.oos.clear_output();
+        }
+        if keep != Some(Owner::Ledge) {
+            self.combat.ledge.clear_output();
+        }
+        if keep != Some(Owner::Defense) {
+            self.survival.autopilot_guarding = false;
+            self.survival.guard_output = ControllerOutput::NONE;
+        }
         if !plan.keep_dodge_response {
             self.survival.spot_dodge.preempt(plan.keep_dodge_defense);
+            if keep != Some(Owner::GrabDodge) {
+                self.survival.spot_dodge.clear_output();
+            }
         }
         if !plan.keep_spacing {
             if modes.spacing_held {

@@ -285,7 +285,11 @@ fn compact_rule_launcher_returns_to_the_page_it_opened_from() {
 
     menu.input_with_permissions(0, &presets, true, false);
     assert!(!menu.menu_actions().contains(&"Open rule list"));
-    local_action(&mut menu, &presets, "Go to Assistance", false);
+    for key in [MAPPER_ZL, MAPPER_ZL] {
+        menu.input_with_permissions(MAPPER_L | key, &presets, true, false);
+        menu.input_with_permissions(MAPPER_L, &presets, true, false);
+    }
+    assert!(menu.modes_menu);
     local_action(&mut menu, &presets, "Open rule list", false);
     assert!(menu.mode_rule_list);
     let panel = menu.recipe_panel(&presets);

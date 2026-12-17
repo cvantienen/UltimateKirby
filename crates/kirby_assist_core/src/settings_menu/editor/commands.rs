@@ -103,11 +103,11 @@ pub(super) fn group(action: Action) -> usize {
         | Action::Chase { .. }
         | Action::Drift { .. } => 4,
         Action::Input { buttons, .. } | Action::OpponentInput { buttons, .. } => {
-            if buttons & MAPPER_X != 0 {
+            if buttons & crate::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0 {
                 1
             } else if buttons == MAPPER_B {
                 2
-            } else if buttons & (MAPPER_R | MAPPER_ZR) != 0 {
+            } else if buttons & crate::shared::native_input::SEQUENCE_GUARD_INPUTS != 0 {
                 3
             } else if buttons == 0 {
                 4

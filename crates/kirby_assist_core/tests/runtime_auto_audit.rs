@@ -14,7 +14,6 @@ use kirby_assist_core::shared::controller::action_owner::Owner;
 use kirby_assist_core::shared::native_input::automatic_escape;
 use kirby_assist_core::shared::native_input::ControlLayout;
 use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
 use kirby_assist_core::shared::native_input::MAPPER_ZL;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
@@ -488,35 +487,30 @@ fn known_grab_end_rearms_defense_without_rearming_for_unknown_or_stopped_targets
 
 #[test]
 fn all_automatic_up_b_owners_use_the_same_manual_shield_and_jump_escape() {
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let shield = layout.physical_buttons(MAPPER_ZR);
-        for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield] {
-            let pulse =
-                automatic_escape_request(Some(owner), MAPPER_B, MAPPER_B, Some(MAPPER_B)).unwrap();
-            assert!(
-                !automatic_escape(layout, shield, shield, true, true, pulse),
-                "grounded startup remains protected: {owner:?}"
-            );
-            assert!(
-                automatic_escape(layout, shield, shield, true, false, pulse),
-                "airborne shield is a manual escape: {owner:?}"
-            );
-            let drift = automatic_escape_request(Some(owner), 0, 0, Some(0)).unwrap();
-            assert!(automatic_escape(layout, shield, shield, true, true, drift));
-            assert!(
-                !automatic_escape(layout, shield, 0, true, true, drift),
-                "an old shield hold cannot cancel drift"
-            );
-            let jump = if layout == ControlLayout::Default {
-                MAPPER_ZL
-            } else {
-                MAPPER_R
-            };
-            assert!(
-                automatic_escape(layout, jump, jump, true, true, pulse),
-                "a physical jump escapes every automatic owner"
-            );
-        }
+    let layout = ControlLayout::Default;
+    let shield = MAPPER_ZR;
+    for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield] {
+        let pulse =
+            automatic_escape_request(Some(owner), MAPPER_B, MAPPER_B, Some(MAPPER_B)).unwrap();
+        assert!(
+            !automatic_escape(layout, shield, shield, true, true, pulse),
+            "grounded startup remains protected: {owner:?}"
+        );
+        assert!(
+            automatic_escape(layout, shield, shield, true, false, pulse),
+            "airborne shield is a manual escape: {owner:?}"
+        );
+        let drift = automatic_escape_request(Some(owner), 0, 0, Some(0)).unwrap();
+        assert!(automatic_escape(layout, shield, shield, true, true, drift));
+        assert!(
+            !automatic_escape(layout, shield, 0, true, true, drift),
+            "an old shield hold cannot cancel drift"
+        );
+        let jump = MAPPER_ZL;
+        assert!(
+            automatic_escape(layout, jump, jump, true, true, pulse),
+            "a physical jump escapes every automatic owner"
+        );
     }
     for owner in [
         Owner::Ledge,

@@ -649,18 +649,16 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
 }
 
 #[test]
-fn spacing_grab_uses_one_receipt_and_does_not_queue_a_second_input() {
+fn spacing_never_grabs_a_shield_or_repeats_an_out_of_shield_receipt() {
     use kirby_assist_core::fighters::native_states::{situation, status};
     use kirby_assist_core::shared::observations::gameplay::Opponent;
-    use kirby_assist_core::shared::native_input::MAPPER_R;
     let config = Config::default();
     let (mut state, mut publication) = guard_state(&config);
     state.combat.ledge_active = false;
     state.delivery.action_owner.observe_manual(0, [0.; 4]);
     let mut step = snapshot(&config);
     step.context.policy.spacing_held = true;
-    let mut cfg = step.context.policy.analysis_settings.live_spacing(6, 1.).unwrap();
-    cfg.grab_range = 12.;
+    let cfg = step.context.policy.analysis_settings.live_spacing(6, 1.).unwrap();
     let own = GameplayContext { gameplay: true, can_grab: true, can_control: true,
         facing: 1., situation: situation::GROUND, status: status::WAIT, ..Default::default() };
     let foe = Opponent { id: 8, position: [8., 0.], status: status::GUARD,
@@ -668,12 +666,11 @@ fn spacing_grab_uses_one_receipt_and_does_not_queue_a_second_input() {
         actionable_in: Some(0.), attack_active: Some(false), ..Default::default() };
     step.facts.spacing_observation = Some((cfg, own, Some(foe)));
     decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
-    assert_eq!(state.combat.spacing.output().controller.requested, MAPPER_R);
-    // Release L before delivery while the same shield is still in reach.
-    // Re-enter, deliver once, then suppress repeats through the receipt.
+    assert_eq!(state.combat.spacing.output().controller.requested, 0);
+    // A separate out-of-shield grab can still own its delivery receipt.
     for (held, pending) in [(false, false), (true, false), (true, true), (false, true)] {
         if pending && !state.combat.grab_handoff.pending() {
-            state.combat.grab_handoff.mapped(publication.tick, Some(Owner::Spacing), true, true, true);
+            state.combat.grab_handoff.mapped(publication.tick, Some(Owner::OutOfShield), true, true, true);
         }
         step.context.policy.spacing_held = held;
         publication.tick += 1;
@@ -683,8 +680,7 @@ fn spacing_grab_uses_one_receipt_and_does_not_queue_a_second_input() {
         step.provenance.id = publication.snapshot;
         decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
         assert_eq!(state.combat.grab_handoff.pending(), pending);
-        assert_eq!(state.combat.spacing.output().controller.requested,
-            if held && !pending { MAPPER_R } else { 0 });
+        assert_eq!(state.combat.spacing.output().controller.requested, 0);
         assert_eq!(state.survival.oos.output().requested, 0);
     }
 }
@@ -952,29 +948,40 @@ fn replay_auto_shield_holds_through_imminent_contact() {
     let (mut state, publication) = guard_state(&config);
     state.combat.ledge_active = false;
     let menu = state.presentation.settings_menu.as_mut().unwrap();
-    let mut tap = |buttons| {
-        for buttons in [buttons, 0] {
-            menu.input(settings_menu::MenuInput {
-                available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-                fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
-                base: config.assist, mash_default: false, grab_default: false, tech_default: false,
-                damage_defaults: [false; 2], training: true,
-            });
-        }
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+    use kirby_assist_core::shared::native_input::MAPPER_DPAD_UP;
+    let mut sample = |buttons| {
+        menu.input(settings_menu::MenuInput {
+            available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+            fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
+            base: config.assist, mash_default: false, grab_default: false, tech_default: false,
+            damage_defaults: [false; 2], training: true,
+        });
     };
-    tap(MAPPER_MINUS);
-    // Follow the live page order from Ledge to Assistance.
-    for _ in 0..MenuSelection::page_position(2) {
-        tap(MAPPER_L | MAPPER_ZR);
+    sample(MAPPER_MINUS);
+    sample(MAPPER_L);
+    // Open the toolbar, wrap past Dismiss to Pages, then select Assistance.
+    for key in [MENU_STICK_CLICK, MAPPER_DPAD_UP, MAPPER_DPAD_UP, MENU_STICK_CLICK] {
+        sample(MAPPER_L | key);
+        sample(MAPPER_L);
     }
+    for _ in 0..MenuSelection::page_position(2) {
+        sample(MAPPER_L | DPAD_DOWN);
+        sample(MAPPER_L);
+    }
+    sample(MAPPER_L | MENU_STICK_CLICK);
+    sample(MAPPER_L);
     for row in MenuSelection::ASSIST_ROWS {
         if row == MenuRow::AutoShield {
-            tap(MAPPER_L | DPAD_RIGHT);
+            sample(MAPPER_L | DPAD_RIGHT);
             break;
         }
-        tap(MAPPER_L | DPAD_DOWN);
+        sample(MAPPER_L | DPAD_DOWN);
+        sample(MAPPER_L);
     }
-    tap(MAPPER_MINUS);
+    sample(0);
+    sample(MAPPER_MINUS);
+    sample(0);
     assert!(menu.auto_shield_active(false, false));
 
     let mut step = snapshot(&config);

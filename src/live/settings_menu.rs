@@ -319,11 +319,6 @@ impl SettingsMenu {
         self.scoped()
             .is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
     }
-    pub fn defensive_owner(
-        &self,
-    ) -> Option<kirby_assist_core::shared::controller::action_owner::Owner> {
-        self.scoped().and_then(MenuSelection::defensive_owner)
-    }
     pub fn auto_grab_enabled(&self) -> bool {
         self.scoped().is_some_and(|s| !s.auto_grab_disabled)
     }
@@ -550,7 +545,9 @@ impl SettingsMenu {
         let selection = self.selections.get_mut(&kind).unwrap();
         let previous_revision = selection.revision;
         selection.appearance = self.appearance;
-        selection.appearance_status = self.appearance_status.clone();
+        if selection.appearance_status != self.appearance_status {
+            selection.appearance_status.clone_from(&self.appearance_status);
+        }
         self.scope = false;
         self.consumed = route_input(
             selection,
@@ -654,7 +651,9 @@ impl SettingsMenu {
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
         selection.appearance = self.appearance;
-        selection.appearance_status = self.appearance_status.clone();
+        if selection.appearance_status != self.appearance_status {
+            selection.appearance_status.clone_from(&self.appearance_status);
+        }
         if selection.browsing_without_fighter != !fighter_present {
             selection.browsing_without_fighter = !fighter_present;
             bump_content(selection);
@@ -803,12 +802,6 @@ fn new_selection_from_library(
         let catalog = library.for_fighter(kind);
         s.load_saved_recipes(&profile.menu_options, &catalog, kind);
         s.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
-    } else if kirby_assist_core::fighters::auto_counter::supports(kind) {
-        let slot = kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Y;
-        s.choices[slot as usize] = profile.menu_options.list(slot).options.len()
-            + kirby_assist_core::config::button_bindings::Builtin::Counter
-                .visible_template_offset()
-                .unwrap();
     }
     s.saved_tuning = s.tuning;
     s.tuning_values =

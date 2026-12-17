@@ -8,7 +8,7 @@ use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
 use crate::policies::ledge_trap::sequence_interrupted;
 use crate::policies::ledge_trap::NativeAttempt;
-use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
 use crate::shared::native_input::MAPPER_ZR;
 /// Runtime Smash data carried by `GrabHandoff`.
 #[derive(Default)]
@@ -63,8 +63,8 @@ impl GrabHandoff {
         !self.pending || self.owner == Some(Owner::Ledge)
     }
     pub fn grab_packet(mut out: ControllerOutput) -> ControllerOutput {
-        if out.requested & MAPPER_R != 0 {
-            out.requested &= MAPPER_R | MAPPER_ZR;
+        if out.requested & SEQUENCE_GRAB_BUTTONS != 0 {
+            out.requested &= SEQUENCE_GRAB_BUTTONS | MAPPER_ZR;
             out.stick = Some([out.stick.map_or(0., |s| s[0]), 0.]);
             out.native_short_hop = false;
         }
@@ -160,9 +160,7 @@ impl GrabHandoff {
     pub fn restrict(&self, intents: &mut [Intent]) {
         if self.pending {
             for i in intents {
-                if i.owner != Owner::Safety
-                    && i.owner != Owner::Defense
-                    && Some(i.owner) != self.owner
+                if !crate::shared::controller::mode_rules::ModeRules::permits_grab_wait(i.owner, self.owner)
                 {
                     i.present = false;
                 }
@@ -183,8 +181,8 @@ impl GrabHandoff {
         let own = owner.is_some() && owner == self.owner;
         let idle = out.requested == 0 && out.stick.is_none_or(|s| s == [0.; 2]);
         let grab_pulse = self.packets < 4
-            && out.requested & MAPPER_R != 0
-            && out.requested & !(MAPPER_R | MAPPER_ZR) == 0
+            && out.requested & SEQUENCE_GRAB_BUTTONS != 0
+            && out.requested & !(SEQUENCE_GRAB_BUTTONS | MAPPER_ZR) == 0
             && out.stick.is_none_or(|s| s[1] == 0.);
         own && right.is_none_or(|s| s == [0.; 2]) && (idle || grab_pulse)
     }

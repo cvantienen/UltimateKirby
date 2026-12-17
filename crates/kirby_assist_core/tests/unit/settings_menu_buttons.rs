@@ -40,7 +40,7 @@ fn navigation_requires_l_and_page_selection_requires_confirmation() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_ne!(m.row, row);
     m.input(MAPPER_L, &p);
-    super::tests::choose_page(&mut m, &p, 1);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.training_category, 1);
     assert!(!m.training_tab_focus);
     m.input(MAPPER_L | MAPPER_ZR, &p);
@@ -553,18 +553,16 @@ fn held_triggers_never_switch_pages() {
     m.menu_hidden = false;
     m.set_training_category(0);
     m.input(0, &p);
-    for _ in 0..32 {
-        m.input(MAPPER_L, &p);
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MAPPER_ZL, &p);
+    assert_eq!(m.training_category, 5);
+    for _ in 0..100 {
         m.input(MAPPER_L | MAPPER_ZL, &p);
-        let page = m.training_category;
-        assert_eq!(page, 0);
+        assert_eq!(m.training_category, 5);
         assert!(!m.training_tab_focus);
-        m.input(MAPPER_L | MAPPER_ZL, &p);
-        assert_eq!(m.training_category, page);
-        if page == 0 {
-            break;
-        }
     }
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.training_category, 0);
 }
 
@@ -761,7 +759,7 @@ fn saved_button_defaults_restore_by_identity_with_all_timings_and_loop_flags() {
     }
 }
 #[test]
-fn reload_button_selection_matches_cold_start_first_regular_policy() {
+fn reload_and_cold_start_only_assign_explicit_button_defaults() {
     for slot in PresetSlot::BUTTONS {
         let token = button_slot_token(slot);
         let source = format!("[kirby.{token}.old]\nstart_delay=0\ndefault=true\nactions=b:4\n");
@@ -771,9 +769,9 @@ fn reload_button_selection_matches_cold_start_first_regular_policy() {
         for (text, expected) in [
             (String::new(), fallback),
             (reaction.clone(), fallback),
-            (format!("{reaction}[kirby.{token}.first]\nstart_delay=0\nactions=b:4\n[kirby.{token}.second]\nstart_delay=0\nactions=a:4\n"), "first"),
+            (format!("{reaction}[kirby.{token}.first]\nstart_delay=0\nactions=b:4\n[kirby.{token}.second]\nstart_delay=0\nactions=a:4\n"), fallback),
             (format!("{reaction}[kirby.{token}.first]\nstart_delay=0\nactions=b:4\n[kirby.{token}.second]\ndefault=true\nstart_delay=0\nactions=a:4\n"), "second"),
-            (source.replace("default=true", "default=false"), "old"),
+            (source.replace("default=true", "default=false"), fallback),
         ] {
             let saved = Catalog::parse(&text).unwrap();
             let cold = presets(&text);
@@ -965,10 +963,8 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
         assert_eq!(saved_catalog.entries()[0].sequence, sequence);
         let reloaded = presets(&saved);
         let restored = MenuSelection::new(&reloaded);
-        assert_eq!(
-            restored.recipe_snapshot(&reloaded, slot, restored.choices[slot as usize]),
-            Some(sequence)
-        );
+        assert_eq!(restored.choices[slot as usize], slot.default_index(1));
+        assert_eq!(restored.recipe_snapshot(&reloaded, slot, 0), Some(sequence));
         m.complete_recipe_save(&p, slot, custom, sequence, Some("My sequence"));
         m.show_quick();
         let choice = m.choice(&p, slot, custom).unwrap();

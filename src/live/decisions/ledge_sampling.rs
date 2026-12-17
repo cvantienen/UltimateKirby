@@ -120,7 +120,7 @@ pub(super) fn sample_ledge_response(
     }
     if pending {
         if let Some(owner) = state.delivery.action_owner.current_owner()
-            .filter(|owner| !matches!(owner, Owner::Ledge | Owner::Safety))
+            .filter(|owner| kirby_assist_core::shared::controller::mode_rules::ModeRules::ledge_displaces(*owner))
         {
             state.cancel_rejected_sequence(owner);
         }
@@ -167,7 +167,6 @@ pub(super) fn sample_ledge_response(
         && state.combat.ledge.policy().is_some_and(|trap| {
             trap.committed_input_pending() || state.combat.ledge.output().owned != 0
         });
-    state.delivery.action_owner.set_ledge_priority(reserve);
     if !reserve {
         state.delivery.action_owner.release(Owner::Ledge);
     }
@@ -229,14 +228,12 @@ pub(super) fn sample_defensive_guard(
         && passive_plan
         && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && !clatter
-        && state.combat.ledge.output().requested == 0
-        && state.combat.reactions.output().owned == 0
-        && state.survival.oos.output().owned == 0
-        && state.survival.spot_dodge.output().owned == 0
-        && state.combat.trump_output.owned == 0;
+        && state.combat.ledge.output().owned == 0
+        && state.combat.ledge.output().requested == 0;
     // One shared ground assessment and one guard clock for every mode.
     // A missing optional spacing sample must never erase a live threat.
     let guard_eligible = defense_eligible && guard_ready;
+    state.delivery.action_owner.set_guard_threat(guard_eligible && guard_threat);
     state.survival.autopilot_guarding = state
         .survival
         .guard_hold

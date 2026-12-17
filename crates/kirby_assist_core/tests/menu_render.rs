@@ -201,11 +201,26 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         input(m, p, MAPPER_L, training);
         return;
     }
+    if let Some(page) = match label {
+        "Button bindings" => Some(1),
+        "Assist settings" => Some(2),
+        _ => None,
+    } {
+        for _ in 0..6 {
+            if m.training_category == page { break; }
+            input(m, p, MAPPER_L, training);
+            input(m, p, MAPPER_L | MAPPER_ZR, training);
+            input(m, p, MAPPER_L, training);
+        }
+        assert_eq!(m.training_category, page);
+        return;
+    }
+    if label == "Pages" { return; }
     let label = match label {
+        "Steps" => "Previous step",
+        "Sequence settings" => "Next step",
         "Back" if m.recipe_editing && !m.managing() && m.editor_tool_title().is_none() => "Close editor",
         "Categories" => "Back",
-        "Button bindings" => "Go to Buttons",
-        "Assist settings" => "Go to Assistance",
         other => other,
     };
     input(m, p, 0, training);
@@ -217,7 +232,11 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         input(m, p, MAPPER_L, training);
     }
     let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
-    m.menu_action_cursor = Some(cursor);
+    for _ in 0..cursor {
+        input(m, p, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, training);
+        input(m, p, MAPPER_L, training);
+    }
+    assert_eq!(m.menu_action_cursor, Some(cursor));
     input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
     input(m, p, MAPPER_L, training);
 }

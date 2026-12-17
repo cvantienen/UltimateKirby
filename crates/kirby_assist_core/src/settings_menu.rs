@@ -44,13 +44,6 @@ pub use appearance::Appearance;
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CommandGroup {
-    Sequence,
-    Step,
-    More,
-}
-
 /// `MENU_STICK_CLICK` is a configuration value used by the Smash runtime.
 pub const MENU_STICK_CLICK: u32 = 1 << 17; // Physical right-stick click (R3).
 /// `MENU_L3` is a configuration value used by the Smash runtime.
@@ -355,7 +348,7 @@ pub struct MenuSelection {
     binding_ready: u32,
     binding_starts_blocked: bool,
     binding_safety_jump: bool,
-    binding_roles_stamp: Option<(ControlLayout, [usize; PresetSlot::COUNT], u64, bool, bool)>,
+    binding_roles_stamp: Option<([usize; PresetSlot::COUNT], u64, bool, bool)>,
     #[cfg(test)]
     binding_roles_rebuilds: usize,
     single_jump_sources: u32,
@@ -426,7 +419,7 @@ pub struct MenuSelection {
     pub tuning_row: usize,
     pub tuning_save_requested: bool,
     pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
-    page_hold: Option<std::time::Instant>,
+    select_pending: bool,
     pub tab_cursor: u8,
     /// The page bar previews a destination without changing the active draft.
     pub training_tab_focus: bool,
@@ -434,7 +427,6 @@ pub struct MenuSelection {
     navigation_blocked: u32,
     page_rows: [Option<MenuRow>; 6],
     page_tuning_row: usize,
-    command_group: Option<CommandGroup>,
 
     pub out_of_shield: bool,
     /// One input-sample event. The adapter owns the shared mash toggle so it
@@ -670,12 +662,9 @@ impl MenuSelection {
             && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
             && buttons & blocked == 0
     }
-    /// Explicit previews and non-counter defensive holds reserve automatic work.
-    /// Idle ledge/counter watches rely on runtime acquisition for reservation.
+    /// Merely watching for a ledge option or a counter does not reserve a packet.
     pub fn reserves_automatic_modes(&self) -> bool {
-        self.defensive_owner().is_some_and(|owner| {
-            owner != crate::shared::controller::action_owner::Owner::Counter
-        }) || self.preview_slot.is_some()
+        self.preview_slot.is_some()
     }
     /// Cursor/page moved; displayed values did not.
     fn view_changed(&mut self) {
@@ -731,10 +720,9 @@ impl MenuSelection {
 
     /// Resets the inputs.
     pub fn reset_inputs(&mut self) {
-        self.page_hold = None;
+        self.select_pending = false;
         self.training_tab_focus = false;
         self.menu_action_cursor = None;
-        self.command_group = None;
         self.navigation_blocked = 0;
         self.menu_preview_active = false;
         self.l_spacing_selected = false;
@@ -755,9 +743,7 @@ impl MenuSelection {
         self.binding_input = None;
         self.binding_safety_jump = false;
         self.binding_starts_blocked = false;
-        self.pad_quarantine = self
-            .binding_layout
-            .binding_ownership(MAPPER_DPAD_BUTTONS | MAPPER_X);
+        self.pad_quarantine = MAPPER_DPAD_BUTTONS | MAPPER_X;
         self.cancel_actions();
     }
     /// Observe real releases while another tool owns input. Do not navigate,
@@ -765,24 +751,24 @@ impl MenuSelection {
     /// Remember held directions too, so resuming cannot synthesize a menu tap.
     pub fn observe_passthrough(&mut self, buttons: u32) {
         self.observe_physical_passthrough(
-            self.binding_layout.physical_buttons(buttons),
+            buttons,
             self.binding_layout,
         );
     }
     /// Observes the physical passthrough.
     pub fn observe_physical_passthrough(&mut self, physical: u32, layout: ControlLayout) {
-        self.page_hold = None;
+        self.select_pending = false;
         let buttons = layout.policy_buttons(physical);
         self.binding_layout = layout;
         self.binding_physical = physical;
         self.binding_previous = Some(physical);
         self.binding_ready |= !physical & bindings::BUTTON_MASK;
-        self.button_latch &= layout.binding_ownership(physical);
+        self.button_latch &= physical;
         self.held_binding = None;
         self.preview_slot = None;
         self.hold.reset();
         self.previous = Some(buttons);
-        self.pad_quarantine &= layout.binding_ownership(physical);
+        self.pad_quarantine &= physical;
         self.passthrough_directions = buttons & MAPPER_DPAD_BUTTONS;
         self.trigger_ready |= !buttons & (MAPPER_L | bindings::BUTTON_MASK);
     }
@@ -797,13 +783,13 @@ impl MenuSelection {
         let close = !self.menu_hidden
             && menu_toggle_pressed(buttons, buttons & !self.previous.unwrap_or(buttons));
         let (physical, layout) = self.binding_input.take().unwrap_or_else(|| {
-            (self.binding_layout.physical_buttons(buttons), self.binding_layout)
+            (buttons, self.binding_layout)
         });
         let navigating = !self.menu_hidden && physical & MAPPER_L != 0;
         let cancel_pending = self.preview_slot.is_some() || self.held_binding.is_some();
         self.observe_physical_passthrough(physical, layout);
         if navigating {
-            self.pad_quarantine |= layout.binding_ownership(physical & MAPPER_DPAD_BUTTONS);
+            self.pad_quarantine |= physical & MAPPER_DPAD_BUTTONS;
             self.navigation_blocked |= physical & MAPPER_DPAD_BUTTONS;
         }
         if close {
@@ -819,7 +805,7 @@ impl MenuSelection {
         } else {
             MAPPER_MINUS
         };
-        layout.binding_ownership(physical & owned)
+        physical & owned
     }
     /// A momentary Training save/load may resume held-L practice, never Y.
     pub fn resume_training_ledge_hold(&mut self) {
