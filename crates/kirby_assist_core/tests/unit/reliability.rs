@@ -41,7 +41,7 @@ fn mapped_feedback_cannot_confirm_or_revive_stale_actions() {
 fn disabled_and_saturated_trace_never_invent_records() {
     let record = DecisionRecord { snapshot: SnapshotId { generation: 1, update: 2, local: 3 },
         input_tick: 4, owner: Some(Owner::Ledge), target: Some(5), phase: ActionPhase::Mapped,
-        clock: ClockDomain::DeliveryPoll, requested: 1, observed: 2, rejection: None };
+        clock: ClockDomain::DeliveryPoll, requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 };
     let mut trace = DecisionTrace::<2>::new();
     trace.push(record);
     assert_eq!(trace.records().count(), 0);

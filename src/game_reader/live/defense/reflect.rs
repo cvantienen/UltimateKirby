@@ -169,7 +169,7 @@ pub(super) unsafe fn observe(
             if !reflectable && !absorbable || data.situation & mask == 0 {
                 continue;
             }
-            let scale = *scale.get_or_insert_with(|| game::scale(object));
+            let scale = *scale.get_or_insert_with(|| reads.scale(object));
             let Some(hitbox) = super::hitboxes::world_geometry(object, data, scale, speed) else {
                 scan_incomplete = true;
                 continue;

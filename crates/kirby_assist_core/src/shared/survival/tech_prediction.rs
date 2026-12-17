@@ -512,6 +512,7 @@ impl NativeTechMotion {
         self,
         horizon: f32,
         body: Body,
+        floor_acceleration: f32,
         collides: impl FnMut(CollisionRay) -> bool,
     ) -> Option<f32> {
         let [vx, vy] = prediction_velocity(self.current_velocity, self.reserved_velocity);
@@ -525,7 +526,7 @@ impl NativeTechMotion {
             vx,
             vy,
             horizon.clamp(1.0, 20.0),
-            0.0,
+            if self.remaining_stop == 0 { floor_acceleration } else { 0.0 },
             body,
             self.surfaces_enabled,
             collides,
@@ -568,7 +569,13 @@ pub fn first_contact_swept(
         let duration = end - start;
         let dx = vx * duration;
         let dy = height(end) - height(start);
-        let rays = tech_probes_with_body(x + vx * start, y + height(start), dx, dy, 1., body);
+        // Only floor forecasts use measured fall acceleration. Keep wall and
+        // ceiling rays on the original launch trajectory.
+        let mut rays = tech_probes_with_body(x + vx * start, y + vy * start, dx, vy * duration, 1., body);
+        if acceleration != 0. && surfaces[0] {
+            let floor = tech_probes_with_body(x + vx * start, y + height(start), dx, dy, 1., body);
+            rays[..3].copy_from_slice(&floor[..3]);
+        }
         let mut earliest: Option<f32> = None;
         for (index, ray) in rays.into_iter().enumerate() {
             if !surfaces[index / 3] {
@@ -581,7 +588,8 @@ pub fn first_contact_swept(
             let (mut low, mut high) = (0., 1.);
             for _ in 0..3 {
                 let mid = (low + high) * 0.5;
-                if collides(refined_probe(ray, index, dx, dy, mid, body)) {
+                let vertical = if index < 3 { dy } else { vy * duration };
+                if collides(refined_probe(ray, index, dx, vertical, mid, body)) {
                     high = mid;
                 } else {
                     low = mid;

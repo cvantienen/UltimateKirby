@@ -81,6 +81,11 @@ pub struct DecisionRecord {
     pub requested: u32,
     pub observed: u32,
     pub rejection: Option<Rejection>,
+    /// Bit positions follow Owner. Eligible non-winners lost on priority.
+    pub proposed: u16,
+    pub blocked: u16,
+    pub tech_reason: crate::shared::survival::tech_input::TechReason,
+    pub tech_cooldown: u16,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

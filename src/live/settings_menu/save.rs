@@ -378,7 +378,9 @@ fn write(job: &Job) -> Result<bool, String> {
         write_recipe_paths(job, &path, &temp, &backup)?
     };
     if let Some(saved) = super::super::SEQUENCES.get() {
-        saved.lock().unwrap_or_else(|e| e.into_inner()).replace_fighter(job.kind, catalog);
+        let mut library = saved.lock().unwrap_or_else(|e| e.into_inner());
+        library.replace_fighter(job.kind, catalog);
+        kirby_assist_core::fighters::fighter_data::publish_reach(job.kind, library.tuning.get(&job.kind));
         super::super::SEQUENCES_UPDATED.store(true, Ordering::Release);
     }
     Ok(changed)

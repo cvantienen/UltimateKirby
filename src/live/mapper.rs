@@ -224,10 +224,21 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     if let Some(snapshot) = prep.snapshot {
         let record = kirby_assist_core::shared::reliability::DecisionRecord {
             snapshot, input_tick: state.delivery.raw_tick, owner: arbitration.winner,
-            target: arbitration.receipts.grab_target.or(arbitration.receipts.up_special.map(|v| v.0)),
+            target: arbitration.receipts.dodge_target
+                .or(arbitration.receipts.dodge_punish_target)
+                .or(arbitration.receipts.grab_target)
+                .or(arbitration.receipts.up_special.map(|v| v.0)),
             phase: kirby_assist_core::shared::reliability::ActionPhase::Selected,
             clock: kirby_assist_core::shared::reliability::ClockDomain::DeliveryPoll,
-            requested: arbitration.selected.requested, observed: 0, rejection: None,
+            requested: arbitration.selected.requested, observed: 0,
+            proposed: arbitration.proposed,
+            blocked: arbitration.blocked,
+            rejection: (arbitration.winner.is_none() && arbitration.blocked != 0)
+                .then_some(kirby_assist_core::shared::reliability::Rejection::Ownership),
+            tech_reason: state.survival.tech_input.as_ref()
+                .map(|t| t.diagnostic().reason).unwrap_or_default(),
+            tech_cooldown: state.survival.tech_input.as_ref()
+                .map_or(0, |t| t.cooldown_remaining().ceil() as u16),
         };
         state.delivery.trace.push(record);
         prep.decision = Some(record);

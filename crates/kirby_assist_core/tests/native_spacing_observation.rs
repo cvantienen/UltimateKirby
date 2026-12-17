@@ -172,6 +172,30 @@ fn live_neutral_opponent_can_trigger_predictive_wall_out_without_a_recovery_wind
 }
 
 #[test]
+fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::{fighter_data, native_states::status};
+    let mut own = Actor::new(1);
+    for (scale, frame, opening) in [(1., 1., false), (2., 20., true)] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.position = [15., 0., 0.];
+        enemy.active = false;
+        enemy.status = status::ATTACK_LW3;
+        enemy.frame = frame;
+        enemy.scale = scale;
+        let reach = fighter_data::spacing_reach(enemy.kind, enemy.status, false);
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let reads = source_reads();
+        let (target, radius) = unsafe {
+            observations::spacing_opponent_ranked(&reads, own.object(), 1, 4., 15., 12.)
+        }.unwrap();
+        assert_eq!(radius, reach * scale);
+        assert_eq!(target.actionable_in.is_some(), opening);
+        assert_eq!(unsafe { reads.walk_limit(own.object()) }, Some(95. / 127.));
+    }
+}
+
+#[test]
 fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
@@ -183,7 +207,7 @@ fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
         incoming.position = [-side * 30., 0., 0.];
         incoming.velocity = [side * 5., 0.];
         SOURCES.with(|sources| *sources.borrow_mut() = vec![leaving, incoming]);
-        let target = unsafe { observations::spacing_opponent_ranked(
+        let (target, _) = unsafe { observations::spacing_opponent_ranked(
             &source_reads(), own.object(), 1, 4., 20., 12.) }.unwrap();
         assert_eq!(target.id, 3);
     }
@@ -205,7 +229,8 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
     for (stopped, vulnerable) in [(false, false), (true, false), (true, true)] {
         let mut enemy = Box::new(Actor::new(2));
         enemy.position = [10., 0., 0.];
-        enemy.status = status::ATTACK;
+        enemy.status = status::DAMAGE;
+        enemy.reaction = 29.;
         enemy.stopped = stopped;
         enemy.active = false;
         enemy.hit_status = u64::from(!vulnerable);

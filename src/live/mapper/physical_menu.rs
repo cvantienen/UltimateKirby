@@ -272,12 +272,8 @@ fn apply_menu_modes(state: &mut State) {
         state.combat.spacing.reset();
         state.delivery.action_owner.release(Owner::Spacing);
     }
-    let suspend_auto = ledge_inputs_reserved;
-    state
-        .delivery
-        .action_owner
-        .set_automatic_suspended(suspend_auto);
-    if suspend_auto {
+    state.delivery.action_owner.set_automatic_suspended(ledge_inputs_reserved);
+    if ledge_inputs_reserved {
         state.suspend_automatic_punishes();
     }
     if ledge_inputs_reserved

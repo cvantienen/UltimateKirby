@@ -84,6 +84,8 @@ const DEFAULTS: [f32; COUNT] = {
     d[COUNTER_HALF_WIDTH] = 5.;
     d[COUNTER_HEIGHT] = 16.;
     d[COUNTER_HALF_DEPTH] = 5.;
+    d[AUTO_SPACING_MARGIN] = spacing.margin;
+    d[AUTO_SPACING_AGGRESSION] = spacing.pressure * 100.;
     d[AUTO_SPACING_MINIMUM_DISTANCE] = spacing.minimum_distance;
     d[AUTO_SPACING_AIR_RETREAT_STICK] = spacing.air_retreat_stick;
     d[AUTO_SPACING_ENGAGEMENT_HEIGHT] = spacing.engagement_height;
@@ -181,10 +183,15 @@ impl Tuning {
         }
     }
     /// Resolves attack range, retreat distance, and conservative escape speed.
-    pub fn auto_spacing(self, kind: i32) -> crate::policies::auto_spacing::Config {
+    pub fn auto_spacing(&self, kind: i32) -> crate::policies::auto_spacing::Config {
         use crate::policies::auto_spacing::Config;
         Config {
             minimum_distance: self.get(AUTO_SPACING_MINIMUM_DISTANCE),
+            threat_reach: None,
+            margin: self.get(AUTO_SPACING_MARGIN),
+            pressure: self.get(AUTO_SPACING_AGGRESSION) / 100.,
+            poke: self.get(AUTO_SPACING_POKE) as u8,
+            approach: self.get(AUTO_WALK_SPACING_PERCENT) / 100.,
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
             engagement_height: self.get(AUTO_SPACING_ENGAGEMENT_HEIGHT),
             air_retreat_stick: self.get(AUTO_SPACING_AIR_RETREAT_STICK),
@@ -192,6 +199,25 @@ impl Tuning {
             fighter_kind: kind,
         }
     }
+    /// Convert fighter-local attack coverage once for ranking and selection.
+    /// Minimum retreat distance is a player-selected world-space gap.
+    pub fn live_spacing(&self, kind: i32, scale: f32) -> Option<crate::policies::auto_spacing::Config> {
+        if !(0.01..=10.).contains(&scale) { return None; }
+        let mut config = self.auto_spacing(kind);
+        config.engagement_range *= scale;
+        config.engagement_height *= scale;
+        Some(config)
+    }
+
+    /// Incoming reach is already in world units. Scale only the defender's allowances.
+    pub fn grab_dodge_body(&self, scale: f32) -> Option<[f32; 2]> {
+        if !(0.01..=10.).contains(&scale) { return None; }
+        Some([
+            (self.get(GRAB_DODGE_PADDING) * scale).min(MAX_GRAB_DODGE_PADDING),
+            (self.get(GRAB_DODGE_HEIGHT) * scale).min(MAX_GRAB_DODGE_HEIGHT),
+        ])
+    }
+
     /// Returns the default grab-dodge setting.
     pub fn grab_dodge_default(self, base: bool) -> bool {
         self.0[GRAB_DODGE_DEFAULT].map_or(base, |x| x == 1.0)
@@ -201,7 +227,7 @@ impl Tuning {
         self.get(OUT_OF_SHIELD_DEFAULT) == 1.0
     }
     /// Frames ahead used to predict an ordinary grab before spot-dodging.
-    pub fn dodge_lookahead(self) -> f32 {
+    pub fn dodge_lookahead(&self) -> f32 {
         self.get(GRAB_DODGE_LOOKAHEAD)
     }
     /// Close-range limit for an automatic standing grab.
@@ -258,7 +284,9 @@ impl Tuning {
     pub fn bounds(i: usize) -> (f32, f32, f32) {
         if Self::is_bool(i) { return (0., 1., 1.); }
         match i {
-            AUTO_WALK_LEDGE_PERCENT | AUTO_WALK_SPACING_PERCENT => (0., 100., 1.),
+            AUTO_SPACING_MARGIN => (0., 20., 0.5),
+            AUTO_SPACING_POKE => (0., 2., 1.),
+            AUTO_SPACING_AGGRESSION | AUTO_WALK_LEDGE_PERCENT | AUTO_WALK_SPACING_PERCENT => (0., 100., 1.),
             AUTO_SPACING_AIR_RETREAT_STICK => (0., 1., 0.01),
             AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => (0., 150., 0.5),
             AUTO_SPACING_ENGAGEMENT_HEIGHT => (0., 100., 0.5),
@@ -303,7 +331,9 @@ impl Tuning {
                 .map_err(|_| format!("{key}: expected a number"))?
         };
         let (lo, hi, _) = Self::bounds(i);
-        if !value.is_finite() || !(lo..=hi).contains(&value) {
+        if !value.is_finite() || !(lo..=hi).contains(&value)
+            || i == AUTO_SPACING_POKE && value.fract() != 0.
+        {
             return Err(format!("{key}: must be {lo}..{hi}"));
         }
         self.0[i] = Some(value);

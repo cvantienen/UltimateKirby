@@ -593,8 +593,11 @@ impl MenuSelection {
 
     /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
-        crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, i)
-            && !crate::fighters::fighter_tuning::Tuning::is_bool(i)
+        use crate::fighters::fighter_tuning::{Tuning, REFLECT_DEFAULT, REFLECT_HALF_DEPTH};
+        Tuning::visible(self.y_fighter_kind, i)
+            && !Tuning::is_bool(i)
+            && (!(REFLECT_DEFAULT..=REFLECT_HALF_DEPTH).contains(&i)
+                || !self.reflect_unavailable && self.tuning.0[REFLECT_DEFAULT].is_some())
     }
     /// The first visible fighter-setting row at or after `row`, wrapping to the first one.
     fn tuning_visible_index(&self, row: usize) -> usize {

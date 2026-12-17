@@ -50,6 +50,7 @@ pub(super) struct Collected {
     pub(super) dodge_response_ready: bool,
     /// Spot-dodge context and bounded candidate target array.
     pub(super) spot_observation: Option<(
+        [f32; 2],
         kirby_assist_core::policies::spot_dodge::Context,
         kirby_assist_core::policies::spot_dodge::GrabTargets,
     )>,
@@ -65,10 +66,10 @@ pub(super) struct Collected {
     pub(super) counter_observation: Option<CounterObservation>,
     pub(super) counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
     pub(super) spacing_observation: Option<(
+        kirby_assist_core::policies::auto_spacing::Config,
         GameplayContext,
         Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     )>,
-    pub(super) spacing_requires_guard: bool,
     pub(super) counter_aim_direction: Option<f32>,
 }
 /// Own context, nearby roll-read targets and the followed actor of the rule pass.
@@ -179,12 +180,10 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
     let mut spacing_observation = game::queries::optional_feature(|| collect_spacing(p));
-    let mut spacing_requires_guard = false;
-    if let Some((context, _)) = spacing_observation.as_mut() {
-        spacing_requires_guard = context.shield_threat
-            || context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-                && shield_threat;
-        context.shield_threat = spacing_requires_guard;
+    if let Some((_, context, _)) = spacing_observation.as_mut() {
+        if context.situation == kirby_assist_core::fighters::native_states::situation::GROUND {
+            context.shield_threat = shield_threat;
+        }
     }
     let oos_context = collect_oos_context(p, oos_readiness, shield_threat);
     let reflect_observation = game::queries::optional_feature(|| collect_reflect(p));
@@ -210,7 +209,6 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
             [None; 16]
         },
         spacing_observation,
-        spacing_requires_guard,
         counter_aim_direction: game::queries::optional_feature(|| collect_counter_aim(p)),
     }
 }
@@ -220,25 +218,35 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
 unsafe fn airborne_reaction_remaining(p: &Pass) -> Option<f32> {
     use kirby_assist_core::fighters::native_states::{situation, status, work_ids};
     let pose = p.own.native;
-    (pose.situation == situation::AIR && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&pose.status))
-        .then(|| game::work_float(p.object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME))
+    if pose.situation != situation::AIR || !(status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&pose.status) {
+        return None;
+    }
+    if kirby_assist_core::shared::survival::tech_prediction::is_tumble_status(pose.status) {
+        return p.tech_obs.native.reaction_remaining;
+    }
+    Some(game::work_float(p.object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME))
 }
 
 
 pub(super) unsafe fn collect_spacing(
     p: &Pass,
 ) -> Option<(
+    kirby_assist_core::policies::auto_spacing::Config,
     GameplayContext,
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
 )> {
     if !p.policy.spacing_held {
         return None;
     }
-    let spacing_config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
+    let mut spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;
     let target = observations::spacing_opponent_ranked(p.reads, p.object, p.object_id,
         spacing_config.escape_frames + p.own.configured.sequence_input_delay,
-        spacing_config.engagement_range.max(spacing_config.minimum_distance),
-        spacing_config.engagement_height);
+        spacing_config.minimum_distance,
+        spacing_config.engagement_height)
+        .map(|(enemy, reach)| {
+            spacing_config.threat_reach = Some(reach);
+            enemy
+        });
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
     let recovery_remaining = airborne_reaction_remaining(p);
     let recovering = kirby_assist_core::fighters::native_states::airborne_damage_input(
@@ -271,8 +279,12 @@ pub(super) unsafe fn collect_spacing(
         && (recovering
             || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
             || game::cancel_enabled(p.object));
+    let walking = available && target.is_some()
+        && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND;
     let mut context = GameplayContext {
         held: true,
+        ground_brake: walking.then(|| p.reads.ground_brake(p.object)).flatten(),
+        walk_stick: walking.then(|| p.reads.walk_limit(p.object)).flatten(),
         position,
         facing: p.reads.facing(p.object),
         velocity: [p.reads.speed_x(p.object), p.reads.speed_y(p.object)],
@@ -335,7 +347,7 @@ pub(super) unsafe fn collect_spacing(
                 time: Some(time), hit: true, ..
             } if time <= context.input_delay + 1.);
     }
-    Some((context, target))
+    Some((spacing_config, context, target))
 }
 
 /// The one bounded rule-target pass: own context, nearby targets and the followed actor.

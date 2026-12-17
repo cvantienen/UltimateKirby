@@ -127,9 +127,9 @@ pub(super) fn manual_auto_walk(
     if !spacing && (!state.combat.ledge_active || gate.policy_buttons & MAPPER_L == 0) {
         return None;
     }
-    let settings = state.presentation.settings_menu.as_ref().map_or_else(
-        || settings_for_fighter(state.session_route.fighter_kind, frame.config.assist),
-        |menu| menu.settings(state.session_route.fighter_kind, &frame.config.assist),
+    let settings = state.presentation.settings_menu.as_ref().map_or(
+        &frame.config.assist,
+        |menu| menu.walk_settings(state.session_route.fighter_kind, &frame.config.assist),
     );
     if !settings.auto_walk
         || !spacing && state.combat.ledge.output().stick.is_some()

@@ -523,6 +523,32 @@ fn down_setting_converts_to_c_stick_and_can_be_disabled() {
 }
 
 #[test]
+fn lucina_and_kirby_down_tilt_aim_before_startup_in_both_directions() {
+    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, LUCINA};
+    use kirby_assist_core::live_input::LiveConfig;
+    let mut config = LiveConfig::default();
+    config.auto_turn_tilts_c_stick_tilt_mapping = true;
+    for kind in [KIRBY, LUCINA] {
+        let mut tuning = Tuning::default();
+        tuning.set("tilt_turn_down", "true").unwrap();
+        let settings = config.auto_tilt_settings(Some((kind, tuning)));
+        for side in [-1., 1.] {
+            let ctx = ManualContext { facing: -side, ..context() };
+            let packet = Posture::aim_tilt(settings, config.auto_turn_tilts_c_stick_tilt_mapping,
+                ButtonTrace::default(), [0.; 2], [0., -1.], Some(side), ctx).unwrap();
+            assert_eq!(packet.left[0].signum(), side);
+            let right = packet.right.unwrap();
+            assert!(right[1] < -right[0].abs());
+            assert_eq!(right[0].signum(), side);
+            let a = ButtonTrace { held: MAPPER_A, pressed: MAPPER_A, ..Default::default() };
+            assert!(Posture::aim_tilt(settings, true, a, [0., -1.], [0.; 2], Some(side), ctx).is_none());
+            let tilt = Posture::aim_tilt(settings, true, a, [0., -0.6], [0.; 2], Some(side), ctx).unwrap();
+            assert_eq!(tilt.left[0].signum(), side);
+        }
+    }
+}
+
+#[test]
 fn turnaround_remains_passive_against_committed_actions_and_safety() {
     for owner in [
         Owner::Ledge,

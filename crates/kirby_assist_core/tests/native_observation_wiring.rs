@@ -137,7 +137,7 @@ fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact
     let editing = catalog.lock().unwrap();
     let deferred = unsafe { observations::grab_targets(&reads, own.object(), 1) };
     drop(editing);
-    assert!(deferred.iter().all(Option::is_none));
+    assert_eq!(deferred[0].unwrap().reach, observed.reach);
     assert!(unsafe { observations::grab_targets(&reads, own.object(), 1) }[0].is_some());
     assert!(contact(context, observed).is_some(), "first={} last={} frame={} rate={} reach={} motion={} pos={:?}", observed.first, observed.last, observed.frame, observed.rate, observed.reach, observed.motion, observed.position);
     assert_ne!(policy.sample(true, context, targets).requested, 0);
@@ -1153,6 +1153,7 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
                 1.,
                 false,
                 kirby_assist_core::shared::survival::tech_prediction::Body::default(),
+                &mut Default::default(),
             )
         };
         let (guard, reaction) = unsafe { tech::input_feedback(own.object(), own.status) };
@@ -1343,6 +1344,7 @@ fn native_hitstop_forecast_includes_frozen_frames_before_contact() {
             1.,
             stopped,
             kirby_assist_core::shared::survival::tech_prediction::Body::default(),
+            &mut Default::default(),
         )
     };
     let moving = assess(&mut own).contact_in.unwrap();
@@ -1366,6 +1368,7 @@ fn assess_native_tech(
             1.,
             stopped,
             body,
+            &mut Default::default(),
         )
     }
 }

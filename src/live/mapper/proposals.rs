@@ -23,6 +23,8 @@ pub(super) struct PollGate {
 pub(super) struct Arbitration {
     /// Owner selected for this poll, if any helper won.
     pub(super) winner: Option<Owner>,
+    pub(super) proposed: u16,
+    pub(super) blocked: u16,
     /// Controller output selected for the winning owner.
     pub(super) selected: ControllerOutput,
     pub(super) metadata: kirby_assist_core::shared::native_input::ProposalMetadata,
@@ -39,11 +41,10 @@ pub(super) struct Arbitration {
 fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 15] {
     let menu = state.presentation.settings_menu.as_ref();
     let ledge = state.combat.ledge.policy();
-    let spacing = state.combat.spacing.output().controller;
+    let spacing = state.combat.spacing.output();
     let turbo_active = samples.turbo_stick.is_some();
     let manual_attack = samples.posture.manual_tilt
         || gate.policy_buttons & (MAPPER_A | MAPPER_B) != 0;
-    state.delivery.action_owner.yield_passive_spacing(manual_attack, spacing.owned != 0);
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
@@ -51,7 +52,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
         ledge: state.combat.ledge.output(),
         spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
-        spacing_requested: (spacing.owned != 0 || !manual_attack && spacing.stick.is_some())
+        spacing_committed: spacing.controller.owned & MAPPER_A != 0,
+        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_attack, spacing)
             && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
@@ -98,6 +100,11 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         committed_intent(
             Owner::GrabDodge,
             state.survival.spot_dodge.output().owned != 0
+                && samples.manual_context.is_some_and(|c| {
+                    c.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+                        && kirby_assist_core::policies::spot_dodge::ground_status(c.status)
+                        && (state.survival.spot_dodge.output().requested == 0 || !c.stopped)
+                })
                 && state
                     .survival
                     .spot_dodge
@@ -191,7 +198,7 @@ pub(super) fn owner_metadata(
     winner: Option<Owner>,
 ) -> kirby_assist_core::shared::native_input::ProposalMetadata {
     let right_stick = match winner {
-        Some(Owner::Spacing) => (state.combat.spacing.output().controller.owned != 0)
+        Some(Owner::Spacing) => (state.combat.spacing.output().controller.owned & MAPPER_A != 0)
             .then_some(state.combat.spacing.output().right_stick),
         Some(Owner::Ledge | Owner::Defense) if state.survival.autopilot_guarding => Some([0.; 2]),
         Some(Owner::Ledge) => state
@@ -213,6 +220,7 @@ pub(super) fn owner_metadata(
         _ => None,
     };
     let walking = match winner {
+        Some(Owner::Spacing) => state.combat.spacing.output().controller.owned & MAPPER_A == 0,
         Some(Owner::Ledge) => state.combat.ledge.policy()
             .and_then(LedgeTrap::requested_walk_stick).is_some(),
         Some(Owner::RollRead) => state.combat.reactions.policy().is_some_and(|r| r.walking()),
@@ -382,11 +390,13 @@ pub(super) fn arbitrate_owner(
         .combat
         .grab_handoff
         .observe_native(manual_scope, handoff_context);
+    let proposed = intents.iter().filter(|i| i.present)
+        .fold(0u16, |bits, i| bits | (1 << i.owner as u8));
     state.combat.grab_handoff.restrict(&mut intents);
-    let mut winner = state
+    let (mut winner, mut eligible) = state
         .delivery
         .action_owner
-        .select(fresh && manual_scope && !native_grab, &intents);
+        .select_with_mask(fresh && manual_scope && !native_grab, &intents);
     let mut selected = selected_owner_output(state, winner, posture, handoff_situation);
     let mut metadata = owner_metadata(state, winner);
     let selected_right = selected_owner_right_stick(metadata, selected, handoff_situation);
@@ -398,6 +408,7 @@ pub(super) fn arbitrate_owner(
         // Stop the old script, not just this packet; otherwise its
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
+            eligible &= !(1 << owner as u8);
             state.cancel_rejected_sequence(owner);
         }
         winner = None;
@@ -432,6 +443,8 @@ pub(super) fn arbitrate_owner(
     };
     Arbitration {
         winner,
+        proposed,
+        blocked: proposed & !eligible,
         selected,
         metadata,
         receipts: selected_receipts(state, winner, selected),

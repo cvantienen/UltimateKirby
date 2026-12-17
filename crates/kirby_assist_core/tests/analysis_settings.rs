@@ -164,6 +164,35 @@ fn grab_padding_and_height_are_independent_of_the_attackers_reach() {
     assert_eq!(e.reach, 6.);
 }
 #[test]
+fn native_scale_adjusts_only_fighter_local_geometry_and_preserves_saved_values() {
+    let mut tuning = Tuning::default();
+    tuning.set("auto_spacing_engagement_range", "16").unwrap();
+    tuning.set("auto_spacing_engagement_height", "8").unwrap();
+    tuning.set("auto_spacing_minimum_distance", "13").unwrap();
+    tuning.set("grab_dodge_padding", "4").unwrap();
+    tuning.set("grab_dodge_height", "10").unwrap();
+    let saved = tuning;
+    for scale in [0.5, 1., 1.5, 2.] {
+        let config = tuning.live_spacing(6, scale).unwrap();
+        assert_eq!(config.engagement_range, 16. * scale);
+        assert_eq!(config.engagement_height, 8. * scale);
+        assert_eq!(config.minimum_distance, 13.);
+        assert_eq!(config.escape_frames, tuning.auto_spacing(6).escape_frames);
+        let [padding, height] = tuning.grab_dodge_body(scale).unwrap();
+        assert_eq!([padding, height], [4. * scale, 10. * scale]);
+        assert_eq!(spot_dodge::contact_with_shape(own(), enemy(), 6., padding, height).is_some(),
+            scale >= 1.);
+    }
+    for scale in [0., -1., f32::NAN, f32::INFINITY, 10.1] {
+        assert!(tuning.live_spacing(6, scale).is_none());
+        assert!(tuning.grab_dodge_body(scale).is_none());
+    }
+    assert_eq!(tuning, saved);
+    tuning.0[AUTO_SPACING_ENGAGEMENT_RANGE] = Some(0.);
+    assert_eq!(tuning.live_spacing(6, 2.).unwrap().engagement_range, 0.);
+}
+
+#[test]
 fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
     let mut t = Tuning::default();
     let base = AssistSettings {

@@ -141,7 +141,7 @@ pub(in super::super) unsafe fn spacing_opponent(
     own: *mut game::Object,
     own_id: u32,
 ) -> Option<Opponent> {
-    spacing_opponent_ranked(reads, own, own_id, 4., 20., 12.)
+    spacing_opponent_ranked(reads, own, own_id, 4., 20., 12.).map(|(enemy, _)| enemy)
 }
 
 pub(in super::super) unsafe fn spacing_opponent_ranked(
@@ -151,7 +151,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
     horizon: f32,
     range: f32,
     height: f32,
-) -> Option<Opponent> {
+) -> Option<(Opponent, f32)> {
     let roster = reads.roster()?;
     use kirby_assist_core::fighters::native_states::situation::AIR;
     use kirby_assist_core::policies::auto_spacing::proximity_entry;
@@ -171,7 +171,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         return None;
     }
     let team = reads.team(own);
-    let mut nearest: Option<((bool, f32, f32), Opponent)> = None;
+    let mut nearest: Option<((bool, f32, f32), Opponent, f32)> = None;
     for id in roster.into_iter().flatten() {
         let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
             continue;
@@ -200,7 +200,25 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         let vulnerability = game::target_vulnerability(enemy);
         let vulnerable = vulnerability == Some(true);
         let stopped = reads.is_stop(enemy);
-        let predictions = opponent_predictions(reads, enemy, status, situation, vulnerability);
+        let mut predictions = opponent_predictions(reads, enemy, status, situation, vulnerability);
+        // A gap before the first or between successive hits is not recovery.
+        // Withhold the spacing opening until the final known active frame ends.
+        use kirby_assist_core::fighters::{fighter_data, native_states::status as st};
+        if matches!(status, st::ATTACK..=st::ATTACK_AIR | st::CATCH | st::CATCH_DASH | st::CATCH_TURN) {
+            let kind = reads.fighter_kind(enemy);
+            let recovered = predictions.motion.is_some_and(|motion| {
+                let last = if status >= st::CATCH {
+                    fighter_data::ordinary_grab(kind, status).map(|grab| u16::from(grab.last))
+                } else {
+                    fighter_data::fighter(kind).and_then(|fighter| fighter.move_for_motion(motion.kind))
+                        .and_then(|data| data.last_active())
+                };
+                last.is_some_and(|frame| motion.frame >= f32::from(frame) + 1.)
+            });
+            if !recovered {
+                predictions.actionable_in = None;
+            }
+        }
         let target = Opponent {
             id,
             status,
@@ -220,15 +238,23 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         if !distance.is_finite() || !target.velocity.iter().all(|v| v.is_finite()) {
             continue;
         }
-        let entry = proximity_entry(own_pose, target, horizon, [range, height]);
+        let scale = reads.scale(enemy);
+        let facing_us = (own_pose.position[0] - target.position[0]) * reads.facing(enemy);
+        let reach = kirby_assist_core::fighters::fighter_data::spacing_reach(
+            reads.fighter_kind(enemy), status, !facing_us.is_finite() || facing_us >= 0.,
+        ) * scale;
+        if !(0.01..=10.).contains(&scale) {
+            return None;
+        }
+        let entry = proximity_entry(own_pose, target, horizon, [range.max(reach), height]);
         let rank = (entry.is_none(), entry.unwrap_or(0.), distance);
-        if nearest.is_none_or(|(previous, old)| {
+        if nearest.is_none_or(|(previous, old, _)| {
             rank < previous || rank == previous && target.id < old.id
         }) {
-            nearest = Some((rank, target));
+            nearest = Some((rank, target, reach));
         }
     }
-    nearest.map(|(_, target)| target)
+    nearest.map(|(_, target, reach)| (target, reach))
 }
 
 /// Builds the bounded target snapshot used by combat policies.
@@ -729,22 +755,12 @@ pub(in super::super) unsafe fn grab_targets(
             continue;
         }
         let enemy_kind = reads.fighter_kind(enemy);
-        let Some(mut grab) = kirby_assist_core::fighters::fighter_data::ordinary_grab(enemy_kind, status)
+        let Some(grab) = kirby_assist_core::fighters::fighter_data::ordinary_grab(enemy_kind, status)
         else {
             continue;
         };
-        // A busy editor may be replacing the reach override. Defer this scan
-        // so the game thread never waits for the editor.
-        if let Some(saved) = super::super::SEQUENCES.get() {
-            let Ok(library) = saved.try_lock() else {
-                return GrabTargets::default();
-            };
-            if let Some(tuning) = library.tuning.get(&enemy_kind) {
-                grab.reach = tuning.0[kirby_assist_core::fighters::fighter_tuning::GRAB_RANGE]
-                    .or(grab.reach);
-            }
-        }
-        let Some(reach) = grab.reach else {
+        let Some(reach) = kirby_assist_core::fighters::fighter_data::incoming_grab_reach(enemy_kind, grab.reach)
+        else {
             continue;
         };
         let scale = reads.scale(enemy);

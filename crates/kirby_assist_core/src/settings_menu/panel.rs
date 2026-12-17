@@ -142,8 +142,15 @@ impl MenuSelection {
         let shown = if matches!(
             i,
             fighter_tuning::AUTO_WALK_LEDGE_PERCENT | fighter_tuning::AUTO_WALK_SPACING_PERCENT
+                | fighter_tuning::AUTO_SPACING_AGGRESSION
         ) {
             format!("{value:.0}%")
+        } else if i == fighter_tuning::AUTO_SPACING_POKE {
+            match value as u8 {
+                1 => "Forward tilt",
+                2 => "Down tilt",
+                _ => "Fighter default",
+            }.to_owned()
         } else if i == fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK {
             format!("{:.0}%", value * 100.0)
         } else if Tuning::frames(i) {

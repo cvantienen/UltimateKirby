@@ -48,7 +48,7 @@ fn ground_spacing_never_approaches_inside_minimum_gap_even_with_vertical_miss() 
 }
 
 #[test]
-fn spacing_never_chases_distant_or_fast_crossing_targets() {
+fn missing_walk_data_never_chases_distant_or_fast_crossing_targets() {
     for airborne in [false, true] {
         for side in [-1., 1.] {
             let c = GameplayContext { can_air_attack: false, can_tilt: false,
@@ -377,7 +377,7 @@ fn same_tick_aerial_drift_revalidates_direction_and_landing_clears_drift() {
 }
 
 #[test]
-fn grounded_unavailable_attack_never_requests_movement_even_on_duplicate_polls() {
+fn unknown_walk_thresholds_never_request_movement_even_on_duplicate_polls() {
     for support in [[true, false], [false, true], [true; 2], [false; 2]] {
         let c = GameplayContext { safe_ground: support, ..context(false) };
         let cfg = Config { engagement_range: 0., ..config() };
@@ -873,7 +873,8 @@ fn aggressive_spacing_attacks_in_range_despite_closing_momentum() {
         let target = Opponent { position: [18., 0.], velocity: [-2., 0.], ..opening() };
         let output = Spacing::default().sample(1, true, config(), c, Some(target));
         assert!(output.attack);
-        assert_eq!(output.right_stick, [1., 0.]);
+        // Lucina's down tilt connects sooner during this timed opening.
+        assert_eq!(output.right_stick, if airborne { [1., 0.] } else { [0., -1.] });
     }
 }
 
@@ -942,7 +943,7 @@ fn spacing_recovery_keeps_grounded_damage_capture_and_hitstop_locked_out() {
 }
 
 #[test]
-fn spacing_stays_put_out_of_range_even_with_ground_support() {
+fn spacing_stays_put_at_unsafe_edge_or_without_walk_data() {
     let edge = GameplayContext { safe_ground: [true, false], ..context(false) };
     assert_eq!(Spacing::default().sample(1, true, config(), edge, enemy(40., 0.)), Output::default());
     let disabled = Config { engagement_range: 0., ..config() };
@@ -1047,7 +1048,7 @@ fn reliability_emergency_contact_preserves_safe_ground_input() {
 }
 
 #[test]
-fn reliability_manual_safe_inward_movement_is_not_overridden_near_edge() {
+fn manual_input_without_brake_data_keeps_floor_protection() {
     let mut runtime = Runtime::new();
     let c = GameplayContext { safe_ground: [false, true], ..context(false) };
     runtime.evaluate_manual(1, config(), c, enemy(1., 0.), false, [1., 0.]);
@@ -1147,4 +1148,128 @@ fn repeated_aerial_attack_poll_refreshes_drift_without_changing_attack_direction
         assert_eq!(next.right_stick, first.right_stick);
         assert_eq!(next.controller.requested, first.controller.requested);
     }
+}
+
+fn walking() -> GameplayContext {
+    GameplayContext { walk_stick: Some(0.72), ground_brake: Some(0.1), ..context(false) }
+}
+
+fn neutral(x: f32, vx: f32) -> Opponent {
+    Opponent { status: status::WAIT, situation: situation::GROUND, velocity: [vx, 0.],
+        position: [x, 0.], actionable_in: Some(0.), ..opening() }
+}
+
+#[test]
+fn replay_close_poke_release_retreat_and_follow_both_sides() {
+    for side in [-1., 1.] {
+        let mut spacing = Spacing::default();
+        let c = GameplayContext { facing: side, ..walking() };
+        let cfg = config();
+        let mut step = |tick, x, vx| {
+            let target = Some(neutral(side * x, side * vx));
+            let out = spacing.sample(tick, true, cfg, c, target);
+            assert_eq!(spacing.sample(tick, true, cfg, c, target), out);
+            spacing.mapped(tick);
+            out
+        };
+        let approach = step(1, 30., 0.);
+        assert_eq!(approach.controller.owned, LEFT_AXES);
+        assert_eq!(approach.controller.stick, Some([side * cfg.approach, 0.]));
+        let poke = step(2, 19., 0.);
+        assert!(poke.attack);
+        assert_eq!(poke.right_stick, [side, 0.]);
+        let release = step(3, 18., -2.);
+        assert!(!release.attack);
+        assert_eq!(release.controller.stick, Some([-side * 0.72, 0.]));
+        assert_eq!(release.right_stick, [0.; 2]);
+        assert_eq!(step(4, 22., -2.).controller.stick, Some([-side * 0.72, 0.]));
+        assert_eq!(step(5, 25., 1.).controller.stick, approach.controller.stick);
+    }
+}
+
+#[test]
+fn timed_step_in_expires_and_anti_air_never_walks_underneath() {
+    use crate::shared::native_input::{ControlLayout, spacing_controls};
+    let cfg = Config { threat_reach: Some(25.), ..config() };
+    let c = walking();
+    let mut spacing = Spacing::default();
+    let whiff = Opponent { status: status::ATTACK_LW3, actionable_in: Some(24.),
+        ..neutral(23., 0.) };
+    let step = spacing.sample(1, true, cfg, c, Some(whiff));
+    assert!(step.controller.stick.unwrap()[0] > 0.);
+    let late = Opponent { actionable_in: Some(2.), ..whiff };
+    assert!(spacing.sample(2, true, cfg, c, Some(late)).controller.stick.unwrap()[0] < 0.);
+    let above = Opponent { status: status::FALL, situation: situation::AIR,
+        position: [4., 14.], ..neutral(4., 0.) };
+    let intercept = spacing.sample(3, true, cfg, c, Some(above));
+    assert_eq!(intercept.right_stick, [0., 1.]);
+    assert_eq!(intercept.controller.stick, Some([0.; 2]));
+    let retreat = [-0.7, 0.];
+    let layout = ControlLayout::default();
+    assert_eq!(spacing_controls(layout, 0, MAPPER_A, retreat, [1., 0.]).1, [0.; 2]);
+    assert_eq!(spacing_controls(layout, 0, 0, retreat, [0.; 2]).1, retreat);
+}
+
+#[test]
+fn movement_respects_floor_braking_delay_manual_drift_and_unknown_evidence() {
+    let cfg = Config { minimum_distance: 21., ..config() };
+    let mut runtime = Runtime::new();
+    let c = GameplayContext { velocity: [1., 0.], input_delay: 2., ..walking() };
+    let threat = Some(neutral(27., 0.));
+    runtime.evaluate(1, cfg, c, threat);
+    assert_eq!(runtime.output().controller.stick, Some([-0.72, 0.]));
+    runtime.evaluate_manual(2, cfg, c, threat, false, [1., 0.1]);
+    assert_eq!(runtime.output().controller.stick, Some([-0.72, 0.1]));
+    runtime.evaluate_manual(3, cfg, c, threat, false, [-1., 0.]);
+    assert_eq!(runtime.output(), Output::default());
+    let edge = GameplayContext { safe_ground: [false, true], ..c };
+    runtime.evaluate(4, cfg, edge, threat);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+    runtime.evaluate(5, cfg, edge, Some(neutral(-40., 0.)));
+    assert_eq!(runtime.output(), Output::default());
+    runtime.evaluate_manual(6, cfg, context(true), Some(neutral(18., 0.)), false, [0.8, 0.2]);
+    assert_eq!(runtime.output().controller.stick, Some([-1., 0.2]));
+    for target in [None, Some(Opponent { attack_active: None, ..neutral(40., 0.) }),
+        Some(Opponent { situation: situation::AIR, ..neutral(40., 0.) }),
+        Some(Opponent { actionable_in: None, ..neutral(40., 0.) })] {
+        runtime.evaluate(7, cfg, c, target);
+        assert_eq!(runtime.output(), Output::default());
+    }
+}
+
+#[test]
+fn reactions_take_priority_and_no_walk_chases_dodges_or_live_strikes() {
+    for status in [status::ESCAPE, status::ESCAPE_F, status::ESCAPE_B,
+                   status::ESCAPE_AIR, status::ESCAPE_AIR_SLIDE] {
+        let target = Opponent { status, ..neutral(13., -2.) };
+        assert_eq!(Spacing::default().sample(1, true, config(), walking(), Some(target)), Output::default());
+    }
+    let c = walking();
+    let mut spacing = Spacing::default();
+    let shield = Opponent { status: status::GUARD, ..neutral(28., 0.) };
+    let follow = spacing.sample(1, true, config(), c, Some(shield));
+    assert!(!follow.attack && follow.controller.stick.unwrap()[0] > 0.);
+    let threat = Opponent { attack_active: Some(true), ..neutral(14., 0.) };
+    let retreat = spacing.sample(2, true, config(), c, Some(threat));
+    assert!(!retreat.attack && retreat.controller.stick.unwrap()[0] < 0.);
+    assert_eq!(spacing.sample(3, true, config(), GameplayContext { shield_threat: true, ..c },
+        Some(threat)), Output::default());
+}
+
+#[test]
+fn fighter_pokes_and_pressure_do_not_disable_verified_punishes() {
+    let c = walking();
+    let kirby = Config { fighter_kind: crate::fighters::fighter_kinds::KIRBY, ..config() };
+    for (cfg, direction) in [(kirby, [0., -1.]), (Config { poke: 1, ..kirby }, [1., 0.]),
+        (Config { poke: 2, ..config() }, [0., -1.])] {
+        let output = Spacing::default().sample(1, true, cfg, c, Some(neutral(18., 0.)));
+        assert!(output.attack);
+        assert_eq!(output.right_stick, direction);
+    }
+    let passive = Config { pressure: 0., ..config() };
+    let mut spacing = Spacing::default();
+    for (tick, x) in [(1, 30.), (2, 18.)] {
+        assert_eq!(spacing.sample(tick, true, passive, c, Some(neutral(x, 0.))), Output::default());
+    }
+    assert!(spacing.sample(3, true, passive, c, enemy(18., 0.)).attack);
 }

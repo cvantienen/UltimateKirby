@@ -156,6 +156,8 @@ pub mod action_owner {
         pub ledge: ControllerOutput,
         pub spacing_held: bool,
         pub spacing_requested: bool,
+        /// Only a press or its mapped release needs a reservation.
+        pub spacing_committed: bool,
         pub auto_guarding: bool,
         pub out_of_shield_owns_buttons: bool,
         pub turbo_active: bool,
@@ -251,16 +253,21 @@ pub mod action_owner {
                         && input.spacing_requested
                         && !input.auto_guarding
                         && !input.out_of_shield_owns_buttons,
-                    committed: true,
+                    committed: input.spacing_committed,
                 },
             ]
         }
 
-        /// Only passive movement yields to manual attacks. Keep confirmed sequences locked.
-        pub fn yield_passive_spacing(&mut self, manual_attack: bool, spacing_owns_buttons: bool) {
-            if manual_attack && !spacing_owns_buttons {
-                self.release(Owner::Spacing);
-            }
+        /// An unsubmitted spacing attack may yield. Always finish a delivered
+        /// attack's neutral release and preserve emergency floor protection.
+        pub fn spacing_requested(
+            manual_attack: bool,
+            output: crate::policies::auto_spacing::Output,
+        ) -> bool {
+            let controls = output.controller;
+            (controls.owned != 0 || controls.stick.is_some())
+                && (!manual_attack || output.emergency_retreat
+                    || !output.attack && controls.owned & crate::shared::native_input::MAPPER_A != 0)
         }
 
         /// A held L mode displaces active scripts, but never passive safety input.
@@ -369,10 +376,15 @@ pub mod action_owner {
         }
 
         pub fn select(&mut self, valid_scope: bool, intents: &[Intent]) -> Option<Owner> {
+            self.select_with_mask(valid_scope, intents).0
+        }
+
+        /// Capture admissible proposals before changing the committed owner.
+        pub fn select_with_mask(&mut self, valid_scope: bool, intents: &[Intent]) -> (Option<Owner>, u16) {
             if !valid_scope {
                 self.unlock();
                 self.modes = ModeRules::default();
-                return None;
+                return (None, 0);
             }
             if self.locked.is_some_and(|owner| {
                 !intents
@@ -381,9 +393,11 @@ pub mod action_owner {
             }) {
                 self.unlock();
             }
+            let mut eligible = 0u16;
             let winning_intent = intents
                 .iter()
                 .filter(|intent| intent.present && self.allows(intent.owner))
+                .inspect(|intent| eligible |= 1 << intent.owner as u8)
                 .max_by_key(|intent| (
                     self.rules().selection_priority(intent.owner),
                     super::mode_rules::feature(intent.owner).priority,
@@ -395,7 +409,7 @@ pub mod action_owner {
                 self.locked_manual = committed_owner.map(|_| self.manual);
             }
             self.locked = committed_owner;
-            winning_intent.map(|intent| intent.owner)
+            (winning_intent.map(|intent| intent.owner), eligible)
         }
     }
 
@@ -652,15 +666,11 @@ pub mod mode_rules {
                 && (!self.ledge_priority || feature(owner).ledge_compatible)
         }
 
-        pub fn safety_interrupts(self) -> bool {
-            true
-        }
-
         /// Admission governs new work; committed work survives changing automatic
         /// gates. Counter hold and the spacing dodge handoff are explicit exceptions.
         pub fn allows(self, owner: Owner, committed: Option<Owner>) -> bool {
             // Safety proposals are present only for native survival phases.
-            if owner == Owner::Safety && self.safety_interrupts() {
+            if owner == Owner::Safety {
                 return true;
             }
             if self.counter_held {

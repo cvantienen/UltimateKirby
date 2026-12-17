@@ -158,7 +158,11 @@ impl PollTrace {
             self.words[6] = u64::from(decision.requested);
             let owner = decision.owner.map_or(0, |owner| owner as u64 + 1);
             self.words[7] |= (owner << 8) | (((decision.phase as u64) + 1) << 16);
-            self.words[11] = u64::from(decision.target.unwrap_or(MISSING));
+            // Preserve target in the low word. Upper halves identify proposed and blocked owners.
+            self.words[11] = u64::from(decision.target.unwrap_or(MISSING))
+                | (u64::from(decision.proposed) << 32)
+                | (u64::from(decision.blocked) << 48);
+            self.words[7] |= (decision.tech_reason as u64) << 24;
         }
     }
 

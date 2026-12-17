@@ -285,7 +285,7 @@ fn native_survival_preempts_held_counter_without_acknowledging_losing_tech() {
         control.set_counter_hold(true);
         let counter = intent(Owner::Counter, true);
         assert_eq!(control.select(true, &[counter]), Some(Owner::Counter));
-        assert!(control.rules().safety_interrupts());
+        assert!(control.allows(Owner::Safety));
         let tech = TechOutput { press: di.is_some(), ..Default::default() };
         let (output, receipt) = safety_output(tech, mash, di, sdi);
         assert_eq!(output.stick, mash.or(di).or(sdi));
@@ -774,19 +774,46 @@ fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
     let mut control = ActionOwnership::new();
     control.set_l_mode_hold(Some(Owner::Spacing));
     control.select(true, &[intent(Owner::Spacing, true)]);
-    control.yield_passive_spacing(true, true);
-    assert!(!control.allows(Owner::Posture));
-    control.yield_passive_spacing(true, false);
-    assert!(control.allows(Owner::Posture));
-    {
-        let mut options = [intent(Owner::RollRead, true), intent(Owner::OutOfShield, true)];
-        for _ in 0..2 {
-            assert_eq!(control.select(true, &options), Some(Owner::RollRead));
-            control.yield_passive_spacing(true, false);
-            assert_eq!(control.current_owner(), Some(Owner::RollRead));
-            control.release(Owner::RollRead);
-            options.reverse();
-        }
+    let mut output = kirby_assist_core::policies::auto_spacing::Output::default();
+    output.controller.stick = Some([0.2, 0.]);
+    assert!(!ActionOwnership::spacing_requested(true, output));
+    output.controller.owned = MAPPER_A;
+    output.attack = true;
+    assert!(!ActionOwnership::spacing_requested(true, output));
+    output.attack = false;
+    assert!(ActionOwnership::spacing_requested(true, output));
+    assert_eq!(control.select(true, &[intent(Owner::Posture, false)]), Some(Owner::Posture));
+
+    let mut options = [intent(Owner::RollRead, true), intent(Owner::OutOfShield, true)];
+    for _ in 0..2 {
+        let (winner, allowed) = control.select_with_mask(true, &options);
+        assert_eq!(winner, Some(Owner::RollRead));
+        assert_eq!(allowed, (1 << Owner::RollRead as u8) | (1 << Owner::OutOfShield as u8));
+        let (_, locked) = control.select_with_mask(true, &options);
+        assert_eq!(locked, 1 << Owner::RollRead as u8);
+        control.release(Owner::RollRead);
+        options.reverse();
+    }
+}
+
+#[test]
+fn micro_steps_never_lock_reactions_or_share_a_guard_packet() {
+    use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+    for owner in [Owner::GrabDodge, Owner::RollRead, Owner::OptionRead, Owner::OutOfShield,
+        Owner::Defense, Owner::Safety] {
+        let mut control = ActionOwnership::new();
+        control.set_l_mode_hold(Some(Owner::Spacing));
+        let request = MovementProposals { eligible: true, spacing_held: true,
+            spacing_requested: true, ..Default::default() };
+        let [_, step] = control.movement_intents(request);
+        assert_eq!(control.select(true, &[step]), Some(Owner::Spacing));
+        assert_eq!(control.current_owner(), None);
+        let reaction = intent(owner, owner != Owner::Defense && owner != Owner::Safety);
+        assert_eq!(control.select(true, &[reaction, step]), Some(owner));
+        let [ledge, blocked] = control.movement_intents(MovementProposals {
+            auto_guarding: true, ledge_active: true, ..request
+        });
+        assert!(!blocked.present && !ledge.present);
     }
 }
 

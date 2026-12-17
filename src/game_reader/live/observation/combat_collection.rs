@@ -153,6 +153,7 @@ pub(super) unsafe fn collect_posture(p: &Pass) -> PostureFacts {
 pub(super) unsafe fn collect_spot_dodge(
     p: &Pass,
 ) -> Option<(
+    [f32; 2],
     kirby_assist_core::policies::spot_dodge::Context,
     kirby_assist_core::policies::spot_dodge::GrabTargets,
 )> {
@@ -180,8 +181,7 @@ pub(super) unsafe fn collect_spot_dodge(
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
-    // Defensive observation includes grounded jump startup and stopped samples.
-    // Acquisition still requires native readiness; hitstop only retains a request.
+    // Observe pending ground dodges through hitstop without acquiring another request.
     if grab_dodge_enabled
         && (!automatic_suspended || spacing_held || counter_held)
         && !own_capture_link
@@ -193,7 +193,15 @@ pub(super) unsafe fn collect_spot_dodge(
         // Detect a real grab before querying our dodge transition. Keep the
         // ordinary sample even with no target so pending requests can release.
         let targets = observations::grab_targets(reads, object, object_id);
+        let incoming = targets.iter().any(Option::is_some);
+        let body = if incoming {
+            p.policy.analysis_settings.grab_dodge_body(reads.scale(object))?
+        } else {
+            // No geometry is used while waiting for an existing receipt.
+            [0.; 2]
+        };
         Some((
+            body,
             kirby_assist_core::policies::spot_dodge::Context {
                 object: object_id,
                 status: assessment.status,
@@ -202,7 +210,7 @@ pub(super) unsafe fn collect_spot_dodge(
                 frame: ledge_motion_frame,
                 rate: timing_rate,
                 stopped,
-                can_spot_dodge: targets.iter().any(Option::is_some)
+                can_spot_dodge: incoming
                     && !clatter
                     && !stopped
                     && {
@@ -210,18 +218,7 @@ pub(super) unsafe fn collect_spot_dodge(
                             object,
                             kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE,
                         );
-                        kirby_assist_core::policies::spot_dodge::native_ready(
-                            assessment.status,
-                            escape,
-                            !escape
-                                && !matches!(assessment.status,
-                                    kirby_assist_core::fighters::native_states::GUARD_ON
-                                        | kirby_assist_core::fighters::native_states::GUARD)
-                                && game::transition_enabled(
-                                    object,
-                                    kirby_assist_core::fighters::native_states::transition_terms::CONT_GUARD_ON,
-                                ),
-                        )
+                        kirby_assist_core::policies::spot_dodge::native_ready(assessment.status, escape)
                     },
                 position: [reads.pos_x(object), reads.pos_y(object)],
                 velocity: [reads.speed_x(object), reads.speed_y(object)],

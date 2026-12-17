@@ -6,16 +6,17 @@ pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collec
         && !state.survival.autopilot_guarding
         && state.survival.oos.output().owned == 0
         && state.delivery.action_owner.allows(Owner::Spacing);
-    if let Some((context, target)) = c.spacing_observation.filter(|_| held) {
-        let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
+    if let Some((config, context, target)) = c.spacing_observation.filter(|_| held) {
         let physical = state.delivery.action_owner.physical_inputs();
-        if !physical.stationary_assist(context.status) || physical.shield_held() {
+        if physical.shield_held() || !physical.grounded_grab_assist(context.status) {
+            state.combat.spacing.suspend_for_manual();
+        } else if !physical.stationary_assist(context.status) {
             state.combat.spacing.evaluate_manual(
-                tick, config, context, target, c.spacing_requires_guard, physical.stick(),
+                tick, config, context, target, context.shield_threat, physical.stick(),
             );
         } else {
             state.combat.spacing.evaluate_emergency(
-                tick, config, context, target, c.spacing_requires_guard,
+                tick, config, context, target, context.shield_threat,
             );
         }
     } else {

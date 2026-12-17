@@ -173,6 +173,7 @@ pub(crate) struct Collected {
     pub(crate) combo_velocity_y: f32,
     pub(crate) dodge_response_ready: bool,
     pub(crate) spot_observation: Option<(
+        [f32; 2],
         kirby_assist_core::policies::spot_dodge::Context,
         [Option<kirby_assist_core::policies::spot_dodge::Target>; 8],
     )>,
@@ -183,10 +184,10 @@ pub(crate) struct Collected {
     pub(crate) counter_observation: Option<CounterObservation>,
     pub(crate) counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
     pub(crate) spacing_observation: Option<(
+        kirby_assist_core::policies::auto_spacing::Config,
         GameplayContext,
         Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     )>,
-    pub(crate) spacing_requires_guard: bool,
     pub(crate) counter_aim_direction: Option<f32>,
 }
 pub(crate) type RuleObservation = (
@@ -369,7 +370,6 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             counter_observation: None,
             counter_attacker_poses: [None; 16],
             spacing_observation: None,
-            spacing_requires_guard: false,
             counter_aim_direction: None,
         },
     }
@@ -477,11 +477,12 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     captured.context.policy.analysis_settings.0[
         kirby_assist_core::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE
     ] = Some(20.);
+    let spacing = captured.context.policy.analysis_settings.live_spacing(captured.context.fighter_kind, 1.).unwrap();
     let context = GameplayContext { gameplay: true, held: true, can_air_attack: true,
         can_control: true, facing: 1., situation: 2,
         status: kirby_assist_core::fighters::native_states::status::FALL,
         ..Default::default() };
-    captured.facts.spacing_observation = Some((context, Some(Opponent {
+    captured.facts.spacing_observation = Some((spacing, context, Some(Opponent {
         id: 8, position: [10., 0.], vulnerable: true, vulnerable_in: Some(0.),
         actionable_in: Some(60.), attack_active: Some(false), ..Default::default()
     })));
@@ -505,7 +506,7 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     captured.provenance.input_tick = 7;
     publication.snapshot.update += 1;
     captured.provenance.id = publication.snapshot;
-    captured.facts.spacing_observation = Some((context, Some(Opponent {
+    captured.facts.spacing_observation = Some((spacing, context, Some(Opponent {
         id: 8, position: [10., 0.], vulnerable: true, vulnerable_in: Some(0.),
         actionable_in: Some(60.), attack_active: Some(false), ..Default::default()
     })));
@@ -540,7 +541,7 @@ fn incoming_grab_request_respects_tech_and_committed_owners_and_retains_hitstop(
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
     let config = Config::default();
-    for blocked in 0..3 {
+    for blocked in 0..4 {
         let (mut state, mut publication) = ready_state();
         let mut captured = snapshot(&config);
         captured.context.policy.grab_dodge_enabled = true;
@@ -556,23 +557,31 @@ fn incoming_grab_request_respects_tech_and_committed_owners_and_retains_hitstop(
             motion: 2, frame: 2., rate: 1., position: [10., 0.], velocity: [0.; 2],
             facing: -1., first: 6, last: 7, reach: 12.,
         });
-        captured.facts.spot_observation = Some((own, targets));
+        captured.facts.spot_observation = Some(([2., 8.], own, targets));
+        if blocked == 3 {
+            captured.context.policy.spacing_held = true;
+            state.delivery.action_owner.set_l_mode_hold(Some(Owner::Spacing));
+            state.delivery.action_owner.select(true, &[Intent {
+                owner: Owner::Spacing, present: true, committed: true,
+            }]);
+        }
         if blocked == 2 {
             state.delivery.action_owner.select(true, &[Intent {
                 owner: Owner::OptionRead, present: true, committed: true,
             }]);
         }
         decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
-        assert_eq!(state.survival.spot_dodge.output().requested, if blocked == 0 { MAPPER_ZR } else { 0 });
+        assert_eq!(state.survival.spot_dodge.output().requested, if matches!(blocked, 0 | 3) { MAPPER_ZR } else { 0 });
         if blocked == 0 {
-            captured.facts.spot_observation = Some((Context { stopped: true, can_spot_dodge: false, ..own }, targets));
+            captured.facts.spot_observation = Some(([2., 8.], Context { stopped: true, can_spot_dodge: false, ..own }, targets));
             state.delivery.raw_tick += 1;
             publication.tick = state.delivery.raw_tick;
             captured.provenance.input_tick = publication.tick;
             publication.snapshot.update += 1;
             captured.provenance.id = publication.snapshot;
             decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
-            assert_eq!(state.survival.spot_dodge.output().requested, MAPPER_ZR);
+            assert_eq!(state.survival.spot_dodge.output().requested, 0);
+            assert_eq!(state.survival.spot_dodge.policy().unwrap().target(), Some(2));
         }
     }
 }
@@ -695,6 +704,9 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
         motion_rate: 1.,
         ..Default::default()
     });
+    // Switching to spacing while its optional sample is unavailable must
+    // not drop the existing shared shield or start a second hold clock.
+    snapshot.context.policy.spacing_held = true;
     snapshot.facts.ledge.guard_ready = true;
     snapshot.facts.ledge.guard_threat = true;
     snapshot.context.guard_clock = Some((
@@ -907,8 +919,8 @@ fn replay_auto_shield_holds_through_imminent_contact() {
         }
     };
     tap(MAPPER_MINUS);
-    // Pages cycle Ledge -> Buttons -> Fighter -> Assistance.
-    for _ in 0..3 {
+    // Follow the live page order from Ledge to Assistance.
+    for _ in 0..MenuSelection::page_position(2) {
         tap(MAPPER_L | MAPPER_ZR);
     }
     for row in MenuSelection::ASSIST_ROWS {

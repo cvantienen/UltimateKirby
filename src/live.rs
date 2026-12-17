@@ -458,6 +458,9 @@ fn initialize_configuration() -> Result<(), String> {
     publish_startup_config(config);
     CONFIG.get().ok_or_else(|| "Configuration publication failed".to_owned())?;
     let _ = PROFILES.set(profiles);
+    for (&kind, tuning) in &sequences.tuning {
+        kirby_assist_core::fighters::fighter_data::publish_reach(kind, Some(tuning));
+    }
     let _ = SEQUENCES.set(Mutex::new(sequences));
     #[cfg(feature = "diagnostic")]
     println!("[kirby_assist] DIAGNOSTIC config: initialization completed");

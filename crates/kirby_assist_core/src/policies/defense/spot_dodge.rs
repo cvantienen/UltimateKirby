@@ -8,6 +8,12 @@ use crate::shared::timing::motion_elapsed;
 // A late/active grab can request defense, but input delivery cannot guarantee escape.
 /// `LOOKAHEAD` is a configuration value used by the Smash runtime.
 pub const LOOKAHEAD: f32 = 6.0;
+
+/// The configured forecast includes the player's startup allowance.
+/// Shift it only for the known controller delay, within the trusted horizon.
+pub fn delivery_lookahead(frames: f32, delay: u8) -> f32 {
+    (frames + f32::from(delay)).min(fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES)
+}
 /// `ESCAPE` is a configuration value used by the Smash runtime.
 pub const ESCAPE: i32 = crate::fighters::native_states::ESCAPE;
 /// Runtime Smash data carried by `Context`.
@@ -30,23 +36,19 @@ pub struct Context {
     /// world-space velocity.
     pub velocity: [f32; 2],
 }
-/// Checks whether ground status.
+/// A Down + Guard report queued during jumpsquat can become an air dodge.
 pub fn ground_status(status: i32) -> bool {
-    crate::policies::reaction_rules::automatic_start_status(status)
-        || status == crate::fighters::native_states::status::JUMP_SQUAT
+    status != crate::fighters::native_states::status::JUMP_SQUAT
+        && crate::policies::reaction_rules::automatic_start_status(status)
 }
-/// Spot defense observes its own grounded startup states independently of
-/// offensive reaction admission, and only follows an already pending ESCAPE.
+
 pub fn observation_status(status: i32, following: bool) -> bool {
     ground_status(status) || status == ESCAPE && following
 }
 
-/// Held shield is not proof of escape readiness. Grounded movement may first
-/// enter guard, but an already guarding fighter needs the native escape term.
-pub fn native_ready(status: i32, escape: bool, guard: bool) -> bool {
-    escape || ground_status(status)
-        && !matches!(status, crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD)
-        && guard
+/// Guard readiness alone does not establish a legal spot dodge.
+pub fn native_ready(status: i32, escape: bool) -> bool {
+    ground_status(status) && escape
 }
 
 // Held shields may have a stationary animation. Only these guard states may
@@ -456,8 +458,10 @@ impl Runtime {
             policy.delivery_tick(tick);
             if let Some((tick, target)) = dodge {
                 policy.attempted_dodge(tick, target);
-                if guard_down {
+                if guard_down && policy.target() == Some(target) {
                     policy.mapped_dodge(tick, target);
+                    // A duplicate mapper poll can precede the next observation.
+                    self.output = policy.output;
                 }
             }
         }
@@ -593,7 +597,6 @@ impl SpotDodge {
     pub fn mapped_dodge(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) {
             self.dodge_delivered = true;
-            self.mark_used(target);
             self.dodge_wait_tick(tick);
             self.output = dodge_output(true);
         }
@@ -692,6 +695,11 @@ impl SpotDodge {
     }
     /// Cancels the pending.
     pub fn cancel_pending(&mut self) {
+        // A submitted edge may still be buffered. Never retry it after
+        // cancellation, even if native success could not be observed.
+        if let Some(id) = self.target.filter(|_| self.dodge_delivered) {
+            self.mark_used(id);
+        }
         self.target = None;
         self.mapped = 0;
         self.last_mapped = None;
@@ -771,7 +779,8 @@ impl SpotDodge {
             return self.output;
         }
         if enabled && c.stopped && valid_ground_context(c) {
-            return self.output;
+            // Keep the target through hitstop without reissuing Down + Guard.
+            return if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
         }
         // A recent native dodge shortens speculative lookahead. Keep
         // imminent grabs eligible, without assuming native invincibility.
@@ -806,7 +815,7 @@ impl SpotDodge {
             },
         );
         self.tracks = tracks;
-        if c.status == ESCAPE {
+        if c.status == ESCAPE && c.situation == crate::fighters::native_states::situation::GROUND {
             if let Some(id) = self.target {
                 if enabled && self.dodge_delivered {
                     self.punish_target = Some(id);

@@ -112,7 +112,14 @@ macro_rules! observation_control_reads {
             _ => false,
         }
     }
-    pub unsafe fn param_float(_: *mut Object, key: u64, _: u64) -> f32 {
+    pub unsafe fn param_float(_: *mut Object, key: u64, field: u64) -> f32 {
+        if key == 0x6e5ec7051 {
+            return match field {
+                0xcf44ba9e5 => 0.3,
+                0xc60e57049 => 0.8,
+                _ => panic!("unexpected walk parameter {field}"),
+            };
+        }
         super::FIGHTER_PARAM_READS.with(|count| count.set(count.get() + 1));
         match key {
             super::native_params::PARAM_AIR_ACCEL_Y => 0.08,

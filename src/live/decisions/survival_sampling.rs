@@ -61,6 +61,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
                 clatter,
             )
     }
+    state.survival.floor_history = p.policy.floor_history;
     let guard_held = state.delivery.last_mapped_guard;
     let prepare_guard = !clatter && tech;
     state.survival.tech_output = state

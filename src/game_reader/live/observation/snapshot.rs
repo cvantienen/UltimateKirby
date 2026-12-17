@@ -86,6 +86,7 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) counter_aim_target: Option<u32>,
     pub(super) guard_clock_source: Option<u32>,
     pub(super) grab_handoff_pending: bool,
+    pub(super) floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
     pub(super) auto_tech_enabled: bool,
     pub(super) fair_pending: bool,
 }
@@ -197,6 +198,7 @@ pub(super) fn snapshot_observation_policy(
                     counter.input_delay = f32::from(config.sequence_input_delay_frames);
                     counter
                 });
+            let analysis_settings = menu.map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind));
             let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
             let counter_held = menu.is_some_and(|menu| menu.counter_held());
             let ledge_acquired = state.combat.ledge_active
@@ -354,18 +356,19 @@ pub(super) fn snapshot_observation_policy(
                 up_b_receipt,
                 rules_ground,
                 simple_starts: rules.map_or([None; 3], |rules| rules.simple_starts()),
-                dodge_lookahead: menu.map_or(kirby_assist_core::policies::spot_dodge::LOOKAHEAD, |menu| {
-                    menu.dodge_lookahead()
-                }),
+                dodge_lookahead: kirby_assist_core::policies::spot_dodge::delivery_lookahead(
+                    analysis_settings.dodge_lookahead(),
+                    config.sequence_input_delay_frames,
+                ),
                 manual_input_epoch: state.delivery.action_owner.physical_inputs().epoch(),
-                analysis_settings: menu
-                    .map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind)),
+                analysis_settings,
                 automatic_limits: menu.map_or([None; 3], |menu| menu.automatic_limits()),
                 dodge_direct_up_b: menu
                     .and_then(|menu| menu.grab_dodge_sequence())
                     .is_none_or(kirby_assist_core::policies::reaction_rules::starts_direct_up_b),
                 want_up_special,
                 ordinary_backup,
+                floor_history: state.survival.floor_history,
                 auto_tech_enabled: menu.map_or(config.controls.auto_tech,
                     |m| m.auto_tech(config.controls.auto_tech)),
                 fair_pending: !automatic_suspended
@@ -376,10 +379,13 @@ pub(super) fn snapshot_observation_policy(
                 reflect_allowed: !automatic_suspended
                     && state.delivery.action_owner.allows(Owner::Reflect),
                 counter_allowed: counter_held && state.delivery.action_owner.allows(Owner::Counter),
-                counter_aim_target: menu.filter(|m| m.counter_held()
-                    && m.fighter_tuning(fighter_kind)
-                        .get(kirby_assist_core::fighters::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION) == 1.)
-                    .and_then(|_| state.combat.counter.policy().aim_target()),
+                counter_aim_target: if counter_held && analysis_settings
+                    .get(kirby_assist_core::fighters::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION) == 1.
+                {
+                    state.combat.counter.policy().aim_target()
+                } else {
+                    None
+                },
                 self_shielded: state.delivery.action_owner.policy_inputs().shield_held()
                     || matches!(
                         native_status,

@@ -88,7 +88,8 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
     let own = GameplayContext { gameplay: true, situation: situation::AIR, status: status::FALL,
         facing: 1., can_air_attack: true, can_control: true, ..Default::default() };
     let enemy = Some(Opponent { id: 2, position: [10., 0.], vulnerable: true,
-        vulnerable_in: Some(0.), actionable_in: Some(120.), ..Default::default() });
+        vulnerable_in: Some(0.), actionable_in: Some(120.), attack_active: Some(false),
+        ..Default::default() });
     let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default() };
     let attack = spacing.sample(1, true, config, own, enemy);
@@ -160,6 +161,23 @@ fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() 
 }
 
 #[test]
+fn duplicate_delivery_poll_is_neutral_until_native_dodge() {
+    use kirby_assist_core::policies::spot_dodge::{delivery_lookahead, Runtime};
+    assert_eq!(delivery_lookahead(5., 2), 7.);
+    assert_eq!(delivery_lookahead(6., 12), 8.);
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|d| d.sample(true, context(0.), roster(target())));
+    runtime.acknowledge_dodge(1, false, None, Some((1, target().id)));
+    assert_eq!(runtime.output().requested, MAPPER_ZR);
+    runtime.acknowledge_dodge(2, true, None, Some((2, target().id)));
+    assert_eq!(runtime.output().requested, 0);
+    assert_eq!(runtime.output().stick, Some([0.; 2]));
+    assert!(!runtime.policy().unwrap().punish_pending());
+    runtime.evaluate(|d| d.sample(true, Context { status: ESCAPE, ..context(1.) }, roster(target())));
+    assert!(runtime.policy().unwrap().punish_pending());
+}
+
+#[test]
 fn unrelated_native_dodge_does_not_authorize_a_grab_punish() {
     let mut tool = SpotDodge::default();
     assert_eq!(tool.sample(true, context(1.), roster(target())).requested, MAPPER_ZR);
@@ -174,7 +192,7 @@ fn unrelated_native_dodge_does_not_authorize_a_grab_punish() {
 }
 
 #[test]
-fn grounded_jumpsquat_requires_native_spot_dodge_readiness() {
+fn jump_startup_never_buffers_down_guard() {
     for ready in [false, true] {
         let mut tool = SpotDodge::default();
         let out = tool.sample(true, Context {
@@ -182,10 +200,7 @@ fn grounded_jumpsquat_requires_native_spot_dodge_readiness() {
             can_spot_dodge: ready,
             ..context(0.0)
         }, roster(Target { frame: 5.0, ..target() }));
-        assert_eq!(out.requested, if ready { MAPPER_ZR } else { 0 });
-        if !ready {
-            assert_eq!(out, ControllerOutput::default());
-        }
+        assert_eq!(out, ControllerOutput::default());
     }
 }
 
@@ -440,8 +455,8 @@ fn duplicate_polls_and_stop_do_not_spend_delivery_lifetime_or_repeat_attempts() 
                     ..context(0.0)
                 },
                 roster(target())
-            ),
-            out
+            ).requested,
+            0
         );
     }
     let neutral = tool.sample(true, context(1.0), roster(target()));
@@ -676,12 +691,11 @@ fn pending_shield_dodge_holds_through_hitstop_but_releases_on_air() {
         ..context(0.0)
     };
     let mut dodge = SpotDodge::default();
-    let initial = dodge.sample(true, c, roster(target()));
+    assert_eq!(dodge.sample(true, c, roster(target())).requested, MAPPER_ZR);
     for _ in 0..12 {
-        assert_eq!(
-            dodge.sample(true, Context { stopped: true, ..c }, roster(target())),
-            initial
-        );
+        let paused = dodge.sample(true, Context { stopped: true, ..c }, roster(target()));
+        assert_eq!(paused.requested, 0);
+        assert_eq!(dodge.target(), Some(target().id));
     }
     assert_eq!(
         dodge.sample(
@@ -1145,21 +1159,20 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
 }
 
 #[test]
-fn native_collection_admits_jump_startup_but_never_assumes_guard_is_ready() {
+fn native_collection_requires_ground_escape_and_rejects_jump_startup() {
     use kirby_assist_core::policies::spot_dodge::{native_ready, observation_status};
     use kirby_assist_core::fighters::native_states::{status, GUARD, GUARD_ON};
-    assert!(observation_status(status::JUMP_SQUAT, false));
+    assert!(!observation_status(status::JUMP_SQUAT, false));
     assert!(!observation_status(ESCAPE, false));
     assert!(observation_status(ESCAPE, true));
     assert!(!observation_status(status::DAMAGE, true));
     for shield in [GUARD_ON, GUARD] {
-        assert!(!native_ready(shield, false, true));
-        assert!(!native_ready(shield, false, false));
-        assert!(native_ready(shield, true, false));
+        assert!(!native_ready(shield, false));
+        assert!(native_ready(shield, true));
     }
-    assert!(native_ready(status::WAIT, false, true));
-    assert!(native_ready(status::JUMP_SQUAT, true, false));
-    assert!(!native_ready(status::WAIT, false, false));
+    assert!(native_ready(status::WAIT, true));
+    assert!(!native_ready(status::JUMP_SQUAT, true));
+    assert!(!native_ready(status::WAIT, false));
 }
 
 #[test]

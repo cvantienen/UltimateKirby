@@ -480,7 +480,7 @@ fn copied_motion_forecast_matches_existing_sweep_and_adds_hitstop_once() {
     .map(|frames| frames + 2.);
     assert!(expected.is_some());
     assert_eq!(
-        motion.predicted_contact(5., body, |ray| crosses_plane(&ray, 1, 0.)),
+        motion.predicted_contact(5., body, 0., |ray| crosses_plane(&ray, 1, 0.)),
         expected
     );
     let invalid = NativeTechMotion {
@@ -488,7 +488,7 @@ fn copied_motion_forecast_matches_existing_sweep_and_adds_hitstop_once() {
         ..motion
     };
     assert_eq!(
-        invalid.predicted_contact(5., body, |_| panic!("invalid motion must not query stage")),
+        invalid.predicted_contact(5., body, 0., |_| panic!("invalid motion must not query stage")),
         None
     );
     let disabled = NativeTechMotion {
@@ -496,9 +496,27 @@ fn copied_motion_forecast_matches_existing_sweep_and_adds_hitstop_once() {
         ..motion
     };
     assert_eq!(
-        disabled.predicted_contact(5., body, |_| panic!(
+        disabled.predicted_contact(5., body, 0., |_| panic!(
             "disabled surfaces must not query stage"
         )),
         None
     );
+}
+
+#[test]
+fn acceleration_advances_floor_deadline_without_moving_wall_probes() {
+    let motion = NativeTechMotion {
+        position: [0., 6.], current_velocity: [1., -0.8], reserved_velocity: None,
+        remaining_stop: 0, surfaces_enabled: [true, false, false],
+    };
+    let floor = |a| motion.predicted_contact(5., Body::default(), a, |r| crosses_plane(&r, 1, 0.));
+    assert_eq!(floor(0.), None);
+    assert!(floor(-0.2).is_some());
+    let wall = NativeTechMotion { surfaces_enabled: [false, true, false], ..motion };
+    let probes = |a| {
+        let mut rays = Vec::new();
+        wall.predicted_contact(5., Body::default(), a, |r| { rays.push((r.origin, r.delta)); false });
+        rays
+    };
+    assert_eq!(probes(0.), probes(-0.2));
 }

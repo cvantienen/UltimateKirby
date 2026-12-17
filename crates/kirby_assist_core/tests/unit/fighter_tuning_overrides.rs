@@ -3,6 +3,9 @@ use crate::sequence_config::{persist, Catalog};
 #[test]
 fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let mut tuning = Tuning::default();
+    tuning.set("auto_spacing_margin", "1.5").unwrap();
+    tuning.set("auto_spacing_aggression", "75").unwrap();
+    tuning.set("auto_spacing_poke", "2").unwrap();
     tuning.set("auto_spacing_air_retreat_stick", "0").unwrap();
     tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
     tuning.set("auto_spacing_retreat_forecast", "6.5").unwrap();
@@ -11,6 +14,7 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let loaded = catalog.tuning[&crate::fighters::fighter_kinds::KIRBY];
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
+    assert_eq!((config.margin, config.pressure, config.poke), (1.5, 0.75, 2));
     assert_eq!(config.air_retreat_stick, 0.);
     assert_eq!(config.engagement_height, 7.5);
     assert_eq!(config.escape_frames, 6.5);
@@ -33,7 +37,7 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let body = panel.body.join("\n");
     assert!(!body.contains("Spacing: legacy ground retreat"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
-    assert!(body.contains("Spacing: air retreat forecast: 6.5 frames"), "{body}");
+    assert!(body.contains("Spacing: retreat forecast: 6.5 frames"), "{body}");
     assert!(body.contains("Spacing: estimated cross-axis coverage (units): 7.5"), "{body}");
 }
 

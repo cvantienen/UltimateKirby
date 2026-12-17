@@ -209,9 +209,11 @@ pub(super) fn sample_defensive_guard(
         && !clatter
         && state.combat.ledge.output().requested == 0
         && state.combat.reactions.output().owned == 0
+        && state.survival.oos.output().owned == 0
+        && state.survival.spot_dodge.output().owned == 0
         && state.combat.trump_output.owned == 0;
-    let spacing_held = p.policy.spacing_held;
-    let guard_threat = if spacing_held { c.spacing_requires_guard } else { guard_threat };
+    // One shared ground assessment and one guard clock for every mode.
+    // A missing optional spacing sample must never erase a live threat.
     let guard_eligible = defense_eligible && guard_ready;
     state.survival.autopilot_guarding = state
         .survival

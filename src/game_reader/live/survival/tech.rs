@@ -64,7 +64,10 @@ pub(super) unsafe fn assess_tech(
     input_delay: f32,
     stopped: bool,
     body: Body,
+    history: &mut kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
 ) -> TechAssessment {
+    // An interrupted forecast cannot contribute acceleration to a later hit.
+    let mut previous = core::mem::take(history);
     let status = reads.status_kind(object);
     let situation = reads.situation_kind(object);
     if !enabled {
@@ -235,7 +238,21 @@ pub(super) unsafe fn assess_tech(
         remaining_stop,
         surfaces_enabled: [floor_enabled, wall_enabled, ceiling_enabled],
     };
-    let contact_in = native_motion.predicted_contact(horizon, body.scaled(reads.scale(object)), |probe| {
+    let acceleration = if floor_enabled && !stopped && current_velocity[1] < 0. {
+        let acceleration = previous.sample(kirby_assist_core::shared::survival::tech_prediction::FloorMotionSample {
+            object: game::battle_object_id(object),
+            status,
+            motion: reads.motion_kind(object),
+            frame: reads.motion_frame(object),
+            rate: reads.motion_rate(object),
+            vy: current_velocity[1],
+        });
+        *history = previous;
+        acceleration
+    } else {
+        0.
+    };
+    let contact_in = native_motion.predicted_contact(horizon, body.scaled(reads.scale(object)), acceleration, |probe| {
         let origin = game::Vector2 { x: probe.origin[0], y: probe.origin[1] };
         let delta = game::Vector2 { x: probe.delta[0], y: probe.delta[1] };
         game::ray_check(object, &origin, &delta, probe.passable) != 0

@@ -144,6 +144,7 @@ pub(super) struct CombatState {
 pub(super) struct SurvivalState {
     /// Collision-timed auto-tech scheduler with mapper acknowledgment.
     pub(super) tech_input: Option<TechInput>,
+    pub(super) floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
     /// Current tech scheduler output before mapper acknowledgment.
     pub(super) tech_output: TechOutput,
     /// SDI state machine for the active victim hitstop.
@@ -271,7 +272,8 @@ impl State {
 
     /// Cancels pending actions except those owned by the selected priority owner.
     pub(super) fn cancel_non_owner(&mut self, keep: Option<Owner>) {
-        let plan = self.lifecycle_modes().preemption(keep);
+        let modes = self.lifecycle_modes();
+        let plan = modes.preemption(keep);
         if keep != Some(Owner::Reflect) {
             self.combat.reflector.cancel();
         }
@@ -299,7 +301,7 @@ impl State {
             }
         }
         if keep != Some(Owner::RollRead)
-            && !(keep == Some(Owner::Spacing) && self.lifecycle_modes().spacing_held
+            && !(keep == Some(Owner::Spacing) && modes.spacing_held
                 && self.delivery.action_owner.current_owner() == Some(Owner::RollRead))
         {
             self.combat.reactions.suspend();
@@ -338,7 +340,7 @@ impl State {
             self.survival.spot_dodge.preempt(plan.keep_dodge_defense);
         }
         if !plan.keep_spacing {
-            if self.lifecycle_modes().spacing_held {
+            if modes.spacing_held {
                 self.combat.spacing.suspend_for_manual();
             } else {
                 self.combat.spacing.reset();
@@ -412,6 +414,7 @@ impl State {
             },
             survival: SurvivalState {
                 tech_input: None,
+                floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory::new(),
                 tech_output: TechOutput {
                     press: false,
                     owns_guard: false,
@@ -450,6 +453,7 @@ impl State {
         self.delivery.mash_stick = None;
         self.delivery.request_seen = None;
         self.survival.oos.reset();
+        self.survival.floor_history = Default::default();
         self.survival.tech_output = TechOutput::default();
         self.combat.posture_target = None;
         self.combat.posture_side_aliases = Default::default();
@@ -547,6 +551,7 @@ impl State {
         self.session_route.observation_setup.clear();
         self.delivery.policy = None;
         self.delivery.animation_clock = None;
+        self.survival.floor_history = Default::default();
         self.survival.tech_input = None;
         self.delivery.last_mapped_guard = false;
         self.delivery.last_mapped_stick = None;

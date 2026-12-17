@@ -271,6 +271,44 @@ static FIGHTERS: OnceLock<Result<Vec<FighterData>, String>> = OnceLock::new();
 /// Lazily derived grab startup, active-window, and reach data.
 static GRAB_FACTS: OnceLock<Vec<GrabFacts>> = OnceLock::new();
 
+// Publish only the validated range, so a settings save cannot stall or erase a threat.
+use std::sync::atomic::{AtomicU32, Ordering};
+const KIND_COUNT: usize = crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT as usize;
+static POKE_REACH: [AtomicU32; KIND_COUNT] = [const { AtomicU32::new(0) }; KIND_COUNT];
+static GRAB_REACH: [AtomicU32; KIND_COUNT] = [const { AtomicU32::new(0) }; KIND_COUNT];
+
+pub fn publish_reach(kind: i32, tuning: Option<&crate::fighters::fighter_tuning::Tuning>) {
+    if let Some(slot) = GRAB_REACH.get(kind as usize) {
+        let reach = tuning.and_then(|t| t.0[crate::fighters::fighter_tuning::GRAB_RANGE])
+            .filter(|v| v.is_finite() && *v > 0.).unwrap_or(0.);
+        slot.store(reach.to_bits(), Ordering::Relaxed);
+        let poke = tuning.and_then(|t| t.0[crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE])
+            .filter(|v| v.is_finite() && *v > 0.).unwrap_or(0.);
+        POKE_REACH[kind as usize].store(poke.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// A normal-size estimate, never a claim about an unobserved hitbox.
+/// Disabling a fighter's own spacing attacks does not remove them as a threat.
+pub fn spacing_reach(kind: i32, status: i32, facing_us: bool) -> f32 {
+    let poke = POKE_REACH.get(kind as usize)
+        .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
+        .filter(|v| *v > 0.)
+        .unwrap_or(crate::policies::auto_spacing::Config::BASE.engagement_range);
+    let grab_status = if GRAB_STATUSES.contains(&status) { status } else { STATUS_GRAB };
+    let grab = ordinary_grab(kind, grab_status).and_then(|data| data.reach);
+    if facing_us || grab_status != STATUS_GRAB {
+        poke.max(incoming_grab_reach(kind, grab).unwrap_or(0.))
+    } else {
+        poke
+    }
+}
+
+pub fn incoming_grab_reach(kind: i32, fallback: Option<f32>) -> Option<f32> {
+    GRAB_REACH.get(kind as usize).map(|v| f32::from_bits(v.load(Ordering::Relaxed)))
+        .filter(|reach| *reach > 0.).or(fallback)
+}
+
 /// Parses and validates the embedded roster-wide fighter-data catalog.
 fn load_fighters() -> Result<Vec<FighterData>, String> {
     let file: DataFile = serde_json::from_str(DATA_FILE)

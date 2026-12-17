@@ -988,6 +988,21 @@ fn fighter_settings_navigation_wraps_visible_rows() {
 }
 
 #[test]
+fn reflector_meters_require_both_a_fighter_config_and_native_support() {
+    use crate::fighters::fighter_tuning::*;
+    let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
+    menu.y_fighter_kind = crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
+    assert!(!menu.tuning_visible(REFLECT_STARTUP));
+    menu.tuning.0[REFLECT_DEFAULT] = Some(0.);
+    menu.tuning.0[REFLECT_MARGIN] = Some(4.);
+    assert!(menu.tuning_visible(REFLECT_STARTUP));
+    menu.reflect_unavailable = true;
+    assert!((REFLECT_STARTUP..=REFLECT_HALF_DEPTH).all(|i| !menu.tuning_visible(i)));
+    assert_eq!(menu.tuning.0[REFLECT_MARGIN], Some(4.));
+    assert!(menu.tuning_visible(SHIELD_FORECAST));
+}
+
+#[test]
 fn fighter_page_covers_all_available_settings_once() {
     let presets = MenuPresets::EMPTY;
     for kind in [

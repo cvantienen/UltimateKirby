@@ -180,7 +180,6 @@ fn ordinary_grab_defense_starts_from_controllable_ground_states() {
         kirby_assist_core::fighters::native_states::status::RUN,
         kirby_assist_core::fighters::native_states::status::TURN_DASH,
         kirby_assist_core::fighters::native_states::status::TURN_RUN,
-        kirby_assist_core::fighters::native_states::status::JUMP_SQUAT,
         kirby_assist_core::fighters::native_states::status::LANDING_LIGHT,
         kirby_assist_core::fighters::native_states::GUARD_ON,
         kirby_assist_core::fighters::native_states::GUARD,
@@ -194,16 +193,22 @@ fn ordinary_grab_defense_starts_from_controllable_ground_states() {
     }
 }
 #[test]
-fn jump_squat_grab_defense_still_requires_native_escape_readiness() {
+fn jump_startup_cancels_a_ground_request_even_if_escape_stays_enabled() {
     let mut dodge = spot_dodge::SpotDodge::default();
     let mut targets = [None; 8];
     targets[0] = Some(grab());
+    let standing = dodge_context(kirby_assist_core::fighters::native_states::status::WAIT, 0.);
+    assert_eq!(dodge.sample(true, standing, targets).requested, MAPPER_ZR);
     let mut c = dodge_context(kirby_assist_core::fighters::native_states::status::JUMP_SQUAT, 1.);
+    assert_eq!(dodge.sample(true, c, targets).owned, 0);
+    assert!(dodge.target().is_none());
     c.can_spot_dodge = false;
     assert_eq!(dodge.sample(true, c, targets).requested, 0);
     c.can_spot_dodge = true;
     c.frame = 2.;
-    assert_eq!(dodge.sample(true, c, targets).requested & MAPPER_ZR, MAPPER_ZR);
+    assert_eq!(dodge.sample(true, c, targets).owned, 0);
+    c.situation = kirby_assist_core::fighters::native_states::situation::AIR;
+    assert_eq!(dodge.sample(true, c, targets).owned, 0);
 }
 
 #[test]

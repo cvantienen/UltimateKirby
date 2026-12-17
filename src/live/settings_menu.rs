@@ -412,13 +412,6 @@ impl SettingsMenu {
         }
         kirby_assist_core::fighters::auto_counter::Config::for_fighter(kind, selection.tuning)
     }
-    /// Returns configured dodge lookahead or the core default.
-    pub fn dodge_lookahead(&self) -> f32 {
-        self.current()
-            .map_or(kirby_assist_core::policies::spot_dodge::LOOKAHEAD, |s| {
-                s.tuning.dodge_lookahead()
-            })
-    }
     /// Returns resolved rules only when they contain enabled menu controls.
     pub fn rule_config(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         if !self.scoped()?.roll_rules {
@@ -745,6 +738,16 @@ impl SettingsMenu {
             selection.reset_inputs();
         }
     }
+    /// Manual walking only reads movement fields. Fighter profiles change
+    /// identity and grab data, so startup movement is safe during a switch.
+    pub fn walk_settings<'a>(&'a self, kind: Option<i32>, startup: &'a AssistSettings) -> &'a AssistSettings {
+        if self.scope && self.kind == kind {
+            self.resolved.settings.as_ref().unwrap_or(startup)
+        } else {
+            startup
+        }
+    }
+
     /// Returns scoped resolved settings when available, otherwise applies startup settings.
     pub fn settings(&self, kind: Option<i32>, startup: &AssistSettings) -> AssistSettings {
         if self.scope && self.kind == kind {

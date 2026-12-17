@@ -137,6 +137,10 @@ mod game_reader {
         read();
         (*o).position[2]
     }
+    pub unsafe fn fighter_attack_active(o: *mut Object) -> Option<bool> {
+        read();
+        Some((*o).attacks)
+    }
     pub unsafe fn attack_active(o: *mut Object, _: i32, _: bool) -> bool {
         read();
         (*o).attacks

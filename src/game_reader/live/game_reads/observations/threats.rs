@@ -92,7 +92,7 @@ unsafe fn object_has_active_hitbox_threat(
         let Some(envelope) = scan.envelope.scaled_body(own_scale) else {
             return warning(true);
         };
-        let scale = *scale.get_or_insert_with(|| game::scale(enemy));
+        let scale = *scale.get_or_insert_with(|| scan.reads.scale(enemy));
         let Some(hitbox) = super::super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
         else {
             result = result.merge(warning(scan.nearby_warning));

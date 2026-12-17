@@ -19,6 +19,7 @@ struct AttackScan {
 /// # Safety
 /// `enemy` must be a live fighter, weapon or item with valid native attack geometry.
 unsafe fn active_threat(
+    reads: &super::frame::FrameReads,
     enemy: *mut game::Object,
     situation: i32,
     origin: [f32; 3],
@@ -54,7 +55,7 @@ unsafe fn active_threat(
         }
         // Hostile source identity and damaging geometry establish an incoming
         // attack. Do not gate specials on the unverified native `direct` byte.
-        let scale = *scale.get_or_insert_with(|| game::scale(enemy));
+        let scale = *scale.get_or_insert_with(|| reads.scale(enemy));
         let Some(hitbox) = super::hitboxes::world_geometry(enemy, data, scale, enemy_velocity)
         else {
             continue;
@@ -215,6 +216,7 @@ pub(super) unsafe fn observe(
         let scan = if game::fighter_attack_active(enemy) == Some(false) {
             AttackScan::default()
         } else { active_threat(
+            reads,
             enemy,
             situation,
             origin,
@@ -268,6 +270,7 @@ pub(super) unsafe fn observe(
             [reads.speed_x(projectile), reads.speed_y(projectile)]
         };
         if let Some(contact) = active_threat(
+            reads,
             projectile,
             situation,
             origin,

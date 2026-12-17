@@ -121,13 +121,12 @@ pub(super) fn sample_fair(state: &mut State, p: &DecisionSnapshot, c: &Collected
         automatic_suspended,
         ..
     } = *a;
-    let automatic_suspended = automatic_suspended || p.policy.automatic_suspended;
     let fair_allowed = state.delivery.action_owner.allows(Owner::Fair);
     state.combat.fair_output = kirby_followups::fair(
         &mut state.combat.fair_followup,
         kirby_followups::is_kirby(fighter_kind) && config.kirby_fair1_smash
             && state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist()),
-        !automatic_suspended && !clatter && fair_allowed,
+        !automatic_suspended && !p.policy.automatic_suspended && !clatter && fair_allowed,
         fair_context,
         combo_velocity_y,
     );
@@ -143,7 +142,6 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
                 spacing_held,
                 counter_held,
                 dodge_lookahead,
-                analysis_settings,
                 ..
             },
         flags: AutomaticFlags {
@@ -158,7 +156,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
         automatic_suspended,
         ..
     } = *a;
-    if let Some((context, targets)) = spot_observation {
+    if let Some(([padding, height], context, targets)) = spot_observation {
         let allowed = grab_dodge_enabled
             && (!automatic_suspended || spacing_held || counter_held)
             && !clatter
@@ -172,8 +170,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
                 context,
                 targets,
                 dodge_lookahead,
-                analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_PADDING),
-                analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_HEIGHT),
+                padding,
+                height,
             );
             if automatic_suspended || counter_held {
                 spot.suspend_response();

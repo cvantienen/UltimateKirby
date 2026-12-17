@@ -50,12 +50,12 @@ mod takeover_tests {
         let rules = ownership.rules();
         assert!(!rules.admits(Owner::OptionRead));
         assert!(ownership.allows(Owner::OptionRead));
-        assert!(rules.safety_interrupts());
+        assert!(rules.allows(Owner::Safety, Some(Owner::RollRead)));
         assert!(ownership.allows(Owner::Safety));
         assert!(!ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
         ownership.set_counter_hold(true);
         let rules = ownership.rules();
-        assert!(rules.safety_interrupts());
+        assert!(rules.allows(Owner::Safety, Some(Owner::Counter)));
         assert!(rules.admits(Owner::Safety));
         assert!(rules.admits(Owner::Counter));
         assert!(rules.admits(Owner::GrabDodge));

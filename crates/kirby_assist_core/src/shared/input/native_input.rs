@@ -396,10 +396,12 @@ pub fn spacing_controls(
     layout: ControlLayout,
     held: u32,
     requested: u32,
-    _left: [f32; 2],
+    left: [f32; 2],
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
-    spacing_packet(layout, held, requested, [0.; 2], right)
+    // Keep the attack neutral, but allow braking on a confirmed release.
+    let releasing = requested & MAPPER_A == 0 && right == [0.; 2];
+    spacing_packet(layout, held, requested, if releasing { left } else { [0.; 2] }, right)
 }
 
 /// Airborne C-stick aim must not replace the independently requested retreat drift.

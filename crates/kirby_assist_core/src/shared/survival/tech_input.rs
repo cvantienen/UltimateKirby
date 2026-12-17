@@ -19,49 +19,6 @@ pub const MAX_REACTION_REMAINING_FRAMES: f32 = 1200.0;
 /// Holds the MIN TECH COOLDOWN FRAMES value.
 pub const MIN_TECH_COOLDOWN_FRAMES: u16 = 2;
 
-/// Native auto-tech state for the current fighter update.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum NativeTechState {
-    /// The fighter cannot currently perform a passive/tech transition.
-    #[default]
-    Inactive,
-    /// A native passive transition is currently enabled.
-    Opportunity,
-    /// The fighter entered a ground, wall, or ceiling tech status.
-    Succeeded,
-}
-
-/// Classifies native status and transition flags without predicting contact.
-pub fn native_tech_state(
-    status: i32,
-    situation: i32,
-    passive_disabled: bool,
-    floor_enabled: bool,
-    wall_enabled: bool,
-    ceiling_enabled: bool,
-) -> NativeTechState {
-    use crate::fighters::native_states::situation as situation_kind;
-    use crate::fighters::native_states::status as status_kind;
-
-    if (status_kind::PASSIVE..=status_kind::PASSIVE_CEIL).contains(&status) {
-        return NativeTechState::Succeeded;
-    }
-    if passive_disabled || !matches!(situation, situation_kind::GROUND | situation_kind::AIR) {
-        return NativeTechState::Inactive;
-    }
-    if status == status_kind::STOP_WALL && wall_enabled
-        || status == status_kind::STOP_CEIL && ceiling_enabled
-    {
-        return NativeTechState::Opportunity;
-    }
-    let tumble = (status_kind::DAMAGE_FLY..=status_kind::DAMAGE_FALL).contains(&status);
-    if tumble && (floor_enabled || wall_enabled || ceiling_enabled) {
-        NativeTechState::Opportunity
-    } else {
-        NativeTechState::Inactive
-    }
-}
-
 /// Native surface contacts can need a Guard edge even when a ray forecast
 /// missed the collision. Airborne tumble alone is not evidence of contact.
 pub fn native_contact_due(
@@ -81,61 +38,6 @@ pub fn native_contact_due(
             || status == status_kind::STOP_CEIL && ceiling_enabled)
 }
 
-/// Minimal frame-deduplicated shield pulser used by the live adapter.
-#[derive(Default)]
-pub struct FrameTechInput {
-    object: Option<u32>,
-    frame: Option<i64>,
-    output: TechOutput,
-}
-
-impl FrameTechInput {
-    /// Alternates Guard on/off once per controller frame while native tech
-    /// transitions are available. Duplicate callbacks reuse the same output.
-    pub fn sample(
-        &mut self,
-        enabled: bool,
-        object: u32,
-        frame: i64,
-        state: NativeTechState,
-        guard_held: bool,
-    ) -> TechOutput {
-        if self.object != Some(object) || self.frame.is_some_and(|last| frame < last) {
-            *self = Self::default();
-            self.object = Some(object);
-        }
-        if !enabled || state != NativeTechState::Opportunity {
-            self.frame = Some(frame);
-            self.output = TechOutput::default();
-            return self.output;
-        }
-        if self.frame == Some(frame) {
-            return self.output;
-        }
-        self.frame = Some(frame);
-        let press = if self.output.owns_guard {
-            !self.output.press
-        } else {
-            !guard_held
-        };
-        self.output = TechOutput {
-            press,
-            owns_guard: true,
-        };
-        self.output
-    }
-
-    /// Releases any queued Guard ownership immediately.
-    pub fn cancel_request(&mut self) {
-        self.output = TechOutput::default();
-    }
-
-    /// Mapper acknowledgements do not advance the pulse; controller frames do.
-    pub fn mapped_press(&mut self) {}
-
-    /// Human Guard edges are absorbed by the current on/off phase.
-    pub fn mapped_human_guard(&mut self) {}
-}
 /// Sets the upper bound for hitstop observation frames.
 /// Holds the MAX HITSTOP OBSERVATION FRAMES value.
 const MAX_HITSTOP_OBSERVATION_FRAMES: u64 = 120;
@@ -300,7 +202,7 @@ impl TechInput {
     }
 
     /// A fresh edge due by the first movement frame cannot wait behind launch
-    /// DI. Release-only ownership still yields to DI, which releases Guard too.
+    /// DI. A release also owns neutral to prepare a fresh Guard edge.
     pub fn urgent_press(&self) -> bool {
         self.output.press
             && self.last.is_some_and(|c| {
@@ -662,9 +564,6 @@ fn native_arrival_lead(status: i32, window: u16, ganon_window: u16) -> f32 {
     )
 }
 
-#[cfg(test)]
-#[path = "../../../tests/unit/tech_input_frame_pulse.rs"]
-mod frame_pulse_tests;
 #[cfg(test)]
 #[path = "../../../tests/unit/tech_input.rs"]
 mod tests;
