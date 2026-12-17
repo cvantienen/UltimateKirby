@@ -90,6 +90,17 @@ impl Recording {
     pub fn new(max_bytes: usize) -> Result<Self, RecordingError> {
         RecordingBuffer::new(max_bytes, DEFAULT_MAX_RECORDS).map(Self)
     }
+    // Reserve the index inside the configured RAM budget, before callbacks run.
+    pub(super) fn with_ticks(budget: usize) -> Result<Self, RecordingError> {
+        let slots = (budget / 256).min(DEFAULT_MAX_RECORDS as usize);
+        let mut buffer = RecordingBuffer::new(budget - slots * std::mem::size_of::<Option<u32>>(), slots as u64)?;
+        buffer.ticks.try_reserve_exact(slots).map_err(RecordingError::Allocation)?;
+        Ok(Self(buffer))
+    }
+    pub(super) fn record_tick(&mut self, tick: Option<u32>) {
+        if self.ticks.len() < self.ticks.capacity() { self.ticks.push(tick); }
+    }
+    pub(super) fn ticks(&self) -> &[Option<u32>] { &self.ticks }
     pub fn begin(&mut self, sample: &MatchSample) -> Result<(), RecordingError> {
         self.0.begin(sample.generation, sample.captured)
     }
@@ -98,6 +109,23 @@ impl Recording {
     }
     pub fn truncated(&self) -> bool {
         self.0.finish_reason() == Some(FinishReason::Truncated)
+    }
+
+    // Leave room for a complete observation including geometry and query details.
+    pub(super) fn needs_rotation(&self) -> bool {
+        self.metrics.records != 0 && (self.metrics.records >= self.max_records
+            || self.payload_limit - self.bytes().len() < 128 * 1024)
+    }
+
+    pub(super) fn continue_from(&mut self, previous: &Recording) {
+        self.reset();
+        self.0.bytes.resize(HEADER_LEN, 0);
+        self.generation = previous.generation;
+        self.origin = previous.origin;
+        self.last_elapsed = previous.last_elapsed;
+        self.last_update = previous.last_update;
+        self.active = true;
+        self.finalize_header();
     }
 }
 
@@ -314,6 +342,7 @@ pub struct RecordingMetrics {
 pub struct RecordingBuffer {
     bytes: Vec<u8>,
     payload_limit: usize,
+    ticks: Vec<Option<u32>>,
     max_records: u64,
     generation: u64,
     origin: Option<Instant>,
@@ -348,6 +377,7 @@ impl RecordingBuffer {
         Ok(Self {
             bytes,
             payload_limit,
+            ticks: Vec::new(),
             max_records,
             generation: 0,
             origin: None,
@@ -390,6 +420,7 @@ impl RecordingBuffer {
     /// Discards the recording, retaining its allocation, even when active.
     pub fn reset(&mut self) {
         self.bytes.clear();
+        self.ticks.clear();
         self.origin = None;
         self.active = false;
         self.reason = None;
@@ -486,7 +517,7 @@ impl RecordingBuffer {
         if elapsed < self.last_elapsed {
             return Err(RecordingError::TimestampOutOfOrder);
         }
-        if self.metrics.records != 0 && sample.update <= self.last_update {
+        if (self.metrics.records != 0 || self.last_update != 0) && sample.update <= self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
         let length = RECORD_BASE_LEN

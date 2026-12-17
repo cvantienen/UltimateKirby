@@ -31,7 +31,9 @@ pub(crate) const DETAIL_FIGHTERS: usize = 2;
 pub(crate) const OBJECT_CAPACITY: usize = 32;
 pub(crate) const ATTACK_CAPACITY: i32 = 8;
 pub(crate) const AUXILIARY_READ_LIMIT: u32 = 512;
-pub(crate) const RAY_PROBE_LIMIT: u32 = 128;
+// One trump press can require 1 origin + 2 * (100 steps + 6 refinements).
+// Leave space for concurrent ground support and the required tech reserve.
+pub(crate) const RAY_PROBE_LIMIT: u32 = 213 + 18 + REQUIRED_RAY_RESERVE;
 pub(crate) const ATTACK_GEOMETRY_LIMIT: u32 = 32;
 pub(crate) const JOINT_PROBE_LIMIT: u32 = 64;
 pub(crate) const REQUIRED_READ_RESERVE: u32 = 64;

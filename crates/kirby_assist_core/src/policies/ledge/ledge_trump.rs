@@ -35,15 +35,11 @@ pub fn floor_edge_with_limit(
     }
     let preferred = if facing < 0.0 { -1.0 } else { 1.0 };
     let mut nearest: Option<[f32; 2]> = None;
-    for direction in [preferred, -preferred] {
-        for step in 1..=limit {
+    // Search both sides at each distance. A far edge on the facing side
+    // must never exhaust the probe budget before a nearby edge behind us.
+    for step in 1..=limit {
+        for direction in [preferred, -preferred] {
             let distance = step as f32;
-            // A boundary in this next unit interval cannot beat the edge we
-            // already found. Preserve unit-resolution gap detection and facing
-            // tie-breaking; only omit probes that cannot change the result.
-            if nearest.is_some_and(|old| distance - 1.0 >= (old[0] - position[0]).abs()) {
-                break;
-            }
             let probe = [position[0] + direction * distance, position[1]];
             if supported(probe) {
                 continue;
@@ -67,8 +63,8 @@ pub fn floor_edge_with_limit(
             {
                 nearest = Some(edge);
             }
-            break;
         }
+        if nearest.is_some() { break; }
     }
     nearest
 }

@@ -7,7 +7,7 @@ pub(crate) unsafe fn begin(
     index: i32,
     output: *const c_void,
 ) -> RecordingLease {
-    super::recording_pulse(true);
+    let baseline = super::recording_pulse(true);
     let fence = super::recording_packet_fence();
     let physical = fence
         .and_then(|_| controller::local_controller(wrapper, index))
@@ -28,6 +28,7 @@ pub(crate) unsafe fn begin(
             )
         });
     RecordingLease {
+        baseline,
         index,
         output,
         physical,
@@ -50,6 +51,7 @@ pub(crate) fn mapped_state(mapped: MappedInputs) -> super::recording::Controller
 
 /// Copies final mapper output after the native mapper has returned.
 pub(crate) struct RecordingLease {
+    pub(crate) baseline: Option<(super::sampling::MatchSample, u32)>,
     index: i32,
     output: *const c_void,
     physical: Option<(Instant, super::recording::ControllerState)>,

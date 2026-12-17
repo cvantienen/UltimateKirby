@@ -63,13 +63,15 @@ fn atomic_queue_exhaustion_reports_unlocated_lower_bound() {
 #[test]
 fn configured_budget_is_the_reserved_payload_limit() {
     for mib in [1, 18, 24] {
-        let buffer = configured_buffer(mib).unwrap();
-        assert_eq!(buffer.payload_limit(), mib as usize * 1024 * 1024);
+        let (buffer, spare) = configured_buffers(mib).unwrap();
+        let bytes = mib as usize * 1024 * 1024;
+        let index = (bytes / 2 / 256) * std::mem::size_of::<Option<u32>>();
+        assert_eq!(buffer.payload_limit() + spare.payload_limit() + 2 * index, bytes);
         assert!(buffer.allocated_capacity() >= buffer.payload_limit());
         assert!(buffer.allocated_capacity() <= buffer.payload_limit() + 4096);
     }
-    assert!(configured_buffer(0).is_err());
-    assert!(configured_buffer(25).is_err());
+    assert!(configured_buffers(0).is_err());
+    assert!(configured_buffers(25).is_err());
 }
 
 fn query(now: Instant, update: u64) -> super::super::recording::QueryObservation {
@@ -228,4 +230,136 @@ fn identity_only_fighters_count_as_incomplete_only_during_combat() {
     let quality = state.status().quality.unwrap();
     assert_eq!(quality.metrics.missing_fighters, 0);
     assert_eq!(quality.incomplete_fighters, 1);
+}
+
+#[test]
+fn rollover_preserves_timeline_and_retries_without_overwriting_live_data() {
+    let now = Instant::now();
+    let start = now - Duration::from_millis(2);
+    let mut state = State::new(Recording::new(4096).unwrap(), start);
+    state.spare = Some(Recording::new(4096).unwrap());
+    state.streaming = true;
+    state.observe(sample(start, 7, 1), start);
+    state.observe(sample(now, 7, 2), now);
+    let first = state.take_job(now, true).unwrap();
+    assert!(state.writing_quality.unwrap().continues);
+    let bytes = first.bytes().to_vec();
+    state.complete(first, Err(SaveError::Io(std::io::ErrorKind::Interrupted.into())));
+    state.observe(sample(now, 7, 3), now);
+    assert!(state.take_job(now, true).is_none());
+    let retry = state.take_job(now + Duration::from_secs(6), true).unwrap();
+    assert_eq!(retry.bytes(), bytes);
+    state.complete(retry, Ok(()));
+    state.ended(now);
+    let last = state.take_job(now + SAVE_GRACE, false).unwrap();
+    let quality = state.writing_quality.unwrap();
+    assert_eq!(quality.part, 2);
+    assert!(!quality.continues);
+    assert_eq!(last.metrics().records, 2);
+    assert_eq!(last.metrics().omitted_callbacks, 0);
+    assert_eq!(last.captured_duration(), Duration::from_millis(2));
+    assert_eq!(&last.bytes()[80..88], &2u64.to_le_bytes());
+    assert_eq!(&last.bytes()[88..96], &3u64.to_le_bytes());
+    assert!(quality_report(last.bytes(), quality).contains("framing_valid=true"));
+    state.observe(sample(now, 8, 1), now);
+    state.complete(last, Ok(()));
+    assert_eq!(state.buffer.as_ref().unwrap().generation(), Some(8));
+    assert_eq!(state.status().records, 1);
+}
+
+#[test]
+fn busy_writer_recovers_next_match_and_reports_missed_opening() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.spare = Some(Recording::new(4096).unwrap());
+    state.streaming = true;
+    state.observe(sample(now, 1, 1), now);
+    state.ended(now);
+    let first = state.take_job(now + SAVE_GRACE, false).unwrap();
+    state.observe(sample(now, 2, 1), now);
+    state.ended(now);
+    let mut opening = sample(now, 3, 1);
+    opening.local = super::super::recording::NO_LOCAL_FIGHTER;
+    state.observe(opening, now);
+    assert_eq!(state.capture_action(&opening), CaptureAction::Retry);
+    state.complete(first, Ok(()));
+    opening.update = 2;
+    state.observe(opening, now);
+    assert_eq!(state.capture_action(&opening), CaptureAction::Enrich);
+    assert_eq!(state.status().quality.unwrap().metrics.omitted_callbacks, 1);
+    let second = state.take_job(now, true).unwrap();
+    assert_eq!(second.generation(), Some(2));
+    state.complete(second, Ok(()));
+    assert_eq!(state.buffer.as_ref().unwrap().generation(), Some(3));
+}
+
+#[test]
+fn global_counter_requires_supported_build_and_valid_base() {
+    assert_eq!(frame_clock::address(b"13.0.5", 0x1000), Some(0x52e9b44));
+    assert_eq!(frame_clock::address(b"13.0.4", 0x1000), None);
+    assert_eq!(frame_clock::address(b"13.0.5", 0), None);
+    assert_eq!(frame_clock::address(b"13.0.5", 3), None);
+    assert_eq!(frame_clock::address(b"13.0.5", usize::MAX & !4095), None);
+}
+
+#[test]
+fn global_counter_warms_up_deduplicates_and_falls_back() {
+    let mut clock = frame_clock::Clock::new();
+    let base = Instant::now();
+    let at = |ms| base + Duration::from_millis(ms);
+    for i in 0..4 {
+        assert_eq!(clock.poll(Some(i), at(i as u64 * 17)), None);
+        assert_eq!(clock.poll(Some(i), at(i as u64 * 17 + 2)), None);
+    }
+    assert_eq!(clock.poll(Some(4), at(68)), Some(4));
+    assert!(!clock.duplicate(4));
+    assert_eq!(clock.poll(Some(4), at(69)), Some(4));
+    clock.commit(4);
+    assert!(clock.duplicate(4));
+    assert_eq!(clock.poll(Some(7), at(119)), Some(7));
+    assert!(!clock.duplicate(7));
+    assert_eq!(clock.poll(Some(7), at(160)), None);
+    assert_eq!(clock.poll(None, at(170)), None);
+    for i in 0..5 {
+        let raw = (u32::MAX - 2).wrapping_add(i);
+        assert_eq!(clock.poll(Some(raw), at(180 + i as u64 * 16)), (i == 4).then_some(raw));
+    }
+    assert_eq!(clock.poll(Some(0), at(260)), None);
+    assert_eq!(clock.poll(Some(1), at(261)), None);
+}
+
+#[test]
+fn counter_index_keeps_fallback_gaps_and_resets_with_buffer() {
+    let mut buffer = Recording::with_ticks(512 * 1024).unwrap();
+    let now = Instant::now();
+    buffer.begin(&sample(now, 1, 1)).unwrap();
+    for (i, tick) in [None, Some(u32::MAX), Some(0), Some(3), None, Some(1)].into_iter().enumerate() {
+        buffer.append(&sample(now, 1, i as u64 + 1)).unwrap();
+        buffer.record_tick(tick);
+    }
+    assert_eq!(buffer.ticks().len() as u64, buffer.metrics().records);
+    let mut report = String::new();
+    append_ticks(&mut report, buffer.ticks());
+    assert!(report.contains("global_counter_by_record=-,4294967295,0,3,-,1"));
+    assert!(report.contains("fallback_records=2"));
+    buffer.reset();
+    assert!(buffer.ticks().is_empty());
+}
+
+#[test]
+fn counter_gap_across_rotation_is_charged_once_and_fallback_breaks_continuity() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::with_ticks(4096).unwrap(), now);
+    state.spare = Some(Recording::with_ticks(4096).unwrap());
+    for (i, tick) in [Some(u32::MAX), Some(2), None, Some(100)].into_iter().enumerate() {
+        state.observe(sample(now, 1, i as u64 + 1), now);
+        state.record_tick(tick);
+    }
+    let (first, quality) = state.queued.as_ref().unwrap();
+    assert_eq!(quality.skipped_ticks, 0);
+    assert_eq!(first.ticks(), &[Some(u32::MAX)]);
+    let last = state.buffer.as_ref().unwrap();
+    assert_eq!(last.ticks(), &[Some(2), None, Some(100)]);
+    let report = quality_report(last.bytes(), state.match_quality().unwrap());
+    assert!(report.contains("global_counter_skipped=2"));
 }

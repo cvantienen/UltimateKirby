@@ -14,7 +14,7 @@ mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 include!("support/native_observation_fixture.rs");
-observation_fixture!(stop { hit_status: u64 = 0, normal_hit_frame: f32 = 0. } floor {});
+observation_fixture!(stop { hit_status: u64 = 0, normal_hit_frame: f32 = 0. } floor { narrow_platform: bool = false });
 mod game_reader {
     pub mod recording {
         pub use crate::recording::MatchResult;
@@ -71,11 +71,12 @@ mod game_reader {
     }
     observation_control_reads!();
     pub unsafe fn ray_check(
-        _: *mut Object,
+        object: *mut Object,
         from: *const Vector2,
         delta: *const Vector2,
         _: bool,
     ) -> u64 {
+        if actor(object).narrow_platform && (4.0..=7.0).contains(&(*from).x) { return 0; }
         u64::from((*delta).y < 0. && (*from).y >= 0. && (*from).y + (*delta).y <= 0.)
     }
     pub unsafe fn is_link(_: *mut Object, slot: i32) -> bool {
@@ -304,4 +305,16 @@ fn ledge_selection_uses_the_current_pass_roster_after_session_roster_changes() {
     };
     assert_eq!(target.map(|t| t.id), Some(2));
     assert!(!unsafe { reads.hostile_to(own.object(), u64::MAX) });
+}
+
+#[test]
+fn ground_movement_rejects_a_gap_even_if_the_destination_is_supported() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    own.narrow_platform = true;
+    unsafe {
+        assert_eq!(observations::ground_support(own.object(), [0., 0.], 3.), [true, false]);
+        assert_eq!(observations::ground_support(own.object(), [10., 0.], -3.), [false, true]);
+        assert_eq!(observations::ground_support(own.object(), [0., 0.], f32::NAN), [false; 2]);
+    }
 }

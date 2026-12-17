@@ -178,7 +178,6 @@ unsafe fn scan_incoming_fighter_attack(
         if unsafe { should_skip_attack_source(reads, enemy, id, team) } {
             continue;
         }
-        // Skip targets that are outside the attack scan range.
         let target = [reads.pos_x(enemy), reads.pos_y(enemy)];
         let stopped = reads.is_stop(enemy);
         let target_velocity = if stopped {
@@ -203,7 +202,9 @@ unsafe fn scan_incoming_fighter_attack(
         }
         // Active geometry may be far from its owner's root (disjoints/articles).
         let mut observed_active = false;
-        let observed = object_has_active_hitbox_threat(
+        let observed = if fighter && game::fighter_attack_active(enemy) == Some(false) {
+            IncomingAssessment::Clear
+        } else { object_has_active_hitbox_threat(
             enemy,
             target_velocity,
             &mut HitboxScan {
@@ -222,7 +223,7 @@ unsafe fn scan_incoming_fighter_attack(
                     player, attacker, active_envelope,
                 ).is_some(),
             },
-        );
+        ) };
         let observed = match observed {
             IncomingAssessment::ObservedGeometry { time, hit, .. } => IncomingAssessment::ObservedGeometry { source: Some(id), time, hit },
             IncomingAssessment::WarningOnly { requires_guard, .. } => IncomingAssessment::WarningOnly { source: Some(id), requires_guard },

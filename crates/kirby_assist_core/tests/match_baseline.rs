@@ -271,6 +271,7 @@ mod game_reader {
         pub fn ended() {}
     }
     pub mod battle_capture {
+        pub fn counter() -> Option<u32> { Some(77) }
         pub unsafe fn current(sample: &super::sampling::MatchSample) -> bool {
             super::coordinator::packet_fence().is_some_and(|(generation, _, _)| generation == sample.generation)
                 && crate::live::observations::recording_active() == Some(true)
@@ -653,7 +654,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
         .next()
         .unwrap();
     assert!(
-        mapper.find("game::sample_mapper(wrapper, index)").unwrap()
+        mapper.find("game::sample_mapper(wrapper, index, capture.baseline.as_ref())").unwrap()
             < mapper
                 .find("mapper::prepare_poll(wrapper, index")
                 .unwrap()
@@ -939,18 +940,20 @@ fn optional_edge_probe_exhaustion_preserves_combat_and_reserves_required_probes(
     let delta = native::Vector2 { x: 0., y: -6. };
     {
         let optional = game_reader::queries::OptionalProbeLease::acquire();
-        for x in 0..96 {
+        let limit = game_reader::capture_profile::RAY_PROBE_LIMIT
+            - game_reader::capture_profile::REQUIRED_RAY_RESERVE;
+        for x in 0..limit {
             let origin = native::Vector2 { x: x as f32, y: 2. };
             unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
         }
         let before = READS.with(|r| r.borrow().len());
-        let origin = native::Vector2 { x: 97., y: 2. };
+        let origin = native::Vector2 { x: limit as f32, y: 2. };
         assert_eq!(unsafe { game_reader::queries::ray_check(object, &origin, &delta, true) }, 0);
         assert_eq!(READS.with(|r| r.borrow().len()), before);
         assert!(!optional.complete());
         assert!(game_reader::cached::complete());
     }
-    let origin = native::Vector2 { x: 98., y: 2. };
+    let origin = native::Vector2 { x: 300., y: 2. };
     unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
     assert!(game_reader::cached::complete());
     assert!(unsafe { game_reader::queries::param_float(object, 1, 0) }.is_finite());
@@ -967,7 +970,7 @@ fn capture_budget_reuses_exact_queries_and_rejects_exhausted_probes_without_nati
     let _sample = game_reader::cached::SampleLease::install(Some(sample));
     let _capture = game_reader::queries::CaptureLease::acquire();
     let delta = native::Vector2 { x: 0., y: -6. };
-    for x in 0..128 {
+    for x in 0..game_reader::capture_profile::RAY_PROBE_LIMIT {
         let origin = native::Vector2 { x: x as f32, y: 2. };
         unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
     }
@@ -975,7 +978,7 @@ fn capture_budget_reuses_exact_queries_and_rejects_exhausted_probes_without_nati
     let origin = native::Vector2 { x: 0., y: 2. };
     unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
     assert_eq!(READS.with(|r| r.borrow().iter().filter(|name| **name == "ray_check").count()), before);
-    let exhausted = native::Vector2 { x: 129., y: 2. };
+    let exhausted = native::Vector2 { x: game_reader::capture_profile::RAY_PROBE_LIMIT as f32, y: 2. };
     assert_eq!(unsafe { game_reader::queries::ray_check(object, &exhausted, &delta, true) }, 0);
     assert_eq!(READS.with(|r| r.borrow().iter().filter(|name| **name == "ray_check").count()), before);
     assert!(!game_reader::cached::complete());
@@ -1541,8 +1544,8 @@ fn recording_only_disconnect_and_post_delivery_details() {
     controller.connected = 1;
     assert_eq!(controller.connected, 1);
     let mut sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-    // Select the first recording-detail round independently of other tests' mapper updates.
-    sample.update = 1;
+    // Exercise a round previously skipped by the match context sampler.
+    sample.update = 5;
     assert_eq!(sample.fighter(2, sample.captured).unwrap().stocks, None);
     assert_eq!(RECORDED_SAMPLES.with(|n| n.get()), 0);
     let _lease = game_reader::cached::SampleLease::install(Some(sample));
@@ -1551,14 +1554,122 @@ fn recording_only_disconnect_and_post_delivery_details() {
     use game_reader::recording::Query;
     game_reader::queries::observations(|queries, _, coverage| {
         assert_eq!(coverage.query_dropped, 0);
-        assert_eq!(queries.iter().filter(|q| q.query == Query::TransitionEnabled as u16).count(), 2);
+        for id in [1, 2] {
+            let count = |key: Query| queries.iter().filter(|q| q.object == id && q.query == key as u16).count();
+            assert_eq!(count(Query::TransitionEnabled), 6);
+            assert_eq!(count(Query::EffectiveButtonOn), 9);
+            assert_eq!(count(Query::EffectiveStickX), 1);
+            assert_eq!(count(Query::EffectiveStickY), 1);
+            for timer in [0x10000051, 0x10000004, 0x10000092, 0x10000093, 0x1000009A, 0x10000079] {
+                assert!(queries.iter().any(|q| q.object == id && q.query == Query::WorkInt as u16
+                    && q.args[0] == timer && q.update == sample.update));
+            }
+        }
+        for key in [Query::SlowRate, Query::TrainingMode, Query::WorldMoveSeed, Query::ManagerEntryCount] {
+            assert!(queries.iter().any(|q| q.query == key as u16 && q.update == sample.update));
+        }
         for key in [Query::ReservedLaunchX, Query::ReservedLaunchY, Query::AttackerEntry] {
             assert!(queries.iter().any(|q| q.object == 2 && q.query == key as u16));
         }
     });
     let reads = game_reader::queries::capture_metrics().reads;
     // Recording details now include movement and the full damage-status flags.
-    assert_eq!(reads, 28);
+    assert_eq!(reads, 72);
     unsafe { game_reader::queries::capture_recording_details(&sample); }
     assert_eq!(game_reader::queries::capture_metrics().reads, reads);
+}
+
+#[test]
+fn recorder_rejects_motion_and_hitstop_drift_independently() {
+    use game_reader::baseline::{NativeSource, recording_timing_matches};
+    use game_reader::sampling::Source;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut source = NativeSource::for_recording();
+    let mut moving = source.fighter(1).unwrap();
+    let mut frozen = source.fighter(2).unwrap();
+    unsafe {
+        assert!(recording_timing_matches(&moving));
+        assert!(recording_timing_matches(&frozen));
+        moving.frame += 1.;
+        assert!(!recording_timing_matches(&moving));
+        assert!(recording_timing_matches(&frozen));
+        frozen.hitstop = Some(2);
+        assert!(!recording_timing_matches(&frozen));
+        frozen.hitstop = Some(3);
+        WORLD.with(|world| world.borrow_mut()[1].stopped = false);
+        assert!(!recording_timing_matches(&frozen));
+    }
+}
+
+#[test]
+fn mapper_reuses_only_a_matching_complete_capture_and_owns_its_clock() {
+    use game_reader::coordinator::{sample_mapper, sample_mapper_with_capture};
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let mut recorded = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    let previous = recorded.update;
+    recorded.local = game_reader::recording::NO_LOCAL_FIGHTER;
+    recorded.generation = u64::MAX;
+    recorded.update = 10000;
+    recorded.fighters[1].as_mut().unwrap().stocks = Some(2);
+    let sample = |source, tick| {
+        READS.with(|reads| reads.borrow_mut().clear());
+        let next = unsafe { sample_mapper_with_capture(wrapper, 0, Some(&(source, tick))) }.unwrap();
+        let slots = READS.with(|r| r.borrow().iter().filter(|v| **v == "attack_active").count());
+        (next, slots)
+    };
+    let (shared, slots) = sample(recorded, 77);
+    assert_eq!(slots, 0);
+    assert_eq!(shared.local, 1);
+    assert_ne!(shared.generation, recorded.generation);
+    assert_eq!(shared.update, previous + 1);
+    assert_eq!(shared.captured, recorded.captured);
+    assert_eq!(shared.fighters[1].unwrap().stocks, Some(2));
+    assert_eq!(sample(recorded, 78).1, 16);
+    for invalid in 0..5 {
+        let mut changed = recorded;
+        match invalid {
+            0 => changed.fighters[1] = None,
+            1 => changed.stage_id = Some(99),
+            2 => changed.roster_ids.swap(0, 1),
+            3 => changed.captured -= std::time::Duration::from_secs(1),
+            _ => changed.fighters[0].as_mut().unwrap().frame += 1.,
+        }
+        let (independent, slots) = sample(changed, 77);
+        assert_eq!(slots, 16);
+        assert_eq!(independent.fighters[1].unwrap().stocks, None);
+    }
+}
+
+#[test]
+fn assistance_reuses_exact_battle_fields_but_not_other_slots_or_masks() {
+    use game_reader::queries as q;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.with(|enabled| enabled.set(false));
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let f = sample.fighters[0].unwrap();
+    let battle = f.additional.battle.unwrap();
+    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _budget = q::CaptureLease::acquire();
+    let object = unsafe { native::module_accessor(f.id) };
+    unsafe {
+        assert_eq!(q::cancel_enabled(object), battle.cancel_enabled);
+        assert_eq!(q::passable_ground(object), battle.passable_ground);
+        assert_eq!(q::is_link(object, 2), f.capture_links[1]);
+        assert_eq!(q::attack_infliction_now(object, native::COLLISION_KIND_MASK_HIT), battle.infliction_hit);
+        for slot in 0..8 {
+            assert_eq!(q::attack_active(object, slot, false), battle.active_attacks & (1 << slot) != 0);
+        }
+        assert_eq!(q::capture_metrics().reads, 0);
+        q::attack_active(object, 0, true);
+        q::attack_infliction_now(object, 4);
+        assert_eq!(q::capture_metrics().reads, 2);
+    }
+    CAPTURE_ENABLED.with(|enabled| enabled.set(true));
 }

@@ -28,7 +28,6 @@ pub(super) fn reset_ledge_outputs(state: &mut State) {
     state.combat.ledge.clear_output();
     state.combat.trump_output = ControllerOutput::default();
     state.combat.trump = None; // Clear released Down history without native reads.
-    state.combat.trump_seek_tick = None;
 }
 
 /// Updates ledge-trump timing from the current ledge and edge observations.
@@ -40,10 +39,6 @@ pub(super) fn sample_trump(
     tick: i64,
 ) {
     let DecisionSnapshot {
-        needs: ObservationNeeds {
-            find_trump_edge, ..
-        },
-        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
@@ -52,16 +47,6 @@ pub(super) fn sample_trump(
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.ledge_trump_held());
-    if !trump_held {
-        state.combat.trump_seek_tick = None;
-    } else if find_trump_edge
-        && turbo_movement_allowed(context.status, context.situation, stopped)
-        && !clatter
-    {
-        // A failed geometry search must not repeat hundreds of rays
-        // on every held-button poll. A new press still searches now.
-        state.combat.trump_seek_tick = Some(tick);
-    }
     let trump_allowed = state.delivery.action_owner.allows(Owner::Trump);
     state.combat.trump_output = state
         .combat

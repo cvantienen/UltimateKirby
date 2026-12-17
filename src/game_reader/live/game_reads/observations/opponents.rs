@@ -33,7 +33,7 @@ pub(in super::super) unsafe fn posture_opponent(
         let moving = frames > 0. && !reads.is_stop(object);
         Motion {
             position: [reads.pos_x(object), reads.pos_y(object)],
-            velocity: if moving { [reads.speed_x(object), reads.speed_y(object)] } else { [0.; 2] },
+            velocity: if moving { [reads.projected_speed_x(object, frames), reads.speed_y(object)] } else { [0.; 2] },
             air: (moving && reads.situation_kind(object)
                 == kirby_assist_core::fighters::native_states::situation::AIR)
                 .then(|| reads.air_physics(object, false)).flatten(),

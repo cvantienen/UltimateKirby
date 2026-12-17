@@ -212,7 +212,9 @@ pub(super) unsafe fn observe(
             reads.motion_rate(enemy),
             stopped,
         );
-        let scan = active_threat(
+        let scan = if game::fighter_attack_active(enemy) == Some(false) {
+            AttackScan::default()
+        } else { active_threat(
             enemy,
             situation,
             origin,
@@ -222,7 +224,7 @@ pub(super) unsafe fn observe(
             horizon,
             &mut geometry_budget,
             [air, enemy_air],
-        );
+        ) };
         if let Some(in_frames) = scan.contact {
             let attack = Threat { id, motion: enemy_motion, status: enemy_status, frame: enemy_frame, in_frames };
             best = policy::prefer_incoming(config, best, attack);

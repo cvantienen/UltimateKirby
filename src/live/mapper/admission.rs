@@ -49,9 +49,9 @@ pub(super) unsafe fn admit_mapper_callback(
         return None;
     }
     let session_ticket = live_match_ticket()?;
-    if let Some(sample) = game::current() {
+    if let Some(local) = game::with_current(|sample, _| sample.local) {
         if let Ok(mut state) = STATE.try_lock() {
-            state.publish_reader_route(index, session_ticket, sample.local, Instant::now());
+            state.publish_reader_route(index, session_ticket, local, Instant::now());
         }
     }
     if !runtime::admit_selected_route(index) {

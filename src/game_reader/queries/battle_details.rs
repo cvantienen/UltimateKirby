@@ -29,9 +29,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         return;
     }
     let observation = battle_sample.update.saturating_sub(1);
-    if observation % 8 == 0 {
-        capture_battle_context(battle_sample);
-    }
+    capture_battle_context(battle_sample);
 
     let Some(sample) = cached::current().filter(|_| cached::complete()) else {
         // The scene can be valid during a transition where every roster
@@ -65,7 +63,6 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         t::CONT_CATCH_DASH,
         t::CONT_CATCH_TURN,
     ];
-    let term = terms[(round % terms.len() as u64) as usize];
 
     for fighter in live.skip(first).take(limit) {
         if !capture_admitted(&sample, None, Some(fighter), None) {
@@ -84,18 +81,24 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
             let o = o.borrow();
             (o.len, o.geometry_len, o.geometry_coverage)
         });
-        transition_enabled(object, term);
+        for term in terms { transition_enabled(object, term); }
+        effective_stick_x(object);
+        effective_stick_y(object);
+        // Game-consumed controls, independent of local controller delivery.
+        for button in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
+            effective_button_on(object, button);
+        }
         super::readiness(object);
-        if round % 4 == 0 {
-            if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {
-                for (query, value) in [(Query::FighterHitPoint, current),
-                    (Query::FighterHitPointMax, maximum)] {
-                    observe_query(Key { id: fighter.id, query, args: [0; 5] },
-                        u64::from(value.to_bits()), sample.update);
-                }
-            } else {
-                unavailable_observation();
+        if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {
+            for (query, value) in [(Query::FighterHitPoint, current),
+                (Query::FighterHitPointMax, maximum)] {
+                observe_query(Key { id: fighter.id, query, args: [0; 5] },
+                    u64::from(value.to_bits()), sample.update);
             }
+        } else {
+            unavailable_observation();
+        }
+        if round % 4 == 0 {
             let key = Key {
                 id: fighter.id,
                 query: Query::FighterIsCpu,
@@ -112,6 +115,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         capture_attack_details(&sample, object, fighter, round);
 
         if !capture_admitted(&sample, None, Some(fighter), Some(object))
+            || !crate::game_reader::baseline::recording_timing_matches(fighter)
             || CACHE.with(|cache| cache.borrow().epoch) != epoch
         {
             if CACHE.with(|cache| cache.borrow().epoch) == epoch {
@@ -219,15 +223,6 @@ unsafe fn capture_movement_details(
                 ray_check(object, &origin, &dy, passable);
             }
         }
-        2 => {
-            effective_stick_x(object);
-            effective_stick_y(object);
-            let buttons = [0, 1, 2, 3, 9]; // Attack, special, jump, guard, catch.
-            effective_button_on(
-                object,
-                buttons[((round / 4) % buttons.len() as u64) as usize],
-            );
-        }
         _ => {}
     }
 }
@@ -237,6 +232,17 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
         fighter_kinds as kinds,
         native_states::{status, work_ids as w},
     };
+    // Common FIGHTER_INSTANCE_WORK_ID_INT fields from skyline-smash d2ca90d.
+    // These are independent raw counters, including during stop and slow motion.
+    const TIMERS: [i32; 6] = [
+        0x10000051, // FRAME_IN_AIR
+        0x10000004, // CLIFF_NO_CATCH_FRAME
+        0x10000092, // DISABLE_GUARD_FRAME
+        0x10000093, // DISABLE_ESCAPE_FRAME
+        0x1000009A, // DISABLE_SHIELD_RECOVERY_FRAME
+        0x10000079, // ESCAPE_PENALTY_FRAME
+    ];
+    for timer in TIMERS { work_int(object, timer); }
     match fighter.status {
         status::DAMAGE..=status::DAMAGE_FALL => {
             work_float(

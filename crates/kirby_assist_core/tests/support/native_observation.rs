@@ -226,6 +226,9 @@ macro_rules! observation_sample_reads {
     pub unsafe fn fighter_attack_active(object: *mut Object) -> Option<bool> {
         Some(actor(object).active)
     }
+    pub fn with_current<T>(read: impl FnOnce(&super::sampling::MatchSample, std::time::Instant) -> T) -> Option<T> {
+        current().map(|sample| read(&sample, std::time::Instant::now()))
+    }
     pub fn current() -> Option<super::sampling::MatchSample> {
         super::CURRENT_SAMPLE
             .with(|sample| sample.get())

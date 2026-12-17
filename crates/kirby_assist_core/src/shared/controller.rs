@@ -256,6 +256,13 @@ pub mod action_owner {
             ]
         }
 
+        /// Only passive movement yields to manual attacks. Keep confirmed sequences locked.
+        pub fn yield_passive_spacing(&mut self, manual_attack: bool, spacing_owns_buttons: bool) {
+            if manual_attack && !spacing_owns_buttons {
+                self.release(Owner::Spacing);
+            }
+        }
+
         /// A held L mode displaces active scripts, but never passive safety input.
         pub fn set_l_mode_hold(&mut self, mode: Option<Owner>) -> Option<Owner> {
             self.modes.ledge_priority = mode == Some(Owner::Ledge);
@@ -377,7 +384,10 @@ pub mod action_owner {
             let winning_intent = intents
                 .iter()
                 .filter(|intent| intent.present && self.allows(intent.owner))
-                .max_by_key(|intent| self.rules().selection_priority(intent.owner));
+                .max_by_key(|intent| (
+                    self.rules().selection_priority(intent.owner),
+                    super::mode_rules::feature(intent.owner).priority,
+                ));
             let committed_owner = winning_intent
                 .filter(|intent| intent.committed)
                 .map(|intent| intent.owner);
@@ -553,7 +563,7 @@ pub mod mode_rules {
                 l_owner,
                 automatic_suspended: defensive_owner.is_some()
                     || ledge_active
-                    || spacing_held
+                    || custom_button
                     || reserves_automatic,
                 spacing_active: spacing_held && !custom_button,
             }
@@ -588,7 +598,8 @@ pub mod mode_rules {
                     || winner == Some(Owner::GrabDodge) && self.spacing_held,
                 keep_ledge_defense: matches!(winner, Some(Owner::Ledge | Owner::Defense))
                     || spacing_defense,
-                keep_out_of_shield: winner == Some(Owner::OutOfShield) || spacing_defense,
+                keep_out_of_shield: winner == Some(Owner::OutOfShield) || spacing_defense
+                    || self.spacing_held && winner == Some(Owner::Defense),
                 keep_dodge_response: winner == Some(Owner::OptionRead),
                 keep_dodge_defense: winner == Some(Owner::GrabDodge)
                     || matches!(winner, Some(Owner::Spacing | Owner::Counter))
@@ -669,13 +680,14 @@ pub mod mode_rules {
         pub fn selection_priority(self, owner: Owner) -> u8 {
             if (self.spacing_held || self.counter_held) && owner == Owner::GrabDodge {
                 102
-            } else if self.spacing_held
-                && matches!(
-                    owner,
-                    Owner::OutOfShield | Owner::Defense | Owner::RollRead | Owner::OptionRead
-                )
-            {
-                101
+            } else if self.spacing_held {
+                // A lingering guard must yield even when proposed last.
+                match owner {
+                    Owner::OutOfShield | Owner::RollRead | Owner::OptionRead => 101,
+                    Owner::Defense => 100,
+                    Owner::Spacing => 99,
+                    _ => feature(owner).priority,
+                }
             } else {
                 feature(owner).priority
             }

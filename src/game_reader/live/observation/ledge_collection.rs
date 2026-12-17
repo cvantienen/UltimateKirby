@@ -133,10 +133,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 .previous_status(object, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
             safe_ground: if assessment.situation
                 == kirby_assist_core::fighters::native_states::situation::GROUND
-                && (response_observation
-                    || spatial_timeline
-                    || observe_trump
-                   )
+                && (response_observation || spatial_timeline)
             {
                 reads.ground_support(object, position, velocity[0])
             } else {

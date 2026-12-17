@@ -306,7 +306,7 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    let _capture = game::controller_capture::begin(wrapper, index, output);
+    let capture = game::controller_capture::begin(wrapper, index, output);
     if passive_execution() {
         static FIRST_CALL: AtomicBool = AtomicBool::new(false);
         let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
@@ -323,7 +323,7 @@ unsafe fn map_controls(
         return;
     }
     {
-        let sample = game::sample_mapper(wrapper, index);
+        let sample = game::sample_mapper(wrapper, index, capture.baseline.as_ref());
         let _sample_lease = game::SampleLease::install(sample);
         let _capture_lease = game::queries::CaptureLease::acquire();
         #[cfg(feature = "training-trace")]
@@ -382,7 +382,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if CONFIG.get().is_some_and(|config| !startup_systems(config).2) {
         MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
     }
-    game::recording_pulse(false);
+    let _ = game::recording_pulse(false);
     observe_master_presence(object);
     if first_fighter {
         println!("[kirby_assist] boot: presence observation returned");

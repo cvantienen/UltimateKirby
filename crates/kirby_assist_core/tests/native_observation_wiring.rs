@@ -1846,3 +1846,16 @@ fn incoming_scan_keeps_measured_contact_after_an_earlier_root_warning() {
     }));
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
+
+#[test]
+fn posture_braking_prediction_stops_at_rest_instead_of_crossing_the_player() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = kirby_assist_core::fighters::native_states::status::RUN_BRAKE;
+    enemy.position = [0.5, 0., 0.];
+    enemy.velocity = [-0.2, 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    let offset = unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 4.) }.unwrap();
+    assert!((offset[0] - 0.3).abs() < 0.001);
+}

@@ -334,3 +334,14 @@ fn hitstop_preserves_a_run_but_same_tick_damage_cancels_cached_movement() {
     assert_eq!(state.sample(true, 2, false, damage, None).owned, 0);
     assert_eq!(state.sample(true, 3, false, ctx, None).owned, 0);
 }
+
+#[test]
+fn nearby_edge_behind_fighter_is_found_before_scanning_a_long_floor() {
+    let mut probes = 0;
+    let edge = nearest_floor_edge([0.; 2], 1., |p| {
+        probes += 1;
+        p[0] >= -3.25
+    }).unwrap();
+    assert!((edge[0] + 3.25).abs() < 0.02);
+    assert!(probes <= 16);
+}

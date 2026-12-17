@@ -47,16 +47,19 @@ pub mod sampling;
 pub use cached::counts;
 pub use coordinator::{latest, metrics};
 pub use recorder::{status as recording_status, Status as RecordingStatus};
-pub(crate) use cached::{complete, current, SampleLease};
+pub(crate) use cached::{complete, current, with_current, SampleLease};
 pub(crate) use cached::{
     damage_percent, facing, hitstop_remaining, is_damage_stop, is_stop, motion_frame, motion_kind,
     motion_rate, motion_end_frame, pos_x, pos_y, pos_z, scale, previous_status, situation_kind, speed_x, speed_y, status_kind,
     team, work_float, work_int,
 };
-pub(crate) use coordinator::sample_mapper;
+pub(crate) use coordinator::sample_mapper_with_capture as sample_mapper;
 pub(crate) use recorder::{local_packet, local_packet_dropped};
 pub(crate) use local_packets::Packet as LocalPacket;
-pub(crate) use recorder::install as install_recorder;
+pub(crate) fn install_recorder(enabled: bool, max_mib: u32) {
+    if enabled { battle_capture::init_counter(); }
+    recorder::install(enabled, max_mib);
+}
 pub(crate) use battle_capture::{packet_fence as recording_packet_fence, pulse as recording_pulse};
 
 pub(crate) use cached::{fighter_kind, is_link};

@@ -175,7 +175,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
                 analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_PADDING),
                 analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_HEIGHT),
             );
-            if spacing_held || counter_held {
+            if automatic_suspended || counter_held {
                 spot.suspend_response();
             }
             if spot.target().is_none() {

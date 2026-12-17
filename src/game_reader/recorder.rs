@@ -1,4 +1,6 @@
 //! Bounded callback recording; the writer receives copied bytes, never game pointers.
+#[path = "frame_clock.rs"]
+pub(crate) mod frame_clock;
 use super::{recording::{EndReason, Recording, LossObservation, LossReason, RecordingError}, sampling::MatchSample};
 use std::{
     fs::{self, OpenOptions}, io::{Read, Write},
@@ -52,6 +54,10 @@ fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
 /// Update IDs count sampler observations. They are not simulation frame IDs.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct MatchQuality {
+    pub part: u64,
+    pub continues: bool,
+    pub last_tick: Option<u32>,
+    pub skipped_ticks: u64,
     pub stage: Option<i32>,
     pub duration: Duration,
     pub used_bytes: usize,
@@ -74,6 +80,10 @@ pub(super) struct State {
     quality: Option<MatchQuality>,
     last_capture: Option<Instant>,
     buffer: Option<Recording>,
+    spare: Option<Recording>,
+    queued: Option<(Recording, MatchQuality)>,
+    writing_quality: Option<MatchQuality>,
+    streaming: bool,
     last_observed_update: Option<u64>,
     pending: bool,
     generation: Option<u64>,
@@ -97,6 +107,7 @@ impl State {
     pub(super) fn new(buffer: Recording, now: Instant) -> Self {
         Self {
             quality: None, last_capture: None,
+            spare: None, queued: None, writing_quality: None, streaming: false,
             buffer: Some(buffer), last_observed_update: None,
             pending: false, generation: None, skipped_generation: None, writing: false,
             last_sample: None, inactive_since: now, phase_active: true,
@@ -104,6 +115,31 @@ impl State {
             last_error: None, last_os_error: None, samples: 0, capture_error: None,
             counted_contention: [None; 8],
         }
+    }
+
+    // Swap ownership only between observations, never between a sample and its details.
+    fn rotate(&mut self, generation: u64) {
+        let continuing = self.generation == Some(generation);
+        if self.spare.is_none() { return; }
+        if !self.pending && !(continuing && self.buffer.as_ref().is_some_and(Recording::needs_rotation)) {
+            return;
+        }
+        let Some(mut quality) = self.match_quality() else { return; };
+        let Some(current) = self.buffer.as_mut() else { return; };
+        let mut next = self.spare.take().unwrap();
+        if continuing {
+            // Keep existing binary end codes readable by older tools.
+            let _ = current.finish(EndReason::Interrupted);
+            quality.continues = true;
+            quality.end_reason = current.finish_reason();
+            next.continue_from(current);
+            self.quality = Some(MatchQuality { generation, stage: quality.stage,
+                part: quality.part + 1, last_tick: quality.last_tick,
+                ..Default::default() });
+        }
+        self.pending = false;
+        std::mem::swap(current, &mut next);
+        self.queued = Some((next, quality));
     }
 
     #[cfg(test)]
@@ -115,6 +151,7 @@ impl State {
         if self.generation.is_some_and(|generation| generation != sample.generation) {
             self.end(now, EndReason::Interrupted);
         }
+        self.rotate(sample.generation);
         if self.generation != Some(sample.generation)
             && self.skipped_generation != Some(sample.generation)
         {
@@ -131,7 +168,7 @@ impl State {
             }
         }
         self.last_sample = Some(now);
-        if self.pending || self.buffer.is_none() || self.skipped_generation == Some(sample.generation) {
+        if self.pending || self.buffer.is_none() || (!self.streaming && self.skipped_generation == Some(sample.generation)) {
             self.skipped_generation = Some(sample.generation);
             self.skipped = self.skipped.saturating_add(1);
             return;
@@ -143,7 +180,7 @@ impl State {
                 self.skipped = self.skipped.saturating_add(1);
                 return;
             }
-            self.quality = Some(MatchQuality { generation: sample.generation, ..Default::default() });
+            self.quality = Some(MatchQuality { generation: sample.generation, part: 1, ..Default::default() });
             self.last_capture = None;
             self.generation = Some(sample.generation);
             self.last_observed_update = None;
@@ -163,8 +200,6 @@ impl State {
         for update in &mut self.counted_contention {
             if update.is_some_and(|update| update <= sample.update) { *update = None; }
         }
-        // A finalized full buffer retains its session until an actual end; it
-        // must not be recycled by subsequent callbacks from that same match.
         match buffer.append_with_objects(&sample, objects) {
             Ok(super::recording::AppendOutcome::Truncated) => {
                 self.capture_error = Some("recording full");
@@ -243,6 +278,15 @@ impl State {
         }
     }
 
+    fn record_tick(&mut self, tick: Option<u32>) {
+        let (Some(buffer), Some(quality)) = (&mut self.buffer, &mut self.quality) else { return; };
+        buffer.record_tick(tick);
+        if let (Some(last), Some(current)) = (quality.last_tick, tick) {
+            quality.skipped_ticks += u64::from(current.wrapping_sub(last).saturating_sub(1));
+        }
+        quality.last_tick = tick;
+    }
+
     pub(super) fn end(&mut self, now: Instant, reason: EndReason) {
         if self.last_sample.take().is_some() { self.inactive_since = now; }
         if let Some(generation) = self.generation.take() {
@@ -271,7 +315,7 @@ impl State {
 
     pub(super) fn result(&mut self, result: super::recording::MatchResult) {
         // Never attach a later match's result to an older pending recording.
-        if self.skipped_generation.is_none() && !self.writing {
+        if self.skipped_generation.is_none() && (self.generation.is_some() || self.pending) {
             if let Some(buffer) = self.buffer.as_mut() { buffer.set_result(result); }
         }
     }
@@ -301,13 +345,20 @@ impl State {
     }
 
     pub(super) fn take_job(&mut self, now: Instant, active: bool) -> Option<Recording> {
-        if active || self.phase_active || !self.pending || self.writing
-            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE
-            || self.retry_after.is_some_and(|deadline| now < deadline) {
+        if self.writing || self.retry_after.is_some_and(|deadline| now < deadline) { return None; }
+        if let Some((buffer, quality)) = self.queued.take() {
+            self.writing = true;
+            self.writing_quality = Some(quality);
+            return Some(buffer);
+        }
+        if active || self.phase_active || !self.pending
+            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE {
             return None;
         }
         self.quality = self.match_quality();
         let buffer = self.buffer.take()?;
+        self.buffer = self.spare.take();
+        self.writing_quality = self.quality;
         self.pending = false;
         self.writing = true;
         Some(buffer)
@@ -332,8 +383,15 @@ impl State {
                 self.retry_after = Some(Instant::now() + Duration::from_secs(5));
             }
         }
-        self.pending = retry;
-        self.buffer = Some(buffer);
+        let quality = self.writing_quality.take();
+        if self.buffer.is_none() {
+            self.pending = retry;
+            self.buffer = Some(buffer);
+        } else if retry {
+            self.queued = Some((buffer, quality.expect("saved recording has quality")));
+        } else {
+            self.spare = Some(buffer);
+        }
     }
 
     fn match_quality(&self) -> Option<MatchQuality> {
@@ -351,7 +409,7 @@ impl State {
     pub(super) fn status(&self) -> Status {
         Status { last_filename: self.last_filename.clone(), busy: false, quality: self.match_quality(), enabled: self.buffer.is_some() || self.writing,
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
-            pending: self.pending || self.writing, saved: self.saved,
+            pending: self.pending || self.writing || self.queued.is_some(), saved: self.saved,
             failed: self.failed, skipped: self.skipped,
             waiting_for_idle: self.pending && self.phase_active,
             last_error: self.last_error, last_os_error: self.last_os_error,
@@ -393,7 +451,7 @@ impl LossSlot {
 struct Service { lifecycle: AtomicU64, state: Mutex<State>, losses: [LossSlot; 8], unlocated: AtomicU64 }
 impl Service {
     // Keep terminal facts until a lock holder consumes them. A newer active
-    // phase blocks saving immediately, even when an older end is still queued.
+    // phase prevents premature finalization while earlier events are queued.
     fn publish_event(&self, event: u64) {
         if event == ACTIVE {
             self.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
@@ -549,18 +607,21 @@ pub struct Status {
     pub capture_error: Option<&'static str>,
 }
 
-fn configured_buffer(max_mib: u32) -> Result<Recording, RecordingError> {
+fn configured_buffers(max_mib: u32) -> Result<(Recording, Recording), RecordingError> {
     if !(1..=24).contains(&max_mib) { return Err(RecordingError::InvalidLimit); }
-    Recording::new(max_mib as usize * 1024 * 1024)
+    let half = max_mib as usize * 512 * 1024;
+    Ok((Recording::with_ticks(half)?, Recording::with_ticks(half)?))
 }
 
 pub fn install(enabled: bool, max_mib: u32) {
     if !enabled || SERVICE.get().is_some() { return; }
-    let Ok(buffer) = configured_buffer(max_mib) else {
+    let Ok((buffer, spare)) = configured_buffers(max_mib) else {
         STARTUP_FAILURE.store(1, Ordering::Release);
         return;
     };
-    let state = State::new(buffer, Instant::now());
+    let mut state = State::new(buffer, Instant::now());
+    state.spare = Some(spare);
+    state.streaming = true;
     let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(state), losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     if SERVICE.set(service).is_err() { return; }
     if std::thread::Builder::new().name("kirby-battle-save".into())
@@ -568,7 +629,7 @@ pub fn install(enabled: bool, max_mib: u32) {
     {
         STARTUP_FAILURE.store(2, Ordering::Release);
         if let Some(service) = SERVICE.get() {
-            if let Ok(mut state) = service.state.lock() { state.buffer = None; }
+            if let Ok(mut state) = service.state.lock() { state.buffer = None; state.spare = None; }
         }
     }
 }
@@ -585,12 +646,12 @@ pub(super) enum CaptureAction {
 impl State {
     pub(super) fn capture_action(&self, sample: &MatchSample) -> CaptureAction {
         if self.skipped_generation == Some(sample.generation) {
-            return CaptureAction::Suspended;
+            return if self.streaming { CaptureAction::Retry } else { CaptureAction::Suspended };
         }
         let Some(buffer) = self.buffer.as_ref().filter(|b| b.generation() == Some(sample.generation)) else {
             return CaptureAction::Retry;
         };
-        if buffer.truncated() {
+        if buffer.truncated() && !self.streaming {
             CaptureAction::Suspended
         } else if buffer.is_active() && self.last_observed_update == Some(sample.update)
             && self.capture_error.is_none()
@@ -602,7 +663,7 @@ impl State {
     }
 }
 
-pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool) -> CaptureAction {
+pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool, tick: Option<u32>) -> CaptureAction {
     let Some(service) = SERVICE.get() else { return CaptureAction::Retry; };
     service.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
     let Ok(mut state) = service.state.try_lock() else {
@@ -613,7 +674,11 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
     service.drain(&mut state);
     state.observe_objects(sample, Instant::now(), objects, unresolved_entries, from_mapper);
     service.drain(&mut state);
-    state.capture_action(&sample)
+    let action = state.capture_action(&sample);
+    if action == CaptureAction::Enrich {
+        state.record_tick(tick);
+    }
+    action
 }
 
 /// Attach only copied lease observations; contention is an explicit callback omission.
@@ -722,10 +787,10 @@ fn writer() {
             let now = Instant::now();
             service.drain(&mut state);
             state.timeout(now);
-            state.take_job(now, service.active()).map(|buffer| (buffer, state.quality))
+            state.take_job(now, service.active()).map(|buffer| (buffer, state.writing_quality))
         };
         let Some((buffer, quality)) = job else { continue; };
-        let outcome = save(buffer.bytes(), quality, &mut unfinished);
+        let outcome = save(&buffer, quality, &mut unfinished);
         if let Ok(mut state) = service.state.lock() {
             let outcome = outcome.map(|name| state.last_filename = Some(name));
             state.complete(buffer, outcome);
@@ -738,12 +803,34 @@ fn writer() {
 mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
-fn save(bytes: &[u8], quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
-    let active = || SERVICE.get().is_none_or(Service::active);
-    if active() { return Err(SaveError::Active); }
-    let summary = quality.map(|quality| quality_report(bytes, quality));
-    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), unfinished, active,
+fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
+    // Only the dedicated writer touches the filesystem. Waiting for idle here
+    // would prevent the second buffer from ever becoming available mid-match.
+    let bytes = buffer.bytes();
+    let summary = quality.map(|quality| {
+        let mut report = quality_report(bytes, quality);
+        append_ticks(&mut report, buffer.ticks());
+        report
+    });
+    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), unfinished, || false,
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
+}
+
+// One entry per retained record, in binary order. Keep missing ticks explicit.
+fn append_ticks(report: &mut String, ticks: &[Option<u32>]) {
+    use std::fmt::Write;
+    let mut fallback = 0usize;
+    report.push_str("global_counter_by_record=");
+    for (index, &tick) in ticks.iter().enumerate() {
+        if index != 0 { report.push(','); }
+        if let Some(value) = tick {
+            let _ = write!(report, "{value}");
+        } else {
+            fallback += 1;
+            report.push('-');
+        }
+    }
+    let _ = writeln!(report, "\nfallback_records={fallback}");
 }
 
 fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
@@ -779,7 +866,7 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
     let lossy_or_incomplete = bytes.get(13).is_none_or(|flags| flags & 0b0110_1100 != 0);
     let loss_reasons = bytes.get(15).copied().unwrap_or_default();
     let loss_domains = bytes.get(121).copied().unwrap_or_default();
-    let coverage_complete = framing_valid && !lossy_or_incomplete && loss_reasons == 0
+    let coverage_complete = quality.skipped_ticks == 0 && quality.part <= 1 && !quality.continues && framing_valid && !lossy_or_incomplete && loss_reasons == 0
         && quality.end_reason == Some(EndReason::Ended)
         && metrics.omitted_callbacks == 0 && metrics.gaps == 0 && metrics.dropped_on_full == 0
         && metrics.missing_fighters == 0 && quality.unresolved_roster_entries == 0
@@ -788,11 +875,13 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
         && quality.out_of_order == 0 && metrics.omitted_queries == 0 && metrics.omitted_controllers == 0
         && metrics.omitted_unavailable_queries == 0;
     let mut report = String::new();
+    let _ = writeln!(report, "part={}\ncontinues={}", quality.part, quality.continues);
     let _ = writeln!(report, "generation={}\nend_reason={:?}\nauthoritative_result={}\nframing_valid={}\nobservation_coverage_complete={}\ndeterministic_replay=unverified\nsimulation_frame_clock=unavailable",
         quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
     let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
     let counters = [
         ("retained_observations", metrics.records),
+        ("global_counter_skipped", quality.skipped_ticks),
         ("fighter_callback_observations", quality.fighter_callback_observations),
         ("omitted_observations", metrics.omitted_callbacks),
         ("capture_gaps", metrics.gaps),
@@ -849,7 +938,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
     idle()?;
     // Only retry cleanup of files this writer created. Never scan or delete
-    // other temporary files, and do no cleanup I/O while a match is active.
+    // other temporary files. All cleanup runs on the save worker.
     while let Some(path) = unfinished.last() {
         idle()?;
         // A locked orphan must not prevent saving the retained recording.
@@ -869,7 +958,9 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             Some(EndReason::Truncated) => "buffer-full",
             None => "unfinished",
         };
-        format!("_match-{}_stage-{stage}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
+        let part = if q.continues || q.part > 1 { format!("_part-{:04}", q.part) } else { String::new() };
+        let end = if q.continues && q.end_reason != Some(EndReason::Truncated) { "continued" } else { end };
+        format!("_match-{}_stage-{stage}_{}m{:02}s{part}_{end}", q.generation, seconds / 60, seconds % 60)
     }).unwrap_or_default();
     let mut attempt = 0u64;
     let (path, temporary, mut file) = loop {

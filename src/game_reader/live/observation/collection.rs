@@ -215,6 +215,16 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     }
 }
 
+// Reaction work is only present on damage samples. Reading it for an
+// ordinary aerial attack would invalidate unrelated assists in this lease.
+unsafe fn airborne_reaction_remaining(p: &Pass) -> Option<f32> {
+    use kirby_assist_core::fighters::native_states::{situation, status, work_ids};
+    let pose = p.own.native;
+    (pose.situation == situation::AIR && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&pose.status))
+        .then(|| game::work_float(p.object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME))
+}
+
+
 pub(super) unsafe fn collect_spacing(
     p: &Pass,
 ) -> Option<(
@@ -230,15 +240,7 @@ pub(super) unsafe fn collect_spacing(
         spacing_config.engagement_range.max(spacing_config.minimum_distance),
         spacing_config.engagement_height);
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
-    let recovery_remaining = (p.own.native.situation
-        == kirby_assist_core::fighters::native_states::situation::AIR
-        && (kirby_assist_core::fighters::native_states::status::DAMAGE_AIR
-            ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL)
-            .contains(&p.own.native.status))
-        .then(|| game::work_float(
-            p.object,
-            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
-        ));
+    let recovery_remaining = airborne_reaction_remaining(p);
     let recovering = kirby_assist_core::fighters::native_states::airborne_damage_input(
         p.own.native.status, p.own.native.situation, recovery_remaining,
     );
@@ -374,8 +376,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
         && !reads.capture_link(object)
         && (kirby_assist_core::fighters::native_states::jump_or_fall(assessment.status)
             || kirby_assist_core::fighters::native_states::airborne_damage_input(assessment.status, assessment.situation,
-                Some(game::work_float(object,
-                    kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME))));
+                airborne_reaction_remaining(p)));
     let action_status = kirby_assist_core::policies::out_of_shield::shield_action_status(
         assessment.status, own.native.shield_stun_frames,
     );

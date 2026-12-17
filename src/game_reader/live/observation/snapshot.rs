@@ -114,10 +114,6 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
             .trump
             .as_ref()
             .is_none_or(|trump| trump.needs_edge(trump_held))
-            && state
-                .combat
-                .trump_seek_tick
-                .is_none_or(|last| state.delivery.raw_tick.wrapping_sub(last) >= 30)
             && trump_held,
         observe_ledge: config.assist.enabled && state.combat.ledge_active,
         preview_start: preview_selected && !file_ledge_timeline,

@@ -39,6 +39,7 @@ macro_rules! cached_reads {
 /// native observation; never persists a native accessor pointer.
 #[derive(Default)]
 pub(super) struct FrameReads {
+    clocks_seeded: std::cell::Cell<bool>,
     /// Bounded cache of copied native facts keyed by object and field.
     facts: ObservationSnapshotSized<16>,
     /// Per-observation cache of swept ground-support probes.
@@ -132,7 +133,9 @@ impl FrameReads {
         self.facts.known_statuses()
     }
     fn seed_current_clocks(&self) {
+        if self.clocks_seeded.get() { return; }
         let Some(sample) = game::current() else { return; };
+        self.clocks_seeded.set(true);
         for fighter in sample.fighters.into_iter().flatten() {
             self.facts.read(fighter.id, Field::Status, || Fact::Int(fighter.status));
             if !fighter.has_combat_state() {
@@ -173,8 +176,8 @@ impl FrameReads {
     /// Targets must have combat state in the current observation. Consumers
     /// still revalidate native object identity and team before reading accessors.
     pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
-        if let Some(sample) = game::current() {
-            return sample.combat_roster(std::time::Instant::now());
+        if let Some(roster) = game::with_current(|sample, now| sample.combat_roster(now)) {
+            return roster;
         }
         self.roster.read(|| {
             super::STATE
@@ -198,6 +201,21 @@ impl FrameReads {
         self.ground_brake.set(Some((id, value)));
         value
     }
+    /// Average horizontal speed over a short input delay. Only native braking
+    /// states decelerate here. Never project past rest or reverse direction.
+    pub unsafe fn projected_speed_x(&self, object: *mut game::Object, frames: f32) -> f32 {
+        use kirby_assist_core::fighters::native_states::{situation, status};
+        let vx = self.speed_x(object);
+        if frames <= 0. || vx == 0. || self.situation_kind(object) != situation::GROUND
+            || !matches!(self.status_kind(object), status::WALK_BRAKE | status::RUN_BRAKE | status::TURN_RUN_BRAKE)
+        {
+            return vx;
+        }
+        let Some(brake) = self.ground_brake(object) else { return vx; };
+        let moving = frames.min(vx.abs() / brake);
+        (vx - vx.signum() * 0.5 * brake * moving) * (moving / frames)
+    }
+
     /// Reads the native air regime once per fighter in this observation,
     /// including an unavailable result. Steep launch kinetics have their own key.
     /// # Safety

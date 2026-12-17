@@ -428,7 +428,7 @@ pub(super) fn clear() {
     }
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        cache.entries = [None; CAPACITY];
+        // Lookups only visit the initialized prefix. Appends overwrite old entries.
         cache.len = 0;
         cache.epoch = cache.epoch.wrapping_add(1);
     });
@@ -509,6 +509,34 @@ unsafe fn spatial_or_scalar(
         unavailable_observation();
         cached::unavailable();
         return missing;
+    }
+    // These exact fighter facts were copied with the pose. Keep articles,
+    // secondary slots and other collision masks on the native query path.
+    if id >> 28 == 0 && !collecting_recording() && matches!(query,
+        Query::AttackActive | Query::AttackInflictionNow | Query::CancelEnabled
+        | Query::PassableGround | Query::IsLink)
+    {
+        if let Some(fighter) = cached::current_fighter(id).filter(|f| f.has_combat_state()) {
+            if query == Query::IsLink {
+                match args[0] {
+                    0 => return u64::from(fighter.capture_links[0]),
+                    2 => return u64::from(fighter.capture_links[1]),
+                    _ => {}
+                }
+            }
+            if let Some(battle) = fighter.additional.battle {
+                let value = match query {
+                    Query::AttackActive if args[0] < 8 && args[1] == 0 =>
+                        Some(battle.active_attacks & (1 << args[0]) != 0),
+                    Query::AttackInflictionNow if args[0] == native::COLLISION_KIND_MASK_HIT as u64 =>
+                        Some(battle.infliction_hit),
+                    Query::CancelEnabled => Some(battle.cancel_enabled),
+                    Query::PassableGround => Some(battle.passable_ground),
+                    _ => None,
+                };
+                if let Some(value) = value { return u64::from(value); }
+            }
+        }
     }
     let key = Key { id, query, args };
     let found = CACHE.with(|cache| {

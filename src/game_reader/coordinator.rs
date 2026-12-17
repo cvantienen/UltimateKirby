@@ -11,7 +11,30 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 // A revocation can race a sampler lock. Retain the revision of the actual capture.
 static PUBLISHED_REVISION: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
+    sample_mapper_with_capture(wrapper, index, None)
+}
+
+// Reuse copied poses only. Session identity, local ownership and update IDs
+// always belong to the independent mapper sampler.
+unsafe fn reusable(
+    sample: &MatchSample, tick: u32, ids: &[Option<u32>; CAPACITY], now: Instant,
+) -> bool {
+    sample.stage_id.is_some_and(|stage| stage == super::native::stage_id())
+        && sample.roster(now).as_ref() == Some(ids)
+        && ids.iter().zip(&sample.fighters).all(|(id, fighter)| match (id, fighter) {
+            (None, None) => true,
+            (Some(id), Some(f)) => f.id == *id && f.has_combat_state()
+                && super::baseline::recording_timing_matches(f),
+            _ => false,
+        })
+        && super::battle_capture::counter() == Some(tick)
+}
+
+pub unsafe fn sample_mapper_with_capture(
+    wrapper: *mut std::ffi::c_void, index: i32, capture: Option<&(MatchSample, u32)>,
+) -> Option<MatchSample> {
     let config = CONFIG.get()?;
     let Some(controller) = controller::selected_controller(wrapper, index, config.player_index)
     else {
@@ -36,9 +59,11 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         suspend();
         return None;
     };
-    let captured = Instant::now();
     let revision = REVISION.load(Ordering::Acquire);
     let generation = SAMPLER.try_lock().ok()?.generation();
+    let now = Instant::now();
+    let shared = capture.filter(|(sample, tick)| reusable(sample, *tick, &ids, now));
+    let captured = shared.map_or(now, |(sample, _)| sample.captured);
     let mut collected = [None; CAPACITY];
     let profile = super::capture_profile::INDEPENDENT;
     let mut source = NativeSource::with_surfaces(profile.surfaces);
@@ -54,7 +79,10 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
             return None;
         }
         if !ids[..slot].contains(&Some(id)) {
-            collected[slot] = source.fighter(id);
+            collected[slot] = match shared {
+                Some((sample, _)) => sample.fighters[slot],
+                None => source.fighter(id),
+            };
             if id == local && !collected[slot].is_some_and(in_play)
             {
                 suspend();
@@ -76,6 +104,10 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     }
     let connected = controller::connected(controller) != 0;
     let stage_id = super::native::stage_id();
+    if shared.is_some_and(|(sample, tick)| sample.stage_id != Some(stage_id)
+        || super::battle_capture::counter() != Some(*tick)) {
+        return sample_mapper_with_capture(wrapper, index, None);
+    }
     let mut sampler = SAMPLER.try_lock().ok()?;
     if sampler.generation() != generation || REVISION.load(Ordering::Acquire) != revision {
         return None;

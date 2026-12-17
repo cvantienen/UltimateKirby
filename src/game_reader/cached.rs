@@ -80,7 +80,8 @@ pub fn current() -> Option<MatchSample> {
     with_current(|sample, _| *sample)
 }
 
-fn with_current<T>(read: impl FnOnce(&MatchSample, Instant) -> T) -> Option<T> {
+// Copy only the requested facts. Never call native code while borrowing the lease.
+pub(crate) fn with_current<T>(read: impl FnOnce(&MatchSample, Instant) -> T) -> Option<T> {
     let now = Instant::now();
     SAMPLE.with(|slot| {
         let sample = slot.borrow();

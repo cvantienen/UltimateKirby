@@ -617,7 +617,7 @@ thread_local! {
     static PACKET: std::cell::Cell<Option<LocalPacket>> = const { std::cell::Cell::new(None) };
     static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
-fn recording_pulse(from_mapper: bool) { assert!(from_mapper); }
+fn recording_pulse(from_mapper: bool) -> Option<(sampling::MatchSample, u32)> { assert!(from_mapper); None }
 fn recording_packet_fence() -> Option<(u64, u64)> { CAPTURE_GENERATION.get() }
 fn local_packet(packet: LocalPacket) { PACKET.set(Some(packet)); }
 fn local_packet_dropped() { LOST.set(true); }

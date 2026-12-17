@@ -166,7 +166,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool, preserve_identity: bool) -> O
         damage_stop,
         capture: capture_links.iter().any(|v| *v),
         capture_links,
-        hitstop: damage_stop.then(|| read!(hitstop_remaining, object)),
+        hitstop: (damage_stop || (preserve_identity && stopped)).then(|| read!(hitstop_remaining, object)),
         reaction: damage_status.then(|| {
             read!(
                 work_float,
@@ -204,4 +204,21 @@ unsafe fn collect(id: u32, capture_surfaces: bool, preserve_identity: bool) -> O
         reaction: f.reaction.filter(|v| v.is_finite() && *v >= 0.0),
         ..f
     })
+}
+
+/// Recorder only. Equal motion frames alone cannot establish simulation identity.
+pub(crate) unsafe fn recording_timing_matches(f: &FighterSample) -> bool {
+    if !game::is_active(f.id) { return false; }
+    let object = game::module_accessor(f.id);
+    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != f.id
+        || game::status_kind(object) != f.status || game::fighter_kind(f.id) != f.kind {
+        return false;
+    }
+    if !f.has_combat_state() { return true; }
+    game::motion_kind(object) == f.motion
+        && game::motion_frame(object) == f.frame
+        && game::situation_kind(object) == f.situation
+        && game::is_stop(object) == f.stopped
+        && (!f.stopped || game::is_damage_stop(object) == f.damage_stop)
+        && f.hitstop.is_none_or(|remaining| game::hitstop_remaining(object) == remaining)
 }

@@ -32,6 +32,7 @@ pub(super) struct DamageStickSample {
 /// Controller axes proposed by idle crouch or an aimed manual tilt.
 #[derive(Clone, Copy, Default)]
 pub(super) struct PostureSample {
+    pub(super) manual_tilt: bool,
     pub(super) right_stick: Option<[f32; 2]>,
     pub(super) output: ControllerOutput,
 }
@@ -75,6 +76,7 @@ fn sample_mapper_posture(
         context,
     ) {
         return PostureSample {
+            manual_tilt: true,
             right_stick: tilt.right,
             output: ControllerOutput {
                 stick: Some(tilt.left),
@@ -343,7 +345,11 @@ pub(super) fn sample_tools(
     movement_gate.manual_scope &= state.presentation.settings_menu.as_ref()
         .is_none_or(|menu| menu.manual_assist());
     let (turbo_stick, mut pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
-    let manual_walk_stick = manual_auto_walk(state, frame, &movement_gate, turbo_stick);
+    let manual_walk_stick = if gate.policy_buttons & (MAPPER_A | MAPPER_B) == 0 {
+        manual_auto_walk(state, frame, &movement_gate, turbo_stick)
+    } else {
+        None
+    };
     if manual_walk_stick.is_some() {
         pivot_stick = None;
     }

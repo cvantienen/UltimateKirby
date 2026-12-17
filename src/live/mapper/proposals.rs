@@ -41,6 +41,9 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output().controller;
     let turbo_active = samples.turbo_stick.is_some();
+    let manual_attack = samples.posture.manual_tilt
+        || gate.policy_buttons & (MAPPER_A | MAPPER_B) != 0;
+    state.delivery.action_owner.yield_passive_spacing(manual_attack, spacing.owned != 0);
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
@@ -48,7 +51,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
         ledge: state.combat.ledge.output(),
         spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
-        spacing_requested: (spacing.owned != 0 || spacing.stick.is_some())
+        spacing_requested: (spacing.owned != 0 || !manual_attack && spacing.stick.is_some())
             && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
@@ -119,7 +122,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             Owner::Defense,
             state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
         ),
-        passive_intent(Owner::Turbo, turbo_active || samples.pivot_stick.is_some()),
+        passive_intent(Owner::Turbo, !manual_attack && (turbo_active || samples.pivot_stick.is_some())),
         passive_intent(
             Owner::Posture,
             samples.posture.output.stick.is_some() || samples.posture.output.owned != 0,
@@ -296,7 +299,7 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         state.delivery.evaluated_tick,
         state.delivery.raw_tick,
     ) && state.delivery.evaluated_snapshot.is_some_and(|id| {
-        game::current().is_some_and(|sample| sample.identity() == id)
+        game::with_current(|sample, _| sample.identity()) == Some(id)
     }) && state
         .delivery
         .request_seen

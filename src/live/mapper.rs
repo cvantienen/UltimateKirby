@@ -21,7 +21,7 @@ use physical_menu::{
 use proposals::{arbitrate_owner, poll_gate, Arbitration, PollGate};
 
 use kirby_assist_core::manual_controls::ManualFrame;
-use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A, MAPPER_B};
 
 #[derive(Default)]
 pub(super) struct MapperPreparation {

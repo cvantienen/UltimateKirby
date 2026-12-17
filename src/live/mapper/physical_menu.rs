@@ -140,9 +140,8 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
     // evaluated_tick prevents them consuming extra pulses.
     let now = Instant::now();
     state.delivery.raw_tick = state.delivery.raw_tick.wrapping_add(1);
-    if let Some(sample) = game::current() {
-        state.session_route.ledge_roster = Some((sample.fighters.map(|f| f.map(|f| f.id)), state.delivery.raw_tick));
-    }
+    state.session_route.ledge_roster = game::with_current(|sample, now| sample.combat_roster(now))
+        .flatten().map(|ids| (ids, state.delivery.raw_tick));
     state.delivery.raw_seen = Some(now);
     state.delivery.raw_connected = true;
     let policy_buttons = config.control_layout.policy_buttons(tested_held);
@@ -249,7 +248,7 @@ fn apply_menu_modes(state: &mut State) {
     let counter_acquired = counter_held && (state.combat.counter.policy().active()
         || state.combat.counter.output().owned != 0);
     let ledge_inputs_reserved = committed_ledge || counter_acquired
-        || spacing_held || custom_button
+        || custom_button
         || defensive_owner.is_some_and(|owner| owner != Owner::Counter);
     state.delivery.action_owner.set_counter_watch(counter_held);
     state.delivery.action_owner.set_counter_hold(counter_acquired);
@@ -263,15 +262,16 @@ fn apply_menu_modes(state: &mut State) {
     let l_mode_owner = modes.l_owner.filter(|owner| {
         !counter_acquired && (*owner != Owner::Ledge || committed_ledge)
     });
-    state.delivery.action_owner.set_l_mode_hold(l_mode_owner);
-    if let Some(owner) = l_mode_owner {
-        state.cancel_non_owner(Some(owner));
+    let displaced = state.delivery.action_owner.set_l_mode_hold(l_mode_owner);
+    // Spacing shares control with reactions. Let arbitration settle compatible
+    // requests, including a dodge handoff between simulation observations.
+    if displaced.is_some() || l_mode_owner == Some(Owner::Ledge) {
+        state.cancel_non_owner(l_mode_owner);
     }
     if !modes.spacing_active {
         state.combat.spacing.reset();
         state.delivery.action_owner.release(Owner::Spacing);
     }
-    // Other mode buttons block acquisition; spacing explicitly takes over above.
     let suspend_auto = ledge_inputs_reserved;
     state
         .delivery

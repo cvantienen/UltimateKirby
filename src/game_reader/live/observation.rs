@@ -49,7 +49,7 @@ mod damage_collection {
             } else {
                 0.0
             },
-            input_delay: 0.0,
+            input_delay: p.own.configured.sequence_input_delay,
             remaining: if damage_stop {
                 game::hitstop_remaining(object)
             } else {
@@ -245,7 +245,7 @@ mod defense_collection {
         let speed = |actor| if delay == 0. || p.reads.is_stop(actor) {
             0.
         } else {
-            p.reads.speed_x(actor)
+            p.reads.projected_speed_x(actor, delay.min(4.))
         };
         kirby_assist_core::fighters::auto_counter::aim_offset(
             p.reads.pos_x(enemy) - p.reads.pos_x(p.object),
@@ -431,7 +431,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         },
         guard_clock: reads.known_guard_clock(object_id, guard_clock_source),
     };
-    if game::current().is_none_or(|sample| sample.identity() != identity) {
+    if game::with_current(|sample, _| sample.identity()) != Some(identity) {
         return;
     }
     let completed = Instant::now();

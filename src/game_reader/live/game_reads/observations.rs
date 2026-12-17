@@ -47,8 +47,12 @@ mod stage {
             return [false; 2];
         }
         let distance = (vx.abs() * 4.0 + 4.0).clamp(4.0, 16.0);
+        // A second platform can support the endpoint across a gap. Check
+        // the intervening path in both directions, stopping at the first miss.
+        let intervals = ((distance - 1.5) / 2.).ceil() as u32;
         [-1.0, 1.0].map(|direction| {
-            [1.5, distance].iter().all(|step| {
+            (0..=intervals).all(|i| {
+                let step = 1.5 + (distance - 1.5) * (i as f32 / intervals as f32);
                 let origin = game::Vector2 {
                     x: position[0] + direction * step,
                     y: position[1] + 2.0,

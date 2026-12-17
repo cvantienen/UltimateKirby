@@ -751,7 +751,7 @@ fn held_mode_resolution_preserves_counter_spacing_and_custom_preview_precedence(
                         assert_eq!(modes.ledge_active, ledge_active);
                         assert_eq!(modes.l_owner, expected_owner);
                         assert_eq!(modes.spacing_active, spacing && !custom);
-                        assert_eq!(modes.automatic_suspended, counter || spacing || ledge_active || reserved);
+                        assert_eq!(modes.automatic_suspended, counter || custom || ledge_active || reserved);
                         let mut ownership = ActionOwnership::new();
                         ownership.set_counter_hold(counter);
                         ownership.set_l_mode_hold(modes.l_owner);
@@ -770,15 +770,44 @@ fn held_mode_resolution_preserves_counter_spacing_and_custom_preview_precedence(
 }
 
 #[test]
+fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
+    let mut control = ActionOwnership::new();
+    control.set_l_mode_hold(Some(Owner::Spacing));
+    control.select(true, &[intent(Owner::Spacing, true)]);
+    control.yield_passive_spacing(true, true);
+    assert!(!control.allows(Owner::Posture));
+    control.yield_passive_spacing(true, false);
+    assert!(control.allows(Owner::Posture));
+    {
+        let mut options = [intent(Owner::RollRead, true), intent(Owner::OutOfShield, true)];
+        for _ in 0..2 {
+            assert_eq!(control.select(true, &options), Some(Owner::RollRead));
+            control.yield_passive_spacing(true, false);
+            assert_eq!(control.current_owner(), Some(Owner::RollRead));
+            control.release(Owner::RollRead);
+            options.reverse();
+        }
+    }
+}
+
+#[test]
 fn configured_reactions_can_preempt_spacing_and_finish_while_l_stays_held() {
+    use kirby_assist_core::shared::controller::mode_rules::HeldModes;
+    let modes = HeldModes::resolve(None, true, false, false, false);
     for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield, Owner::GrabDodge] {
         let mut control = ActionOwnership::new();
-        control.set_l_mode_hold(Some(Owner::Spacing));
-        assert_eq!(control.select(true, &[intent(Owner::Spacing, true)]), Some(Owner::Spacing));
-        assert!(control.allows(owner));
-        assert_eq!(control.select(true, &[intent(Owner::Spacing, true), intent(owner, true)]), Some(owner));
-        assert_eq!(control.set_l_mode_hold(Some(Owner::Spacing)), None);
-        assert!(control.allows(owner));
+        let spacing = intent(Owner::Spacing, true);
+        control.set_l_mode_hold(modes.l_owner);
+        assert_eq!(control.select(true, &[spacing]), Some(Owner::Spacing));
+        let guard = intent(Owner::Defense, false);
+        for _ in 0..3 {
+            assert_eq!(control.set_l_mode_hold(modes.l_owner), None);
+            control.set_automatic_suspended(modes.automatic_suspended);
+            assert!(control.allows(owner));
+            assert_eq!(control.select(true, &[intent(owner, true), spacing, guard]), Some(owner));
+        }
+        assert_eq!(control.select(true, &[spacing, guard]), Some(Owner::Defense));
+        assert_eq!(control.select(true, &[spacing]), Some(Owner::Spacing));
     }
 }
 
