@@ -1652,7 +1652,7 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
         stopped: true,
         ..fighter
     });
-    assert!(sample.duel_opponent_clock().is_none());
+    assert!(sample.opponent_clock(None).is_none());
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
     let mut roster = [None; 16];
     roster[0] = Some(1);
@@ -1670,10 +1670,10 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
         "stopped opponents cannot advance guard tails"
     );
     sample.fighters[1].as_mut().unwrap().stopped = false;
-    assert_eq!(sample.duel_opponent_clock().unwrap().id, 2);
+    assert_eq!(sample.opponent_clock(None).unwrap().id, 2);
     let mut incomplete_free_for_all = sample;
     incomplete_free_for_all.roster_ids[2] = Some(3);
-    assert!(incomplete_free_for_all.duel_opponent_clock().is_none());
+    assert!(incomplete_free_for_all.opponent_clock(None).is_none());
     use kirby_assist_core::policies::grab_handoff::GrabHandoff;
     let own = kirby_assist_core::shared::observations::gameplay::GameplayContext {
         status: fighter.status,
@@ -1683,6 +1683,19 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
         motion_rate: fighter.rate,
         ..Default::default()
     };
+    assert!(incomplete_free_for_all.opponent_clock(Some(3)).is_none());
+    let mut bound = GrabHandoff::new();
+    bound.observe_native(true, Some(own));
+    bound.mapped_for(0, None, Some(2), true, false, true);
+    bound.mapped_for(1, None, Some(3), true, true, true);
+    assert_eq!(bound.target(), Some(2));
+    for frame in 0..=30 {
+        let mut unrelated = sample.opponent_clock(Some(2)).unwrap();
+        unrelated.id = 3;
+        unrelated.motion.as_mut().unwrap().frame = frame as f32;
+        bound.observe_enemy_progress(own, Some(unrelated));
+    }
+    assert!(bound.pending());
     let mut missing_clock = GrabHandoff::new();
     let mut duel_clock = GrabHandoff::new();
     for handoff in [&mut missing_clock, &mut duel_clock] {
@@ -1693,24 +1706,34 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     for update in 0..=30 {
         sample.fighters[1].as_mut().unwrap().frame = update as f32;
         incomplete_free_for_all.fighters[1] = sample.fighters[1];
-        missing_clock.observe_enemy_progress(own, incomplete_free_for_all.duel_opponent_clock());
-        duel_clock.observe_enemy_progress(own, sample.duel_opponent_clock());
+        bound.observe_enemy_progress(own, incomplete_free_for_all.opponent_clock(bound.target()));
+        missing_clock.observe_enemy_progress(own, incomplete_free_for_all.opponent_clock(None));
+        duel_clock.observe_enemy_progress(own, sample.opponent_clock(None));
     }
+    assert!(!bound.pending());
+    assert_eq!(bound.target(), None);
     assert!(missing_clock.pending(), "missing third fighter cannot expire the receipt");
     assert!(!duel_clock.pending(), "legitimate duel progress still expires the receipt");
     sample.fighters[1].as_mut().unwrap().frame = 2.;
     let mut missing_local_identity = sample;
     missing_local_identity.roster_ids[0] = None;
-    assert!(missing_local_identity.duel_opponent_clock().is_none());
+    assert!(missing_local_identity.opponent_clock(None).is_none());
     let mut duplicate_identity = sample;
     duplicate_identity.roster_ids[0] = Some(2);
-    assert!(duplicate_identity.duel_opponent_clock().is_none());
+    assert!(duplicate_identity.opponent_clock(None).is_none());
     let mut reversed_duel = sample;
     reversed_duel.roster_ids.swap(0, 1);
-    assert_eq!(reversed_duel.duel_opponent_clock().unwrap().id, 2);
+    assert_eq!(reversed_duel.opponent_clock(None).unwrap().id, 2);
     let mut teammate = sample;
     teammate.fighters[1].as_mut().unwrap().team = fighter.team;
-    assert!(teammate.duel_opponent_clock().is_none());
+    assert!(teammate.opponent_clock(None).is_none());
+    assert!(teammate.opponent_clock(Some(2)).is_none());
+    let mut stopped = sample;
+    stopped.fighters[0].as_mut().unwrap().stopped = true;
+    assert!(stopped.opponent_clock(Some(2)).is_none());
+    let mut duplicate = sample;
+    duplicate.roster_ids[2] = Some(2);
+    assert!(duplicate.opponent_clock(Some(2)).is_none());
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
     let fresh = frame::FrameReads::default();
     let (id, clock) = fresh.known_guard_clock(1, Some(2)).unwrap();

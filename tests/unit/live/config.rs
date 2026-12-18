@@ -103,3 +103,42 @@ fn bad_fighter_files_keep_the_admitted_catalog_and_allow_later_files() {
     merge_fighter_file(&mut catalog, &profiles, "lucina", lucina).unwrap();
     assert_eq!(catalog.len(), 2);
 }
+
+/// Exercise the same split files and merge order as the runtime. The legacy
+/// fixture cannot detect a broken fighter file or silent startup recovery.
+#[test]
+fn shipped_toml_loads_all_fighters_and_automatic_responses_without_recovery() {
+    use kirby_assist_core::policies::reaction_rules::Trigger;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../deployment/ultimate/kirby_assist");
+    let shared = std::fs::read_to_string(dir.join("configs.toml")).unwrap();
+    let (config, mut catalog, warnings) =
+        kirby_assist_core::central_config::parse_for_startup(&shared).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut bytes = shared.len() as u64;
+    let profiles = FighterProfiles::default();
+    for profile in profiles.all_profiles() {
+        let owner = profile.name;
+        let file = dir.join("fighters").join(format!("{owner}.toml"));
+        let source = read_bounded_text(std::fs::File::open(&file)
+            .unwrap_or_else(|error| panic!("{}: {error}", file.display()))).unwrap();
+        bytes += source.len() as u64;
+        let warnings = merge_fighter_file(&mut catalog, &profiles, owner, &source)
+            .unwrap_or_else(|error| panic!("{owner}: {error}"));
+        assert!(warnings.is_empty(), "{owner}: {warnings:?}");
+        let strict = Catalog::parse_toml(&source).unwrap();
+        for event in Trigger::AUTO_EVENTS {
+            let mut matches = strict.entries().iter()
+                .filter(|e| e.sequence.reaction.trigger == event);
+            let entry = matches.next().unwrap_or_else(|| panic!("{owner} missing {event:?}"));
+            assert!(matches.next().is_none(), "{owner} duplicate {event:?}");
+            if event == Trigger::AutoShieldGrab {
+                assert!(entry.sequence.ground_only, "{owner} standing grab");
+            }
+        }
+    }
+    assert!(bytes <= MAX_AGGREGATE_BYTES);
+    let count = catalog.len();
+    let (_, _, library) = prepare_runtime(config, catalog).unwrap();
+    assert_eq!(library.len(), count);
+}

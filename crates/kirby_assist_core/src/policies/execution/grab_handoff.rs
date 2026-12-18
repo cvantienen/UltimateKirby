@@ -14,6 +14,7 @@ use crate::shared::native_input::MAPPER_ZR;
 #[derive(Default)]
 pub struct GrabHandoff {
     pending: bool,
+    target: Option<u32>,
     owner: Option<Owner>,
     delivery: crate::policies::move_input::DeliveryBudget,
     previous_request: bool,
@@ -36,6 +37,7 @@ impl GrabHandoff {
     pub const fn new() -> Self {
         Self {
             pending: false,
+            target: None,
             owner: None,
             delivery: crate::policies::move_input::DeliveryBudget::new(),
             previous_request: false,
@@ -47,6 +49,9 @@ impl GrabHandoff {
             packets: 0,
             last_packet: None,
         }
+    }
+    pub fn target(&self) -> Option<u32> {
+        self.target
     }
     /// Checks whether a pending operation is stored.
     pub fn pending(&self) -> bool {
@@ -119,6 +124,7 @@ impl GrabHandoff {
             return;
         }
         let sample = enemy
+            .filter(|e| self.target.is_none_or(|id| id == e.id))
             .and_then(|e| e.motion.map(|m| (e, m)))
             .filter(|(_, motion)| {
                 !c.stopped
@@ -195,6 +201,19 @@ impl GrabHandoff {
         native_catch: bool,
         eligible: bool,
     ) {
+        self.mapped_for(tick, owner, None, requested_grab, native_catch, eligible);
+    }
+
+    /// Only the initiating assisted input can assign a target to the receipt.
+    pub fn mapped_for(
+        &mut self,
+        tick: i64,
+        owner: Option<Owner>,
+        target: Option<u32>,
+        requested_grab: bool,
+        native_catch: bool,
+        eligible: bool,
+    ) {
         let new_grab_request = requested_grab && !self.previous_request;
         let new_native_catch = native_catch && !self.previous_catch;
         let fresh = new_grab_request || new_native_catch;
@@ -202,6 +221,9 @@ impl GrabHandoff {
             self.clear_receipt();
             self.pending = true;
             self.owner = owner;
+            if new_grab_request {
+                self.target = target;
+            }
             if let Some(c) = self.native_context {
                 self.native_clock.advance_pause(c, None, u16::MAX);
             }

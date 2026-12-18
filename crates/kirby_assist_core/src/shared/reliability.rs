@@ -13,6 +13,10 @@ pub enum Rejection {
     ResourceUnavailable,
     Ownership,
     Priority,
+    GrabWait,
+    InvalidReport,
+    MappingMismatch,
+    SessionChanged,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,7 +101,12 @@ impl DecisionRecord {
         if self.owner == Some(candidate) || self.proposed & bit == 0 {
             None
         } else if self.blocked & bit != 0 {
-            Some(self.rejection.unwrap_or(Rejection::Ownership))
+            // A later mapping failure applies to the winner only.
+            Some(match self.rejection {
+                Some(Rejection::GrabWait) => Rejection::GrabWait,
+                Some(Rejection::Interrupted) if self.owner.is_none() => Rejection::Interrupted,
+                _ => Rejection::Ownership,
+            })
         } else {
             Some(Rejection::Priority)
         }
@@ -140,30 +149,194 @@ impl ActionLifecycle {
     pub fn cancel(&mut self) { self.phase = Some(ActionPhase::Cancelled); }
 }
 
+/// Copied for the menu worker. Formatting happens after releasing the state lock.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AssistReport {
+    pub enabled: bool,
+    pub latency: Latency,
+    pub overwritten: u64,
+    pub last: Option<DecisionRecord>,
+    pub rejected: Option<Rejection>,
+    pub skipped: u64,
+    pub last_skip: Option<Rejection>,
+    pub last_outcome: Option<DecisionRecord>,
+    pub recent: [Option<DecisionRecord>; 4],
+    pub outcomes: [u16; 3],
+    pub common_rejection: Option<(Rejection, u16)>,
+    pub pending_action: Option<ExpectedAction>,
+    pub active_owner: Option<Owner>,
+    /// Copied by the live adapter. No native queries from the diagnostics worker.
+    pub binding_status: Option<&'static str>,
+    pub sample_age_ms: Option<u64>,
+}
+
+/// Only actions with both mapped evidence and a native startup check are tracked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpectedAction { Grab, SpotDodge, UpSpecial }
+
 /// Fixed storage; disabled tracing does not mutate the buffer or allocate.
 pub struct DecisionTrace<const N: usize> {
     enabled: bool,
     records: [Option<DecisionRecord>; N],
+    pending: Option<(DecisionRecord, ExpectedAction)>,
+    last_checked_update: u64,
+    start: usize,
     len: usize,
     dropped: u64,
+    skipped: u64,
+    last_skip: Option<Rejection>,
 }
 impl<const N: usize> DecisionTrace<N> {
     pub const fn new() -> Self {
-        Self { enabled: false, records: [None; N], len: 0, dropped: 0 }
+        Self { enabled: false, records: [None; N], pending: None, last_checked_update: 0, start: 0, len: 0, dropped: 0, skipped: 0, last_skip: None }
     }
-    pub fn set_enabled(&mut self, enabled: bool) { self.enabled = enabled; }
+    pub fn set_enabled(&mut self, enabled: bool) {
+        if !enabled { self.pending = None; }
+        self.enabled = enabled;
+    }
+
+    /// A mapped request is evidence of input only. Keep its original tick and
+    /// snapshot until a later observation verifies startup or the owner ends.
+    pub fn expect(&mut self, record: DecisionRecord, action: ExpectedAction, mapped: bool) {
+        if !self.enabled || record.phase != ActionPhase::Mapped || record.owner.is_none() {
+            return;
+        }
+        if !mapped {
+            self.push(DecisionRecord {
+                phase: ActionPhase::Rejected,
+                rejection: Some(Rejection::MappingMismatch),
+                ..record
+            });
+            return;
+        }
+        if self.pending.is_some_and(|(old, expected)| {
+            old.snapshot.local == record.snapshot.local
+                && old.snapshot.generation == record.snapshot.generation
+                && old.owner == record.owner && old.target == record.target && expected == action
+        }) {
+            return;
+        }
+        self.cancel_pending();
+        self.last_checked_update = record.snapshot.update;
+        self.pending = Some((record, action));
+    }
+
+    pub fn cancel_pending(&mut self) {
+        if let Some((mut record, _)) = self.pending.take() {
+            record.phase = ActionPhase::Cancelled;
+            record.rejection = Some(Rejection::Interrupted);
+            self.push(record);
+        }
+    }
+
+    pub fn observe_startup(&mut self, id: SnapshotId, kind: i32, status: i32) {
+        use crate::fighters::native_states as native;
+        let Some((mut record, action)) = self.pending else { return; };
+        if record.snapshot.local != id.local || record.snapshot.generation != id.generation {
+            self.cancel_pending();
+            return;
+        }
+        let delta = id.update.wrapping_sub(self.last_checked_update);
+        if delta == 0 || delta > i64::MAX as u64 { return; }
+        self.last_checked_update = id.update;
+        let confirmed = match action {
+            ExpectedAction::Grab => matches!(status, native::CATCH | native::CATCH_DASH | native::CATCH_TURN),
+            ExpectedAction::SpotDodge => status == native::ESCAPE,
+            ExpectedAction::UpSpecial => native::up_special_status(kind, status),
+        };
+        if confirmed {
+            self.pending = None;
+            record.phase = ActionPhase::Confirmed;
+            self.push(record);
+        }
+    }
+
+    pub fn retain_owner(&mut self, winner: Option<Owner>, target: Option<u32>) {
+        if self.pending.is_some_and(|(record, _)| record.owner != winner || record.target != target) {
+            self.cancel_pending();
+        }
+    }
     pub fn enabled(&self) -> bool { self.enabled }
-    pub fn push(&mut self, record: DecisionRecord) {
-        if !self.enabled { return; }
-        if self.len == N { self.dropped = self.dropped.saturating_add(1); return; }
-        self.records[self.len] = Some(record);
-        self.len += 1;
+    /// A refused poll may have no trustworthy snapshot to attach to a record.
+    pub fn skip(&mut self, reason: Rejection) {
+        if self.enabled {
+            // A stale poll can precede the next observation. Losing the local
+            // route or pausing instead breaks continuity with the mapped input.
+            if matches!(reason, Rejection::Interrupted | Rejection::Unknown) {
+                self.cancel_pending();
+            }
+            self.skipped = self.skipped.saturating_add(1);
+            self.last_skip = Some(reason);
+        }
     }
-    pub fn records(&self) -> impl Iterator<Item = &DecisionRecord> {
-        self.records[..self.len].iter().flatten()
+    pub fn push(&mut self, record: DecisionRecord) {
+        if !self.enabled || record.owner.is_none() && record.proposed == 0 && record.rejection.is_none() {
+            return;
+        }
+        if self.len == N {
+            self.dropped = self.dropped.saturating_add(1);
+            if N == 0 { return; }
+            self.records[self.start] = Some(record);
+            self.start = (self.start + 1) % N;
+        } else {
+            self.records[self.len] = Some(record);
+            self.len += 1;
+        }
+    }
+    /// Oldest to newest. A full buffer evicts only the oldest entry.
+    pub fn records(&self) -> impl DoubleEndedIterator<Item = &DecisionRecord> {
+        let (tail, head) = self.records[..self.len].split_at(self.start);
+        head.iter().chain(tail).flatten()
+    }
+    pub fn report(&self, latency: Latency) -> AssistReport {
+        // Bounded scan only when the diagnostics worker requests this page.
+        let mut outcomes = [0u16; 3];
+        let mut recent = [None; 4];
+        let mut counts = [0u16; Rejection::SessionChanged as usize + 1];
+        let mut common_rejection = None;
+        let mut index = 0;
+        for &record in self.records().rev() {
+            if let Some(reason) = record.rejection {
+                let count = &mut counts[reason as usize];
+                *count = count.saturating_add(1);
+                if common_rejection.is_none_or(|(_, best)| *count > best) {
+                    common_rejection = Some((reason, *count));
+                }
+            }
+            let bucket = match record.phase {
+                ActionPhase::Confirmed => 0,
+                ActionPhase::Rejected => 1,
+                ActionPhase::Cancelled => 2,
+                _ => continue,
+            };
+            outcomes[bucket] = outcomes[bucket].saturating_add(1);
+            if index < recent.len() {
+                recent[index] = Some(record);
+                index += 1;
+            }
+        }
+        AssistReport {
+            recent, outcomes, common_rejection,
+            pending_action: self.pending.map(|(_, action)| action),
+            active_owner: None,
+            binding_status: None,
+            sample_age_ms: None,
+            enabled: self.enabled,
+            latency,
+            overwritten: self.dropped,
+            skipped: self.skipped,
+            last_skip: self.last_skip,
+            last_outcome: recent[0],
+            last: self.records().rev().find(|r| r.owner.is_some() || r.proposed != 0).copied(),
+            rejected: self.records().rev().find_map(|r| r.rejection),
+        }
     }
     pub fn dropped(&self) -> u64 { self.dropped }
-    pub fn clear(&mut self) { self.records = [None; N]; self.len = 0; self.dropped = 0; }
+    pub fn clear(&mut self) {
+        let enabled = self.enabled;
+        *self = Self::new();
+        self.enabled = enabled;
+    }
 }
 impl<const N: usize> Default for DecisionTrace<N> {
     fn default() -> Self { Self::new() }

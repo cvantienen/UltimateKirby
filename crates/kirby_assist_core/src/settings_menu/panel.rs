@@ -261,7 +261,7 @@ impl MenuSelection {
         if let Some(status) = &self.save_status {
             panel.footer.push(status.clone());
         }
-        if self.preview_slot.is_some() {
+        if self.testing_sequence() {
             panel
                 .header
                 .insert(0, "TEST RUNNING | Select Test / stop sequence to stop".into());

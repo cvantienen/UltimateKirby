@@ -49,9 +49,16 @@ pub(super) unsafe fn admit_mapper_callback(
         return None;
     }
     let session_ticket = live_match_ticket()?;
-    if let Some(local) = game::with_current(|sample, _| sample.local) {
-        if let Ok(mut state) = STATE.try_lock() {
-            state.publish_reader_route(index, session_ticket, local, Instant::now());
+    // The menu runs before policy evaluation. Bind it to this poll's
+    // verified fighter, including the first poll after a respawn or swap.
+    let (local, kind) = game::with_current(|sample, now| {
+        let fighter = sample.fighter(sample.local, now)?;
+        fighter.has_combat_state().then_some((fighter.id, fighter.kind))
+    })??;
+    {
+        let mut state = STATE.try_lock().ok()?;
+        if !state.publish_reader_route(index, session_ticket, local, kind, Instant::now()) {
+            return None;
         }
     }
     if !runtime::admit_selected_route(index) {
@@ -109,13 +116,9 @@ pub(in crate::live) unsafe fn prepare_standalone_menu(
         let fighter_kind = local_fighter_current
             .then_some(state.presentation.menu_fighter_kind)
             .flatten();
-        let gameplay = battle_active
-            && local_fighter_current
-            && state.session_route.fighter_kind.is_some()
-            && state.session_route.observed_object == state.session_route.associated_object;
+        // This fallback cannot deliver a sequence. Never arm a press using
+        // the previous observation when the current poll was not admitted.
         let input = settings_menu::MenuInput {
-            gameplay,
-            bindings_blocked: !gameplay,
             fighter_kind,
             ..settings_menu::MenuInput::from_controller(config, physical.held, training)
         };

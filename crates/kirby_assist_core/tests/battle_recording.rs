@@ -146,6 +146,44 @@ fn sample(now: Instant) -> MatchSample {
     }
 }
 #[test]
+fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget() {
+    let mut buffer = Recording::with_ticks(6 * 1024 * 1024).unwrap();
+    let mut frame = sample(Instant::now());
+    frame.local = recording::NO_LOCAL_FIGHTER;
+    frame.fighters[2].as_mut().unwrap().situation = 0;
+    frame.fighters[2].as_mut().unwrap().additional.battle = Some(Default::default());
+    frame.fighters[3] = Some(FighterSample { id: 72, ..frame.fighters[2].unwrap() });
+    frame.roster_ids[3] = Some(72);
+    buffer.begin(&frame).unwrap();
+    let mut probes = 0;
+    for update in 1..=3600 {
+        frame.update = update;
+        frame.captured = Instant::now();
+        assert_eq!(buffer.append(&frame).unwrap(), AppendOutcome::Recorded);
+        let packets = [0, 1].map(|index| recording::ControllerObservation {
+            index, detached: true, object: 0, update: 0, current: false,
+            captured: frame.captured, mapped_captured: Some(frame.captured),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+        });
+        let queries = [recording::QueryObservation {
+            object: 71, update, captured: frame.captured, query: 4,
+            value_type: 4, args: [0; 5], value: 0,
+        }; 128];
+        let details = if recording::detail_due(update) {
+            probes += 1;
+            &queries[..]
+        } else { &[] };
+        assert_eq!(buffer.attach_observations(frame.generation, update, details, &packets,
+            Default::default()).unwrap(), AppendOutcome::Recorded);
+        buffer.record_tick(Some(update as u32));
+    }
+    assert_eq!(probes, 60);
+    assert_eq!(buffer.ticks().len(), 3600);
+    assert_eq!(buffer.metrics().dropped_on_full, 0);
+    assert_eq!(buffer.metrics().records, 3600);
+}
+
+#[test]
 fn workbench_decodes_native_recording_fields_without_loss() {
     use std::io::Write;
     use std::process::{Command, Stdio};

@@ -239,7 +239,7 @@ pub(crate) use runtime::feature_activity_allowed;
 // Same-update proposals also have a wall-clock timeout. A timestamp alone
 // never authorizes replay into a later selected-controller update.
 /// Maximum age of a published input request before it expires.
-const REQUEST_LIFETIME: Duration = Duration::from_millis(35);
+use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as REQUEST_LIFETIME;
 // A longer gap between valid fighter observations marks a loading transition,
 // even when the manager singleton stays allocated across online scenes.
 /// Maximum accepted gap between observations in one session.
@@ -340,7 +340,7 @@ unsafe fn map_controls(
         let poll = mapper::prepare_poll(wrapper, index, output, sample.is_some());
         #[cfg(feature = "training-trace")]
         if let Some(trace) = trace.as_mut() {
-            trace.submitted(&poll);
+            trace.submitted(&poll, sample.as_ref());
         }
         let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
@@ -353,6 +353,24 @@ unsafe fn map_controls(
     }
     drop(capture);
     record_mapper_latency(timing, native_elapsed);
+}
+
+fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
+    let state = STATE.try_lock().ok()?;
+    let mut report = state.delivery.trace.report(state.delivery.latency);
+    report.active_owner = state.delivery.action_owner.current_owner();
+    report.binding_status = Some(if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        "Assistance disabled"
+    } else if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
+        "Training passthrough"
+    } else if !LOCAL_PARTICIPANT.load(Ordering::Acquire) {
+        "Waiting for local fighter"
+    } else {
+        state.presentation.settings_menu.as_ref()
+            .map_or("Waiting for controller", settings_menu::SettingsMenu::binding_status)
+    });
+    report.sample_age_ms = state.delivery.request_seen.map(|seen| seen.elapsed().as_millis() as u64);
+    Some(report)
 }
 
 fn record_mapper_latency(start: Option<Instant>, native_elapsed: Duration) {

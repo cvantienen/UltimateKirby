@@ -18,31 +18,6 @@ impl MenuSelection {
         MenuRow::L3Sequence,
         MenuRow::R3Sequence,
     ];
-    /// `LEDGE_ROWS` is a configuration value used by the Smash runtime.
-    pub const LEDGE_ROWS: [MenuRow; 8] = [
-        MenuRow::Neutral,
-        MenuRow::Jump,
-        MenuRow::Roll,
-        MenuRow::Attack,
-        MenuRow::Drop,
-        MenuRow::ButtonsPage,
-        MenuRow::ModesPage,
-        MenuRow::FighterSettings,
-    ];
-    /// `BUTTON_ROWS` is a configuration value used by the Smash runtime.
-    pub const BUTTON_ROWS: [MenuRow; 11] = [
-        MenuRow::XSequence,
-        MenuRow::YSequence,
-        MenuRow::DpadUp,
-        MenuRow::DpadDown,
-        MenuRow::DpadLeft,
-        MenuRow::DpadRight,
-        MenuRow::ModesPage,
-        MenuRow::LedgePage,
-        MenuRow::FighterSettings,
-        MenuRow::L3Sequence,
-        MenuRow::R3Sequence,
-    ];
     /// Rows shown in Training's ledge category.
     pub const TRAINING_LEDGE_ROWS: [MenuRow; 5] = [
         MenuRow::Neutral,
@@ -62,8 +37,7 @@ impl MenuSelection {
         MenuRow::L3Sequence,
         MenuRow::R3Sequence,
     ];
-    /// Assistance order shared by Training and the legacy menu.
-    pub const ASSIST_ROWS: [MenuRow; 21] = [
+    pub const ASSIST_ROWS: [MenuRow; 18] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
@@ -82,10 +56,6 @@ impl MenuSelection {
         MenuRow::IdleCrouch,
         MenuRow::AutoWalk,
         MenuRow::CounterAim,
-        // Training already has direct category navigation.
-        MenuRow::LedgePage,
-        MenuRow::ButtonsPage,
-        MenuRow::FighterSettings,
     ];
     pub const TRAINING_CATEGORIES: [&'static str; 6] = [
         "Ledge",
@@ -109,7 +79,7 @@ impl MenuSelection {
 
     pub const BATTLE_LOG_CATEGORY: u8 = 5;
     pub const BATTLE_LOG_SCROLL_STEPS: u8 = 8;
-    pub const BATTLE_LOG_SECTIONS: [&'static str; 4] = ["Overview", "Capture quality", "Recording losses", "Match and buffer"];
+    pub const BATTLE_LOG_SECTIONS: [&'static str; 5] = ["Overview", "Capture quality", "Recording losses", "Match and buffer", "Assist decisions"];
 
     pub fn battle_logs_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
@@ -164,27 +134,15 @@ impl MenuSelection {
             &[]
         } else if self.tuning_page {
             &Self::FIGHTER_ROWS
-        } else if self.browsing_training_page() {
-            match self.training_category {
-                1 => &Self::TRAINING_BUTTON_ROWS,
-                2 => &Self::ASSIST_ROWS[..Self::ASSIST_ROWS.len() - 3],
-                _ => &Self::TRAINING_LEDGE_ROWS,
-            }
         } else if self.modes_menu {
             &Self::ASSIST_ROWS
         } else if self.button_menu {
-            &Self::BUTTON_ROWS
+            &Self::TRAINING_BUTTON_ROWS
         } else {
-            &Self::LEDGE_ROWS
+            &Self::TRAINING_LEDGE_ROWS
         }
     }
 
-    fn browsing_training_page(&self) -> bool {
-        self.training_categories_active
-            && self.training_category != u8::MAX
-            && !self.managing()
-            && !self.recipe_editing
-    }
     pub fn editing_allowed(&self) -> bool {
         self.menu_editing_allowed
     }
@@ -193,6 +151,13 @@ impl MenuSelection {
     }
     pub fn uses_recipe_drafts(&self) -> bool {
         !self.menu_preview_disabled
+    }
+
+    /// Opening an assignment page skips the empty editor template.
+    pub(super) fn open_category(&mut self, category: u8) {
+        self.menu_hidden = false;
+        self.set_training_category(category);
+        self.quick_menu = self.training_category < 2;
     }
 
     /// Selects one of Training's navigation categories.
@@ -208,6 +173,8 @@ impl MenuSelection {
         }
         self.close_tools();
         self.select_pending = false;
+        self.dropdown = None;
+        self.popup_scroll = 0;
         self.menu_action_cursor = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
@@ -220,7 +187,6 @@ impl MenuSelection {
         self.mode_rule_list = false;
         self.mode_rule_cursor = 0;
         self.tuning_page = self.training_category == 3;
-        self.training_tab_focus = false;
         self.hold.reset();
         self.row = match self.training_category {
             1 => MenuRow::XSequence,
@@ -243,43 +209,10 @@ impl MenuSelection {
         }
         self.content_changed();
     }
-    /// Builds the navigation link for a settings page.
-    pub fn page_link(row: MenuRow) -> bool {
-        matches!(
-            row,
-            MenuRow::LedgePage
-                | MenuRow::ButtonsPage
-                | MenuRow::ModesPage
-                | MenuRow::FighterSettings
-        )
-    }
-    /// Opens the requested settings page.
-    pub(super) fn open_page(&mut self, row: MenuRow) {
-        self.hold.reset();
-        self.menu_hidden = false;
-        self.tuning_page = row == MenuRow::FighterSettings;
-        self.recipe_editing = false;
-        self.modes_menu = row == MenuRow::ModesPage;
-        self.button_menu = row == MenuRow::ButtonsPage;
-        self.training_category = u8::MAX;
-        self.training_categories_active = false;
-        self.training_tab_focus = false;
-        self.quick_menu = !self.modes_menu;
-        self.row = match row {
-            MenuRow::ButtonsPage => MenuRow::XSequence,
-            MenuRow::ModesPage => MenuRow::RollRules,
-            MenuRow::FighterSettings => MenuRow::FighterSettings,
-            _ => MenuRow::Neutral,
-        };
-        self.close_catalog();
-        self.content_changed();
-    }
     /// Checks whether the row is visible in the current viewport.
     pub fn row_visible(&self, row: MenuRow) -> bool {
         !self.tuning_page
-            && !self.training_tab_focus
             && self.display_rows().contains(&row)
-            && !(Self::page_link(row) && self.browsing_training_page())
             && self.row_available(row)
     }
     /// Rows hidden by the build, the fighter or the reaction mode.

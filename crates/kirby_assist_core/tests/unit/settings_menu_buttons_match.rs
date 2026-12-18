@@ -335,11 +335,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
     m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     for slot in PresetSlot::ALL {
-        m.open_page(if slot.is_button() {
-            MenuRow::ButtonsPage
-        } else {
-            MenuRow::LedgePage
-        });
+        m.open_category(u8::from(slot.is_button()));
         m.row = MenuSelection::QUICK_ROWS[slot as usize];
         m.input_with_editing(0, &p, false);
         m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
@@ -362,7 +358,7 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
-    m.open_page(MenuRow::ModesPage);
+    m.open_category(2);
     for (kind, row) in [
         (6, MenuRow::IdleCrouch),
         (6, MenuRow::TiltTurn),

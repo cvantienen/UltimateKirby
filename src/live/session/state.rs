@@ -252,19 +252,29 @@ impl State {
         }
     }
 
-    /// Keep edge histories while discarding automatic plans under ledge priority.
+    /// During a temporary takeover, keep any mapped attack's release obligation.
+    pub(super) fn suspend_spacing(&mut self, held: bool) {
+        if held {
+            self.combat.spacing.suspend_for_manual();
+        } else {
+            self.combat.spacing.reset();
+        }
+        self.delivery.action_owner.release(Owner::Spacing);
+    }
+
+    /// A cancelled script must release its reservation before other policies sample.
+    /// Shield hits, grab startup and reaction edges remain eligible for arbitration.
     pub(super) fn suspend_automatic_punishes(&mut self) {
-        self.combat.reflector.cancel();
+        for owner in [Owner::Reflect, Owner::Trip, Owner::Fair] {
+            self.cancel_rejected_sequence(owner);
+        }
         let modes = self.lifecycle_modes();
         if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {
-            self.combat.counter.cancel();
+            self.cancel_rejected_sequence(Owner::Counter);
         }
-        // Shield hits, grab startup and reaction edges are still sampled.
-        // Only the selected winner can cancel an active response.
-        self.combat.cancel_trip();
-        self.combat.cancel_fair();
     }
-    /// Discards a sequence that cannot legally continue across a Grab receipt.
+
+    /// Discard a rejected script together with its ownership reservation.
     pub(super) fn cancel_rejected_sequence(&mut self, owner: Owner) {
         match owner {
             Owner::Ledge => {
@@ -354,11 +364,7 @@ impl State {
             }
         }
         if !plan.keep_spacing {
-            if modes.spacing_held {
-                self.combat.spacing.suspend_for_manual();
-            } else {
-                self.combat.spacing.reset();
-            }
+            self.suspend_spacing(modes.spacing_held);
         }
         // A viable trump pauses without a packet during native stop.
         // A competing winner still cancels it immediately.
@@ -460,6 +466,7 @@ impl State {
     /// that differ: menu changes keep reflector/tech edge history, a full
     /// cancellation does not.
     fn clear_tool_proposals(&mut self) {
+        self.delivery.trace.cancel_pending();
         self.combat.reflector.clear_output();
         self.combat.counter.cancel();
         // Native facts/settings already being read are no longer current, so the
@@ -538,18 +545,22 @@ impl State {
         index: i32,
         ticket: SessionTicket,
         object: u32,
+        kind: i32,
         now: Instant,
     ) -> bool {
-        if !(0..8).contains(&index) || !self.session_route.session.accepts(ticket) {
+        if kind < 0 || !(0..8).contains(&index) || !self.session_route.session.accepts(ticket) {
             return false;
         }
         if self.session_route.mapping_index != Some(index)
             || self.session_route.associated_object.is_some_and(|previous| previous != object)
+            || self.session_route.fighter_kind.is_some_and(|previous| previous != kind)
         {
             self.cancel();
         }
         self.session_route.mapping_index = Some(index);
         self.session_route.associated_object = Some(object);
+        self.session_route.fighter_kind = Some(kind);
+        self.presentation.menu_fighter_kind = Some(kind);
         self.session_route.human_routes[index as usize] = Some((object, now));
         true
     }

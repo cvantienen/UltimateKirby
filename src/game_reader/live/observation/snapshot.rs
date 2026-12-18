@@ -52,6 +52,8 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) rules_on: bool,
     /// Target id currently locked by a reaction rule.
     pub(super) rule_target: Option<u32>,
+    /// Actor selected for the shared follow-up sample.
+    pub(super) reaction_target: Option<u32>,
     /// Target retained for a dodge follow-up.
     pub(super) dodge_follow: Option<u32>,
     /// Whether an automatic sequence currently owns the action reservation.
@@ -86,6 +88,7 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) counter_aim_target: Option<u32>,
     pub(super) guard_clock_source: Option<u32>,
     pub(super) grab_handoff_pending: bool,
+    pub(super) grab_handoff_target: Option<u32>,
     pub(super) floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
     pub(super) auto_tech_enabled: bool,
     pub(super) fair_pending: bool,
@@ -236,6 +239,7 @@ pub(super) fn snapshot_observation_policy(
             let engine = state.combat.reactions.policy().filter(|_| rules.is_some());
             let dodge = state.survival.spot_dodge.policy().filter(|_| dodge_enabled);
             let oos = state.survival.oos.policy();
+            let oos_target = if grabs_enabled { oos.target() } else { None };
             let rule_target = engine.and_then(|e| e.target());
             let dodge_follow = dodge.and_then(|d| d.follow_target());
             let automatic_sequence_committed = engine.is_some_and(|e| e.committed())
@@ -266,6 +270,7 @@ pub(super) fn snapshot_observation_policy(
                 automatic_suspended,
                 guard_clock_source: state.survival.guard_hold.as_ref().and_then(|hold| hold.clock_source()),
                 grab_handoff_pending: state.combat.grab_handoff.pending(),
+                grab_handoff_target: state.combat.grab_handoff.target(),
                 trip_queued: !automatic_suspended
                     && kirby_followups::watching(&state.combat.trip_followup),
                 grab_dodge_enabled: dodge_enabled,
@@ -287,7 +292,10 @@ pub(super) fn snapshot_observation_policy(
                 counter_held,
                 spacing_held,
                 oos_enabled: grabs_enabled,
-                oos_target: if grabs_enabled { oos.target() } else { None },
+                oos_target,
+                reaction_target: state.delivery.action_owner.reaction_target(
+                    rule_target, oos_target, dodge_follow,
+                ),
                 rules_on: rules.is_some(),
                 rule_target,
                 dodge_follow,

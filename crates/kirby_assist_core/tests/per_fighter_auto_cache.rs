@@ -62,6 +62,39 @@ unsafe impl std::alloc::GlobalAlloc for Counted {
 }
 #[global_allocator]
 static ALLOCATOR: Counted = Counted;
+#[test]
+fn tracing_mapped_grabs_and_confirmations_does_not_allocate() {
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::shared::observations::observation::SnapshotId;
+    use kirby_assist_core::shared::reliability::{
+        ActionPhase, ClockDomain, DecisionRecord, DecisionTrace, ExpectedAction,
+    };
+    let mut trace = DecisionTrace::<128>::new();
+    trace.set_enabled(true);
+    ALLOCS.set(0);
+    COUNTING.set(true);
+    for update in 0..1024 {
+        let snapshot = SnapshotId { generation: 1, update, local: 7 };
+        let record = DecisionRecord {
+            snapshot, input_tick: update as i64, owner: Some(Owner::OutOfShield),
+            target: Some(2), phase: ActionPhase::Mapped, clock: ClockDomain::DeliveryPoll,
+            requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0,
+            tech_reason: Default::default(), tech_cooldown: 0,
+        };
+        trace.push(record);
+        trace.expect(record, ExpectedAction::Grab, true);
+        trace.observe_startup(
+            SnapshotId { update: update + 1, ..snapshot },
+            6,
+            kirby_assist_core::fighters::native_states::CATCH,
+        );
+    }
+    COUNTING.set(false);
+    assert_eq!(ALLOCS.get(), 0);
+    assert_eq!(trace.dropped(), 2048 - 128);
+    assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Confirmed);
+}
+
 fn prepare_compact_library() {
     use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
     SEQUENCES.get_or_init(|| {

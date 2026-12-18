@@ -42,7 +42,7 @@ fn navigation_requires_l_and_page_selection_requires_confirmation() {
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.training_category, 1);
-    assert!(!m.training_tab_focus);
+    assert!(m.dropdown_title().is_none());
     m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.training_category, 1, "held page button must not repeat");
     m.input(0, &p);
@@ -543,7 +543,7 @@ fn training_category_rows_keep_all_existing_training_options() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.show();
-    assert_eq!(m.display_rows(), &MenuSelection::LEDGE_ROWS);
+    assert_eq!(m.display_rows(), &MenuSelection::TRAINING_LEDGE_ROWS);
 
     for (category, expected) in [
         (0, MenuRow::Neutral),
@@ -578,7 +578,7 @@ fn held_triggers_never_switch_pages() {
     for _ in 0..100 {
         m.input(MAPPER_L | MAPPER_ZL, &p);
         assert_eq!(m.training_category, 5);
-        assert!(!m.training_tab_focus);
+        assert!(m.dropdown_title().is_none());
     }
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MAPPER_ZR, &p);
@@ -663,7 +663,7 @@ fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_previ
             .count(),
         5
     );
-    assert!(!m.row_visible(MenuRow::ButtonsPage));
+    assert!(!m.row_visible(MenuRow::XSequence));
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_X, &p, false);
     assert!(m.preview_slot.is_none() && m.editor.is_none());

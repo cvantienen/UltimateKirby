@@ -23,7 +23,9 @@ pub(super) struct PollGate {
 pub(super) struct Arbitration {
     /// Owner selected for this poll, if any helper won.
     pub(super) winner: Option<Owner>,
+    pub(super) target: Option<u32>,
     pub(super) proposed: u16,
+    pub(super) rejection: Option<kirby_assist_core::shared::reliability::Rejection>,
     pub(super) blocked: u16,
     /// Controller output selected for the winning owner.
     pub(super) selected: ControllerOutput,
@@ -381,23 +383,8 @@ pub(super) fn arbitrate_owner(
         kirby_assist_core::fighters::native_states::situation::UNAVAILABLE,
         |c| c.situation,
     );
-    let handoff_context = manual_context.filter(|_| fresh).map(|c| GameplayContext {
-        gameplay: manual_scope,
-        status: c.status,
-        situation: c.situation,
-        motion_kind: c.motion,
-        motion_frame: c.frame,
-        motion_rate: c.rate,
-        stopped: c.stopped,
-        ..GameplayContext::default()
-    });
-    state
-        .combat
-        .grab_handoff
-        .observe_native(manual_scope, handoff_context);
     let proposed = intents.iter().filter(|i| i.present)
         .fold(0u16, |bits, i| bits | (1 << i.owner as u8));
-    state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);
@@ -405,6 +392,16 @@ pub(super) fn arbitrate_owner(
         .delivery
         .action_owner
         .select_with_mask(fresh && manual_scope && !native_grab, &intents);
+    use kirby_assist_core::shared::reliability::Rejection;
+    let mut rejection = if winner.is_some() || proposed == 0 {
+        None
+    } else if native_grab {
+        Some(Rejection::Interrupted)
+    } else if state.combat.grab_handoff.pending() {
+        Some(Rejection::GrabWait)
+    } else {
+        Some(Rejection::Ownership)
+    };
     let mut selected = selected_owner_output(state, winner, posture, handoff_situation);
     let mut metadata = owner_metadata(state, winner);
     let selected_right = selected_owner_right_stick(metadata, selected, handoff_situation);
@@ -416,6 +413,7 @@ pub(super) fn arbitrate_owner(
         // Stop the old script, not just this packet; otherwise its
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
+            rejection = Some(Rejection::GrabWait);
             eligible &= !(1 << owner as u8);
             state.cancel_rejected_sequence(owner);
         }
@@ -449,13 +447,23 @@ pub(super) fn arbitrate_owner(
     } else {
         kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned)
     };
+    let receipts = selected_receipts(state, winner, selected);
+    let target = match winner {
+        Some(Owner::Ledge) => state.combat.ledge.policy().and_then(LedgeTrap::target),
+        Some(Owner::Counter) => state.combat.counter.policy().aim_target(),
+        Some(Owner::RollRead) => state.combat.reactions.policy().and_then(|r| r.target()),
+        Some(Owner::GrabDodge) => state.survival.spot_dodge.policy().and_then(|s| s.target()),
+        _ => receipts.dodge_punish_target.or(receipts.grab_target),
+    };
     Arbitration {
         winner,
+        target,
         proposed,
         blocked: proposed & !eligible,
+        rejection,
         selected,
         metadata,
-        receipts: selected_receipts(state, winner, selected),
+        receipts,
         situation: handoff_situation,
         grab_eligible: fresh && manual_scope && !native_grab
             && kirby_assist_core::policies::grab_handoff::GrabHandoff::can_queue(

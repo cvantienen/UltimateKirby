@@ -204,6 +204,7 @@ impl MenuSelection {
     /// Starts the binding.
     pub(super) fn start_recipe_binding(&mut self, p: &MenuPresets, slot: PresetSlot) {
         self.changed();
+        self.menu_preview_active = false;
         self.preview_slot = Some(slot);
         self.button_latch |= slot.button();
         let index = self.runtime_choice_index(slot);

@@ -241,6 +241,7 @@ mod navigation {
             };
             self.changed();
             self.preview_slot = next;
+            self.test_result = None;
             self.menu_preview_active = next.is_some();
             self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
         }
@@ -440,6 +441,7 @@ impl MenuSelection {
         if permission_changed {
             // Training adds/removes actions. An old cursor or held click can
             // otherwise select a different command at the same index.
+            self.dropdown = None;
             self.menu_action_cursor = None;
             self.select_pending = false;
             self.hold.reset();
@@ -561,7 +563,7 @@ impl MenuSelection {
             self.refresh_native_bindings(presets);
         }
         if !self.menu_hidden {
-            self.open_page(MenuRow::LedgePage);
+            self.open_category(0);
         }
         self.view_changed();
     }
@@ -610,8 +612,7 @@ impl MenuSelection {
                 && !self.button_menu
                 && !self.modes_menu
             {
-                self.set_training_category(0);
-                self.quick_menu = true;
+                self.open_category(0);
             }
             self.menu_hidden = false;
         } else {
@@ -620,7 +621,7 @@ impl MenuSelection {
         self.view_changed();
     }
     fn tuning_input(&mut self, s: &Sample) -> Option<u32> {
-        if !(s.editing && s.navigation && self.tuning_page) || self.training_tab_focus {
+        if !(s.editing && s.navigation && self.tuning_page) {
             return None;
         }
         self.tuning_row = self.tuning_visible_index(self.tuning_row);

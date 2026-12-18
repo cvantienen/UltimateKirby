@@ -275,6 +275,9 @@ impl State {
     pub(super) fn end(&mut self, now: Instant, reason: EndReason) {
         if self.last_sample.take().is_some() { self.inactive_since = now; }
         if let Some(generation) = self.generation.take() {
+            // A sealed recording keeps its reason in MatchQuality. A live
+            // capture warning must not obscure saving or the next match.
+            self.capture_error = None;
             if let Some(buffer) = self.buffer.as_mut() {
                 // Charge unflushed packets to their ending session, never the
                 // next match. No synthetic terminal sample is introduced.
@@ -718,7 +721,11 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
         && geometry_coverage.dropped == 0 && geometry_coverage.unavailable == 0 && geometry_coverage.deduplicated == 0 {
         return;
     }
-    if let Err(error) = buffer.attach_details(sample.generation, sample.update, queries, controllers, coverage, geometry, geometry_coverage) {
+    let attached = buffer.attach_details(sample.generation, sample.update, queries, controllers, coverage, geometry, geometry_coverage);
+    if matches!(attached, Ok(super::recording::AppendOutcome::Truncated)) {
+        state.capture_error = Some("recording full");
+    }
+    if let Err(error) = attached {
         buffer.note_omissions(1);
         buffer.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
         let reason = loss_reason(&error, buffer.truncated());
@@ -866,6 +873,7 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
         quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
     let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
     let counters = [
+        ("supplemental_detail_stride", super::recording::DETAIL_STRIDE),
         ("retained_observations", metrics.records),
         ("global_counter_skipped", quality.skipped_ticks),
         ("fighter_callback_observations", quality.fighter_callback_observations),

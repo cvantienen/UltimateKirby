@@ -1042,3 +1042,26 @@ fn recovery_checks_the_destination_fighter_before_promoting_or_removing_files() 
     assert!(recover_paths(&path, &temp).is_err());
     assert_eq!(fs::read_to_string(&rollback).unwrap(), SOURCE);
 }
+
+#[test]
+fn batch_commit_validates_every_entry_before_replacing_any_data() {
+    let dir = Directory::new();
+    let path = dir.0.join("yoshi.toml");
+    let temp = path.with_extension("tmp");
+    let backup = path.with_extension("bak");
+    fs::write(&path, SOURCE).unwrap();
+    let mut second = job();
+    second.slot = PresetSlot::X;
+    second.choice = "other".into();
+    second.kind += 1;
+    assert!(write_batch_paths(&[job(), second.clone()], &path, &temp, &backup).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
+    assert!(!backup.exists());
+    second.kind = job().kind;
+    second.sequence.start_delay = 7;
+    let (parsed, changed) = write_batch_paths(&[job(), second], &path, &temp, &backup).unwrap();
+    assert!(changed);
+    assert_eq!(fs::read_to_string(backup).unwrap(), SOURCE);
+    let delay = |name| parsed.entries().iter().find(|e| e.choice == name).unwrap().sequence.start_delay;
+    assert_eq!((delay("grab"), delay("other")), (4, 7));
+}

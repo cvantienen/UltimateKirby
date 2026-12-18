@@ -185,7 +185,7 @@ fn training_categories_publish_only_their_options_and_rebuild_without_mutation()
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() as u8 {
         m.set_training_category(category);
         let snapshot = view::build(p, &m, false, 0).unwrap();
-        assert!(snapshot.training_categories_active && !snapshot.training_tab_focus);
+        assert!(snapshot.training_categories_active);
         assert_eq!(snapshot.training_category, category);
         assert!(snapshot
             .navigation
@@ -209,13 +209,13 @@ fn training_categories_publish_only_their_options_and_rebuild_without_mutation()
             assert!(!snapshot.values.is_empty());
             assert!(snapshot.values.iter().any(|value| value.row == m.row));
             assert!(snapshot.values.iter().all(|value| {
-                m.display_rows().contains(&value.row) && !MenuSelection::page_link(value.row)
+                m.display_rows().contains(&value.row)
             }));
         }
         let before = (m.choices, m.row, m.revision);
         let restored = view::build(p, &m, false, 0).unwrap();
         assert_eq!(before, (m.choices, m.row, m.revision));
-        assert!(!restored.training_tab_focus);
+        assert!(restored.dropdown.is_none());
         assert_eq!(restored.values.len(), snapshot.values.len());
         assert_eq!(restored.mode, snapshot.mode);
     }

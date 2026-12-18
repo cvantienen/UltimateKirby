@@ -21,6 +21,7 @@ use physical_menu::{
 use proposals::{arbitrate_owner, poll_gate, Arbitration, PollGate};
 
 use kirby_assist_core::manual_controls::ManualFrame;
+use kirby_assist_core::shared::reliability::{ActionPhase, ClockDomain, DecisionRecord, Rejection};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A, MAPPER_B};
 
 #[derive(Default)]
@@ -34,7 +35,7 @@ pub(super) struct MapperPreparation {
     /// Receipts to verify against the game’s original mapper result.
     feedback: MapperDeliveryFeedback,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
-    decision: Option<kirby_assist_core::shared::reliability::DecisionRecord>,
+    decision: Option<DecisionRecord>,
 }
 
 pub(super) enum Poll {
@@ -47,7 +48,7 @@ impl Poll {
     #[cfg(feature = "training-trace")]
     pub(super) fn trace_decision(
         &self,
-    ) -> Option<kirby_assist_core::shared::reliability::DecisionRecord> {
+    ) -> Option<DecisionRecord> {
         match self {
             Self::Assist(_, preparation, _) => preparation.decision,
             Self::Pass | Self::Menu(_) => None,
@@ -178,15 +179,18 @@ unsafe fn prepare_mapper_overlay(
 
 /// Runs every overlay stage for one admitted poll while holding the state lock.
 unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut MapperPreparation) {
+    state.delivery.trace.set_enabled(frame.config.decision_trace_enabled);
     let Some(object) = state
         .session_route
         .associated_object
         .filter(|object| state.session_route.observed_object == Some(*object))
     else {
+        state.delivery.trace.skip(Rejection::Unknown);
         return;
     };
     let gate = poll_gate(state, frame);
     if !gate.fresh || !gate.manual_scope {
+        state.delivery.trace.skip(if gate.manual_scope { Rejection::Stale } else { Rejection::Interrupted });
         state.delivery.manual_overlay = None;
         return;
     }
@@ -198,28 +202,28 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     prep.snapshot = state.delivery.evaluated_snapshot;
     let samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples);
-    state.delivery.trace.set_enabled(frame.config.decision_trace_enabled);
-    if let Some(snapshot) = prep.snapshot {
-        let record = kirby_assist_core::shared::reliability::DecisionRecord {
+    if let Some(snapshot) = prep.snapshot.filter(|_| {
+        state.delivery.trace.enabled() || cfg!(feature = "training-trace")
+    }) {
+        let record = DecisionRecord {
             snapshot, input_tick: state.delivery.raw_tick, owner: arbitration.winner,
-            target: arbitration.receipts.dodge_target
-                .or(arbitration.receipts.dodge_punish_target)
-                .or(arbitration.receipts.grab_target)
-                .or(arbitration.receipts.up_special.map(|v| v.0)),
-            phase: kirby_assist_core::shared::reliability::ActionPhase::Selected,
-            clock: kirby_assist_core::shared::reliability::ClockDomain::DeliveryPoll,
+            target: arbitration.target,
+            phase: ActionPhase::Selected,
+            clock: ClockDomain::DeliveryPoll,
             requested: arbitration.selected.requested, observed: 0,
             proposed: arbitration.proposed,
             blocked: arbitration.blocked,
-            rejection: (arbitration.winner.is_none() && arbitration.blocked != 0)
-                .then_some(kirby_assist_core::shared::reliability::Rejection::Ownership),
+            rejection: arbitration.rejection,
             tech_reason: state.survival.tech_input.as_ref()
                 .map(|t| t.diagnostic().reason).unwrap_or_default(),
             tech_cooldown: state.survival.tech_input.as_ref()
                 .map_or(0, |t| t.cooldown_remaining().ceil() as u16),
         };
-        state.delivery.trace.push(record);
-        prep.decision = Some(record);
+        state.delivery.trace.retain_owner(record.owner, record.target);
+        if record.owner.is_some() || record.proposed != 0 || cfg!(feature = "training-trace") {
+            state.delivery.trace.push(record);
+            prep.decision = Some(record);
+        }
     }
 
     state.cancel_non_owner(arbitration.winner);
@@ -230,10 +234,19 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
 
     commit_overlay(frame, &request, &manual, modified, prep);
     if let Some(mut record) = prep.decision {
-        record.phase = if prep.restore.is_some() {
-            kirby_assist_core::shared::reliability::ActionPhase::Submitted
-        } else { kirby_assist_core::shared::reliability::ActionPhase::Rejected };
-        state.delivery.trace.push(record);
+        record.phase = if record.owner.is_none() && record.rejection.is_some() {
+            ActionPhase::Rejected
+        } else if prep.restore.is_some() {
+            ActionPhase::Submitted
+        } else {
+            record.rejection = Some(Rejection::InvalidReport);
+            ActionPhase::Rejected
+        };
+        // A final scene check can still roll back the overlay. Record a
+        // submission only when the original mapper has actually received it.
+        if record.phase == ActionPhase::Rejected {
+            state.delivery.trace.push(record);
+        }
         prep.decision = Some(record);
     }
     if prep.restore.is_none() {

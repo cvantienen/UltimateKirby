@@ -33,7 +33,8 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
     if capture_profile::BATTLE_LOG.objects {
         OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
     }
-    let observation = battle_sample.update.saturating_sub(1);
+    // Rotate by detail sample, so the stride cannot starve later roster slots.
+    let observation = battle_sample.update.saturating_sub(1) / recording::DETAIL_STRIDE;
     capture_battle_context(battle_sample);
 
     let Some(sample) = cached::current().filter(|_| cached::complete()) else {

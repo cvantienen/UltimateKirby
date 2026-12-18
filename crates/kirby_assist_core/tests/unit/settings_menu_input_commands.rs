@@ -10,7 +10,6 @@ impl MenuSelection {
         // Contextual actions are invoked while L remains held; simulating a
         // release here would cancel an active preview before Test / stop runs.
         self.input_with_editing(MAPPER_L, presets, allow_editing);
-        self.training_tab_focus = false;
         if matches!(label, "Restore appearance defaults" | "Save appearance") {
             self.appearance_row = if label == "Save appearance" { 13 } else { 12 };
             self.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, allow_editing);
@@ -37,9 +36,9 @@ impl MenuSelection {
                 }
             }
             "Categories" => self.set_training_category(self.training_category),
-            "Ledge page" => self.open_page(MenuRow::LedgePage),
-            "Button bindings" => self.open_page(MenuRow::ButtonsPage),
-            "Assist settings" => self.open_page(MenuRow::ModesPage),
+            "Ledge page" => self.open_category(0),
+            "Button bindings" => self.open_category(1),
+            "Assist settings" => self.open_category(2),
             _ => self.activate_menu_action(presets, &sample, label),
         }
         self.content_changed();

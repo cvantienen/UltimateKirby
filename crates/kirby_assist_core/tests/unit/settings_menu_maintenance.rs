@@ -14,7 +14,6 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         MENU_STICK_CLICK if m.recipe_editing => Some("Back"),
         MENU_STICK_CLICK if m.row.slot().is_some() => Some("Edit sequence"),
         MENU_STICK_CLICK if matches!(m.row, MenuRow::RollRules | MenuRow::GrabDodge | MenuRow::OutOfShield) => Some("Open rule list"),
-        MENU_STICK_CLICK => Some("Open selected page"),
         MAPPER_B => Some(
             if m.recipe_editing || command || m.managing() || m.mode_rule_list {
                 "Back"
@@ -22,7 +21,6 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
                 "Manage recipe"
             },
         ),
-        MAPPER_A if MenuSelection::page_link(m.row) => Some("Open selected page"),
         MAPPER_A if m.managing() => Some("Confirm selected item / erase character"),
         MAPPER_A if command || m.mode_rule_list => Some("Confirm focused item"),
         MAPPER_Y => Some(if m.managing() { "Save name" } else { "Save sequence" }),
@@ -346,7 +344,7 @@ fn leaving_training_rule_list_does_not_allocate_an_editor_or_leave_hidden_rule_r
         .iter()
         .filter(|r| m.row_visible(**r))
         .count();
-    assert_eq!(count, MenuSelection::TRAINING_LEDGE_ROWS.len() + 3);
+    assert_eq!(count, MenuSelection::TRAINING_LEDGE_ROWS.len());
 }
 
 // Exercise real controller routing rather than calling editor operations directly.
@@ -436,6 +434,11 @@ fn undo_after_save_previews_the_restored_draft_and_keeps_the_saved_version() {
         m.settings(&p, AssistSettings::default()).sequence_overrides[slot as usize],
         Some(original)
     );
+    m.end_playback(Some((2, "complete")));
+    assert_eq!(m.test_result, Some((slot, index, 2, "complete")));
+    m.preview_slot = Some(PresetSlot::X);
+    m.end_playback(Some((1, "stopped")));
+    assert_eq!(m.test_result, Some((slot, index, 2, "complete")));
 }
 
 #[test]
@@ -630,17 +633,17 @@ fn menu_held_row_scroll_reuses_content_and_never_allocates_an_editor() {
     assert!(m.editor.is_none() && !m.managing() && !m.save_requested);
 }
 #[test]
-fn training_page_links_open_with_confirm_without_changing_recipes() {
+fn training_shoulders_change_pages_without_changing_recipes() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.show();
     let choices = m.choices;
-    m.row = MenuRow::ButtonsPage;
-    tap(&mut m, &p, MAPPER_A);
-    assert!(m.button_menu && m.quick_menu);
-    m.row = MenuRow::LedgePage;
-    tap(&mut m, &p, MAPPER_A);
-    assert!(!m.button_menu && m.quick_menu);
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
+    assert!(m.button_menu);
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MAPPER_ZL, &p);
+    assert_eq!(m.current_page(), 0);
     assert_eq!(m.choices, choices);
     assert!(m.editor.is_none());
 }

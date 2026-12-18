@@ -201,16 +201,8 @@ pub fn update(
     sequence: Sequence,
     allow_new: bool,
 ) -> Result<String, String> {
-    if usize::from(sequence.len) > super::MAX_ACTIONS {
-        return Err("Recipe exceeds the action limit; no changes saved".into());
-    }
+    validate_recipe(choice, &sequence)?;
     let catalog = Catalog::parse(source)?;
-    if !valid_id(choice) {
-        return Err("Invalid saved choice ID".into());
-    }
-    if sequence.len == 0 && sequence.mode.is_none() && sequence.builtin.is_none() {
-        return Err("Add an action or delay before saving".into());
-    }
     let existing = catalog
         .entries()
         .iter()
@@ -290,25 +282,48 @@ pub fn update(
     // Reject invalid values, oversized catalogs and expanded-menu overflow.
     let parsed = Catalog::parse(&output)?;
     validate_catalog(&parsed)?;
+    verify_recipe(&parsed, kind, slot, choice, &sequence)?;
+    drop(parsed);
+    super::layout::for_save(source, output)
+}
+
+pub(super) fn validate_recipe(choice: &str, sequence: &Sequence) -> Result<(), String> {
+    if usize::from(sequence.len) > super::MAX_ACTIONS {
+        return Err("Recipe exceeds the action limit; no changes saved".into());
+    }
+    if !valid_id(choice) {
+        return Err("Invalid saved choice ID".into());
+    }
+    if sequence.len == 0 && sequence.mode.is_none() && sequence.builtin.is_none() {
+        return Err("Add an action or delay before saving".into());
+    }
+    Ok(())
+}
+
+/// Compare only persisted fields and the active action prefix in either format.
+pub(super) fn verify_recipe(
+    parsed: &Catalog,
+    kind: i32,
+    slot: PresetSlot,
+    choice: &str,
+    sequence: &Sequence,
+) -> Result<(), String> {
     let saved = parsed
-        .entries()
-        .iter()
-        .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
+        .find(kind, slot, choice)
         .ok_or("Saved recipe not found after validation")?;
-    if saved.sequence.mode != sequence.mode
-        || saved.sequence.builtin != sequence.builtin
-        || saved.sequence.ground_only != sequence.ground_only
-        || saved.sequence.reaction != sequence.reaction
-        || saved.sequence.while_held != sequence.while_held
-        || saved.sequence.actions() != sequence.actions()
-        || saved.sequence.start_delay != sequence.start_delay
-        || saved.sequence.timeout != sequence.timeout
-        || saved.sequence.spatial_timeout != sequence.spatial_timeout
+    if saved.mode != sequence.mode
+        || saved.builtin != sequence.builtin
+        || saved.ground_only != sequence.ground_only
+        || saved.reaction != sequence.reaction
+        || saved.while_held != sequence.while_held
+        || saved.actions() != sequence.actions()
+        || saved.start_delay != sequence.start_delay
+        || saved.timeout != sequence.timeout
+        || saved.spatial_timeout != sequence.spatial_timeout
     {
         return Err("Saved recipe did not round-trip exactly".into());
     }
-    drop(parsed);
-    super::layout::for_save(source, output)
+    Ok(())
 }
 
 pub(super) fn recipe_properties(

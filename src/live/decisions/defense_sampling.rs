@@ -16,12 +16,7 @@ pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collec
     }) {
         state.combat.spacing.evaluate(tick, config, context, target);
     } else {
-        if p.policy.spacing_held {
-            state.combat.spacing.suspend_for_manual();
-        } else {
-            state.combat.spacing.reset();
-        }
-        state.delivery.action_owner.release(Owner::Spacing);
+        state.suspend_spacing(p.policy.spacing_held);
     }
 }
 

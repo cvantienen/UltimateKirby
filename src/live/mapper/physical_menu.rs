@@ -253,13 +253,7 @@ fn apply_menu_modes(state: &mut State) {
         state.cancel_rejected_sequence(owner);
     }
     if !modes.spacing_active {
-        if spacing_held {
-            // A temporary counter or ledge takeover can span a mapped press.
-            state.combat.spacing.suspend_for_manual();
-        } else {
-            state.combat.spacing.reset();
-        }
-        state.delivery.action_owner.release(Owner::Spacing);
+        state.suspend_spacing(spacing_held);
     }
     state.delivery.action_owner.set_automatic_suspended(modes.automatic_suspended);
     if modes.automatic_suspended {

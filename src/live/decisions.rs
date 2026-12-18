@@ -1,7 +1,7 @@
 //! Assistance evaluation consumes copied capture facts, never native accessors.
 use super::{
     AutoGrabLimits, AutomaticFlags, Collected, CombatFacts, DamageFacts, DerivedTechFacts,
-    LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts, ObservationNeeds,
+    LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts,
     ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechConfig, TechObservation,
 };
 use crate::live::{kirby_followups, State, CONTROLLER_SAMPLE_LIFETIME};
@@ -21,7 +21,6 @@ pub(super) struct DecisionSnapshot<'a> {
     pub(super) config: &'a Config,
     pub(super) object_id: u32,
     pub(super) fighter_kind: i32,
-    pub(super) needs: ObservationNeeds,
     pub(super) policy: ObservationPolicySnapshot,
     pub(super) flags: AutomaticFlags,
     pub(super) own: NativeObservationBasics,
@@ -80,7 +79,7 @@ pub(super) fn evaluate(
         || snapshot.provenance.observation_sequence != observation_sequence
         || snapshot.provenance.completed < snapshot.provenance.baseline_captured
         || now.checked_duration_since(snapshot.provenance.baseline_captured)
-            .is_none_or(|age| age > std::time::Duration::from_millis(35))
+            .is_none_or(|age| age > kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME)
         || snapshot.provenance.completed > now
     {
         return;

@@ -251,7 +251,7 @@ fn studio_and_property_tables_prioritize_content_and_values() {
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.set_training_category(0);
-    menu.training_tab_focus = false;
+    menu.menu_action_cursor = None;
     menu.appearance.show_help = true;
     menu.appearance.scale = 200;
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -521,7 +521,7 @@ fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
         for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
             menu.set_training_category(category as u8);
             for picker in [false, true] {
-                menu.training_tab_focus = picker;
+                menu.menu_action_cursor = picker.then_some(0);
                 let snapshot = view::build(p, &menu, false, 0).unwrap();
                 let before = (menu.revision, menu.choices, menu.appearance);
                 TRACE.with(|t| *t.borrow_mut() = Trace::default());

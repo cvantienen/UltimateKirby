@@ -153,15 +153,11 @@ pub(super) fn sample_ledge_response(
     if !reserve {
         state.delivery.action_owner.release(Owner::Ledge);
     }
-    if previewing
-        && state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::manual_after_response)
-    {
-        if let Some(menu) = state.presentation.settings_menu.as_mut() {
-            menu.finish_preview();
+    if previewing {
+        if let Some(trap) = state.combat.ledge.policy().filter(|trap| trap.manual_after_response()) {
+            if let Some(menu) = state.presentation.settings_menu.as_mut() {
+                menu.record_preview_result(trap.preview_result());
+            }
         }
     }
 }

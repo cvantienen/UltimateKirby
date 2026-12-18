@@ -287,6 +287,21 @@ pub mod action_owner {
         pub fn current_owner(&self) -> Option<Owner> {
             self.locked
         }
+        /// The shared reaction sample must follow the committed response.
+        /// A missing locked target cannot be replaced by another watch.
+        pub fn reaction_target(
+            &self,
+            roll: Option<u32>,
+            shield: Option<u32>,
+            dodge: Option<u32>,
+        ) -> Option<u32> {
+            match self.locked {
+                Some(Owner::RollRead) => roll,
+                Some(Owner::OutOfShield) => shield,
+                Some(Owner::GrabDodge | Owner::OptionRead) => dodge,
+                _ => roll.or(shield).or(dodge),
+            }
+        }
         /// Observe fresh physical intent continuously, but freeze the automatic
         /// admission/movement view for the lifetime of the committed owner. Explicit
         /// until-manual recipe steps still read physical_inputs().epoch().

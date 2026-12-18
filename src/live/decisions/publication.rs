@@ -41,7 +41,6 @@ pub(super) fn publish_observation(
     {
         return;
     }
-    observe_known_statuses(state, p);
     if !state.delivery.raw_connected
         || state
             .delivery
@@ -52,12 +51,20 @@ pub(super) fn publish_observation(
         state.cancel();
         return;
     }
+    state.delivery.trace.observe_startup(publication.snapshot, p.fighter_kind, p.own.native.status);
+    observe_known_statuses(state, p);
     // Only new, current observations can expire a stalled shield tail.
     if let Some(guard) = state.survival.guard_hold.as_mut() {
         guard.begin_update();
     }
     state.survival.oos.begin_guard_update();
-    observe_grab_handoff_clock(state, p, c);
+    // Expire interrupted grabs before admitting any new policy. The mapper
+    // must see the same reservation that the policy sampler saw.
+    let mut context = p.own.gameplay_context();
+    context.stopped |= p.tech_obs.derived.clatter;
+    let handoff = &mut state.combat.grab_handoff;
+    handoff.observe_native(true, Some(context));
+    handoff.observe_enemy_progress(context, p.grab_clock_opponent);
     release_completed_owners(state, p);
     state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
     publish_damage_contexts(state, p, c, tick);
@@ -113,21 +120,6 @@ pub(super) fn release_completed_owners(state: &mut State, p: &DecisionSnapshot) 
         state.combat.counter.clear_output();
         state.delivery.action_owner.release(Owner::Counter);
     }
-}
-
-/// A pending grab hand-off tracks the opponent's native clock for as long as it lasts.
-pub(super) fn observe_grab_handoff_clock(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    if !state.combat.grab_handoff.pending() {
-        return;
-    }
-    let context = c.rule_observation.map_or(p.own.gameplay_context(), |(context, _, _)| context);
-    let opponent = p.grab_clock_opponent.or_else(|| {
-        let (_, targets, follow) = c.rule_observation?;
-        follow.or_else(|| {
-            targets.iter().flatten().next().map(|target| target.opponent(target.situation, None))
-        })
-    });
-    state.combat.grab_handoff.observe_enemy_progress(context, opponent);
 }
 
 // Reuse facts already read by active analyses. Missing targets are not

@@ -401,11 +401,11 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
         .filter(|r| r.slot().is_some())
         .all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::XSequence));
-    m.row = MenuRow::ButtonsPage;
-    super::select_menu_action(&mut m, &p, "Open selected page", true);
     m.input(MAPPER_L, &p);
-    assert!(m.quick_menu && m.button_menu);
-    assert!(MenuSelection::BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
+    m.input(MAPPER_L | MAPPER_ZR, &p);
+    m.input(MAPPER_L, &p);
+    assert!(m.button_menu && m.current_page() == 1);
+    assert!(MenuSelection::TRAINING_BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::Neutral));
     m.row = MenuRow::DpadDown;
     assert_eq!(m.choice_position(&p, PresetSlot::DpadDown).1, 5);
@@ -419,9 +419,9 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     super::select_menu_action(&mut m, &p, "Save sequence", true);
     assert!(m.save_requested);
     super::select_menu_action(&mut m, &p, "Back", true);
-    assert!(m.button_menu && m.quick_menu);
-    m.row = MenuRow::ModesPage;
-    super::select_menu_action(&mut m, &p, "Open selected page", true);
+    assert!(m.button_menu && m.current_page() == 1);
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
     m.input(MAPPER_L, &p);
     assert!(m.modes_menu);
     tap(&mut m, &p, MAPPER_MINUS);

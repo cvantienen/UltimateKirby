@@ -225,6 +225,8 @@ fn full_buffer_does_not_restart_before_verified_end() {
     assert_eq!(state.status().capture_error, Some("recording full"));
     assert!(!state.status().recording);
     state.end(now, EndReason::Interrupted);
+    assert_eq!(state.status().capture_error, None);
+    assert_eq!(state.status().quality.unwrap().end_reason, Some(EndReason::Truncated));
     assert!(state.take_job(now + Duration::from_secs(2), true).is_none());
     state.phase(false, now);
     let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();

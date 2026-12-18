@@ -240,7 +240,9 @@ pub(crate) unsafe fn pulse(from_mapper: bool) -> Option<(MatchSample, u32)> {
     let _recording = super::queries::RecordingCapture::enter();
     let _sample = super::cached::SampleLease::install(anchored);
     let _budget = super::queries::CaptureLease::acquire();
-    super::queries::capture_recording_details(&sample);
+    if super::recording::detail_due(sample.update) {
+        super::queries::capture_recording_details(&sample);
+    }
     if tick.is_some() && counter() != tick {
         // The base record was coherent. Never attach later-frame details to it.
         recorder::enrich(sample, &[], &[], super::recording::Coverage {

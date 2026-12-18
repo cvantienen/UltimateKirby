@@ -733,6 +733,23 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
 }
 
 #[test]
+fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() {
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    for owner in [Owner::Reflect, Owner::Trip, Owner::Fair, Owner::RollRead,
+                  Owner::GrabDodge, Owner::OutOfShield, Owner::OptionRead] {
+        let mut state = callback_state::State::new();
+        let intent = Intent { owner, present: true, committed: true };
+        assert_eq!(state.delivery.action_owner.select(true, &[intent]), Some(owner));
+        state.suspend_automatic_punishes();
+        let cancelled = matches!(owner, Owner::Reflect | Owner::Trip | Owner::Fair);
+        assert_eq!(state.delivery.action_owner.current_owner(), (!cancelled).then_some(owner));
+        if cancelled {
+            assert!(state.delivery.action_owner.allows(Owner::Defense));
+        }
+    }
+}
+
+#[test]
 fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
     let mut state = callback_state::State::new();
@@ -772,14 +789,18 @@ fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_ticket
     let mut state = callback_state::State::new();
     state.session_route.mapping_index = Some(0);
     let old = state.update_match(true).unwrap();
-    assert!(state.publish_reader_route(0, old, 7, Instant::now()));
+    assert!(state.publish_reader_route(0, old, 7, 6, Instant::now()));
     state.update_match(false);
     let respawn = state.update_match(true).unwrap();
     assert!(state.session_route.associated_object.is_none());
-    assert!(!state.publish_reader_route(0, old, 7, Instant::now()));
-    assert!(state.publish_reader_route(0, respawn, 8, Instant::now()));
+    assert!(!state.publish_reader_route(0, old, 7, 6, Instant::now()));
+    assert!(state.publish_reader_route(0, respawn, 8, 15, Instant::now()));
     assert_eq!(state.session_route.associated_object, Some(8));
     assert_eq!(state.session_route.human_routes[0].unwrap().0, 8);
+    assert_eq!(state.presentation.menu_fighter_kind, Some(15));
+    assert_eq!(state.session_route.fighter_kind, Some(15));
+    assert!(!state.publish_reader_route(0, respawn, 8, -1, Instant::now()));
+    assert_eq!(state.presentation.menu_fighter_kind, Some(15));
     assert!(state.session_route.session.accepts(respawn));
 
     let source = include_str!("../../../src/live/mapper/admission.rs");

@@ -21,6 +21,18 @@ mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None }
 mod coordinator {
     pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
 }
+mod live {
+    pub fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
+        use kirby_assist_core::shared::reliability::{DecisionTrace, Latency, Rejection};
+        let mut trace = DecisionTrace::<2>::new();
+        trace.set_enabled(true);
+        trace.skip(Rejection::Stale);
+        let mut latency = Latency::default();
+        latency.observe(100);
+        latency.observe(800);
+        Some(trace.report(latency))
+    }
+}
 mod game_reader {
     pub use crate::recording;
     pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
@@ -203,7 +215,7 @@ mod full {
     pub unsafe fn render(snapshot: &Snapshot, width: f32, height: f32) {
         let _serial = REPORT_TEST.lock().unwrap();
         // Simulate the independent menu worker before rendering a log page.
-        if snapshot.battle_logs && !snapshot.training_tab_focus {
+        if snapshot.battle_logs {
             drop(recording_report(snapshot.battle_log_section));
             diagnostics::refresh_recording_report();
         }
@@ -253,9 +265,6 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
     }
     if label == "Pages" { return; }
     let label = match label {
-        "Steps" => "Previous step",
-        "Sequence settings" => "Next step",
-        "Back" if m.recipe_editing && !m.managing() && m.editor_tool_title().is_none() => "Close editor",
         "Categories" => "Back",
         other => other,
     };

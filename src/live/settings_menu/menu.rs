@@ -130,7 +130,7 @@ unsafe fn poll_scene_menu() {
         return;
     }
     // A background presentation poll must never clear fighter routes or input owners.
-    let battle = state.presentation.menu_battle_active && ready == Some(true);
+    let battle = state.presentation.menu_battle_active && ready != Some(false);
     let menu = state
         .presentation.settings_menu
         .get_or_insert_with(super::SettingsMenu::default);
@@ -327,8 +327,9 @@ unsafe fn display_size() -> Option<ImVec2_c> {
 }
 /// Draws the cached menu without querying fighter state or waiting on shared locks.
 unsafe extern "C" fn draw() {
-    let active = super::super::feature_activity_allowed();
-    let hud_active = active
+    // The badge describes the last verified battle selection. Transient
+    // route loss revokes gameplay independently during stock transitions.
+    let hud_active = super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
         && BATTLE_ACTIVE.load(Ordering::Acquire)
         && !super::super::TRAINING_PASSTHROUGH.load(Ordering::Acquire)
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);

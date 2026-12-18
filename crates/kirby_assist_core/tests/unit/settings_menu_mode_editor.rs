@@ -78,7 +78,7 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
     let index = menu.choices[slot as usize];
     let draft = menu.recipe_snapshot(&presets, slot, index);
     super::super::select_menu_action(&mut menu, &presets, "Categories", true);
-    assert!(!menu.training_tab_focus);
+    assert!(menu.dropdown_title().is_none());
     assert!(!menu.assist_rule_page() && !menu.mode_rule_list);
     assert_eq!(menu.choices, choices);
     assert_eq!(menu.recipe_snapshot(&presets, slot, index), draft);
@@ -258,7 +258,6 @@ fn local_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str, tr
     menu.input_with_permissions(0, presets, true, training);
     menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
     menu.input_with_permissions(MAPPER_L, presets, true, training);
-    let label = if label == "Back" && menu.tool_tab().is_some() { "Close editor" } else { label };
     for _ in 0..2 {
         if menu.menu_actions().contains(&label) { break; }
         menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);

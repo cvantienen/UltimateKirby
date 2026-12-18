@@ -59,7 +59,7 @@ fn appearance_replacement_repairs_invalid_fields_and_preserves_other_sections() 
     let (_, _, warnings) = parse_for_startup(source).unwrap();
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("safe appearance defaults"));
-    let replacement = Appearance { theme: 4, show_help: false, ..Appearance::default() };
+    let replacement = Appearance { theme: 4, show_help: false, hide_battle_hud: true, ..Appearance::default() };
     let saved = with_appearance(source, replacement).unwrap();
     parse(&saved).unwrap();
     assert_eq!(appearance(&saved).unwrap(), replacement);

@@ -53,7 +53,7 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     m.appearance_row = 0;
     tap(&mut m, DPAD_UP);
     super::super::select_menu_action(&mut m, &p, "Back", true);
-    assert!(!m.training_tab_focus);
+    assert!(m.dropdown_title().is_none());
 }
 
 #[test]
@@ -135,7 +135,6 @@ fn narrow_dimensions_survive_validation_saving_and_controller_adjustments() {
 fn ordered_appearance_fields_adjust_the_displayed_setting() {
     let p = MenuPresets::default();
     let mut m = MenuSelection::new(&p);
-    m.appearance_advanced = true;
     m.menu_hidden = false;
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     for (row, label) in [
@@ -178,13 +177,11 @@ fn appearance_shows_all_fields_and_preserves_their_values() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.appearance_row, 6);
     assert_eq!(m.appearance_panel().focus, Some(6));
-    m.set_appearance_advanced(true);
     assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
     m.appearance_row = 6;
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
     assert_eq!(m.appearance.position_x, 90);
-    m.set_appearance_advanced(false);
     assert_eq!(m.appearance.position_x, 90);
     assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
 }

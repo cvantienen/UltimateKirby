@@ -19,6 +19,7 @@ mod button_tests;
 mod catalog;
 mod choices;
 mod editor;
+mod dropdown;
 mod input;
 mod mode_editor;
 mod pages;
@@ -155,14 +156,8 @@ pub enum MenuRow {
     AutoTech,
     /// `OutOfShield` option in the `MenuRow` Smash policy state.
     OutOfShield = 20,
-    /// `ButtonsPage` option in the `MenuRow` Smash policy state.
-    ButtonsPage = 27,
-    /// `ModesPage` option in the `MenuRow` Smash policy state.
-    ModesPage,
-    /// `LedgePage` option in the `MenuRow` Smash policy state.
-    LedgePage,
     /// `RollRules` option in the `MenuRow` Smash policy state.
-    RollRules,
+    RollRules = 30,
     /// `FighterSettings` option in the `MenuRow` Smash policy state.
     FighterSettings,
     /// `L3Sequence` option in the `MenuRow` Smash policy state.
@@ -240,9 +235,6 @@ impl MenuRow {
             Self::CounterAim => "Aim confirmed counter",
             Self::AutoDi => "Auto DI (experimental)",
             Self::AutoSdi => "Auto SDI (experimental)",
-            Self::ButtonsPage => "Button recipes",
-            Self::ModesPage => "Assist modes",
-            Self::LedgePage => "Ledge traps",
         }
     }
 }
@@ -331,8 +323,16 @@ impl RecipePanel {
 #[derive(Default)]
 pub struct MenuSelection {
     pub appearance: Appearance,
+    previous_appearance: Option<Appearance>,
     pub appearance_row: usize,
-    appearance_advanced: bool,
+    dropdown: Option<dropdown::Dropdown>,
+    tuning_filter: Option<&'static str>,
+    pub fighter_request: Option<i32>,
+    pub roster: &'static [(i32, &'static str)],
+    pub recent_fighters: [Option<i32>; 4],
+    pub clipboard: Option<std::sync::Arc<crate::sequence_config::Sequence>>,
+    pub clipboard_fighter: Option<i32>,
+    pub popup_scroll: u8,
     pub appearance_status: Option<String>,
     pub appearance_save_requested: bool,
     pub browsing_without_fighter: bool,
@@ -379,10 +379,12 @@ pub struct MenuSelection {
     mode_rule_cursor: usize,
     pub recipe_editing: bool,
     pub preview_slot: Option<PresetSlot>,
+    pub test_result: Option<(PresetSlot, usize, u8, &'static str)>,
     // Suppress a bound physical button until release, even after its tape ends.
     button_latch: u32,
     held_binding: Option<PresetSlot>,
     pub save_requested: bool,
+    pub save_all_requested: bool,
     pub delete_requested: bool,
     pub default_requested: bool,
     menu_editing_allowed: bool,
@@ -403,7 +405,7 @@ pub struct MenuSelection {
     pub training_category: u8,
     pub battle_log_section: usize,
     pub battle_log_scroll: u8,
-    /// Category layout is explicitly active; legacy menu routes remain distinct.
+    /// Category navigation is suspended while browsing reaction rules.
     pub training_categories_active: bool,
     pub button_menu: bool,
     pub tuning: crate::fighters::fighter_tuning::Tuning,
@@ -414,9 +416,6 @@ pub struct MenuSelection {
     pub tuning_save_requested: bool,
     pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
     select_pending: bool,
-    pub tab_cursor: u8,
-    /// The page bar previews a destination without changing the active draft.
-    pub training_tab_focus: bool,
     pub menu_action_cursor: Option<usize>,
     navigation_blocked: u32,
     page_rows: [Option<MenuRow>; 6],
@@ -516,7 +515,6 @@ impl MenuSelection {
     }
     fn focused_assistance_editable(&self) -> bool {
         self.row.slot().is_none()
-            && !Self::page_link(self.row)
             && (self.row != MenuRow::AutoReflect || !self.reflect_unavailable)
             && self.row_visible(self.row)
     }
@@ -580,16 +578,24 @@ impl MenuSelection {
         s
     }
     fn resolved_tuning_value(&self, index: usize) -> f32 {
+        self.setting_value(&self.tuning, index)
+    }
+
+    pub fn setting_value(&self, tuning: &crate::fighters::fighter_tuning::Tuning, index: usize) -> f32 {
         use crate::fighters::fighter_tuning::{AUTO_GRAB_CLOSE, GRAB_RANGE};
         if index == AUTO_GRAB_CLOSE {
-            self.tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[GRAB_RANGE])
+            tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[GRAB_RANGE])
         } else {
-            self.tuning.value(index, self.tuning_values[index])
+            tuning.value(index, self.tuning_values[index])
         }
     }
 
     /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
+        self.tuning_filter.is_none_or(|group| group == dropdown::tuning_group(i))
+            && self.setting_available(i)
+    }
+    fn setting_available(&self, i: usize) -> bool {
         use crate::fighters::fighter_tuning::{Tuning, REFLECT_DEFAULT, REFLECT_HALF_DEPTH};
         Tuning::visible(self.y_fighter_kind, i)
             && !Tuning::is_bool(i)
@@ -606,7 +612,7 @@ impl MenuSelection {
             .unwrap_or(0)
     }
     /// Returns the current recipe-input validation error, if any.
-    fn recipe_input_error(&self, presets: &MenuPresets) -> Option<String> {
+    pub fn recipe_input_error(&self, presets: &MenuPresets) -> Option<String> {
         let slot = self.row.slot()?;
         let index = self.choices[slot as usize];
         let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
@@ -624,9 +630,25 @@ impl MenuSelection {
         }
         crate::policies::reaction_rules::validate_response(sequence).err()
     }
+    pub fn has_edits(&self) -> bool {
+        self.tuning.0 != self.saved_tuning.0
+            || self.catalog.as_ref().is_some_and(|c| c.drafts.values().any(|d| (d.dirty || d.new) && !d.deleted))
+            || self.editor.as_ref().is_some_and(|e| e.has_edits())
+    }
     /// Checks whether the recipe differs from its saved value.
     pub fn recipe_modified(&self, slot: PresetSlot) -> bool {
-        let index = self.choices[slot as usize];
+        self.modified_at(slot, self.choices[slot as usize])
+    }
+    pub fn modified_recipes(&self, presets: &MenuPresets) -> Vec<(PresetSlot, usize)> {
+        let mut changed = Vec::new();
+        for slot in PresetSlot::ALL {
+            for index in self.all_choices(presets, slot) {
+                if self.modified_at(slot, index) { changed.push((slot, index)); }
+            }
+        }
+        changed
+    }
+    fn modified_at(&self, slot: PresetSlot, index: usize) -> bool {
         self.editor
             .as_ref()
             .is_some_and(|e| e.edited((slot as usize, index)))
@@ -657,6 +679,42 @@ impl MenuSelection {
     pub fn reserves_automatic_modes(&self) -> bool {
         self.preview_slot.is_some()
     }
+    pub fn testing_sequence(&self) -> bool {
+        self.menu_preview_active && self.preview_slot.is_some()
+    }
+
+    pub fn binding_status(&self) -> &'static str {
+        if self.menu_navigation() { "Menu navigation" }
+        else if self.testing_sequence() { "Sequence test" }
+        else if self.preview_slot.is_some() { "Custom input active" }
+        else if self.binding_starts_blocked { "New presses blocked" }
+        else { "Ready" }
+    }
+
+    pub fn set_fighter_browser(&mut self, browsing: bool, roster: &'static [(i32, &'static str)]) {
+        if self.browsing_without_fighter == browsing { return; }
+        self.browsing_without_fighter = browsing;
+        self.roster = if browsing { roster } else { &[] };
+        self.fighter_request = None;
+        self.dropdown = None;
+        self.menu_action_cursor = None;
+        self.select_pending = false;
+        self.hold.reset();
+        self.content_changed();
+    }
+
+    /// Physical bindings share the playback slot but never produce editor results.
+    pub fn end_playback(&mut self, result: Option<(u8, &'static str)>) {
+        let test = std::mem::take(&mut self.menu_preview_active);
+        let Some(slot) = self.preview_slot.take() else { return };
+        if test && self.preview_allowed() {
+            self.test_result = result.map(|(step, reason)| (slot, self.choices[slot as usize], step, reason));
+            self.content_changed();
+        } else {
+            self.view_changed();
+        }
+    }
+
     /// Cursor/page moved; displayed values did not.
     fn view_changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
@@ -677,6 +735,7 @@ impl MenuSelection {
     }
     /// Recipe data changed: caches keyed on `recipe_revision` must rebuild.
     fn bump_recipes(&mut self) {
+        self.test_result = None;
         self.recipe_revision = self.recipe_revision.wrapping_add(1);
     }
     /// Checks whether any recipe edits are pending.
@@ -711,8 +770,10 @@ impl MenuSelection {
 
     /// Resets the inputs.
     pub fn reset_inputs(&mut self) {
+        self.dropdown = None;
+        self.fighter_request = None;
+        self.popup_scroll = 0;
         self.select_pending = false;
-        self.training_tab_focus = false;
         self.menu_action_cursor = None;
         self.navigation_blocked = 0;
         self.menu_preview_active = false;
@@ -813,7 +874,6 @@ impl MenuSelection {
     pub fn show(&mut self) {
         self.training_category = u8::MAX;
         self.training_categories_active = false;
-        self.training_tab_focus = false;
         self.tuning_page = false;
         self.menu_hidden = false;
         self.quick_menu = false;
@@ -850,7 +910,6 @@ impl MenuSelection {
         self.menu_hidden = false;
         self.quick_menu = true;
         self.modes_menu = false;
-        self.training_tab_focus = false;
         self.recipe_editing = false;
         if !Self::QUICK_ROWS.contains(&self.row) {
             self.row = MenuRow::Neutral;
@@ -864,7 +923,6 @@ impl MenuSelection {
         self.reset_inputs();
         self.training_category = u8::MAX;
         self.training_categories_active = false;
-        self.training_tab_focus = false;
         self.menu_hidden = true;
         self.match_visibility_pending = true;
         self.button_menu = false;

@@ -13,36 +13,52 @@ impl RecipeEditor {
             self.last_edit = Some("No action or delay to copy".into());
             return false;
         }
-        self.step_clipboard = Some((action, delay));
+        self.step_clipboard = Some(vec![(action, delay)]);
         self.last_edit = Some("Step copied; paste before/after in any recipe".into());
         true
     }
     pub(super) fn paste_step(&mut self, key: (usize, usize), slot: usize, after: bool) -> bool {
-        let Some((action, delay)) = self.step_clipboard else {
+        let Some(steps) = self.step_clipboard.as_deref() else {
             self.last_edit = Some("Copy a step first".into());
             return false;
         };
-        let Some(mut next) = self.recipes.get(&key).cloned() else {
-            return false;
+        let steps = steps.to_vec();
+        self.insert_steps(key, slot + usize::from(after), &steps)
+    }
+
+    fn insert_steps(&mut self, key: (usize, usize), at: usize, steps: &[(Action, u8)]) -> bool {
+        let Some(mut next) = self.recipes.get(&key).cloned() else { return false; };
+        if at > usize::from(next.sequence.len) || steps.is_empty() { return false; }
+        for (offset, &(action, delay)) in steps.iter().enumerate() {
+            if next.sequence.reaction.active() && action.needs_ledge() {
+                self.last_edit = Some("This step needs a ledge; choose a ledge recipe".into());
+                return false;
+            }
+            let kind = next.kind_for(action);
+            let i = at + offset;
+            if !next.insert_step(i, (action, delay, kind), i < usize::from(next.sequence.len)) {
+                self.limited = true;
+                self.last_edit = Some(NO_ROOM.into());
+                return false;
+            }
+        }
+        self.commit_command(key, next, at, "Pasted steps with delays")
+    }
+
+    pub(in crate::settings_menu) fn range_marked(&self) -> bool { self.range_start.is_some() }
+
+    pub(super) fn copy_range(&mut self, key: (usize, usize), slot: usize) {
+        let Some(start) = self.range_start.take() else {
+            self.range_start = Some(slot);
+            self.last_edit = Some(format!("Range starts at step {}", slot + 1));
+            return;
         };
-        if next.sequence.reaction.active() && action.needs_ledge() {
-            self.last_edit = Some("This step needs a ledge; choose a ledge recipe".into());
-            return false;
-        }
-        let at = slot + usize::from(after);
-        let kind = next.kind_for(action);
-        let reuse_last = at < usize::from(next.sequence.len);
-        if !next.insert_step(at, (action, delay, kind), reuse_last) {
-            self.limited = true;
-            self.last_edit = Some(NO_ROOM.into());
-            return false;
-        }
-        self.commit_command(
-            key,
-            next,
-            at,
-            "Pasted step and delay; Undo restores the previous recipe",
-        )
+        let Some(r) = self.recipes.get(&key) else { return; };
+        if start.max(slot) >= usize::from(r.sequence.len) { return; }
+        let steps: Vec<_> = (start.min(slot)..=start.max(slot))
+            .map(|i| (r.sequence.actions[i], r.before[i])).collect();
+        self.last_edit = Some(format!("Copied {} steps", steps.len()));
+        self.step_clipboard = Some(steps);
     }
     /// Takes the copy request.
     pub fn take_copy_request(&mut self) -> bool {
@@ -132,6 +148,14 @@ impl RecipeEditor {
             .get(&source)
             .cloned()
             .unwrap_or_else(|| Recipe::new(fallback));
+        if self.insert_source {
+            let Some(slot) = self.selected_slot(destination) else { return false; };
+            let steps: Vec<_> = next.sequence.actions().iter().enumerate()
+                .map(|(i, &action)| (action, next.before[i])).collect();
+            let changed = self.insert_steps(destination, slot + 1, &steps);
+            if changed { self.dismiss(); self.clear_copy(); }
+            return changed;
+        }
         next.sequence.reaction = reaction;
         let Some(compiled) = next.compile().filter(|s| s.len != 0 && s.mode.is_none()) else {
             self.reject_copy();

@@ -720,7 +720,11 @@ pub(super) struct CopySource {
 pub(super) struct RecipeEditor {
     modal: Option<commands::Modal>,
     return_modal: Option<commands::Modal>,
-    step_clipboard: Option<(Action, u8)>,
+    step_clipboard: Option<Vec<(Action, u8)>>,
+    range_start: Option<usize>,
+    favorites: Vec<usize>,
+    recent: Vec<usize>,
+    insert_source: bool,
     copy_sources: Vec<CopySource>,
     copy_templates: Vec<String>,
     template_apply: Option<usize>,
@@ -729,6 +733,7 @@ pub(super) struct RecipeEditor {
     /// D-pad auto-repeat state for the open command tool.
     command_hold: super::HoldRepeat,
     undo: std::collections::VecDeque<Box<((usize, usize), Recipe)>>,
+    redo: std::collections::VecDeque<Box<((usize, usize), Recipe)>>,
     recipes: BTreeMap<(usize, usize), Recipe>,
     pub cursor: usize,
     compact_steps: bool,
@@ -773,6 +778,7 @@ impl RecipeEditor {
     }
     pub fn ensure(&mut self, key: (usize, usize), source: Sequence) {
         self.close_commands();
+        self.range_start = None;
         self.recipes.entry(key).or_insert_with(|| {
             let mut r = Recipe::new(source);
             r.button_recipe = key.0 >= 5;
@@ -785,6 +791,10 @@ impl RecipeEditor {
     }
     pub(super) fn last_change(&self) -> Option<&str> {
         self.last_edit.as_deref()
+    }
+
+    pub(super) fn has_edits(&self) -> bool {
+        self.recipes.values().any(|recipe| recipe.modified)
     }
 
     pub fn edited(&self, key: (usize, usize)) -> bool {
@@ -800,6 +810,7 @@ impl RecipeEditor {
     pub fn release_tools(&mut self) {
         self.close_commands();
         self.undo.clear();
+        self.redo.clear();
         self.step_clipboard = None;
         self.last_edit = None;
     }
@@ -818,6 +829,7 @@ impl RecipeEditor {
     pub fn discard(&mut self, key: (usize, usize)) {
         self.clear_copy();
         self.undo.retain(|u| u.0 != key);
+        self.redo.retain(|u| u.0 != key);
         self.modal = None;
         self.return_modal = None;
         self.recipes.remove(&key);
@@ -891,6 +903,8 @@ impl RecipeEditor {
         next.modified = true;
         next.edited = current.edited | current.changed_steps(&next);
         let previous = std::mem::replace(current, next);
+        self.range_start = None;
+        self.redo.retain(|u| u.0 != key);
         if self.undo.len() == 16 { self.undo.pop_front(); }
         self.undo.push_back(Box::new((key, previous)));
         true
@@ -932,10 +946,7 @@ impl RecipeEditor {
     }
     pub fn panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
         if editing {
-            if let Some(mut panel) = self.command_panel(key) {
-                let fields = self.fields_panel(key, false);
-                panel.body.extend(fields.body);
-                panel.rows.extend(fields.rows);
+            if let Some(panel) = self.command_panel(key) {
                 return panel;
             }
         }

@@ -1,11 +1,13 @@
 //! Mapped-output finalization, delivery receipts, and physical controller restoration.
 use super::*;
+use kirby_assist_core::shared::reliability::ExpectedAction;
 
 /// A submitted grab can wait for native Catch even after its raw pulse ends.
 #[derive(Clone, Copy)]
 struct GrabDelivery {
     tick: i64,
     owner: Option<Owner>,
+    target: Option<u32>,
     submitted: bool,
     eligible: bool,
 }
@@ -35,9 +37,8 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) tech_applied: bool,
 }
 
-/// Records a mapped reflector input for the given state and mapped inputs, handling reflector delivery and receipt polling.
 /// Acknowledges mapped reflector input and polls its bounded receipt state.
-pub(super) fn record_mapped_reflector(
+fn record_mapped_reflector(
     state: &mut State,
     mapped: &MappedInputs,
     reflect: bool,
@@ -60,51 +61,46 @@ fn record_mapped_grabs(
     mapped: &MappedInputs,
     auto_grab: Option<(i64, u32)>,
     grab_handoff: Option<GrabDelivery>,
-) {
+) -> Option<bool> {
     if let Some((tick, target)) = auto_grab {
         state
             .survival
             .oos
             .acknowledge_mapped_grab(tick, target, mapped.buttons);
     }
-    if let Some(receipt) = grab_handoff {
-        state.combat.grab_handoff.mapped(
-            receipt.tick,
-            receipt.owner,
-            receipt.submitted,
-            mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_CATCH != 0,
-            receipt.eligible,
-        );
-    }
+    let receipt = grab_handoff?;
+    let delivered = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_CATCH != 0;
+    state.combat.grab_handoff.mapped_for(
+        receipt.tick, receipt.owner, receipt.target, receipt.submitted, delivered, receipt.eligible,
+    );
+    (receipt.submitted && receipt.eligible).then_some(delivered)
 }
 /// Records mapped dodge inputs for the given state and mapped inputs, handling guard, punish grabs, and automatic dodges.
-pub(super) fn record_mapped_dodges(
+fn record_mapped_dodges(
     state: &mut State,
     mapped: &MappedInputs,
     punish_grab: Option<(i64, u32)>,
     auto_dodge: Option<(i64, u32)>,
-) {
+) -> Option<bool> {
+    let delivered = kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
+        mapped.buttons, mapped.left_x, mapped.left_y,
+    );
     state.survival.spot_dodge.acknowledge_dodge(
         state.delivery.raw_tick,
-        kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
-            mapped.buttons,
-            mapped.left_x,
-            mapped.left_y,
-        ),
+        delivered,
         punish_grab.map(|(tick, target)| (tick, target, mapped.buttons)),
         auto_dodge,
     );
+    auto_dodge.map(|_| delivered)
 }
 
 /// Records mapped up special inputs for the given state and mapped inputs, handling out-of-shield, roll read, and spot dodge scenarios.
-pub(super) fn record_mapped_up_special(
+fn record_mapped_up_special(
     state: &mut State,
     mapped: &MappedInputs,
     request: Option<(i64, u32, Owner)>,
-) {
-    let Some((tick, target, owner)) = request else {
-        return;
-    };
+) -> Option<bool> {
+    let (tick, target, owner) = request?;
     // Rejected packets spend delivery attempts but cannot arm a delayed
     // receipt. Confirmation requires final Special + Up.
     let delivered = kirby_assist_core::shared::native_input::mapped_up_special_delivered(
@@ -130,15 +126,16 @@ pub(super) fn record_mapped_up_special(
                 .spot_dodge
                 .acknowledge_up_special(tick, target, delivered);
         }
-        _ => {}
+        _ => return None,
     }
+    Some(delivered)
 }
 
 fn record_mapped_delivery(
     state: &mut State,
     mapped: &MappedInputs,
     feedback: MapperDeliveryFeedback,
-) {
+) -> Option<(ExpectedAction, bool)> {
     let guard = mapped.buttons
         & (kirby_assist_core::shared::native_input::MAPPED_GUARD
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
@@ -161,16 +158,16 @@ fn record_mapped_delivery(
     ) {
         state.delivery.action_owner.release(Owner::Counter);
     }
-    record_mapped_grabs(state, mapped, feedback.auto_grab, feedback.grab_handoff);
+    let grab = record_mapped_grabs(state, mapped, feedback.auto_grab, feedback.grab_handoff);
     state.survival.oos.delivery_tick(tick);
     state.combat.reactions.delivery_tick(tick);
-    record_mapped_dodges(
+    let dodge = record_mapped_dodges(
         state,
         mapped,
         feedback.dodge_punish_grab,
         feedback.auto_dodge,
     );
-    record_mapped_up_special(state, mapped, feedback.auto_up_special);
+    let up_special = record_mapped_up_special(state, mapped, feedback.auto_up_special);
     if guard && !state.delivery.last_mapped_guard {
         if let Some(tech) = state.survival.tech_input.as_mut() {
             if feedback.tech_applied {
@@ -183,6 +180,10 @@ fn record_mapped_delivery(
     state.delivery.last_mapped_guard = guard;
     state.delivery.last_mapped_stick =
         Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
+    // The trace consumes exactly the same delivery evidence as the policies.
+    dodge.map(|ok| (ExpectedAction::SpotDodge, ok))
+        .or_else(|| up_special.map(|ok| (ExpectedAction::UpSpecial, ok)))
+        .or_else(|| grab.map(|ok| (ExpectedAction::Grab, ok)))
 }
 
 /// Records which automatic actions the final buttons must confirm, and
@@ -227,6 +228,7 @@ pub(super) fn plan_delivery_feedback(
     feedback.grab_handoff = Some(GrabDelivery {
         tick,
         owner: winner,
+        target: arbitration.target,
         submitted: grab_delivered,
         eligible: grab_eligible,
     });
@@ -265,14 +267,22 @@ pub(super) fn flush_delivery() -> Option<DeliverySlot> {
         if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
             || state.delivery.evaluated_snapshot != receipt.snapshot
         {
+            state.delivery.trace.skip(Rejection::SessionChanged);
             return;
         }
-        if let Some(mut record) = receipt.decision {
-            record.phase = kirby_assist_core::shared::reliability::ActionPhase::Mapped;
+        let expectation = record_mapped_delivery(state, &receipt.mapped, receipt.feedback);
+        if let Some(mut record) = receipt.decision.filter(|r| {
+            r.phase == ActionPhase::Submitted
+                && state.delivery.trace.enabled()
+        }) {
+            state.delivery.trace.push(record);
+            record.phase = ActionPhase::Mapped;
             record.observed = receipt.mapped.buttons;
             state.delivery.trace.push(record);
+            if let Some((action, delivered)) = expectation {
+                state.delivery.trace.expect(record, action, delivered);
+            }
         }
-        record_mapped_delivery(state, &receipt.mapped, receipt.feedback);
     })
 }
 

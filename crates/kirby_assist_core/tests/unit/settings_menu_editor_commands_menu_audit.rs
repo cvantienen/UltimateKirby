@@ -80,7 +80,7 @@ fn paste_limits_and_empty_clipboard_cannot_overwrite_or_lose_the_existing_recipe
     let action = expanded.actions[0];
     expanded.actions[..MAX_ACTIONS - 1].fill(action);
     e.ensure((1, 0), expanded);
-    e.step_clipboard = Some((
+    e.step_clipboard = Some(vec![(
         Action::Input {
             buttons: MAPPER_B,
             stick: [0.; 2],
@@ -88,7 +88,7 @@ fn paste_limits_and_empty_clipboard_cannot_overwrite_or_lose_the_existing_recipe
             relative: false,
         },
         1,
-    ));
+    )]);
     assert!(
         !e.paste_step((1, 0), 0, false),
         "pasted delay counts toward expanded step limit"
@@ -234,4 +234,47 @@ fn bounded_undo_restores_multiple_edits_and_compact_steps_skip_fields() {
     assert_eq!(e.focused_field(DST), Some(Field::Kind(1)));
     e.focus_settings(DST);
     assert!(field_slot(e.focused_field(DST).unwrap()).is_none());
+}
+
+#[test]
+fn range_paste_is_one_undoable_edit_and_new_edits_invalidate_redo() {
+    let mut e = RecipeEditor::default();
+    let source = recipe("wait:7,input:a:0:0:2,input:b:0:1:3");
+    let dest = recipe("input:r:0:0:1");
+    e.ensure(SRC, source);
+    assert!(!e.tool_available(SRC, "Duplicate step"));
+    assert_eq!(e.apply_tool(SRC, "Duplicate step"), None);
+    assert_eq!(e.compiled(SRC), Some(source));
+    e.copy_range(SRC, 1);
+    e.copy_range(SRC, 0);
+    e.ensure(DST, dest);
+    assert!(e.paste_step(DST, 0, true));
+    let pasted = e.compiled(DST).unwrap();
+    assert_eq!(&pasted.actions()[1..], source.actions());
+    assert!(e.undo_edit(DST));
+    assert_eq!(e.compiled(DST), Some(dest));
+    assert_eq!(e.apply_tool(DST, "Redo"), Some(true));
+    assert_eq!(e.compiled(DST), Some(pasted));
+    assert!(e.undo_edit(DST));
+    assert!(e.paste_step(DST, 0, false));
+    assert!(!e.can_redo(DST));
+}
+
+#[test]
+fn favorites_and_recents_are_picker_filters_not_draft_edits() {
+    let mut e = RecipeEditor::default();
+    let s = recipe("input:a:0:0:1");
+    e.ensure(DST, s);
+    e.open_picker(DST, 0);
+    // Imported inputs use recipe-local indices, so they cannot be favorites.
+    assert_eq!(e.favorite_command(DST), None);
+    e.open(Modal::Picker { slot: 0, group: 0, item: 0 });
+    e.toggle_favorite(DST);
+    assert_eq!(e.picker_items(&e.recipes[&DST], FAVORITES).len(), 1);
+    assert_eq!(e.favorite_command(DST), Some("Remove favorite"));
+    assert!(!e.edited(DST));
+    e.toggle_favorite(DST);
+    assert!(e.favorites.is_empty());
+    e.apply_kind(DST, 0, 1);
+    assert_eq!(e.picker_items(&e.recipes[&DST], RECENT), vec![1]);
 }

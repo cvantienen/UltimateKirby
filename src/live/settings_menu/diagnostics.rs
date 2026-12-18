@@ -101,10 +101,48 @@ pub(super) fn refresh_recording_report() {
     }
 }
 
+fn button_names(mut mask: u32, mapped: bool) -> String {
+    use kirby_assist_core::shared::native_input::*;
+    let names: &[(u32, &str)] = if mapped {
+        &[(MAPPED_ATTACK, "Attack"), (MAPPED_SPECIAL, "Special"), (MAPPED_CATCH, "Grab"),
+          (MAPPED_GUARD, "Shield"), (MAPPED_JUMP, "Jump"), (MAPPED_JUMP_MINI, "Short hop"),
+          (MAPPED_ATTACK_RAW, "Raw attack"), (MAPPED_GUARD_HOLD, "Hold guard")]
+    } else {
+        &[(MAPPER_A, "A"), (MAPPER_B, "B"), (MAPPER_X, "X"), (MAPPER_Y, "Y"),
+          (MAPPER_L, "L"), (MAPPER_R, "R"), (MAPPER_ZL, "ZL"), (MAPPER_ZR, "ZR")]
+    };
+    let mut parts = Vec::new();
+    for &(bit, label) in names {
+        if mask & bit != 0 { parts.push(label.to_owned()); mask &= !bit; }
+    }
+    if mask != 0 { parts.push(format!("0x{mask:X}")); }
+    if parts.is_empty() { "None".into() } else { parts.join(" + ") }
+}
+
+fn assist_name(owner: Option<kirby_assist_core::shared::controller::action_owner::Owner>) -> &'static str {
+    use kirby_assist_core::shared::controller::action_owner::Owner::*;
+    match owner {
+        Some(Safety) => "Safety", Some(GrabDodge) => "Grab dodge", Some(OptionRead) => "Dodge follow-up",
+        Some(Trip) => "Trip follow-up", Some(Fair) => "Fair follow-up", Some(Trump) => "Ledge trump",
+        Some(Ledge) => "Sequence", Some(RollRead) => "Reaction", Some(Defense) => "Defense",
+        Some(Turbo) => "Turbo", Some(Posture) => "Posture", Some(OutOfShield) => "Out of shield",
+        Some(Reflect) => "Reflect", Some(Counter) => "Counter", Some(Spacing) => "Spacing", None => "None",
+    }
+}
+
 fn build_report(section: usize) -> LogReport {
     use crate::game_reader::recording::EndReason;
+    let assist = section == 4;
+    let report = assist.then(crate::live::assist_report).flatten();
     let status = crate::game_reader::recording_status();
-    let (headline, tint) = if let Some(error) = status.startup_error {
+    let (headline, tint) = if assist {
+        match report {
+            None => ("Reading assist status".to_owned(), palette::muted()),
+            Some(r) if !r.enabled && r.latency.samples == 0 => ("Decision tracing inactive".to_owned(), palette::muted()),
+            Some(r) if r.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted()),
+            Some(_) => ("Assist decisions".to_owned(), palette::action()),
+        }
+    } else if let Some(error) = status.startup_error {
         (error.to_owned(), palette::error())
     } else if status.busy {
         ("Reading recorder status".to_owned(), palette::muted())
@@ -128,7 +166,7 @@ fn build_report(section: usize) -> LogReport {
     } else if let Some(quality) = status.quality {
         match quality.end_reason {
             Some(EndReason::Ended) => ("Match ended".to_owned(), palette::success()),
-            Some(EndReason::Truncated) => ("Buffer full".to_owned(), palette::warning()),
+            Some(EndReason::Truncated) => ("Last match · Buffer full".to_owned(), palette::warning()),
             Some(_) => ("Recording interrupted".to_owned(), palette::warning()),
             None => ("Recorder ready".to_owned(), palette::success()),
         }
@@ -136,7 +174,7 @@ fn build_report(section: usize) -> LogReport {
         ("Recorder ready".to_owned(), palette::success())
     };
 
-    let mut metrics = Vec::with_capacity(6);
+    let mut metrics = Vec::with_capacity(if assist { 10 } else { 6 });
     let mut add = |label, value: String, flagged| {
         if let Ok(value) = CString::new(value) {
             metrics.push(LogMetric {
@@ -151,6 +189,60 @@ fn build_report(section: usize) -> LogReport {
         }
     };
     let note = match section {
+        4 => {
+            if let Some(r) = report {
+                let time = r.latency;
+                if let Some(status) = r.binding_status {
+                    add(c"Custom buttons", status.into(), status.starts_with("Waiting") || status == "New presses blocked");
+                }
+                add(c"Committed owner", assist_name(r.active_owner).into(), false);
+                if let Some(age) = r.sample_age_ms {
+                    add(c"Request age", format!("{age} ms"), false);
+                }
+                if let Some(action) = r.pending_action {
+                    add(c"Awaiting startup", format!("{action:?}"), false);
+                }
+                if let Some(last) = r.last {
+                    let owner = assist_name(last.owner);
+                    add(c"Last proposal", format!("{owner} / {:?}", last.phase), false);
+                    add(c"Tick / target", format!("{} / {}", last.input_tick,
+                        last.target.map_or_else(|| "-".into(), |id| id.to_string())), false);
+                    add(c"Proposed / blocked", format!("{:04X} / {:04X}", last.proposed, last.blocked), false);
+                    add(c"Requested", button_names(last.requested, false), false);
+                    if matches!(last.phase, kirby_assist_core::shared::reliability::ActionPhase::Selected
+                        | kirby_assist_core::shared::reliability::ActionPhase::Submitted) {
+                        add(c"Mapped", "Awaiting feedback".into(), false);
+                    } else {
+                        add(c"Mapped", button_names(last.observed, true), false);
+                    }
+                    add(c"Input masks", format!("{:X} / {:X}", last.requested, last.observed), false);
+                }
+                if let Some(reason) = r.rejected {
+                    add(c"Recent rejection", format!("{reason:?}"), true);
+                }
+                if let Some(reason) = r.last_skip {
+                    add(c"Skipped / last reason", format!("{} / {reason:?}", r.skipped), true);
+                }
+                if let Some((reason, count)) = r.common_rejection {
+                    add(c"Frequent rejection", format!("{reason:?} ({count})"), true);
+                }
+                if r.last_outcome.is_some() {
+                    let [confirmed, rejected, cancelled] = r.outcomes;
+                    add(c"Confirmed / rejected / cancelled", format!("{confirmed} / {rejected} / {cancelled}"), false);
+                    for event in r.recent.iter().flatten() {
+                        add(c"Recent outcome", format!("{} · {} · {:?}", event.input_tick,
+                            assist_name(event.owner), event.phase), false);
+                    }
+                }
+                add(c"Polls / overwrites", format!("{} / {}", time.samples, r.overwritten), false);
+                if time.samples > 0 {
+                    add(c"Mean / max (us)", format!("{} / {}", time.total_us / time.samples, time.maximum_us), false);
+                    add(c"Over 250 / 750 us", format!("{} / {}", time.over_250_us, time.over_750_us),
+                        time.over_750_us.saturating_mul(100) > time.samples);
+                }
+            }
+            c"Recent trace · Timing excludes native mapping"
+        }
         _ if status.busy => c"",
         1 => {
             if let Some(q) = status.quality {
@@ -283,7 +375,7 @@ fn build_report(section: usize) -> LogReport {
             .flatten(),
         headline: CString::new(headline).unwrap_or_else(|_| c"Recorder status".to_owned()),
         tint,
-        note: if metrics.is_empty() && !status.busy {
+        note: if !assist && metrics.is_empty() && !status.busy {
             c"No match data"
         } else {
             note

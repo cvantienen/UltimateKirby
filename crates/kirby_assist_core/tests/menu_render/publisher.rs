@@ -106,8 +106,12 @@ mod publisher {
         m.input(0, &p.menu_options);
         publish_hud(&m, 2);
         assert_eq!(BATTLE_HUD.current().unwrap().1.as_ptr(), label.as_ptr());
-        BATTLE_HUD.clear();
+        m.appearance.hide_battle_hud = true;
+        publish_hud(&m, 2);
         assert!(BATTLE_HUD.current().is_none());
+        m.appearance.hide_battle_hud = false;
+        publish_hud(&m, 2);
+        assert_eq!(BATTLE_HUD.current().unwrap().1.as_ptr(), label.as_ptr());
         let next = MenuSelection::new(&p.menu_options);
         publish_hud(&next, 0);
         assert_eq!(BATTLE_HUD.current().unwrap().0, 0);
@@ -146,7 +150,6 @@ mod publisher {
             pointer
         );
         input(&mut m, p, 0, false);
-        m.row = MenuRow::ButtonsPage;
         direct_command(&mut m, p, "Button bindings", false);
         input(&mut m, p, MAPPER_L, false);
         input(&mut m, p, MAPPER_L, false);

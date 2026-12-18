@@ -199,7 +199,6 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
     let Collected {
         rule_observation,
         oos_context,
-        oos_follow,
         ..
     } = *c;
     let oos_allowed = oos_enabled
@@ -217,9 +216,8 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
         && !clatter
         && state.delivery.action_owner.allows(Owner::OutOfShield);
     if let Some(context) = oos_context {
-        let (lc, targets) = rule_observation
-            .map(|(c, t, _)| (c, t))
-            .unwrap_or((GameplayContext::default(), [None; 8]));
+        let (lc, targets, oos_follow) =
+            rule_observation.unwrap_or((GameplayContext::default(), [None; 8], None));
         // Only a real shield hit arms this response. Movement or a manual
         // button on the first actionable frame must not spend that hit.
         let settings_menu = &state.presentation.settings_menu;

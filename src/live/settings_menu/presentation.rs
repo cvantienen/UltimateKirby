@@ -227,7 +227,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 4.0 * scale;
     let [width, height] = view.appearance.workspace_size(display.x, display.y, view.editor_workspace);
     igPushFont(std::ptr::null_mut(), text_size);
-    let log = if view.battle_logs && !view.training_tab_focus {
+    let log = if view.battle_logs {
         recording_report(view.battle_log_section)
     } else {
         diagnostics::deactivate_recording_report();
@@ -236,7 +236,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     // Short pages fit their contents within the configured maximum height.
     let line = igGetTextLineHeightWithSpacing();
     let inside = (width - 12.0 * scale).max(1.0);
-    let height = if view.editor_workspace || view.training_tab_focus { height } else if let Some(report) = log.as_ref() {
+    let height = if view.editor_workspace { height } else if let Some(report) = log.as_ref() {
         let lines_per_row = if inside >= line * 16.0 { 1.6 } else { 3.0 };
         height.min(line * (10.0 + report.metric_count() as f32 * lines_per_row) + 24.0 * scale)
     } else if view.mode == 0 && view.focus.is_none() && !view.values.is_empty()
@@ -323,24 +323,46 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
     if let Some(status) = &view.status {
         icon_label(status, MenuIcon::Save, scale, message_tint(status));
     }
-    let height = (igGetContentRegionAvail().y - 2.0 * scale).max(1.0);
+    let width = igGetContentRegionAvail().x.max(1.0);
+    let line = igGetTextLineHeightWithSpacing();
+    let controls = if measure_text(view.controls_strip, f32::MAX).x <= width {
+        view.controls_strip
+    } else if view.command_cursor.is_some() { c"R3 OK   L+Left Back" }
+    else { c"L+D-pad   R3   ZL/ZR" };
+    let footer = if igGetContentRegionAvail().y >= line * 5.0 { line + 4.0 * scale } else { 0.0 };
+    if let Some(summary) = &view.summary {
+        if igGetContentRegionAvail().y >= line * 6.0 + measure_text(summary, width).y {
+            section(summary, if view.editor_workspace { palette::warning() } else { palette::muted() });
+        }
+    }
+    let height = (igGetContentRegionAvail().y - footer - 2.0 * scale).max(1.0);
     let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
         draw_workspace(view, display, scale, log);
     }
     igEndChild();
+    if footer > 0.0 {
+        igSeparator();
+        style::design::inline_text(controls, width, palette::muted());
+    }
 }
 
 /// Keep the selected item in view while choosing its command.
 unsafe fn draw_commands(view: &Snapshot, scale: f32) {
-    section(c"Actions", accent(view));
+    section(view.dropdown.as_deref().unwrap_or(c"Actions"), accent(view));
     section(&view.position, palette::muted());
+    if view.unsaved && view.status.is_none() { section(c"Unsaved", palette::warning()); }
+    if view.command_cursor.is_none() { igSetScrollY(0.0); }
     for index in 0..view.commands.len() {
         let label = &view.commands[index];
         let focused = view.command_cursor == Some(index);
         let start = igGetCursorScreenPos().y;
         igPushID_Int(index as i32);
-        style::design::button(label, focused, scale, accent(view));
+        if view.dropdown.is_some() {
+            style::design::list_item(label, focused, scale, accent(view));
+        } else {
+            style::design::button(label, focused, scale, accent(view));
+        }
         igPopID();
         if focused { keep_focus_visible(start); }
     }
@@ -356,11 +378,11 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
         let available = igGetContentRegionAvail();
         pane_height = available.y;
         let wide = available.x >= line * 24.0;
-        if !view.draft.is_empty() && wide {
+        if !view.draft.is_empty() && (wide || available.y > line * 10.0) {
             let size = if wide {
                 ImVec2_c { x: available.x * 0.34, y: (available.y - 4.0 * scale).max(1.0) }
             } else {
-                ImVec2_c { x: 0.0, y: available.y * 0.32 }
+                ImVec2_c { x: 0.0, y: (available.y * 0.24).min(line * 4.0) }
             };
             if begin_child(c"##sequence_draft", size, true) {
                 for (i, text) in view.draft.iter().enumerate() {
@@ -380,7 +402,8 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
         }
     }
     let available = igGetContentRegionAvail();
-    let command_size = ImVec2_c { x: available.x * 0.32, y: (pane_height - 4.0 * scale).max(1.0) };
+    let share = if view.dropdown.is_some() { 0.46 } else if view.command_cursor.is_some() { 0.39 } else { 0.32 };
+    let command_size = ImVec2_c { x: available.x * share, y: (pane_height - 4.0 * scale).max(1.0) };
     if begin_child(c"##commands", command_size, true) {
         draw_commands(view, scale);
     }
@@ -663,7 +686,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             true,
         );
     if visible {
-        let browsing = view.mode == 0 && !view.training_tab_focus;
+        let browsing = view.mode == 0;
         let wide = browsing && view.training_category == 2
             && igGetContentRegionAvail().x >= igGetTextLineHeight() * 23.0;
         for group in view.values[start..end].chunk_by(|previous, next| {
@@ -694,7 +717,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 igPushID_Int(value.row as i32);
                 style::design::choice(
                     &value.label, &value.value, value.enabled,
-                    MenuSelection::page_link(value.row), selected, scale, accent(view),
+                    false, selected, scale, accent(view),
                 );
                 igPopID();
                 if selected { keep_focus_visible(row_start); }
@@ -776,8 +799,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
     let mut overflow = false;
     let shown = begin_child(c"##recipe_actions", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
-        // These forms have no controller cursor. Keep their text readable; do
-        // not imply that an inaccessible overflow can be scrolled with a mouse.
+        // Static forms scroll independently from the focused field list.
         let fitted = view.focus.is_none();
         if fitted {
             igPushFont(std::ptr::null_mut(), size);
@@ -874,7 +896,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
         }
         if fitted {
             overflow = igGetCursorPosY() > height;
-            igSetScrollY(0.0);
+            igSetScrollY(igGetScrollMaxY().max(0.0) * f32::from(view.popup_scroll) / 8.0);
             igPopStyleVar(1);
             igPopFont();
         }
@@ -882,7 +904,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
     igEndChild();
     if overflow && notice_height > 0.0 {
         igPushFont(std::ptr::null_mut(), size);
-        section(notice, palette::warning());
+        section(if view.popup_scroll == 8 { c"More above" } else { notice }, palette::warning());
         igPopFont();
     }
 }

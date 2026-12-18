@@ -115,6 +115,8 @@ pub mod observation {
     //! separate floor cache only reuses an identical query inside this observation.
     use std::cell::Cell;
 
+    pub const SNAPSHOT_LIFETIME: std::time::Duration = std::time::Duration::from_millis(35);
+
     /// Identity of one copied battle capture, independent of controller polls and motion.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct SnapshotId {

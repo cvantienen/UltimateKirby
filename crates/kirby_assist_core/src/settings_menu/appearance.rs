@@ -16,8 +16,7 @@ pub struct Appearance {
     pub position_x: u16,
     pub position_y: u16,
     pub rounding: u16,
-    #[serde(skip_serializing)]
-    pub compact: bool,
+    pub hide_battle_hud: bool,
     pub show_help: bool,
 }
 
@@ -36,7 +35,7 @@ impl Default for Appearance {
             position_x: 8,
             position_y: 8,
             rounding: 6,
-            compact: false,
+            hide_battle_hud: false,
             show_help: true,
         }
     }
@@ -46,7 +45,6 @@ impl Appearance {
     pub fn validated(mut self) -> Self {
         self.theme = self.theme.min(4);
         self.scale = self.scale.clamp(50, 200);
-        self.compact = false;
         self.text_size = self.text_size.clamp(12, 24);
         self.anchor = self.anchor.min(4);
         self.offset_x = self.offset_x.min(40);
@@ -67,7 +65,7 @@ impl Appearance {
     pub fn from_toml_value(value: toml::Value) -> Result<Self, String> {
         let mut fields = value.as_table().ok_or("menu: expected a TOML table")?.clone();
         // Unknown structured extensions survive saves but do not affect rendering.
-        fields.retain(|key, _| matches!(key, "theme" | "scale" | "text_size" | "anchor" | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y" | "rounding" | "show_help"));
+        fields.retain(|key, _| matches!(key, "theme" | "scale" | "text_size" | "anchor" | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y" | "rounding" | "show_help" | "hide_battle_hud"));
         let appearance: Self = toml::Value::Table(fields).try_into().map_err(|e: toml::de::Error| e.to_string())?;
         Ok(appearance.validated())
     }
@@ -185,6 +183,10 @@ impl MenuSelection {
                     label: "Anchor".into(),
                     value: anchors[v.anchor as usize].into(),
                 },
+                6..=9 if v.anchor == 4 => PanelWidget::Field {
+                    label: text.split_once(':').unwrap().0.into(),
+                    value: "Centered".into(),
+                },
                 12 | 13 => PanelWidget::Action {
                     label: text.clone(),
                 },
@@ -217,19 +219,14 @@ impl MenuSelection {
         panel
     }
 
-    pub fn set_appearance_advanced(&mut self, advanced: bool) {
-        self.appearance_advanced = advanced;
-        self.appearance_row = 0;
-        self.content_changed();
-    }
-
     fn appearance_visible(&self, row: usize) -> bool {
-        row < Self::APPEARANCE_ROWS
+        row < Self::APPEARANCE_ROWS && !(self.appearance.anchor == 4 && (6..=9).contains(&row))
     }
 
     pub(super) fn apply_appearance_action(&mut self) {
         match self.appearance_row {
             12 => {
+                self.previous_appearance = Some(self.appearance);
                 self.appearance = Appearance::default();
                 self.appearance_status = Some("Defaults restored".into());
             }
@@ -242,7 +239,6 @@ impl MenuSelection {
     pub(super) fn appearance_input(&mut self, pressed: u32, pad: u32) -> Option<u32> {
         if self.menu_hidden
             || !self.appearance_page()
-            || self.training_tab_focus
             || !self.menu_navigation()
         {
             return None;
@@ -268,6 +264,7 @@ impl MenuSelection {
     }
 
     fn adjust_appearance(&mut self, forward: bool) {
+        if !self.appearance_visible(self.appearance_row) { return; }
         let adjust = |value: u16, step: u16, min: u16, max: u16| {
             if forward {
                 value.saturating_add(step).min(max)
@@ -275,6 +272,7 @@ impl MenuSelection {
                 value.saturating_sub(step).max(min)
             }
         };
+        self.previous_appearance = Some(self.appearance);
         let v = &mut self.appearance;
         match self.appearance_row {
             0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,

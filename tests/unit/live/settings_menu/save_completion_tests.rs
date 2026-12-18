@@ -118,6 +118,54 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
 }
 
 #[test]
+fn saved_custom_buttons_rearm_after_browsing_navigation_and_respawn() {
+    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+    let _guard = save_test_guard();
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let profile = PROFILES.get_or_init(FighterProfiles::default).profile(kind).unwrap();
+    let mut source = String::new();
+    for name in ["x", "y", "dpad_up", "dpad_down", "dpad_left", "dpad_right", "l3", "r3"] {
+        source.push_str(&format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=0\nactions=hold:a:3\n"));
+    }
+    let catalog = Catalog::parse(&source).unwrap();
+    let config = LiveConfig::default();
+    for training in [false, true] {
+        let mut menu = SettingsMenu::default();
+        let input = |physical| MenuInput {
+            gameplay: true,
+            fighter_kind: Some(kind),
+            bindings_blocked: false,
+            ..MenuInput::from_controller(&config, physical, training)
+        };
+        menu.input(MenuInput::from_controller(&config, 0, false));
+        menu.input(input(0));
+        menu.current_mut().unwrap().load_saved_recipes(&profile.menu_options, &catalog, kind);
+        menu.begin_match();
+        for slot in PresetSlot::BUTTONS {
+            for key in [0, MAPPER_MINUS, 0, MAPPER_L, MAPPER_L | MENU_STICK_CLICK, MAPPER_L, 0, MAPPER_MINUS, 0] {
+                menu.input(input(key));
+                assert_eq!(menu.preview_slot(), None);
+            }
+            menu.invalidate();
+            menu.input_retained_presentation(input(slot.button()));
+            assert!(!menu.scope);
+            assert_eq!(menu.binding_status(), "Waiting for local fighter");
+            menu.input(input(slot.button()));
+            assert_eq!(menu.preview_slot(), None, "held across respawn {slot:?}");
+            menu.input(input(0));
+            menu.input(input(slot.button()));
+            assert_eq!(menu.preview_slot(), Some(slot), "training={training} {slot:?}");
+            assert_eq!(menu.binding_status(), "Custom input active");
+            assert!(!menu.current().unwrap().testing_sequence());
+            let resolved = menu.settings(Some(kind), &config.assist);
+            assert!(resolved.sequence_overrides[slot as usize].is_some());
+            menu.finish_preview();
+            menu.input(input(0));
+        }
+    }
+}
+
+#[test]
 fn disabled_menu_leaves_minus_native_and_keeps_gameplay_bindings() {
     use kirby_assist_core::shared::native_input::MAPPER_MINUS;
     let _guard = save_test_guard();
@@ -809,7 +857,7 @@ fn appearance_no_longer_browses_another_fighter() {
         .any(|line| line.contains("Browse fighter")));
     assert!(selection.appearance_page() && !selection.menu_hidden);
     assert_eq!(selection.appearance_row, 8);
-    assert!(!selection.training_tab_focus);
+    assert!(selection.dropdown_title().is_none());
     assert!(!menu.scope && !menu.ledge_held);
     assert!(selection.preview_slot.is_none());
 }
@@ -1048,13 +1096,17 @@ fn a_connected_menu_saves_recipe_edits_outside_training() {
 }
 
 #[test]
-fn fighter_switch_discards_previous_fighter_drafts_and_revokes_old_action_scope() {
+fn fighter_switch_preserves_pending_edits_and_revokes_old_action_scope() {
     let _guard = save_test_guard();
-    let (_, mut menu, _, _) = prepared();
+    let (profiles, mut menu, result, sequence) = prepared();
     menu.scope = true;
     menu.ledge_held = true;
     menu.switch_fighter(0);
-    assert!(!menu.selections.contains_key(&15));
+    assert!(menu.selections[&15].has_edits());
+    menu.apply_save_result(result, Some(&profiles));
+    let saved = &menu.selections[&15];
+    assert!(!saved.recipe_modified(PresetSlot::Roll));
+    assert_eq!(saved.recipe_snapshot(&profiles.profile(15).unwrap().menu_options, PresetSlot::Roll, 0), Some(sequence));
     assert_eq!(menu.kind, Some(0));
     assert!(!menu.scope && !menu.ledge_held);
     assert!(menu.rules.stamp.is_none() && menu.resolved.settings.is_none());
@@ -1306,4 +1358,49 @@ fn maintenance_deletion_cancels_once_when_gameplay_can_accept_it() {
     assert!(menu.input(input));
     assert!(!menu.recipe_deleted);
     assert!(!menu.input(input));
+}
+
+#[test]
+fn roster_picker_routes_edits_only_outside_gameplay_and_ignores_stale_requests() {
+    use kirby_assist_core::shared::native_input::{MAPPER_MINUS, MAPPER_DPAD_DOWN};
+    let _guard = save_test_guard();
+    super::super::PROFILES.get_or_init(FighterProfiles::default);
+    let mut menu = SettingsMenu::default();
+    let input = |physical| MenuInput::from_controller(&LiveConfig::default(), physical, false);
+    menu.input(input(0));
+    menu.input(input(MAPPER_MINUS));
+    let first = menu.kind.unwrap();
+    let index = menu.current().unwrap().menu_actions().iter().position(|a| *a == "Change fighter").unwrap();
+    let tap = |m: &mut SettingsMenu, button| {
+        m.input(input(MAPPER_L));
+        m.input(input(MAPPER_L | button));
+        m.input(input(MAPPER_L));
+    };
+    tap(&mut menu, MENU_STICK_CLICK);
+    for _ in 0..index { tap(&mut menu, MAPPER_DPAD_DOWN); }
+    tap(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.current().unwrap().dropdown_title(), Some("Fighter"));
+    let roster = menu.current().unwrap().roster;
+    assert_eq!(roster.len(), 90);
+    let target = roster.iter().position(|&(kind, _)| kind != first).unwrap();
+    for _ in 0..target { tap(&mut menu, MAPPER_DPAD_DOWN); }
+    tap(&mut menu, MENU_STICK_CLICK);
+    menu.input(input(0));
+    assert_eq!(menu.kind, Some(roster[target].0));
+    assert!(!menu.current().unwrap().menu_hidden);
+    assert!(!menu.scope && !menu.ledge_held);
+    tap(&mut menu, MENU_STICK_CLICK);
+    for _ in 0..index { tap(&mut menu, MAPPER_DPAD_DOWN); }
+    tap(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.current().unwrap().dropdown_title(), Some("Fighter"));
+    menu.input_retained_presentation(input(0));
+    assert!(menu.current().unwrap().dropdown_title().is_none());
+    assert!(menu.current().unwrap().menu_action_cursor.is_none());
+    menu.current_mut().unwrap().fighter_request = Some(roster[target].0);
+    let mut active = input(0);
+    active.gameplay = true;
+    active.fighter_kind = Some(first);
+    menu.input(active);
+    assert_eq!(menu.kind, Some(first));
+    assert!(!menu.current().unwrap().menu_actions().contains(&"Change fighter"));
 }

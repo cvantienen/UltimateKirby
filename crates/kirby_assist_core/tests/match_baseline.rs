@@ -337,16 +337,18 @@ mod live {
         pub unsafe fn battle_menu_ready_go() -> Option<bool> {
             Some(super::super::READY.with(|r| r.get()))
         }
-        pub unsafe fn fighter_ids() -> Option<[Option<u32>; 16]> {
+        pub unsafe fn roster_with_missing_entries() -> Option<([Option<u32>; 16], u64)> {
             let mut ids = [None; 16];
+            let mut missing = 0;
             super::super::WORLD.with(|w| {
                 for (i, o) in w.borrow().iter().enumerate() {
                     if !o.active {
-                        return None;
+                        missing += 1;
+                        continue;
                     }
                     ids[i] = Some(o.id);
                 }
-                Some(ids)
+                Some((ids, missing))
             })
         }
         pub unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
@@ -388,7 +390,7 @@ fn reset() {
     game_reader::objects::clear();
 }
 #[test]
-fn incomplete_manager_roster_suspends_mapper_snapshot_until_complete() {
+fn incomplete_manager_roster_keeps_only_verified_local_controls() {
     let _lock = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
@@ -401,15 +403,33 @@ fn incomplete_manager_roster_suspends_mapper_snapshot_until_complete() {
     });
     READS.with(|reads| reads.borrow_mut().clear());
     for _ in 0..30 {
-        assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-        assert!(game_reader::coordinator::latest().is_none());
-        assert!(game_reader::coordinator::packet_fence().is_none());
+        let local = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+        assert_eq!(local.local, 1);
+        assert!(local.fighter(1, local.captured).is_some());
+        assert!(local.combat_roster(local.captured).is_none());
+        assert!(local.opponent_sample(None).is_none());
+        assert!(local.opponent_sample(Some(2)).is_none());
+        assert!(local.fighter(2, local.captured).is_none());
     }
-    assert!(!READS.with(|reads| reads.borrow().contains(&"damage_percent")));
+    WORLD.with(|world| world.borrow_mut()[0].active = false);
+    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::coordinator::latest().is_none());
+    assert!(game_reader::coordinator::packet_fence().is_none());
+    WORLD.with(|world| world.borrow_mut()[0].active = true);
     WORLD.with(|world| world.borrow_mut()[2].active = true);
     let restored = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(restored.roster_ids[..3], [Some(1), Some(2), Some(3)]);
-    assert!(restored.duel_opponent_clock().is_none());
+    assert!(restored.opponent_clock(None).is_none());
+    assert_eq!(restored.opponent_sample(Some(3)).unwrap().id, 3);
+    assert!(restored.opponent_sample(Some(1)).is_none());
+    assert!(restored.opponent_sample(Some(4)).is_none());
+    assert!(restored.opponent_sample(None).is_none());
+    let mut partial = restored;
+    partial.fighters[2] = None;
+    assert!(partial.opponent_sample(None).is_none());
+    assert!(partial.opponent_sample(Some(3)).is_none());
+    partial.roster_ids[2] = None;
+    assert_eq!(partial.opponent_sample(None).unwrap().id, 2);
 }
 
 #[test]

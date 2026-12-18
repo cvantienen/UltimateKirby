@@ -41,7 +41,6 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.appearance.width = 240;
-    menu.set_appearance_advanced(true);
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     for (row, label) in [(1, "UI scale"), (2, "Text size"), (3, "Width"),
         (4, "Height"), (6, "Position X"), (7, "Position Y"),
@@ -153,7 +152,7 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     menu.input_with_editing(0, &profile.menu_options, true);
     menu.menu_hidden = false;
     menu.training_categories_active = false;
-    menu.training_tab_focus = false;
+    menu.menu_action_cursor = None;
     menu.quick_menu = false;
     menu.row = MenuRow::Neutral;
     let command = |menu: &mut MenuSelection, label: &str| {

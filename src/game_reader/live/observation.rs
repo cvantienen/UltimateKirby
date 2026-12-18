@@ -408,14 +408,13 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         config: pass.config,
         object_id: pass.object_id,
         fighter_kind: pass.fighter_kind,
-        needs: pass.needs,
         policy: pass.policy,
         flags: pass.flags,
         own: pass.own,
         tech_obs: pass.tech_obs,
         known_statuses: reads.known_statuses(),
         grab_clock_opponent: if pass.policy.grab_handoff_pending {
-            baseline.duel_opponent_clock()
+            baseline.opponent_clock(pass.policy.grab_handoff_target)
         } else {
             None
         },

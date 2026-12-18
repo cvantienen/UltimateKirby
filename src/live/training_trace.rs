@@ -130,18 +130,14 @@ impl PollTrace {
         if let Some(sample) = sample {
             words[1] = sample.generation;
             words[2] = sample.update;
-            let mut fighters = sample.fighters.iter().flatten();
-            if let Some(local) = fighters.clone().find(|fighter| fighter.id == sample.local) {
+            if let Some(local) = sample.fighters.iter().flatten().find(|fighter| fighter.id == sample.local) {
                 words[12..22].copy_from_slice(&fighter_words(local));
-            }
-            if let Some(target) = fighters.find(|fighter| fighter.id != sample.local) {
-                words[22..32].copy_from_slice(&fighter_words(target));
             }
         }
         Some(Self { words, controller })
     }
 
-    pub(super) unsafe fn submitted(&mut self, poll: &Poll) {
+    pub(super) unsafe fn submitted(&mut self, poll: &Poll, sample: Option<&MatchSample>) {
         self.words[5] |= u64::from(controller::trace(self.controller).held) << 32;
         self.words[9] = xy(controller::left_stick(self.controller));
         let route = match poll {
@@ -152,7 +148,11 @@ impl PollTrace {
         self.words[7] = route
             | (u64::from(RUNTIME_ENABLED.load(Ordering::Relaxed)) << 4)
             | (u64::from(TRAINING_PASSTHROUGH.load(Ordering::Relaxed)) << 5);
-        if let Some(decision) = poll.trace_decision() {
+        let decision = poll.trace_decision();
+        if let Some(target) = sample.and_then(|s| s.opponent_sample(decision.and_then(|d| d.target))) {
+            self.words[22..32].copy_from_slice(&fighter_words(target));
+        }
+        if let Some(decision) = decision {
             self.words[3] = decision.snapshot.update;
             self.words[4] = decision.input_tick as u64;
             self.words[6] = u64::from(decision.requested);

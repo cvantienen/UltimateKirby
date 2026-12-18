@@ -93,7 +93,7 @@ pub(crate) use identity::{battle_menu_ready_go, fighter_hit_points, fighter_is_c
 use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
 #[path = "fighter_roster.rs"]
 mod fighter_roster;
-pub(crate) use fighter_roster::{fighter_ids, human_fighter, roster_with_missing_entries, valid_local_route};
+pub(crate) use fighter_roster::{human_fighter, roster_with_missing_entries, valid_local_route};
 
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
 pub(super) fn within_observation_range(

@@ -31,6 +31,7 @@ const WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
 /// Switch filesystem error code for an already-existing file.
 const RAW_OS_ERROR_ALREADY_EXISTS: i32 = 0x402;
 /// Immutable request data captured for one explicit save operation.
+#[derive(Clone)]
 pub(super) struct Job {
     /// Native fighter kind associated with this request.
     pub kind: i32,
@@ -261,7 +262,7 @@ pub(super) fn request(job: Job, available: bool) -> String {
 pub(super) static TEST_OPERATION: Mutex<Option<fn(&Job) -> Result<bool, String>>> =
     Mutex::new(None);
 /// Applies the save validation and worker path with an injectable operation.
-fn request_with(job: Job, available: bool, operation: fn(&Job) -> Result<bool, String>) -> String {
+fn request_with(job: Job, available: bool, operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static) -> String {
     if job.tuning.is_none() && !job.delete {
         if usize::from(job.sequence.len) > kirby_assist_core::sequence_config::MAX_ACTIONS {
             return "Save failed: recipe exceeds the action limit".into();
@@ -270,9 +271,14 @@ fn request_with(job: Job, available: bool, operation: fn(&Job) -> Result<bool, S
             return "Save failed: add an action or delay before saving".into();
         }
     }
-    if let Err(message) = claim_worker(available) {
-        return message.into();
+    match start_worker(job, available, operation) {
+        Ok(()) => "Saving now; keep Smash open until complete".into(),
+        Err(message) => message,
     }
+}
+
+fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static) -> Result<(), String> {
+    claim_worker(available)?;
     // Keep native thread ownership through completion. Detaching immediately
     // after creation overlapped the cached-menu destruction in crash reports.
     let mut worker = match WORKER.try_lock() {
@@ -280,18 +286,18 @@ fn request_with(job: Job, available: bool, operation: fn(&Job) -> Result<bool, S
         Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
         Err(std::sync::TryLockError::WouldBlock) => {
             BUSY.store(false, Ordering::Release);
-            return "Save busy; retry Save".into();
+            return Err("Save busy; retry Save".into());
         }
     };
     let identity = job.identity();
     match spawn_worker(job, operation) {
         Ok(handle) => {
             *worker = Some(Worker { handle, identity });
-            "Saving now; keep Smash open until complete".into()
+            Ok(())
         }
         Err(error) => {
             BUSY.store(false, Ordering::Release);
-            error
+            Err(error)
         }
     }
 }
@@ -314,7 +320,7 @@ fn completion_message(job: &Job, outcome: &Result<bool, String>) -> String {
 /// Starts a named, stack-sized worker and publishes one correlated result.
 fn spawn_worker(
     job: Job,
-    operation: fn(&Job) -> Result<bool, String>,
+    operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static,
 ) -> Result<std::thread::JoinHandle<()>, String> {
     std::thread::Builder::new()
         .name("recipe-save".into())
@@ -351,12 +357,16 @@ fn write(job: &Job) -> Result<bool, String> {
     } else {
         write_recipe_paths(job, &path, &temp, &backup)?
     };
+    publish_catalog(job.kind, catalog);
+    Ok(changed)
+}
+
+fn publish_catalog(kind: i32, catalog: kirby_assist_core::sequence_config::Catalog) {
     if let Some(saved) = super::super::SEQUENCES.get() {
         let mut library = saved.lock().unwrap_or_else(|e| e.into_inner());
-        library.replace_fighter(job.kind, catalog);
-        kirby_assist_core::fighters::fighter_data::publish_reach(job.kind, library.tuning.get(&job.kind));
+        library.replace_fighter(kind, catalog);
+        kirby_assist_core::fighters::fighter_data::publish_reach(kind, library.tuning.get(&kind));
     }
-    Ok(changed)
 }
 /// Recover an interrupted save, then read the live file and apply `update`.
 /// Runs recovery before applying a text transformation to the current file.
@@ -440,28 +450,63 @@ fn write_recipe_paths(
     temp: &Path,
     backup_path: &Path,
 ) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
-    let (original, updated) = read_updated(path, temp, |original| {
-        let updated = if job.delete {
-            persist::delete(original, job.kind, job.slot, &job.choice, job.allow_new)?
-        } else {
-            persist::update_named(
-                original,
-                job.kind,
-                job.slot,
-                &job.choice,
-                job.sequence,
-                job.allow_new,
-                job.name.as_deref(),
-            )?
-        };
-        if job.make_default && !job.delete {
-            persist::set_default(&updated, job.kind, job.slot, &job.choice)
-        } else {
-            Ok(updated)
-        }
-    })?;
+    let (original, updated) = read_updated(path, temp, |original| update_job(original, job))?;
     let changed = commit_source_paths(path, temp, backup_path, original.as_deref(), &updated)?;
     Ok((reload_saved_catalog(path, if changed { &updated } else { original.as_deref().unwrap_or(&updated) })?, changed))
+}
+fn update_job(original: &str, job: &Job) -> Result<String, String> {
+    if let Some(tuning) = job.tuning {
+        return persist::update_tuning(original, job.kind, tuning);
+    }
+    let updated = if job.delete {
+        persist::delete(original, job.kind, job.slot, &job.choice, job.allow_new)?
+    } else {
+        persist::update_named(
+            original,
+            job.kind,
+            job.slot,
+            &job.choice,
+            job.sequence,
+            job.allow_new,
+            job.name.as_deref(),
+        )?
+    };
+    if job.make_default && !job.delete {
+        persist::set_default(&updated, job.kind, job.slot, &job.choice)
+    } else {
+        Ok(updated)
+    }
+}
+
+/// Stage the full fighter file in memory, then commit one verified replacement.
+fn write_batch_paths(jobs: &[Job], path: &Path, temp: &Path, backup: &Path)
+    -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String>
+{
+    let kind = jobs.first().ok_or("No edits")?.kind;
+    let (original, updated) = read_updated(path, temp, |original| {
+        let mut text = original.to_owned();
+        for job in jobs {
+            if job.kind != kind || job.delete || job.make_default {
+                return Err("Invalid fighter save group".into());
+            }
+            text = update_job(&text, job)?;
+        }
+        let parsed = kirby_assist_core::sequence_config::Catalog::parse_toml(&text)?;
+        parsed.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())?;
+        Ok(text)
+    })?;
+    let changed = commit_source_paths(path, temp, backup, original.as_deref(), &updated)?;
+    let expected = if changed { &updated } else { original.as_deref().unwrap_or(&updated) };
+    Ok((reload_saved_catalog(path, expected)?, changed))
+}
+
+pub(super) fn request_batch(jobs: std::sync::Arc<Vec<Job>>, available: bool) -> Result<(), String> {
+    start_worker(jobs.first().ok_or("No edits")?.clone(), available, move |first| {
+        let (path, temp, backup) = fighter_paths(first.kind)?;
+        let (catalog, changed) = write_batch_paths(&jobs, &path, &temp, &backup)?;
+        publish_catalog(first.kind, catalog);
+        Ok(changed)
+    })
 }
 /// Rejects a commit when the live file changed since its initial read.
 fn ensure_unchanged(path: &Path, original: &str) -> Result<(), String> {

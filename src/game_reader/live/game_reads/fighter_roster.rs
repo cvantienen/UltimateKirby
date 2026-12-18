@@ -5,6 +5,11 @@
 //! Plain English: This module identifies the fighters in the match and confirms
 //! which one belongs to a human-controlled player.
 use super::{active_fighter_manager, fighter_manager_instance, game, game_entry_id};
+// Roster discovery precedes installation of the mapper's sample lease.
+#[cfg(not(test))]
+use crate::game_reader::{roster_fighter_kind, roster_work_int};
+#[cfg(test)]
+use game::{fighter_kind as roster_fighter_kind, work_int as roster_work_int};
 use kirby_assist_core::shared::observations::battle_objects::BITSHIFT_CATEGORY;
 use kirby_assist_core::shared::observations::battle_objects::append_fighter;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
@@ -13,6 +18,7 @@ use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY;
 /// Copies the active fighter IDs from the manager and adds valid
 /// Ice Climbers partners to the fixed-capacity roster. Reject incomplete
 /// manager observations: surviving IDs cannot establish the match's size.
+#[cfg(test)]
 pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
     let (ids, missing) = roster_with_missing_entries()?;
     (missing == 0).then_some(ids)
@@ -67,7 +73,7 @@ unsafe fn append_partner(
     object: *mut game::Object,
     entry_id: i32,
 ) {
-    let kind = game::fighter_kind(id);
+    let kind = roster_fighter_kind(id);
     if !matches!(
         kind,
         kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO
@@ -75,7 +81,7 @@ unsafe fn append_partner(
     ) {
         return;
     }
-    let partner = game::work_int(
+    let partner = roster_work_int(
             object,
             kirby_assist_core::fighters::native_states::work_ids::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
         ) as u32;
@@ -89,7 +95,7 @@ unsafe fn append_partner(
     if !game::object_pointer_aligned(other)
         || game::battle_object_id(other) != partner
         || game_entry_id(partner) != entry_id
-        || game::fighter_kind(partner)
+        || roster_fighter_kind(partner)
             != if kind == kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO {
                 kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA
             } else {

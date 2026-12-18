@@ -9,7 +9,6 @@ pub(super) struct RuleEditorOrigin {
     buttons: bool,
     assistance: bool,
     tuning: bool,
-    tab_focus: bool,
     category: u8,
     categories_active: bool,
 }
@@ -56,7 +55,6 @@ impl MenuSelection {
         self.button_menu = origin.buttons;
         self.modes_menu = origin.assistance;
         self.tuning_page = origin.tuning;
-        self.training_tab_focus = origin.tab_focus;
         self.training_category = origin.category;
         self.training_categories_active = origin.categories_active;
         Some(origin.row)
@@ -104,7 +102,6 @@ impl MenuSelection {
                 buttons: self.button_menu,
                 assistance: self.modes_menu,
                 tuning: self.tuning_page,
-                tab_focus: self.training_tab_focus,
                 category: self.training_category,
                 categories_active: self.training_categories_active,
             });
@@ -119,7 +116,6 @@ impl MenuSelection {
         self.button_menu = false;
         self.menu_hidden = false;
         self.tuning_page = false;
-        self.training_tab_focus = false;
         self.training_category = self
             .mode_editor_origin
             .as_ref()

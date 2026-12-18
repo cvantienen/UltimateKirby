@@ -50,6 +50,13 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
 pub const MAX_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
+
+// Preserve the base sample and controller packets on every capture. Supplemental
+// probes encode 78 bytes per query plus geometry, easily exceeding the base by 20x.
+pub(crate) const DETAIL_STRIDE: u64 = 60;
+pub(crate) fn detail_due(update: u64) -> bool {
+    update % DETAIL_STRIDE == 1
+}
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
 pub const VERSION: u16 = 8;
 pub const HEADER_LEN: usize = 128;

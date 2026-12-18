@@ -254,6 +254,9 @@ impl Timeline {
             .copied()
     }
     /// Completes the active operation and records its final state.
+    pub(super) fn step_number(&self) -> u8 {
+        self.cursor.saturating_add(1).min(self.sequence.len)
+    }
     pub fn completion_reason(&self) -> Option<&'static str> {
         self.completion_reason
     }

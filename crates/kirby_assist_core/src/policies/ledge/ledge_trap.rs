@@ -546,6 +546,7 @@ pub struct LedgeTrap {
     file_timeline: Option<file_timeline::Timeline>,
     complete: bool,
     completion_reason: Option<&'static str>,
+    last_timeline_step: u8,
     visit_consumed: bool,
     last_output: ControllerOutput,
     last_tick: Option<i64>,
@@ -560,6 +561,9 @@ impl LedgeTrap {
     }
     pub fn preview_active(&self) -> bool {
         self.preview.is_some() && !self.complete
+    }
+    pub fn preview_result(&self) -> (u8, &'static str) {
+        (self.last_timeline_step, self.completion_reason.unwrap_or("stopped"))
     }
     pub fn manual_after_response(&self) -> bool {
         self.complete
@@ -745,6 +749,7 @@ impl LedgeTrap {
         let timeline = self.file_timeline.as_mut().expect("active timeline");
         let out = timeline.sample(settings, ctx, enemy, self.anchor, self.inward);
         if timeline.finished() {
+            self.last_timeline_step = timeline.step_number();
             self.completion_reason = timeline.completion_reason();
             self.file_timeline = None;
             self.complete = true;

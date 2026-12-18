@@ -58,8 +58,6 @@ pub(super) struct Collected {
     pub(super) damage: DamageFacts,
     /// Optional out-of-shield response context.
     pub(super) oos_context: Option<kirby_assist_core::policies::out_of_shield::Context>,
-    /// Optional opponent retained for a shield follow-up.
-    pub(super) oos_follow: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     /// Optional projectile-reflection mode, context, and threat.
     pub(super) reflect_observation: Option<ReflectObservation>,
     /// Optional configured melee counter.
@@ -178,7 +176,6 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     };
     let spot_observation = collect_spot_dodge(p);
     let damage = collect_damage(p, combat.outward);
-    let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
     let mut spacing_observation = game::queries::optional_feature(|| collect_spacing(p));
     if let Some((_, context, _)) = spacing_observation.as_mut() {
         if context.situation == kirby_assist_core::fighters::native_states::situation::GROUND {
@@ -200,7 +197,6 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         spot_observation,
         damage,
         oos_context,
-        oos_follow,
         reflect_observation,
         counter_observation,
         counter_attacker_poses: if p.policy.counter_held && counter_observation.is_some() {
@@ -353,6 +349,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
             ObservationPolicySnapshot {
                 rules_on,
                 rule_target,
+                reaction_target,
                 oos_enabled,
                 oos_target,
                 dodge_follow,
@@ -406,7 +403,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
                     object,
                     object_id,
                     observations::RuleTargetQuery {
-                        follow: rule_target.or(oos_target).or(dodge_follow),
+                        follow: reaction_target,
                         watch_shield_punish,
                         watch_events: watch_reactions,
                         sequence_follow: automatic_sequence_committed,

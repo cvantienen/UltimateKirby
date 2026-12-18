@@ -60,7 +60,12 @@ fn recipe_job(
     slot: PresetSlot,
     options: &MenuPresets,
 ) -> Result<save::Job, &'static str> {
-    let index = selection.choices[slot as usize];
+    job_at(selection, kind, slot, selection.choices[slot as usize], options)
+}
+
+fn job_at(
+    selection: &MenuSelection, kind: i32, slot: PresetSlot, index: usize, options: &MenuPresets,
+) -> Result<save::Job, &'static str> {
     let choice = selection
         .choice(options, slot, index)
         .ok_or("Save failed: no configured recipe")?;
@@ -88,6 +93,45 @@ fn recipe_job(
     })
 }
 
+pub(super) fn save_all(
+    selection: &mut MenuSelection,
+    kind: i32,
+    options: &MenuPresets,
+    available: bool,
+    pending: &mut Option<std::sync::Arc<Vec<save::Job>>>,
+) {
+    let start = || -> Result<_, String> {
+        let mut jobs = Vec::new();
+        for (slot, index) in selection.modified_recipes(options) {
+            let job = job_at(selection, kind, slot, index, options)?;
+            if job.sequence.len == 0 || job.sequence.actions().iter().all(|a| *a == kirby_assist_core::sequence_config::Action::Empty) {
+                return Err(format!("{} needs an action", job.choice));
+            }
+            kirby_assist_core::policies::reaction_rules::validate_response(job.sequence)
+                .map_err(|e| format!("{} · {e}", job.choice))?;
+            jobs.push(job);
+        }
+        if selection.tuning.0 != selection.saved_tuning.0 {
+            jobs.push(save::Job {
+                kind, slot: PresetSlot::Neutral, index: 0, choice: String::new(), name: None,
+                delete: false, make_default: false, allow_new: false, sequence: Default::default(),
+                tuning: Some(selection.tuning),
+            });
+        }
+        let jobs = std::sync::Arc::new(jobs);
+        save::request_batch(jobs.clone(), available)?;
+        Ok(jobs)
+    };
+    selection.save_status = Some(match start() {
+        Ok(jobs) => {
+            *pending = Some(jobs);
+            "Saving fighter edits".into()
+        }
+        Err(error) => error,
+    });
+    bump_content(selection);
+}
+
 impl SettingsMenu {
     /// Reconcile a finished save with the selection that requested it.
     pub(super) fn apply_save_result(
@@ -95,6 +139,25 @@ impl SettingsMenu {
         result: save::ResultMessage,
         profiles: Option<&FighterProfiles>,
     ) {
+        let result_kind = result.kind;
+        if self.pending_batch.as_ref().is_some_and(|jobs| jobs[0].kind == result_kind) {
+            let jobs = self.pending_batch.take().unwrap();
+            if result.success {
+                for job in jobs.iter() {
+                    self.apply_one_result(save::ResultMessage {
+                        kind: job.kind, slot: job.slot, index: job.index, tuning: job.tuning,
+                        choice: Some(job.choice.clone()), deleted: false, success: true,
+                        message: "Fighter edits saved".into(),
+                        snapshot: job.tuning.is_none().then(|| (job.sequence, job.name.clone())),
+                    }, profiles);
+                }
+                return;
+            }
+        }
+        self.apply_one_result(result, profiles);
+    }
+
+    fn apply_one_result(&mut self, result: save::ResultMessage, profiles: Option<&FighterProfiles>) {
         let result_kind = result.kind;
         let Some(saved) = self.selections.get_mut(&result_kind) else {
             return;

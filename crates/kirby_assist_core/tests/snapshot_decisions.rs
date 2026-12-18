@@ -186,7 +186,6 @@ pub(crate) struct Collected {
     )>,
     pub(crate) damage: DamageFacts,
     pub(crate) oos_context: Option<kirby_assist_core::policies::out_of_shield::Context>,
-    pub(crate) oos_follow: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     pub(crate) reflect_observation: Option<ReflectObservation>,
     pub(crate) counter_observation: Option<CounterObservation>,
     pub(crate) counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
@@ -266,18 +265,6 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             config,
             object_id,
             fighter_kind: 6,
-            needs: ObservationNeeds {
-                find_trump_edge: false,
-                observe_ledge: false,
-                preview_start: false,
-                continue_ledge_response: false,
-                literal_ledge_timeline: false,
-                file_ledge_timeline: false,
-                ground_ledge_timeline: false,
-                observe_trump: false,
-                observe_spacing: false,
-                observe_guard: false,
-            },
             policy: ObservationPolicySnapshot::default(),
             flags: AutomaticFlags {
                 capture_link: false,
@@ -372,7 +359,6 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 trajectory: None,
             },
             oos_context: None,
-            oos_follow: None,
             reflect_observation: None,
             counter_observation: None,
             counter_attacker_poses: [None; 16],
@@ -427,7 +413,6 @@ fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
         state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
         let mut captured = snapshot(&config);
         captured.context.policy.spacing_held = owner == Owner::Spacing;
-        captured.context.needs.observe_ledge = true;
         captured.facts.ledge.observation = Some((GameplayContext {
             gameplay: true, held: true, can_act: true, can_control: true,
             facing: 1., motion_kind: 1, motion_rate: 1., ..Default::default()
@@ -702,7 +687,6 @@ fn shield_hit_during_button_playback_beats_manual_attack_on_first_ready_frame() 
     state.delivery.action_owner.observe_manual(MAPPER_A, [1., 0., 0., 0.]);
     state.delivery.action_owner.select(true, &[Intent::input_sequence(Owner::Ledge, 1)]);
     let mut step = snapshot(&config);
-    step.context.needs.file_ledge_timeline = true;
     step.context.policy.automatic_suspended = true;
     step.context.policy.oos_enabled = true;
     step.context.policy.self_shielded = true;
@@ -765,6 +749,22 @@ fn spacing_never_grabs_a_shield_or_repeats_an_out_of_shield_receipt() {
 }
 
 #[test]
+fn native_interruption_releases_grab_wait_before_policy_admission() {
+    use kirby_assist_core::fighters::native_states::situation;
+    let config = Config::default();
+    for (situation, pending) in [(situation::GROUND, true), (situation::AIR, false)] {
+        let (mut state, publication) = ready_state();
+        state.combat.grab_handoff.mapped(4, None, false, true, true);
+        let mut step = snapshot(&config);
+        step.context.own.native.situation = situation;
+        step.facts.manual_context.situation = situation;
+        decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+        assert_eq!(state.combat.grab_handoff.pending(), pending);
+        assert_eq!(state.delivery.action_owner.allows(Owner::RollRead), !pending);
+    }
+}
+
+#[test]
 fn pending_grab_expires_in_a_duel_with_no_target_watches() {
     use kirby_assist_core::fighters::native_states::{status, situation::GROUND};
     use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
@@ -779,14 +779,15 @@ fn pending_grab_expires_in_a_duel_with_no_target_watches() {
     step.context.tech_obs.derived.assessment.status = status::GUARD;
     assert!(step.facts.rule_observation.is_none());
 
-    for frame in 0..=24 {
+    // A watch on another player and a paused grab must both be ignored.
+    for frame in 0..=74 {
         state.delivery.raw_tick = 5 + frame;
         state.delivery.raw_seen = Some(Instant::now());
         publication.tick = 5 + frame;
         publication.snapshot.update = BASELINE.update + frame as u64;
         step.provenance.input_tick = publication.tick;
         step.provenance.id = publication.snapshot;
-        step.context.grab_clock_opponent = Some(Opponent {
+        let opponent = Some(Opponent {
             id: 8,
             status: status::ATTACK,
             motion: Some(MotionTiming {
@@ -797,8 +798,12 @@ fn pending_grab_expires_in_a_duel_with_no_target_watches() {
             }),
             ..Opponent::default()
         });
+        step.facts.rule_observation = (frame < 25)
+            .then_some((GameplayContext::default(), [None; 8], opponent));
+        step.context.tech_obs.derived.clatter = (25..50).contains(&frame);
+        step.context.grab_clock_opponent = if frame < 25 { None } else { opponent };
         decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
-        assert_eq!(state.combat.grab_handoff.pending(), frame < 24);
+        assert_eq!(state.combat.grab_handoff.pending(), frame < 74, "frame {frame}");
     }
 }
 

@@ -283,12 +283,9 @@ impl Default for LiveSettings {
 /// Shared startup settings parsed before native hooks are installed.
 ///
 /// Each field is a preference or input/prediction limit, not a native move or
-/// physics modification. `Default` is the fallback for omitted keys; it is not
-/// the same as the repository's supplied `sequences.txt` settings.
-///
-/// The native loader uses `[universal.settings]` when present, otherwise Rust
-/// defaults. No legacy settings file is read. Fighter tuning and per-match
-/// menu switches form separate configuration layers.
+/// physics modification. The native loader reads `[settings]` from `configs.toml`
+/// and uses Rust defaults for omitted keys. Fighter tuning and per-match menu
+/// switches form separate configuration layers.
 ///
 /// See `docs/SETTINGS_REFERENCE.md` for keys, units, bounds and examples. Unknown
 /// keys and invalid values reject parsing rather than installing partial state.

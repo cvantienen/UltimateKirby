@@ -30,6 +30,9 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
             capture.clock.poll(Some(value), now - std::time::Duration::from_millis(17 * u64::from(4 - value)));
         }
     }
+    // Advance to the next supplemental probe. Intervening base captures
+    // must still finish and retain the controller packets.
+    CAPTURE.lock().unwrap().update = super::super::recording::DETAIL_STRIDE;
     crate::CHANGE_TICK.set(true);
     assert!(unsafe { pulse(true) }.is_none());
     crate::CHANGE_TICK.set(false);

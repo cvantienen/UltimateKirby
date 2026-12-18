@@ -17,6 +17,28 @@ fn intent(owner: Owner, committed: bool) -> Intent {
 }
 
 #[test]
+fn competing_watches_follow_only_the_committed_actor() {
+    let mut ownership = ActionOwnership::new();
+    let targets = |o: &ActionOwnership| o.reaction_target(Some(1), Some(2), Some(3));
+    assert_eq!(targets(&ownership), Some(1));
+    for (owner, expected) in [
+        (Owner::OutOfShield, 2),
+        (Owner::GrabDodge, 3),
+        (Owner::OptionRead, 3),
+        (Owner::RollRead, 1),
+    ] {
+        assert_eq!(ownership.select(true, &[intent(owner, true)]), Some(owner));
+        assert_eq!(targets(&ownership), Some(expected));
+        assert_eq!(ownership.reaction_target(
+            (expected != 1).then_some(1),
+            (expected != 2).then_some(2),
+            (expected != 3).then_some(3),
+        ), None);
+        ownership.release(owner);
+    }
+}
+
+#[test]
 fn movement_overlap_replays_turbo_ledge_spacing_and_out_of_shield() {
     use kirby_assist_core::shared::controller::action_owner::MovementProposals;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;

@@ -59,7 +59,67 @@ fn disabled_and_saturated_trace_never_invent_records() {
     assert_eq!(trace.records().copied().collect::<Vec<_>>(), vec![record; 2]);
     assert_eq!(trace.dropped(), 2);
     assert!(trace.records().all(|r| r.phase != ActionPhase::Confirmed));
+    for input_tick in 5..=9 {
+        trace.push(DecisionRecord { input_tick, ..record });
+    }
+    assert_eq!(trace.records().map(|r| r.input_tick).collect::<Vec<_>>(), [8, 9]);
+    assert_eq!(trace.records().next_back().unwrap().input_tick, 9);
+    trace.set_enabled(false);
+    trace.push(record);
+    assert_eq!(trace.dropped(), 7);
+    let mut empty = DecisionTrace::<0>::new();
+    empty.set_enabled(true);
+    empty.push(record);
+    assert_eq!(empty.records().count(), 0);
+    assert_eq!(empty.dropped(), 1);
     trace.clear();
     assert_eq!(trace.records().count(), 0);
     assert_eq!(trace.dropped(), 0);
+}
+
+#[test]
+fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_identity() {
+    use crate::fighters::native_states as native;
+    let snapshot = SnapshotId { generation: 4, update: 12, local: 7 };
+    let next = SnapshotId { update: 13, ..snapshot };
+    let record = DecisionRecord {
+        snapshot, input_tick: 20, owner: Some(Owner::GrabDodge), target: Some(2),
+        phase: ActionPhase::Mapped, clock: ClockDomain::DeliveryPoll, requested: 1,
+        observed: 2, rejection: None, proposed: 2, blocked: 0,
+        tech_reason: Default::default(), tech_cooldown: 0,
+    };
+    let mut trace = DecisionTrace::<4>::new();
+    trace.skip(Rejection::Unknown);
+    trace.set_enabled(true);
+    trace.skip(Rejection::Stale);
+    trace.expect(record, ExpectedAction::SpotDodge, false);
+    trace.observe_startup(next, 6, native::ESCAPE);
+    let report = trace.report(Latency::default());
+    assert_eq!(report.skipped, 1);
+    assert_eq!(report.last_skip, Some(Rejection::Stale));
+    assert_eq!(report.rejected, Some(Rejection::MappingMismatch));
+    assert_eq!(report.last_outcome.unwrap().phase, ActionPhase::Rejected);
+    trace.expect(record, ExpectedAction::SpotDodge, true);
+    trace.observe_startup(snapshot, 6, native::ESCAPE);
+    trace.observe_startup(next, 6, native::ESCAPE_F);
+    trace.observe_startup(next, 6, native::ESCAPE);
+    assert_eq!(trace.records().count(), 1);
+    trace.observe_startup(SnapshotId { update: 14, ..next }, 6, native::ESCAPE);
+    assert_eq!(trace.records().next_back().copied(),
+        Some(DecisionRecord { phase: ActionPhase::Confirmed, ..record }));
+    for reason in [Rejection::Unknown, Rejection::Interrupted] {
+        trace.expect(record, ExpectedAction::Grab, true);
+        trace.skip(reason);
+        trace.observe_startup(next, 6, native::CATCH);
+        assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Cancelled);
+    }
+    for changed in [SnapshotId { local: 8, ..next }, SnapshotId { generation: 5, ..next }] {
+        trace.expect(record, ExpectedAction::Grab, true);
+        trace.observe_startup(changed, 6, native::CATCH);
+        assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Cancelled);
+    }
+    trace.expect(record, ExpectedAction::UpSpecial, true);
+    trace.retain_owner(record.owner, Some(3));
+    trace.observe_startup(next, 6, native::status::SPECIAL_HI);
+    assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Cancelled);
 }

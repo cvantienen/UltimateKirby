@@ -47,19 +47,22 @@ pub unsafe fn sample_mapper_with_capture(
         return None;
     }
     // Only a complete manager roster can establish opponents or a duel clock.
-    let Some(ids) = observations::fighter_ids() else {
+    let Some((mut ids, missing)) = observations::roster_with_missing_entries() else {
         suspend();
         return None;
     };
-    let local = ids
-        .iter()
-        .flatten()
-        .copied()
-        .find(|id| observations::valid_local_route(*id, index));
-    let Some(local) = local else {
+    let mut candidates = ids.iter().flatten().copied()
+        .filter(|id| observations::valid_local_route(*id, index));
+    let (Some(local), None) = (candidates.next(), candidates.next()) else {
         suspend();
         return None;
     };
+    if missing != 0 {
+        // A missing opponent must never turn a multi-player match into a duel.
+        // Keep only the independently verified controller owner's own state.
+        ids.fill(None);
+        ids[0] = Some(local);
+    }
     let revision = REVISION.load(Ordering::Acquire);
     let generation = SAMPLER.try_lock().ok()?.generation();
     let now = Instant::now();
@@ -116,6 +119,7 @@ pub unsafe fn sample_mapper_with_capture(
     sampler.collect(local, ids, &mut CopiedSource(collected), captured);
     if let Some(sample) = sampler.latest.as_mut() {
         sample.stage_id = (stage_id >= 0).then_some(stage_id);
+        if missing != 0 { sample.roster_ids.fill(None); }
     }
     let sample = sampler.latest;
     if REVISION.load(Ordering::Acquire) != revision {

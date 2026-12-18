@@ -183,7 +183,7 @@ pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVe
     igPopStyleColor(1);
 }
 
-unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
+pub(crate) unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
     let mut bytes = [0u8; 512];
     let mut length = 0;
     for character in label.to_str().unwrap_or_default().chars() {
@@ -202,6 +202,22 @@ unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
     igPushStyleColor_Vec4(ImGuiCol_Text as _, tint);
     igTextUnformatted(bytes.as_ptr().cast(), std::ptr::null());
     igPopStyleColor(1);
+}
+
+pub(crate) unsafe fn list_item(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
+    let inset = 6.0 * scale;
+    let width = (igGetContentRegionAvail().x - inset * 2.0).max(1.0);
+    let height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width).y;
+    let start = igGetCursorPosY();
+    surface(height + 2.0 * scale, scale, tint, selected);
+    igIndent(inset);
+    igPushTextWrapPos(igGetCursorPosX() + width);
+    igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected { tint } else { palette::text() });
+    igTextUnformatted(label.as_ptr(), std::ptr::null());
+    igPopStyleColor(1);
+    igPopTextWrapPos();
+    igUnindent(inset);
+    finish_cursor((start + height + 2.0 * scale).max(igGetCursorPosY()));
 }
 
 pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {

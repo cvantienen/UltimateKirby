@@ -20,6 +20,7 @@ impl BattleHud {
     }
 
     pub(super) fn publish(&self, selection: &MenuSelection, player_index: u32) {
+        if selection.appearance.hide_battle_hud { self.clear(); return; }
         let mode = match selection.l_spacing_selected() {
             true if selection.spacing_disabled => 3,
             false if selection.held_ledge_disabled => 3,
@@ -124,10 +125,11 @@ pub(super) struct Snapshot {
     pub(super) actions_open: bool,
     pub(super) commands: Vec<CString>,
     pub(super) command_cursor: Option<usize>,
-    #[cfg(test)]
-    pub(super) tool_tab: Option<usize>,
-    #[cfg(test)]
-    pub(super) tab_cursor: u8,
+    pub(super) dropdown: Option<CString>,
+    pub(super) summary: Option<CString>,
+    pub(super) controls_strip: &'static CStr,
+    pub(super) unsaved: bool,
+    pub(super) popup_scroll: u8,
     pub(super) editor_workspace: bool,
     pub(super) editor_note: Option<CString>,
     pub(super) draft: Vec<CString>,
@@ -174,8 +176,6 @@ pub(super) struct Snapshot {
     /// Whether mode-choice rows are part of the layout.
     #[cfg(test)]
     pub(super) modes: bool,
-    /// Whether the Training category strip has focus.
-    pub(super) training_tab_focus: bool,
     /// Whether the Training categories have replaced the legacy all-rows view.
     #[cfg(test)]
     pub(super) training_categories_active: bool,
@@ -439,9 +439,6 @@ fn row_value(
     row: MenuRow,
     auto_mash: bool,
 ) -> Option<(String, usize, usize)> {
-    if MenuSelection::page_link(row) {
-        return Some(("R3 commands".to_owned(), 0, 0));
-    }
     if let Some(slot) = row.slot() {
         return Some(slot_value(profile, selection, slot));
     }
@@ -556,8 +553,6 @@ fn navigation_text(
         format!("{name} · ASSIST RULES")
     } else if selection.tuning_page {
         format!("{name} · FIGHTER SETTINGS")
-    } else if selection.training_categories_active && selection.training_tab_focus {
-        format!("{name} · {list} · CATEGORY")
     } else if selection.quick_menu {
         format!("{name} · {list}")
     } else if selection.training_categories_active
@@ -583,8 +578,8 @@ fn navigation_text(
 /// Selects or constructs the panel content appropriate to the active editor page.
 fn workspace_panels(profile: &FighterProfile, selection: &MenuSelection) -> (RecipePanel, Option<RecipePanel>) {
     let (mut panel, context) = selection.workspace_panels(&profile.menu_options);
-    if selection.quick_menu && !selection.tuning_page && !selection.training_tab_focus {
-        if selection.preview_slot.is_some() {
+    if selection.quick_menu && !selection.tuning_page {
+        if selection.testing_sequence() {
             panel.header.push("TEST RUNNING".into());
         }
         panel.header.extend(selection.save_status.clone());
@@ -624,7 +619,6 @@ pub(super) fn build(
         .transpose()?
         .flatten();
     let timing = if selection.recipe_editing
-        && !selection.training_tab_focus
         && !selection.tuning_page
     {
         selection
@@ -758,7 +752,7 @@ pub(super) fn build(
     let row_context = Vec::new();
     let actions_open = selection.menu_action_cursor.is_some();
     let editor_workspace = selection.recipe_editing || selection.managing() || selection.assist_rule_page();
-    let commands = selection.workspace_commands().into_iter()
+    let commands = selection.command_labels().into_iter()
         .map(|label| CString::new(label).map_err(|_| "Invalid menu command"))
         .collect::<Result<Vec<_>, _>>()?;
     let draft_focus = context.as_ref().and_then(|panel| panel.focus);
@@ -770,7 +764,7 @@ pub(super) fn build(
     } else if selection.assist_rule_page() && !selection.recipe_editing {
         "Reaction rules"
     } else if selection.tuning_page {
-        "Fighter settings"
+        selection.category_name()
     } else if selection.appearance_page() {
         match panel.focus.unwrap_or(0) {
             0..=2 => "Theme and text",
@@ -784,7 +778,7 @@ pub(super) fn build(
             .copied().unwrap_or("Overview")
     } else if selection.recipe_editing {
         selection.editor_tool_title().unwrap_or("Sequence editor")
-    } else if selection.preview_slot.is_some() {
+    } else if selection.testing_sequence() {
         "Test running"
     } else {
         use MenuRow::*;
@@ -826,17 +820,59 @@ pub(super) fn build(
         _ => format!("Page {} / {}", MenuSelection::page_position(training_category) + 1, categories.len()),
     };
     let position = CString::new(position).unwrap();
+    let test = selection.test_result.filter(|(slot, index, _, _)|
+        selection.row.slot() == Some(*slot) && selection.choices[*slot as usize] == *index
+            && !selection.tuning_page && !selection.appearance_page() && !selection.battle_logs_page() && !selection.managing());
+    let summary = if let Some((_, _, step, reason)) = test {
+        let reason = reason.replace('_', " ");
+        Some(if step > 0 { format!("Last playback  /  Input {step}  /  {reason}") }
+            else { format!("Last playback  /  {reason}") })
+    } else if selection.tuning_page {
+        let i = selection.tuning_row;
+        use kirby_assist_core::fighters::fighter_tuning::{LABELS, COUNT};
+        (i < COUNT).then(|| {
+            let saved = selection.setting_value(&selection.saved_tuning, i);
+            let base = selection.setting_value(&Default::default(), i);
+            format!("{}  /  Saved {saved:.2}  /  Base {base:.2}", LABELS[i])
+        })
+    } else if !editor_workspace && training_category <= 1 {
+        selection.row.slot().and_then(|slot| {
+            let index = selection.choices[slot as usize];
+            let seq = selection.recipe_snapshot(&profile.menu_options, slot, index)?;
+            if seq.builtin.is_some() { return Some("Built-in binding".into()); }
+            let activation = if !slot.is_button() { "Ledge" } else if seq.while_held { "Hold" } else { "Press" };
+            let count = seq.actions().iter().filter(|a| **a != kirby_assist_core::sequence_config::Action::Empty).count();
+            Some(format!("{activation}  /  {count} steps  /  Delay {}f  /  Timeout {}f", seq.start_delay, seq.timeout))
+        })
+    } else if selection.recipe_editing && !selection.managing() && selection.editor_tool_title().is_none() {
+        if selection.testing_sequence() { Some("Test running".into()) }
+        else if selection.row.slot().is_some_and(|slot| selection.choice_builtin(&profile.menu_options, slot, selection.choices[slot as usize]).is_none()) {
+            selection.recipe_input_error(&profile.menu_options)
+        } else { None }
+    } else { None };
+    let controls_strip = if actions_open {
+        c"L   Up/Down Select    R3 Confirm    Left/Right Back"
+    } else if selection.editor_tool_title().is_some() {
+        c"L   Up/Down Item    Left/Right Group    R3 Actions"
+    } else if selection.battle_logs_page() {
+        c"L   Up/Down Scroll    R3 Sections    ZL/ZR Pages"
+    } else if selection.appearance_page() && selection.appearance_row >= 12 {
+        c"L   Up/Down Row    R3 Apply    ZL/ZR Pages"
+    } else {
+        c"- Menu    L + D-pad    R3 Actions    ZL/ZR Pages"
+    };
     Ok(Snapshot {
+        controls_strip,
+        unsaved: selection.has_edits(),
+        summary: summary.as_deref().map(text_cache::copy_text).transpose()?.flatten(),
         location,
         position,
         #[cfg(test)]
         actions_open,
         commands,
         command_cursor: selection.menu_action_cursor,
-        #[cfg(test)]
-        tool_tab: selection.tool_tab(),
-        #[cfg(test)]
-        tab_cursor: selection.tab_cursor,
+        dropdown: selection.dropdown_title().map(|s| CString::new(s).unwrap()),
+        popup_scroll: selection.popup_scroll,
         editor_workspace,
         editor_note: selection.editor_note().map(text_cache::copy_text).transpose()?.flatten(),
         draft,
@@ -874,7 +910,6 @@ pub(super) fn build(
         buttons: selection.button_menu,
         #[cfg(test)]
         modes: selection.modes_menu,
-        training_tab_focus: false,
         #[cfg(test)]
         training_categories_active: selection.training_categories_active,
         training_category,

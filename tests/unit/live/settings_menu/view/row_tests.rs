@@ -39,7 +39,7 @@ fn compact_status_is_cached_without_help() {
     selection.set_training_category(0);
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert_eq!(snapshot.status.unwrap().to_bytes(), b"Save failed: disk unavailable");
-    selection.training_tab_focus = true;
+    selection.set_training_category(selection.current_page());
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.timing.is_empty());
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -64,7 +64,7 @@ fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert_eq!(snapshot.timing.first(), Some(&(3, false)));
     assert!(snapshot.timing_label.is_some());
-    selection.training_tab_focus = true;
+    selection.set_training_category(selection.current_page());
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.timing.is_empty() && snapshot.timing_label.is_none());
 }
@@ -133,7 +133,7 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     ));
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
     assert_eq!(selection.revision, revision);
-    selection.training_tab_focus = true;
+    selection.set_training_category(selection.current_page());
     selection.appearance.show_help = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(

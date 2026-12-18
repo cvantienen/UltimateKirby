@@ -59,7 +59,7 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
             selection.input(MAPPER_L, presets);
         }
         assert_eq!(selection.training_category, page);
-        assert!(!selection.training_tab_focus);
+        assert!(selection.dropdown_title().is_none());
     }
     selection.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
     let snapshot = menu_view::build(profile, &selection, false, 0).unwrap();

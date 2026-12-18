@@ -1,12 +1,12 @@
 //! Bounded baseline snapshots and sampling accounting, independent of assistance.
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub(crate) fn target_vulnerability(whole: i32, total: u64) -> Option<bool> {
     ((0..=3).contains(&whole) && total <= 3).then_some(whole == 0 && total == 0)
 }
 
 pub const CAPACITY: usize = 16;
-pub const FRESHNESS: Duration = Duration::from_millis(35);
+pub use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as FRESHNESS;
 
 pub const OBSERVED_TRANSITIONS: [i32; 16] = {
     use kirby_assist_core::fighters::native_states::transition_terms as t;
@@ -163,6 +163,33 @@ pub struct MatchSample {
 }
 
 impl MatchSample {
+    /// An unspecified target is unambiguous only in a duel.
+    pub(crate) fn opponent_sample(&self, target: Option<u32>) -> Option<&FighterSample> {
+        let id = target.or_else(|| self.duel_opponent_id())?;
+        let unique = |actor| self.roster_ids.iter().filter(|&&entry| entry == Some(actor)).count() == 1;
+        if id == self.local || !unique(self.local) || !unique(id) {
+            return None;
+        }
+        self.fighter_ref(id, self.captured)
+    }
+
+    fn duel_opponent_id(&self) -> Option<u32> {
+        let mut ids = self.roster_ids.iter().flatten().copied();
+        let first = ids.next()?;
+        let second = ids.next()?;
+        if ids.next().is_some() || first == second {
+            return None;
+        }
+        let opponent = if first == self.local {
+            second
+        } else if second == self.local {
+            first
+        } else {
+            return None;
+        };
+        Some(opponent)
+    }
+
     pub fn identity(&self) -> kirby_assist_core::shared::observations::observation::SnapshotId {
         kirby_assist_core::shared::observations::observation::SnapshotId {
             generation: self.generation,
@@ -182,6 +209,7 @@ impl MatchSample {
     /// lifecycle identities for resets and independent battle recording.
     pub(crate) fn combat_roster(&self, now: Instant) -> Option<[Option<u32>; CAPACITY]> {
         let mut roster = self.roster(now)?;
+        if !roster.contains(&Some(self.local)) { return None; }
         for (id, fighter) in roster.iter_mut().zip(&self.fighters) {
             *id = id.filter(|&id| {
                 fighter.is_some_and(|fighter| fighter.id == id && fighter.has_combat_state())
@@ -190,30 +218,17 @@ impl MatchSample {
         Some(roster)
     }
 
-    /// A duel can time a pending input from the other fighter even when all
-    /// automatic target watches are off. Do not infer a duel from missing
-    /// samples in a larger match or from a teammate's animation.
-    pub(crate) fn duel_opponent_clock(
+    /// Use the original grab target. An untargeted grab needs an unambiguous duel.
+    pub(crate) fn opponent_clock(
         &self,
+        target: Option<u32>,
     ) -> Option<kirby_assist_core::shared::observations::gameplay::Opponent> {
         use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
 
-        let mut ids = self.roster_ids.iter().flatten().copied();
-        let first = ids.next()?;
-        let second = ids.next()?;
-        if ids.next().is_some() || first == second {
-            return None;
-        }
-        let opponent = if first == self.local {
-            second
-        } else if second == self.local {
-            first
-        } else {
-            return None;
-        };
+        let enemy = self.opponent_sample(target)?;
         let local = self.fighter_ref(self.local, self.captured)?;
-        let enemy = self.fighter_ref(opponent, self.captured)?;
-        if !local.has_combat_state()
+        if local.stopped
+            || !local.has_combat_state()
             || !enemy.has_combat_state()
             || local.team == u64::MAX
             || enemy.team == u64::MAX

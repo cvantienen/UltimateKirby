@@ -200,13 +200,6 @@ fn bump_content(selection: &mut MenuSelection) {
     bump_revision(selection);
     selection.content_revision = selection.content_revision.wrapping_add(1);
 }
-/// Clears an active preview and advances the revision when one existed.
-fn end_preview(selection: &mut MenuSelection) {
-    if selection.preview_slot.take().is_some() {
-        bump_revision(selection);
-    }
-}
-
 #[derive(Default)]
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
@@ -216,6 +209,11 @@ pub(super) struct SettingsMenu {
     selections: BTreeMap<i32, MenuSelection>,
     /// Native fighter kind currently selected by the menu.
     kind: Option<i32>,
+    recent_fighters: [Option<i32>; 4],
+    pending_page: Option<u8>,
+    pending_batch: Option<std::sync::Arc<Vec<save::Job>>>,
+    clipboard: Option<std::sync::Arc<kirby_assist_core::sequence_config::Sequence>>,
+    clipboard_fighter: Option<i32>,
     /// Buttons consumed by the menu on the latest input sample.
     pub consumed: u32,
     /// Native button mask selected for forwarding.
@@ -280,6 +278,10 @@ impl SettingsMenu {
         (self.kind == Some(kind)).then_some(self)
     }
 
+    pub(super) fn binding_status(&self) -> &'static str {
+        self.scoped().map_or("Waiting for local fighter", MenuSelection::binding_status)
+    }
+
     /// Returns the active preview slot from the current selection.
     pub fn preview_slot(&self) -> Option<PresetSlot> {
         self.current().and_then(|s| s.preview_slot)
@@ -308,9 +310,14 @@ impl SettingsMenu {
         self.scoped().is_some_and(|s| s.reserves_automatic_modes())
     }
     /// Ends the current selection's preview and updates its revision.
+    pub fn record_preview_result(&mut self, (step, reason): (u8, &'static str)) {
+        if let Some(selection) = self.current_mut() {
+            selection.end_playback(Some((step, reason)));
+        }
+    }
     pub fn finish_preview(&mut self) {
         if let Some(selection) = self.current_mut() {
-            end_preview(selection);
+            selection.end_playback(None);
         }
     }
     /// Reads ledge-trump hold state only from the scoped selection.
@@ -494,7 +501,7 @@ impl SettingsMenu {
         self.ledge_held = false;
         self.scope = false;
         if let Some(selection) = self.current_mut() {
-            end_preview(selection);
+            selection.end_playback(None);
             selection.cancel_actions();
         }
         // Saved metadata remains valid through damage, death and respawn.
@@ -516,10 +523,17 @@ impl SettingsMenu {
         self.display_battle(false);
         self.resume_saved_state = false;
         self.open_requested = false;
+        self.pending_page = None;
         self.invalidate();
         self.consumed = 0;
         if let Some(selection) = self.current_mut() {
             selection.reset_inputs();
+        }
+        if let Some(s) = self.kind.and_then(|k| self.selections.get_mut(&k)) {
+            if s.clipboard.is_some() {
+                self.clipboard = s.clipboard.take();
+                self.clipboard_fighter = s.clipboard_fighter.take();
+            }
         }
         self.kind = None;
         self.rules.clear();
@@ -558,6 +572,7 @@ impl SettingsMenu {
         };
         let selection = self.selections.get_mut(&kind).unwrap();
         let previous_revision = selection.revision;
+        selection.set_fighter_browser(false, &[]);
         selection.appearance = self.appearance;
         if selection.appearance_status != self.appearance_status {
             selection.appearance_status.clone_from(&self.appearance_status);
@@ -585,14 +600,14 @@ impl SettingsMenu {
         self.ledge_held = false;
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
-        request_saves(
-            selection,
-            kind,
-            &profile.menu_options,
-            input.available,
-        );
+        if std::mem::take(&mut selection.save_all_requested) {
+            persistence::save_all(selection, kind, &profile.menu_options, input.available, &mut self.pending_batch);
+        } else {
+            request_saves(selection, kind, &profile.menu_options, input.available);
+        }
         #[cfg(not(test))]
         {
+            menu::publish_battle_hud(selection);
             if self.view_revision != Some(selection.revision)
                 && menu::publish(
                     profile,
@@ -630,8 +645,18 @@ impl SettingsMenu {
             training,
         } = input;
         let fighter_present = kind.and_then(|k| PROFILES.get()?.profile(k)).is_some();
+        let browsing = !fighter_present && !gameplay && menu_enabled && available
+            && !super::MASTER_IN_MATCH.load(std::sync::atomic::Ordering::Acquire);
+        let request = self.current_mut().and_then(|s| s.fighter_request.take());
+        let requested = request.filter(|&id| browsing && PROFILES.get().is_some_and(|p| p.profile(id).is_some()));
         let kind = if fighter_present {
+            self.pending_page = None;
             kind
+        } else if let Some(id) = requested {
+            if self.kind != Some(id) {
+                self.pending_page = self.current().map(MenuSelection::current_page);
+            }
+            Some(id)
         } else {
             self.kind
                 .or_else(|| self.selections.keys().next().copied())
@@ -673,11 +698,18 @@ impl SettingsMenu {
         if selection.appearance_status != self.appearance_status {
             selection.appearance_status.clone_from(&self.appearance_status);
         }
-        if selection.browsing_without_fighter != !fighter_present {
-            selection.browsing_without_fighter = !fighter_present;
-            bump_content(selection);
-        }
+        selection.set_fighter_browser(browsing, if browsing { fighter_roster() } else { &[] });
         selection.y_fighter_kind = kind;
+        if let Some(page) = self.pending_page.take().filter(|_| browsing) {
+            selection.reset_inputs();
+            selection.set_training_category(page);
+            selection.menu_hidden = false;
+        }
+        selection.recent_fighters = self.recent_fighters;
+        if selection.clipboard.is_none() && self.clipboard.is_some() {
+            selection.clipboard.clone_from(&self.clipboard);
+            selection.clipboard_fighter = self.clipboard_fighter;
+        }
         let damage_before = selection.damage_sticks();
         selection.tuning_values[kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT] =
             f32::from(damage_defaults[0]);
@@ -713,7 +745,7 @@ impl SettingsMenu {
             update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
         }
         #[cfg(not(test))]
-        if menu_enabled && gameplay {
+        if menu_enabled && fighter_present {
             menu::publish_battle_hud(selection);
         } else {
             menu::clear_battle_hud();
@@ -734,14 +766,18 @@ impl SettingsMenu {
         let deleted = gameplay && !bindings_blocked && std::mem::take(&mut self.recipe_deleted);
         let changed = selection.cancel_pending || deleted;
         if !gameplay && !bindings_blocked {
-            selection.preview_slot = None;
+            selection.end_playback(None);
             selection.cancel_actions();
         }
         self.ledge_held = gameplay
             && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
         self.resolved.refresh(selection, profile, base);
         if menu_enabled {
-            request_saves(selection, kind, options, available);
+            if std::mem::take(&mut selection.save_all_requested) {
+                persistence::save_all(selection, kind, options, available, &mut self.pending_batch);
+            } else {
+                request_saves(selection, kind, options, available);
+            }
         }
 
         #[cfg(not(test))]
@@ -752,14 +788,27 @@ impl SettingsMenu {
         }
         changed
     }
-    /// A different native fighter replaces every cached per-fighter view.
-    /// Invalidates cross-fighter state and retains only the newly active fighter entry.
+    /// Clear live inputs and retain unsaved work across fighter changes.
     fn switch_fighter(&mut self, kind: i32) {
         #[cfg(not(test))]
         menu::clear_battle_hud();
         self.invalidate();
-        // Only the current fighter retains unsaved menu state between matches.
-        self.selections.retain(|saved_kind, _| *saved_kind == kind);
+        if let Some(previous) = self.kind {
+            let index = self.recent_fighters.iter().position(|id| *id == Some(previous)).unwrap_or(3);
+            self.recent_fighters[..=index].rotate_right(1);
+            self.recent_fighters[0] = Some(previous);
+            if let Some(s) = self.selections.get_mut(&previous) {
+                s.reset_inputs();
+                s.menu_hidden = true;
+                if s.clipboard.is_some() {
+                    self.clipboard = s.clipboard.take();
+                    self.clipboard_fighter = s.clipboard_fighter.take();
+                }
+            }
+        }
+        // Retain only unfinished work or the recipient of an outstanding save.
+        let pending = save::busy() || save::has_result();
+        self.selections.retain(|id, s| *id == kind || s.has_edits() || pending);
         self.kind = Some(kind);
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
@@ -795,6 +844,15 @@ impl SettingsMenu {
         }
         super::settings_for_fighter(kind, *startup)
     }
+}
+fn fighter_roster() -> &'static [(i32, &'static str)] {
+    static ROSTER: std::sync::OnceLock<Vec<(i32, &'static str)>> = std::sync::OnceLock::new();
+    let Some(profiles) = PROFILES.get() else { return &[]; };
+    ROSTER.get_or_init(|| {
+        let mut list: Vec<_> = profiles.all_profiles().map(|p| (p.fighter_kind, p.name)).collect();
+        list.sort_unstable_by_key(|entry| entry.1);
+        list
+    })
 }
 /// Creates a menu selection initialized from saved recipes and tuning.
 fn new_selection(

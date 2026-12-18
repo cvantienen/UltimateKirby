@@ -1,7 +1,7 @@
 //! Direct edits of the parsed TOML document at explicit save time.
 use super::*;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
-use crate::sequence_config::{parse_slot, slot_name, valid_id, words_id, Sequence, MAX_ACTIONS};
+use crate::sequence_config::{parse_slot, slot_name, words_id, Sequence};
 
 fn validate(source: &str) -> Result<Catalog, String> {
     let catalog = Catalog::parse_toml(source)?;
@@ -85,15 +85,7 @@ pub fn update_named(
     allow_new: bool,
     name: Option<&str>,
 ) -> Result<String, String> {
-    if usize::from(sequence.len) > MAX_ACTIONS {
-        return Err("Recipe exceeds the action limit; no changes saved".into());
-    }
-    if !valid_id(choice) {
-        return Err("Invalid saved choice ID".into());
-    }
-    if sequence.len == 0 && sequence.mode.is_none() && sequence.builtin.is_none() {
-        return Err("Add an action or delay before saving".into());
-    }
+    super::super::persist::validate_recipe(choice, &sequence)?;
     let catalog = Catalog::parse_toml(source)?;
     let existing = catalog
         .entries()
@@ -174,21 +166,7 @@ pub fn update_named(
     }
     let output = finish(source, document)?;
     let parsed = Catalog::parse_toml(&output)?;
-    let saved = parsed
-        .find(kind, slot, choice)
-        .ok_or("Saved recipe not found after validation")?;
-    if saved.mode != sequence.mode
-        || saved.builtin != sequence.builtin
-        || saved.ground_only != sequence.ground_only
-        || saved.reaction != sequence.reaction
-        || saved.while_held != sequence.while_held
-        || saved.actions() != sequence.actions()
-        || saved.start_delay != sequence.start_delay
-        || saved.timeout != sequence.timeout
-        || saved.spatial_timeout != sequence.spatial_timeout
-    {
-        return Err("Saved recipe did not round-trip exactly".into());
-    }
+    super::super::persist::verify_recipe(&parsed, kind, slot, choice, &sequence)?;
     Ok(output)
 }
 

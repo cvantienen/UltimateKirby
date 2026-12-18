@@ -75,7 +75,7 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
     menu.menu_hidden = false;
     menu.set_training_category(2);
     for category_list in [false] {
-        menu.training_tab_focus = category_list;
+        menu.menu_action_cursor = category_list.then_some(0);
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
             TRACE.with(|t| {
@@ -155,6 +155,28 @@ fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
             (trace.colors, trace.vars, trace.fonts, trace.wraps),
             (0, 0, 0, 0)
         );
+    });
+}
+
+#[test]
+fn assist_decisions_display_skips_and_mapper_overhead_without_recording() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.menu_hidden = false;
+    menu.battle_log_section = MenuSelection::BATTLE_LOG_SECTIONS.iter()
+        .position(|name| *name == "Assist decisions").unwrap();
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|trace| {
+        let trace = trace.borrow();
+        for expected in ["1 / Stale", "450 / 800", "Over 250 / 750 us", "1 / 1"] {
+            assert!(trace.text.iter().any(|text| text == expected), "{expected}");
+        }
+        assert_eq!(trace.begins, trace.ends);
+        assert_eq!((trace.colors, trace.vars, trace.fonts, trace.wraps), (0, 0, 0, 0));
     });
 }
 
@@ -322,20 +344,19 @@ fn page_bar_selects_destinations_without_entering_recipe_editor() {
         input(&mut menu, p, MAPPER_L | MAPPER_ZR, true);
         input(&mut menu, p, MAPPER_L, true);
         assert_eq!(menu.training_category, category);
-        assert!(!menu.training_tab_focus && !menu.recipe_editing);
+        assert!(menu.dropdown_title().is_none() && !menu.recipe_editing);
     }
     assert_eq!(menu.training_category, 0);
 }
 
 #[test]
-fn page_link_select_opens_directly() {
+fn shoulder_opens_buttons_directly() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.menu_hidden = false;
     menu.training_categories_active = false;
-    menu.row = MenuRow::ButtonsPage;
     direct_command(&mut menu, p, "Button bindings", true);
     input(&mut menu, p, MAPPER_L, true);
     assert!(menu.button_menu);
@@ -350,7 +371,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
     let mut sizes = Vec::new();
     for category in [0, MenuSelection::APPEARANCE_CATEGORY] {
         menu.set_training_category(category);
-        menu.training_tab_focus = true;
+        menu.menu_action_cursor = None;
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
         unsafe {
@@ -375,7 +396,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
         });
     }
     assert_eq!(sizes[0][0], sizes[1][0]);
-    menu.training_tab_focus = false;
+    menu.menu_action_cursor = None;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe {
@@ -396,7 +417,7 @@ fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.set_training_category(0);
-    menu.training_tab_focus = true;
+    menu.menu_action_cursor = None;
     for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
         for text_size in [15, 24] {
             menu.appearance.text_size = text_size;
@@ -433,7 +454,7 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
             input(&mut menu, p, MAPPER_L, true);
             input(&mut menu, p, MAPPER_L | pad, true);
             assert_eq!(menu.training_category, category);
-            assert!(!menu.training_tab_focus);
+            assert!(menu.dropdown_title().is_none());
         }
     }
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -453,11 +474,11 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | DPAD_UP, true);
     assert_eq!(menu.appearance_row, MenuSelection::APPEARANCE_ROWS - 1);
-    assert!(!menu.training_tab_focus);
+    assert!(menu.dropdown_title().is_none());
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | MAPPER_B, true);
     assert!(
-        !menu.training_tab_focus,
+        menu.dropdown_title().is_none(),
         "face buttons do not reopen a retired category picker"
     );
 }
@@ -559,14 +580,14 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
-    menu.training_tab_focus = true;
+    menu.menu_action_cursor = None;
     input(&mut menu, p, 0, true);
     input(&mut menu, p, MENU_STICK_CLICK, true);
-    assert!(menu.training_tab_focus);
+    assert!(menu.menu_action_cursor.is_none());
     input(&mut menu, p, 0, true);
     menu.set_training_category(menu.training_category);
     input(&mut menu, p, MAPPER_L, true);
-    assert!(!menu.training_tab_focus && !menu.recipe_editing);
+    assert!(menu.dropdown_title().is_none() && !menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe {
@@ -598,6 +619,8 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
     for label in ["Save sequence", "Previous step", "Next step", "Back to options"] {
         assert!(initial.commands.iter().any(|text| text.to_str().unwrap() == label), "{label}");
     }
+    assert!(!initial.commands.iter().any(|label| label.to_bytes() == b"Duplicate step"));
+    direct_command(&mut menu, p, "Next step", true);
     direct_command(&mut menu, p, "Duplicate step", true);
     let edited = view::build(p, &menu, false, 0).unwrap();
     assert_eq!(edited.timing.len(), original + 1);
@@ -697,7 +720,7 @@ fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
         menu.set_training_category(category as u8);
         for tab_focus in [false, true] {
-            menu.training_tab_focus = tab_focus;
+            menu.menu_action_cursor = tab_focus.then_some(0);
             let snapshot = view::build(p, &menu, false, 0).unwrap();
             for (collapse, clip_children, clip_tables) in [
                 (false, false, false),
@@ -1032,7 +1055,6 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
     input(&mut menu, p, MAPPER_L, true);
     let toolbar = view::build(p, &menu, false, 0).unwrap();
-    assert_eq!(toolbar.tool_tab, None);
     assert_eq!(toolbar.draft_focus, Some(0));
     assert_eq!(toolbar.draft, editor.draft);
     input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT, true);
@@ -1158,4 +1180,46 @@ fn controller_only_appearance_and_assist_saves() {
         press(&mut m, down);
     }
     assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
+}
+
+#[test]
+fn category_dropdown_and_layout_presets_use_the_same_controller_cursor() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(3);
+    let all = menu.recipe_panel(&profile.menu_options).body.len();
+    let press = |m: &mut MenuSelection, button| {
+        input(m, profile, MAPPER_L | button, true);
+        input(m, profile, MAPPER_L, true);
+    };
+    direct_command(&mut menu, profile, "Category", true);
+    let list = view::build(profile, &menu, false, 0).unwrap();
+    assert_eq!(list.dropdown.as_ref().unwrap().to_bytes(), b"Category");
+    assert!(list.commands.len() > 2);
+    draw(&list, false);
+    press(&mut menu, kirby_assist_core::policies::ledge_trap::DPAD_DOWN);
+    press(&mut menu, MENU_STICK_CLICK);
+    let filtered = menu.recipe_panel(&profile.menu_options);
+    assert!(!filtered.body.is_empty() && filtered.body.len() < all);
+    assert!(filtered.focus.is_some());
+    let edited = menu.tuning_row;
+    press(&mut menu, kirby_assist_core::manual_controls::DPAD_RIGHT);
+    direct_command(&mut menu, profile, "Modified settings", true);
+    assert_eq!(menu.dropdown_title(), Some("Modified settings"));
+    press(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.tuning_row, edited);
+    menu.set_training_category(0);
+    let before = menu.choices;
+    direct_command(&mut menu, profile, "Sequence details", true);
+    assert_eq!(menu.dropdown_title(), Some("Sequence details"));
+    draw(&view::build(profile, &menu, false, 0).unwrap(), false);
+    press(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.choices, before);
+    menu.set_training_category(4);
+    direct_command(&mut menu, profile, "Layout presets", true);
+    press(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.appearance.width, 620);
+    assert!(!menu.appearance_save_requested);
 }
