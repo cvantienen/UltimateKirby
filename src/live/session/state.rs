@@ -517,7 +517,13 @@ impl State {
             // Physical mapper selection is discovery, not session ownership.
             // Keep it so a fresh human callback can establish the new session.
             let mapping_index = self.session_route.mapping_index;
+            let mut reactions = std::mem::replace(
+                &mut self.combat.reactions,
+                kirby_assist_core::policies::reaction_rules::Runtime::new(),
+            );
+            reactions.reset();
             *self = Self::new();
+            self.combat.reactions = reactions;
             self.session_route.session = session;
             self.presentation.settings_menu = settings_menu;
             self.presentation.menu_fighter_kind = menu_fighter_kind;

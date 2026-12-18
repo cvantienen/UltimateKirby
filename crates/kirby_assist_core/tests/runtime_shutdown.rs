@@ -70,12 +70,16 @@ impl Menu {
     }
 }
 struct State {
+    combat: CombatState,
     session_route: SessionRouteState,
     delivery: DeliveryState,
     presentation: PresentationState,
     requested: u32,
     owned: u32,
     pending_track: Option<u32>,
+}
+struct CombatState {
+    reactions: kirby_assist_core::policies::reaction_rules::Runtime,
 }
 struct SessionRouteState {
     session: MatchSession,
@@ -102,6 +106,9 @@ impl State {
     }
     const fn new() -> Self {
         Self {
+            combat: CombatState {
+                reactions: kirby_assist_core::policies::reaction_rules::Runtime::new(),
+            },
             session_route: SessionRouteState {
                 session: MatchSession::new(),
                 mapping_index: None,
@@ -191,6 +198,32 @@ fn assert_clean(old: kirby_assist_core::runtime::session::SessionTicket) {
     assert_eq!(state.session_route.human_routes, [None; 8]);
     assert_eq!((state.requested, state.owned), (0, 0));
     assert!(state.pending_track.is_none());
+}
+
+#[test]
+fn prepared_reactions_survive_match_and_full_resets_in_place() {
+    let mut state = callback_state::State::new();
+    state.combat.reactions.prepare();
+    let engine = state.combat.reactions.policy().unwrap() as *const _;
+    for ready in [true, false, false, true] {
+        state.combat.reactions.evaluate(|_| ControllerOutput {
+            owned: 1, ..ControllerOutput::NONE
+        });
+        state.update_match(ready);
+        assert_eq!(state.combat.reactions.policy().unwrap() as *const _, engine);
+        assert_eq!(state.combat.reactions.output(), ControllerOutput::NONE);
+    }
+    let mut state = State::new();
+    state.combat.reactions.prepare();
+    let engine = state.combat.reactions.policy().unwrap() as *const _;
+    for retain in [true, false, true] {
+        state.combat.reactions.evaluate(|_| ControllerOutput {
+            owned: 1, ..ControllerOutput::NONE
+        });
+        runtime::reset_state(&mut state, retain);
+        assert_eq!(state.combat.reactions.policy().unwrap() as *const _, engine);
+        assert_eq!(state.combat.reactions.output(), ControllerOutput::NONE);
+    }
 }
 
 #[test]

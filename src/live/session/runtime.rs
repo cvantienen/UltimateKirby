@@ -72,7 +72,13 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     // Reset every policy, latch, handoff, pending input and discovered route.
     // Preserve monotonic fences so an in-flight old observation cannot publish
     // into a later enabled session with a coincidentally reused object ID.
+    let mut reactions = std::mem::replace(
+        &mut state.combat.reactions,
+        kirby_assist_core::policies::reaction_rules::Runtime::new(),
+    );
+    reactions.reset();
     *state = State::new();
+    state.combat.reactions = reactions;
     state.session_route.session = session;
     state.session_route.observation_sequence = sequence;
     state.presentation.settings_menu = settings_menu;

@@ -664,13 +664,14 @@ impl RecordingBuffer {
         self.last_elapsed = self.last_elapsed.max(observed_elapsed);
         self.note_observation_omissions(0, 0, coverage);
         self.note_coverage_loss(generation, coverage);
+        self.note_geometry_loss(generation, geometry_coverage);
         Ok(AppendOutcome::Recorded)
     }
 
     pub(crate) fn note_coverage_loss(&mut self, generation: u64, coverage: Coverage) {
         if coverage.query_dropped != 0 || coverage.controller_dropped != 0 {
             self.note_loss(LossObservation { reason: LossReason::QueueOverflow,
-                domain: u8::from(coverage.query_dropped != 0) * 2 | u8::from(coverage.controller_dropped != 0) * 4,
+                domain: (u8::from(coverage.query_dropped != 0) * 2) | (u8::from(coverage.controller_dropped != 0) * 4),
                 count: coverage.query_dropped as u64 + coverage.controller_dropped as u64,
                 generation: Some(generation), updates: None, captured: None,
                 queries: coverage.query_dropped, controllers: coverage.controller_dropped, lower_bound: false });
@@ -746,7 +747,7 @@ impl RecordingBuffer {
     pub(crate) fn sample_loss(&mut self, sample: &MatchSample, reason: LossReason, count: u64,
         updates: Option<(u64, u64)>, timed: bool, queries: u32, controllers: u32) {
         self.note_loss(LossObservation { reason, domain: if queries != 0 || controllers != 0 {
-            u8::from(queries != 0) * 2 | u8::from(controllers != 0) * 4
+            (u8::from(queries != 0) * 2) | (u8::from(controllers != 0) * 4)
         } else { 1 }, count, generation: Some(sample.generation), updates,
             captured: timed.then_some((sample.captured, sample.captured)), queries, controllers, lower_bound: false });
     }

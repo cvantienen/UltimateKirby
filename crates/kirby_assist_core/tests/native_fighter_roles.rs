@@ -230,6 +230,35 @@ fn missing_recycled_wrong_entry_or_article_partners_are_rejected() {
     }
 }
 #[test]
+fn missing_manager_entry_cannot_turn_three_fighters_into_a_duel() {
+    reset();
+    WORLD.with(|w| {
+        let mut w = w.borrow_mut();
+        for id in 1..=3 {
+            let entry = w.entry(id, id != 1);
+            w.actor(id, 6, entry, u32::MAX);
+        }
+        w.actors[2].active = false;
+    });
+    let (survivors, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
+    assert_eq!(survivors[..3], [Some(1), Some(2), None]);
+    assert_eq!(missing, 1);
+    assert!(unsafe { roster::fighter_ids() }.is_none());
+    WORLD.with(|w| w.borrow_mut().actors[2].active = true);
+    assert_eq!(unsafe { roster::fighter_ids().unwrap() }[..3], [Some(1), Some(2), Some(3)]);
+
+    reset();
+    WORLD.with(|w| {
+        let mut w = w.borrow_mut();
+        for id in 1..=2 {
+            let entry = w.entry(id, id != 1);
+            w.actor(id, 6, entry, u32::MAX);
+        }
+    });
+    assert_eq!(unsafe { roster::fighter_ids().unwrap() }[..3], [Some(1), Some(2), None]);
+}
+
+#[test]
 fn olimars_pikmin_and_rosalinas_luma_are_not_fighter_roster_or_control_candidates() {
     reset();
     WORLD.with(|w| {

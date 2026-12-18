@@ -620,7 +620,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
                 .then(|| MotionTiming {
                     kind,
                     frame,
-                    rate,
+                    rate: if stopped { 0.0 } else { rate },
                     remaining: (!stopped).then(|| kirby_assist_core::shared::observations::gameplay::recovery_frames(
                         frame,
                         reads.motion_end_frame(enemy),
@@ -666,7 +666,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         }.with_predictions(kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
             vulnerable_in,
             motion,
-            air_physics: if reads.situation_kind(enemy) == 2
+            air_physics: if !stopped && reads.situation_kind(enemy) == 2
                 && !matches!(
                     status,
                     kirby_assist_core::fighters::native_states::status::CLIFF_JUMP1

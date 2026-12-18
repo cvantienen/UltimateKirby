@@ -2,9 +2,9 @@
 use super::{icon_label, palette, section, style, MenuIcon};
 use imgui_api::bindings::*;
 use std::{
-    cell::RefCell,
     ffi::{CStr, CString},
-    rc::Rc,
+    ops::Deref,
+    sync::{atomic::{AtomicUsize, Ordering}, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -50,21 +50,55 @@ pub(super) unsafe fn draw_log_report(report: &LogReport, scale: f32) {
     }
 }
 
-pub(super) fn recording_report(section: usize) -> Rc<LogReport> {
-    thread_local! {
-        static REPORT: RefCell<Option<(usize, Instant, Rc<LogReport>)>> = const { RefCell::new(None) };
+static REQUESTED_REPORT: AtomicUsize = AtomicUsize::new(usize::MAX);
+static REPORT: Mutex<Option<(usize, Instant, LogReport)>> = Mutex::new(None);
+
+pub(super) struct ReportGuard(MutexGuard<'static, Option<(usize, Instant, LogReport)>>);
+
+impl Deref for ReportGuard {
+    type Target = LogReport;
+
+    fn deref(&self) -> &LogReport {
+        &self.0.as_ref().unwrap().2
     }
-    REPORT.with(|slot| {
-        let mut cached = slot.borrow_mut();
-        if let Some((page, updated, report)) = cached.as_ref() {
-            if *page == section && updated.elapsed() < Duration::from_millis(250) {
-                return Rc::clone(report);
-            }
-        }
-        let report = Rc::new(build_report(section));
-        *cached = Some((section, Instant::now(), Rc::clone(&report)));
-        report
-    })
+}
+
+// Drawing only borrows a complete report. Construction and destruction stay
+// on the menu worker, including when the renderer holds the previous report.
+pub(super) fn recording_report(section: usize) -> Option<ReportGuard> {
+    REQUESTED_REPORT.store(section, Ordering::Release);
+    let cached = REPORT.try_lock().ok()?;
+    cached.as_ref().filter(|(page, _, _)| *page == section)?;
+    Some(ReportGuard(cached))
+}
+
+pub(super) fn deactivate_recording_report() {
+    REQUESTED_REPORT.store(usize::MAX, Ordering::Release);
+}
+
+pub(super) fn refresh_recording_report() {
+    let section = REQUESTED_REPORT.load(Ordering::Acquire);
+    if section == usize::MAX {
+        return;
+    }
+    let Ok(cached) = REPORT.try_lock() else {
+        return;
+    };
+    if cached.as_ref().is_some_and(|(page, updated, _)| {
+        *page == section && updated.elapsed() < Duration::from_millis(250)
+    }) {
+        return;
+    }
+    drop(cached);
+    let report = build_report(section);
+    if REQUESTED_REPORT.load(Ordering::Acquire) != section {
+        return;
+    }
+    if let Ok(mut cached) = REPORT.try_lock() {
+        let retired = cached.replace((section, Instant::now(), report));
+        drop(cached);
+        drop(retired);
+    }
 }
 
 fn build_report(section: usize) -> LogReport {

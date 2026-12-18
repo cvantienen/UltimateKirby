@@ -531,7 +531,14 @@ pub fn install() {
         return;
     };
     let (live, menu, master_switch, recording, attack_tracking) = startup_systems(config);
-    let battle_requested = (live && config.controls.enabled) || (recording && config.battle_log_enabled);
+    let battle_requested = master_switch
+        || (live && config.controls.enabled)
+        || (recording && config.battle_log_enabled);
+    if master_switch {
+        // Until a native presence callback establishes scene ownership, an
+        // unavailable resolver must not authorize activation inside a match.
+        MASTER_IN_MATCH.store(true, Ordering::Release);
+    }
     if battle_requested {
         println!("[kirby_assist] startup: battle native resolution begin");
         if let Err(error) = unsafe { resolve_battle_startup() } {

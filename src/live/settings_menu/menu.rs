@@ -92,6 +92,30 @@ unsafe fn poll_scene_menu() {
         println!("[kirby_assist] boot: scene-menu HID returned; maintenance begin");
     }
     let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
+    // Reserve both callback stages through maintenance and menu publication.
+    // Checking their flags alone leaves a gap while the worker waits for STATE.
+    let Some(_mapping) = super::super::controller::CallbackGuard::acquire(
+        &super::super::MAPPING_CALLBACK,
+    ) else {
+        return;
+    };
+    let Some(_command) = super::super::controller::CallbackGuard::acquire(
+        &super::super::COMMAND_CALLBACK,
+    ) else {
+        return;
+    };
+    let now = Instant::now();
+    let Ok(last) = LAST_MAPPER_INPUT.try_lock() else {
+        return;
+    };
+    if last.is_some_and(|seen| now.saturating_duration_since(seen) < Duration::from_millis(100))
+        || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
+        || super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire)
+        || super::super::TRAINING_PASSTHROUGH.load(Ordering::Acquire)
+    {
+        return;
+    }
+    drop(last);
     let scene = super::scene_sample(now);
     let training = scene.is_some_and(|sample| sample.training);
     let ready = scene.and_then(|sample| sample.ready);
@@ -314,12 +338,18 @@ unsafe extern "C" fn draw() {
     let menu_visible = super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
         && MENU_VISIBLE.load(Ordering::Acquire)
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
+    if !menu_visible {
+        diagnostics::deactivate_recording_report();
+    }
     // The host can call this before the menu worker or battle callbacks run.
     if !toast_requested && hud.is_none() && !menu_visible {
         return;
     }
     let now = Instant::now();
     let menu_requested = menu_visible && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now));
+    if !menu_requested {
+        diagnostics::deactivate_recording_report();
+    }
     let toast_display = if toast_requested { display_size() } else { None };
     let status = toast_display.and_then(|_| current_master_status(now));
     if !menu_requested && status.is_none() && hud.is_none() {
@@ -372,6 +402,7 @@ pub(super) fn install() {
             loop {
                 std::thread::sleep(Duration::from_millis(16));
                 super::preferences::process_pending();
+                diagnostics::refresh_recording_report();
                 unsafe {
                     poll_scene_menu();
                 }

@@ -198,11 +198,19 @@ impl MatchSample {
     ) -> Option<kirby_assist_core::shared::observations::gameplay::Opponent> {
         use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
 
-        let mut others = self.roster_ids.iter().flatten().copied().filter(|&id| id != self.local);
-        let opponent = others.next()?;
-        if others.next().is_some() {
+        let mut ids = self.roster_ids.iter().flatten().copied();
+        let first = ids.next()?;
+        let second = ids.next()?;
+        if ids.next().is_some() || first == second {
             return None;
         }
+        let opponent = if first == self.local {
+            second
+        } else if second == self.local {
+            first
+        } else {
+            return None;
+        };
         let local = self.fighter_ref(self.local, self.captured)?;
         let enemy = self.fighter_ref(opponent, self.captured)?;
         if !local.has_combat_state()

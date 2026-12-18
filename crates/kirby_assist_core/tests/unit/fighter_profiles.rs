@@ -128,6 +128,44 @@ fn file_menu_rebuild_replaces_removed_sections_instead_of_retaining_choices() {
         .all(|list| list.options.is_empty()));
 }
 #[test]
+fn malformed_reactions_never_become_profile_or_refreshed_menu_defaults() {
+    use crate::sequence_config::{Catalog, SequenceLibrary};
+    use presets::PresetSlot;
+
+    let malformed = "[kirby.neutral.invalid]\nstart_delay=0\ndefault=true\nreaction='unknown'\nactions='input:a:0:0:4'\n";
+    let mut stale_profiles = FighterProfiles::default();
+    let stale_catalog = Catalog::parse_toml(&malformed.replace("reaction='unknown'\n", "")).unwrap();
+    stale_profiles.add_sequence_choices(&stale_catalog).unwrap();
+    let stale = &stale_profiles.profile(6).unwrap().menu_options;
+    for manual in ["", "[kirby.neutral.manual]\nstart_delay=0\ndefault=true\nactions='shield:4'\n"] {
+        let source = format!("{malformed}{manual}");
+        let (catalog, warnings) = Catalog::parse_toml_for_startup(&source).unwrap();
+        assert_eq!(warnings.len(), 1);
+        assert!(catalog.find(6, PresetSlot::Neutral, "invalid").is_none());
+        let library = SequenceLibrary::from_catalog(catalog);
+        let saved = library.for_fighter(6);
+        assert_eq!(saved, Catalog::parse_toml(manual).unwrap());
+        let mut profiles = FighterProfiles::default();
+        profiles.add_sequence_choices(&saved).unwrap();
+        let profile = profiles.profile(6).unwrap();
+        let options = profile.menu_options.list(PresetSlot::Neutral).options;
+        assert!(options.iter().all(|choice| choice.id != "invalid"));
+        let mut startup = MenuSelection::new(&profile.menu_options);
+        let mut refreshed = MenuSelection::new(stale);
+        refreshed.load_saved_recipes(stale, &saved, 6);
+        let expected = saved.find(6, PresetSlot::Neutral, "manual");
+        for (menu, presets) in [(&mut startup, &profile.menu_options), (&mut refreshed, stale)] {
+            let resolved = menu.settings(presets, AssistSettings::default());
+            assert_eq!(resolved.sequence_overrides[PresetSlot::Neutral as usize], expected);
+            assert_ne!(menu.choice(presets, PresetSlot::Neutral,
+                menu.choices[PresetSlot::Neutral as usize]).unwrap().id, "invalid");
+            menu.resolve_reactions(presets).unwrap();
+        }
+        assert!(Catalog::parse_toml(&source).is_err());
+    }
+}
+
+#[test]
 fn retired_ledge_timing_keys_are_rejected_in_older_config_files() {
     for key in [
         "ledge_nair_hit_lead_frames",

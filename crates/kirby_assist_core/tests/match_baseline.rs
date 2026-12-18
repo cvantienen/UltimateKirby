@@ -341,10 +341,13 @@ mod live {
             let mut ids = [None; 16];
             super::super::WORLD.with(|w| {
                 for (i, o) in w.borrow().iter().enumerate() {
+                    if !o.active {
+                        return None;
+                    }
                     ids[i] = Some(o.id);
                 }
-            });
-            Some(ids)
+                Some(ids)
+            })
         }
         pub unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
             super::super::READS.with(|r| r.borrow_mut().push("stock_count"));
@@ -384,6 +387,31 @@ fn reset() {
     game_reader::coordinator::invalidate();
     game_reader::objects::clear();
 }
+#[test]
+fn incomplete_manager_roster_suspends_mapper_snapshot_until_complete() {
+    let _lock = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_some());
+    WORLD.with(|world| {
+        world.borrow_mut().push(Box::new(native::Object {
+            id: 3, damage: 0., stopped: false, active: false, status: 0,
+        }));
+    });
+    READS.with(|reads| reads.borrow_mut().clear());
+    for _ in 0..30 {
+        assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+        assert!(game_reader::coordinator::latest().is_none());
+        assert!(game_reader::coordinator::packet_fence().is_none());
+    }
+    assert!(!READS.with(|reads| reads.borrow().contains(&"damage_percent")));
+    WORLD.with(|world| world.borrow_mut()[2].active = true);
+    let restored = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    assert_eq!(restored.roster_ids[..3], [Some(1), Some(2), Some(3)]);
+    assert!(restored.duel_opponent_clock().is_none());
+}
+
 #[test]
 fn battle_capture_records_opponent_damage_facts_without_policy_demand_and_reuses_reads() {
     let _lock = TEST_LOCK.lock().unwrap();

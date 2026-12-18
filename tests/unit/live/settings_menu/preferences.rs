@@ -137,12 +137,28 @@ fn malformed_shared_configuration_is_never_replaced_by_appearance_save() {
         .join(format!("kirby-appearance-bounds-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("configs.toml");
-    for original in [vec![b' '; MAX_BYTES + 1], vec![0xff, 0xfe], b"[settings]\nenabled = invalid".to_vec(), b"[menu]\nscale='large'".to_vec()] {
+    for original in [vec![b' '; MAX_BYTES + 1], vec![0xff, 0xfe], b"[settings]\nenabled = invalid".to_vec(), b"[template.invalid]\nactions='invalid'".to_vec()] {
         std::fs::write(&path, &original).unwrap();
         assert!(save_value(path.to_str().unwrap(), Appearance::default()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert!(!directory.join("configs.toml.tmp").exists());
     }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn appearance_save_repairs_invalid_fields_and_preserves_extensions() {
+    let directory = std::env::temp_dir()
+        .join(format!("kirby-appearance-repair-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("configs.toml");
+    std::fs::write(&path, "[settings]\nauto_tech=true\n[menu]\nscale='large'\nfuture={value=7}\n").unwrap();
+    save_value(path.to_str().unwrap(), Appearance::default()).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(kirby_assist_core::central_config::appearance(&saved).unwrap(), Appearance::default());
+    let value: toml::Value = saved.parse().unwrap();
+    assert_eq!(value["settings"]["auto_tech"].as_bool(), Some(true));
+    assert_eq!(value["menu"]["future"]["value"].as_integer(), Some(7));
     std::fs::remove_dir_all(directory).unwrap();
 }
 

@@ -14,6 +14,19 @@ Press **Minus** to open or close the menu, including while saving. Hold **L** to
 
 The menu and editor respect the same window dimensions. **UI scale** adjusts panel dimensions and spacing; **Text size** independently adjusts the font. Minimum on-screen dimensions preserve readability. Appearance starts with basic controls; **R3 → Advanced appearance** exposes detailed placement and surface settings.
 
+## Recording and configuration recovery
+
+Battle-log completeness describes observations within the fixed capture scope,
+not full simulation coverage or verified deterministic replay. Intentionally
+uninstrumented scope remains marked in the recording; dropped or unavailable
+geometry and other capture losses still prevent a complete-coverage report.
+
+Malformed reaction recipes are disabled as entire recipes at startup, rather than
+falling back to manual activation. Their TOML remains unchanged for repair.
+Valid appearance saves can repair malformed appearance fields while preserving
+extensions; unrelated invalid settings or templates must still be corrected
+before saving.
+
 ## Build and upload outputs
 
 `python3 tools/release/build.py` builds Standard and writes only to the sibling

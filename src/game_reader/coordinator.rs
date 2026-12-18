@@ -46,6 +46,7 @@ pub unsafe fn sample_mapper_with_capture(
         invalidate();
         return None;
     }
+    // Only a complete manager roster can establish opponents or a duel clock.
     let Some(ids) = observations::fighter_ids() else {
         suspend();
         return None;

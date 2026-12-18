@@ -1,16 +1,19 @@
 use super::*;
 
 #[test]
-fn startup_recovery_disables_invalid_reactions_without_changing_actions() {
-    let source = "[yoshi.attack.saved]\nstart_delay=0\nreaction='shield_hit:grounded:0:23:19:front:1'\nactions='input:r:0:0:4'\n";
-    assert!(Catalog::parse_toml(source).is_err());
-    let (catalog, warnings) = Catalog::parse_toml_for_startup(source).unwrap();
-    let expected = Catalog::parse_toml(&source.replace(
-        "shield_hit:grounded:0:23:19:front:1", "off:25:12"
-    )).unwrap();
-    assert_eq!(catalog, expected);
-    assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].contains("[yoshi.attack.saved]"));
+fn startup_recovery_quarantines_invalid_reactions_and_preserves_valid_manual_recipes() {
+    let valid = "[yoshi.attack.manual]\nstart_delay=0\ndefault=true\nreaction='off:25:12'\nactions='input:r:0:0:4'\n[template.manual]\nstart_delay=0\nactions='wait:1'\n";
+    for header in ["yoshi.attack.saved", "template.saved"] {
+        for reaction in ["'shield_hit:grounded:0:23:19:front:1'", "'unknown'", "true", "[1,2]", "{event='auto_roll'}"] {
+            let source = format!("{valid}[{header}]\nstart_delay=0\ndefault=true\nREACTION={reaction}\nactions='input:r:0:0:4'\n");
+            assert!(Catalog::parse_toml(&source).is_err());
+            let (catalog, warnings) = Catalog::parse_toml_for_startup(&source).unwrap();
+            assert_eq!(catalog, Catalog::parse_toml(valid).unwrap(), "{header}: {reaction}");
+            assert_eq!(warnings.len(), 1);
+            assert!(warnings[0].contains(&format!("[{header}]: invalid reaction; entire recipe disabled")));
+            assert!(Catalog::parse_toml(&source).is_err());
+        }
+    }
 }
 
 #[test]

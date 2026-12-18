@@ -33,7 +33,7 @@ fn shared_settings_templates_and_menu_use_structured_sections() {
         assert!(parse(invalid).is_err(), "{invalid}");
     }
     assert!(parse("[menu]\nscale='large'").is_err());
-    assert!(with_appearance("[menu]\nscale='large'", Appearance::default()).is_err());
+    assert!(with_appearance("[menu]\nscale='large'", Appearance::default()).is_ok());
     assert!(appearance("[menu]\nscale='large'").is_err());
     assert!(appearance("[menu]\nshow_help='true'").is_err());
 }
@@ -50,6 +50,38 @@ fn menu_save_preserves_settings_templates_and_structured_extensions() {
     assert_eq!(appearance(&saved).unwrap().theme, 4);
     assert!(with_appearance("[settings]\nenabled='true'", Appearance::default()).is_err());
     assert!(with_appearance("[menu]\n", Appearance::default()).is_ok());
+}
+
+#[test]
+fn appearance_replacement_repairs_invalid_fields_and_preserves_other_sections() {
+    let source = "[settings]\nauto_tech=true\n[menu]\nscale='large'\nshow_help='true'\nfuture={notes='keep',values=[1,2]}\n[template.defend]\nstart_delay=0\nactions='shield:4'\nfuture={nested=[3,4]}\n";
+    assert!(parse(source).is_err());
+    let (_, _, warnings) = parse_for_startup(source).unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("safe appearance defaults"));
+    let replacement = Appearance { theme: 4, show_help: false, ..Appearance::default() };
+    let saved = with_appearance(source, replacement).unwrap();
+    parse(&saved).unwrap();
+    assert_eq!(appearance(&saved).unwrap(), replacement);
+    let before = source.parse::<Value>().unwrap();
+    let after = saved.parse::<Value>().unwrap();
+    assert_eq!(after["settings"], before["settings"]);
+    assert_eq!(after["template"], before["template"]);
+    assert_eq!(after["menu"]["future"], before["menu"]["future"]);
+}
+
+#[test]
+fn appearance_replacement_does_not_recover_malformed_templates_for_save() {
+    for invalid in ["actions='unsupported_move'", "actions='shield:4'\nreaction='unknown'"] {
+        let source = format!("[settings]\nauto_tech=true\n[menu]\nscale='large'\n[template.invalid]\nstart_delay=0\n{invalid}\n");
+        let (config, catalog, warnings) = parse_for_startup(&source).unwrap();
+        assert!(config.controls.auto_tech);
+        assert!(catalog.templates.is_empty());
+        assert_eq!(warnings.len(), 2);
+        let error = with_appearance(&source, Appearance::default()).unwrap_err();
+        assert!(!error.contains("menu:"), "{error}");
+        assert!(parse(&source).is_err());
+    }
 }
 
 #[test]

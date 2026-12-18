@@ -169,6 +169,10 @@ impl State {
             self.counted_contention = [None; 8];
         }
         let previous_update = self.last_observed_update;
+        let initial_missed = if previous_update.is_none() && sample.local == super::recording::NO_LOCAL_FIGHTER {
+            sample.update.saturating_sub(1)
+        } else { 0 };
+        buffer.note_omissions(initial_missed);
         if let Some(previous) = previous_update {
             if sample.update > previous.saturating_add(1) {
                 let overlap = self.counted_contention.iter().flatten()
@@ -176,7 +180,7 @@ impl State {
                 buffer.note_omissions((sample.update - previous - 1).saturating_sub(overlap));
             }
         }
-        if self.last_observed_update.map_or(true, |previous| sample.update > previous) {
+        if self.last_observed_update.is_none_or(|previous| sample.update > previous) {
             self.last_observed_update = Some(sample.update);
         }
         for update in &mut self.counted_contention {
@@ -188,11 +192,6 @@ impl State {
                 self.skipped = self.skipped.saturating_add(1);
             }
             Ok(super::recording::AppendOutcome::Recorded) => {
-                if previous_update.is_none() && sample.local == super::recording::NO_LOCAL_FIGHTER && sample.update > 1 {
-                    let missed = sample.update - 1;
-                    buffer.note_omissions(missed);
-                    buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, missed, Some((1, missed)), false, 0, 0);
-                }
                 if let Some(q) = self.quality.as_mut() {
                     q.stage = sample.stage_id.or(q.stage);
                     if !from_mapper {
@@ -257,6 +256,10 @@ impl State {
                 }
                 self.skipped = self.skipped.saturating_add(1);
             }
+        }
+        if initial_missed != 0 {
+            buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, initial_missed,
+                Some((1, initial_missed)), false, 0, 0);
         }
     }
 
@@ -846,7 +849,9 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
     let lossy_or_incomplete = bytes.get(13).is_none_or(|flags| flags & 0b0110_1100 != 0);
     let loss_reasons = bytes.get(15).copied().unwrap_or_default();
     let loss_domains = bytes.get(121).copied().unwrap_or_default();
-    let coverage_complete = quality.skipped_ticks == 0 && framing_valid && !lossy_or_incomplete && loss_reasons == 0
+    // Uninstrumented describes excluded scope, not loss within the capture profile.
+    let capture_loss_reasons = loss_reasons & !(1 << (LossReason::Uninstrumented as u8 - 1));
+    let coverage_complete = quality.skipped_ticks == 0 && framing_valid && !lossy_or_incomplete && capture_loss_reasons == 0
         && quality.end_reason == Some(EndReason::Ended)
         && metrics.omitted_callbacks == 0 && metrics.gaps == 0 && metrics.dropped_on_full == 0
         && metrics.missing_fighters == 0 && quality.unresolved_roster_entries == 0
@@ -952,6 +957,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         attempt += 1;
         // Reserve this stem before checking its completed files. A concurrent
         // writer can publish and release its reservation between attempts.
+        // Skyline requires create even when exclusive creation is requested.
         let file = match OpenOptions::new().write(true).create(true).create_new(true).open(&temporary) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,

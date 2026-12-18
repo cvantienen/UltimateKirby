@@ -70,14 +70,12 @@ pub fn appearance(source: &str) -> Result<Appearance, String> {
     }
 }
 
-/// Merge known preferences without discarding structured extension values.
+/// Replace known preferences, repairing invalid appearance fields while preserving
+/// structured extensions. Settings and templates still require strict validation.
 pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, String> {
     let mut value = document(source)?;
     settings(&value)?;
     templates(&value)?;
-    if let Some(menu) = value.get("menu") {
-        Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
-    }
     let menu = value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
     let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;
     for (key, field) in appearance.to_toml_value()?.as_table().unwrap() {

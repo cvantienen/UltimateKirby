@@ -567,7 +567,7 @@ impl Catalog {
     ) -> Result<(Self, Vec<String>), String> {
         let mut retained = Vec::new();
         let mut warnings = Vec::new();
-        for (header, mut table) in sections {
+        for (header, table) in sections {
             let line = format!("[{header}]");
             if matches!(classify_section_header(&line), Some(SectionHeader::Entry | SectionHeader::Template { .. })) {
                 let invalid_action = table.iter().find_map(|(key, value)| {
@@ -583,13 +583,12 @@ impl Catalog {
                     warnings.push(format!("[{header}]: invalid {key}; entire recipe disabled"));
                     continue;
                 }
-                for (key, value) in table.iter_mut() {
-                    if key.eq_ignore_ascii_case("reaction")
+                if table.iter().any(|(key, value)| {
+                    key.eq_ignore_ascii_case("reaction")
                         && value.as_str().is_none_or(|text| Rule::parse(text).is_err())
-                    {
-                        *value = toml::Value::String(Rule::default().token());
-                        warnings.push(format!("[{header}]: invalid reaction; automatic activation disabled"));
-                    }
+                }) {
+                    warnings.push(format!("[{header}]: invalid reaction; entire recipe disabled"));
+                    continue;
                 }
             }
             retained.push((header, table));

@@ -40,6 +40,9 @@ mod game_reader {
     pub unsafe fn motion_end_frame(_: *mut Object) -> f32 { 60. }
     pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 { 45. }
     pub unsafe fn normal_hit_frame(_: *mut Object, _: u64, _: bool) -> f32 { 0. }
+    pub unsafe fn cliff_position(_: *mut Object) -> Vector3 {
+        Vector3 { x: 0., y: 0., z: 0. }
+    }
     pub unsafe fn cancel_enabled(_: *mut Object) -> bool { false }
     pub unsafe fn hit_status(object: *mut Object, _: i32) -> u64 {
         actor(object).whole_status as u64
@@ -1549,6 +1552,43 @@ fn native_tech_takeover_only_releases_guard_when_configured() {
 }
 
 #[test]
+fn stopped_ledge_opponent_freezes_copied_clock_and_air_projection() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = status::CLIFF_JUMP3;
+    enemy.situation = situation::AIR;
+    enemy.velocity = [2., -1.];
+    enemy.frame = 10.;
+    enemy.stopped = true;
+    let native_motion = enemy.motion;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    let stopped = unsafe {
+        observations::nearest_ledge_opponent(&source_reads(), own.object(), 1, Default::default())
+    }.unwrap();
+    assert_eq!(stopped.velocity, [0.; 2]);
+    let motion = stopped.motion.unwrap();
+    assert_eq!((motion.kind, motion.frame, motion.rate), (native_motion, 10., 0.));
+    assert!(motion.remaining.is_none());
+    assert!(stopped.air_physics.is_none());
+    assert!(stopped.actionable_in.is_none());
+    SOURCES.with(|sources| {
+        let mut sources = sources.borrow_mut();
+        let native = &mut sources[0];
+        assert_eq!((native.motion, native.frame, native.velocity), (native_motion, 10., [2., -1.]));
+        native.stopped = false;
+    });
+    let resumed = unsafe {
+        observations::nearest_ledge_opponent(&source_reads(), own.object(), 1, Default::default())
+    }.unwrap();
+    assert_eq!(resumed.velocity, [2., -1.]);
+    assert_eq!(resumed.motion.unwrap().rate, 1.);
+    assert!(resumed.air_physics.is_some());
+    assert!(resumed.actionable_in.is_some());
+}
+
+#[test]
 fn real_frame_cache_keeps_sixteen_actor_roster_copies_scoped_to_one_observation() {
     let _fixture = observation_test();
     let roster = std::array::from_fn(|i| Some(i as u32));
@@ -1634,6 +1674,40 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     let mut incomplete_free_for_all = sample;
     incomplete_free_for_all.roster_ids[2] = Some(3);
     assert!(incomplete_free_for_all.duel_opponent_clock().is_none());
+    use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+    let own = kirby_assist_core::shared::observations::gameplay::GameplayContext {
+        status: fighter.status,
+        situation: fighter.situation,
+        motion_kind: fighter.motion,
+        motion_frame: fighter.frame,
+        motion_rate: fighter.rate,
+        ..Default::default()
+    };
+    let mut missing_clock = GrabHandoff::new();
+    let mut duel_clock = GrabHandoff::new();
+    for handoff in [&mut missing_clock, &mut duel_clock] {
+        handoff.observe_native(true, Some(own));
+        handoff.mapped(0, None, true, false, true);
+        assert!(handoff.pending());
+    }
+    for update in 0..=30 {
+        sample.fighters[1].as_mut().unwrap().frame = update as f32;
+        incomplete_free_for_all.fighters[1] = sample.fighters[1];
+        missing_clock.observe_enemy_progress(own, incomplete_free_for_all.duel_opponent_clock());
+        duel_clock.observe_enemy_progress(own, sample.duel_opponent_clock());
+    }
+    assert!(missing_clock.pending(), "missing third fighter cannot expire the receipt");
+    assert!(!duel_clock.pending(), "legitimate duel progress still expires the receipt");
+    sample.fighters[1].as_mut().unwrap().frame = 2.;
+    let mut missing_local_identity = sample;
+    missing_local_identity.roster_ids[0] = None;
+    assert!(missing_local_identity.duel_opponent_clock().is_none());
+    let mut duplicate_identity = sample;
+    duplicate_identity.roster_ids[0] = Some(2);
+    assert!(duplicate_identity.duel_opponent_clock().is_none());
+    let mut reversed_duel = sample;
+    reversed_duel.roster_ids.swap(0, 1);
+    assert_eq!(reversed_duel.duel_opponent_clock().unwrap().id, 2);
     let mut teammate = sample;
     teammate.fighters[1].as_mut().unwrap().team = fighter.team;
     assert!(teammate.duel_opponent_clock().is_none());

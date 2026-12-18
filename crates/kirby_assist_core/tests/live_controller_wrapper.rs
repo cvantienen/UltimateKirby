@@ -111,6 +111,57 @@ fn master_toast_waits_for_a_usable_native_display_before_starting_expiry() {
 }
 
 #[test]
+fn scene_worker_reserves_callback_stages_and_rechecks_freshness_before_mutation() {
+    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
+    let poll = menu.split("unsafe fn poll_scene_menu()").nth(1).unwrap()
+        .split("/// Pending master-switch notification").next().unwrap();
+    let mapping = poll.find("CallbackGuard::acquire(").unwrap();
+    let command = poll[mapping + 1..].find("CallbackGuard::acquire(").unwrap() + mapping + 1;
+    let maintenance = poll.find("super::poll_maintenance()").unwrap();
+    let state = poll.find("STATE.try_lock()").unwrap();
+    assert!(mapping < command && command < maintenance && maintenance < state);
+    assert!(command < poll.find("super::scene_sample(now)").unwrap());
+    let live = include_str!("../../../src/live.rs");
+    let map = live.split("unsafe fn map_controls(").nth(1).unwrap();
+    let contended = map.split("let Some(_callback_guard)").nth(1).unwrap()
+        .split("if COMMAND_CALLBACK").next().unwrap();
+    assert!(contended.contains("original!()(mappings, index, output, wrapper, arg)"));
+    assert!(contended.contains("return;"));
+    assert!(!contended.contains("prepare_poll("));
+    let reserved = &poll[command..maintenance];
+    assert!(reserved.contains("LAST_MAPPER_INPUT.try_lock()"));
+    assert!(reserved.contains("now.saturating_duration_since(seen)"));
+    assert!(reserved.contains("TRAINING_MODAL_HANDOFF.load"));
+    assert!(reserved.contains("TRAINING_PASSTHROUGH.load"));
+    assert!(!poll[command..].contains("drop(_mapping)"));
+    assert!(!poll[command..].contains("drop(_command)"));
+
+    let mapping = std::sync::atomic::AtomicBool::new(false);
+    let command = std::sync::atomic::AtomicBool::new(false);
+    let worker_mapping = controller::CallbackGuard::acquire(&mapping).unwrap();
+    let worker_command = controller::CallbackGuard::acquire(&command).unwrap();
+    assert!(controller::CallbackGuard::acquire(&mapping).is_none());
+    assert!(controller::CallbackGuard::acquire(&command).is_none());
+    drop((worker_mapping, worker_command));
+    assert!(controller::CallbackGuard::acquire(&mapping).is_some());
+    assert!(controller::CallbackGuard::acquire(&command).is_some());
+}
+
+#[test]
+fn master_only_startup_resolves_native_presence_before_installing_the_worker() {
+    let live = include_str!("../../../src/live.rs");
+    let install = live.split("pub fn install()").nth(1).unwrap()
+        .split("fn diagnose_passive_hook_on_nro").next().unwrap();
+    let requested = install.split("let battle_requested =").nth(1).unwrap()
+        .split(';').next().unwrap();
+    assert!(requested.contains("master_switch"));
+    assert!(install.find("MASTER_IN_MATCH.store(true, Ordering::Release)").unwrap()
+        < install.find("resolve_battle_startup()").unwrap());
+    assert!(install.find("resolve_battle_startup()").unwrap()
+        < install.find("add_hook(").unwrap());
+}
+
+#[test]
 fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
     let worker = include_str!("../../../src/live/session/master_switch.rs");
     assert!(!worker.contains("observations::"));

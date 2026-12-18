@@ -227,7 +227,12 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 4.0 * scale;
     let [width, height] = view.appearance.workspace_size(display.x, display.y, view.editor_workspace);
     igPushFont(std::ptr::null_mut(), text_size);
-    let log = (view.battle_logs && !view.training_tab_focus).then(|| recording_report(view.battle_log_section));
+    let log = if view.battle_logs && !view.training_tab_focus {
+        recording_report(view.battle_log_section)
+    } else {
+        diagnostics::deactivate_recording_report();
+        None
+    };
     // Short pages fit their contents within the configured maximum height.
     let line = igGetTextLineHeightWithSpacing();
     let inside = (width - 12.0 * scale).max(1.0);

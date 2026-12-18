@@ -11,9 +11,11 @@ use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
 use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY;
 
 /// Copies the active fighter IDs from the manager and adds valid
-/// Ice Climbers partners to the fixed-capacity roster.
+/// Ice Climbers partners to the fixed-capacity roster. Reject incomplete
+/// manager observations: surviving IDs cannot establish the match's size.
 pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
-    roster_with_missing_entries().map(|(ids, _)| ids)
+    let (ids, missing) = roster_with_missing_entries()?;
+    (missing == 0).then_some(ids)
 }
 
 pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u64)> {

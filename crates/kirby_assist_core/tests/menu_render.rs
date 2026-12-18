@@ -145,12 +145,42 @@ mod full {
         revision: u64,
     }
     static LAST_FOCUS: Mutex<Option<FocusKey>> = Mutex::new(None);
+    static REPORT_TEST: Mutex<()> = Mutex::new(());
     unsafe fn card_text(value: &CStr) {
         igPushTextWrapPos(0.0);
         igTextUnformatted(value.as_ptr(), std::ptr::null());
         igPopTextWrapPos();
     }
     include!("../../../src/live/settings_menu/presentation.rs");
+    #[test]
+    fn recording_draw_only_borrows_reports_and_worker_retries_contention() {
+        let _serial = REPORT_TEST.lock().unwrap();
+        let source = include_str!("../../../src/live/settings_menu/diagnostics.rs");
+        let draw = source.split("fn recording_report(").nth(1).unwrap()
+            .split("pub(super) fn refresh_recording_report").next().unwrap();
+        assert!(!draw.contains("build_report("));
+        drop(recording_report(0));
+        diagnostics::refresh_recording_report();
+        let report = recording_report(0).unwrap();
+        let pointer = &*report as *const LogReport;
+        assert!(recording_report(1).is_none(), "draw never waits for a busy report");
+        diagnostics::refresh_recording_report();
+        drop(report);
+        assert_eq!(&*recording_report(0).unwrap() as *const LogReport, pointer);
+        drop(recording_report(1));
+        diagnostics::refresh_recording_report();
+        assert!(recording_report(1).is_some());
+        assert!(recording_report(0).is_none(), "never draw the wrong page");
+        diagnostics::deactivate_recording_report();
+        diagnostics::refresh_recording_report();
+        assert!(recording_report(1).is_some(), "inactive worker keeps the existing report");
+        diagnostics::deactivate_recording_report();
+        let refresh = source.split("fn refresh_recording_report()").nth(1).unwrap()
+            .split("fn build_report(").next().unwrap();
+        assert!(refresh.find("section == usize::MAX").unwrap()
+            < refresh.find("build_report(section)").unwrap());
+    }
+
     pub unsafe fn detail(detail: &view::Detail) {
         igBegin(
             c"##detail_test".as_ptr(),
@@ -171,6 +201,12 @@ mod full {
         );
     }
     pub unsafe fn render(snapshot: &Snapshot, width: f32, height: f32) {
+        let _serial = REPORT_TEST.lock().unwrap();
+        // Simulate the independent menu worker before rendering a log page.
+        if snapshot.battle_logs && !snapshot.training_tab_focus {
+            drop(recording_report(snapshot.battle_log_section));
+            diagnostics::refresh_recording_report();
+        }
         draw_card(
             snapshot,
             ImVec2_c {

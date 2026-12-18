@@ -127,6 +127,36 @@ fn rejected_geometry_reports_count_time_and_coverage_without_wrong_update() {
 }
 
 #[test]
+fn retained_geometry_reports_dropped_and_unavailable_details() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.observe(sample(now, 1, 1), now);
+    enrich_state(&mut state, sample(now, 1, 1), &[], &[], Default::default(), &[geometry(now, 1)],
+        super::super::recording::GeometryCoverage { dropped: 2, unavailable: 1, deduplicated: 0 });
+    let buffer = state.buffer.as_ref().unwrap();
+    assert!(buffer.details_attached(1, 1));
+    let reasons = (1 << (LossReason::QueueOverflow as u8 - 1)) | (1 << (LossReason::Invalid as u8 - 1));
+    assert_eq!(buffer.bytes()[15] & reasons, reasons);
+    assert_eq!(buffer.bytes()[121] & 8, 8);
+    assert_eq!(buffer.metrics().omitted_callbacks, 0);
+}
+
+#[test]
+fn rejected_first_sample_keeps_initial_missing_update_count() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    let mut first = sample(now - Duration::from_secs(1), 1, 10);
+    first.local = super::super::recording::NO_LOCAL_FIGHTER;
+    state.observe(first, now);
+    let mut next = sample(now, 1, 11);
+    next.local = super::super::recording::NO_LOCAL_FIGHTER;
+    state.observe(next, now);
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().records, 1);
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_callbacks, 10);
+    assert_eq!(state.buffer.as_ref().unwrap().bytes()[15] & (1 << 6), 1 << 6);
+}
+
+#[test]
 fn contended_geometry_preserves_detail_and_overflow_counts() {
     let now = Instant::now();
     let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
@@ -210,6 +240,23 @@ fn quality_report_detects_broken_record_framing() {
     assert!(report.contains("framing_valid=false"));
 }
 
+
+#[test]
+fn scoped_coverage_ignores_only_intentionally_uninstrumented_details() {
+    let now = Instant::now();
+    let mut buffer = Recording::new(4096).unwrap();
+    let observation = sample(now, 7, 1);
+    buffer.begin(&observation).unwrap();
+    buffer.append(&observation).unwrap();
+    buffer.attach_observations(7, 1, &[], &[], Default::default()).unwrap();
+    buffer.finish(EndReason::Ended).unwrap();
+    let quality = MatchQuality { generation: 7, end_reason: Some(EndReason::Ended),
+        metrics: buffer.metrics(), ..Default::default() };
+    assert!(quality_report(buffer.bytes(), quality).contains("observation_coverage_complete=true"));
+    buffer.note_geometry_loss(7, super::super::recording::GeometryCoverage {
+        dropped: 1, unavailable: 0, deduplicated: 0 });
+    assert!(quality_report(buffer.bytes(), quality).contains("observation_coverage_complete=false"));
+}
 
 #[test]
 fn identity_only_fighters_count_as_incomplete_only_during_combat() {
