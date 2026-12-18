@@ -8,10 +8,10 @@ pub(super) mod counter {
     //! incoming projectile contact. Counter fighter admission remains separate from
     //! the shared contact solver: universal defense is not Lucina-only.
     use crate::game_reader as game;
-    use kirby_assist_core::fighters::auto_counter as policy;
-    use kirby_assist_core::fighters::auto_counter::Config;
-    use kirby_assist_core::fighters::auto_counter::Context;
-    use kirby_assist_core::fighters::auto_counter::Threat;
+    use kirby_assist_core::policies::counter as policy;
+    use kirby_assist_core::policies::counter::Config;
+    use kirby_assist_core::policies::counter::Context;
+    use kirby_assist_core::policies::counter::Threat;
     use kirby_assist_core::shared::timing::AnimationSample;
 
     #[derive(Default)]
@@ -99,7 +99,7 @@ pub(super) mod counter {
         config: Option<Config>,
         allowed: bool,
     ) -> Option<(Config, Context, Option<Threat>)> {
-        let config = config.filter(|_| allowed && policy::supports(kind))?;
+        let config = config.filter(|_| allowed && kirby_assist_core::fighters::lucina::supports(kind))?;
         let status = reads.status_kind(own);
         let situation = reads.situation_kind(own);
         let recovery_input = kirby_assist_core::fighters::native_states::airborne_damage_input(
@@ -109,7 +109,7 @@ pub(super) mod counter {
                     ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL).contains(&status))
             .then(|| game::work_float(own,
                 kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)));
-        if !(policy::input_ready(status, situation, recovery_input)
+        if !(kirby_assist_core::fighters::lucina::input_ready(status, situation, recovery_input)
             || status == kirby_assist_core::fighters::native_states::status::SPECIAL_LW)
             || !recovery_input
                 && kirby_assist_core::fighters::native_states::fighter_sequence_interrupted(kind, status)
@@ -120,7 +120,7 @@ pub(super) mod counter {
         let stopped = reads.is_stop(own);
         let can_special = !stopped
             && status != kirby_assist_core::fighters::native_states::status::SPECIAL_LW
-            && (recovery_input || policy::can_request(
+            && (recovery_input || kirby_assist_core::fighters::lucina::can_request(
                 status,
                 situation,
                 game::transition_enabled(

@@ -8,30 +8,30 @@ import pytest
 from workbench_battle import BattleLogs, MAX_BYTES, decode
 
 
-def recording(samples=3, gap=False, inputs=True, version=1):
+def recording(samples=3, gap=False, inputs=True, version=9):
     rows = []
     for index in range(samples):
         elapsed = index * (300_000 if gap else 16_667)
-        body = struct.pack('<QQQIBHH', 7, index + 10, elapsed, 42, (3 if inputs else 1) | (4 if version >= 3 else 0), 1, 1)
+        body = struct.pack('<QQQIBHHI', 7, index + 10, elapsed, 42, (3 if inputs else 1) | (4 if True else 0), 1, 1, 0)
         body += struct.pack('<iI', 2, 42)
         body += struct.pack('<IiQiiiQ8fBBHH', 42, 6, 0, index, max(0, index - 1), 0,
                             0x123456789abcdef0, index, 1, index * 3, 4, 1, 0, 0, index * 10,
-                            0, 1, 5, {1: 127, 2: 255, 3: 511}[version])
+                            0, 1, 5, 511)
         body += struct.pack('<Qfi2f2iiQ', 2, 1.5, 4, 40, 50, 1, 2, 0, max(0, 3 - index))
-        if version >= 2:
+        if True:
             body += struct.pack('<i3fBHBIi', 2, -1, 1.25, 45, 5, 0x8001, 2, 99, 4)
-        if version >= 3:
+        if True:
             body += struct.pack('<B4fQ', 4, 12, 30, -1, 0, 77)
         if inputs:
             body += struct.pack('<IBQ6f', 1, 1, 0xffffffffffffffff, .2, .3, .4, .5, .6, .7)
-        if version >= 3:
+        if True:
             body += struct.pack('<IIiQi5fH', 1, 0x10000001, 19, 42, 4, 1, 2, 3, -4, 5, 3)
         rows.append(struct.pack('<I', len(body) + 4) + body)
-    length = 128 + sum(map(len, rows))
-    header = bytearray(128)
+    length = 256 + sum(map(len, rows))
+    header = bytearray(256)
     header[:8] = b'KBRYREC\0'
-    struct.pack_into('<HHBBB', header, 8, version, 128, 1, int(inputs) | (2 if gap else 0) | (16 if version >= 2 else 0), 1)
-    if version >= 2:
+    struct.pack_into('<HHBBB', header, 8, 9, 256, 1, int(inputs) | (2 if gap else 0) | (16 if True else 0), 1)
+    if True:
         header[120] = 0b10000100
     struct.pack_into('<13Q', header, 16, MAX_BYTES, 100_000, 7, samples, length, 0, int(gap),
                      300_000 if gap else 0, 10 if samples else 0, samples + 9 if samples else 0,
@@ -57,7 +57,7 @@ def test_captured_state_checksums_ignore_labels_but_preserve_values_and_availabi
     import copy
     import hashlib
     from workbench_battle import captured_state_checksum
-    data = recording(version=3)
+    data = recording(version=9)
     result = decode(data)
     renamed = decode(data, {'fighters': {6: 'Renamed'}, 'statuses': {0: 'Other'}})
     assert result['summary']['recording_sha256'] == hashlib.sha256(data).hexdigest()
@@ -84,9 +84,9 @@ def test_gap_prevents_false_damage_and_stock_attribution():
     assert not result['summary']['input_recorded']
 
 
-@pytest.mark.parametrize('offset,fmt,value', [(8, 'H', 9), (48, 'Q', 128), (40, 'Q', 4),
-                                             (128, 'I', 36), (132, 'Q', 8),
-                                             (128 + 16, 'Q', 9), (128 + 37 + 8 + 36, 'f', float('nan'))])
+@pytest.mark.parametrize('offset,fmt,value', [(8, 'H', 8), (48, 'Q', 256), (40, 'Q', 4),
+                                             (256, 'I', 36), (132, 'Q', 8),
+                                             (256 + 16, 'Q', 9), (256 + 41 + 8 + 36, 'f', float('nan'))])
 def test_corrupt_or_unsupported_recordings_rejected(offset, fmt, value):
     data = bytearray(recording())
     struct.pack_into('<' + fmt, data, offset, value)
@@ -94,16 +94,16 @@ def test_corrupt_or_unsupported_recordings_rejected(offset, fmt, value):
         decode(bytes(data))
 
 
-@pytest.mark.parametrize('version', [2, 3])
+@pytest.mark.parametrize('version', [9])
 def test_current_formats_results_context_and_coverage(version):
-    result = decode(recording(version=version))
+    result = decode(recording(version=9))
     assert result['summary']['winner_entries'] == [2, 7]
     assert result['records'][0]['fighters'][0]['battle']['capture_targets'] == [None, 99]
     assert result['records'][0]['fighters'][0]['battle']['active_attacks'] == 0x8001
     coverage = result['summary']['coverage']
     assert coverage['max_interval_us'] == 16_667
     assert coverage['update_holes'] == '0'
-    if version == 3:
+    if version == 9:
         assert result['records'][0]['fighters'][0]['surfaces'][0]['material'] == '77'
         assert result['records'][0]['objects'][0]['position'] == [1, 2, 3]
         assert coverage['unique_objects'] == 1
@@ -115,8 +115,8 @@ def test_current_formats_results_context_and_coverage(version):
 
 @pytest.mark.parametrize('field', ['result', 'context', 'surface', 'object_count', 'object_id'])
 def test_current_format_corrupt_extensions_are_rejected(field):
-    data = bytearray(recording(samples=1, version=3, inputs=False))
-    fighter_start = 128 + 45
+    data = bytearray(recording(samples=1, version=9, inputs=False))
+    fighter_start = 256 + 49
     context_start = fighter_start + 118
     surface_start = context_start + 28
     object_start = surface_start + 25
@@ -136,7 +136,7 @@ def test_current_format_corrupt_extensions_are_rejected(field):
 
 def test_update_holes_suppress_change_attribution():
     data = bytearray(recording(samples=2))
-    second = 128 + struct.unpack_from('<I', data, 128)[0]
+    second = 256 + struct.unpack_from('<I', data, 256)[0]
     struct.pack_into('<Q', data, second + 12, 13)
     struct.pack_into('<Q', data, 88, 13)
     result = decode(bytes(data))
@@ -145,26 +145,26 @@ def test_update_holes_suppress_change_attribution():
 
 
 def test_valid_recording_above_old_eight_mib_limit():
-    result = decode(recording(samples=30_000, version=3))
+    result = decode(recording(samples=30_000, version=9))
     assert 8 * 1024 * 1024 < result['summary']['byte_length'] <= MAX_BYTES
     assert result['summary']['count'] == 30_000
 
 
 def test_valid_recording_above_eighteen_mib_budget():
-    result = decode(recording(samples=70_000, version=3))
+    result = decode(recording(samples=70_000, version=9))
     assert 18 * 1024 * 1024 < result['summary']['byte_length'] <= 24 * 1024 * 1024
     assert result['summary']['count'] == 70_000
 
 
 @pytest.mark.parametrize('mib', [1, 18, 24])
 def test_v8_configured_payload_budgets_are_accepted(mib):
-    data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=8))
+    data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=9))
     struct.pack_into('<Q', data, 16, mib * 1024 * 1024)
-    assert decode(bytes(data))['summary']['version'] == 8
+    assert decode(bytes(data))['summary']['version'] == 9
 
 
 def test_v8_payload_budget_above_twenty_four_mib_is_rejected():
-    data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=8))
+    data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=9))
     struct.pack_into('<Q', data, 16, 24 * 1024 * 1024 + 1)
     with pytest.raises(ValueError, match='payload limit mismatch'):
         decode(bytes(data))
@@ -172,8 +172,8 @@ def test_v8_payload_budget_above_twenty_four_mib_is_rejected():
 
 def test_twenty_four_mib_import_limit(tmp_path):
     logs = BattleLogs(app(tmp_path))
-    first = logs.perform({'operation': 'import', 'content': base64.b64encode(recording(version=3)).decode()})
-    assert logs.get(first['id'])['summary']['version'] == 3
+    first = logs.perform({'operation': 'import', 'content': base64.b64encode(recording(version=9)).decode()})
+    assert logs.get(first['id'])['summary']['version'] == 9
     with pytest.raises(ValueError, match='24 MiB'):
         decode(b'KBRYREC\\0' + bytes(MAX_BYTES))
 
@@ -212,7 +212,7 @@ def test_durable_import_deduplicates_and_pages(tmp_path):
 
 def test_loss_event_filter_survives_archive_reload(tmp_path):
     logs = BattleLogs(app(tmp_path))
-    archived = logs.archive(recording_v4(loss_tlv() + coverage_tlv(), version=5))
+    archived = logs.archive(recording_v4(loss_tlv() + coverage_tlv(), version=9))
     reopened = BattleLogs(app(tmp_path))
     page = reopened.get(archived['id'], event_type='loss')
     assert page['event_total'] > 0
@@ -249,17 +249,19 @@ def coverage_tlv(scope=7, drops=2, controller_drops=3, unavailable=4):
     return tlv(3, struct.pack('<4I', scope, drops, controller_drops, unavailable))
 
 
-def recording_v4(extension=None, extension_length=None, options=8, version=4):
+def recording_v4(extension=None, extension_length=None, options=8, version=9, geometry_coverage=True):
     if extension is None:
         extension = query_tlv() + controller_tlv() + coverage_tlv()
-    body = struct.pack('<QQQIBHH', 7, 10, 100, 42, options, 0, 0)
+    if geometry_coverage and options & 8 and not any(kind == 6 for kind in tlv_kinds(extension)):
+        extension += tlv(6, bytes(12))
+    body = struct.pack('<QQQIBHHI', 7, 10, 100, 42, options, 0, 0, 0)
     if options & 8:
         body += struct.pack('<I', len(extension) if extension_length is None else extension_length) + extension
     row = struct.pack('<I', len(body) + 4) + body
-    header = bytearray(recording(samples=0, inputs=False, version=3)[:128])
+    header = bytearray(recording(samples=0, inputs=False, version=9)[:256])
     struct.pack_into('<H', header, 8, version)
     struct.pack_into('<Q', header, 40, 1)
-    struct.pack_into('<Q', header, 48, 128 + len(row))
+    struct.pack_into('<Q', header, 48, 256 + len(row))
     duration, offset = 100, 0
     while offset + 6 <= len(extension) and options & 8:
         kind, length = struct.unpack_from('<HI', extension, offset)
@@ -278,14 +280,14 @@ def test_native_kinetic_slow_and_seed_queries_preserve_types_and_precision():
     extension = (query_tlv(46, 2, 3) + query_tlv(47, 4, raw_rate)
                  + query_tlv(48, 3, 2**64 - 1) + query_tlv(49, 2, 0)
                  + query_tlv(50, 2, 6) + coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0)))
-    queries = decode(recording_v4(extension, version=8))['records'][0]['queries']
+    queries = decode(recording_v4(extension, version=9))['records'][0]['queries']
     assert [q['name'] for q in queries] == ['kinetic_type', 'slow_rate', 'world_move_seed',
                                            'attack_contact_mask', 'attack_status_contact_mask']
     assert [q['value'] for q in queries] == [3, 0.5, str(2**64 - 1), 0, 6]
-    with pytest.raises(ValueError, match='query ID'):
-        decode(recording_v4(extension, version=7))
+    with pytest.raises(ValueError, match='Unsupported'):
+        decode(recording_v4(extension, version=8))
     with pytest.raises(ValueError, match='query ID, value type'):
-        decode(recording_v4(query_tlv(46, 4, 0), version=8))
+        decode(recording_v4(query_tlv(46, 4, 0), version=9))
 
 
 def test_v4_typed_queries_precision_arguments_and_provenance():
@@ -329,10 +331,10 @@ def test_query_schema_version_boundaries(query, version):
     extension = query_tlv(query, kind, 0) + coverage_tlv()
     if version >= 6:
         extension += tlv(6, bytes(12))
-    assert decode(recording_v4(extension, version=version))['records'][0]['queries'][0]['query'] == query
+    assert decode(recording_v4(extension, version=9))['records'][0]['queries'][0]['query'] == query
     if version > 4:
-        with pytest.raises(ValueError, match='query ID'):
-            decode(recording_v4(extension, version=version - 1))
+        with pytest.raises(ValueError, match='Unsupported'):
+            decode(recording_v4(extension, version=8))
 
 
 @pytest.mark.parametrize('bits', [0x7fc00000, 0x7f800000, 0xff800000])
@@ -431,7 +433,7 @@ def test_v4_duration_matches_last_retained_auxiliary_timestamp(duration):
 
 def test_v4_next_callback_cannot_precede_retained_auxiliary_read():
     data = bytearray(recording_v4())
-    body = struct.pack('<QQQIBHH', 7, 11, 129, 42, 0, 0, 0)
+    body = struct.pack('<QQQIBHHI', 7, 11, 129, 42, 0, 0, 0, 0)
     data += struct.pack('<I', len(body) + 4) + body
     struct.pack_into('<Q', data, 40, 2)
     struct.pack_into('<Q', data, 48, len(data))
@@ -441,7 +443,7 @@ def test_v4_next_callback_cannot_precede_retained_auxiliary_read():
 
 
 def test_v4_unknown_header_bits_and_reserved_byte_are_rejected():
-    for offset, value in ((13, 64), (121, 1)):
+    for offset, value in ((13, 128), (121, 16)):
         data = bytearray(recording_v4())
         data[offset] = value
         with pytest.raises(ValueError):
@@ -451,8 +453,8 @@ def test_v4_unknown_header_bits_and_reserved_byte_are_rejected():
 def test_v4_no_extension_and_v3_prefix_remain_supported():
     row = decode(recording_v4(options=0))['records'][0]
     assert row['queries'] == [] and row['controllers'] == [] and row['capture_coverage'] is None
-    data = bytearray(recording(version=3))
-    struct.pack_into('<H', data, 8, 4)
+    data = bytearray(recording(version=9))
+    struct.pack_into('<H', data, 8, 9)
     result = decode(bytes(data))
     assert result['records'][0]['fighters'][0]['surfaces'][0]['material'] == '77'
     assert result['records'][0]['objects'][0]['id'] == 0x10000001
@@ -467,7 +469,7 @@ def test_v4_no_extension_and_v3_prefix_remain_supported():
 ])
 def test_v5_appended_queries_preserve_types_arguments_and_raw_bits(query, kind, value, name):
     args = (2**64 - 2, 2**64 - 1, 2**63 + 1, 0, 0xffffffff)
-    row = decode(recording_v4(query_tlv(query, kind, value, args) + coverage_tlv(), version=5))['records'][0]
+    row = decode(recording_v4(query_tlv(query, kind, value, args) + coverage_tlv(), version=9))['records'][0]
     observation = row['queries'][0]
     assert observation['name'] == name
     assert observation['value'] == (-1.25 if kind == 4 else str(value) if kind == 3 else -7)
@@ -475,8 +477,8 @@ def test_v5_appended_queries_preserve_types_arguments_and_raw_bits(query, kind, 
     assert observation['args'] == [str(arg) for arg in args]
     assert observation['arguments'] == {('hit_status_index' if query == 40 else 'work_id'): -2}
     assert observation['source'] == 'native' and observation['update'] == '10'
-    with pytest.raises(ValueError, match='query ID'):
-        decode(recording_v4(query_tlv(query, kind, value, args) + coverage_tlv()))
+    with pytest.raises(ValueError, match='Unsupported'):
+        decode(recording_v4(query_tlv(query, kind, value, args) + coverage_tlv(), version=8))
 
 
 @pytest.mark.parametrize('query,kind', [(38, 4), (39, 4), (40, 3), (41, 2)])
@@ -484,19 +486,19 @@ def test_v5_appended_queries_preserve_types_arguments_and_raw_bits(query, kind, 
 def test_v5_appended_queries_reject_wrong_type(query, kind, wrong_kind):
     if wrong_kind != kind:
         with pytest.raises(ValueError, match='query ID'):
-            decode(recording_v4(query_tlv(query, wrong_kind, 0) + coverage_tlv(), version=5))
+            decode(recording_v4(query_tlv(query, wrong_kind, 0) + coverage_tlv(), version=9))
 
 
 @pytest.mark.parametrize('query,kind,value', [(0, 4, 0), (42, 4, 0), (38, 4, 1 << 32),
                                             (39, 4, 0x7fc00000), (41, 2, 0xffffffff)])
 def test_v5_query_bounds_and_noncanonical_values_rejected(query, kind, value):
     with pytest.raises(ValueError):
-        decode(recording_v4(query_tlv(query, kind, value) + coverage_tlv(), version=5))
+        decode(recording_v4(query_tlv(query, kind, value) + coverage_tlv(), version=9))
 
 
 @pytest.mark.parametrize('version', [1, 2, 3, 4, 5])
 def test_absent_query_and_loss_evidence_remains_absent(version):
-    data = recording_v4(coverage_tlv(), version=version) if version >= 4 else recording(version=version)
+    data = recording_v4(coverage_tlv(), version=9) if version >= 4 else recording(version=9)
     result = decode(data)
     assert all(row['queries'] == [] and row['losses'] == [] for row in result['records'])
     assert not any(event['type'] == 'loss' for event in result['events'])
@@ -514,7 +516,7 @@ def test_v5_loss_precision_unknown_bounds_and_header_overlap():
                             last_update=0, first_time=0, last_time=0, controllers=3)
                  + loss_tlv(reason=6, domain=8, flags=1, count=0, first_update=0,
                             last_update=0, first_time=0, last_time=0) + coverage_tlv())
-    data = bytearray(recording_v4(extension, version=5))
+    data = bytearray(recording_v4(extension, version=9))
     data[15], data[121] = 41, 15
     data[13] |= 64
     struct.pack_into('<3H', data, 122, 5, 3, 4)
@@ -540,20 +542,20 @@ def test_v5_loss_precision_unknown_bounds_and_header_overlap():
 ])
 def test_v5_malformed_losses_rejected(changes):
     with pytest.raises(ValueError, match='loss'):
-        decode(recording_v4(loss_tlv(**changes) + coverage_tlv(), version=5))
+        decode(recording_v4(loss_tlv(**changes) + coverage_tlv(), version=9))
 
 
 def test_v5_loss_count_bound_and_v4_incompatibility():
-    assert len(decode(recording_v4(loss_tlv() * 64 + coverage_tlv(), version=5))['records'][0]['losses']) == 64
-    for version, extension in ((5, loss_tlv() * 65 + coverage_tlv()),
-                               (4, loss_tlv() + coverage_tlv()), (5, tlv(4, bytes(63)) + coverage_tlv())):
+    assert len(decode(recording_v4(loss_tlv() * 64 + coverage_tlv(), version=9))['records'][0]['losses']) == 64
+    for version, extension in ((9, loss_tlv() * 65 + coverage_tlv()),
+                               (8, loss_tlv() + coverage_tlv()), (9, tlv(4, bytes(63)) + coverage_tlv())):
         with pytest.raises(ValueError):
             decode(recording_v4(extension, version=version))
 
 
 @pytest.mark.parametrize('offset,value', [(15, 128), (121, 16), (13, 128)])
 def test_v5_rejects_unknown_header_loss_bits(offset, value):
-    data = bytearray(recording_v4(version=5))
+    data = bytearray(recording_v4(version=9))
     data[offset] = value
     with pytest.raises(ValueError):
         decode(bytes(data))
@@ -562,10 +564,10 @@ def test_v5_rejects_unknown_header_loss_bits(offset, value):
 @pytest.mark.parametrize('mode', ['known', 'unknown', 'header', 'header_reason', 'scope'])
 def test_v5_sampled_damage_is_not_attributed_across_loss(mode):
     known_range = mode == 'known'
-    data = bytearray(recording(samples=3, version=3))
-    struct.pack_into('<H', data, 8, 5)
+    data = bytearray(recording(samples=3, version=9))
+    struct.pack_into('<H', data, 8, 9)
     lengths = []
-    offset = 128
+    offset = 256
     while offset < len(data):
         length = struct.unpack_from('<I', data, offset)[0]
         lengths.append((offset, length))
@@ -581,6 +583,7 @@ def test_v5_sampled_damage_is_not_attributed_across_loss(mode):
     elif mode == 'scope':
         extension = loss_tlv(reason=6, domain=8, flags=1, count=0, first_update=0,
                              last_update=0, first_time=0, last_time=0) + coverage_tlv()
+    extension += tlv(6, bytes(12))
     offset, length = lengths[-1]
     data[offset + 32] |= 8
     data += struct.pack('<I', len(extension)) + extension
@@ -621,7 +624,7 @@ def test_ftp_reads_fixed_directory_and_archives_without_writes(tmp_path):
 ])
 def test_v7_effective_inputs_preserve_types_and_origin(query, kind, value, args, name):
     extension = query_tlv(query, kind, value, args) + coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
-    observation = decode(recording_v4(extension, version=7))['records'][0]['queries'][0]
+    observation = decode(recording_v4(extension, version=9))['records'][0]['queries'][0]
     assert observation['name'] == name
     assert observation['provenance'] == 'game_consumed_input'
     assert observation['origin'] == 'unverified'
@@ -631,8 +634,8 @@ def test_v7_effective_inputs_preserve_types_and_origin(query, kind, value, args,
         assert observation['button_name'] == 'guard'
     if query == 45:
         assert observation['arguments'] == {'category': 3}
-    with pytest.raises(ValueError):
-        decode(recording_v4(extension, version=6))
+    with pytest.raises(ValueError, match='Unsupported'):
+        decode(recording_v4(extension, version=8))
 
 
 @pytest.mark.parametrize('query,kind,value,args', [
@@ -643,8 +646,8 @@ def test_v7_effective_inputs_preserve_types_and_origin(query, kind, value, args,
 ])
 def test_v7_effective_inputs_reject_invalid_values_and_selectors(query, kind, value, args):
     extension = query_tlv(query, kind, value, args) + coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
-    with pytest.raises(ValueError):
-        decode(recording_v4(extension, version=7))
+    with pytest.raises(ValueError, match='Unsupported'):
+        decode(recording_v4(extension, version=8))
 
 
 def test_v7_participant_effective_input_coverage_distinguishes_partial_from_complete():
@@ -653,10 +656,10 @@ def test_v7_participant_effective_input_coverage_distinguishes_partial_from_comp
     observations += [query_tlv(45, 2, 0, (category, 0, 0, 0, 0)) for category in range(4)]
     tail = coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
     for complete, extension in [(0, observations[0] + tail), (1, b''.join(observations) + tail)]:
-        data = bytearray(recording_v4(extension, version=7))
-        struct.pack_into('<H', data, 128 + 4 + 29, 1)
-        struct.pack_into('<I', data, 128, struct.unpack_from('<I', data, 128)[0] + 4)
-        data[128 + 4 + 33:128 + 4 + 33] = struct.pack('<I', 42)
+        data = bytearray(recording_v4(extension, version=9))
+        struct.pack_into('<H', data, 256 + 4 + 29, 1)
+        struct.pack_into('<I', data, 256, struct.unpack_from('<I', data, 256)[0] + 4)
+        data[256 + 4 + 37:256 + 4 + 37] = struct.pack('<I', 42)
         struct.pack_into('<Q', data, 48, len(data))
         participant = decode(bytes(data))['summary']['participants'][0]
         assert participant['object'] == 42
@@ -672,7 +675,7 @@ def geometry_tlv(kind=1, availability=1, source=1, values=None, elapsed=100):
 
 def test_geometry_timestamp_can_set_recording_duration():
     extension = coverage_tlv() + geometry_tlv(elapsed=160) + tlv(6, bytes(12))
-    data = bytearray(recording_v4(extension, version=8))
+    data = bytearray(recording_v4(extension, version=9))
     struct.pack_into('<Q', data, 96, 160)
     result = decode(bytes(data))
     assert result['summary']['duration_us'] == 160
@@ -683,7 +686,7 @@ def test_geometry_timestamp_can_set_recording_duration():
 def test_attached_controller_preserves_later_mapped_timestamp():
     controller = tlv(2, struct.pack('<iIQQBQ', 0, 42, 10, 120, 43, 160) + bytes(64))
     extension = controller + coverage_tlv() + tlv(6, bytes(12))
-    data = bytearray(recording_v4(extension, version=8))
+    data = bytearray(recording_v4(extension, version=9))
     struct.pack_into('<Q', data, 96, 160)
     result = decode(bytes(data))
     assert result['summary']['duration_us'] == 160
@@ -695,7 +698,7 @@ def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_covera
     absent = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 3, 2, 1, 0,
                                 0, 0, 0, *([0.] * 11), 0, 0, 0, 0, 0))
     extension = coverage_tlv() + geometry_tlv() + absent + tlv(6, struct.pack('<3I', 2, 4, 1))
-    result = decode(recording_v4(extension, version=6))
+    result = decode(recording_v4(extension, version=9))
     row = result['records'][0]
     assert row['geometry'][0]['coordinate_space'] == 'local'
     assert row['geometry'][0]['values']['radius'] == 7
@@ -711,7 +714,7 @@ def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_covera
                                    geometry_tlv() * 17])
 def test_v6_geometry_invalid_values_and_bounds_are_rejected(detail):
     with pytest.raises(ValueError):
-        decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12)), version=6))
+        decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12)), version=9))
 
 
 @pytest.mark.parametrize('kind,status,node', [(4, 1, 123), (4, 0, 0), (5, 2, 0)])
@@ -719,19 +722,19 @@ def test_v8_indexed_combat_details_are_not_presented_as_volumes(kind, status, no
     detail = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, kind, 1, 1, 0,
                                 0, 0, node, *([0.] * 11), status, 0, 0, 0, 0))
     extension = coverage_tlv() + detail + tlv(6, bytes(12))
-    result = decode(recording_v4(extension, version=8))['records'][0]['geometry'][0]
+    result = decode(recording_v4(extension, version=9))['records'][0]['geometry'][0]
     assert result['coordinate_space'] == 'not_geometry'
     assert result['source'] == 'bounded_indexed_native'
     assert result['values']['active'] == bool(status) if kind == 4 else result['values']['status'] == status
-    with pytest.raises(ValueError):
-        decode(recording_v4(extension, version=7))
+    with pytest.raises(ValueError, match='Unsupported'):
+        decode(recording_v4(extension, version=8))
 
 
 def test_v6_geometry_coverage_required_and_old_versions_reject_new_details():
     with pytest.raises(ValueError):
-        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=6))
+        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=9, geometry_coverage=False))
     with pytest.raises(ValueError):
-        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=5))
+        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=9, geometry_coverage=False))
 
 
 def test_records_and_events_can_be_paged_independently(tmp_path):
@@ -779,7 +782,7 @@ def test_switch_report_and_match_catalog_survive_restart_and_duplicate_import(tm
     logs.words = {'fighters': {6: 'Kirby'}}
     with patch('sequence_transfer.connect', return_value=FTP()):
         listing = logs.perform({'operation': 'list', 'target': 'switch2'})
-        assert listing['files'] == listing['reports'] == [name]
+        assert listing['files'] == [name] and listing['reports'] == []
         result = logs.perform({'operation': 'download', 'target': 'switch2', 'name': name, 'include_report': True})
     logs.perform({'operation': 'import', 'name': 'Local match 7.bin', 'content': base64.b64encode(recording()).decode()})
     reopened = BattleLogs(app(tmp_path))
@@ -787,15 +790,15 @@ def test_switch_report_and_match_catalog_survive_restart_and_duplicate_import(tm
     assert entry['sources'] == [{'name': 'Local match 7.bin', 'target': None}, {'name': name, 'target': 'switch2'}]
     assert entry['finish'] == 'Ended' and entry['stage'] == 2 and entry['fighters'] == ['Kirby']
     assert entry['has_report'] and 'quality' not in entry
-    assert reopened.get(result['id'])['summary']['quality']['incomplete_fighter_states'] == '2'
+    assert reopened.get(result['id'])['summary']['quality']['fallback_records'] == '3'
     assert reopened.read_raw(result['id']) == recording()
 
 
 def test_mismatched_report_does_not_discard_valid_binary(tmp_path):
     logs = BattleLogs(app(tmp_path))
     result = logs.archive(recording(), report=b'generation=123\nretained_observations=3\n')
-    assert 'quality' not in result['summary']
-    assert any('mismatched' in warning for warning in result['summary']['warnings'])
+    assert result['summary']['quality']['fallback_records'] == '3'
+    assert any('ignored' in warning for warning in result['summary']['warnings'])
     assert logs.read_raw(result['id']) == recording()
     logs.path(result['id']).write_bytes(b'bad')
     with pytest.raises(ValueError, match='archive ID'):
@@ -822,14 +825,14 @@ def test_local_report_import_and_missing_quality_fields(tmp_path):
                           'capture_gaps=0\ngap_microseconds=0\nbuffer_full_drops=0\n')
     result = logs.perform(request)
     assert result['summary']['quality']['generation'] == '7'
-    with pytest.raises(ValueError, match='8 KiB'):
-        logs.perform({**request, 'report': 'x' * 8193})
+    assert logs.perform({**request, 'report': 'x' * 8193})['summary']['quality'] == result['summary']['quality']
 
 
 def test_counter_report_round_trip_across_large_catalog_and_ftp(tmp_path):
     count = 6500
     raw = recording(samples=count, inputs=False)
     counters = ','.join(['4294967295', '1', '-'] + [str(1000000000 + i) for i in range(count - 3)])
+    raw = with_ticks(raw, [None if value == '-' else int(value) for value in counters.split(',')])
     report = (f'generation=7\nretained_observations={count}\nomitted_observations=0\ncapture_gaps=0\n'
               f'gap_microseconds=0\nbuffer_full_drops=0\nglobal_counter_skipped=1\n'
               f'global_counter_by_record={counters}\nfallback_records=1\n')
@@ -855,6 +858,7 @@ def test_counter_report_round_trip_across_large_catalog_and_ftp(tmp_path):
     reopened = BattleLogs(app(tmp_path))
     assert reopened.library()['logs'][0]['has_report']
     assert reopened.get(identity)['summary']['quality']['global_counter_by_record'] == counters
+    assert logs.path(identity).with_suffix('.catalog.json').stat().st_size < 8192
 
 
 @pytest.mark.parametrize('ticks', ['12,13', '12,-,4294967296', '12,-1,13', '12,,13', '0,1,2,3'])
@@ -863,20 +867,93 @@ def test_invalid_counter_index_keeps_binary_without_report(tmp_path, ticks):
     report = ('generation=7\nretained_observations=3\nomitted_observations=0\ncapture_gaps=0\n'
               f'gap_microseconds=0\nbuffer_full_drops=0\nglobal_counter_by_record={ticks}\n')
     result = logs.archive(recording(), report=report.encode())
-    assert 'quality' not in result['summary']
+    assert result['summary']['quality']['fallback_records'] == '3'
     assert result['summary']['count'] == 3
 
 
 @pytest.mark.parametrize('situation,gap,expected', [(-1, False, [2]), (-1, True, []), (0, False, [])])
 def test_stock_change_after_identity_only_sample(situation, gap, expected):
     data = bytearray(recording(inputs=False, gap=gap))
-    second = 128 + struct.unpack_from('<I', data, 128)[0]
-    fighter = second + 45
+    second = 256 + struct.unpack_from('<I', data, 256)[0]
+    fighter = second + 49
     struct.pack_into('<i', data, fighter + 24, situation)
-    struct.pack_into('<H', data, fighter + 72, 63)  # Only stock count is missing.
+    struct.pack_into('<H', data, fighter + 72, 447)  # Only stock count is missing.
     del data[fighter + 110:fighter + 118]
     struct.pack_into('<I', data, second, struct.unpack_from('<I', data, second)[0] - 8)
     struct.pack_into('<Q', data, 48, len(data))
     parsed = decode(data)
     assert 'stocks' not in parsed['records'][1]['fighters'][0]
     assert [e['index'] for e in parsed['events'] if e['type'] == 'stock'] == expected
+
+
+def tlv_kinds(data):
+    offset = 0
+    while offset + 6 <= len(data):
+        kind, length = struct.unpack_from('<HI', data, offset)
+        yield kind
+        offset += 6 + length
+
+
+def with_ticks(data, ticks):
+    data = bytearray(data)
+    offset = 256
+    for tick in ticks:
+        data[offset + 32] = (data[offset + 32] & ~16) | (16 if tick is not None else 0)
+        struct.pack_into('<I', data, offset + 37, tick or 0)
+        offset += struct.unpack_from('<I', data, offset)[0]
+    assert offset == len(data)
+    return bytes(data)
+
+
+@pytest.mark.parametrize('version', range(1, 9))
+def test_only_current_recording_version_is_supported(version):
+    data = bytearray(recording())
+    struct.pack_into('<H', data, 8, version)
+    with pytest.raises(ValueError, match='Unsupported'):
+        decode(data)
+
+
+def test_inline_ticks_preserve_unknown_wrap_and_skipped_counts():
+    parsed = decode(with_ticks(recording(samples=5), [None, 0xffffffff, 0, 3, None]))
+    assert [row['global_counter'] for row in parsed['records']] == [None, 0xffffffff, 0, 3, None]
+    assert parsed['summary']['quality']['fallback_records'] == '2'
+    assert parsed['summary']['quality']['global_counter_skipped'] == '2'
+    assert parsed['summary']['quality']['observation_coverage_complete'] == 'false'
+
+
+def test_quality_counters_are_self_contained_and_checked_against_ticks():
+    raw = bytearray(with_ticks(recording(samples=2), [1, 3]))
+    struct.pack_into('<16Q', raw, 128, 1, 1, 0, 0, 0, 2, 3, 0, 0, 2, 16667, 0, 0, 0, 60, 0)
+    quality = decode(raw)['summary']['quality']
+    assert quality['incomplete_fighter_states'] == '2'
+    assert quality['unresolved_roster_entries'] == '3'
+    assert quality['supplemental_detail_stride'] == '60'
+    struct.pack_into('<Q', raw, 136, 0)
+    with pytest.raises(ValueError, match='counter summary'):
+        decode(raw)
+
+
+@pytest.mark.parametrize('offset,value', [(128, 2), (248, 1), (216, 1)])
+def test_quality_availability_reserved_and_omission_fields_are_checked(offset, value):
+    raw = bytearray(recording(samples=1))
+    struct.pack_into('<Q', raw, 128, 1)
+    struct.pack_into('<Q', raw, offset, value)
+    with pytest.raises(ValueError, match='quality|omission'):
+        decode(raw)
+
+
+def test_unknown_tick_payload_cannot_claim_a_counter():
+    raw = bytearray(recording(samples=1))
+    struct.pack_into('<I', raw, 256 + 37, 1)
+    with pytest.raises(ValueError, match='Unavailable global counter'):
+        decode(raw)
+
+
+@pytest.mark.parametrize('controller', [8, 99, 0xffffffff])
+def test_input_metadata_rejects_out_of_range_controller_identity(controller):
+    raw = bytearray(recording_v4(options=2))
+    raw += struct.pack('<IB', controller, 0)
+    struct.pack_into('<I', raw, 256, 46)
+    struct.pack_into('<Q', raw, 48, len(raw))
+    with pytest.raises(ValueError, match='controller identity'):
+        decode(raw)

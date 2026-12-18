@@ -969,7 +969,7 @@ async function openLog(id) {
     }
   }
 }
-let archiveRows = [], remoteRows = [], remoteReports = new Set();
+let archiveRows = [], remoteRows = [];
 let stopDownloads = false, archiveKey = "";
 function matchInfo(name) {
   const date = /^battle_(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)(\.\d+)?_UTC/.exec(name);
@@ -1108,7 +1108,7 @@ function updateDownload() {
   const row = remoteRows.find(r => r.name === files[0]);
   describeLog(detail, files.length === 1 && row);
   if (files.length > 1) node("strong", files.length + " matches selected", detail);
-  if (files.length === 1 && row) node("span", [row.saved && "Archived by filename", remoteReports.has(row.name) && "Quality report included"].filter(Boolean).join(" · "), detail);
+  if (files.length === 1 && row?.saved) node("span", "Archived by filename", detail);
 }
 $("select-new").onclick = () => {
   for (const option of $("remote-file").options) option.selected = option.dataset.saved === "no";
@@ -1149,7 +1149,6 @@ async function action(callback) {
 }
 function clearRemote() {
   remoteRows = [];
-  remoteReports.clear();
   delete $("remote-file").dataset.target;
   $("remote-file").replaceChildren(new Option("List logs first", ""));
   $("remote-count").textContent = "Saved game logs";
@@ -1163,7 +1162,6 @@ $("remote-list").onclick = () =>
     const target = $("target").value;
     const result = await api("/api/battle", { operation: "list", target });
     remoteRows = result.files.map(matchInfo);
-    remoteReports = new Set(result.reports || []);
     $("remote-file").dataset.target = target;
     renderRemote();
     status(result.files.length + " recordings on " + sourceLabel(target));
@@ -1195,13 +1193,11 @@ $("download").onclick = () =>
         label.textContent = "Downloading " + (completed + failed + 1) + " of " + files.length + " · " + name;
         try {
           const result = await api("/api/battle", {
-            operation: "download", target, name, include_report: remoteReports.has(name),
+            operation: "download", target, name,
           });
           lastId = result.id;
           completed++;
           remaining.delete(name);
-          if (remoteReports.has(name) && !result.summary?.quality)
-            node("p", name + " · Quality report unavailable or mismatched", progress);
         } catch (error) {
           failed++;
           node("p", name + " · " + error.message, progress);
@@ -1226,13 +1222,11 @@ $("import").onchange = () =>
     const files = Array.from($("import").files);
     $("import").value = "";
     if (!files.length) return;
-    const file = files.find(f => !f.name || f.name.toLowerCase().endsWith(".bin"));
-    const companion = files.find(f => f !== file);
-    if (!file || files.length > 2 || (companion && companion.name !== file.name + ".quality.txt"))
-      throw new Error("Choose one .bin and optionally its matching .bin.quality.txt file.");
-    if (companion && companion.size > 8192 + 100000 * 11) throw new Error("Quality report exceeds the recorder limit.");
-    if (file.size > 24 * 1024 * 1024 || file.size < 128)
-      throw new Error("Choose a battle .bin between 128 bytes and 24 MiB");
+    const file = files[0];
+    if (files.length !== 1 || (file.name && !file.name.toLowerCase().endsWith(".bin")))
+      throw new Error("Choose one v9 battle .bin; quality is embedded in the recording.");
+    if (file.size > 24 * 1024 * 1024 || file.size < 256)
+      throw new Error("Choose a battle .bin between 256 bytes and 24 MiB");
     status("Importing and validating local battle log…");
     const content = await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1240,8 +1234,7 @@ $("import").onchange = () =>
       reader.onload = () => resolve(String(reader.result).split(",")[1]);
       reader.readAsDataURL(file);
     });
-    const report = companion ? await companion.text() : undefined;
-    const result = await api("/api/battle", { operation: "import", name: file.name, content, report });
+    const result = await api("/api/battle", { operation: "import", name: file.name, content });
     await openLog(result.id);
     await library(result.id);
   });

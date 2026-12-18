@@ -1,12 +1,12 @@
 # Battle recording reference
 
-Enable `battle_log_enabled` in `[settings]`. `battle_log_max_mib` sets a single reusable buffer, 1–24 MiB with a default of 18. Files go to `sd:/ultimate/kirby_assist/battle_logs/`. Use [Workbench](WORKBENCH.md#battle-logs) to import or retrieve them.
+Enable `battle_log_enabled` in `[settings]`. `battle_log_max_mib` sets the combined payload budget for two reusable buffers, 1–24 MiB with a default of 18. Files go to `sd:/ultimate/kirby_assist/battle_logs/`. Use [Workbench](WORKBENCH.md#battle-logs) to import or retrieve them.
 
-The native writer truncates at the byte or 100,000-record limit. It saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. The next match may be skipped while the only buffer is still pending or being written.
+The native writer truncates at the byte or record limit. It saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. A preallocated spare permits an immediate rematch while the preceding recording remains queued. If both buffers are occupied, the next recording is explicitly skipped. Saving uses a verified temporary binary file followed by an atomic rename; failed saves retain the buffer for retry outside combat.
 
 ## Wire format
 
-The current writer uses little-endian `KBRYREC` v8 and a 128-byte header. Detail payloads use a `u16` kind and `u32` length.
+The writer and decoder support only little-endian `KBRYREC` v9. Earlier recordings are intentionally unsupported. The 256-byte header embeds recording quality and full-width omission counters; no quality sidecar file is required. Each record has a 41-byte prefix with an optional observed global counter. Its presence is explicit and does not prove simulation-frame identity. Detail payloads use a `u16` kind and `u32` length.
 
 | Kind | Payload |
 | --- | --- |
@@ -16,7 +16,7 @@ The current writer uses little-endian `KBRYREC` v8 and a 128-byte header. Detail
 | 4 | 64-byte loss record with reason/domain, flags, count, and bounded timing/identity data |
 | 5 / 6 | Bounded attack and shape geometry |
 
-Scalar queries extend through ID 50. V8 IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
+Scalar query IDs and argument types are defined once in `tools/workbench_app/recording_queries.tsv`, shared by the Rust writer and Python decoder. IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
 
 Header bytes 15 and 121 carry loss reason and domain masks. Bytes 122/124/126 hold saturated omission totals. Flag bit 5 identifies incomplete loss detail. Scope bits cover scalar lease, controller callback, and bounded objects. The extension caps scalar entries at 256, controllers at eight, and loss TLVs at 64. Controller flags distinguish detached packets and mapped timestamps.
 

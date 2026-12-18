@@ -45,8 +45,10 @@ static MENU_PRESENTATIONS: AtomicUsize = AtomicUsize::new(0);
 static TOAST: AtomicBool = AtomicBool::new(false);
 struct Menu {
     selection_state: usize,
+    ledge_held: bool,
 }
 impl Menu {
+    fn reserves_automatic_modes(&self) -> bool { false }
     fn counter_held(&self) -> bool {
         false
     }
@@ -101,6 +103,15 @@ struct PresentationState {
     menu_battle_active: bool,
 }
 impl State {
+    fn reset_reusing_reactions(&mut self) {
+        let mut reactions = std::mem::replace(
+            &mut self.combat.reactions,
+            kirby_assist_core::policies::reaction_rules::Runtime::new(),
+        );
+        reactions.reset();
+        *self = Self::new();
+        self.combat.reactions = reactions;
+    }
     fn cancel(&mut self) {
         self.requested = 0;
         self.owned = 0;
@@ -164,6 +175,7 @@ fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
     state.session_route.observation_sequence = 90;
     state.presentation.settings_menu = Some(Menu {
         selection_state: 42,
+        ledge_held: false,
     });
     state.presentation.menu_fighter_kind = Some(15);
     state.session_route.fighter_kind = Some(15);
@@ -531,7 +543,7 @@ fn match_session_replacement_preserves_only_mapper_discovery_not_fighter_routes(
     let copy = update
         .find("let mapping_index = self.session_route.mapping_index;")
         .unwrap();
-    let reset = update.find("*self = Self::new();").unwrap();
+    let reset = update.find("self.reset_reusing_reactions();").unwrap();
     let restore = update
         .find("self.session_route.mapping_index = mapping_index;")
         .unwrap();
@@ -756,7 +768,7 @@ fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() 
 fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
     let mut state = callback_state::State::new();
-    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX });
+    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
     let roll = Intent { owner: Owner::RollRead, present: true, committed: true };
     let spacing = Intent { owner: Owner::Spacing, present: true, committed: false };
     let safety = Intent { owner: Owner::Safety, present: true, committed: false };
@@ -806,7 +818,7 @@ fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_ticket
     assert_eq!(state.presentation.menu_fighter_kind, Some(15));
     assert!(state.session_route.session.accepts(respawn));
 
-    let source = include_str!("../../../src/live/mapper/admission.rs");
+    let source = include_str!("../../../src/live/mapper.rs");
     assert!(source.find("let session_ticket = live_match_ticket()?").unwrap()
         < source.find("state.publish_reader_route(").unwrap());
     assert!(source.find("state.publish_reader_route(").unwrap()
@@ -878,7 +890,7 @@ fn contended_delivery_is_applied_once_after_the_lock_is_released() {
 #[test]
 fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
     let mut state = callback_state::State::new();
-    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX });
+    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
     let packet = ControllerOutput { owned: 1, requested: 1, stick: Some([1., 0.]), ..ControllerOutput::NONE };
     for winner in [Owner::Spacing, Owner::Defense, Owner::GrabDodge, Owner::Safety] {
         state.survival.guard_output = packet;

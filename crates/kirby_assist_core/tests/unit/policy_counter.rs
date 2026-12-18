@@ -1,4 +1,5 @@
 use super::*;
+use crate::fighters::lucina::{can_request, aim_confirmed, ready};
 
 fn config() -> Config {
     Config {

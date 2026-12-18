@@ -190,8 +190,6 @@ pub(super) fn clear_battle_hud() {
 static MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
 /// Fighter kind requested for cached display publication.
 static REQUESTED_FIGHTER: AtomicI32 = AtomicI32::new(-1);
-/// Selection revision requested for cached display publication.
-static REQUESTED_REVISION: AtomicU64 = AtomicU64::new(0);
 // The installed host supplies its context through this setup callback. Older
 // compatible hosts do not export imgui_get_context_export; importing that
 // optional getter would stop Skyline from loading the entire plugin.

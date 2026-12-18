@@ -13,6 +13,17 @@ fn portable_punctuation_preserves_other_unicode_and_rejects_nul() {
 }
 
 #[test]
+fn source_owned_names_keep_punctuation_and_independent_storage() {
+    let source = "My · recipe → path/name 日本語".to_owned();
+    let cached = copy(&source, false).unwrap().unwrap();
+    assert_eq!(cached.to_str().unwrap(), source);
+    assert_ne!(cached.as_ptr().cast::<u8>(), source.as_ptr());
+    assert!(copy("invalid\0name", false).unwrap().is_none());
+    drop(source);
+    assert_eq!(cached.to_str().unwrap(), "My · recipe → path/name 日本語");
+}
+
+#[test]
 /// Checks empty, Unicode, error, and embedded-NUL line handling and ownership.
 fn copies_empty_unicode_and_error_rows_without_aliasing_sources() {
     let lines = vec![

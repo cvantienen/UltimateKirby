@@ -44,9 +44,9 @@ pub fn defense_horizon(lead_frames: f32, input_delay: f32) -> Option<f32> {
 
 /// Scale a root-relative body estimate without treating size changes as immunity.
 pub fn scaled_body(
-    mut body: crate::fighters::auto_counter::Config,
+    mut body: crate::policies::counter::Config,
     scale: f32,
-) -> Option<crate::fighters::auto_counter::Config> {
+) -> Option<crate::policies::counter::Config> {
     if !(0.01..=10.0).contains(&scale) {
         return None;
     }

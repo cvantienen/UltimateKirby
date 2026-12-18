@@ -28,6 +28,11 @@ pub struct AutomaticLimits {
     pub backup_height: f32,
 }
 impl AutomaticLimits {
+    fn response(self, backup: bool) -> (f32, f32) {
+        if backup { (self.backup, self.backup_height) }
+            else { (self.close, self.shield_height) }
+    }
+
     pub(super) fn reach(self, shielded: bool, startup: Option<f32>) -> simple::Reach {
         simple::Reach {
             range: self.close,
@@ -73,7 +78,7 @@ fn literal_input(action: &Action, buttons: u32, stick: [f32; 2], frames: u8) -> 
     }
 }
 /// Gets backup timing if it is available.
-fn backup_timing(s: &Sequence) -> Option<super::shield_up_b::Timing> {
+fn backup_timing(s: &Sequence) -> Option<simple::Timing> {
     if s.start_delay != 0 || s.timeout < 24 {
         return None;
     }
@@ -89,7 +94,7 @@ fn backup_timing(s: &Sequence) -> Option<super::shield_up_b::Timing> {
     if s.actions().len() != 1 {
         return None;
     }
-    Some(super::shield_up_b::Timing {
+    Some(simple::Timing {
         delivery: frames,
         timeout: s.timeout,
         startup: None,
@@ -111,7 +116,7 @@ struct Sample<'a> {
     config: AutomaticConfig<'a>,
 }
 impl Sample<'_> {
-    fn backup_timing(&self) -> Option<super::shield_up_b::Timing> {
+    fn backup_timing(&self) -> Option<simple::Timing> {
         self.config.backup.and_then(backup_timing)
     }
 }
@@ -307,15 +312,19 @@ impl OutOfShield {
         filtered
     }
 
+    /// Delivery receipts keep their locked target even when a fresh recipe
+    /// would no longer admit it; only unsent inputs use filtered observations.
+    fn recipe_admission<'a>(f: &Sample<'a>, pending: bool, backup: bool) -> Option<Sample<'a>> {
+        if pending { return None; }
+        let sequence = (if backup { f.config.backup } else { f.config.shield_grab })?;
+        let (range, height) = f.limits.response(backup);
+        Some(Self::recipe_sample(f, sequence, range, height))
+    }
+
     /// Samples the configured grab.
     fn sample_configured_grab(&mut self, f: &Sample) -> ControllerOutput {
-        let filtered;
-        let f = if !self.simple.delivery_pending() {
-            if let Some(sequence) = f.config.shield_grab {
-                filtered = Self::recipe_sample(f, sequence, f.limits.close, f.limits.shield_height);
-                &filtered
-            } else { f }
-        } else { f };
+        let filtered = Self::recipe_admission(f, self.simple.delivery_pending(), false);
+        let f = filtered.as_ref().unwrap_or(f);
         self.simple.sample(
             f.allowed,
             f.c,
@@ -333,16 +342,11 @@ impl OutOfShield {
 
     /// Runs the backup.
     fn run_backup(&mut self, f: &Sample, allowed: bool, c: Context) -> ControllerOutput {
-        let filtered;
-        let f = if !self.shield_up_b.receipt_pending() {
-            if let Some(sequence) = f.config.backup {
-                filtered = Self::recipe_sample(f, sequence, f.limits.backup, f.limits.backup_height);
-                &filtered
-            } else { f }
-        } else { f };
+        let filtered = Self::recipe_admission(f, self.shield_up_b.receipt_pending(), true);
+        let f = filtered.as_ref().unwrap_or(f);
         let mut timing = f
             .backup_timing()
-            .unwrap_or_else(super::shield_up_b::Timing::fallback);
+            .unwrap_or_else(simple::Timing::fallback);
         timing.startup = if let Some(sequence) = f.config.backup {
             let contact = super::Contact::recipe(
                 sequence, c.kind, f.startup, f.context.sequence_input_delay,
@@ -410,9 +414,7 @@ impl OutOfShield {
         let enemy = super::locked_enemy(self.response.target(), f.follow, &f.targets);
         if let Some(contact) = self.configured_contact {
             self.configured_clock.advance_pause(f.context, enemy, 3600);
-            let (range, height) = if self.configured_backup {
-                (f.limits.backup, f.limits.backup_height)
-            } else { (f.limits.close, f.limits.shield_height) };
+            let (range, height) = f.limits.response(self.configured_backup);
             if !f.allowed || f.c.threatened
                 || self.configured_clock.expired
                 || !enemy.is_some_and(|e| contact.valid(f.c, f.context, e, range, height,
@@ -517,8 +519,7 @@ impl OutOfShield {
             return ControllerOutput::default();
         };
         let contact = super::Contact::reaction_recipe(&sequence, f.c.kind, f.startup, f.context, enemy);
-        let (range, height) = if backup { (f.limits.backup, f.limits.backup_height) }
-            else { (f.limits.close, f.limits.shield_height) };
+        let (range, height) = f.limits.response(backup);
         if !contact.valid(f.c, f.context, enemy, range, height, 0., false) {
             self.cancel_pending();
             return ControllerOutput::default();
@@ -568,8 +569,7 @@ impl OutOfShield {
             return true;
         }
         let Some(contact) = self.configured_contact else { return true; };
-        let (range, height) = if self.configured_backup { (f.limits.backup, f.limits.backup_height) }
-            else { (f.limits.close, f.limits.shield_height) };
+        let (range, height) = f.limits.response(self.configured_backup);
         if !enemy.is_some_and(|e| contact.valid(f.c, f.context, e, range, height, 0., true)) {
             return false;
         }

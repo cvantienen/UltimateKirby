@@ -1,9 +1,12 @@
 #![allow(dead_code)]
 
+fn detail_stride() -> u64 { u64::from(kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE) }
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 #[path = "../../../src/game_reader/recording.rs"]
 mod recording;
+#[path = "../../../src/game_reader/frame_clock.rs"]
+mod frame_clock;
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
 #[path = "../../../src/game_reader/local_packets.rs"]
@@ -119,7 +122,7 @@ fn generation_rollover_seals_existing_recording_and_reports_skipped_match() {
 #[test]
 fn update_holes_and_post_truncation_callbacks_are_counted_once() {
     let now = Instant::now();
-    let mut state = state(now, HEADER_LEN + 74);
+    let mut state = state(now, HEADER_LEN + 82);
     state.observe(sample(now, 1, 1), now);
     state.observe(sample(now, 1, 4), now);
     state.observe(sample(now, 1, 5), now);
@@ -134,7 +137,7 @@ fn update_holes_and_post_truncation_callbacks_are_counted_once() {
 #[test]
 fn authoritative_result_is_saved_with_ties_even_after_truncation() {
     let now = Instant::now();
-    let mut state = state(now, HEADER_LEN + 37);
+    let mut state = state(now, HEADER_LEN + 41);
     state.observe(sample(now, 1, 1), now);
     state.observe(sample(now, 1, 2), now);
     state.result(recording::MatchResult { winners: 0b10000100 });
@@ -191,7 +194,7 @@ fn skipped_battle_cannot_finalize_an_earlier_interrupted_match() {
 #[test]
 fn capture_retries_transient_rejections_but_suspends_after_truncation() {
     let now = Instant::now();
-    let mut state = state(now, HEADER_LEN + 37);
+    let mut state = state(now, HEADER_LEN + 41);
     let first = sample(now, 1, 1);
     state.observe(first, now);
     assert_eq!(state.capture_action(&first), recorder::CaptureAction::Enrich);
@@ -216,7 +219,7 @@ fn late_verified_result_refines_interrupted_recording() {
 #[test]
 fn full_buffer_does_not_restart_before_verified_end() {
     let now = Instant::now();
-    let mut state = state(now, HEADER_LEN + 37);
+    let mut state = state(now, HEADER_LEN + 41);
     state.observe(sample(now, 7, 1), now);
     state.observe(sample(now, 7, 2), now);
     assert!(!state.status().recording);
@@ -392,7 +395,7 @@ fn readable_save_names_handle_calendar_dates_without_sequence_suffixes() {
 
 #[test]
 fn filename_collision_preserves_saved_recording_and_uses_timestamp_precision() {
-    let directory = std::env::temp_dir().join(format!("kirby-battle-collision-test-{}", std::process::id()));
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(format!("kirby-battle-collision-test-{}", std::process::id()));
     assert!(!directory.exists());
     let stamp = Duration::from_millis(1_704_067_200_123);
     let path = directory.to_str().unwrap();
@@ -407,16 +410,16 @@ fn filename_collision_preserves_saved_recording_and_uses_timestamp_precision() {
 
 #[test]
 fn interrupted_save_cleans_only_its_own_temporary_files_on_idle_retry() {
-    let dir = std::env::temp_dir().join(format!("kirby-save-retry-{}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(format!("kirby-save-retry-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.to_str().unwrap();
     let name = recorder::filename(Duration::ZERO, false);
-    let pending = dir.join(format!("{name}.quality.txt.tmp"));
+    let pending = dir.join(format!("{name}.tmp"));
     let unrelated = dir.join("unrelated.tmp");
     std::fs::write(&unrelated, b"keep").unwrap();
     let mut unfinished = Vec::new();
     let mut save = |active: &dyn Fn() -> bool| {
-        recorder::save_files(path, b"match", None, Some("summary"), &mut unfinished, active, Duration::ZERO)
+        recorder::save_files(path, b"match", None, &mut unfinished, active, Duration::ZERO)
     };
     assert!(matches!(save(&|| pending.exists()), Err(SaveError::Active)));
     assert!(matches!(save(&|| true), Err(SaveError::Active)));
@@ -433,7 +436,7 @@ fn interrupted_save_cleans_only_its_own_temporary_files_on_idle_retry() {
 
 #[test]
 fn sd_worker_writes_exact_bytes_and_active_gate_creates_no_files() {
-    let directory = std::env::temp_dir().join(format!("kirby-battle-save-test-{}", std::process::id()));
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(format!("kirby-battle-save-test-{}", std::process::id()));
     assert!(!directory.exists());
     let path = directory.to_str().unwrap();
     assert!(matches!(recorder::save_to(path, b"record", || true), Err(SaveError::Active)));
@@ -587,7 +590,7 @@ fn quality_tracks_observation_timing_without_inventing_simulation_frames() {
 }
 
 #[test]
-fn retained_capture_names_the_binary_and_quality_report_together() {
+fn retained_capture_saves_self_contained_binary() {
     let now = Instant::now();
     let mut state = state(now, 4096);
     let mut observation = sample(now, 12, 1);
@@ -600,12 +603,13 @@ fn retained_capture_names_the_binary_and_quality_report_together() {
     assert_eq!(quality.stage, Some(42));
     assert_eq!(quality.used_bytes, buffer.bytes().len());
     assert_eq!(quality.capacity, 4096);
-    let directory = std::env::temp_dir().join(format!("kirby-descriptive-save-{}", std::process::id()));
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(format!("kirby-descriptive-save-{}", std::process::id()));
     let name = recorder::save_files(directory.to_str().unwrap(), buffer.bytes(), Some(quality),
-        Some("verified"), &mut Vec::new(), || false, Duration::ZERO).map_err(|_| "save failed").unwrap();
+        &mut Vec::new(), || false, Duration::ZERO).map_err(|_| "save failed").unwrap();
     assert_eq!(&*name, "battle_1970-01-01_00-00-00_UTC_match-12_stage-42_0m00s_ended.bin");
     assert_eq!(std::fs::read(directory.join(&*name)).unwrap(), buffer.bytes());
-    assert_eq!(std::fs::read_to_string(directory.join(format!("{name}.quality.txt"))).unwrap(), "verified");
+    assert!(!directory.join(format!("{name}.quality.txt")).exists());
+    assert_eq!(u64::from_le_bytes(buffer.bytes()[128..136].try_into().unwrap()), 1);
     std::fs::remove_dir_all(directory).unwrap();
 }
 
@@ -619,7 +623,6 @@ thread_local! {
     static PACKET: std::cell::Cell<Option<LocalPacket>> = const { std::cell::Cell::new(None) };
     static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
-fn recording_pulse(from_mapper: bool) -> Option<(sampling::MatchSample, u32)> { assert!(from_mapper); None }
 fn recording_packet_fence() -> Option<(u64, u64)> { CAPTURE_GENERATION.get() }
 fn local_packet(packet: LocalPacket) { PACKET.set(Some(packet)); }
 fn local_packet_dropped() { LOST.set(true); }

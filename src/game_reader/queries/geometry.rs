@@ -90,16 +90,16 @@ pub unsafe fn copied_attack_geometry(
     use_secondary_slot: bool,
 ) -> Option<native::AttackGeometry> {
     let Some(before) = permit() else {
-        cached::unavailable();
+        reader::unavailable();
         return None;
     };
     let epoch = CACHE.with(|cache| cache.borrow().epoch);
     let Some(id) = admitted_object(object) else {
-        cached::unavailable();
+        reader::unavailable();
         return None;
     };
     if permit() != Some(before) || CACHE.with(|cache| cache.borrow().epoch) != epoch {
-        cached::unavailable();
+        reader::unavailable();
         return None;
     }
     let found = COPIED_ATTACKS.with(|entries| {
@@ -117,7 +117,7 @@ pub unsafe fn copied_attack_geometry(
     }
     if !acquire_geometry(false) {
         if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            cached::unavailable();
+            reader::unavailable();
         }
         return None;
     }
@@ -153,7 +153,7 @@ pub unsafe fn copied_attack_geometry(
     }
     observe_geometry(detail);
     if !valid {
-        cached::unavailable();
+        reader::unavailable();
         return None;
     }
     COPIED_ATTACKS.with(|entries| {
@@ -184,11 +184,11 @@ pub unsafe fn joint_position(
     apply_transform: bool,
 ) {
     if world_position.is_null() || !world_position.is_aligned() {
-        cached::unavailable();
+        reader::unavailable();
         return;
     }
     if local_offset.is_null() || !local_offset.is_aligned() {
-        cached::unavailable();
+        reader::unavailable();
         world_position.write(invalid_vector());
         return;
     }
@@ -200,7 +200,7 @@ pub unsafe fn joint_position(
         || permit() != before
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
     {
-        cached::unavailable();
+        reader::unavailable();
         world_position.write(invalid_vector());
         return;
     }
@@ -210,7 +210,7 @@ pub unsafe fn joint_position(
         z: (*local_offset).z,
     };
     if ![offset.x, offset.y, offset.z].iter().all(|v| v.is_finite()) {
-        cached::unavailable();
+        reader::unavailable();
         world_position.write(invalid_vector());
         return;
     }
@@ -235,7 +235,7 @@ pub unsafe fn joint_position(
     }
     if !acquire_geometry(true) {
         if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            cached::unavailable();
+            reader::unavailable();
         }
         world_position.write(invalid_vector());
         return;
@@ -247,7 +247,7 @@ pub unsafe fn joint_position(
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
         || ![result.x, result.y, result.z].iter().all(|v| v.is_finite())
     {
-        cached::unavailable();
+        reader::unavailable();
         result = invalid_vector();
     }
     if let (Some(id), Some((_, update, _, _))) = (id, before) {
@@ -286,11 +286,11 @@ pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
         || permit() != before
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
     {
-        cached::unavailable();
+        reader::unavailable();
         return invalid_vector();
     }
     if !acquire_read(None) {
-        cached::unavailable();
+        reader::unavailable();
         return invalid_vector();
     }
     let result = native::cliff_position(object);
@@ -304,7 +304,7 @@ pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
         observe_geometry(detail);
     }
     if !valid || ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
-        cached::unavailable();
+        reader::unavailable();
         return invalid_vector();
     }
     result
@@ -324,7 +324,7 @@ pub unsafe fn ray_check(
         || displacement.is_null()
         || !displacement.is_aligned()
     {
-        cached::unavailable();
+        reader::unavailable();
         return 0;
     }
     let origin = native::Vector2 {
@@ -337,7 +337,7 @@ pub unsafe fn ray_check(
     };
     let coordinates = [origin.x, origin.y, displacement.x, displacement.y];
     if !coordinates.iter().all(|v| v.is_finite()) {
-        cached::unavailable();
+        reader::unavailable();
         return 0;
     }
     let args = [
@@ -356,7 +356,7 @@ pub unsafe fn ray_check(
 /// `point` must point to a readable native-layout vector for this call.
 pub unsafe fn check_dead_area(point: *const native::Vector3) -> i32 {
     if permit().is_none() || point.is_null() || !point.is_aligned() {
-        cached::unavailable();
+        reader::unavailable();
         return -1;
     }
     let point = native::Vector3 {
@@ -365,7 +365,7 @@ pub unsafe fn check_dead_area(point: *const native::Vector3) -> i32 {
         z: (*point).z,
     };
     if ![point.x, point.y, point.z].iter().all(|v| v.is_finite()) {
-        cached::unavailable();
+        reader::unavailable();
         return -1;
     }
     let args = [

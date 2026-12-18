@@ -227,11 +227,11 @@ unsafe fn page_strip(view: &Snapshot, scale: f32) -> ImVec2_c {
         for (index, label) in labels.iter().enumerate() {
             if index % columns as usize == 0 { igTableNextRow(0 as _, 0.0); }
             igTableNextColumn();
-            style::design::tab(label, active == index, scale, accent(view));
+            style::tab(label, active == index, scale, accent(view));
         }
         igTableNextColumn();
         anchor = igGetCursorScreenPos();
-        style::design::tab(c"Actions", view.command_cursor.is_some(), scale, accent(view));
+        style::tab(c"Actions", view.command_cursor.is_some(), scale, accent(view));
         igEndTable();
     }
     anchor.y += igGetTextLineHeightWithSpacing() + 4.0 * scale;
@@ -290,7 +290,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 6.0 * scale, 5.0 * scale);
     push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 2.0 * scale);
     push_style_spacing(ImGuiStyleVar_FramePadding as _, 4.0 * scale, 2.0 * scale);
-    style::design::push_theme(accent(view), scale);
+    style::push_theme(accent(view), scale);
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
     position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
@@ -320,7 +320,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         draw_card_contents(view, display, scale, log.as_deref());
     }
     igEnd();
-    style::design::pop_theme();
+    style::pop_theme();
     igPopStyleVar(5);
     igPopStyleColor(8);
     igPopFont();
@@ -328,9 +328,9 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
 
 unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) -> f32 {
     if value.enabled.is_some() {
-        return style::design::toggle_height(&value.label, (width - 8.0 * scale).max(1.0));
+        return style::toggle_height(&value.label, (width - 8.0 * scale).max(1.0));
     }
-    style::design::choice_height(&value.label, &value.value, width, scale)
+    style::choice_height(&value.label, &value.value, width, scale)
 }
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
@@ -364,7 +364,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
     igEndChild();
     if footer > 0.0 {
         igSeparator();
-        style::design::inline_text(controls, width, palette::muted());
+        style::inline_text(controls, width, palette::muted());
     }
     if view.command_cursor.is_some() {
         draw_commands(view, display, action_anchor, scale);
@@ -392,7 +392,7 @@ unsafe fn draw_commands(view: &Snapshot, display: ImVec2_c, anchor: ImVec2_c, sc
                 let focused = view.command_cursor == Some(index);
                 let start = igGetCursorScreenPos().y;
                 igPushID_Int(index as i32);
-                style::design::list_item(label, focused, scale, accent(view));
+                style::list_item(label, focused, scale, accent(view));
                 igPopID();
                 if focused { keep_focus_visible(start); }
             }
@@ -728,7 +728,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 let selected = browsing && value.row == view.row && view.focus.is_none();
                 let row_start = igGetCursorScreenPos().y;
                 igPushID_Int(value.row as i32);
-                style::design::choice(
+                style::choice(
                     &value.label, &value.value, value.enabled,
                     false, selected, scale, accent(view),
                 );
@@ -753,41 +753,30 @@ unsafe fn widget_inset(view: &Snapshot, index: usize, scale: f32) -> f32 {
 }
 
 unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
-    let line = &view.body[index];
-    let inline = measure_text(line, f32::MAX).x <= width;
-    let mut row_height = measure_text(line, width).y;
-    if !inline {
-        if let Some(details) = view.body_details.get(index) {
-            row_height = details
-                .iter()
-                .map(|detail| {
-                    let value = measure_text(&detail.value, width);
-                    detail.label.as_ref().map_or(value.y, |label| {
-                        let label = measure_text(label, width);
-                        if label.x + value.x + 6.0 <= width {
-                            label.y.max(value.y)
-                        } else {
-                            label.y + value.y + 2.0 * scale
-                        }
-                    }) + 2.0 * scale
-                })
-                .sum();
-        }
-    }
     match view.body_widgets.get(index) {
-        Some(view::PanelWidget::Choice { label, value }) => {
-            row_height = style::design::choice_height(label, value, width, scale);
-        }
-        Some(view::PanelWidget::Field { label, value }) => {
-            row_height = style::design::field_height(label, value, width, scale);
-        }
-        Some(view::PanelWidget::Action { label }) => {
-            row_height = style::design::button_height(label, width, scale);
-        }
-        Some(view::PanelWidget::Toggle { label, .. }) => {
-            row_height = style::design::toggle_height(label, width);
-        }
+        Some(view::PanelWidget::Choice { label, value }) =>
+            return style::choice_height(label, value, width, scale),
+        Some(view::PanelWidget::Field { label, value }) =>
+            return style::field_height(label, value, width, scale),
+        Some(view::PanelWidget::Action { label }) =>
+            return style::button_height(label, width, scale),
+        Some(view::PanelWidget::Toggle { label, .. }) =>
+            return style::toggle_height(label, width),
         _ => {}
+    }
+    let line = &view.body[index];
+    let mut row_height = measure_text(line, width).y;
+    if measure_text(line, f32::MAX).x > width {
+        if let Some(details) = view.body_details.get(index) {
+            row_height = details.iter().map(|detail| {
+                let value = measure_text(&detail.value, width);
+                detail.label.as_ref().map_or(value.y, |label| {
+                    let label = measure_text(label, width);
+                    if label.x + value.x + 6.0 <= width { label.y.max(value.y) }
+                    else { label.y + value.y + 2.0 * scale }
+                }) + 2.0 * scale
+            }).sum();
+        }
     }
     row_height
 }
@@ -838,7 +827,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
                 view.body_widgets.get(index),
                 Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })
             ) {
-                style::design::surface(
+                style::surface(
                     row_height,
                     scale,
                     if action {
@@ -867,13 +856,13 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
                     view::PanelWidget::Choice { label, value }
                     | view::PanelWidget::Field { label, value },
                 ) => {
-                    style::design::choice(label, value, None, false, focused, scale, accent(view));
+                    style::choice(label, value, None, false, focused, scale, accent(view));
                 }
                 Some(view::PanelWidget::Action { label }) => {
-                    style::design::button(label, focused, scale, palette::action());
+                    style::button(label, focused, scale, palette::action());
                 }
                 Some(view::PanelWidget::Toggle { label, enabled }) => {
-                    style::design::toggle(label, *enabled, width)
+                    style::toggle(label, *enabled, width)
                 }
                 _ => {
                     if let Some(details) = view.body_details.get(index) {
@@ -934,7 +923,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
             palette::muted()
         },
     );
-    style::design::push_theme(palette::success(), scale);
+    style::push_theme(palette::success(), scale);
     if igBegin(
         c"##kirby_assist_master".as_ptr(),
         std::ptr::null_mut(),
@@ -947,7 +936,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
         });
     }
     igEnd();
-    style::design::pop_theme();
+    style::pop_theme();
     igPopStyleColor(2);
     igPopStyleVar(2);
     igPopFont();

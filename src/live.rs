@@ -302,6 +302,8 @@ unsafe fn map_controls(
     }
     let timing = CONFIG.get().is_some_and(|config| config.decision_trace_enabled)
         .then(Instant::now);
+    let mut reader = game::Reader::new();
+    game::recording_pulse(true, &mut reader);
     let capture = game::controller_capture::begin(wrapper, index, output);
     if passive_execution() {
         static FIRST_CALL: AtomicBool = AtomicBool::new(false);
@@ -326,7 +328,7 @@ unsafe fn map_controls(
         let sample = if RUNTIME_ENABLED.load(Ordering::Acquire)
             && CONFIG.get().is_some_and(|config| config.controls.enabled)
         {
-            game::sample_mapper(wrapper, index, capture.baseline.as_ref())
+            game::sample_mapper(wrapper, index, &mut reader)
         } else {
             None
         };
@@ -419,7 +421,9 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if CONFIG.get().is_some_and(|config| !startup_systems(config).2) {
         MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
     }
-    let _ = game::recording_pulse(false);
+    if game::recording_enabled() {
+        game::recording_pulse(false, &mut game::Reader::new());
+    }
     observe_master_presence(object);
     if first_fighter {
         println!("[kirby_assist] boot: presence observation returned");
@@ -588,6 +592,8 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     let live = live && battle_ready && config.controls.enabled;
     let recording = recording && battle_ready && config.battle_log_enabled;
     DIAGNOSTIC_LIVE_EXECUTION.store(live, Ordering::Release);
+    #[cfg(not(test))]
+    if live || recording { game::init_counter(); }
     if battle_ready {
         println!("[kirby_assist] startup: common loaded; command hook installation begin");
         skyline::install_hook!(observe_commands);

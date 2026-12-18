@@ -174,8 +174,8 @@ fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
         status: crate::fighters::native_states::status::ATTACK, actionable_in: Some(8.),
         ..Default::default() };
     let lc = GameplayContext { motion_kind: 1, motion_rate: 1., ..lc };
-    let timing = super::shield_up_b::Timing { delivery: 4, timeout: 120, startup: Some(7.) };
-    let mut backup = super::shield_up_b::ShieldUpB::new();
+    let timing = super::simple::Timing { delivery: 4, timeout: 120, startup: Some(7.) };
+    let mut backup = super::simple::ShieldUpB::new();
     for rejected in [Opponent { actionable_in: Some(7.), ..e }, Opponent { velocity: [2., 0.], ..e }] {
         assert_eq!(backup.sample(true, c, lc, [None; 8], Some(rejected), 10., 10., timing).owned, 0);
     }
@@ -183,6 +183,44 @@ fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
     backup.mapped(1, e.id);
     assert_eq!(backup.sample(true, c, lc, [None; 8], Some(Opponent { actionable_in: Some(0.), ..e }), 10., 10., timing).owned, 0);
     assert!(backup.receipt_pending());
+}
+
+#[test]
+fn immediate_responses_share_readiness_but_preserve_takeover_receipts() {
+    use crate::fighters::native_states::{situation, status};
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: status::GUARD, shield_ready: true,
+        can_grab: true, can_jump: true, can_up_special: true, threatened: false,
+        motion: 1, frame: 0., rate: 1., stopped: false, position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, situation: situation::GROUND,
+        motion_kind: 1, motion_rate: 1., ..Default::default() };
+    let enemy = Opponent { id: 2, vulnerable: true, vulnerable_in: Some(0.),
+        position: [5., 0.], status: status::ATTACK, actionable_in: Some(30.),
+        ..Default::default() };
+    let reach = super::simple::Reach { range: 10., height: 10., startup: Some(7.), shielded: true };
+    let timing = super::simple::Timing { delivery: 4, timeout: 120, startup: Some(7.) };
+    for (actor, gameplay) in [
+        (Context { grounded: false, ..c }, lc),
+        (Context { stopped: true, ..c }, lc),
+        (Context { shield_ready: false, ..c }, lc),
+        (Context { status: status::GUARD_DAMAGE, ..c }, lc),
+        (c, GameplayContext { stopped: true, ..lc }),
+    ] {
+        assert_eq!(super::simple::Grab::new().sample(
+            true, actor, gameplay, [None; 8], Some(enemy), reach).owned, 0);
+        assert_eq!(super::simple::ShieldUpB::new().sample(
+            true, actor, gameplay, [None; 8], Some(enemy), 10., 10., timing).owned, 0);
+    }
+    let mut grab = super::simple::Grab::new();
+    let mut up_b = super::simple::ShieldUpB::new();
+    assert_ne!(grab.sample(true, c, lc, [None; 8], Some(enemy), reach).owned, 0);
+    assert_ne!(up_b.sample(true, c, lc, [None; 8], Some(enemy), 10., 10., timing).owned, 0);
+    grab.mapped_grab(enemy.id);
+    up_b.mapped(1, enemy.id);
+    assert_eq!(grab.sample(false, c, lc, [None; 8], Some(enemy), reach).owned, 0);
+    assert!(grab.delivery_pending());
+    assert_eq!(up_b.sample(false, c, lc, [None; 8], Some(enemy), 10., 10., timing).owned, 0);
+    assert!(!up_b.receipt_pending());
 }
 
 #[test]

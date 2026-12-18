@@ -3,15 +3,13 @@
 //! Plain English: This module safely adds assistance to controller input, then
 //! restores the player's physical input data.
 use super::*;
-mod admission;
 mod delivery;
+mod standalone_menu;
 mod manual_tools;
 mod overlay;
 mod physical_menu;
 mod proposals;
 
-use admission::{pass_monitor_chord, MapperAdmission};
-pub(super) use admission::prepare_standalone_menu;
 use delivery::{finish_mapper_overlay, flush_delivery, plan_delivery_feedback, MapperDeliveryFeedback};
 use manual_tools::{sample_tools, DamageStickSample, PostureSample, ToolSamples};
 use overlay::{apply_manual_overlay, commit_overlay, compose_native_request};
@@ -20,6 +18,8 @@ use physical_menu::{
 };
 use proposals::{arbitrate_owner, poll_gate, Arbitration, PollGate};
 
+use standalone_menu::{enter_training_passthrough, pass_monitor_chord};
+pub(super) use standalone_menu::prepare_standalone_menu;
 use kirby_assist_core::manual_controls::ManualFrame;
 use kirby_assist_core::shared::reliability::{ActionPhase, ClockDomain, DecisionRecord, Rejection};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A, MAPPER_B};
@@ -36,6 +36,15 @@ pub(super) struct MapperPreparation {
     feedback: MapperDeliveryFeedback,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
     decision: Option<DecisionRecord>,
+}
+
+impl MapperPreparation {
+    /// Roll back a prepared report before falling back to physical/menu input.
+    unsafe fn restore_physical(&mut self) {
+        if let Some(saved) = self.restore.take() {
+            saved.restore();
+        }
+    }
 }
 
 pub(super) enum Poll {
@@ -87,12 +96,12 @@ pub(super) unsafe fn prepare_poll(
     let Some(slot) = flush_delivery() else {
         return menu();
     };
-    let Some(admission) = admission::admit_mapper_callback(wrapper, index) else {
+    let Some(admission) = admit_mapper_callback(wrapper, index) else {
         return menu();
     };
     let training_mode = game::is_training_mode();
     if training_mode
-        && admission::enter_training_passthrough(admission.controller, admission.config, index)
+        && enter_training_passthrough(admission.controller, admission.config, index)
     {
         return Poll::Pass;
     }
@@ -108,15 +117,11 @@ pub(super) unsafe fn prepare_poll(
         return Poll::Pass;
     };
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        if let Some(saved) = prep.restore.take() {
-            saved.restore();
-        }
+        prep.restore_physical();
         return Poll::Pass;
     }
     if prep.restore.is_none() || !feature_activity_allowed() || !game::complete() {
-        if let Some(saved) = prep.restore.take() {
-            saved.restore();
-        }
+        prep.restore_physical();
         let reserved = prep.menu_consumed;
         return controller::consume_menu_input(admission.controller, reserved)
             .map_or(Poll::Pass, Poll::Menu);
@@ -252,4 +257,68 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     if prep.restore.is_none() {
         state.cancel();
     }
+}
+
+/// The validated controller, startup settings, and session for an admitted poll.
+#[derive(Clone, Copy)]
+pub(super) struct MapperAdmission {
+    pub(super) config: &'static Config,
+    pub(super) controller: *mut controller::Controller,
+    pub(super) master_ready_go: Option<bool>,
+    pub(super) session_ticket: SessionTicket,
+}
+/// Admits the mapper callback for the specified controller, returning the admission state if successful.
+/// Validates enabled configuration, controller identity, live session, and route.
+/// # Safety
+/// `wrapper` must be a live mapper wrapper matching the pinned native layout.
+pub(super) unsafe fn admit_mapper_callback(
+    wrapper: *mut c_void,
+    index: i32,
+) -> Option<MapperAdmission> {
+    let config = CONFIG.get().map(Box::as_ref)?;
+    if !config.controls.enabled {
+        return None;
+    }
+
+    // Keep the read-only battle gate and bounded menu maintenance active in
+    // vanilla passthrough, before any mapper state lock. Only the selected
+    // controller refreshes the master match lock.
+    let selected = selected_controller(wrapper, index, config.player_index).map(|controller| {
+        let ready = observations::battle_menu_ready_go();
+        settings_menu::observe_scene(ready, game::is_training_mode());
+        refresh_master_match_lock(ready);
+        (controller, ready)
+    });
+    // Only the configured physical controller may establish participation.
+    let (controller, master_ready_go) = selected?;
+    settings_menu::poll_maintenance();
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        return None;
+    }
+    if controller::connected(controller) == 0 {
+        runtime::suspend_participation();
+        return None;
+    }
+    let session_ticket = live_match_ticket()?;
+    // The menu runs before policy evaluation. Bind it to this poll's
+    // verified fighter, including the first poll after a respawn or swap.
+    let (local, kind) = game::with_current(|sample, now| {
+        let fighter = sample.fighter(sample.local, now)?;
+        fighter.has_combat_state().then_some((fighter.id, fighter.kind))
+    })??;
+    {
+        let mut state = STATE.try_lock().ok()?;
+        if !state.publish_reader_route(index, session_ticket, local, kind, Instant::now()) {
+            return None;
+        }
+    }
+    if !runtime::admit_selected_route(index) {
+        return None;
+    }
+    Some(MapperAdmission {
+        config,
+        controller,
+        master_ready_go,
+        session_ticket,
+    })
 }

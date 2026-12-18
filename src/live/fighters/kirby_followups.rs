@@ -162,9 +162,10 @@ pub(super) fn fair_context(
     hit_window: bool,
     hit: impl FnOnce() -> bool,
 ) -> FairContext {
+    let kirby = is_kirby(observation.kind);
     FairContext {
         object: observation.object,
-        kirby: is_kirby(observation.kind),
+        kirby,
         status: observation.status,
         motion: observation.motion,
         frame: observation.frame,
@@ -172,7 +173,7 @@ pub(super) fn fair_context(
         grounded: observation.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
         stopped: observation.stopped,
         facing: observation.facing,
-        hit_now: is_kirby(observation.kind) && hit_window && hit(),
+        hit_now: kirby && hit_window && hit(),
     }
 }
 

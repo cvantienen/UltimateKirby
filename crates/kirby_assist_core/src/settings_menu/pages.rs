@@ -281,7 +281,7 @@ impl MenuSelection {
             return crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, index);
         }
         match row {
-            MenuRow::AutoCounter => crate::fighters::auto_counter::supports(self.y_fighter_kind),
+            MenuRow::AutoCounter => crate::fighters::lucina::supports(self.y_fighter_kind),
             MenuRow::IdleCrouch => crate::config::button_bindings::Mode::IdleCrouch.supports(self.y_fighter_kind),
             MenuRow::ComboAssist => {
                 use crate::shared::controller::fighter_capabilities::{supports, Capability};

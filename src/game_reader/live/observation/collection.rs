@@ -85,9 +85,9 @@ pub(super) type ReflectObservation = (
     Option<kirby_assist_core::fighters::game_and_watch::Threat>,
 );
 pub(super) type CounterObservation = (
-    kirby_assist_core::fighters::auto_counter::Config,
-    kirby_assist_core::fighters::auto_counter::Context,
-    Option<kirby_assist_core::fighters::auto_counter::Threat>,
+    kirby_assist_core::policies::counter::Config,
+    kirby_assist_core::policies::counter::Context,
+    Option<kirby_assist_core::policies::counter::Threat>,
 );
 
 /// Collects every native fact the policies need, in the order the native reads
@@ -239,7 +239,8 @@ pub(super) unsafe fn collect_spacing(
         4. + p.own.configured.sequence_input_delay,
         spacing_config.engagement_range, spacing_config.engagement_height);
     let target = ranked.map(|(enemy, _)| enemy);
-    let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
+    let spatial = p.spatial_context();
+    let position = spatial.position;
     let recovery_remaining = airborne_reaction_remaining(p);
     let recovering = kirby_assist_core::fighters::native_states::airborne_damage_input(
         p.own.native.status, p.own.native.situation, recovery_remaining,
@@ -273,9 +274,7 @@ pub(super) unsafe fn collect_spacing(
             || game::cancel_enabled(p.object));
     let mut context = GameplayContext {
         held: true,
-        position,
-        facing: p.reads.facing(p.object),
-        velocity: [p.reads.speed_x(p.object), p.reads.speed_y(p.object)],
+
         air_physics: (available && p.own.native.situation
             == kirby_assist_core::fighters::native_states::situation::AIR)
             .then(|| p.reads.air_physics(p.object, false)).flatten(),
@@ -309,7 +308,7 @@ pub(super) unsafe fn collect_spacing(
                 p.object,
                 kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_AIR,
             ),
-        ..p.own.gameplay_context()
+        ..spatial
     };
     if context.situation == kirby_assist_core::fighters::native_states::situation::AIR
         && (context.can_control || context.can_air_attack)
@@ -412,8 +411,9 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
             } else {
                 ([None; 8], None)
             };
-        let position = [reads.pos_x(object), reads.pos_y(object)];
-        let velocity = [reads.speed_x(object), reads.speed_y(object)];
+        let spatial = p.spatial_context();
+        let position = spatial.position;
+        let velocity = spatial.velocity;
         let rule_needs_ground = rule_needs_ground_observation(
             rules_ground,
             rule_target.is_some() || oos_target.is_some(),
@@ -436,9 +436,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
                     && targets.iter().any(Option::is_some)
                     && game::transition_enabled(object,
                         kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON),
-                position,
-                velocity,
-                facing: reads.facing(object),
+
                 previous_status: reads
                     .previous_status(object, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
                 // Only admit a new grounded Up-B reaction when the native game
@@ -470,7 +468,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
                     [false; 2]
                 },
                 status: if watch_reactions || watch_shield_punish { action_status } else { assessment.status },
-                ..own.gameplay_context()
+                ..spatial
             },
             targets,
             follow,

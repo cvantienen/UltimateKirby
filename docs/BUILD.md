@@ -1,6 +1,6 @@
 # Build and release
 
-Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static shim. The shim defaults to `lib/libimgui_smash.a`. Set `IMGUI_SMASH_LIB_DIR` to select its directory.
+Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static shim. The build links the shim from `lib/libimgui_smash.a`.
 
 | Task | Local command |
 | --- | --- |

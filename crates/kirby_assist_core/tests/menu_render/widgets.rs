@@ -81,8 +81,8 @@ fn custom_widgets_register_terminal_cursor_before_ending_native_containers() {
             igBeginTable(c"##cell".as_ptr(), 1, 0, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
             igTableNextColumn();
             match kind {
-                "button" => style::design::button(c"Open", true, 1.0, style::palette::focus()),
-                _ => style::design::choice(
+                "button" => style::button(c"Open", true, 1.0, style::palette::focus()),
+                _ => style::choice(
                     c"Name",
                     c"Recipe / name",
                     None,
@@ -137,6 +137,23 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
 }
 
 #[test]
+fn typed_rows_do_not_duplicate_text_fragments() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    assert_eq!(snapshot.body_details.len(), snapshot.body_widgets.len());
+    for (widget, fragments) in snapshot.body_widgets.iter().zip(&snapshot.body_details) {
+        if !matches!(widget, view::PanelWidget::Text) {
+            assert!(fragments.is_empty());
+        }
+    }
+    render_default(&snapshot, 1280.0, 720.0);
+    TRACE.with(|trace| assert!(trace.borrow().text.iter().any(|text| text.contains("Theme"))));
+}
+
+#[test]
 fn cached_numeric_fields_render_text_without_sliders() {
     let panel = kirby_assist_core::settings_menu::RecipePanel {
         body: vec!["Timing: Inherited".into()],
@@ -171,13 +188,13 @@ fn field_and_button_measurements_match_wrapped_widget_height() {
                 let label = c"Selected recipe with a long name that wraps on narrow pages";
                 let measured = unsafe {
                     if field {
-                        let height = style::design::field_height(
+                        let height = style::field_height(
                             label,
                             c"Input schedule and timing",
                             width,
                             scale,
                         );
-                        style::design::choice(
+                        style::choice(
                             label,
                             c"Input schedule and timing",
                             None,
@@ -188,8 +205,8 @@ fn field_and_button_measurements_match_wrapped_widget_height() {
                         );
                         height
                     } else {
-                        let height = style::design::button_height(label, width, scale);
-                        style::design::button(label, true, scale, style::palette::focus());
+                        let height = style::button_height(label, width, scale);
+                        style::button(label, true, scale, style::palette::focus());
                         height
                     }
                 };
@@ -221,7 +238,7 @@ fn wrapped_choice_values_do_not_add_an_empty_control_above_the_text() {
         }
     });
     unsafe {
-        style::design::choice(
+        style::choice(
             c"Binding",
             value,
             None,
@@ -317,7 +334,7 @@ fn shared_fields_keep_source_names_states_and_selection_unchanged() {
     ] {
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
         unsafe {
-            style::design::choice(
+            style::choice(
                 c"Binding",
                 value,
                 enabled,

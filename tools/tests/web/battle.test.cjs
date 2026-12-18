@@ -713,23 +713,23 @@ test('FTP selects only unseen filenames for this device and continues after a fa
   assert.equal(h.$("remote-file").selectedOptions.length, 2);
   h.$("download").click(); await h.flush(); await h.flush();
   assert.deepEqual(downloads.map(d => d.name), [files[2],files[1]]);
-  assert.equal(downloads[1].include_report,true);
+  assert.equal(downloads[1].include_report,undefined);
   assert.match(h.$("transfer-results").textContent,/1 saved · 1 failed/);
   assert.match(h.$("transfer-results").textContent,/Connection lost/);
   assert.deepEqual(Array.from(h.$("remote-file").selectedOptions, o => o.value), [files[2]]);
 });
 
-test('local report import pairs by filename regardless of selection order', async t => {
+test('local import accepts one self-contained recording and rejects sidecars', async t => {
   const h = await setup(true); t.after(() => h.dom.window.close());
-  const report = {name:"other.bin.quality.txt",size:8,text:async () => "generation=7\n"};
-  Object.defineProperty(h.$("import"),"files",{get:() => [report,{name:"game.bin",size:256}]});
+  let files = [{name:"game.bin.quality.txt",size:8},{name:"game.bin",size:256}];
+  Object.defineProperty(h.$("import"),"files",{get:() => files});
   h.dom.window.FileReader = class {readAsDataURL(){this.result="data:;base64,AAAA";this.onload();}};
   h.$("import").onchange(); await h.flush();
-  assert.match(h.$("status").textContent,/matching/);
-  report.name = "game.bin.quality.txt";
+  assert.match(h.$("status").textContent,/embedded/);
+  files = [files[1]];
   h.$("import").onchange(); await h.flush(); await h.flush();
   const call = h.calls.find(c => c.url === "/api/battle");
-  assert.equal(JSON.parse(call.options.body).report, "generation=7\n");
+  assert.equal(JSON.parse(call.options.body).report, undefined);
 });
 
 test('JSON export spans multiple pages and refuses incomplete results', async t => {

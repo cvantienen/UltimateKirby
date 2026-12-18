@@ -26,3 +26,18 @@ pub mod sequence_config;
 pub mod settings_menu;
 /// Contracts and survival responses shared by every policy.
 pub mod shared;
+
+/// Wire identifiers shared with the offline recording decoder.
+pub mod recording_schema {
+    include!(concat!(env!("OUT_DIR"), "/recording_schema.rs"));
+
+    impl Query {
+        pub fn value_type(self) -> u8 {
+            TYPES[self as usize]
+        }
+    }
+
+    pub fn query_value_type(id: u16) -> Option<u8> {
+        TYPES.get(usize::from(id)).copied().filter(|&kind| kind != 0)
+    }
+}

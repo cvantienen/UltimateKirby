@@ -2,6 +2,7 @@
 #[allow(dead_code)]
 #[path = "../../../src/game_reader/recording.rs"]
 pub mod recording;
+#[allow(dead_code)]
 #[path = "../../../src/game_reader/sampling.rs"]
 pub mod sampling;
 
@@ -11,6 +12,7 @@ use sampling::{
 };
 use std::time::{Duration, Instant};
 
+#[allow(dead_code)]
 #[path = "../../../src/game_reader/local_packets.rs"]
 mod local_packets;
 
@@ -147,7 +149,7 @@ fn sample(now: Instant) -> MatchSample {
 }
 #[test]
 fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget() {
-    let mut buffer = Recording::with_ticks(6 * 1024 * 1024).unwrap();
+    let mut buffer = Recording::new(6 * 1024 * 1024).unwrap();
     let mut frame = sample(Instant::now());
     frame.local = recording::NO_LOCAL_FIGHTER;
     frame.fighters[2].as_mut().unwrap().situation = 0;
@@ -169,7 +171,7 @@ fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget()
             object: 71, update, captured: frame.captured, query: 4,
             value_type: 4, args: [0; 5], value: 0,
         }; 128];
-        let details = if recording::detail_due(update) {
+        let details = if recording::detail_due(update, 60) {
             probes += 1;
             &queries[..]
         } else { &[] };
@@ -178,7 +180,7 @@ fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget()
         buffer.record_tick(Some(update as u32));
     }
     assert_eq!(probes, 60);
-    assert_eq!(buffer.ticks().len(), 3600);
+    assert_eq!(buffer.metrics().records, 3600);
     assert_eq!(buffer.metrics().dropped_on_full, 0);
     assert_eq!(buffer.metrics().records, 3600);
 }
@@ -304,7 +306,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
 from workbench_battle import decode
 parsed = decode(sys.stdin.buffer.read())
-assert parsed['summary']['version'] == 8
+assert parsed['summary']['version'] == 9
 assert parsed['records'][0]['geometry'][0]['values']['position'] == [1, 2, 3]
 grab, hurt = parsed['records'][0]['geometry'][1:]
 assert grab['kind'] == 'grab_slot' and grab['coordinate_space'] == 'not_geometry'
@@ -424,8 +426,8 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
     recording.finish(EndReason::Interrupted).unwrap();
     let bytes = recording.bytes();
     assert_eq!(&bytes[..8], b"KBRYREC\0");
-    assert_eq!(u16_at(bytes, 8), 8);
-    assert_eq!(u16_at(bytes, 10), 128);
+    assert_eq!(u16_at(bytes, 8), 9);
+    assert_eq!(u16_at(bytes, 10), HEADER_LEN as u16);
     assert_eq!(bytes[12], 1);
     assert_eq!(bytes[14], EndReason::Interrupted as u8);
     assert_eq!(u64_at(bytes, 40), 2);
@@ -444,7 +446,7 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
 #[test]
 fn bounded_saturation_is_atomic_and_recycles_the_same_allocation() {
     let mut first = sample(Instant::now());
-    let record_len = 37 + 4 + 74;
+    let record_len = 41 + 4 + 74;
     let limit = HEADER_LEN + record_len;
     let mut recording = RecordingBuffer::new(limit, 10).unwrap();
     let capacity = recording.allocated_capacity();
@@ -497,10 +499,10 @@ fn missing_values_preserve_roster_slots_without_inventing_facts() {
     assert_eq!(record[32], 0); // Neither stage nor input metadata.
     assert_eq!(u16_at(record, 33), (1 << 2) | (1 << 9));
     assert_eq!(u16_at(record, 35), 1 << 2);
-    assert_eq!(u32_at(record, 37), 71);
-    assert_eq!(u32_at(record, 41), 88);
-    assert_eq!(u16_at(record, 45 + 72), 0); // All fighter optionals absent.
-    assert_eq!(u32_at(record, 0) as usize, 37 + 8 + 74);
+    assert_eq!(u32_at(record, 41), 71);
+    assert_eq!(u32_at(record, 45), 88);
+    assert_eq!(u16_at(record, 49 + 72), 0); // All fighter optionals absent.
+    assert_eq!(u32_at(record, 0) as usize, 41 + 8 + 74);
     assert_eq!(u64_at(bytes, 112), 1);
     assert_eq!(bytes[13] & 4, 4);
     assert!(!recording.truncated());
@@ -542,8 +544,8 @@ fn all_raw_fighter_fields_and_optional_controller_values_are_encoded() {
     recording.finish(EndReason::Ended).unwrap();
     let record = &recording.bytes()[HEADER_LEN..];
     assert_eq!(record[32], 3);
-    assert_eq!(u32_at(record, 37) as i32, -9);
-    let fighter = &record[45..];
+    assert_eq!(u32_at(record, 41) as i32, -9);
+    let fighter = &record[49..];
     assert_eq!(u32_at(fighter, 0), 71);
     assert_eq!(u32_at(fighter, 4) as i32, -2);
     assert_eq!(u64_at(fighter, 8), 9);
@@ -606,7 +608,7 @@ fn input_controller_bytes_preserve_presence_order_and_float_bits() {
             }
         }
         let record = &recording.bytes()[HEADER_LEN..];
-        assert_eq!(&record[37 + 4 + 74..], expected);
+        assert_eq!(&record[41 + 4 + 74..], expected);
         assert_eq!(u32_at(record, 0) as usize, record.len());
     }
 }
@@ -637,7 +639,7 @@ fn battle_context_preserves_attack_slots_links_and_stage_contact() {
         recording.append(&first).unwrap();
         recording.finish(EndReason::Ended).unwrap();
         let record = &recording.bytes()[HEADER_LEN..];
-        let fighter = &record[41..];
+        let fighter = &record[45..];
         assert_eq!(u16_at(fighter, 72), 0x80);
         let context = &fighter[74..];
         assert_eq!(u32_at(context, 0), 3);
@@ -684,7 +686,7 @@ fn surface_contacts_and_projectile_states_are_saved_in_slot_order() {
     recording.finish(EndReason::Ended).unwrap();
     let record = &recording.bytes()[HEADER_LEN..];
     assert_eq!(record[32], 4);
-    let fighter = &record[41..];
+    let fighter = &record[45..];
     assert_eq!(u16_at(fighter, 72), 0x100);
     assert_eq!(fighter[74], 4);
     for (i, value) in [12.0_f32, 30.0, -1.0, 0.0].into_iter().enumerate() {
@@ -809,24 +811,24 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
     let packet = &recording.as_bytes()[HEADER_LEN..];
     assert_eq!(packet[32], 8);
     assert_eq!(u32_at(packet, 0) as usize, packet.len());
-    assert_eq!(u32_at(packet, 37), 78 + 95 + 22 + 18 + 70 + 70);
-    assert_eq!(u16_at(packet, 41), 1);
-    assert_eq!(u32_at(packet, 43), 72);
-    assert_eq!(u32_at(packet, 47), 99);
-    assert_eq!(u64_at(packet, 51), sample.update);
-    assert_eq!(u64_at(packet, 59), 0);
-    assert_eq!(u16_at(packet, 67), 4);
-    assert_eq!(&packet[69..71], &[4, 1]);
-    assert_eq!(u64_at(packet, 71), u64::MAX);
-    assert_eq!(u64_at(packet, 111), query.value);
-    assert_eq!(u16_at(packet, 119), 2);
-    assert_eq!(u32_at(packet, 121), 89);
-    assert_eq!(packet[149], 15);
-    assert_eq!(u64_at(packet, 150), u64::MAX);
-    assert_eq!(u64_at(packet, 182), 7);
-    assert_eq!(u16_at(packet, 214), 3);
-    assert_eq!(u32_at(packet, 220), 3);
-    assert_eq!(u32_at(packet, 224), 2);
+    assert_eq!(u32_at(packet, 41), 78 + 95 + 22 + 18 + 70 + 70);
+    assert_eq!(u16_at(packet, 45), 1);
+    assert_eq!(u32_at(packet, 47), 72);
+    assert_eq!(u32_at(packet, 51), 99);
+    assert_eq!(u64_at(packet, 55), sample.update);
+    assert_eq!(u64_at(packet, 63), 0);
+    assert_eq!(u16_at(packet, 71), 4);
+    assert_eq!(&packet[73..75], &[4, 1]);
+    assert_eq!(u64_at(packet, 75), u64::MAX);
+    assert_eq!(u64_at(packet, 115), query.value);
+    assert_eq!(u16_at(packet, 123), 2);
+    assert_eq!(u32_at(packet, 125), 89);
+    assert_eq!(packet[153], 15);
+    assert_eq!(u64_at(packet, 154), u64::MAX);
+    assert_eq!(u64_at(packet, 186), 7);
+    assert_eq!(u16_at(packet, 218), 3);
+    assert_eq!(u32_at(packet, 224), 3);
+    assert_eq!(u32_at(packet, 228), 2);
     assert!(matches!(
         recording.attach_observations(
             sample.generation,
@@ -838,7 +840,7 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
         Err(RecordingError::InvalidLimit)
     ));
 
-    let mut limited = RecordingBuffer::new(HEADER_LEN + 37 + 4 + 22, 10).unwrap();
+    let mut limited = RecordingBuffer::new(HEADER_LEN + 41 + 4 + 22, 10).unwrap();
     limited.begin(sample.generation, now).unwrap();
     limited.append(&sample).unwrap();
     let before = limited.as_bytes()[HEADER_LEN..].to_vec();
@@ -1084,20 +1086,20 @@ fn v5_loss_ranges_are_optional_and_can_precede_observations() {
         )
         .unwrap();
     let packet = &buffer.as_bytes()[HEADER_LEN..];
-    assert_eq!(u32_at(packet, 37) as usize, packet.len() - 41);
-    assert_eq!(u16_at(packet, 41), 4);
-    assert_eq!(u32_at(packet, 43), 64);
-    assert_eq!(&packet[47..49], &[2, 1]);
-    assert_eq!(u16_at(packet, 49), 7);
-    assert_eq!(u64_at(packet, 63), sample.generation);
-    assert_eq!(u64_at(packet, 71), 23);
-    assert_eq!(u64_at(packet, 87), 0);
-    assert_eq!(u16_at(packet, 111), 3);
-    assert_eq!(u16_at(packet, 133), 6);
-    assert_eq!(u16_at(packet, 151), 4);
-    assert_eq!(packet[157], 6);
-    assert_eq!(u16_at(packet, 159), 1);
-    assert_eq!(u64_at(packet, 165), 0);
+    assert_eq!(u32_at(packet, 41) as usize, packet.len() - 45);
+    assert_eq!(u16_at(packet, 45), 4);
+    assert_eq!(u32_at(packet, 47), 64);
+    assert_eq!(&packet[51..53], &[2, 1]);
+    assert_eq!(u16_at(packet, 53), 7);
+    assert_eq!(u64_at(packet, 67), sample.generation);
+    assert_eq!(u64_at(packet, 75), 23);
+    assert_eq!(u64_at(packet, 91), 0);
+    assert_eq!(u16_at(packet, 115), 3);
+    assert_eq!(u16_at(packet, 137), 6);
+    assert_eq!(u16_at(packet, 155), 4);
+    assert_eq!(packet[161], 6);
+    assert_eq!(u16_at(packet, 163), 1);
+    assert_eq!(u64_at(packet, 169), 0);
     assert_eq!(buffer.allocated_capacity(), capacity);
 }
 
@@ -1110,7 +1112,7 @@ fn v5_exhaustion_retains_header_reason_without_appending_or_inventing_times() {
         roster_ids: [None; CAPACITY],
         ..sample(now)
     };
-    let mut buffer = RecordingBuffer::new(HEADER_LEN + 37, 10).unwrap();
+    let mut buffer = RecordingBuffer::new(HEADER_LEN + 41, 10).unwrap();
     buffer.begin(sample.generation, now).unwrap();
     buffer.append(&sample).unwrap();
     let packet = buffer.as_bytes()[HEADER_LEN..].to_vec();
@@ -1276,4 +1278,16 @@ fn effective_input_selectors_must_be_decodable_before_attachment() {
             &[invalid], &[], Default::default()), Err(RecordingError::InvalidObservation)));
         assert_eq!(buffer.as_bytes(), original);
     }
+}
+
+#[test]
+fn configured_detail_stride_keeps_the_first_sample_and_handles_every_update() {
+    use kirby_assist_core::live_input::LiveConfig;
+    for stride in [1u32, 3, 60] {
+        let cfg = LiveConfig::parse(&format!("battle_log_detail_stride = {stride}")).unwrap();
+        let due: Vec<_> = (1..=7).filter(|&update|
+            recording::detail_due(update, u64::from(cfg.battle_log_detail_stride))).collect();
+        assert_eq!(due, (1..=7).step_by(stride as usize).collect::<Vec<_>>());
+    }
+    assert!(LiveConfig::parse("battle_log_detail_stride = 0").is_err());
 }

@@ -31,7 +31,7 @@ impl LogReport {
 pub(super) unsafe fn draw_log_report(report: &LogReport, scale: f32) {
     icon_label(&report.headline, MenuIcon::Save, scale, report.tint);
     for metric in &report.metrics {
-        style::design::choice(
+        style::choice(
             metric.label,
             &metric.value,
             None,

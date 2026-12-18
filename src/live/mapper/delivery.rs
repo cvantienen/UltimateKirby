@@ -17,44 +17,15 @@ struct GrabDelivery {
 pub(super) struct MapperDeliveryFeedback {
     /// Unreserved physical jump in the submitted report.
     pub(super) manual_jump: bool,
-    pub(super) spacing_tick: Option<i64>,
-    /// Whether a reflect action was delivered.
-    pub(super) reflect: bool,
-    /// Whether a counter special was delivered.
-    pub(super) counter: bool,
-    /// Raw input tick associated with a reflector receipt.
-    pub(super) reflector_tick: Option<i64>,
-    /// Automatic-grab target and delivery tick.
-    pub(super) auto_grab: Option<(i64, u32)>,
+    tick: i64,
+    receipts: kirby_assist_core::shared::native_input::ReceiptRequirements,
+    /// Reflector attempts are polled even when their raw Special was suppressed.
+    reflector_tick: Option<i64>,
     grab_handoff: Option<GrabDelivery>,
-    /// Target id for a delivered dodge-punish grab.
-    pub(super) dodge_punish_grab: Option<(i64, u32)>,
-    /// Target id for a delivered automatic dodge.
-    pub(super) auto_dodge: Option<(i64, u32)>,
-    /// Target and owner for a delivered automatic up special.
-    pub(super) auto_up_special: Option<(i64, u32, Owner)>,
     /// Whether the native mapper applied a tech action.
     pub(super) tech_applied: bool,
 }
 
-/// Acknowledges mapped reflector input and polls its bounded receipt state.
-fn record_mapped_reflector(
-    state: &mut State,
-    mapped: &MappedInputs,
-    reflect: bool,
-    reflector_tick: Option<i64>,
-) {
-    let delivered = reflect
-        && mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0
-        && mapped.left_y < -63;
-    if state
-        .combat
-        .reflector
-        .acknowledge(state.delivery.raw_tick, delivered, reflector_tick)
-    {
-        state.delivery.action_owner.release(Owner::Reflect);
-    }
-}
 /// Acknowledge automatic Grab and update the shared Catch handoff.
 fn record_mapped_grabs(
     state: &mut State,
@@ -75,25 +46,6 @@ fn record_mapped_grabs(
     );
     (receipt.submitted && receipt.eligible).then_some(delivered)
 }
-/// Records mapped dodge inputs for the given state and mapped inputs, handling guard, punish grabs, and automatic dodges.
-fn record_mapped_dodges(
-    state: &mut State,
-    mapped: &MappedInputs,
-    punish_grab: Option<(i64, u32)>,
-    auto_dodge: Option<(i64, u32)>,
-) -> Option<bool> {
-    let delivered = kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
-        mapped.buttons, mapped.left_x, mapped.left_y,
-    );
-    state.survival.spot_dodge.acknowledge_dodge(
-        state.delivery.raw_tick,
-        delivered,
-        punish_grab.map(|(tick, target)| (tick, target, mapped.buttons)),
-        auto_dodge,
-    );
-    auto_dodge.map(|_| delivered)
-}
-
 /// Records mapped up special inputs for the given state and mapped inputs, handling out-of-shield, roll read, and spot dodge scenarios.
 fn record_mapped_up_special(
     state: &mut State,
@@ -141,33 +93,45 @@ fn record_mapped_delivery(
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
         != 0;
 
-    if let Some(tick) = feedback.spacing_tick {
+    let MapperDeliveryFeedback { tick, receipts, .. } = feedback;
+    if receipts.spacing {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
     }
     state.observe_manual_jump(feedback.manual_jump, mapped.buttons);
-    record_mapped_reflector(state, mapped, feedback.reflect, feedback.reflector_tick);
-    let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
-    let tick = state.delivery.raw_tick;
     let special = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0;
+    let down = mapped.left_y < -63;
+    if state.combat.reflector.acknowledge(
+        tick, receipts.reflect && special && down, feedback.reflector_tick,
+    ) {
+        state.delivery.action_owner.release(Owner::Reflect);
+    }
+    let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
     if state.combat.counter.acknowledge(
         tick,
-        feedback.counter,
+        receipts.counter,
         special,
-        mapped.left_y < -63,
+        down,
         counter_owns_poll,
     ) {
         state.delivery.action_owner.release(Owner::Counter);
     }
-    let grab = record_mapped_grabs(state, mapped, feedback.auto_grab, feedback.grab_handoff);
+    let grab = record_mapped_grabs(
+        state, mapped, receipts.grab_target.map(|target| (tick, target)), feedback.grab_handoff,
+    );
     state.survival.oos.delivery_tick(tick);
     state.combat.reactions.delivery_tick(tick);
-    let dodge = record_mapped_dodges(
-        state,
-        mapped,
-        feedback.dodge_punish_grab,
-        feedback.auto_dodge,
+    let dodge_delivered = kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
+        mapped.buttons, mapped.left_x, mapped.left_y,
     );
-    let up_special = record_mapped_up_special(state, mapped, feedback.auto_up_special);
+    state.survival.spot_dodge.acknowledge_dodge(
+        tick, dodge_delivered,
+        receipts.dodge_punish_target.map(|target| (tick, target, mapped.buttons)),
+        receipts.dodge_target.map(|target| (tick, target)),
+    );
+    let dodge = receipts.dodge_target.map(|_| dodge_delivered);
+    let up_special = record_mapped_up_special(
+        state, mapped, receipts.up_special.map(|(target, owner)| (tick, target, owner)),
+    );
     if guard && !state.delivery.last_mapped_guard {
         if let Some(tech) = state.survival.tech_input.as_mut() {
             if feedback.tech_applied {
@@ -235,16 +199,8 @@ pub(super) fn plan_delivery_feedback(
     feedback.manual_jump = manual.manual_jump();
     feedback.tech_applied = tech_press;
     feedback.reflector_tick = receipts.reflect.then_some(tick);
-    let delivered = receipts.with_raw_delivery(grab_delivered, b_delivered);
-    feedback.reflect = delivered.reflect;
-    feedback.counter = delivered.counter;
-    feedback.spacing_tick = delivered.spacing.then_some(tick);
-    feedback.auto_grab = delivered.grab_target.map(|target| (tick, target));
-    feedback.dodge_punish_grab = delivered.dodge_punish_target.map(|target| (tick, target));
-    feedback.auto_dodge = delivered.dodge_target.map(|target| (tick, target));
-    feedback.auto_up_special = delivered
-        .up_special
-        .map(|(target, owner)| (tick, target, owner));
+    feedback.tick = tick;
+    feedback.receipts = receipts.with_raw_delivery(grab_delivered, b_delivered);
     modified
 }
 pub(in crate::live) struct DeliveryReceipt {
@@ -312,4 +268,73 @@ pub(super) unsafe fn finish_mapper_overlay(
     });
     drop(slot);
     drop(flush_delivery());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirby_assist_core::shared::native_input::*;
+
+    #[test]
+    fn held_mapped_guard_does_not_restart_the_human_tech_lockout() {
+        use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
+        let mut state = State::new();
+        let mut tech = TechInput::default();
+        let mut context = TechContext {
+            object: 7, status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
+            motion: 1, frame: 0., rate: 1., stopped: false, remaining_stop: 0,
+            contact_in: None, input_delay: 0., previous_guard: false, prepare_guard: false,
+        };
+        tech.sample(true, true, 28, context);
+        state.survival.tech_input = Some(tech);
+        let mut mapped = MappedInputs { buttons: MAPPED_GUARD, left_x: 0, left_y: 0,
+            right_x: 0, right_y: 0 };
+        record_mapped_delivery(&mut state, &mapped, Default::default());
+        let first = state.survival.tech_input.as_ref().unwrap().cooldown_remaining();
+        assert!(first > 0.);
+        context.frame = 1.;
+        state.survival.tech_input.as_mut().unwrap().sample(true, true, 28, context);
+        let advanced = state.survival.tech_input.as_ref().unwrap().cooldown_remaining();
+        assert!(advanced < first);
+        mapped.buttons = MAPPED_GUARD_HOLD;
+        record_mapped_delivery(&mut state, &mapped, Default::default());
+        assert_eq!(state.survival.tech_input.as_ref().unwrap().cooldown_remaining(), advanced);
+        mapped.buttons = 0;
+        record_mapped_delivery(&mut state, &mapped, Default::default());
+        mapped.buttons = MAPPED_GUARD;
+        record_mapped_delivery(&mut state, &mapped, Default::default());
+        assert_eq!(state.survival.tech_input.as_ref().unwrap().cooldown_remaining(), first);
+    }
+
+    #[test]
+    fn mapped_receipts_require_the_distinct_native_action() {
+        let mut state = State::new();
+        let mut mapped = MappedInputs { buttons: MAPPED_SPECIAL, left_x: 0, left_y: -127,
+            right_x: 0, right_y: 0 };
+        let feedback = MapperDeliveryFeedback {
+            tick: 5,
+            receipts: ReceiptRequirements { up_special: Some((7, Owner::OutOfShield)),
+                ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(record_mapped_delivery(&mut state, &mapped, feedback),
+            Some((ExpectedAction::UpSpecial, false)));
+        mapped.left_y = 127;
+        assert_eq!(record_mapped_delivery(&mut state, &mapped, feedback),
+            Some((ExpectedAction::UpSpecial, true)));
+        for owner in [Owner::RollRead, Owner::OptionRead] {
+            assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, owner))), Some(true));
+        }
+        assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, Owner::Counter))), None);
+        let grab = MapperDeliveryFeedback {
+            grab_handoff: Some(GrabDelivery { tick: 5, owner: Some(Owner::OutOfShield),
+                target: Some(7), submitted: true, eligible: true }),
+            ..Default::default()
+        };
+        assert_eq!(record_mapped_delivery(&mut state, &mapped, grab),
+            Some((ExpectedAction::Grab, false)));
+        mapped.buttons = MAPPED_CATCH;
+        assert_eq!(record_mapped_delivery(&mut state, &mapped, grab),
+            Some((ExpectedAction::Grab, true)));
+    }
 }

@@ -80,6 +80,7 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
         tech_default: true,
         damage_defaults: [true; 2],
         training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     menu.input(input);
     assert!(menu.scope);
@@ -246,6 +247,7 @@ fn retained_presentation_dispatches_training_tuning_saves_without_gameplay_scope
         layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
         base: AssistSettings::default(), mash_default: false, grab_default: false,
         tech_default: false, damage_defaults: [false; 2], training: true,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     menu.input_retained_presentation(input);
     input.buttons = MAPPER_L;
@@ -299,6 +301,7 @@ fn retained_presentation_dispatches_tuning_saves_outside_training() {
         layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
         base: AssistSettings::default(), mash_default: false, grab_default: false,
         tech_default: false, damage_defaults: [false; 2], training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     menu.input_retained_presentation(input);
     input.buttons = MAPPER_L;
@@ -574,13 +577,14 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
             route_input(
                 selection,
                 presets,
-                RouteInput {
+                MenuInput {
                     bindings_blocked: false,
                     safety_jump: false,
                     buttons,
                     physical: buttons,
                     layout: ControlLayout::Default,
                     training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
                 },
             )
         };
@@ -639,13 +643,14 @@ fn gameplay_button_tapes_survive_non_training_menu_routing() {
             route_input(
                 selection,
                 presets,
-                RouteInput {
+                MenuInput {
                     bindings_blocked: blocked,
                     safety_jump: false,
                     buttons,
                     physical: buttons,
                     layout: ControlLayout::Default,
                     training,
+                    ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
                 },
             )
         };
@@ -697,6 +702,7 @@ fn unavailable_menu_samples_clear_routed_input_and_preserve_real_button_edges() 
         tech_default: false,
         damage_defaults: [false; 2],
         training: true,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     });
     assert_eq!(menu.consumed, 0);
     assert_eq!(menu.builtin_consumed, 0);
@@ -839,6 +845,7 @@ fn appearance_no_longer_browses_another_fighter() {
         tech_default: false,
         damage_defaults: [false; 2],
         training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     menu.input(input(0));
     let original = menu.kind;
@@ -885,6 +892,7 @@ fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
         tech_default: false,
         damage_defaults: [false; 2],
         training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     menu.input(input(0));
     let selection = menu.current_mut().unwrap();
@@ -921,6 +929,7 @@ fn no_fighter_menu_preserves_selection_without_claiming_gameplay_scope() {
         tech_default: false,
         damage_defaults: [false; 2],
         training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     menu.input(input(0));
     menu.input(input(MAPPER_MINUS));
@@ -965,6 +974,7 @@ fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizi
         tech_default: false,
         damage_defaults: [false; 2],
         training: true,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     let selection = menu.selections.get(&15).unwrap();
     let choices = selection.choices;
@@ -1005,13 +1015,14 @@ fn blocked_binding_starts_do_not_cancel_an_active_sequence_preview() {
     route_input(
         selection,
         options,
-        RouteInput {
+        MenuInput {
             bindings_blocked: true,
             safety_jump: false,
             buttons: 0,
             physical: 0,
             layout: Default::default(),
             training: true,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
         },
     );
     assert_eq!(selection.preview_slot, Some(PresetSlot::Roll));
@@ -1027,13 +1038,14 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     selection.recipe_editing = true;
     selection.quick_menu = false;
     selection.row = MenuRow::Roll;
-    let input = |buttons| RouteInput {
+    let input = |buttons| MenuInput {
         bindings_blocked: true,
         safety_jump: false,
         buttons,
         physical: buttons,
         layout: Default::default(),
         training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     route_input(selection, p, input(0));
     route_input(
@@ -1052,13 +1064,14 @@ fn a_connected_menu_saves_recipe_edits_outside_training() {
     let (profiles, mut menu, _, expected) = prepared();
     let presets = &profiles.profile(15).unwrap().menu_options;
     let selection = menu.selections.get_mut(&15).unwrap();
-    let sample = |buttons| RouteInput {
+    let sample = |buttons| MenuInput {
         bindings_blocked: true,
         safety_jump: false,
         buttons,
         physical: buttons,
         layout: Default::default(),
         training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
     };
     route_input(selection, presets, sample(0));
     selection.menu_action_cursor = selection.menu_actions().iter().position(|action| *action == "Save sequence");
@@ -1207,6 +1220,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
             tech_default: true,
             damage_defaults: [false; 2],
             training: true,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
         });
     };
     let save_action = |menu: &mut SettingsMenu| {
@@ -1340,6 +1354,7 @@ fn retained_menu_applies_auto_mash_once_without_granting_gameplay_scope() {
             fighter_kind: Some(kind), buttons, physical: buttons, layout: ControlLayout::Default,
             base: AssistSettings::default(), mash_default: false, grab_default: false,
             tech_default: false, damage_defaults: [false; 2], training: false,
+                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
         });
         assert!(!menu.scope && !menu.ledge_held);
     }

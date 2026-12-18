@@ -1,8 +1,9 @@
-"""Read-only Switch battle recording retrieval and versioned local analysis."""
+"""Read-only Switch battle recording retrieval and single-format local analysis."""
 from __future__ import annotations
 
 import base64
 import bisect
+import csv
 import hashlib
 import json
 import math
@@ -16,25 +17,27 @@ import threading
 from types import SimpleNamespace
 
 MAX_BYTES = 24 * 1024 * 1024
-# Up to 100,000 retained records, each a u32 and separator or a fallback marker.
-MAX_REPORT_BYTES = 8192 + 100_000 * 11
+MAX_REPORT_BYTES = 8192
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
 REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated'}
 
 
 def _query_schema():
-    # This Rust macro input is also the decoder's local, canonical wire schema.
-    source = Path(__file__).with_name('recording_queries.rs').read_text(encoding='utf-8')
-    rows = re.findall(r'^    \w+ = (\d+), "([^"\n]+)", ([1-4]), ([4-8]), \[(.*)\];$', source, re.MULTILINE)
     schema = {}
-    for query, name, kind, version, arguments in rows:
-        args = tuple(re.findall(r'\("(\w+)", "(bool|i32|u32|u64|f32)"\)', arguments))
-        if ', '.join(f'("{arg}", "{typ}")' for arg, typ in args) != arguments or len(args) > 5:
-            raise ValueError('Invalid recording query schema arguments')
-        schema[int(query)] = (name, int(kind), int(version), args)
-    if not schema or len(schema) != len(rows) or list(schema) != list(range(1, len(schema) + 1)):
-        raise ValueError('Invalid recording query schema IDs')
+    with Path(__file__).with_name('recording_queries.tsv').open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream, delimiter='\t'):
+            args = () if row['arguments'] == '-' else tuple(
+                tuple(arg.split(':')) for arg in row['arguments'].split(','))
+            query = int(row['id'])
+            kind, version = int(row['type']), int(row['since'])
+            if (query != len(schema) + 1 or kind not in range(1, 5) or version not in range(4, 9)
+                    or len(args) > 5 or any(len(arg) != 2 or arg[1] not in
+                    ('bool', 'i32', 'u32', 'u64', 'f32') for arg in args)):
+                raise ValueError('Invalid recording query schema')
+            schema[query] = (row['name'], kind, version, args)
+    if not schema:
+        raise ValueError('Empty recording query schema')
     return schema
 
 
@@ -56,9 +59,9 @@ def typed_query_value(raw, kind):
     return value if math.isfinite(value) else None
 
 
-def capture_extension(reader, row, version, recording_generation):
+def capture_extension(reader, row, recording_generation):
     length = reader.take('I')
-    maximum_length = 256 * 78 + 8 * (103 if version >= 8 else 95) + 22 + (64 * 70 if version >= 5 else 0) + (16 * 118 + 18 if version >= 6 else 0)
+    maximum_length = 256 * 78 + 8 * 103 + 22 + 64 * 70 + 16 * 118 + 18
     if not 22 <= length <= maximum_length or length != len(reader.data) - reader.offset:
         raise ValueError('Invalid battle capture extension length')
     end = reader.offset + length
@@ -74,7 +77,7 @@ def capture_extension(reader, row, version, recording_generation):
             object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
             args, raw = payload.take('5Q'), payload.take('Q')
             metadata = QUERY_SCHEMA.get(query)
-            if metadata is None or version < metadata[2] or value_type != metadata[1] or source != 1:
+            if metadata is None or value_type != metadata[1] or source != 1:
                 raise ValueError('Invalid query ID, value type, or source')
             if (value_type == 1 and raw > 1
                     or value_type == 2 and typed_query_value(raw, 'i32') % (1 << 64) != raw
@@ -103,7 +106,7 @@ def capture_extension(reader, row, version, recording_generation):
             if payload_length < 25 or len(row['controllers']) >= 8:
                 raise ValueError('Invalid controller payload length or count')
             index, object_id, update, elapsed, flags = payload.take('iIQQB')
-            if not 0 <= index < 8 or flags & ~(63 if version >= 8 else 15) or bool(flags & 8) != bool(flags & 2):
+            if not 0 <= index < 8 or flags & ~63 or bool(flags & 8) != bool(flags & 2):
                 raise ValueError('Invalid controller flags or mapped trigger availability')
             detached = bool(flags & 16)
             mapped_elapsed = payload.take('Q') if flags & 32 else None
@@ -135,7 +138,7 @@ def capture_extension(reader, row, version, recording_generation):
             row['capture_coverage'] = {'scope': scope, 'query_dropped': query_dropped,
                                        'controller_dropped': controller_dropped,
                                        'unavailable_queries': unavailable}
-        elif kind == 4 and version >= 5:
+        elif kind == 4:
             if payload_length != 64 or len(row['losses']) >= 64:
                 raise ValueError('Invalid loss payload length or count')
             reason, domain, flags, reserved, count, generation, first_update, last_update, first_time, last_time, queries, controllers = payload.take('BBHI6Q2I')
@@ -157,13 +160,13 @@ def capture_extension(reader, row, version, recording_generation):
                 'to_time_us': last_time if flags & 4 else None,
                 'count_lower_bound': bool(flags & 8), 'queries': queries, 'controllers': controllers,
             })
-        elif kind == 5 and version >= 6:
+        elif kind == 5:
             if payload_length != 112 or len(row['geometry']) >= 16:
                 raise ValueError('Invalid geometry payload length or count')
             object_id, update, elapsed, detail_kind, availability, source, reserved = payload.take('IQQ4B')
             args, node = payload.take('2Q'), payload.take('Q')
             values, integers, tail = payload.take('11f'), payload.take('4i'), payload.take('I')
-            if (detail_kind not in ((1, 2, 3, 4, 5) if version >= 8 else (1, 2, 3)) or availability not in (1, 2, 3, 4)
+            if (detail_kind not in (1, 2, 3, 4, 5) or availability not in (1, 2, 3, 4)
                     or source != 1 or reserved or tail or any(not math.isfinite(v) for v in values)
                     or (detail_kind in (4, 5) and (any(args) or any(values) or any(integers[1:])
                         or (detail_kind == 4 and (integers[0] not in (0, 1) or (not integers[0] and node)))
@@ -193,14 +196,14 @@ def capture_extension(reader, row, version, recording_generation):
                     detail['values'] = {'status': integers[0],
                                         'scope': 'Raw selectors zero/zero only; not individual hurtbox enumeration'}
             row['geometry'].append(detail)
-        elif kind == 6 and version >= 6:
+        elif kind == 6:
             if payload_length != 12 or row['geometry_coverage'] is not None:
                 raise ValueError('Invalid or duplicate geometry coverage')
             dropped, deduplicated, unavailable = payload.take('3I')
             row['geometry_coverage'] = {'dropped': dropped, 'deduplicated': deduplicated, 'unavailable': unavailable,
                                         'scope': 'At most 16 unique details per lease; existing geometry reads plus grab slot 0 and hurt selectors 0/0; no full scans or collision event stream'}
         else:
-            raise ValueError(f'Unknown version {version} capture TLV kind')
+            raise ValueError('Unknown capture TLV kind')
         if kind in (1, 2, 5) and not (kind == 2 and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
             raise ValueError('Invalid capture observation provenance')
     # A failed or contended enrichment can leave only loss TLVs on a valid
@@ -210,7 +213,7 @@ def capture_extension(reader, row, version, recording_generation):
         return
     if row['capture_coverage'] is None:
         raise ValueError('Missing capture coverage')
-    if version >= 6 and row['geometry_coverage'] is None:
+    if row['geometry_coverage'] is None:
         raise ValueError('Missing geometry coverage')
 
 
@@ -229,7 +232,7 @@ class Reader:
         return values[0] if len(values) == 1 else list(values)
 
 
-def fighter(reader, slot, vocabulary, version):
+def fighter(reader, slot, vocabulary):
     result = {'slot': slot, 'id': reader.take('I'), 'kind': reader.take('i'),
               'team': str(reader.take('Q')), 'status': reader.take('i'),
               'previous_status': reader.take('i'), 'situation': reader.take('i'),
@@ -237,8 +240,7 @@ def fighter(reader, slot, vocabulary, version):
     result['combat_state_available'] = result['situation'] >= 0
     result.update(zip(('frame', 'rate', 'x', 'y', 'facing', 'vx', 'vy', 'damage'), reader.take('8f')))
     flags, ground, transitions, options = reader.take('BBHH')
-    allowed_options = 127 if version == 1 else 255 if version == 2 else 511
-    if flags & ~31 or ground & ~15 or options & ~allowed_options:
+    if flags & ~31 or ground & ~15 or options & ~511:
         raise ValueError('Unknown fighter flags')
     result.update(stopped=bool(flags & 1), damage_stop=bool(flags & 2), captured=bool(flags & 4),
                   capture_links=[bool(flags & 8), bool(flags & 16)], ground_contact=ground,
@@ -285,51 +287,58 @@ def captured_state_checksum(row):
 
 
 def decode(data, vocabulary=None):
-    if not 128 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
-        raise ValueError('Expected a KBRYREC battle log (128 bytes to 24 MiB)')
+    if not 256 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
+        raise ValueError('Expected a KBRYREC battle log (256 bytes to 24 MiB)')
     version, header_size = struct.unpack_from('<HH', data, 8)
-    if version not in (1, 2, 3, 4, 5, 6, 7, 8) or header_size != 128 or data[12] != 1:
+    if version != 9 or header_size != 256 or data[12] != 1:
         raise ValueError('Unsupported battle log version, header, or time unit')
     flags, reason = data[13:15]
-    result_present = version >= 2 and bool(flags & 16)
-    if (flags & ~(127 if version >= 5 else 63 if version == 4 else 15 if version == 1 else 31)
-            or reason not in REASONS or (data[15] & ~127 if version >= 5 else data[15])
-            or (data[121] & ~15 if version >= 5 else data[121])
-            or (version < 4 and any(data[122:128])) or (data[120] and not result_present)
+    result_present = bool(flags & 16)
+    if (flags & ~127 or reason not in REASONS or data[15] & ~127
+            or data[121] & ~15 or (data[120] and not result_present)
             or (result_present and not data[120])):
         raise ValueError('Unknown battle header flags or reserved bytes')
     fields = struct.unpack_from('<13Q', data, 16)
     names = ('payload_limit', 'record_limit', 'generation', 'count', 'byte_length', 'omitted_callbacks',
              'gaps', 'gap_us', 'first_update', 'last_update', 'duration_us', 'full_drops', 'missing_fighters')
     header = dict(zip(names, fields))
-    if version >= 4:
-        omissions = struct.unpack_from('<3H', data, 122)
-        if flags & 32 and 65535 not in omissions:
-            raise ValueError('Invalid capture omission saturation flag')
-        header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), omissions))
-    if version >= 5:
-        header.update(loss_reasons=data[15], loss_domains=data[121], loss_details_incomplete=bool(flags & 64))
+    omissions = struct.unpack_from('<3H', data, 122)
+    if flags & 32 and 65535 not in omissions:
+        raise ValueError('Invalid capture omission saturation flag')
+    header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), omissions))
+    header.update(loss_reasons=data[15], loss_domains=data[121], loss_details_incomplete=bool(flags & 64))
+    quality_fields = struct.unpack_from('<16Q', data, 128)
+    if quality_fields[0] not in (0, 1) or quality_fields[-1] or (not quality_fields[0] and any(quality_fields)):
+        raise ValueError('Invalid recorder quality availability or reserved field')
+    if quality_fields[0]:
+        if tuple(min(value, 65535) for value in quality_fields[11:14]) != tuple(omissions):
+            raise ValueError('Recorder omission counters do not match header')
+        header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), quality_fields[11:14]))
     if header['byte_length'] != len(data) or not len(data) <= header['payload_limit'] <= MAX_BYTES:
         raise ValueError('Battle log byte length or payload limit mismatch')
     if not 0 <= header['count'] <= min(header['record_limit'], 100_000) or header['duration_us'] > 2**53 - 1:
         raise ValueError('Battle log record count or duration exceeds supported limits')
     records, events, previous = [], [], {}
     observed_stocks = {}
-    offset, last_time, last_update, retained_time = 128, -1, -1, -1
+    offset, last_time, last_update, retained_time = 256, -1, -1, -1
     for index in range(header['count']):
         if offset + 4 > len(data):
             raise ValueError('Missing battle record')
         length = struct.unpack_from('<I', data, offset)[0]
-        if length < 37 or offset + length > len(data):
+        if length < 41 or offset + length > len(data):
             raise ValueError('Invalid battle record length')
         reader = Reader(memoryview(data)[offset:offset + length])
         reader.take('I')
         generation, update, elapsed, local, options, roster_mask, fighter_mask = reader.take('QQQIBHH')
-        if generation != header['generation'] or update <= last_update or elapsed < retained_time or elapsed > header['duration_us'] or options & ~(15 if version >= 4 else 7 if version >= 3 else 3):
+        tick = reader.take('I')
+        if not options & 16 and tick:
+            raise ValueError('Unavailable global counter must be zero')
+        if generation != header['generation'] or update <= last_update or elapsed < retained_time or elapsed > header['duration_us'] or options & ~31:
             raise ValueError('Invalid battle record ordering, generation, or options')
         if fighter_mask & ~roster_mask:
             raise ValueError('Observed fighter is outside the roster')
         row = {'index': index, 'update': str(update), 'time_us': elapsed, 'local': local,
+               'global_counter': tick if options & 16 else None,
                'interval_us': elapsed - last_time if index else None,
                'update_gap': str(update - last_update - 1) if index else '0',
                'stage': reader.take('i') if options & 1 else None, 'roster': [], 'fighters': [], 'objects': [],
@@ -339,14 +348,14 @@ def decode(data, vocabulary=None):
                 row['roster'].append({'slot': slot, 'id': reader.take('I')})
         for slot in range(16):
             if fighter_mask & (1 << slot):
-                observed = fighter(reader, slot, vocabulary or {}, version)
+                observed = fighter(reader, slot, vocabulary or {})
                 if observed['id'] != next(item['id'] for item in row['roster'] if item['slot'] == slot):
                     raise ValueError('Fighter identity does not match roster slot')
                 row['fighters'].append(observed)
         if options & 2:
             controller, input_flags = reader.take('IB')
-            if input_flags & ~3:
-                raise ValueError('Unknown controller flags')
+            if controller >= 8 or input_flags & ~3:
+                raise ValueError('Invalid controller identity or flags')
             row['input'] = {'controller': controller}
             for bit, name in ((1, 'physical'), (2, 'mapped')):
                 if input_flags & bit:
@@ -365,7 +374,7 @@ def decode(data, vocabulary=None):
                                        'position': reader.take('3f'), 'velocity': reader.take('2f'),
                                        'active_attacks': reader.take('H')})
         if options & 8:
-            capture_extension(reader, row, version, generation)
+            capture_extension(reader, row, generation)
         for controller in row['controllers']:
             if controller.get('provenance') == 'local_mapper_packet' and int(controller['time_us']) < max(0, retained_time):
                 raise ValueError('Detached controller timestamp predates retained observations')
@@ -500,35 +509,56 @@ def decode(data, vocabulary=None):
                 'Objects are attack-observed only; absence does not prove no projectiles/items existed',
                 'Surface contacts are not a complete stage mesh',
                 'Timeline events are derived from sampled changes, not confirmed hit or KO attribution']
-    if version >= 4:
-        warnings.extend([
-            'Native queries are successful auxiliary reads with their own callback update and timestamp; not a full reconstruction',
-            ('Geometry is limited to sampled native details; it is not a complete collision history' if version >= 6 else 'Geometry was not recorded in this format'),
-            'Mapped controller axes are raw native i8 values, not normalized; mapped triggers are unavailable',
-            'Local mapper packets are bounded latest-slot observations; unknown update/fighter association is not remote or CPU physical input',
-        ])
-        if any(coverage[key] for key in ('query_dropped', 'controller_dropped', 'unavailable_queries',
-                                         'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries')):
-            warnings.append('Capture observations were dropped or scalar queries were unavailable; coverage is incomplete')
-        if coverage['omission_counts_saturated']:
-            warnings.append('Header capture omission counters saturated; omitted counts are lower bounds')
-    if version >= 5:
-        warnings.append('Loss details, capture coverage and header omission counters overlap; never sum them')
-        if flags & 64:
-            warnings.append('Loss details are incomplete or unlocated; no loss interval is inferred')
-        if data[15] or data[121] or losses:
-            warnings.append('Recording has explicit loss or excluded-scope evidence; absence is not proof of complete capture')
+    warnings.extend([
+        'Native queries are successful auxiliary reads with their own callback update and timestamp; not a full reconstruction',
+        'Geometry is limited to sampled native details; it is not a complete collision history',
+        'Mapped controller axes are raw native i8 values, not normalized; mapped triggers are unavailable',
+        'Local mapper packets are bounded latest-slot observations; unknown update/fighter association is not remote or CPU physical input',
+    ])
+    if any(coverage[key] for key in ('query_dropped', 'controller_dropped', 'unavailable_queries',
+                                     'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries')):
+        warnings.append('Capture observations were dropped or scalar queries were unavailable; coverage is incomplete')
+    if coverage['omission_counts_saturated']:
+        warnings.append('Header capture omission counters saturated; omitted counts are lower bounds')
+    warnings.append('Loss details, capture coverage and header omission counters overlap; never sum them')
+    if flags & 64:
+        warnings.append('Loss details are incomplete or unlocated; no loss interval is inferred')
+    if data[15] or data[121] or losses:
+        warnings.append('Recording has explicit loss or excluded-scope evidence; absence is not proof of complete capture')
     for condition, text in ((reason == 0, 'Recording was not finalized'), (reason != 1, 'Match end is not confirmed'),
                             (flags & 8 or header['full_drops'], 'Recording reached its buffer limit'),
                             (header['gaps'] or header['omitted_callbacks'], 'Callbacks were omitted or observation gaps occurred'),
                             (header['missing_fighters'], 'Some roster fighters were not observed')):
         if condition:
             warnings.append(text)
+    ticks = [row['global_counter'] for row in records]
+    skipped = sum(max(0, ((current - previous) & 0xffffffff) - 1)
+                  for previous, current in zip(ticks, ticks[1:]) if previous is not None and current is not None)
+    quality = {
+        'generation': str(header['generation']), 'retained_observations': str(header['count']),
+        'fallback_records': str(ticks.count(None)), 'global_counter_skipped': str(skipped),
+        'global_counter_by_record': ','.join('-' if tick is None else str(tick) for tick in ticks),
+        'deterministic_replay': 'unverified',
+    }
+    if quality_fields[0]:
+        if quality_fields[1] != skipped:
+            raise ValueError('Recorder global counter summary does not match records')
+        quality.update(zip(('stale_observations', 'duplicate_update_ids', 'out_of_order_observations',
+                            'incomplete_fighter_states', 'unresolved_roster_entries',
+                            'missing_roster_observations', 'missing_stage_observations',
+                            'fighter_callback_observations', 'longest_capture_interval_us'),
+                           map(str, quality_fields[2:11])))
+        quality['supplemental_detail_stride'] = str(quality_fields[14])
+    quality['observation_coverage_complete'] = str(bool(quality_fields[0]) and bool(records) and reason == 1
+        and not ticks.count(None) and not skipped and not flags & 0b01101100
+        and not data[15] & ~(1 << 5) and not any(quality_fields[2:9])
+        and not any(header[key] for key in ('omitted_callbacks', 'gaps', 'full_drops', 'missing_fighters',
+                                          'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'))).lower()
     return {'summary': {**{key: str(value) if key not in ('count', 'duration_us', 'byte_length') else value for key, value in header.items()},
                         'recording_sha256': hashlib.sha256(data).hexdigest(),
                         'checksum_scope': 'captured-state-v1; stage/local/roster/fighters/objects including availability; excludes clocks, inputs and geometry',
                         'participants': participant_coverage, 'stage': stage,
-                        'version': version, 'finish': REASONS[reason], 'warnings': warnings,
+                        'quality': quality, 'version': version, 'finish': REASONS[reason], 'warnings': warnings,
                         'event_count': len(events), 'input_recorded': bool(flags & 1), 'coverage': coverage,
                         'winner_entries': [entry for entry in range(8) if data[120] & (1 << entry)] if result_present else None},
             'records': records, 'events': events}
@@ -561,54 +591,6 @@ def atomic_write(path, data):
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
-
-
-def quality_report(raw, summary):
-    # The writer publishes the companion report before the binary. Check the
-    # shared counters before attributing the extra diagnostics to this match.
-    if len(raw) > MAX_REPORT_BYTES:
-        raise ValueError('Oversized quality report')
-    fields = {}
-    for line in raw.decode('ascii').splitlines():
-        key, sep, value = line.partition('=')
-        if not sep or not re.fullmatch(r'[a-z_]+', key) or key in fields:
-            raise ValueError('Invalid quality report')
-        if key != 'global_counter_by_record' and len(value) > 100:
-            raise ValueError('Invalid quality report')
-        fields[key] = value
-    for key, field in [('generation', 'generation'), ('retained_observations', 'count'),
-                       ('omitted_observations', 'omitted_callbacks'), ('capture_gaps', 'gaps'),
-                       ('gap_microseconds', 'gap_us'), ('buffer_full_drops', 'full_drops')]:
-        if fields.get(key) != str(summary[field]):
-            raise ValueError('Quality report does not match the recording')
-    if 'end_reason' in fields and fields['end_reason'] != 'Some(' + summary['finish'] + ')':
-        raise ValueError('Quality report finish does not match')
-    if 'authoritative_result' in fields and fields['authoritative_result'] != str(summary['winner_entries'] is not None).lower():
-        raise ValueError('Quality report match result does not match')
-    index = fields.get('global_counter_by_record')
-    if len(raw) - len(index or '') > 8192:
-        raise ValueError('Oversized quality metadata')
-    if index is not None:
-        count = summary['count']
-        if index.count(',') + bool(index) != count:
-            raise ValueError('Wrong number of counter entries')
-        fallback = skipped = 0
-        previous = None
-        for token in index.split(',') if index else ():
-            if token == '-':
-                fallback += 1
-                previous = None
-                continue
-            if not token.isdecimal() or len(token) > 10 or int(token) > 0xffffffff:
-                raise ValueError('Invalid global counter')
-            current = int(token)
-            if previous is not None:
-                skipped += max(0, ((current - previous) & 0xffffffff) - 1)
-            previous = current
-        for key, expected in [('fallback_records', fallback), ('global_counter_skipped', skipped)]:
-            if key in fields and fields[key] != str(expected):
-                raise ValueError('Inconsistent global counter summary')
-    return fields
 
 
 def catalog_entry(summary):
@@ -691,20 +673,10 @@ class BattleLogs:
             sources = [source] + [item for item in sources if item != source][:15]
         entry['sources'] = sources
         summary['sources'] = sources
+        entry['quality'] = {key: value for key, value in summary['quality'].items()
+                            if key != 'global_counter_by_record'}
         if report is not None:
-            try:
-                entry['quality'] = quality_report(report, summary)
-            except ValueError:
-                summary['warnings'].append('The Switch quality report was invalid or mismatched and was ignored.')
-        if 'quality' not in entry and 'quality' in previous:
-            entry['quality'] = previous['quality']
-        if report is not None and 'quality' not in entry:
-            entry['report_missing'] = True
-        elif report is None and previous.get('report_missing'):
-            entry['report_missing'] = True
-            summary['warnings'].append('The companion quality report could not be verified.')
-        if 'quality' in entry:
-            summary['quality'] = entry['quality']
+            summary['warnings'].append('Companion reports are ignored; timing and quality come from the recording.')
         if previous != entry:
             try:
                 atomic_write(path.with_suffix('.catalog.json'), json.dumps(entry).encode())
@@ -775,12 +747,6 @@ class BattleLogs:
             name = data.get('name')
             content = data.get('content')
             report = data.get('report')
-            if report is not None:
-                if not isinstance(report, str) or len(report) > MAX_REPORT_BYTES:
-                    raise ValueError('Invalid or oversized quality report')
-                if len(report) > 8192 and 'global_counter_by_record=' not in report:
-                    raise ValueError('Quality metadata exceeds 8 KiB')
-                report = report.encode('utf-8')
             if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
                 raise ValueError('Battle log import exceeds 24 MiB')
             try:
@@ -815,7 +781,6 @@ class BattleLogs:
             ftp.cwd(REMOTE_DIRECTORY)
             if operation == 'list':
                 names = set()
-                reports = set()
                 lines = 0
                 def receive(line):
                     nonlocal lines
@@ -825,28 +790,15 @@ class BattleLogs:
                     candidate = line.removeprefix(REMOTE_DIRECTORY + '/')
                     if NAME.fullmatch(candidate):
                         names.add(candidate)
-                    elif candidate.endswith('.quality.txt') and NAME.fullmatch(candidate[:-12]):
-                        reports.add(candidate[:-12])
                 ftp.retrlines('NLST', receive)
                 return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(names, reverse=True),
-                        'reports': sorted(reports & names)}
+                        'reports': []}
             raw = bytearray()
             def receive(block):
                 if len(raw) + len(block) > MAX_BYTES:
                     raise ValueError('Remote battle log exceeds 24 MiB')
                 raw.extend(block)
             ftp.retrbinary('RETR ' + name, receive)
-            report = None
-            if data.get('include_report') is True:
-                report = bytearray()
-                def receive_report(block):
-                    if len(report) + len(block) > MAX_REPORT_BYTES:
-                        raise ValueError('Oversized quality report')
-                    report.extend(block)
-                try:
-                    ftp.retrbinary('RETR ' + name + '.quality.txt', receive_report)
-                except (ftplib.Error, OSError, EOFError, ValueError):
-                    report = b''
         with self.lock:
-            result = self.archive(bytes(raw), name, target, report)
+            result = self.archive(bytes(raw), name, target)
         return {**result, 'name': name, 'target': target}

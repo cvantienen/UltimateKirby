@@ -1,48 +1,16 @@
-//! Portable, bounded callback recordings. Version 8 uses little-endian primitives,
-//! retaining the v4 128-byte header and TLVs 1-3. Loss TLV 4 is documented
-//! by LossObservation below. Header 15 is reason bitmap (reason minus one),
-//! 121 is loss domain bitmap; flag bit 6 marks incomplete/unavailable details.
-//! Header counts and loss/coverage summaries overlap: never sum them blindly.
-//! Loss timestamps are observation times, not inferred missing-frame intervals.
-//! IEEE-754 f32 bits, microseconds since begin (never inferred frames), and slot masks.
-//! Header offsets: magic 0, version 8, header size 10, time unit 12, flags 13,
-//! finish reason 14, payload limit 16, record limit 24, generation 32, count 40,
-//! byte length 48, omitted callbacks 56, gap count 64, gap microseconds 72,
-//! first/last update 80/88, last elapsed microseconds 96, full-buffer drops 104,
-//! missing roster fighters 112; version 2 winner entry mask at 120 (header flag
-//! bit 4 means authoritative result present); remaining bytes are reserved zeroes.
-//! Identity-only fighter packets use UNAVAILABLE situation and retain the
-//! status. Combat fields are placeholders and live capture skips stock reads.
-//! Records: u32 total length, generation/update/elapsed u64, local u32, option
-//! flags u8 (stage/input), roster/fighter slot masks u16, optional stage i32,
-//! roster IDs u32 in slot order, fighters in slot order, optional input metadata.
-//! Fighter wire order follows `write_fighter`; optional values follow their u16
-//! presence mask in bit order. Boolean groups use bit masks in array order.
-//! Version 2 adds fighter option bit 7: entry i32, depth/scale/motion-end f32,
-//! cancel/passable-ground/hit-infliction u8 mask, active attack slots u16,
-//! capture-target presence u8 mask and present IDs u32, dead-area classification i32.
-//! Version 3 adds fighter option bit 8: contact slot mask u8 (down/left/right/up),
-//! present contacts with position/normal f32 pairs and material u64. Record option
-//! bit 2 adds an attack-observed object count u32 after input, then 42-byte objects:
-//! id u32, kind i32, owner u64, status i32, position[3]/velocity[2] f32, attacks u16.
-//! Objects are bounded attack-observed weapon/items, not exhaustive enumeration.
-//! Version 4 record option bit 3 adds u32 extension length and TLVs: u16 kind,
-//! u32 payload length. Query kind 1 (72 bytes): object u32, update/elapsed u64,
-//! query u16, value type/source u8, args[5]/value u64. Source 1 is native.
-//! Controller kind 2: index i32, object u32, update/elapsed u64, flags u8
-//! (physical/mapped/current bits 0/1/2; bit 3 means mapped triggers unavailable;
-//! v8 bit4 means detached local mapper packet with unknown update/fighter;
-//! v8 bit5 inserts mapped capture elapsed u64 immediately after flags),
-//! present 32-byte controller states. Physical buttons are held bits only;
-//! mapped axes are unnormalized native i8 values copied as f32, and its absent
-//! triggers are zero placeholders explicitly marked by bit 3.
-//! Coverage kind 3 (16 bytes): scope, query drops, controller drops, unavailable
-//! scalar queries as u32. Scope bits scalar lease/controller/bounded objects.
-//! Header 122/124/126 contain saturated u16 omitted query/controller/unavailable
-//! counts (lost extensions included); flag bit 5 marks counter saturation.
-//! Header elapsed at 96 includes the latest retained extension observation.
-//! Scope is not exhaustive API coverage: geometry and direct reads are excluded.
-//! Records remain callback observations, not guaranteed simulation-frame snapshots.
+//! Single-format, bounded callback recordings (v9). Little-endian primitives,
+//! microseconds since begin, and explicit availability/loss; never native writes.
+//! The 256-byte header retains the original summaries at offsets 0..128 and
+//! stores 16 u64 recorder-quality fields at 128..256: availability (0/1), skipped
+//! ticks, stale, duplicate, out-of-order, incomplete fighters, unresolved entries,
+//! missing roster, missing stage, fighter callbacks, longest interval, full query/
+//! controller/unavailable omission counts, detail stride, reserved zero. No
+//! companion file is needed. Records have a 41-byte prefix:
+//! length u32, generation/update/elapsed u64, local u32, options u8, slot masks
+//! u16, tick u32. Option bit 4 marks an observed global counter (not simulation
+//! frame identity); otherwise tick is zero. Optional fields and bounded TLVs
+//! follow the prefix. Controller TLVs retain separate physical/mapped timestamps
+//! and explicit detached provenance. Old recording versions are unsupported.
 use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
 use std::collections::TryReserveError;
 use std::time::{Duration, Instant};
@@ -53,16 +21,15 @@ pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 
 // Preserve the base sample and controller packets on every capture. Supplemental
 // probes encode 78 bytes per query plus geometry, easily exceeding the base by 20x.
-pub(crate) const DETAIL_STRIDE: u64 = 60;
-pub(crate) fn detail_due(update: u64) -> bool {
-    update % DETAIL_STRIDE == 1
+pub(crate) fn detail_due(update: u64, stride: u64) -> bool {
+    update > 0 && stride > 0 && (update - 1) % stride == 0
 }
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
-pub const VERSION: u16 = 8;
-pub const HEADER_LEN: usize = 128;
+pub const VERSION: u16 = 9;
+pub const HEADER_LEN: usize = 256;
 /// Recorder-owned samples have no assigned local fighter.
-pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
-pub(super) const RECORD_BASE_LEN: usize = 37;
+pub use super::sampling::NO_LOCAL_FIGHTER;
+pub(super) const RECORD_BASE_LEN: usize = 41;
 const FIGHTER_BASE_LEN: usize = 74;
 const OBJECT_LEN: usize = 42;
 
@@ -97,17 +64,18 @@ impl Recording {
     pub fn new(max_bytes: usize) -> Result<Self, RecordingError> {
         RecordingBuffer::new(max_bytes, DEFAULT_MAX_RECORDS).map(Self)
     }
-    // Reserve the index inside the configured RAM budget, before callbacks run.
-    pub(super) fn with_ticks(budget: usize) -> Result<Self, RecordingError> {
-        let slots = (budget / 256).min(DEFAULT_MAX_RECORDS as usize);
-        let mut buffer = RecordingBuffer::new(budget - slots * std::mem::size_of::<Option<u32>>(), slots as u64)?;
-        buffer.ticks.try_reserve_exact(slots).map_err(RecordingError::Allocation)?;
-        Ok(Self(buffer))
-    }
     pub(super) fn record_tick(&mut self, tick: Option<u32>) {
-        if self.ticks.len() < self.ticks.capacity() { self.ticks.push(tick); }
+        if self.metrics.records == 0 { return; }
+        let offset = self.last_record;
+        self.bytes[offset + 32] = (self.bytes[offset + 32] & !16) | (u8::from(tick.is_some()) << 4);
+        self.bytes[offset + 37..offset + 41].copy_from_slice(&tick.unwrap_or(0).to_le_bytes());
     }
-    pub(super) fn ticks(&self) -> &[Option<u32>] { &self.ticks }
+
+    pub(super) fn set_quality(&mut self, counters: [u64; 16]) {
+        for (field, value) in self.bytes[128..HEADER_LEN].chunks_exact_mut(8).zip(counters) {
+            field.copy_from_slice(&value.to_le_bytes());
+        }
+    }
     pub fn begin(&mut self, sample: &MatchSample) -> Result<(), RecordingError> {
         self.0.begin(sample.generation, sample.captured)
     }
@@ -214,26 +182,11 @@ pub(crate) fn detail_range(queries: &[QueryObservation], controllers: &[Controll
     }))
 }
 
-macro_rules! recording_queries {
-    ($($variant:ident = $id:literal, $name:literal, $kind:literal, $version:literal,
-        [$(($arg:literal, $arg_type:literal)),*];)*) => {
-        #[allow(dead_code)]
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        #[repr(u16)]
-        pub(crate) enum Query { $($variant = $id,)* }
+pub(crate) use kirby_assist_core::recording_schema::{Query, query_value_type};
 
-        pub(crate) fn query_value_type(query: u16) -> Option<u8> {
-            match query { $($id => Some($kind),)* _ => None }
-        }
-    };
-}
-
-// No filesystem access or host-only parser is needed by the Switch.
-include!("../../tools/workbench_app/recording_queries.rs");
-
-/// Version 6 TLV 5: 112-byte copied detail, never a native pointer.
+/// TLV 5: 112-byte copied detail, never a native pointer.
 /// Kinds: local attack prefix=1, joint transform=2, world cliff anchor=3,
-/// grab slot presence/node=4, indexed hurt status=5 (kinds 4/5 since version 8).
+/// grab slot presence/node=4, indexed hurt status=5.
 /// Indexed observations do not enumerate hurtboxes or describe grab volumes.
 /// Availability: available=1, absent=2, nonfinite=3, invalid lease=4.
 #[derive(Clone, Copy, Debug)]
@@ -249,7 +202,7 @@ pub struct GeometryObservation {
     pub ints: [i32; 4],
 }
 pub const GEOMETRY_LIMIT: usize = 16;
-/// Version 6 TLV 6: dropped, deduplicated, unavailable detail counts (u32).
+/// TLV 6: dropped, deduplicated, unavailable detail counts (u32).
 #[derive(Clone, Copy, Default, Debug)]
 pub struct GeometryCoverage {
     pub dropped: u32,
@@ -282,7 +235,7 @@ pub struct Coverage {
     pub unavailable_queries: u32,
 }
 
-/// Optional v4 TLV 4, 64 bytes: reason/domain u8, known flags u16,
+/// Optional TLV 4, 64 bytes: reason/domain u8, known flags u16,
 /// reserved u32, count/generation/update start/end/elapsed start/end u64,
 /// query/controller counts u32. Known flags: generation=1, updates=2,
 /// elapsed=4, count lower bound=8. Domain: callbacks=1, queries=2,
@@ -333,7 +286,6 @@ pub struct RecordingMetrics {
 pub struct RecordingBuffer {
     bytes: Vec<u8>,
     payload_limit: usize,
-    ticks: Vec<Option<u32>>,
     max_records: u64,
     generation: u64,
     origin: Option<Instant>,
@@ -368,7 +320,6 @@ impl RecordingBuffer {
         Ok(Self {
             bytes,
             payload_limit,
-            ticks: Vec::new(),
             max_records,
             generation: 0,
             origin: None,
@@ -407,7 +358,6 @@ impl RecordingBuffer {
     /// Discards the recording, retaining its allocation, even when active.
     pub fn reset(&mut self) {
         self.bytes.clear();
-        self.ticks.clear();
         self.origin = None;
         self.active = false;
         self.reason = None;
@@ -545,7 +495,7 @@ impl RecordingBuffer {
                 | (u8::from(input.is_some()) << 1)
                 | (u8::from(!objects.is_empty()) << 2),
         );
-        write_le!(out, roster_mask, fighter_mask);
+        write_le!(out, roster_mask, fighter_mask, 0u32);
         if let Some(stage) = sample.stage_id {
             out.extend_from_slice(&stage.to_le_bytes());
         }

@@ -204,7 +204,7 @@ unsafe fn scan_incoming_fighter_attack(
         let attacker = Motion { position: target, velocity: target_velocity, air: enemy_air };
         let mut active_envelope = envelope;
         if fighter && !stopped {
-            if let Some(window) = kirby_assist_core::fighters::auto_counter::observed_active_window(
+            if let Some(window) = kirby_assist_core::policies::counter::observed_active_window(
                 reads.fighter_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy), reads.motion_rate(enemy),
             ) {
                 active_envelope.forecast = active_envelope.forecast.min(window.remaining);

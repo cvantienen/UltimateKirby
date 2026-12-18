@@ -12,10 +12,19 @@ Use the exact profile key in the roster when naming a fighter TOML file or secti
 
 The tables come from repository files. Compare with your installed TOML before assuming a default or override. Native frame data describes animations, while recipe durations describe input. Separate active spans preserve multihit gaps. Blank entries indicate unavailable reference data.
 
+## Code organization
+
+- `crates/kirby_assist_core/src/fighters/{kirby,lucina,game_and_watch}.rs` contains fighter-specific follow-ups, admission, and confirmed-action rules.
+- `crates/kirby_assist_core/src/policies/` contains reusable movement, ledge, reaction, and defense engines. Counter execution and threat forecasting live together in `policies/defense/counter.rs`; Lucina eligibility and aiming remain in `fighters/lucina.rs`.
+- `crates/kirby_assist_core/src/shared/` owns copied observations, timing, controller arbitration, and survival inputs. Native state vocabulary and fighter data remain shared references, not native gameplay writes.
+- Out-of-shield immediate grab/up-special responses share `policies/defense/out_of_shield/simple.rs`; configured responses stay in `automatic.rs`. Both retain distinct delivery receipts and yield through the same controller ownership system.
+
+Registered profiles do not imply that every fighter supports Counter or Oil Panic. The fighter-specific admission checks remain mandatory, including when shared engines are reused.
+
 ## Fighter-specific notes
 
-- **Kirby, Yoshi, Lucina** have their own tilt-direction preferences. Kirby also has idle crouch, down-tilt trip follow-up, and a first-hit Fair follow-up. Lucina alone has the configured Counter adapter.
-- **Mr. Game & Watch** has a bucket adapter. Eligibility depends on fresh projectile facts and a bucket gauge below three. It submits Down+B, awaits native startup, and returns control for manual play. Bucket discharge is manual.
+- **Kirby, Yoshi, Lucina** have their own tilt-direction preferences. Kirby also has idle crouch, confirmed side-/down-tilt trip follow-up, and a first-hit Fair follow-up. Follow-ups retain their press/release through duplicate native frames; changed trip-target facts can cancel a follow-up but cannot advance another smash flick. Lucina alone has the configured Counter adapter.
+- **Mr. Game & Watch** has a bucket adapter. Eligibility depends on fresh projectile facts and a bucket gauge below three. It submits Down+B, awaits native startup even if the projectile disappears, and returns control for manual play. Receipt waiting remains bounded by native progress and mapper polls. Bucket discharge is manual.
 - **Bowser** uses saved drift and grab responses. Ordinary native throws remain manual. **Luigi** and **Captain Falcon** have separate grab references and profile keys.
 - **Samus and Dark Samus** have independent profiles. Check airborne state before R when writing tether inputs and account for missile travel.
 - **K. Rool and Isabelle** keep separate body-hit and projectile assumptions. Disconnected active spans, slingshot travel, and offstage movement matter when calibrating their recipes.

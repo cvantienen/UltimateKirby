@@ -1,7 +1,7 @@
 //! Bounded RAM-only combat recording; the writer saves after battle activity ends.
 //! The writer receives copied bytes, never game pointers.
-#[path = "frame_clock.rs"]
-pub(crate) mod frame_clock;
+#[cfg(test)]
+use super::frame_clock;
 use super::{recording::{EndReason, Recording, LossObservation, LossReason, RecordingError}, sampling::MatchSample};
 use std::{
     fs::{self, OpenOptions}, io::{Read, Write},
@@ -267,7 +267,7 @@ impl State {
         let (Some(buffer), Some(quality)) = (&mut self.buffer, &mut self.quality) else { return; };
         buffer.record_tick(tick);
         if let (Some(last), Some(current)) = (quality.last_tick, tick) {
-            quality.skipped_ticks += u64::from(current.wrapping_sub(last).saturating_sub(1));
+            quality.skipped_ticks = quality.skipped_ticks.saturating_add(u64::from(current.wrapping_sub(last).saturating_sub(1)));
         }
         quality.last_tick = tick;
     }
@@ -339,11 +339,14 @@ impl State {
         if let Some((buffer, quality)) = self.queued.take() {
             self.writing = true;
             self.writing_quality = Some(quality);
+            let mut buffer = buffer;
+            seal_quality(&mut buffer, quality);
             return Some(buffer);
         }
         if !self.pending { return None; }
         self.quality = self.match_quality();
-        let buffer = self.buffer.take()?;
+        let mut buffer = self.buffer.take()?;
+        if let Some(quality) = self.quality { seal_quality(&mut buffer, quality); }
         self.buffer = self.spare.take();
         self.writing_quality = self.quality;
         self.pending = false;
@@ -597,7 +600,7 @@ pub struct Status {
 fn configured_buffers(max_mib: u32) -> Result<(Recording, Recording), RecordingError> {
     if !(1..=24).contains(&max_mib) { return Err(RecordingError::InvalidLimit); }
     let half = max_mib as usize * 512 * 1024;
-    Ok((Recording::with_ticks(half)?, Recording::with_ticks(half)?))
+    Ok((Recording::new(half)?, Recording::new(half)?))
 }
 
 pub fn install(enabled: bool, max_mib: u32) {
@@ -796,106 +799,20 @@ pub(super) enum SaveError { Active, Io(std::io::Error) }
 fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
     // The callback publishes battle activity; the worker never reads native state.
     let bytes = buffer.bytes();
-    let summary = quality.map(|quality| {
-        let mut report = quality_report(bytes, quality);
-        append_ticks(&mut report, buffer.ticks());
-        report
-    });
-    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), unfinished,
+    save_files(LOG_DIRECTORY, bytes, quality, unfinished,
         || SERVICE.get().is_some_and(Service::active),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }
 
-// One entry per retained record, in binary order. Keep missing ticks explicit.
-fn append_ticks(report: &mut String, ticks: &[Option<u32>]) {
-    use std::fmt::Write;
-    let mut fallback = 0usize;
-    report.push_str("global_counter_by_record=");
-    for (index, &tick) in ticks.iter().enumerate() {
-        if index != 0 { report.push(','); }
-        if let Some(value) = tick {
-            let _ = write!(report, "{value}");
-        } else {
-            fallback += 1;
-            report.push('-');
-        }
-    }
-    let _ = writeln!(report, "\nfallback_records={fallback}");
-}
-
-fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
-    use std::fmt::Write;
-    let metrics = quality.metrics;
-    let mut records = bytes.get(super::recording::HEADER_LEN..).unwrap_or_default();
-    let header_u64 = |offset| bytes.get(offset..offset + 8)
-        .map(|field| u64::from_le_bytes(field.try_into().unwrap()));
-    let mut count = 0;
-    let mut previous = None;
-    while let Some(prefix) = records.get(..4) {
-        let length = u32::from_le_bytes(prefix.try_into().unwrap()) as usize;
-        if length < super::recording::RECORD_BASE_LEN || length > records.len() { break; }
-        let generation = u64::from_le_bytes(records[4..12].try_into().unwrap());
-        let update = u64::from_le_bytes(records[12..20].try_into().unwrap());
-        let elapsed = u64::from_le_bytes(records[20..28].try_into().unwrap());
-        if generation != quality.generation
-            || previous.is_some_and(|(last_update, last_elapsed)| update <= last_update || elapsed < last_elapsed)
-        {
-            break;
-        }
-        previous = Some((update, elapsed));
-        records = &records[length..];
-        count += 1;
-    }
-    let framing_valid = bytes.starts_with(&super::recording::MAGIC)
-        && bytes.get(8..10) == Some(super::recording::VERSION.to_le_bytes().as_slice())
-        && bytes.get(10..12) == Some((super::recording::HEADER_LEN as u16).to_le_bytes().as_slice())
-        && header_u64(32) == Some(quality.generation)
-        && header_u64(40) == Some(count) && header_u64(48) == Some(bytes.len() as u64)
-        && records.is_empty() && count == metrics.records && count > 0;
-    let authoritative_result = bytes.get(13).is_some_and(|flags| flags & (1 << 4) != 0);
-    let lossy_or_incomplete = bytes.get(13).is_none_or(|flags| flags & 0b0110_1100 != 0);
-    let loss_reasons = bytes.get(15).copied().unwrap_or_default();
-    let loss_domains = bytes.get(121).copied().unwrap_or_default();
-    // Uninstrumented describes excluded scope, not loss within the capture profile.
-    let capture_loss_reasons = loss_reasons & !(1 << (LossReason::Uninstrumented as u8 - 1));
-    let coverage_complete = quality.skipped_ticks == 0 && framing_valid && !lossy_or_incomplete && capture_loss_reasons == 0
-        && quality.end_reason == Some(EndReason::Ended)
-        && metrics.omitted_callbacks == 0 && metrics.gaps == 0 && metrics.dropped_on_full == 0
-        && metrics.missing_fighters == 0 && quality.unresolved_roster_entries == 0
-        && quality.missing_roster_observations == 0 && quality.missing_stage_observations == 0
-        && quality.incomplete_fighters == 0 && quality.stale == 0 && quality.duplicate_updates == 0
-        && quality.out_of_order == 0 && metrics.omitted_queries == 0 && metrics.omitted_controllers == 0
-        && metrics.omitted_unavailable_queries == 0;
-    let mut report = String::new();
-    // Preserve the existing report fields for single-file matches.
-    report.push_str("part=1\ncontinues=false\n");
-    let _ = writeln!(report, "generation={}\nend_reason={:?}\nauthoritative_result={}\nframing_valid={}\nobservation_coverage_complete={}\ndeterministic_replay=unverified\nsimulation_frame_clock=unavailable",
-        quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
-    let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
-    let counters = [
-        ("supplemental_detail_stride", super::recording::DETAIL_STRIDE),
-        ("retained_observations", metrics.records),
-        ("global_counter_skipped", quality.skipped_ticks),
-        ("fighter_callback_observations", quality.fighter_callback_observations),
-        ("omitted_observations", metrics.omitted_callbacks),
-        ("capture_gaps", metrics.gaps),
-        ("gap_microseconds", metrics.gap_microseconds),
-        ("longest_capture_interval_us", quality.longest_interval_us),
-        ("buffer_full_drops", metrics.dropped_on_full),
-        ("missing_fighter_samples", metrics.missing_fighters),
-        ("unresolved_roster_entries", quality.unresolved_roster_entries),
-        ("missing_roster_observations", quality.missing_roster_observations),
-        ("missing_stage_observations", quality.missing_stage_observations),
-        ("incomplete_fighter_states", quality.incomplete_fighters),
-        ("stale_observations", quality.stale),
-        ("duplicate_update_ids", quality.duplicate_updates),
-        ("out_of_order_observations", quality.out_of_order),
-        ("omitted_queries", metrics.omitted_queries),
-        ("unavailable_queries", metrics.omitted_unavailable_queries),
-        ("omitted_controller_packets", metrics.omitted_controllers),
-    ];
-    for (name, value) in counters { let _ = writeln!(report, "{name}={value}"); }
-    report
+fn seal_quality(buffer: &mut Recording, quality: MatchQuality) {
+    buffer.set_quality([
+        1, quality.skipped_ticks, quality.stale, quality.duplicate_updates,
+        quality.out_of_order, quality.incomplete_fighters, quality.unresolved_roster_entries,
+        quality.missing_roster_observations, quality.missing_stage_observations,
+        quality.fighter_callback_observations, quality.longest_interval_us,
+        quality.metrics.omitted_queries, quality.metrics.omitted_controllers,
+        quality.metrics.omitted_unavailable_queries, super::detail_stride(), 0,
+    ]);
 }
 
 pub(super) fn filename(stamp: Duration, precise: bool) -> String {
@@ -924,10 +841,10 @@ pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) 
 
 #[cfg(test)]
 pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
-    save_files(directory, bytes, None, None, &mut Vec::new(), active, stamp).map(|_| ())
+    save_files(directory, bytes, None, &mut Vec::new(), active, stamp).map(|_| ())
 }
 
-pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQuality>, quality: Option<&str>,
+pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQuality>,
     unfinished: &mut Vec<String>, active: impl Fn() -> bool, stamp: Duration) -> Result<Arc<str>, SaveError> {
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
     idle()?;
@@ -972,14 +889,9 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             Err(error) => return Err(SaveError::Io(error)),
         };
         unfinished.push(temporary.clone());
-        let mut occupied = false;
-        for candidate in [&path[..], &format!("{path}.quality.txt"), &format!("{path}.quality.txt.tmp")] {
-            if std::path::Path::new(candidate).try_exists().map_err(SaveError::Io)? {
-                occupied = true;
-                break;
-            }
+        if !std::path::Path::new(&path).try_exists().map_err(SaveError::Io)? {
+            break (path, temporary, file);
         }
-        if !occupied { break (path, temporary, file); }
         drop(file);
         idle()?;
         fs::remove_file(temporary).map_err(SaveError::Io)?;
@@ -1011,29 +923,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         }
         drop(verification);
         idle()?;
-        if let Some(quality) = quality {
-            let report = format!("{path}.quality.txt");
-            let pending = format!("{report}.tmp");
-            let mut file = OpenOptions::new().write(true).create(true).create_new(true)
-                .open(&pending).map_err(SaveError::Io)?;
-            unfinished.push(pending.clone());
-            idle()?;
-            file.set_len(quality.len() as u64).map_err(SaveError::Io)?;
-            for chunk in quality.as_bytes().chunks(64 * 1024) {
-                idle()?;
-                file.write_all(chunk).map_err(SaveError::Io)?;
-            }
-            idle()?;
-            file.sync_all().map_err(SaveError::Io)?;
-            drop(file);
-            idle()?;
-            fs::rename(&pending, &report).map_err(SaveError::Io)?;
-            unfinished.pop();
-            unfinished.push(report);
-            fs::rename(&temporary, &path).map_err(SaveError::Io)
-        } else {
-            fs::rename(&temporary, &path).map_err(SaveError::Io)
-        }
+        fs::rename(&temporary, &path).map_err(SaveError::Io)
     })();
     result?;
     unfinished.clear();

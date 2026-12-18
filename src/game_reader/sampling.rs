@@ -5,7 +5,10 @@ pub(crate) fn target_vulnerability(whole: i32, total: u64) -> Option<bool> {
     ((0..=3).contains(&whole) && total <= 3).then_some(whole == 0 && total == 0)
 }
 
-pub const CAPACITY: usize = 16;
+pub use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY as CAPACITY;
+pub(super) const OBJECT_CAPACITY: usize = 32;
+pub(super) const ATTACK_CAPACITY: i32 = 8;
+pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
 pub use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as FRESHNESS;
 
 pub const OBSERVED_TRANSITIONS: [i32; 16] = {
@@ -157,6 +160,13 @@ pub struct MatchSample {
 }
 
 impl MatchSample {
+    pub(super) fn empty(captured: Instant) -> Self {
+        Self {
+            generation: 0, update: 0, captured, local: NO_LOCAL_FIGHTER, stage_id: None,
+            roster_ids: [None; CAPACITY], fighters: [None; CAPACITY],
+        }
+    }
+
     /// An unspecified target is unambiguous only in a duel.
     pub(crate) fn opponent_sample(&self, target: Option<u32>) -> Option<&FighterSample> {
         let id = target.or_else(|| self.duel_opponent_id())?;
@@ -261,95 +271,6 @@ impl MatchSample {
             return None;
         }
         self.fighters.iter().flatten().find(|f| f.id == id)
-    }
-}
-
-#[derive(Default, Clone, Copy)]
-pub struct Metrics {
-    pub passes: u64,
-    pub rejected: u64,
-    pub missing: u64,
-    pub sampled: u64,
-}
-
-pub trait Source {
-    fn fighter(&mut self, id: u32) -> Option<FighterSample>;
-}
-
-pub struct Sampler {
-    generation: u64,
-    update: u64,
-    pub latest: Option<MatchSample>,
-    pub metrics: Metrics,
-}
-
-impl Sampler {
-    pub const fn new() -> Self {
-        Self {
-            generation: 0,
-            update: 0,
-            latest: None,
-            metrics: Metrics {
-                passes: 0,
-                rejected: 0,
-                missing: 0,
-                sampled: 0,
-            },
-        }
-    }
-
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    pub fn suspend(&mut self) {
-        self.latest = None;
-        self.metrics.rejected = self.metrics.rejected.saturating_add(1);
-    }
-
-    pub fn invalidate(&mut self) {
-        self.latest = None;
-        self.generation = self.generation.wrapping_add(1);
-        self.metrics.rejected = self.metrics.rejected.saturating_add(1);
-    }
-
-    pub fn collect(
-        &mut self,
-        local: u32,
-        ids: [Option<u32>; CAPACITY],
-        source: &mut impl Source,
-        now: Instant,
-    ) {
-        self.latest = None;
-        self.update = self.update.wrapping_add(1);
-        self.metrics.passes = self.metrics.passes.saturating_add(1);
-        let mut fighters = [None; CAPACITY];
-        for (i, id) in ids.into_iter().enumerate() {
-            let Some(id) = id else { continue };
-            if ids[..i].contains(&Some(id)) {
-                continue;
-            }
-            fighters[i] = source.fighter(id).filter(|f| f.id == id);
-            if fighters[i].is_some() {
-                self.metrics.sampled = self.metrics.sampled.saturating_add(1);
-            } else {
-                self.metrics.missing = self.metrics.missing.saturating_add(1);
-            }
-        }
-        if !fighters.iter().flatten().any(|f| f.id == local) {
-            self.metrics.rejected = self.metrics.rejected.saturating_add(1);
-        }
-        self.latest = Some(MatchSample {
-            generation: self.generation,
-            update: self.update,
-            captured: now,
-            local,
-            stage_id: None,
-            roster_ids: std::array::from_fn(|i| {
-                ids[i].filter(|id| !ids[..i].contains(&Some(*id)))
-            }),
-            fighters,
-        });
     }
 }
 

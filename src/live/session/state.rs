@@ -123,7 +123,7 @@ pub(super) struct CombatState {
     /// Projectile-reflector policy state, including receipts.
     pub(super) reflector: kirby_assist_core::fighters::game_and_watch::Runtime,
     /// Counter policy and current controller proposal.
-    pub(super) counter: kirby_assist_core::fighters::auto_counter::Runtime,
+    pub(super) counter: kirby_assist_core::policies::counter::Runtime,
     /// Optional ledge-trump timing and ownership state.
     pub(super) trump: Option<LedgeTrump>,
     /// Current ledge-trump controller proposal.
@@ -423,7 +423,7 @@ impl State {
                 ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
                 ledge_active: false,
                 reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
-                counter: kirby_assist_core::fighters::auto_counter::Runtime::new(),
+                counter: kirby_assist_core::policies::counter::Runtime::new(),
                 trump: None,
                 trump_output: ControllerOutput::NONE,
                 spacing: kirby_assist_core::policies::auto_spacing::Runtime::new(),
@@ -501,6 +501,17 @@ impl State {
             tech.cancel_request();
         }
     }
+    /// Reset callback state while reusing the prepared reaction engine allocation.
+    pub(super) fn reset_reusing_reactions(&mut self) {
+        let mut reactions = std::mem::replace(
+            &mut self.combat.reactions,
+            kirby_assist_core::policies::reaction_rules::Runtime::new(),
+        );
+        reactions.reset();
+        *self = Self::new();
+        self.combat.reactions = reactions;
+    }
+
     /// Advances match-session state and yields its current publication ticket.
     pub(super) fn update_match(&mut self, ready: bool) -> Option<SessionTicket> {
         let changed = self.session_route.session.update(ready);
@@ -516,13 +527,7 @@ impl State {
             // Physical mapper selection is discovery, not session ownership.
             // Keep it so a fresh human callback can establish the new session.
             let mapping_index = self.session_route.mapping_index;
-            let mut reactions = std::mem::replace(
-                &mut self.combat.reactions,
-                kirby_assist_core::policies::reaction_rules::Runtime::new(),
-            );
-            reactions.reset();
-            *self = Self::new();
-            self.combat.reactions = reactions;
+            self.reset_reusing_reactions();
             self.session_route.session = session;
             self.presentation.settings_menu = settings_menu;
             self.presentation.menu_fighter_kind = menu_fighter_kind;

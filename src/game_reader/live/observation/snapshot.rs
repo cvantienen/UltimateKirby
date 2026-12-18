@@ -30,7 +30,7 @@ pub(super) struct ObservationPolicySnapshot {
     /// Whether automatic policy actions are currently suspended.
     pub(super) automatic_suspended: bool,
     /// Counter settings captured once for this observation.
-    pub(super) counter_config: Option<kirby_assist_core::fighters::auto_counter::Config>,
+    pub(super) counter_config: Option<kirby_assist_core::policies::counter::Config>,
     /// Whether this fighter has an enabled melee counter.
     pub(super) counter_enabled: bool,
     /// Physical spacing hold captured before native queries.

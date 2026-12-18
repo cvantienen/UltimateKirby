@@ -4,8 +4,20 @@ use super::{
     SettingsMenu,
 };
 
-/// Converts pending tuning or recipe edits into explicit save-worker requests.
+/// Dispatches the same explicit save requests from live and retained menu input.
 pub(super) fn request_saves(
+    selection: &mut MenuSelection, kind: i32, options: &MenuPresets, available: bool,
+    pending: &mut Option<std::sync::Arc<Vec<save::Job>>>,
+) {
+    if std::mem::take(&mut selection.save_all_requested) {
+        save_all(selection, kind, options, available, pending);
+    } else {
+        request_single_save(selection, kind, options, available);
+    }
+}
+
+/// Converts pending tuning or recipe edits into explicit save-worker requests.
+pub(super) fn request_single_save(
     selection: &mut MenuSelection,
     kind: i32,
     options: &MenuPresets,

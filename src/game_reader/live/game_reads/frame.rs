@@ -1,4 +1,4 @@
-//! Per-observation lazy native reads, shared by every active policy. Drop this
+//! Baseline lookups and optional lazy native reads shared by active policies. Drop this
 //! at callback exit: never reuse it for a mapper poll or later game update.
 //! Native accessors are validated by callers and are never stored here. Gates,
 //! hit/contact flags and transitions remain live queries. Identical floor probes
@@ -9,17 +9,13 @@ use kirby_assist_core::shared::observations::observation::Field;
 use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;
 use kirby_assist_core::shared::observations::observation::ObservationSnapshotSized;
 use kirby_assist_core::shared::observations::observation::RosterSnapshot;
-/// Defines per-observation cached native readers.
-///
-/// Each entry names the method, the identifier bindings it needs (`id` is the
-/// battle-object ID, `object` the accessor), the returned type, and the
-/// [`Field`]/[`Fact`] pair used to memoize it. The generated body reads through
-/// the fact cache and unwraps the matching variant, which cannot fail because
-/// one field is only ever written with one variant.
+/// Reads copied baseline facts first, memoizing only optional/nonbaseline native reads.
+/// Field/variant pairs keep the bounded fallback cache typed.
 macro_rules! cached_reads {
     ($(
         $(#[$meta:meta])*
-        $name:ident($id:tt, $object:tt) -> $ret:ty = $field:ident: $variant:ident($read:expr);
+        $name:ident($id:tt, $object:tt) -> $ret:ty = $field:ident: $variant:ident($read:expr)
+        $(=> baseline($fighter:ident => $baseline:expr))?;
     )*) => {$(
         $(#[$meta])*
         /// # Safety
@@ -27,6 +23,9 @@ macro_rules! cached_reads {
         pub unsafe fn $name(&self, object: *mut game::Object) -> $ret {
             let $id = game::battle_object_id(object);
             let $object = object;
+            $(if let Some($fighter) = game::current_fighter($id) {
+                return $baseline;
+            })?
             match self.facts.read($id, Field::$field, || Fact::$variant($read)) {
                 Fact::$variant(value) => value,
                 _ => unreachable!("snapshot field type"),
@@ -39,9 +38,8 @@ macro_rules! cached_reads {
 /// native observation; never persists a native accessor pointer.
 #[derive(Default)]
 pub(super) struct FrameReads {
-    clocks_seeded: std::cell::Cell<bool>,
     projectiles: kirby_assist_core::shared::observations::projectiles::ProjectileSnapshot,
-    /// Bounded cache of copied native facts keyed by object and field.
+    /// Optional facts and nonbaseline actors only; baseline facts are never memoized here.
     facts: ObservationSnapshotSized<16>,
     /// Per-observation cache of swept ground-support probes.
     ground: GroundSupportSnapshot,
@@ -169,53 +167,42 @@ impl FrameReads {
         /// latter also covers a captor-side stop link; IC partner/article
         /// links are different slots.
         capture_link(_id, object) -> bool =
-            CaptureLink: Bool(game::is_link(object, 0) || game::is_link(object, 2));
+            CaptureLink: Bool(game::is_link(object, 0) || game::is_link(object, 2)) => baseline(fighter => fighter.capture_links.into_iter().any(|linked| linked));
     }
-    /// Seeds reader snapshot clocks and returns copied object/status pairs.
+    /// Copy lifecycle statuses directly; do not duplicate the baseline in the lazy cache.
     pub fn known_statuses(&self) -> [Option<(u32, i32)>; 16] {
-        self.seed_current_clocks();
-        self.facts.known_statuses()
+        game::with_current(|sample, _| sample.fighters.map(|fighter| {
+            fighter.map(|fighter| (fighter.id, fighter.status))
+        })).unwrap_or_else(|| self.facts.known_statuses())
     }
-    fn seed_current_clocks(&self) {
-        if self.clocks_seeded.get() { return; }
-        let Some(sample) = game::current() else { return; };
-        self.clocks_seeded.set(true);
-        for fighter in sample.fighters.into_iter().flatten() {
-            self.facts.read(fighter.id, Field::Status, || Fact::Int(fighter.status));
-            if !fighter.has_combat_state() {
-                continue;
-            }
-            for (field, fact) in [
-                (Field::Motion, Fact::Motion(fighter.motion)),
-                (Field::Frame, Fact::Float(fighter.frame)),
-                (Field::Rate, Fact::Float(fighter.rate)),
-                (Field::Stop, Fact::Bool(fighter.stopped)),
-            ] {
-                self.facts.read(fighter.id, field, || fact);
-            }
-        }
-    }
-    /// Converts a cached status/motion/frame/rate tuple into a guard clock.
+
+    /// Copy an advancing source clock without seeding a second fact snapshot.
     pub fn known_guard_clock(
         &self,
         own: u32,
         source: Option<u32>,
     ) -> Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)> {
-        self.seed_current_clocks();
-        self.facts
-            .known_progress_clock_for(own, source)
-            .map(|(id, status, motion, frame, rate)| {
-                (
-                    id,
-                    kirby_assist_core::policies::autopilot_guard::GuardClock {
-                        status,
-                        motion,
-                        frame,
-                        rate,
-                        stopped: false,
-                    },
-                )
+        use kirby_assist_core::fighters::native_states::status;
+        let clock = game::with_current(|sample, _| {
+            sample.fighters.iter().flatten().find_map(|fighter| {
+                if fighter.id == own || source.is_some_and(|id| id != fighter.id)
+                    || !fighter.has_combat_state() || fighter.stopped
+                    || matches!(fighter.status, status::GUARD_ON | status::GUARD
+                        | status::CLIFF_WAIT | status::OTTOTTO | status::OTTOTTO_WAIT)
+                    || !kirby_assist_core::shared::timing::clock_known(
+                        fighter.motion, fighter.frame, fighter.rate,
+                    )
+                {
+                    return None;
+                }
+                Some((fighter.id, fighter.status, fighter.motion, fighter.frame, fighter.rate))
             })
+        }).unwrap_or_else(|| self.facts.known_progress_clock_for(own, source));
+        clock.map(|(id, status, motion, frame, rate)| (id,
+            kirby_assist_core::policies::autopilot_guard::GuardClock {
+                status, motion, frame, rate, stopped: false,
+            },
+        ))
     }
     /// Targets must have combat state in the current observation. Consumers
     /// still revalidate native object identity and team before reading accessors.
@@ -336,37 +323,37 @@ impl FrameReads {
     }
     cached_reads! {
         /// Reads or reuses the native fighter-kind fact for this object.
-        fighter_kind(id, _object) -> i32 = Kind: Int(game::fighter_kind(id));
+        fighter_kind(id, _object) -> i32 = Kind: Int(game::fighter_kind(id)) => baseline(fighter => fighter.kind);
         /// Reads or reuses the object's native status ID.
-        status_kind(_id, object) -> i32 = Status: Int(game::status_kind(object));
+        status_kind(_id, object) -> i32 = Status: Int(game::status_kind(object)) => baseline(fighter => fighter.status);
         /// Reads or reuses the object's native situation ID.
-        situation_kind(_id, object) -> i32 = Situation: Int(game::situation_kind(object));
+        situation_kind(_id, object) -> i32 = Situation: Int(game::situation_kind(object)) => baseline(fighter => fighter.situation);
         /// Reads or reuses the native motion hash.
-        motion_kind(_id, object) -> u64 = Motion: Motion(game::motion_kind(object));
+        motion_kind(_id, object) -> u64 = Motion: Motion(game::motion_kind(object)) => baseline(fighter => fighter.motion);
         /// Reads or reuses the fractional frame within the native motion.
-        motion_frame(_id, object) -> f32 = Frame: Float(game::motion_frame(object));
+        motion_frame(_id, object) -> f32 = Frame: Float(game::motion_frame(object)) => baseline(fighter => fighter.frame);
         /// Reads or reuses the native motion playback rate.
-        motion_rate(_id, object) -> f32 = Rate: Float(game::motion_rate(object));
+        motion_rate(_id, object) -> f32 = Rate: Float(game::motion_rate(object)) => baseline(fighter => fighter.rate);
         /// Reads or reuses the object's horizontal position.
-        pos_x(_id, object) -> f32 = X: Float(game::pos_x(object));
+        pos_x(_id, object) -> f32 = X: Float(game::pos_x(object)) => baseline(fighter => fighter.position[0]);
         /// Reads or reuses the object's vertical position.
-        pos_y(_id, object) -> f32 = Y: Float(game::pos_y(object));
+        pos_y(_id, object) -> f32 = Y: Float(game::pos_y(object)) => baseline(fighter => fighter.position[1]);
         /// Reads or reuses the fighter's native model scale.
-        scale(_id, object) -> f32 = Scale: Float(game::scale(object));
+        scale(_id, object) -> f32 = Scale: Float(game::scale(object)) => baseline(fighter => fighter.additional.battle.map_or(f32::NAN, |battle| battle.scale));
         /// Reads or reuses the object's facing direction.
-        facing(_id, object) -> f32 = Facing: Float(game::facing(object));
+        facing(_id, object) -> f32 = Facing: Float(game::facing(object)) => baseline(fighter => fighter.facing);
         /// Reads or reuses the object's native team identifier.
-        team(_id, object) -> u64 = Team: Motion(game::team(object));
+        team(_id, object) -> u64 = Team: Motion(game::team(object)) => baseline(fighter => fighter.team);
         /// Reads or reuses the object's native stop flag.
-        is_stop(_id, object) -> bool = Stop: Bool(game::is_stop(object));
+        is_stop(_id, object) -> bool = Stop: Bool(game::is_stop(object)) => baseline(fighter => fighter.stopped);
         /// Reads or reuses the native end frame for the current motion.
-        motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object));
+        motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object)) => baseline(fighter => fighter.additional.battle.map_or(f32::NAN, |battle| battle.motion_end));
         /// Reads or reuses horizontal speed across all kinetic reserves.
         speed_x(_id, object) -> f32 =
-            Vx: Float(game::speed_x(object, game::ALL_KINETIC_ENERGY_RESERVES));
+            Vx: Float(game::speed_x(object, game::ALL_KINETIC_ENERGY_RESERVES)) => baseline(fighter => fighter.velocity[0]);
         /// Reads or reuses vertical speed across all kinetic reserves.
         speed_y(_id, object) -> f32 =
-            Vy: Float(game::speed_y(object, game::ALL_KINETIC_ENERGY_RESERVES));
+            Vy: Float(game::speed_y(object, game::ALL_KINETIC_ENERGY_RESERVES)) => baseline(fighter => fighter.velocity[1]);
     }
     /// Reads a requested previous status, caching the latest-history entry.
     /// # Safety
@@ -376,6 +363,9 @@ impl FrameReads {
             return game::previous_status(object, history);
         }
         let id = game::battle_object_id(object);
+        if let Some(fighter) = game::current_fighter(id) {
+            return fighter.previous_status;
+        }
         match self.facts.read(id, Field::PreviousStatus, || {
             Fact::Int(game::previous_status(
                 object,

@@ -1,12 +1,26 @@
-//! Shielded front-target grab selection.
+//! Shielded front-target grabs and immediate Up-B backup with independent receipts.
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
 use crate::policies::ledge_trap::NativeAttempt;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
-use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 use crate::policies::move_input::DeliveryBudget;
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
+
+fn shield_ready(c: super::Context, lc: GameplayContext) -> bool {
+    c.grounded && !c.stopped && !lc.stopped
+        && super::ground_grab_state(c.status) && c.shield_ready
+}
+
+fn shield_output(buttons: u32, stick: [f32; 2]) -> ControllerOutput {
+    ControllerOutput {
+        owned: SEQUENCE_BUTTONS,
+        requested: buttons,
+        stick: Some(stick),
+        ..Default::default()
+    }
+}
 
 /// Reach and mode of one automatic grab admission.
 #[derive(Clone, Copy)]
@@ -146,14 +160,6 @@ impl Grab {
             self.delivered = true;
         }
     }
-    fn output(buttons: u32) -> ControllerOutput {
-        ControllerOutput {
-            owned: SEQUENCE_BUTTONS,
-            requested: buttons,
-            stick: Some([0.; 2]),
-            ..Default::default()
-        }
-    }
     /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
@@ -199,7 +205,7 @@ impl Grab {
             self.cancel();
             return ControllerOutput::default();
         }
-        super::direct_shield_input(c.status, Self::output(MAPPER_R), [0.; 2])
+        super::direct_shield_input(c.status, shield_output(MAPPER_R, [0.; 2]), [0.; 2])
     }
     /// A delivered Grab emits nothing while its bounded receipt awaits native confirmation.
     fn settle_delivered(
@@ -251,10 +257,7 @@ impl Grab {
             self.cancel();
             return true;
         }
-        let own_ready = super::ground_grab_state(c.status)
-            && !c.stopped
-            && c.shield_ready
-            && c.can_grab;
+        let own_ready = shield_ready(c, lc) && c.can_grab;
         if !own_ready {
             self.cancel();
             return true;
@@ -266,5 +269,161 @@ impl Grab {
         self.clock = NativeAttempt::default();
         self.delivered = false;
         self.delivery_polls = DeliveryBudget::new();
+    }
+}
+
+/// Runtime Smash data carried by `Timing`.
+#[derive(Clone, Copy)]
+pub(super) struct Timing {
+    pub delivery: u8,
+    pub timeout: u16,
+    /// Catalog contact startup, independent of authored input delivery length.
+    pub startup: Option<f32>,
+}
+impl Timing {
+    pub fn fallback() -> Self {
+        Self {
+            delivery: 4,
+            timeout: 120,
+            startup: None,
+        }
+    }
+}
+/// Runtime Smash data carried by `ShieldUpB`.
+#[derive(Default)]
+pub(super) struct ShieldUpB {
+    /// selected opponent/projectile target.
+    target: Option<u32>,
+    clock: NativeAttempt,
+    attempts: crate::policies::move_input::DeliveryBudget,
+    receipt: crate::policies::move_input::UpBReceipt,
+    waiting: bool,
+}
+impl ShieldUpB {
+    /// Constructs a new value with the type’s initial state.
+    pub const fn new() -> Self {
+        Self {
+            target: None,
+            clock: NativeAttempt::new(),
+            attempts: crate::policies::move_input::DeliveryBudget::new(),
+            receipt: crate::policies::move_input::UpBReceipt::new(),
+            waiting: false,
+        }
+    }
+    /// Returns the selected target observation.
+    pub fn target(&self) -> Option<u32> {
+        self.target
+    }
+    /// Checks whether the feature is active.
+    pub fn active(&self) -> bool {
+        self.target.is_some()
+    }
+    /// Cancels the pending operation and clears its state.
+    pub fn cancel(&mut self) {
+        *self = Self::new();
+    }
+    pub fn attempted(&mut self, tick: i64, target: u32) {
+        if self.target == Some(target) {
+            self.attempts.mapped(tick);
+        }
+    }
+    /// Checks whether the requested input was acknowledged by the mapper.
+    pub fn mapped(&mut self, tick: i64, target: u32) {
+        self.attempted(tick, target);
+        if self.target == Some(target) {
+            self.receipt.mapped(tick);
+        }
+    }
+    pub fn receipt_pending(&self) -> bool {
+        self.active() && self.receipt.sent()
+    }
+    pub fn awaiting(&self) -> bool {
+        self.receipt_pending() && self.waiting
+    }
+    pub fn delivery_tick(&mut self, tick: i64) {
+        if self.receipt_pending() {
+            self.receipt.tick(tick);
+        }
+    }
+    /// Updates the toggle state from the current button sample and match state.
+    pub fn sample(
+        &mut self,
+        allowed: bool,
+        c: super::Context,
+        lc: GameplayContext,
+        targets: [Option<Target>; 8],
+        follow: Option<Opponent>,
+        range: f32,
+        height: f32,
+        timing: Timing,
+    ) -> ControllerOutput {
+        let ready = shield_ready(c, lc) && c.can_up_special;
+        if !allowed || !lc.gameplay || !self.receipt_pending() && !ready {
+            self.cancel();
+            return ControllerOutput::default();
+        }
+        if self.receipt_pending()
+            && (!crate::policies::reaction_rules::automatic_up_b_receipt_status(
+                c.status,
+                lc.situation,
+                false,
+            ) || self.receipt.expired())
+        {
+            self.cancel();
+            return ControllerOutput::default();
+        }
+        let startup = timing.startup.map(|frames| frames + lc.input_delay);
+        let valid = |e: Opponent| {
+            lc.input_delay.is_finite()
+                && (0.0..=120.0).contains(&lc.input_delay)
+                && response_timing(lc, e, startup)
+                && startup.is_some_and(|frames| projected_within_range(c, lc, e, range, height, frames))
+                && super::can_be_vulnerable(e)
+                && super::automatic_shield_target_status(e.status)
+        };
+        let enemy = if let Some(id) = self.target {
+            super::locked_enemy(Some(id), follow, &targets).filter(|e| {
+                if self.receipt_pending() {
+                    e.position
+                        .iter()
+                        .chain(c.position.iter())
+                        .all(|v| v.is_finite())
+                } else {
+                    valid(*e)
+                }
+            })
+        } else {
+            super::nearest_enemy(c.position[0], &targets, follow, valid)
+        };
+        let Some(enemy) = enemy else {
+            self.cancel();
+            return ControllerOutput::default();
+        };
+        if self.receipt_pending()
+            && (self.waiting
+                || !ready
+                || !valid(enemy)
+                || self.attempts.reached(timing.delivery)
+                || self.clock.elapsed() >= f32::from(timing.delivery))
+        {
+            self.waiting = true;
+            return ControllerOutput::default();
+        };
+        if self.target.is_none() {
+            self.target = Some(enemy.id);
+        }
+        self.clock.advance_pause(lc, Some(enemy), timing.timeout);
+        if self.attempts.reached(timing.delivery)
+            || self.clock.expired
+            || self.clock.elapsed() >= f32::from(timing.delivery)
+        {
+            if self.receipt_pending() && !self.clock.expired {
+                self.waiting = true;
+                return ControllerOutput::default();
+            }
+            self.cancel();
+            return ControllerOutput::default();
+        }
+        shield_output(MAPPER_B | MAPPER_ZR, [0., 1.])
     }
 }

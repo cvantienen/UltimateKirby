@@ -185,10 +185,10 @@ fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_ava
             assert_eq!(Tuning::visible(kind, index), Mode::IdleCrouch.supports(kind));
         }
         for index in COUNTER_STARTUP..=COUNTER_HALF_DEPTH {
-            assert_eq!(Tuning::visible(kind, index), crate::fighters::auto_counter::supports(kind));
+            assert_eq!(Tuning::visible(kind, index), crate::fighters::lucina::supports(kind));
         }
         assert_eq!(Tuning::visible(kind, COUNTER_AIM_AFTER_ACTIVATION),
-            crate::fighters::auto_counter::supports(kind));
+            crate::fighters::lucina::supports(kind));
         for index in REFLECT_DEFAULT..=REFLECT_HALF_DEPTH {
             assert_eq!(Tuning::visible(kind, index), crate::fighters::game_and_watch::supports(kind));
         }

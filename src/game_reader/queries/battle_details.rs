@@ -1,7 +1,7 @@
 //! Bounded supplemental native observations for the Battle Logger.
 use super::{
     admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask,
-    cached, cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
+    reader, cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
     collecting_recording, copied_attack_geometry, effective_button_on, effective_stick_x,
     effective_stick_y, effective_command_flags, is_flag, joint_position, kinetic_type, motion_end_frame, native,
     normal_hit_frame, observe_query, param_float, passable_ground, pos_z, ray_check, scale,
@@ -10,8 +10,8 @@ use super::{
 };
 use crate::{
     game_reader::{
-        battle_capture, capture_profile, recording,
-        sampling::{FighterSample, MatchSample},
+        battle_capture, recording,
+        sampling::{FighterSample, MatchSample, ATTACK_CAPACITY},
     },
     live::observations,
 };
@@ -30,14 +30,12 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
     }
     // The base capture already ran the bounded object scan, even if no
     // tracked objects remained active. This describes scope, not completeness.
-    if capture_profile::BATTLE_LOG.objects {
-        OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
-    }
+    OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
     // Rotate by detail sample, so the stride cannot starve later roster slots.
-    let observation = battle_sample.update.saturating_sub(1) / recording::DETAIL_STRIDE;
+    let observation = battle_sample.update.saturating_sub(1) / crate::game_reader::detail_stride();
     capture_battle_context(battle_sample);
 
-    let Some(sample) = cached::current().filter(|_| cached::complete()) else {
+    let Some(sample) = reader::current().filter(|_| reader::complete()) else {
         // The scene can be valid during a transition where every roster
         // member only has identity data.
         return;
@@ -57,7 +55,8 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         return;
     }
 
-    let limit = capture_profile::DETAIL_FIGHTERS;
+    const DETAIL_FIGHTERS: usize = 2;
+    let limit = DETAIL_FIGHTERS;
     let batches = count.div_ceil(limit);
     let first = (observation % batches as u64) as usize * limit;
     let round = observation / batches as u64;
@@ -126,7 +125,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         capture_attack_details(&sample, object, fighter, round);
 
         if !capture_admitted(&sample, None, Some(fighter), Some(object))
-            || !crate::game_reader::baseline::recording_timing_matches(fighter)
+            || !crate::game_reader::reader::timing_matches(fighter)
             || CACHE.with(|cache| cache.borrow().epoch) != epoch
         {
             if CACHE.with(|cache| cache.borrow().epoch) == epoch {
@@ -337,7 +336,7 @@ unsafe fn capture_attack_details(
         }
     }
 
-    let capacity = capture_profile::ATTACK_CAPACITY;
+    let capacity = ATTACK_CAPACITY;
     let slot = match active {
         Some(0) => return,
         Some(mask) => {

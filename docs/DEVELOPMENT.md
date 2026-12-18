@@ -10,23 +10,32 @@ startup catalog → admit local controller and session → collect native facts
 → call the native mapper → restore physical input → reconcile delivery
 ```
 
-Fighter observation and mapper callbacks run separately. Native reads can re-enter hooks. Copy facts into local contexts, release shared state before native calls, and revalidate identity, scene, and configuration before publishing.
+Fighter observation and mapper callbacks run separately. `src/game_reader/reader.rs` owns baseline acquisition, callback-local snapshot reuse, and selected-controller publication. Recorder and assistance reuse the same fighter facts when their callback or verified tick matches; their update counters still identify separate observations, not guaranteed simulation frames.
+
+Reader publication and recorder acquisition state are callback-thread-local. Other threads cannot read or invalidate that state; the save worker receives copied recordings and atomic lifecycle signals only. Each admitted observation lazily copies its own spatial facts once, sharing them across collectors without querying inactive features or carrying values into another observation. Native reads can re-enter hooks. Copy facts into local contexts, release shared state before native calls, and revalidate identity, scene, and configuration before publishing.
 
 | Responsibility | Source |
 | --- | --- |
-| Hooks and mapper transaction | `src/live.rs`, `src/live/mapper.rs`, and `src/live/mapper/` |
+| Hooks, callback admission, and mapper transaction | `src/live.rs` and `src/live/mapper.rs` |
+| Proposal selection, physical overlay, and delivery receipts | `src/live/mapper/{proposals,overlay,delivery}.rs` |
 | Native controller layout and restoration | `src/game_reader/controller.rs` |
 | Native reads, copied observations, and recording | `src/game_reader/` |
+| Observation assembly and lazy shared spatial facts | `src/game_reader/live/observation/{collection,fighter_collection}.rs` |
 | Admission, shared state, reset, and Training handoff | `src/live/session/` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
-| Menu routing, caches, and worker results | `src/live/settings_menu/{input,cache,persistence}.rs` |
+| Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/{cache,persistence}.rs` |
+| Menu layout/style and cached presentation | `src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
 | File worker and appearance preferences | `src/live/settings_menu/{save,preferences}.rs` |
 | Workbench and maintenance tools | `tools/` |
 
 Controller-route lookup is owned by `shared/input/native_input.rs` in the core. The menu action dispatcher lives beside the other settings modules in `settings_menu/action_menu.rs`.
 
 ## Ownership and delivery
+
+The mapper lifecycle is admission → collect copied tool proposals → select one owner → cancel incompatible work → compose and validate a physical report → run the original mapper → restore physical state → acknowledge copied mapped feedback. Fighter admission and rollback are colocated in `src/live/mapper.rs`; `src/live/mapper/standalone_menu.rs` owns controller-only fallback and cannot authorize fighter assistance. A pending delivery slot is reserved before applying a report, and contended feedback is retried before the next poll advances policies. One owner-proposal resolver supplies the selected output, analog metadata, target, and receipt requirements. Post-map feedback carries those requirements with one submission tick; action-specific acknowledgement still distinguishes grab, dodge, up-special, reflector, and counter delivery.
+
+Match replacement and explicit runtime resets share the allocation-preserving reaction reset in `State::reset_reusing_reactions`. Their callers still choose which session, route, and menu fields to retain; reset and temporary preemption are not interchangeable.
 
 `shared/controller/action_owner.rs` chooses admissible work. A present committed owner usually retains its packet until completion or explicit cancellation. Native safety and reserved ledge work have dedicated precedence. Held Spacing can preserve already-admitted shield, grab, and guard responses. Counter-held admission and native-ready Grab Dodge have their own gates.
 

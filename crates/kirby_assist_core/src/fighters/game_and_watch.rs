@@ -475,19 +475,16 @@ impl Reflector {
         };
         let elapsed = now.saturating_sub(self.began) as f32;
         if self.sent {
-            if bucket(status) {
-                self.cancel();
-                return Default::default();
-            } else if !input_ready(status, c.situation, recovery_input)
+            if bucket(status)
+                || !input_ready(status, c.situation, recovery_input)
                 || elapsed >= MAX_UNCONFIRMED_REFLECT_FRAMES
                 || self.delivery.exhausted()
             {
                 return self.abort();
-            } else {
-                // Keep the mapped input's receipt reservation while the
-                // projectile disappears or native startup is delayed online.
-                return Default::default();
             }
+            // Keep the mapped input's receipt reservation while the
+            // projectile disappears or native startup is delayed online.
+            return Default::default();
         }
         let Some(threat) = threat.filter(|t| {
             t.in_frames.is_finite()
@@ -502,7 +499,7 @@ impl Reflector {
         }
         let facing = threat.direction * c.facing > 0.;
         if self.target.is_none() {
-            if !self.admissible(config, c, threat, facing) {
+            if !self.admissible(c, threat, facing) {
                 return Default::default();
             }
             self.target = Some(threat.key());
@@ -548,12 +545,11 @@ impl Reflector {
     }
     /// Start on an observed incoming shot even if the estimated contact is
     /// sooner than startup; delaying cannot improve a late defense.
-    fn admissible(&self, config: Config, c: Context, threat: Threat, facing: bool) -> bool {
+    fn admissible(&self, c: Context, threat: Threat, facing: bool) -> bool {
         input_ready(c.animation.status, c.situation, c.can_special)
             && c.can_special
             && !self.attempted.contains(&Some(threat.key()))
             && (facing || c.situation == crate::fighters::native_states::situation::GROUND)
-            && (0.0..=config.horizon()).contains(&threat.in_frames)
     }
 }
 

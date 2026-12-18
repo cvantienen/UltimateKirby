@@ -108,6 +108,7 @@ pub(super) fn publish(
     } else {
         *view = Some(next);
     }
+    #[cfg(test)]
     REQUESTED_REVISION.store(selection.revision, Ordering::Release);
     DEFERRED_CLEAR.store(false, Ordering::Release);
     true

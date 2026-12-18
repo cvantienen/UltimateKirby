@@ -41,9 +41,9 @@ mod live {
             pub fn local_route_current(_: &crate::State, _: i32) -> bool { false }
             pub fn track_menu_battle(_: &mut crate::State, _: i32, _: bool, _: Option<bool>) {}
         }
-        pub mod admission;
+        pub mod standalone_menu;
         pub unsafe fn standalone(wrapper: *mut crate::c_void, index: i32) -> Option<crate::ControllerRestore> {
-            admission::prepare_standalone_menu(wrapper, index)
+            standalone_menu::prepare_standalone_menu(wrapper, index)
         }
     }
 }

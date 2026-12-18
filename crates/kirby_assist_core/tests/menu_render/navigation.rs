@@ -303,8 +303,8 @@ fn menu_font_scale_does_not_override_saved_dimensions() {
 fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe {
-        style::design::toggle(c"Enable assistance", true, 300.);
-        style::design::choice(c"Text size", c"16 px", None, false, false, 1.0, style::palette::value());
+        style::toggle(c"Enable assistance", true, 300.);
+        style::choice(c"Text size", c"16 px", None, false, false, 1.0, style::palette::value());
     }
     TRACE.with(|t| {
         let t = t.borrow();

@@ -289,7 +289,7 @@ fn posture_targets_the_side_after_an_imminent_cross_up() {
     assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([2., 0.]));
 }
 
-fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::fighters::auto_counter::Threat> {
+fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::policies::counter::Threat> {
     let reads = source_reads();
     unsafe {
         counter::observe(
@@ -297,7 +297,7 @@ fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::fighters::auto_cou
             own.object(),
             1,
             kirby_assist_core::fighters::fighter_kinds::LUCINA,
-            Some(kirby_assist_core::fighters::auto_counter::Config {
+            Some(kirby_assist_core::policies::counter::Config {
                 startup: 5.0,
                 input_delay: 0.0,
                 margin: 0.0,
@@ -343,7 +343,7 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
                     1,
                     kirby_assist_core::fighters::fighter_kinds::LUCINA,
                     Some(
-                        kirby_assist_core::fighters::auto_counter::Config::for_fighter(
+                        kirby_assist_core::policies::counter::Config::for_fighter(
                             kirby_assist_core::fighters::fighter_kinds::LUCINA,
                             kirby_assist_core::fighters::fighter_tuning::Tuning::default(),
                         )
@@ -365,7 +365,7 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
 #[test]
 fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_press() {
     let _fixture = observation_test();
-    use kirby_assist_core::fighters::auto_counter::{Config, Counter};
+    use kirby_assist_core::policies::counter::{Config, Counter};
     use kirby_assist_core::fighters::{fighter_kinds::LUCINA, native_states::{situation, status}};
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     use kirby_assist_core::shared::native_input::MAPPER_B;
@@ -488,7 +488,7 @@ fn counter_prefers_observed_projectile_contact_to_a_close_startup_guess() {
 #[test]
 fn counter_observer_waits_until_slow_close_startup_enters_contact_horizon() {
     let _fixture = observation_test();
-    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     let mut own = Actor::new(1);
@@ -501,7 +501,7 @@ fn counter_observer_waits_until_slow_close_startup_enters_contact_horizon() {
     enemy.position[0] = 12.;
     enemy.active = false;
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
-    let config = kirby_assist_core::fighters::auto_counter::Config {
+    let config = kirby_assist_core::policies::counter::Config {
         startup: 5.,
         input_delay: 0.,
         margin: 0.,
@@ -627,7 +627,7 @@ fn counter_rejects_forced_states_and_capture_without_safety() {
                 own.object(),
                 1,
                 kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                kirby_assist_core::fighters::auto_counter::Config::for_fighter(
+                kirby_assist_core::policies::counter::Config::for_fighter(
                     kirby_assist_core::fighters::fighter_kinds::LUCINA,
                     kirby_assist_core::fighters::fighter_tuning::Tuning::default(),
                 ),
@@ -1735,14 +1735,25 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     duplicate.roster_ids[2] = Some(2);
     assert!(duplicate.opponent_clock(Some(2)).is_none());
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
-    let fresh = frame::FrameReads::default();
-    let (id, clock) = fresh.known_guard_clock(1, Some(2)).unwrap();
+    let (id, clock) = reads.known_guard_clock(1, Some(2)).unwrap();
     assert_eq!(id, 2);
     assert_eq!(
         (clock.motion, clock.frame, clock.rate, clock.stopped),
         (1, 2., 1., false)
     );
 
+    for (status, motion, rate) in [
+        (kirby_assist_core::fighters::native_states::status::GUARD, 1, 1.),
+        (fighter.status, 0, 1.),
+        (fighter.status, 1, f32::NAN),
+    ] {
+        sample.fighters[1] = Some(sampling::FighterSample {
+            id: 2, team: 1, status, motion, rate, ..fighter
+        });
+        CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
+        assert!(reads.known_guard_clock(1, Some(2)).is_none(),
+            "a reused reader must not retain an old advancing clock");
+    }
     let status = kirby_assist_core::fighters::native_states::status::REBIRTH;
     sample.fighters[1] = Some(sampling::FighterSample::identity_only(2, fighter.kind, status));
     sample.roster_ids[2] = Some(3);
@@ -1751,9 +1762,66 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
     let fresh = frame::FrameReads::default();
     assert_eq!(fresh.roster().unwrap()[..4], [Some(1), None, Some(3), None]);
-    assert!(fresh.known_statuses().contains(&Some((2, status))));
-    assert!(fresh.known_guard_clock(1, Some(2)).is_none());
+    assert!(reads.known_statuses().contains(&Some((2, status))));
+    assert!(reads.known_guard_clock(1, Some(2)).is_none());
     assert_eq!(fresh.known_guard_clock(1, Some(3)).unwrap().0, 3);
+}
+
+#[test]
+fn baseline_facts_replace_lazy_native_values_without_surviving_the_lease() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let mut actor = Actor::new(1);
+    actor.status = status::RUN;
+    actor.position = [91., 92., 0.];
+    let object = actor.object();
+    let reads = frame::FrameReads::default();
+    assert_eq!(unsafe { reads.status_kind(object) }, status::RUN);
+    assert_eq!(unsafe { reads.pos_x(object) }, 91.);
+
+    let mut fighter = sampling::FighterSample::identity_only(1, 0, status::WAIT);
+    fighter.situation = situation::GROUND;
+    fighter.previous_status = status::DASH;
+    fighter.motion = 1;
+    fighter.frame = 4.;
+    fighter.rate = 0.5;
+    fighter.position = [3., 7.];
+    fighter.velocity = [-2., 1.];
+    fighter.team = 17;
+    fighter.facing = -1.;
+    fighter.stopped = true;
+    fighter.capture_links = [false, true];
+    let mut sample = sampling::MatchSample {
+        generation: 1, update: 1, captured: std::time::Instant::now(), local: 1,
+        stage_id: None,
+        roster_ids: std::array::from_fn(|i| (i == 0).then_some(1)),
+        fighters: std::array::from_fn(|i| (i == 0).then_some(fighter)),
+    };
+    CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
+    // Baseline reads need no state lock and take precedence over cached native facts.
+    let _state = STATE.lock().unwrap();
+    unsafe {
+        assert_eq!(reads.status_kind(object), status::WAIT);
+        assert_eq!(reads.previous_status(object, 0), status::DASH);
+        assert_eq!(reads.situation_kind(object), situation::GROUND);
+        assert_eq!((reads.motion_kind(object), reads.motion_frame(object), reads.motion_rate(object)), (1, 4., 0.5));
+        assert_eq!((reads.pos_x(object), reads.pos_y(object)), (3., 7.));
+        assert_eq!((reads.speed_x(object), reads.speed_y(object)), (-2., 1.));
+        assert_eq!((reads.team(object), reads.facing(object)), (17, -1.));
+        assert!(reads.is_stop(object));
+        assert!(reads.capture_link(object));
+        assert!(reads.scale(object).is_nan(), "missing optional geometry stays unknown");
+        assert!(reads.motion_end_frame(object).is_nan());
+    }
+    sample.fighters[0].as_mut().unwrap().status = status::DASH;
+    sample.fighters[0].as_mut().unwrap().position[0] = 9.;
+    CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
+    assert_eq!(unsafe { reads.status_kind(object) }, status::DASH);
+    assert_eq!(unsafe { reads.pos_x(object) }, 9.);
+    assert_eq!(reads.known_statuses()[0], Some((1, status::DASH)));
+    CURRENT_SAMPLE.with(|current| current.set(None));
+    assert_eq!(unsafe { reads.status_kind(object) }, status::RUN);
+    assert_eq!(unsafe { reads.pos_x(object) }, 91.);
 }
 
 #[test]

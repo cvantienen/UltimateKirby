@@ -30,7 +30,7 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
     for mode in ["survival.oos", "survival.spot_dodge", "combat.reactions"] {
         assert!(!suspend.contains(mode), "held mode erased {mode}");
     }
-    let admission = include_str!("../../../src/live/mapper/admission.rs");
+    let admission = include_str!("../../../src/live/mapper/standalone_menu.rs");
     assert!(admission.contains("menu_button_reservation("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
     let mapper = include_str!("../../../src/live/mapper.rs");
@@ -49,7 +49,7 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
     let snapshot = include_str!("../../../src/game_reader/live/observation/snapshot.rs");
-    let sampling = include_str!("../../../src/live/decisions/defense_sampling.rs");
+    let sampling = include_str!("../../../src/live/decisions.rs");
     let collection = include_str!("../../../src/game_reader/live/observation/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
     assert!(lifecycle.contains("counter_held: self.held_modes().counter_watch"));
@@ -64,7 +64,9 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     assert!(lifecycle.contains("action_owner.allows(Owner::Spacing)"));
     assert!(lifecycle.contains("!self.combat.grab_handoff.pending()"));
     assert!(sampling.contains("let allowed = p.policy.counter_held"));
-    assert!(!sampling.contains(".settings_menu"));
+    let counter_sampling = sampling.split("fn sample_counter(").nth(1).unwrap()
+        .split("fn ").next().unwrap();
+    assert!(!counter_sampling.contains(".settings_menu"));
     assert!(proposals.contains("let spacing_active = state.held_modes().spacing_active"));
     assert!(proposals.contains("spacing_held: spacing_active"));
 }
@@ -194,9 +196,9 @@ fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
     assert!(!worker.contains("game::module_accessor"));
     assert!(!worker.contains("game::status_kind"));
     let mapper = include_str!("../../../src/live/mapper.rs");
-    assert!(mapper.find("admission::admit_mapper_callback").unwrap()
+    assert!(mapper.find("admit_mapper_callback").unwrap()
         < mapper.find("feature_activity_allowed()").unwrap());
-    assert!(!mapper.split("admission::admit_mapper_callback").next().unwrap()
+    assert!(!mapper.split("admit_mapper_callback").next().unwrap()
         .contains("!RUNTIME_ENABLED.load"));
 }
 
@@ -207,12 +209,12 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
         .split("unsafe fn prepare_mapper_overlay(").next().unwrap();
     assert!(poll.contains("let menu = || prepare_standalone_menu(wrapper, index)"));
     for fallback in ["if !sampled {", "let Some(slot) = flush_delivery() else {",
-        "let Some(admission) = admission::admit_mapper_callback(wrapper, index) else {"] {
+        "let Some(admission) = admit_mapper_callback(wrapper, index) else {"] {
         let branch = poll.split(fallback).nth(1).unwrap().split("return menu();").next().unwrap();
         assert!(!branch.contains("prepare_mapper_overlay("));
         assert!(poll.split(fallback).nth(1).unwrap().contains("return menu();"));
     }
-    let admission = include_str!("../../../src/live/mapper/admission.rs");
+    let admission = include_str!("../../../src/live/mapper/standalone_menu.rs");
     let fallback = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
     let training = fallback.find("enter_training_passthrough(controller, config, index)").unwrap();
@@ -228,10 +230,12 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
 
 #[test]
 fn native_scene_publication_and_contended_sampling_fail_closed() {
-    let admission = include_str!("../../../src/live/mapper/admission.rs");
+    let admission = include_str!("../../../src/live/mapper.rs");
+    let admission = admission.split("unsafe fn admit_mapper_callback(").nth(1).unwrap();
     let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
-    let standalone = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
+    let standalone_source = include_str!("../../../src/live/mapper/standalone_menu.rs");
+    let standalone = standalone_source.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
     let refresh = standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap();
     assert!(standalone.contains("if !menu_enabled && !master_enabled"));

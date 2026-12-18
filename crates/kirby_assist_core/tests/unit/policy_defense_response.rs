@@ -113,7 +113,7 @@ fn lead_and_delivery_delay_share_bounded_prediction_window() {
 
 #[test]
 fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
-    let body = crate::fighters::auto_counter::Config {
+    let body = crate::policies::counter::Config {
         startup: 1.0,
         input_delay: 3.0,
         margin: 0.0,
@@ -128,12 +128,12 @@ fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
         velocity: [0.0; 2],
     };
     assert_eq!(
-        crate::fighters::auto_counter::incoming_contact(body, [0.0; 3], [0.0; 2], attack, 4.0, None),
+        crate::policies::counter::incoming_contact(body, [0.0; 3], [0.0; 2], attack, 4.0, None),
         None
     );
     let large = scaled_body(body, 2.0).unwrap();
     assert_eq!(
-        crate::fighters::auto_counter::incoming_contact(large, [0.0; 3], [0.0; 2], attack, 4.0, None),
+        crate::policies::counter::incoming_contact(large, [0.0; 3], [0.0; 2], attack, 4.0, None),
         Some(0.0)
     );
     let approaching = crate::policies::autopilot_guard::Hitbox {
@@ -141,7 +141,7 @@ fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
         ..attack
     };
     assert_eq!(
-        crate::fighters::auto_counter::incoming_contact(body, [0.0; 3], [0.0; 2], approaching, 4.0, None),
+        crate::policies::counter::incoming_contact(body, [0.0; 3], [0.0; 2], approaching, 4.0, None),
         Some(2.0)
     );
     assert!(scaled_body(body, f32::NAN).is_none());

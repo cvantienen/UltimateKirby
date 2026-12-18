@@ -22,34 +22,19 @@ fn owned(value: &str) -> CString {
 }
 
 fn chrome(value: &str) -> String {
-    value
-        .replace(" / ", " · ")
-        .replace("Up/Down", "Up · Down")
-        .replace("Left/Right", "Left · Right")
-        .replace("ZL/ZR", "ZL · ZR")
-        .replace("R3/L3", "R3 · L3")
-        .replace("B/R3", "B · R3")
-        .replace("B/L3", "B · L3")
-        .replace("A/R3", "A · R3")
-        .replace("A/Left", "A · Left")
-        .replace("ON/OFF", "On or off")
-        .replace("show/hide", "show or hide")
-        .replace("record/pause", "record or pause")
-        .replace("actions/timings", "actions and timings")
-        .replace("Conditional/spatial", "Conditional · spatial")
-        .replace("Roll/spot/air", "Roll, spot dodge, air")
-        .replace("grabs/backup", "grabs and backup")
-        .replace("Left · Right/A", "Left · Right · A")
-        .replace("A / ZL+ZR", "A or ZL+ZR")
-        .replace(
-            "add / rename / duplicate / delete",
-            "add, rename, duplicate, delete",
-        )
-        .replace("startup/recovery", "startup and recovery")
-        .replace("select/change", "select and change")
-        .replace("save/discard", "save or discard")
-        .replace("older/newer", "older · newer")
-        .replace("alphabet / term picker", "alphabet or term picker")
+    [
+        (" / ", " · "), ("Up/Down", "Up · Down"), ("Left/Right", "Left · Right"),
+        ("ZL/ZR", "ZL · ZR"), ("R3/L3", "R3 · L3"), ("B/R3", "B · R3"),
+        ("B/L3", "B · L3"), ("A/R3", "A · R3"), ("A/Left", "A · Left"),
+        ("ON/OFF", "On or off"), ("show/hide", "show or hide"),
+        ("record/pause", "record or pause"), ("actions/timings", "actions and timings"),
+        ("Conditional/spatial", "Conditional · spatial"), ("Roll/spot/air", "Roll, spot dodge, air"),
+        ("grabs/backup", "grabs and backup"), ("Left · Right/A", "Left · Right · A"),
+        ("A / ZL+ZR", "A or ZL+ZR"), ("add / rename / duplicate / delete", "add, rename, duplicate, delete"),
+        ("startup/recovery", "startup and recovery"), ("select/change", "select and change"),
+        ("save/discard", "save or discard"), ("older/newer", "older · newer"),
+        ("alphabet / term picker", "alphabet or term picker"),
+    ].into_iter().fold(value.to_owned(), |text, (from, to)| text.replace(from, to))
 }
 
 fn control_key(value: &str) -> bool {
@@ -77,10 +62,9 @@ fn control_key(value: &str) -> bool {
     ]
     .iter()
     .any(|prefix| {
-        key == *prefix
-            || key.starts_with(&format!("{prefix} "))
-            || key.starts_with(&format!("{prefix}+"))
-            || key.starts_with(&format!("{prefix}/"))
+        key.strip_prefix(prefix).is_some_and(|tail| {
+            tail.is_empty() || tail.starts_with([' ', '+', '/'])
+        })
     })
 }
 
@@ -161,6 +145,11 @@ pub(super) mod text_cache {
 
     /// Copies valid UTF-8 bytes into an independently owned NUL-terminated CString.
     pub(crate) fn copy_text(text: &str) -> Result<Option<CString>, &'static str> {
+        copy(text, true)
+    }
+
+    /// Source-owned names retain their punctuation; chrome uses the native font mapping.
+    pub(crate) fn copy(text: &str, chrome: bool) -> Result<Option<CString>, &'static str> {
         if text.as_bytes().contains(&0) {
             return Ok(None);
         }
@@ -169,14 +158,13 @@ pub(super) mod text_cache {
         bytes
             .try_reserve_exact(size)
             .map_err(|_| "Not enough memory for menu text")?;
-        // The Switch host font may lack punctuation glyphs; keep cached UI text portable.
-        for character in text.chars() {
-            let mut encoded = [0; 4];
-            bytes.extend_from_slice(
-                super::portable(character)
-                    .encode_utf8(&mut encoded)
-                    .as_bytes(),
-            );
+        if chrome {
+            for character in text.chars() {
+                let mut encoded = [0; 4];
+                bytes.extend_from_slice(super::portable(character).encode_utf8(&mut encoded).as_bytes());
+            }
+        } else {
+            bytes.extend_from_slice(text.as_bytes());
         }
         bytes.push(0);
         // Safe constructor, including empty strings: every retained entry owns at
@@ -187,13 +175,17 @@ pub(super) mod text_cache {
     }
     /// Reserves and copies each display line into separately owned C strings.
     pub(crate) fn copy_lines(lines: &[String]) -> Result<Vec<CString>, &'static str> {
+        copy_lines_with_style(lines, true)
+    }
+
+    pub(crate) fn copy_lines_with_style(lines: &[String], chrome: bool) -> Result<Vec<CString>, &'static str> {
         let mut cached = Vec::new();
         cached
             .try_reserve_exact(lines.len())
             .map_err(|_| "Not enough memory for menu rows")?;
         for source in lines {
             cached.push(
-                copy_text(source)?
+                copy(source, chrome)?
                     .unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
             );
         }

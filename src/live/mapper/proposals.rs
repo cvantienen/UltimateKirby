@@ -159,32 +159,120 @@ pub(super) fn passive_intent(owner: Owner, present: bool) -> Intent {
         committed: false,
     }
 }
-/// Selects the appropriate controller output based on the winning owner, posture, and current situation, applying grab handoff and out-of-shield adjustments as needed.
-pub(super) fn selected_owner_output(
-    state: &mut State,
-    winner: Option<Owner>,
-    posture: ControllerOutput,
-    situation: i32,
-) -> ControllerOutput {
-    let mut selected = match winner {
-        Some(Owner::Reflect) => state.combat.reflector.output(),
-        Some(Owner::Counter) => state.combat.counter.output(),
+/// A single snapshot of the selected policy, before competing scripts are cancelled.
+#[derive(Default)]
+struct OwnerProposal {
+    output: ControllerOutput,
+    metadata: kirby_assist_core::shared::native_input::ProposalMetadata,
+    receipts: kirby_assist_core::shared::native_input::ReceiptRequirements,
+    target: Option<u32>,
+}
+
+fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutput) -> OwnerProposal {
+    let mut proposal = OwnerProposal::default();
+    let metadata = &mut proposal.metadata;
+    let receipts = &mut proposal.receipts;
+    proposal.output = match winner {
+        Some(Owner::Reflect) => {
+            receipts.reflect = true;
+            state.combat.reflector.output()
+        }
+        Some(Owner::Counter) => {
+            receipts.counter = true;
+            proposal.target = state.combat.counter.policy().aim_target();
+            state.combat.counter.output()
+        }
         Some(Owner::Trip) => state.combat.kirby.trip_output,
         Some(Owner::Fair) => state.combat.kirby.fair_output,
         Some(Owner::Trump) => state.combat.trump_output,
-        Some(Owner::Spacing) => state.combat.spacing.output().controller,
-        Some(Owner::OutOfShield) => state.survival.oos.output(),
+        Some(Owner::Spacing) => {
+            let spacing = state.combat.spacing.output();
+            metadata.right_stick = (spacing.controller.owned & MAPPER_A != 0)
+                .then_some(spacing.right_stick);
+            metadata.walking = spacing.controller.stick.is_some_and(|s| s[0] != 0.);
+            receipts.spacing = true;
+            spacing.controller
+        }
+        Some(Owner::OutOfShield) => {
+            let shield = state.survival.oos.policy();
+            let output = state.survival.oos.output();
+            metadata.right_stick = shield.right_stick();
+            metadata.right_stick_active = output.owned != 0;
+            metadata.walking = shield.walking();
+            receipts.grab_target = shield.target();
+            if shield.shield_up_b_pending() {
+                receipts.up_special = receipts.grab_target.map(|id| (id, Owner::OutOfShield));
+            }
+            proposal.target = receipts.grab_target;
+            output
+        }
         Some(Owner::Posture) => posture,
-        Some(Owner::Ledge) => state.combat.ledge.output(),
-        Some(Owner::Defense) => state.survival.guard_output,
-        Some(Owner::RollRead) => state.combat.reactions.output(),
-        Some(Owner::GrabDodge | Owner::OptionRead) => state.survival.spot_dodge.output(),
-        _ => ControllerOutput::default(),
+        Some(Owner::Ledge) => {
+            if let Some(ledge) = state.combat.ledge.policy() {
+                metadata.right_stick = ledge.requested_right_stick();
+                metadata.walking = ledge.requested_walk_stick().is_some();
+                proposal.target = ledge.target();
+            }
+            state.combat.ledge.output()
+        }
+        Some(Owner::Defense) => {
+            metadata.right_stick = Some([0.; 2]);
+            state.survival.guard_output
+        }
+        Some(Owner::RollRead) => {
+            if let Some(rule) = state.combat.reactions.policy() {
+                metadata.right_stick = rule.right_stick();
+                metadata.walking = rule.walking();
+                proposal.target = rule.target();
+                if rule.direct_up_b() {
+                    receipts.up_special = proposal.target.map(|id| (id, Owner::RollRead));
+                }
+            }
+            state.combat.reactions.output()
+        }
+        Some(Owner::GrabDodge) => {
+            proposal.target = state.survival.spot_dodge.policy().and_then(|s| s.target());
+            receipts.dodge_target = proposal.target;
+            state.survival.spot_dodge.output()
+        }
+        Some(Owner::OptionRead) => {
+            if let Some(spot) = state.survival.spot_dodge.policy() {
+                metadata.right_stick = spot.right_stick();
+                metadata.walking = spot.walking();
+                receipts.dodge_punish_target = spot.follow_target();
+                if spot.direct_up_b() {
+                    receipts.up_special = receipts.dodge_punish_target.map(|id| (id, Owner::OptionRead));
+                }
+                proposal.target = receipts.dodge_punish_target;
+            }
+            state.survival.spot_dodge.output()
+        }
+        None | Some(Owner::Safety | Owner::Turbo) => ControllerOutput::default(),
     };
-    if situation == kirby_assist_core::fighters::native_states::situation::GROUND {
-        selected = kirby_assist_core::policies::grab_handoff::GrabHandoff::grab_packet(selected);
+    proposal
+}
+
+impl OwnerProposal {
+    fn grounded_output(&self, situation: i32) -> ControllerOutput {
+        if situation == kirby_assist_core::fighters::native_states::situation::GROUND {
+            kirby_assist_core::policies::grab_handoff::GrabHandoff::grab_packet(self.output)
+        } else {
+            self.output
+        }
     }
-    selected
+
+    /// Receipt predicates use the final exclusive packet, not the policy's partial mask.
+    fn delivered_receipts(&self, selected: ControllerOutput)
+        -> kirby_assist_core::shared::native_input::ReceiptRequirements
+    {
+        let mut receipts = self.receipts;
+        receipts.counter &= selected.requested & MAPPER_B != 0;
+        receipts.spacing &= selected.owned & MAPPER_A != 0;
+        receipts.dodge_target = receipts.dodge_target.filter(|_| {
+            selected.requested & MAPPER_ZR != 0 && selected.stick.is_some_and(|s| s[1] < -0.5)
+        });
+        receipts
+    }
 }
 
 /// A grounded Grab packet neutralises the C-stick so the native mapper cannot read it as a smash.
@@ -195,90 +283,6 @@ pub(super) fn grab_release_right_stick(
     (situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && selected.requested & kirby_assist_core::shared::native_input::SEQUENCE_GRAB_BUTTONS != 0)
         .then_some([0.; 2])
-}
-
-/// Resolves the selected policy's analog and timeline metadata once per poll.
-pub(super) fn owner_metadata(
-    state: &State,
-    winner: Option<Owner>,
-) -> kirby_assist_core::shared::native_input::ProposalMetadata {
-    let right_stick = match winner {
-        Some(Owner::Spacing) => (state.combat.spacing.output().controller.owned & MAPPER_A != 0)
-            .then_some(state.combat.spacing.output().right_stick),
-        Some(Owner::Defense) => Some([0.; 2]),
-        Some(Owner::Ledge) => state
-            .combat
-            .ledge
-            .policy()
-            .and_then(LedgeTrap::requested_right_stick),
-        Some(Owner::RollRead) => state
-            .combat
-            .reactions
-            .policy()
-            .and_then(|rule| rule.right_stick()),
-        Some(Owner::OutOfShield) => state.survival.oos.policy().right_stick(),
-        Some(Owner::OptionRead) => state
-            .survival
-            .spot_dodge
-            .policy()
-            .and_then(|dodge| dodge.right_stick()),
-        _ => None,
-    };
-    let walking = match winner {
-        Some(Owner::Spacing) => state.combat.spacing.output().controller.stick.is_some_and(|s| s[0] != 0.),
-        Some(Owner::Ledge) => state.combat.ledge.policy()
-            .and_then(LedgeTrap::requested_walk_stick).is_some(),
-        Some(Owner::RollRead) => state.combat.reactions.policy().is_some_and(|r| r.walking()),
-        Some(Owner::OutOfShield) => state.survival.oos.policy().walking(),
-        Some(Owner::OptionRead) => state.survival.spot_dodge.policy().is_some_and(|s| s.walking()),
-        _ => false,
-    };
-    kirby_assist_core::shared::native_input::ProposalMetadata {
-        right_stick,
-        right_stick_active: winner == Some(Owner::OutOfShield) && state.survival.oos.output().owned != 0,
-        walking,
-    }
-}
-
-/// Copies receipt targets before competing policy state is cancelled.
-fn selected_receipts(
-    state: &State,
-    winner: Option<Owner>,
-    selected: ControllerOutput,
-) -> kirby_assist_core::shared::native_input::ReceiptRequirements {
-    use kirby_assist_core::shared::native_input::{ReceiptRequirements, MAPPER_A, MAPPER_B};
-    let mut receipts = ReceiptRequirements::default();
-    match winner {
-        Some(Owner::Reflect) => receipts.reflect = true,
-        Some(Owner::Counter) => receipts.counter = selected.requested & MAPPER_B != 0,
-        Some(Owner::Spacing) => receipts.spacing = selected.owned & MAPPER_A != 0,
-        Some(Owner::OutOfShield) => {
-            receipts.grab_target = state.survival.oos.policy().target();
-            if state.survival.oos.policy().shield_up_b_pending() {
-                receipts.up_special = state.survival.oos.policy().target().map(|id| (id, Owner::OutOfShield));
-            }
-        }
-        Some(Owner::OptionRead) => {
-            if let Some(spot) = state.survival.spot_dodge.policy() {
-                receipts.dodge_punish_target = spot.follow_target();
-                if spot.direct_up_b() {
-                    receipts.up_special = spot.follow_target().map(|id| (id, Owner::OptionRead));
-                }
-            }
-        }
-        Some(Owner::GrabDodge) => {
-            if selected.requested & MAPPER_ZR != 0 && selected.stick.is_some_and(|s| s[1] < -0.5) {
-                receipts.dodge_target = state.survival.spot_dodge.policy().and_then(|s| s.target());
-            }
-        }
-        Some(Owner::RollRead) => {
-            receipts.up_special = state.combat.reactions.policy()
-                .filter(|e| e.direct_up_b()).and_then(|e| e.target())
-                .map(|id| (id, Owner::RollRead));
-        }
-        _ => {}
-    }
-    receipts
 }
 
 /// Determines the appropriate right stick input based on the winning owner, selected controller output, and current situation.
@@ -400,9 +404,9 @@ pub(super) fn arbitrate_owner(
     } else {
         Some(Rejection::Ownership)
     };
-    let mut selected = selected_owner_output(state, winner, posture, handoff_situation);
-    let mut metadata = owner_metadata(state, winner);
-    let selected_right = selected_owner_right_stick(metadata, selected, handoff_situation);
+    let mut proposal = owner_proposal(state, winner, posture);
+    let mut selected = proposal.grounded_output(handoff_situation);
+    let selected_right = selected_owner_right_stick(proposal.metadata, selected, handoff_situation);
     if !state
         .combat
         .grab_handoff
@@ -417,7 +421,7 @@ pub(super) fn arbitrate_owner(
         }
         winner = None;
         selected = ControllerOutput::default();
-        metadata = Default::default();
+        proposal = OwnerProposal::default();
     }
     let mut selected_tech = None;
     if winner == Some(Owner::Safety) {
@@ -445,22 +449,15 @@ pub(super) fn arbitrate_owner(
     } else {
         kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned)
     };
-    let receipts = selected_receipts(state, winner, selected);
-    let target = match winner {
-        Some(Owner::Ledge) => state.combat.ledge.policy().and_then(LedgeTrap::target),
-        Some(Owner::Counter) => state.combat.counter.policy().aim_target(),
-        Some(Owner::RollRead) => state.combat.reactions.policy().and_then(|r| r.target()),
-        Some(Owner::GrabDodge) => state.survival.spot_dodge.policy().and_then(|s| s.target()),
-        _ => receipts.dodge_punish_target.or(receipts.grab_target),
-    };
+    let receipts = proposal.delivered_receipts(selected);
     Arbitration {
         winner,
-        target,
+        target: proposal.target,
         proposed,
         blocked: proposed & !eligible,
         rejection,
         selected,
-        metadata,
+        metadata: proposal.metadata,
         receipts,
         situation: handoff_situation,
         grab_eligible: fresh && manual_scope && !native_grab
@@ -492,5 +489,178 @@ pub(super) fn winner_left_stick(
         Some(Owner::Turbo) => turbo_stick.or(pivot_stick),
         _ if kirby_assist_core::shared::controller::mode_rules::ModeRules::permits_walk(winner, selected) => manual_walk_stick,
         _ => selected.stick,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::shared::native_input::{ReceiptRequirements, MAPPER_R};
+
+    fn samples() -> ToolSamples {
+        ToolSamples {
+            turbo_stick: None,
+            pivot_stick: None,
+            manual_walk_stick: None,
+            manual_context: Some(ManualContext {
+                status: status::WAIT, situation: situation::GROUND,
+                motion: 1, frame: 1., rate: 1., stopped: false, facing: 1.,
+            }),
+            posture: PostureSample::default(),
+            damage: DamageStickSample { di_stick: None, sdi_stick: None, damage_stick: None },
+        }
+    }
+
+    fn gate() -> PollGate {
+        PollGate { policy_buttons: 0, fresh: true, manual_scope: true,
+            native_grab: false, mash_stick: None }
+    }
+
+    #[test]
+    fn grounded_grab_sanitizes_only_the_selected_packet() {
+        let mut state = State::new();
+        state.combat.kirby.trip_output = ControllerOutput {
+            requested: MAPPER_R | MAPPER_B, owned: MAPPER_R | MAPPER_B,
+            stick: Some([0.7, 1.]), native_short_hop: true, ..Default::default()
+        };
+        let original = state.combat.kirby.trip_output;
+        let ground = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(ground.winner, Some(Owner::Trip));
+        assert_eq!(ground.selected.requested, MAPPER_R);
+        assert_eq!(ground.selected.stick, Some([0.7, 0.]));
+        assert!(!ground.selected.native_short_hop);
+        assert_eq!(selected_owner_right_stick(ground.metadata, ground.selected, situation::GROUND), Some([0.; 2]));
+        assert_eq!(state.combat.kirby.trip_output, original);
+        let mut air = samples();
+        air.manual_context.as_mut().unwrap().situation = situation::AIR;
+        let air = arbitrate_owner(&mut state, &gate(), &air);
+        assert_eq!(air.selected.requested, original.requested);
+        assert_eq!(air.selected.stick, original.stick);
+        assert!(air.selected.native_short_hop);
+    }
+
+    #[test]
+    fn physical_actions_suppress_passive_turbo_but_do_not_cancel_a_committed_tape() {
+        use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_X};
+        let mut state = State::new();
+        let mut samples = samples();
+        samples.turbo_stick = Some([1., 0.]);
+        assert_eq!(arbitrate_owner(&mut state, &gate(), &samples).winner, Some(Owner::Turbo));
+        for physical in [MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_R, MAPPER_ZR] {
+            let mut gate = gate();
+            gate.policy_buttons = physical;
+            state.delivery.action_owner.observe_manual(physical, [0.; 4]);
+            assert_eq!(arbitrate_owner(&mut state, &gate, &samples).winner, None);
+        }
+        state.combat.kirby.trip_output = ControllerOutput {
+            requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
+        };
+        let mut gate = gate();
+        gate.policy_buttons = MAPPER_X;
+        state.delivery.action_owner.observe_manual(MAPPER_X, [0.; 4]);
+        let committed = arbitrate_owner(&mut state, &gate, &samples);
+        assert_eq!(committed.winner, Some(Owner::Trip));
+        assert_eq!(committed.selected.requested, MAPPER_B);
+    }
+
+    #[test]
+    fn invalid_scope_and_native_grab_clear_the_entire_selected_proposal() {
+        for (fresh, manual_scope, native_grab) in [(false, true, false), (true, false, false), (true, true, true)] {
+            let mut state = State::new();
+            state.combat.kirby.trip_output = ControllerOutput {
+                requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
+            };
+            let mut gate = gate();
+            assert_eq!(arbitrate_owner(&mut state, &gate, &samples()).winner, Some(Owner::Trip));
+            gate.fresh = fresh;
+            gate.manual_scope = manual_scope;
+            gate.native_grab = native_grab;
+            let rejected = arbitrate_owner(&mut state, &gate, &samples());
+            assert_eq!(rejected.winner, None);
+            assert_eq!(rejected.selected, ControllerOutput::default());
+            assert_eq!(rejected.metadata, Default::default());
+            assert_eq!(rejected.receipts, ReceiptRequirements::default());
+            assert_eq!(rejected.target, None);
+            assert_eq!(state.delivery.action_owner.current_owner(), None);
+            assert_ne!(rejected.blocked & (1 << Owner::Trip as u8), 0);
+        }
+    }
+
+    #[test]
+    fn pending_grab_rejects_the_same_scripts_special_and_clears_its_snapshot() {
+        let mut state = State::new();
+        state.combat.kirby.trip_output = ControllerOutput {
+            requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
+        };
+        state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
+        let rejected = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(rejected.winner, None);
+        assert_eq!(rejected.rejection, Some(kirby_assist_core::shared::reliability::Rejection::GrabWait));
+        assert_eq!(rejected.selected, ControllerOutput::default());
+        assert_eq!(rejected.metadata, Default::default());
+        assert_eq!(rejected.receipts, ReceiptRequirements::default());
+        assert_eq!(rejected.target, None);
+        assert_eq!(state.combat.kirby.trip_output, ControllerOutput::default());
+        assert!(state.combat.grab_handoff.pending());
+    }
+
+    #[test]
+    fn neutral_shield_receipt_keeps_owner_target_and_exclusive_release() {
+        use kirby_assist_core::policies::out_of_shield::Context;
+        use kirby_assist_core::shared::observations::gameplay::{GameplayContext, ObservedOpponent};
+        let mut state = State::new();
+        let context = Context {
+            object: 7, kind: 6, status: status::GUARD, motion: 1, frame: 4., rate: 1.,
+            stopped: false, grounded: true, position: [0.; 2], facing: 1., shield_ready: true,
+            can_grab: true, can_jump: false, can_up_special: false, threatened: false,
+        };
+        let own = GameplayContext { gameplay: true, held: true, status: status::GUARD,
+            situation: situation::GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
+            facing: 1., can_grab: true, shield_hit: true, ..Default::default() };
+        let mut targets = [None; 8];
+        targets[0] = Some(ObservedOpponent { id: 8, status: status::GUARD, situation: situation::GROUND,
+            motion: 2, frame: 1., rate: 1., position: [6., 0.], velocity: [0.; 2],
+            air_physics: None, vulnerable_in: Some(0.), actionable_in: Some(120.) });
+        state.survival.oos.evaluate(|shield| {
+            shield.sample_standing_grab_timed(true, context, own, targets, None, 20., Some(6.))
+        });
+        let first = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(first.winner, Some(Owner::OutOfShield));
+        assert_eq!(first.target, Some(8));
+        assert_eq!(first.receipts.grab_target, Some(8));
+        state.survival.oos.acknowledge_grab(1, 8);
+        state.survival.oos.clear_output();
+        state.combat.kirby.trip_output = ControllerOutput {
+            requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
+        };
+        let wait = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(wait.winner, first.winner);
+        assert_eq!(wait.target, first.target);
+        assert_eq!(wait.receipts.grab_target, first.receipts.grab_target);
+        assert_eq!(wait.selected.requested, 0);
+        assert_eq!(wait.selected.stick, Some([0.; 2]));
+        assert!(kirby_assist_core::shared::native_input::fully_owned(wait.selected.owned));
+        assert!(!wait.metadata.right_stick_active);
+        assert_eq!(wait.blocked & (1 << Owner::Trip as u8), 1 << Owner::Trip as u8);
+    }
+
+    #[test]
+    fn safety_preempts_a_committed_packet_without_inheriting_its_receipts() {
+        let mut state = State::new();
+        state.combat.kirby.trip_output = ControllerOutput {
+            requested: MAPPER_R, owned: MAPPER_R, ..Default::default()
+        };
+        assert_eq!(arbitrate_owner(&mut state, &gate(), &samples()).winner, Some(Owner::Trip));
+        state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
+        state.survival.tech_output = TechOutput { press: true, owns_guard: true };
+        let safety = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(safety.winner, Some(Owner::Safety));
+        assert_eq!(safety.selected.requested, MAPPER_ZR);
+        assert!(safety.tech_press);
+        assert!(!safety.neutralize_right_stick);
+        assert_eq!(safety.receipts, ReceiptRequirements::default());
+        assert_eq!(safety.target, None);
+        assert!(state.combat.grab_handoff.pending());
     }
 }

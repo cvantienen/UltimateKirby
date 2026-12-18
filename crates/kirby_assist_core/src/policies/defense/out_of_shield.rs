@@ -8,8 +8,6 @@ pub(super) use crate::policies::opening::Contact;
 #[path = "out_of_shield/simple.rs"]
 mod simple;
 pub use automatic::{AutomaticConfig, AutomaticLimits};
-#[path = "out_of_shield/shield_up_b.rs"]
-mod shield_up_b;
 
 /// Keeps the out-of-shield policy and its current proposal under one lifecycle.
 #[derive(Default)]
@@ -312,7 +310,7 @@ pub struct OutOfShield {
     target: Option<u32>,
     response: crate::policies::defense_response::Response,
     simple: simple::Grab,
-    shield_up_b: shield_up_b::ShieldUpB,
+    shield_up_b: simple::ShieldUpB,
     configured_response: bool,
     configured_backup: bool,
     configured_shielded: bool,
@@ -333,7 +331,7 @@ impl OutOfShield {
             target: None,
             response: crate::policies::defense_response::Response::new(),
             simple: simple::Grab::new(),
-            shield_up_b: shield_up_b::ShieldUpB::new(),
+            shield_up_b: simple::ShieldUpB::new(),
             configured_response: false,
             configured_backup: false,
             configured_shielded: false,

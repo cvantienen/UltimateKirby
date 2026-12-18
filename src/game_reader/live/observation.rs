@@ -7,273 +7,22 @@ use super::*;
 mod admission;
 #[path = "observation/collection.rs"]
 mod collection;
-#[path = "observation/combat_collection.rs"]
-mod combat_collection;
-mod damage_collection {
-    //! Native damage survival geometry and out-of-shield context.
-    use super::*;
-
-    /// Copied launch and environment inputs for damage survival policies.
-    #[derive(Clone, Copy)]
-    pub(super) struct DamageFacts {
-        /// SDI context derived from the current damage-stop observation.
-        pub(super) sdi_context: SdiContext,
-        /// Optional DI context for the current launch.
-        pub(super) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
-        /// Cached blast-zone bounds used for trajectory analysis.
-        pub(super) geometry: Option<damage::GeometryCache>,
-        /// Copied position and blast bounds for SDI safety.
-        pub(super) safety: Option<damage::SafetyContext>,
-        /// Optional predicted launch trajectory.
-        pub(super) trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
-    }
-
-    /// Collects copied damage-stop, launch, and survival geometry facts.
-    /// # Safety
-    /// `p` must refer to the current validated fighter observation.
-    pub(super) unsafe fn collect_damage(p: &Pass, outward: f32) -> DamageFacts {
-        let Pass {
-            reads,
-            object,
-            object_id,
-            config,
-            own:
-                NativeObservationBasics { native: NativeFighterPose { status: native_status, .. }, derived: DerivedFighterState { damage_stop }, .. },
-            ..
-        } = *p;
-        let sdi_context = SdiContext {
-            object: object_id,
-            damage_stop,
-            damage_percent: if damage_stop {
-                game::damage_percent(object, 0)
-            } else {
-                0.0
-            },
-            input_delay: p.own.configured.sequence_input_delay,
-            remaining: if damage_stop {
-                game::hitstop_remaining(object)
-            } else {
-                0
-            },
-            outward,
-        };
-        // Read reserved launch velocity only for the damage victim during hitstop.
-        // Pinned FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X/Y.
-        let di_context = (config.auto_di.enabled
-            && damage_stop
-            && (kirby_assist_core::fighters::native_states::status::DAMAGE_FLY
-                ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL)
-                .contains(&native_status))
-        .then(|| kirby_assist_core::shared::survival::auto_di::Context {
-            object: object_id,
-            damage_stop,
-            remaining: sdi_context.remaining,
-            launch: reads.damage_launch(object),
-            outward,
-        });
-        let sdi_enabled = config.auto_sdi
-            && damage_stop
-            && sdi_context.damage_percent.is_finite()
-            && (0.0..=60.0).contains(&sdi_context.damage_percent);
-        let (damage_geometry, damage_safety, damage_trajectory) = if di_context.is_some() || sdi_enabled {
-            let cached_geometry = p.policy.damage_geometry;
-            damage::observe(
-                reads,
-                object,
-                object_id,
-                damage_stop,
-                sdi_context.remaining,
-                cached_geometry,
-                di_context.is_some(),
-            )
-        } else {
-            (None, None, None)
-        };
-        DamageFacts {
-            sdi_context,
-            di_context,
-            geometry: damage_geometry,
-            safety: damage_safety,
-            trajectory: damage_trajectory,
-        }
-    }
-
-    /// Collects out-of-shield eligibility and timing facts for current targets.
-    /// # Safety
-    /// Native object accessors must remain valid for this synchronous query.
-    pub(super) unsafe fn collect_oos_context(
-        p: &Pass,
-        oos_readiness: (bool, bool, bool, bool),
-        guard_threat: bool,
-    ) -> Option<kirby_assist_core::policies::out_of_shield::Context> {
-        let Pass {
-            reads,
-            object,
-            object_id,
-            fighter_kind,
-            policy:
-                ObservationPolicySnapshot {
-                    oos_enabled,
-                    oos_target,
-                    ..
-                },
-            flags: AutomaticFlags {
-                scope: automatic_scope,
-                ..
-            },
-            own:
-                NativeObservationBasics { native: NativeFighterPose { stopped, motion_frame: ledge_motion_frame, motion_kind: own_motion_kind, motion_rate: timing_rate, .. }, .. },
-            tech_obs: TechObservation { derived: DerivedTechFacts { assessment, .. }, .. },
-            ..
-        } = *p;
-        let guarding = matches!(
-            assessment.status,
-            kirby_assist_core::fighters::native_states::GUARD_ON
-                | kirby_assist_core::fighters::native_states::GUARD
-                | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
-        );
-        ((oos_enabled && (automatic_scope.acquire || guarding)) || oos_target.is_some()).then(|| {
-            let threatened = guard_threat;
-            kirby_assist_core::policies::out_of_shield::Context {
-                object: object_id,
-                kind: fighter_kind,
-                // Policy-only shield classification after verified zero stun;
-                // the native status and recorded fighter snapshot stay untouched.
-                status: if oos_readiness.0 {
-                    kirby_assist_core::policies::out_of_shield::shield_action_status(
-                        assessment.status, p.own.native.shield_stun_frames,
-                    )
-                } else { assessment.status },
-                motion: own_motion_kind,
-                frame: ledge_motion_frame,
-                rate: timing_rate,
-                stopped,
-                grounded: assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
-                position: [reads.pos_x(object), reads.pos_y(object)],
-                facing: reads.facing(object),
-                shield_ready: oos_readiness.0,
-                can_grab: oos_readiness.1,
-                can_jump: oos_readiness.2,
-                can_up_special: oos_readiness.3,
-                threatened,
-            }
-        })
-    }
-}
-mod defense_collection {
-    //! Native projectile-reflection and melee-counter facts.
-    use super::*;
-
-    /// Reflector observation: the configured mode, the tracked projectile and its threat.
-    /// # Safety
-    /// The supplied pass must contain a live validated fighter accessor.
-    pub(super) unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
-        let Pass {
-            reads,
-            object,
-            object_id,
-            fighter_kind,
-            policy:
-                ObservationPolicySnapshot {
-                    automatic_suspended,
-                    ..
-                },
-            tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-            ..
-        } = *p;
-        let configured = p.policy.reflect_config;
-        let target = p.policy.reflect_target;
-        let allowed = p.policy.reflect_allowed && !automatic_suspended && !clatter;
-        reflect::observe(
-            reads,
-            object,
-            object_id,
-            fighter_kind,
-            configured,
-            target,
-            allowed,
-        )
-    }
-
-    pub(super) unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
-        if p.own.native.stopped
-            || p.own.native.status != kirby_assist_core::fighters::native_states::status::SPECIAL_LW
-            || p.fighter_kind != kirby_assist_core::fighters::fighter_kinds::LUCINA
-        {
-            return None;
-        }
-        let mut id = p.policy.counter_aim_target?;
-        if !game::is_active(id) {
-            return None;
-        }
-        let mut enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
-            return None;
-        }
-        if id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER {
-            id = u32::try_from(game::team_owner_id(enemy)).ok()?;
-            if id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-                || !game::is_active(id)
-            {
-                return None;
-            }
-            enemy = game::module_accessor(id);
-            if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
-                return None;
-            }
-        }
-        if id == p.object_id
-            || !p.reads.roster()?.contains(&Some(id))
-            || !p.reads.hostile_to(enemy, p.reads.team(p.object))
-        {
-            return None;
-        }
-        let delay = p.own.configured.sequence_input_delay;
-        let speed = |actor| if delay == 0. || p.reads.is_stop(actor) {
-            0.
-        } else {
-            p.reads.projected_speed_x(actor, delay.min(4.))
-        };
-        kirby_assist_core::fighters::auto_counter::aim_offset(
-            p.reads.pos_x(enemy) - p.reads.pos_x(p.object),
-            speed(enemy) - speed(p.object), delay,
-        )
-    }
-
-    pub(super) unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
-        let configured = p.policy.counter_config;
-        let allowed = p.policy.counter_allowed && !p.tech_obs.derived.clatter;
-        counter::observe(
-            p.reads,
-            p.object,
-            p.object_id,
-            p.fighter_kind,
-            configured,
-            allowed,
-        )
-    }
-}
+#[path = "observation/fighter_collection.rs"]
+mod fighter_collection;
 #[path = "../../live/decisions.rs"]
 mod decisions;
-#[path = "observation/ledge_collection.rs"]
-mod ledge_collection;
-#[path = "observation/native_basics.rs"]
-mod native_basics;
 #[path = "observation/snapshot.rs"]
 mod snapshot;
 
 use self::admission::*;
 use self::collection::*;
-use self::combat_collection::*;
-use self::damage_collection::*;
-use self::defense_collection::*;
-use self::ledge_collection::*;
-use self::native_basics::*;
+use self::fighter_collection::*;
 use self::snapshot::*;
 /// Read-only inputs of one accepted observation, shared by every stage.
 /// Borrows frame-local facts and groups copied state for read-only observation stages.
-#[derive(Clone, Copy)]
 struct Pass<'a> {
+    /// Lazily copied spatial context shared only within this accepted observation.
+    spatial: std::cell::Cell<Option<GameplayContext>>,
     /// Per-callback cache for native values and roster data.
     reads: &'a frame::FrameReads,
     /// Current fighter accessor, used only during the synchronous pass.
@@ -294,6 +43,23 @@ struct Pass<'a> {
     own: NativeObservationBasics,
     /// Native passive-transition availability and current tech result.
     tech_obs: TechObservation,
+}
+
+impl Pass<'_> {
+    /// Common spatial facts remain lazy so inactive features do not widen capture.
+    unsafe fn spatial_context(&self) -> GameplayContext {
+        if let Some(context) = self.spatial.get() {
+            return context;
+        }
+        let context = GameplayContext {
+            position: [self.reads.pos_x(self.object), self.reads.pos_y(self.object)],
+            velocity: [self.reads.speed_x(self.object), self.reads.speed_y(self.object)],
+            facing: self.reads.facing(self.object),
+            ..self.own.gameplay_context()
+        };
+        self.spatial.set(Some(context));
+        context
+    }
 }
 
 /// Captures one accepted fighter observation outside the state lock, then
@@ -377,6 +143,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         &mut policy.floor_history,
     );
     let pass = Pass {
+        spatial: std::cell::Cell::new(None),
         reads: &reads,
         object,
         config: &config,
@@ -442,5 +209,128 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
             observation_sequence,
             Instant::now(),
         );
+    }
+}
+
+
+/// Values returned by native clatter/control/work queries, before policy interpretation.
+#[derive(Clone, Copy)]
+pub(super) struct NativeTechFacts {
+    pub(super) clatter_remaining: f32,
+    pub(super) native_guard: bool,
+    pub(super) reaction_remaining: Option<f32>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TechConfig {
+    pub(super) auto_tech_enabled: bool,
+}
+
+/// Collision assessment combines native eligibility with program forecasts.
+#[derive(Clone, Copy)]
+pub(super) struct DerivedTechFacts {
+    pub(super) assessment: tech::TechAssessment,
+    pub(super) clatter: bool,
+    pub(super) tech: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TechObservation {
+    pub(super) native: NativeTechFacts,
+    pub(super) configured: TechConfig,
+    pub(super) derived: DerivedTechFacts,
+}
+
+pub(super) use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct ObservationConfig {
+    pub(super) sequence_input_delay: f32,
+}
+
+/// Policy-gated classification, not the raw StopModule damage-stop result.
+#[derive(Clone, Copy, Default)]
+pub(super) struct DerivedFighterState {
+    pub(super) damage_stop: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct NativeObservationBasics {
+    pub(super) native: NativeFighterPose,
+    pub(super) configured: ObservationConfig,
+    pub(super) derived: DerivedFighterState,
+}
+
+impl NativeObservationBasics {
+    pub(super) fn gameplay_context(&self) -> GameplayContext {
+        self.native.gameplay_context(self.configured.sequence_input_delay)
+    }
+}
+
+pub(super) unsafe fn observe_native_basics(
+    reads: &frame::FrameReads,
+    object: *mut game::Object,
+    config: &Config,
+) -> NativeObservationBasics {
+    let mut native = NativeFighterPose {
+        status: reads.status_kind(object),
+        situation: reads.situation_kind(object),
+        stopped: reads.is_stop(object),
+        motion_frame: reads.motion_frame(object),
+        motion_kind: reads.motion_kind(object),
+        motion_rate: reads.motion_rate(object),
+        ..NativeFighterPose::default()
+    };
+    if native.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE {
+        native.shield_stun_frames = Some(game::work_int(
+            object,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME,
+        ));
+    }
+    let damage_stop = (config.auto_sdi || config.auto_di.enabled)
+        && (kirby_assist_core::fighters::native_states::status::DAMAGE
+            ..=kirby_assist_core::fighters::native_states::status::DOWN_REFLECT_LR)
+            .contains(&native.status)
+        && native.stopped
+        && game::is_damage_stop(object);
+    NativeObservationBasics {
+        native,
+        configured: ObservationConfig {
+            sequence_input_delay: f32::from(config.sequence_input_delay_frames),
+        },
+        derived: DerivedFighterState { damage_stop },
+    }
+}
+/// Observes native auto-tech eligibility and clatter state.
+pub(super) unsafe fn observe_tech_state(
+    reads: &frame::FrameReads,
+    object: *mut game::Object,
+    stopped: bool,
+    config: &Config,
+    tuning: kirby_assist_core::fighters::fighter_tuning::Tuning,
+    auto_tech_enabled: bool,
+    floor_history: &mut kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
+) -> TechObservation {
+    // Hitstop freezes native action progress. It differs from cancellation:
+    // keep remembered cooldowns/plans while withholding new mash/tech requests.
+    let clatter_remaining = game::clatter_time(object, 0);
+    let clatter = clatter_remaining.is_finite() && clatter_remaining > 0.0;
+    let assessment = assess_tech(
+        reads,
+        object,
+        auto_tech_enabled,
+        (config.lookahead + f32::from(config.sequence_input_delay_frames)
+            .max(tech::TECH_INPUT_DELAY_FRAMES)).min(120.0),
+        f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES),
+        stopped,
+        tuning.tech_body(),
+        floor_history,
+    );
+    let tech = !clatter && assessment.contact_in.is_some();
+    let (native_guard, reaction_remaining) = tech::input_feedback(object, assessment.status);
+    TechObservation {
+        native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining },
+        configured: TechConfig { auto_tech_enabled },
+        derived: DerivedTechFacts { assessment, clatter, tech },
     }
 }

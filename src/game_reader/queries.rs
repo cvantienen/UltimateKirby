@@ -1,17 +1,20 @@
 //! Auxiliary scalar reads are reusable only inside the current synchronous sample lease.
-use super::{cached, native};
+use super::{reader, native};
 use std::cell::RefCell;
 use std::time::Instant;
+
+pub(crate) const AUXILIARY_READ_LIMIT: u32 = 512;
+// One trump press can require 1 origin + 2 * (100 steps + 6 refinements).
+// Leave space for concurrent ground support and the required tech reserve.
+pub(crate) const RAY_PROBE_LIMIT: u32 = 213 + 18 + REQUIRED_RAY_RESERVE;
+pub(crate) const ATTACK_GEOMETRY_LIMIT: u32 = 32;
+pub(crate) const JOINT_PROBE_LIMIT: u32 = 64;
+pub(crate) const REQUIRED_READ_RESERVE: u32 = 64;
+pub(crate) const REQUIRED_RAY_RESERVE: u32 = 32;
 
 const CAPACITY: usize = 256;
 
 use super::recording::Query;
-
-impl Query {
-    fn value_type(self) -> u8 {
-        super::recording::query_value_type(self as u16).unwrap()
-    }
-}
 
 struct Observations {
     queries: [super::recording::QueryObservation; CAPACITY],
@@ -96,19 +99,19 @@ impl Drop for RecordingCapture {
 #[cfg(test)]
 pub(crate) unsafe fn capture_battle_facts(index: i32) {
     if !recording_enabled() { return; }
-    let Some(sample) = cached::current().filter(|_| cached::complete()) else { return; };
+    let Some(sample) = reader::current().filter(|_| reader::complete()) else { return; };
     macro_rules! capture {
         ($fighter:expr, $read:expr) => { capture!($fighter, $read, None) };
         ($fighter:expr, $read:expr, $object:expr) => {{
             if !capture_admitted(&sample, Some(index), $fighter, $object) {
                 unavailable_observation();
-                cached::unavailable();
+                reader::unavailable();
                 return;
             }
             $read;
             if !capture_admitted(&sample, Some(index), $fighter, $object) {
                 unavailable_observation();
-                cached::unavailable();
+                reader::unavailable();
                 return;
             }
         }};
@@ -168,10 +171,10 @@ pub(crate) use battle_details::capture_recording_details;
 unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: Option<i32>,
     fighter: Option<&super::sampling::FighterSample>, expected_object: Option<*mut native::Object>) -> bool {
     let current = || match index {
-        Some(index) => super::coordinator::capture_current(sample, index),
+        Some(index) => super::reader::capture_current(sample, index),
         None => super::battle_capture::current(sample),
     };
-    if !cached::complete() || !current() {
+    if !reader::complete() || !current() {
         return false;
     }
     let Some(fighter) = fighter.or_else(|| sample.fighters.iter().flatten()
@@ -198,7 +201,7 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
     }
     // Auxiliary read failures revoke assistance, not an already-copied controller
     // packet. current() still requires a fresh local fighter in this lease.
-    let Some(sample) = cached::current() else { dropped_controller(); return; };
+    let Some(sample) = reader::current() else { dropped_controller(); return; };
     OBSERVATIONS.with(|observations| {
         let mut observations = observations.borrow_mut();
         observations.coverage.scope |= 2;
@@ -369,10 +372,10 @@ fn acquire_read(query: Option<Query>) -> bool {
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
         let optional = OPTIONAL_PROBE.with(std::cell::Cell::get);
-        let read_limit = super::capture_profile::AUXILIARY_READ_LIMIT as usize
-            - if optional { super::capture_profile::REQUIRED_READ_RESERVE as usize } else { 0 };
-        let ray_limit = super::capture_profile::RAY_PROBE_LIMIT as usize
-            - if optional { super::capture_profile::REQUIRED_RAY_RESERVE as usize } else { 0 };
+        let read_limit = AUXILIARY_READ_LIMIT as usize
+            - if optional { REQUIRED_READ_RESERVE as usize } else { 0 };
+        let ray_limit = RAY_PROBE_LIMIT as usize
+            - if optional { REQUIRED_RAY_RESERVE as usize } else { 0 };
         let exhausted = current.reads >= read_limit
             || query == Some(Query::RayCheck) && current.rays >= ray_limit;
         if exhausted {
@@ -390,15 +393,15 @@ fn acquire_geometry(joint: bool) -> bool {
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
         let reserve = if OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            super::capture_profile::REQUIRED_READ_RESERVE as usize
+            REQUIRED_READ_RESERVE as usize
         } else {
             0
         };
-        if current.reads >= super::capture_profile::AUXILIARY_READ_LIMIT as usize - reserve
+        if current.reads >= AUXILIARY_READ_LIMIT as usize - reserve
             || if joint {
-                current.joints >= super::capture_profile::JOINT_PROBE_LIMIT as usize
+                current.joints >= JOINT_PROBE_LIMIT as usize
             } else {
-                current.geometry >= super::capture_profile::ATTACK_GEOMETRY_LIMIT as usize
+                current.geometry >= ATTACK_GEOMETRY_LIMIT as usize
             }
         {
             current.exhausted += 1;
@@ -464,7 +467,7 @@ pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32>
     }
     // Do not keep a sample or cache borrow across a native call.
     if id >> 28 == 0 {
-        cached::current_fighter(id)?;
+        reader::current_fighter(id)?;
     }
     if !native::is_active(id) || native::module_accessor(id) != object {
         return None;
@@ -481,7 +484,7 @@ fn permit() -> Option<(u64, u64, Instant, u32)> {
     if SNAPSHOT_ONLY.with(std::cell::Cell::get) {
         return None;
     }
-    cached::query_stamp()
+    reader::query_stamp()
 }
 
 unsafe fn scalar(
@@ -503,7 +506,7 @@ unsafe fn spatial_or_scalar(
 ) -> u64 {
     let Some(before) = permit() else {
         unavailable_observation();
-        cached::unavailable();
+        reader::unavailable();
         return missing;
     };
     let epoch = CACHE.with(|cache| cache.borrow().epoch);
@@ -516,12 +519,12 @@ unsafe fn spatial_or_scalar(
     };
     let Some(id) = id else {
         unavailable_observation();
-        cached::unavailable();
+        reader::unavailable();
         return missing;
     };
     if permit() != Some(before) || CACHE.with(|cache| cache.borrow().epoch) != epoch {
         unavailable_observation();
-        cached::unavailable();
+        reader::unavailable();
         return missing;
     }
     // These exact fighter facts were copied with the pose. Keep articles,
@@ -530,7 +533,7 @@ unsafe fn spatial_or_scalar(
         Query::AttackActive | Query::AttackInflictionNow | Query::CancelEnabled
         | Query::PassableGround | Query::IsLink)
     {
-        if let Some(fighter) = cached::current_fighter(id).filter(|f| f.has_combat_state()) {
+        if let Some(fighter) = reader::current_fighter(id).filter(|f| f.has_combat_state()) {
             if query == Query::IsLink {
                 match args[0] {
                     0 => return u64::from(fighter.capture_links[0]),
@@ -567,7 +570,7 @@ unsafe fn spatial_or_scalar(
     if !acquire_read(Some(query)) {
         unavailable_observation();
         if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            cached::unavailable();
+            reader::unavailable();
         }
         return missing;
     }
@@ -582,7 +585,7 @@ unsafe fn spatial_or_scalar(
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
     {
         unavailable_observation();
-        cached::unavailable();
+        reader::unavailable();
         return missing;
     }
     observe_query(key, value, before.1);
@@ -754,10 +757,10 @@ pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
 bool_query!(is_flag, IsFlag, true, flag: i32);
 pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i32) -> bool {
     let Some(id) = admitted_object(object) else {
-        cached::unavailable();
+        reader::unavailable();
         return false;
     };
-    if let Some(fighter) = cached::current_fighter(id) {
+    if let Some(fighter) = reader::current_fighter(id) {
         if let Some(enabled) = fighter.transition(transition_term) {
             return enabled;
         }
@@ -796,7 +799,7 @@ integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
 /// Paired whole-body and total status from the current fighter observation.
 pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
-    let whole = cached::current_fighter(id)?.additional.hit_status?;
+    let whole = reader::current_fighter(id)?.additional.hit_status?;
     let total = hit_status(object, 0);
     super::sampling::target_vulnerability(whole, total)
 }
@@ -804,7 +807,7 @@ pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option
 /// Fighter slot activity collected alongside the pose used for targeting.
 pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
-    let context = cached::current_fighter(id)?.additional.battle?;
+    let context = reader::current_fighter(id)?.additional.battle?;
     Some(context.active_attacks != 0)
 }
 
@@ -815,33 +818,33 @@ integer_query!(team_owner_id, TeamOwnerId);
 #[cfg(test)]
 pub unsafe fn ground_touch(object: *mut native::Object, mask: u32) -> bool {
     let Some(id) = admitted_object(object) else {
-        cached::unavailable();
+        reader::unavailable();
         return false;
     };
-    if let Some(fighter) = cached::current().and_then(|sample| sample.fighter(id, Instant::now())) {
+    if let Some(fighter) = reader::current().and_then(|sample| sample.fighter(id, Instant::now())) {
         if let Some(index) = [0x8, 0x2, 0x4, 0x1].iter().position(|value| *value == mask) {
             return fighter.additional.ground_contact[index];
         }
     }
-    cached::unavailable();
+    reader::unavailable();
     false
 }
 
 #[cfg(test)]
 pub unsafe fn whole_hit_status(object: *mut native::Object, index: i32) -> i32 {
     let Some(id) = admitted_object(object) else {
-        cached::unavailable();
+        reader::unavailable();
         return -1;
     };
     if index == 0 {
-        if let Some(value) = cached::current()
+        if let Some(value) = reader::current()
             .and_then(|sample| sample.fighter(id, Instant::now()))
             .and_then(|fighter| fighter.additional.hit_status)
         {
             return value;
         }
     }
-    cached::unavailable();
+    reader::unavailable();
     -1
 }
 

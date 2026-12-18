@@ -30,39 +30,44 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
     std::slice::from_raw_parts(start as *const u8, end - start)
 }
 
-mod baseline;
-pub(crate) mod capture_profile;
+mod reader;
+pub(crate) use reader::Reader;
+mod frame_clock;
+#[cfg(not(test))]
+pub(crate) use frame_clock::init_counter;
 mod objects;
 pub(crate) use objects::remember as remember_battle_object;
 pub mod recording;
 mod recorder;
-mod cached;
-#[cfg(test)]
-pub(crate) mod capture;
-mod coordinator;
 mod battle_capture;
 pub(crate) mod controller_capture;
 mod local_packets;
 pub mod sampling;
-pub use cached::counts;
-pub use coordinator::{latest, metrics};
+#[cfg(test)]
+pub use reader::counts;
+pub use reader::latest;
 pub use recorder::{status as recording_status, Status as RecordingStatus};
-pub(crate) use cached::{complete, current, with_current, SampleLease};
-pub(crate) use cached::{
+pub(crate) use reader::{complete, current, current_fighter, with_current, SampleLease};
+pub(crate) use reader::{
     damage_percent, facing, hitstop_remaining, is_damage_stop, is_stop, motion_frame, motion_kind,
     motion_rate, motion_end_frame, pos_x, pos_y, pos_z, scale, previous_status, situation_kind, speed_x, speed_y, status_kind,
     team, work_float, work_int,
 };
-pub(crate) use coordinator::sample_mapper_with_capture as sample_mapper;
-pub(crate) use recorder::{local_packet, local_packet_dropped};
+pub(crate) use reader::sample_mapper;
+pub(crate) use recorder::{enabled as recording_enabled, local_packet, local_packet_dropped};
 pub(crate) use local_packets::Packet as LocalPacket;
-pub(crate) fn install_recorder(enabled: bool, max_mib: u32) {
-    if enabled { battle_capture::init_counter(); }
-    recorder::install(enabled, max_mib);
+pub(crate) use recorder::install as install_recorder;
+
+pub(crate) fn detail_stride() -> u64 {
+    u64::from(crate::live::CONFIG.get().map_or(
+        kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE,
+        |config| config.battle_log_detail_stride,
+    ))
 }
+
 pub(crate) use battle_capture::{packet_fence as recording_packet_fence, pulse as recording_pulse};
 
-pub(crate) use cached::{fighter_kind, is_link};
+pub(crate) use reader::{fighter_kind, is_link};
 
 /// Scene-presence status is acquisition, not an assistance snapshot lookup.
 pub(crate) unsafe fn scene_status(object: *mut Object) -> i32 {

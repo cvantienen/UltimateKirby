@@ -8,6 +8,9 @@
     unexpected_cfgs
 )]
 extern crate self as imgui_api;
+fn detail_stride() -> u64 { u64::from(kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE) }
+#[path = "../../../src/game_reader/frame_clock.rs"]
+mod frame_clock;
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
 #[path = "../../../src/game_reader/recording.rs"]

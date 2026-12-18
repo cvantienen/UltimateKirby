@@ -1,4 +1,4 @@
-pub mod auto_counter;
+pub mod lucina;
 pub mod fighter_data;
 pub mod fighter_kinds;
 pub mod fighter_profiles;

@@ -50,11 +50,6 @@ mod state;
 use state::State;
 #[path = "../../../src/live/fighters/kirby_followups.rs"]
 mod kirby_followups;
-mod live {
-    pub(crate) use super::{
-        kirby_followups, tech, State, CONTROLLER_SAMPLE_LIFETIME, RUNTIME_ENABLED,
-    };
-}
 mod damage {
     pub(crate) type GeometryCache = (
         u32,
@@ -207,9 +202,9 @@ pub(crate) type ReflectObservation = (
     Option<kirby_assist_core::fighters::game_and_watch::Threat>,
 );
 pub(crate) type CounterObservation = (
-    kirby_assist_core::fighters::auto_counter::Config,
-    kirby_assist_core::fighters::auto_counter::Context,
-    Option<kirby_assist_core::fighters::auto_counter::Threat>,
+    kirby_assist_core::policies::counter::Config,
+    kirby_assist_core::policies::counter::Context,
+    Option<kirby_assist_core::policies::counter::Threat>,
 );
 
 use kirby_assist_core::shared::observations::observation::SnapshotId;
@@ -1245,17 +1240,27 @@ fn ledge_trump_pauses_during_stop_but_never_resumes_after_preemption() {
 mod controller;
 use controller::ControllerRestore;
 
+
+#[path = "."]
+mod live {
+    pub(crate) use super::{
+        kirby_followups, tech, ControllerRestore, Owner, State, CONTROLLER_SAMPLE_LIFETIME, RUNTIME_ENABLED,
+    };
 // Exercise the same owner selector, manual tools and report writer as the live
 // mapper. No native reads are allowed once the copied poll gate is supplied.
 #[path = "."]
 mod mapper_replay {
-    use super::*;
+    use crate::*;
     use kirby_assist_core::manual_controls::TURBO_TRIGGER;
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::*;
     use manual_tools::{DamageStickSample, PostureSample, ToolSamples};
     use physical_menu::OverlayFrame;
-    use proposals::PollGate;
+    use proposals::{Arbitration, PollGate};
+    use kirby_assist_core::manual_controls::ManualFrame;
+    use kirby_assist_core::shared::reliability::{ActionPhase, DecisionRecord, Rejection};
+    use controller::MappedInputs;
+    use std::ffi::c_void;
     const REQUEST_LIFETIME: Duration = CONTROLLER_SAMPLE_LIFETIME;
 
     mod game {
@@ -1270,7 +1275,40 @@ mod mapper_replay {
     struct MapperPreparation {
         menu_consumed: u32,
         restore: Option<ControllerRestore>,
+        publication: Option<(u64, i64, u32)>,
+        snapshot: Option<SnapshotId>,
+        feedback: delivery::MapperDeliveryFeedback,
+        decision: Option<DecisionRecord>,
     }
+    // Only route validation is stubbed; the pending slot and feedback run production code.
+    mod runtime {
+        use super::*;
+        pub(super) fn drain_delivery<'a, T>(
+            pending: &'a Mutex<Option<T>>, state: &Mutex<State>,
+            apply: impl FnOnce(&mut State, T),
+        ) -> Option<std::sync::MutexGuard<'a, Option<T>>> {
+            let mut slot = pending.try_lock().ok()?;
+            if slot.is_some() {
+                let mut state = state.try_lock().ok()?;
+                apply(&mut state, slot.take()?);
+            }
+            Some(slot)
+        }
+        pub(super) fn mapper_output_current(
+            state: &State, index: i32, ticket: SessionTicket, publication: Option<(u64, i64, u32)>,
+        ) -> bool {
+            publication.is_some_and(|(sequence, tick, object)| {
+                state.session_route.session.accepts(ticket)
+                    && state.session_route.mapping_index == Some(index)
+                    && state.session_route.observation_sequence == sequence
+                    && state.delivery.raw_tick == tick
+                    && state.session_route.associated_object == Some(object)
+                    && state.session_route.observed_object == Some(object)
+            })
+        }
+    }
+    #[path = "../../../src/live/mapper/delivery.rs"]
+    mod delivery;
     mod physical_menu {
         use super::*;
         #[derive(Clone, Copy)]
@@ -1290,6 +1328,74 @@ mod mapper_replay {
     mod proposals;
     #[path = "../../../src/live/mapper/overlay.rs"]
     mod overlay;
+
+    #[test]
+    fn post_map_restores_invalid_outputs_and_defers_a_read_only_copy() {
+        let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+        let physical = ButtonTrace { held: MAPPER_A, previous: MAPPER_X,
+            pressed: MAPPER_A, released: MAPPER_X };
+        let restore = |controller| ControllerRestore { controller, physical,
+            stick: [0.25, -0.5], right_stick: [-0.25, 0.75], triggers: [0.2, 0.8] };
+        let (mut state, publication) = ready_state();
+        state.session_route.observed_object = Some(7);
+        state.delivery.evaluated_snapshot = Some(BASELINE);
+        *STATE.lock().unwrap() = state;
+        let mut mapped = MappedInputs { buttons: MAPPED_GUARD, left_x: 32, left_y: -64,
+            right_x: 0, right_y: 0 };
+        for kind in 0..3 {
+            let invalid = kind != 2;
+            let saved = restore(&mut pad);
+            unsafe { assert!(saved.apply(ButtonTrace { held: MAPPER_B, ..Default::default() },
+                [1., 0.], [0.; 2], MAPPER_B)); }
+            let prep = MapperPreparation { restore: Some(saved),
+                publication: Some((11, 5, 7)), snapshot: Some(BASELINE), ..Default::default() };
+            let slot = delivery::flush_delivery().unwrap();
+            // Busy policy state must retain the copied receipt until the next callback.
+            let state = STATE.lock().unwrap();
+            let output = match kind {
+                0 => std::ptr::null(),
+                1 => unsafe { (&mapped as *const MappedInputs).cast::<u8>().add(1).cast() },
+                _ => (&mapped as *const MappedInputs).cast(),
+            };
+            unsafe { delivery::finish_mapper_overlay(output, 0, publication.session_ticket, prep, slot); }
+            assert_eq!(pad.current_buttons, physical.held);
+            assert_eq!(pad.previous_buttons, physical.previous);
+            assert_eq!((pad.just_down, pad.just_release), (physical.pressed, physical.released));
+            assert_eq!([pad.left_stick_x, pad.left_stick_y], [0.25, -0.5]);
+            assert_eq!([pad.right_stick_x, pad.right_stick_y], [-0.25, 0.75]);
+            assert_eq!([pad.left_trigger, pad.right_trigger], [0.2, 0.8]);
+            assert_eq!(mapped.buttons, MAPPED_GUARD);
+            assert_eq!(state.delivery.last_mapped_stick, None);
+            drop(state);
+            if !invalid {
+                mapped.buttons = 0;
+                mapped.left_x = 0;
+            }
+            drop(delivery::flush_delivery().unwrap());
+            let mut state = STATE.lock().unwrap();
+            assert_eq!(state.delivery.last_mapped_stick,
+                (!invalid).then_some([32. / 127., -64. / 127.]));
+            assert_eq!(state.delivery.last_mapped_guard, !invalid);
+            state.delivery.last_mapped_stick = None;
+        }
+        // Each freshness fence rejects pending reports before policy acknowledgements.
+        for fence in [0, 1, 3, 2] {
+            let slot = delivery::flush_delivery().unwrap();
+            let mut state = STATE.lock().unwrap();
+            let prep = MapperPreparation {
+                restore: Some(restore(&mut pad)),
+                publication: Some((if fence == 0 { 10 } else { 11 }, 5, 7)),
+                snapshot: if fence == 1 { None } else { Some(BASELINE) },
+                ..Default::default()
+            };
+            if fence == 2 { state.update_match(false); }
+            unsafe { delivery::finish_mapper_overlay((&mapped as *const MappedInputs).cast(),
+                if fence == 3 { 1 } else { 0 }, publication.session_ticket, prep, slot); }
+            drop(state);
+            drop(delivery::flush_delivery().unwrap());
+            assert_eq!(STATE.lock().unwrap().delivery.last_mapped_stick, None);
+        }
+    }
 
     #[test]
     fn damage_jump_binding_delivers_one_pulse_and_preserves_di() {
@@ -1391,4 +1497,6 @@ mod mapper_replay {
             assert_eq!(pad.current_buttons, held);
         }
     }
+}
+
 }

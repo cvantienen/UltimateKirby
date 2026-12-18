@@ -411,28 +411,12 @@ mod trip_followup {
                 return self.output;
             }
             let recognized = self.recognize(ctx);
-            let mut out = ControllerOutput::default();
             let was_queued = self.queued;
-            if self.queued {
-                let target_valid = ctx.targets.iter().flatten().any(|target| {
-                    Some(target.id) == self.target
-                        && target.nearby(self.facing)
-                        && tripping(target.status)
-                });
-                if ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
-                    self.finish();
-                } else if ctx.stopped {
-                    // A cached smash flick must not keep A held through hitstop.
-                    out = hold([0., 0.]);
-                } else if !recognized && !native_progress {
-                    // Changed target facts are evidence, not another input frame.
-                    // Preserve the current press/release through duplicate polls.
-                    self.last = Some(ctx);
-                    return self.output;
-                } else {
-                    out = self.tilt_lag_output(ctx, recognized);
-                }
-            }
+            let mut out = if was_queued {
+                self.queued_output(ctx, recognized, native_progress)
+            } else {
+                ControllerOutput::default()
+            };
             // Release immediately at smash startup so the macro does not charge it.
             if out.owned == 0 && was_queued {
                 out = hold([0.0, 0.0]);
@@ -440,6 +424,49 @@ mod trip_followup {
             self.last = Some(ctx);
             self.output = out;
             out
+        }
+        /// Keeps target validation and controller delivery separate from observation bookkeeping.
+        fn queued_output(
+            &mut self,
+            ctx: TripContext,
+            recognized: bool,
+            native_progress: bool,
+        ) -> ControllerOutput {
+            let target_valid = ctx.targets.iter().flatten().any(|target| {
+                Some(target.id) == self.target
+                    && target.nearby(self.facing)
+                    && tripping(target.status)
+            });
+            if ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
+                self.finish();
+                return ControllerOutput::default();
+            }
+            if ctx.stopped {
+                // A cached smash flick must not keep A held through hitstop.
+                return hold([0., 0.]);
+            }
+            if !recognized && !native_progress {
+                // Changed target facts are evidence, not another input frame.
+                return self.output;
+            }
+            // Release between at most six smash flicks, counting native progress only.
+            if !recognized {
+                self.progress += 1;
+                if self.progress >= 18
+                    || (self.attempts >= 6 && self.output.requested & MAPPER_A == 0)
+                {
+                    self.finish();
+                    return hold([0.0, 0.0]);
+                }
+                if self.output.requested & MAPPER_A == 0 {
+                    self.attempts += 1;
+                    return press_a(crate::policies::move_input::smash_stick(
+                        crate::policies::move_input::Smash::Forward,
+                        self.facing,
+                    ));
+                }
+            }
+            hold([0.0, 0.0])
         }
         /// Requires an observed non-trip to trip transition during this tilt.
         fn recognize(&mut self, ctx: TripContext) -> bool {
@@ -475,26 +502,6 @@ mod trip_followup {
             } else {
                 false
             }
-        }
-        /// Releases between at most six smash flicks, counting native progress only.
-        fn tilt_lag_output(&mut self, ctx: TripContext, recognized: bool) -> ControllerOutput {
-            if !recognized && !ctx.stopped {
-                self.progress += 1;
-                if self.progress >= 18
-                    || (self.attempts >= 6 && self.output.requested & MAPPER_A == 0)
-                {
-                    self.finish();
-                    return hold([0.0, 0.0]);
-                }
-                if self.output.requested & MAPPER_A == 0 {
-                    self.attempts += 1;
-                    return press_a(crate::policies::move_input::smash_stick(
-                        crate::policies::move_input::Smash::Forward,
-                        self.facing,
-                    ));
-                }
-            }
-            hold([0.0, 0.0])
         }
         /// Completes the active operation and records its final state.
         fn finish(&mut self) {

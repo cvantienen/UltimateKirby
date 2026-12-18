@@ -178,22 +178,9 @@ pub(super) fn panel_widgets(
     body: &[CString],
 ) -> Result<Vec<PanelWidget>, &'static str> {
     use kirby_assist_core::settings_menu::PanelWidget as Widget;
-    let text = |value: &str| -> Result<CString, &'static str> {
-        if panel.source_owned {
-            if value.as_bytes().contains(&0) {
-                return Ok(c"Invalid menu text (embedded NUL)".to_owned());
-            }
-            let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(value.len().checked_add(1).ok_or("Menu text is too large")?)
-                .map_err(|_| "Not enough memory for menu text")?;
-            bytes.extend_from_slice(value.as_bytes());
-            bytes.push(0);
-            CString::from_vec_with_nul(bytes).map_err(|_| "Invalid menu text")
-        } else {
-            text_cache::copy_text(value)
-                .map(|text| text.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()))
-        }
+    let text = |value: &str| {
+        text_cache::copy(value, !panel.source_owned)
+            .map(|text| text.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()))
     };
     let mut widgets = Vec::new();
     widgets
@@ -507,18 +494,6 @@ fn navigation_text(
     }
 }
 
-/// Selects or constructs the panel content appropriate to the active editor page.
-fn workspace_panels(profile: &FighterProfile, selection: &MenuSelection) -> (RecipePanel, Option<RecipePanel>) {
-    let (mut panel, context) = selection.workspace_panels(&profile.menu_options);
-    if selection.quick_menu && !selection.tuning_page {
-        if selection.testing_sequence() {
-            panel.header.push("TEST RUNNING".into());
-        }
-        panel.header.extend(selection.save_status.clone());
-    }
-    (panel, context)
-}
-
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
 pub(super) fn build(
     profile: &FighterProfile,
@@ -540,7 +515,16 @@ pub(super) fn build(
         );
         Some(text_cache::copy_text(&text)?.ok_or("Invalid menu heading")?)
     };
-    let (panel, context) = workspace_panels(profile, selection);
+    let (panel, context) = selection.workspace_panels(&profile.menu_options);
+    #[cfg(test)]
+    let panel = {
+        let mut panel = panel;
+        if selection.quick_menu && !selection.tuning_page {
+            if selection.testing_sequence() { panel.header.push("TEST RUNNING".into()); }
+            panel.header.extend(selection.save_status.clone());
+        }
+        panel
+    };
     let status_source = if selection.appearance_page() {
         selection.appearance_status.as_deref()
     } else {
@@ -599,18 +583,7 @@ pub(super) fn build(
     #[cfg(test)]
     let header = text_cache::copy_lines(&header_lines)?;
     let source_owned_body = panel.source_owned;
-    let body = if source_owned_body {
-        panel
-            .body
-            .iter()
-            .map(|line| {
-                CString::new(line.as_str())
-                    .unwrap_or_else(|_| c"Invalid menu text (embedded NUL)".to_owned())
-            })
-            .collect()
-    } else {
-        text_cache::copy_lines(&panel.body)?
-    };
+    let body = text_cache::copy_lines_with_style(&panel.body, !source_owned_body)?;
     let body_widgets = panel_widgets(&panel, &body)?;
     #[cfg(test)]
     let (mut details, controls) = {
@@ -633,6 +606,10 @@ pub(super) fn build(
         .iter()
         .enumerate()
         .map(|(index, line)| {
+            // Typed widgets already own their display fields; only text rows need fragments.
+            if !matches!(body_widgets[index], PanelWidget::Text) {
+                return Vec::new();
+            }
             let text = line.to_str().unwrap_or_default();
             let source_owned = source_owned_body && !presentation_cache::is_control_line(text)
                 || selection.managing() && index == 0 && panel.focus.is_none();

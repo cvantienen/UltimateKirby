@@ -245,6 +245,9 @@ macro_rules! observation_sample_reads {
                     .is_some()
             })
     }
+    pub fn current_fighter(id: u32) -> Option<super::sampling::FighterSample> {
+        with_current(|sample, now| sample.fighter(id, now)).flatten()
+    }
     pub use kirby_assist_core::shared::native_input::controller_index;
     pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
         slot.read()

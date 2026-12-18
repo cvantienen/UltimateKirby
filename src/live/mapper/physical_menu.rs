@@ -224,7 +224,7 @@ fn apply_menu_modes(state: &mut State) {
     let counter_active = counter_watch && (state.combat.counter.policy().active()
         || state.combat.counter.output().owned != 0);
     let ledge_held = modes.ledge_active;
-    attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
+    attack_sources::tracking(true);
     state.delivery.action_owner.set_counter_watch(counter_watch);
     state.delivery.action_owner.set_counter_hold(counter_active);
     if !counter_watch {

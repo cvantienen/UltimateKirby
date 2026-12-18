@@ -316,7 +316,7 @@ fn timeline_deployment_validates_all_recipes() {
         .tuning
         .get(&crate::fighters::fighter_kinds::LUCINA)
         .unwrap();
-    assert!(crate::fighters::auto_counter::Config::for_fighter(
+    assert!(crate::policies::counter::Config::for_fighter(
         crate::fighters::fighter_kinds::LUCINA,
         *lucina
     )

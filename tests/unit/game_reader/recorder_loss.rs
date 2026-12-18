@@ -19,9 +19,9 @@ fn atomic_contention_retains_update_once_and_never_crosses_generation() {
     assert_eq!(buffer.metrics().omitted_callbacks, 1);
     assert_eq!(buffer.metrics().omitted_queries, 0);
     assert_eq!(buffer.bytes()[15] & 1, 1);
-    let packet = &buffer.bytes()[128..];
-    assert_eq!(u16::from_le_bytes(packet[49..51].try_into().unwrap()), 3);
-    assert_eq!(u64::from_le_bytes(packet[71..79].try_into().unwrap()), 2);
+    let packet = &buffer.bytes()[super::super::recording::HEADER_LEN..];
+    assert_eq!(u16::from_le_bytes(packet[53..55].try_into().unwrap()), 3);
+    assert_eq!(u64::from_le_bytes(packet[75..83].try_into().unwrap()), 2);
 }
 #[test]
 fn rejected_and_missing_updates_have_distinct_ranges_without_inferred_times() {
@@ -34,15 +34,15 @@ fn rejected_and_missing_updates_have_distinct_ranges_without_inferred_times() {
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(buffer.metrics().omitted_callbacks, 3);
     assert_eq!(buffer.bytes()[15], (1 << 1) | (1 << 6));
-    let first = &buffer.bytes()[128..];
-    assert_eq!(u16::from_le_bytes(first[49..51].try_into().unwrap()), 7);
+    let first = &buffer.bytes()[super::super::recording::HEADER_LEN..];
+    assert_eq!(u16::from_le_bytes(first[53..55].try_into().unwrap()), 7);
     let offset = u32::from_le_bytes(first[..4].try_into().unwrap()) as usize;
     let second = &first[offset..];
-    assert_eq!(second[47], 7);
-    assert_eq!(u16::from_le_bytes(second[49..51].try_into().unwrap()), 3);
-    assert_eq!(u64::from_le_bytes(second[71..79].try_into().unwrap()), 2);
-    assert_eq!(u64::from_le_bytes(second[79..87].try_into().unwrap()), 3);
-    assert_eq!(u64::from_le_bytes(second[87..95].try_into().unwrap()), 0);
+    assert_eq!(second[51], 7);
+    assert_eq!(u16::from_le_bytes(second[53..55].try_into().unwrap()), 3);
+    assert_eq!(u64::from_le_bytes(second[75..83].try_into().unwrap()), 2);
+    assert_eq!(u64::from_le_bytes(second[83..91].try_into().unwrap()), 3);
+    assert_eq!(u64::from_le_bytes(second[91..99].try_into().unwrap()), 0);
 }
 #[test]
 fn atomic_queue_exhaustion_reports_unlocated_lower_bound() {
@@ -55,9 +55,9 @@ fn atomic_queue_exhaustion_reports_unlocated_lower_bound() {
     service.drain(&mut state);
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.metrics().omitted_callbacks, 0);
-    let packet = &buffer.bytes()[128..];
-    assert_eq!(u16::from_le_bytes(packet[49..51].try_into().unwrap()), 8);
-    assert_eq!(u64::from_le_bytes(packet[55..63].try_into().unwrap()), 1);
+    let packet = &buffer.bytes()[super::super::recording::HEADER_LEN..];
+    assert_eq!(u16::from_le_bytes(packet[53..55].try_into().unwrap()), 8);
+    assert_eq!(u64::from_le_bytes(packet[59..67].try_into().unwrap()), 1);
 }
 
 #[test]
@@ -65,8 +65,7 @@ fn configured_budget_is_the_reserved_payload_limit() {
     for mib in [1, 18, 24] {
         let (buffer, spare) = configured_buffers(mib).unwrap();
         let bytes = mib as usize * 1024 * 1024;
-        let index = (bytes / 2 / 256) * std::mem::size_of::<Option<u32>>();
-        assert_eq!(buffer.payload_limit() + spare.payload_limit() + 2 * index, bytes);
+        assert_eq!(buffer.payload_limit() + spare.payload_limit(), bytes);
         assert!(buffer.allocated_capacity() >= buffer.payload_limit());
         assert!(buffer.allocated_capacity() <= buffer.payload_limit() + 4096);
     }
@@ -102,7 +101,7 @@ fn reused_poll_details_are_reported_without_replacing_retained_details() {
     assert_eq!(buffer.bytes()[15] & 2, 2);
     assert_eq!(buffer.bytes()[121] & (2 | 8), 2 | 8);
     // Query/coverage/geometry coverage from the first poll remain untouched.
-    assert_eq!(&buffer.bytes()[169..retained.len()], &retained[169..]);
+    assert_eq!(&buffer.bytes()[301..retained.len()], &retained[301..]);
 }
 
 #[test]
@@ -116,12 +115,12 @@ fn rejected_geometry_reports_count_time_and_coverage_without_wrong_update() {
         super::super::recording::GeometryCoverage { dropped: 3, unavailable: 2, deduplicated: 0 });
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.bytes()[121] & 8, 8);
-    let packet = &buffer.bytes()[128..];
-    assert_eq!(packet[48] & 8, 8);
-    let known = u16::from_le_bytes(packet[49..51].try_into().unwrap());
+    let packet = &buffer.bytes()[super::super::recording::HEADER_LEN..];
+    assert_eq!(packet[52] & 8, 8);
+    let known = u16::from_le_bytes(packet[53..55].try_into().unwrap());
     assert_eq!(known & 2, 0);
     assert_eq!(known & 4, 4);
-    assert_eq!(u64::from_le_bytes(packet[55..63].try_into().unwrap()), 1);
+    assert_eq!(u64::from_le_bytes(packet[59..67].try_into().unwrap()), 1);
     assert_eq!(buffer.bytes()[15] & 8, 8);
     assert_eq!(buffer.metrics().omitted_queries, 0);
 }
@@ -168,7 +167,7 @@ fn contended_geometry_preserves_detail_and_overflow_counts() {
     service.drain(&mut state);
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.bytes()[121] & 8, 8);
-    assert_eq!(u64::from_le_bytes(buffer.bytes()[183..191].try_into().unwrap()), 2);
+    assert_eq!(u64::from_le_bytes(buffer.bytes()[315..323].try_into().unwrap()), 2);
     assert_eq!(buffer.bytes()[15] & 8, 8);
 }
 
@@ -297,7 +296,7 @@ fn full_recording_stops_capture_and_waits_for_match_end_before_saving() {
     state.observe(sample(now, 7, update + 1), now);
     let header = super::super::recording::HEADER_LEN;
     assert_eq!(&state.buffer.as_ref().unwrap().bytes()[header..], &bytes[header..]);
-    assert_eq!(state.buffer.as_ref().unwrap().metrics().records, 10);
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().records, 6);
     assert!(state.queued.is_none());
     assert!(state.take_job(now + Duration::from_secs(1), false).is_none());
     state.ended(now);
@@ -345,12 +344,8 @@ fn global_counter_warms_up_deduplicates_and_falls_back() {
         assert_eq!(clock.poll(Some(i), at(i as u64 * 17 + 2)), None);
     }
     assert_eq!(clock.poll(Some(4), at(68)), Some(4));
-    assert!(!clock.duplicate(4));
     assert_eq!(clock.poll(Some(4), at(69)), Some(4));
-    clock.commit(4);
-    assert!(clock.duplicate(4));
     assert_eq!(clock.poll(Some(7), at(119)), Some(7));
-    assert!(!clock.duplicate(7));
     assert_eq!(clock.poll(Some(7), at(160)), None);
     assert_eq!(clock.poll(None, at(170)), None);
     for i in 0..5 {
@@ -363,34 +358,32 @@ fn global_counter_warms_up_deduplicates_and_falls_back() {
 
 #[test]
 fn counter_index_keeps_fallback_gaps_and_resets_with_buffer() {
-    let mut buffer = Recording::with_ticks(512 * 1024).unwrap();
+    let mut buffer = Recording::new(512 * 1024).unwrap();
     let now = Instant::now();
     buffer.begin(&sample(now, 1, 1)).unwrap();
     for (i, tick) in [None, Some(u32::MAX), Some(0), Some(3), None, Some(1)].into_iter().enumerate() {
         buffer.append(&sample(now, 1, i as u64 + 1)).unwrap();
         buffer.record_tick(tick);
     }
-    assert_eq!(buffer.ticks().len() as u64, buffer.metrics().records);
-    let mut report = String::new();
-    append_ticks(&mut report, buffer.ticks());
-    assert!(report.contains("global_counter_by_record=-,4294967295,0,3,-,1"));
-    assert!(report.contains("fallback_records=2"));
+    let ticks: Vec<_> = tick_values(buffer.bytes());
+    assert_eq!(ticks, [None, Some(u32::MAX), Some(0), Some(3), None, Some(1)]);
+    assert_eq!(ticks.len() as u64, buffer.metrics().records);
     buffer.reset();
-    assert!(buffer.ticks().is_empty());
+    assert!(buffer.bytes().is_empty());
 }
 
 #[test]
 fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
     let now = Instant::now();
-    let mut state = State::new(Recording::with_ticks(4096).unwrap(), now);
-    state.spare = Some(Recording::with_ticks(4096).unwrap());
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.spare = Some(Recording::new(4096).unwrap());
     for (i, tick) in [Some(u32::MAX), Some(2), None, Some(100)].into_iter().enumerate() {
         state.observe(sample(now, 1, i as u64 + 1), now);
         state.record_tick(tick);
     }
     assert!(state.queued.is_none());
     let last = state.buffer.as_ref().unwrap();
-    assert_eq!(last.ticks(), &[Some(u32::MAX), Some(2), None, Some(100)]);
+    assert_eq!(tick_values(last.bytes()), [Some(u32::MAX), Some(2), None, Some(100)]);
     let report = quality_report(last.bytes(), state.match_quality().unwrap());
     assert!(report.contains("global_counter_skipped=2"));
 }
@@ -398,8 +391,8 @@ fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
 #[test]
 fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
     let now = Instant::now();
-    let mut state = State::new(Recording::with_ticks(4096).unwrap(), now);
-    state.spare = Some(Recording::with_ticks(4096).unwrap());
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.spare = Some(Recording::new(4096).unwrap());
     for generation in 1..=2 {
         state.phase(true, now);
         let first = sample(now, generation, 1);
@@ -423,11 +416,97 @@ fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
         let job = state.take_job(now + SAVE_GRACE, false).unwrap();
         assert_eq!(job.generation(), Some(generation));
         assert_eq!(job.bytes()[120], generation as u8);
-        assert_eq!(job.ticks(), &[Some(generation as u32)]);
+        assert_eq!(tick_values(job.bytes()), [Some(generation as u32)]);
         assert_eq!(state.writing_quality.unwrap().generation, generation);
         state.complete(job, Ok(()));
     }
     assert_eq!(state.status().saved, 2);
     assert!(!state.status().pending);
     assert!(state.spare.is_some());
+}
+
+fn tick_values(bytes: &[u8]) -> Vec<Option<u32>> {
+    let mut remaining = &bytes[super::super::recording::HEADER_LEN..];
+    let mut ticks = Vec::new();
+    while !remaining.is_empty() {
+        ticks.push((remaining[32] & 16 != 0).then(|| u32::from_le_bytes(remaining[37..41].try_into().unwrap())));
+        let length = u32::from_le_bytes(remaining[..4].try_into().unwrap()) as usize;
+        remaining = &remaining[length..];
+    }
+    ticks
+}
+
+fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
+    use std::fmt::Write;
+    let metrics = quality.metrics;
+    let mut records = bytes.get(super::super::recording::HEADER_LEN..).unwrap_or_default();
+    let header_u64 = |offset| bytes.get(offset..offset + 8)
+        .map(|field| u64::from_le_bytes(field.try_into().unwrap()));
+    let mut count = 0;
+    let mut previous = None;
+    while let Some(prefix) = records.get(..4) {
+        let length = u32::from_le_bytes(prefix.try_into().unwrap()) as usize;
+        if length < super::super::recording::RECORD_BASE_LEN || length > records.len() { break; }
+        let generation = u64::from_le_bytes(records[4..12].try_into().unwrap());
+        let update = u64::from_le_bytes(records[12..20].try_into().unwrap());
+        let elapsed = u64::from_le_bytes(records[20..28].try_into().unwrap());
+        if generation != quality.generation
+            || previous.is_some_and(|(last_update, last_elapsed)| update <= last_update || elapsed < last_elapsed)
+        {
+            break;
+        }
+        previous = Some((update, elapsed));
+        records = &records[length..];
+        count += 1;
+    }
+    let framing_valid = bytes.starts_with(&super::super::recording::MAGIC)
+        && bytes.get(8..10) == Some(super::super::recording::VERSION.to_le_bytes().as_slice())
+        && bytes.get(10..12) == Some((super::super::recording::HEADER_LEN as u16).to_le_bytes().as_slice())
+        && header_u64(32) == Some(quality.generation)
+        && header_u64(40) == Some(count) && header_u64(48) == Some(bytes.len() as u64)
+        && records.is_empty() && count == metrics.records && count > 0;
+    let authoritative_result = bytes.get(13).is_some_and(|flags| flags & (1 << 4) != 0);
+    let lossy_or_incomplete = bytes.get(13).is_none_or(|flags| flags & 0b0110_1100 != 0);
+    let loss_reasons = bytes.get(15).copied().unwrap_or_default();
+    let loss_domains = bytes.get(121).copied().unwrap_or_default();
+    // Uninstrumented describes excluded scope, not loss within the capture profile.
+    let capture_loss_reasons = loss_reasons & !(1 << (LossReason::Uninstrumented as u8 - 1));
+    let coverage_complete = quality.skipped_ticks == 0 && framing_valid && !lossy_or_incomplete && capture_loss_reasons == 0
+        && quality.end_reason == Some(EndReason::Ended)
+        && metrics.omitted_callbacks == 0 && metrics.gaps == 0 && metrics.dropped_on_full == 0
+        && metrics.missing_fighters == 0 && quality.unresolved_roster_entries == 0
+        && quality.missing_roster_observations == 0 && quality.missing_stage_observations == 0
+        && quality.incomplete_fighters == 0 && quality.stale == 0 && quality.duplicate_updates == 0
+        && quality.out_of_order == 0 && metrics.omitted_queries == 0 && metrics.omitted_controllers == 0
+        && metrics.omitted_unavailable_queries == 0;
+    let mut report = String::new();
+    // Preserve the existing report fields for single-file matches.
+    report.push_str("part=1\ncontinues=false\n");
+    let _ = writeln!(report, "generation={}\nend_reason={:?}\nauthoritative_result={}\nframing_valid={}\nobservation_coverage_complete={}\ndeterministic_replay=unverified\nsimulation_frame_clock=unavailable",
+        quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
+    let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
+    let counters = [
+        ("supplemental_detail_stride", super::super::detail_stride()),
+        ("retained_observations", metrics.records),
+        ("global_counter_skipped", quality.skipped_ticks),
+        ("fighter_callback_observations", quality.fighter_callback_observations),
+        ("omitted_observations", metrics.omitted_callbacks),
+        ("capture_gaps", metrics.gaps),
+        ("gap_microseconds", metrics.gap_microseconds),
+        ("longest_capture_interval_us", quality.longest_interval_us),
+        ("buffer_full_drops", metrics.dropped_on_full),
+        ("missing_fighter_samples", metrics.missing_fighters),
+        ("unresolved_roster_entries", quality.unresolved_roster_entries),
+        ("missing_roster_observations", quality.missing_roster_observations),
+        ("missing_stage_observations", quality.missing_stage_observations),
+        ("incomplete_fighter_states", quality.incomplete_fighters),
+        ("stale_observations", quality.stale),
+        ("duplicate_update_ids", quality.duplicate_updates),
+        ("out_of_order_observations", quality.out_of_order),
+        ("omitted_queries", metrics.omitted_queries),
+        ("unavailable_queries", metrics.omitted_unavailable_queries),
+        ("omitted_controller_packets", metrics.omitted_controllers),
+    ];
+    for (name, value) in counters { let _ = writeln!(report, "{name}={value}"); }
+    report
 }

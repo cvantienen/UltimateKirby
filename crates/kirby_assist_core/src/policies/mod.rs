@@ -1,3 +1,5 @@
+#[path = "defense/counter.rs"]
+pub mod counter;
 #[path = "movement/auto_spacing.rs"]
 pub mod auto_spacing;
 #[path = "defense/autopilot_guard.rs"]

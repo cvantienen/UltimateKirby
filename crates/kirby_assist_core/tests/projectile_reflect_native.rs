@@ -329,8 +329,8 @@ fn projectile(edit: impl FnOnce(&mut game_reader::Object)) {
     edit(&mut p);
     OBJECTS.with(|v| v.borrow_mut().push(p));
 }
-fn counter_config() -> kirby_assist_core::fighters::auto_counter::Config {
-    kirby_assist_core::fighters::auto_counter::Config {
+fn counter_config() -> kirby_assist_core::policies::counter::Config {
+    kirby_assist_core::policies::counter::Config {
         startup: 5., input_delay: 0., margin: 2.,
         half_width: 5., height: 16., half_depth: 5.,
     }
@@ -426,7 +426,7 @@ fn projectile_classification_uses_copied_information() {
 
 #[test]
 fn counter_pose_tracking_rearms_same_move_after_recovery_while_own_special_is_locked() {
-    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::fighters::native_states::status;
     let mut own = reset();
     counter_enemy(|_| {});
@@ -533,7 +533,7 @@ fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_pe
 }
 #[test]
 fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
-    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::shared::native_input::MAPPER_B;
@@ -632,7 +632,7 @@ fn full_roster_counter_scan_keeps_close_contact_and_stays_bounded() {
         {
             assert_eq!(threat.unwrap().id, 22);
             assert_eq!(threat.unwrap().in_frames, 0.);
-            let output = kirby_assist_core::fighters::auto_counter::Counter::new().sample(
+            let output = kirby_assist_core::policies::counter::Counter::new().sample(
                 true,
                 Some(counter_config()),
                 context,
@@ -754,7 +754,7 @@ fn counter_contact_respects_delay_approach_and_defender_situation() {
 }
 #[test]
 fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
-    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::shared::native_input::MAPPED_SPECIAL;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     for distant_root in [false, true] {
@@ -780,7 +780,7 @@ fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
 
 #[test]
 fn movement_prediction_reaches_counter_delivery_in_running_and_falling_states() {
-    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;

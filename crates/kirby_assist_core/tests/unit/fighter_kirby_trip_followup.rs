@@ -53,6 +53,27 @@ mod tests {
     }
 
     #[test]
+    fn changed_target_facts_preserve_flick_until_native_progress() {
+        let mut state = TripFollowup::default();
+        let mut trip = ctx(status::ATTACK_LW3, status::SLIP);
+        baseline(&mut state, trip);
+        state.sample(true, trip);
+        trip.frame = 2.;
+        let flick = state.sample(true, trip);
+        assert_eq!(flick.requested, MAPPER_A);
+        trip.targets[0].as_mut().unwrap().status = status::SLIP_WAIT;
+        assert_eq!(state.sample(true, trip), flick);
+        assert_eq!(state.sample(true, trip), flick);
+        trip.frame = 3.;
+        let release = state.sample(true, trip);
+        assert_eq!(release.requested, 0);
+        assert_eq!(release.owned, FOLLOWUP_BUTTONS);
+        trip.targets[0] = None;
+        assert_eq!(state.sample(true, trip), release);
+        assert!(!state.watching());
+    }
+
+    #[test]
     fn trip_followup_prefers_the_nearest_confirmed_target_across_all_slots() {
         let mut observation = ctx(status::ATTACK_LW3, status::SLIP);
         let target = observation.targets[0].unwrap();

@@ -330,10 +330,10 @@ fn attack_only_spacing_preserves_physical_movement_when_no_attack_is_available()
 
 #[test]
 fn counter_literal_delivery_survives_raw_mapping_loss() {
-    use kirby_assist_core::fighters::auto_counter::Config;
-    use kirby_assist_core::fighters::auto_counter::Context;
-    use kirby_assist_core::fighters::auto_counter::Counter;
-    use kirby_assist_core::fighters::auto_counter::Threat;
+    use kirby_assist_core::policies::counter::Config;
+    use kirby_assist_core::policies::counter::Context;
+    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::policies::counter::Threat;
     use kirby_assist_core::fighters::fighter_kinds;
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
@@ -506,10 +506,10 @@ fn ended_guard_releases_only_its_request_and_never_overwrites_the_next_owner() {
 
 #[test]
 fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
-    use kirby_assist_core::fighters::auto_counter::Config;
-    use kirby_assist_core::fighters::auto_counter::Context;
-    use kirby_assist_core::fighters::auto_counter::Counter;
-    use kirby_assist_core::fighters::auto_counter::Threat;
+    use kirby_assist_core::policies::counter::Config;
+    use kirby_assist_core::policies::counter::Context;
+    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::policies::counter::Threat;
     use kirby_assist_core::fighters::fighter_kinds::LUCINA;
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;

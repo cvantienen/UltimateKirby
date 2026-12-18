@@ -93,7 +93,7 @@ mod native {
         match ATTACK_MODE.with(Cell::get) {
             0 => std::ptr::null(),
             2 => {
-                let _nested = game_reader::cached::SampleLease::install(game_reader::cached::current());
+                let _nested = game_reader::reader::SampleLease::install(game_reader::reader::current());
                 &ATTACK
             }
             3 => {
@@ -263,6 +263,7 @@ mod native {
 #[path = "."]
 mod game_reader {
     pub(crate) use super::native;
+    pub(crate) fn detail_stride() -> u64 { u64::from(kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE) }
     pub mod recorder {
         pub fn enabled() -> bool { super::super::CAPTURE_ENABLED.with(|e| e.get()) }
         pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample]) {
@@ -277,30 +278,26 @@ mod game_reader {
         pub fn ended() {}
     }
     pub mod battle_capture {
-        pub fn counter() -> Option<u32> { Some(77) }
         pub unsafe fn current(sample: &super::sampling::MatchSample) -> bool {
-            super::coordinator::packet_fence().is_some_and(|(generation, _, _)| generation == sample.generation)
+            super::reader::packet_fence().is_some_and(|(generation, _, _)| generation == sample.generation)
                 && crate::live::observations::recording_active() == Some(true)
                 && sample.stage_id.is_some_and(|id| super::native::stage_id() == id)
         }
     }
-    #[path = "../../../src/game_reader/capture_profile.rs"]
-    pub mod capture_profile;
     #[path = "../../../src/game_reader/objects.rs"]
     pub mod objects;
-    pub fn publish_objects(sample: &sampling::MatchSample, captured: [Option<sampling::ObjectSample>; 32]) {
-        objects::publish(sample, captured);
-    }
     #[path = "../../../src/game_reader/recording.rs"]
     pub mod recording;
-    #[path = "../../../src/game_reader/baseline.rs"]
-    pub mod baseline;
-    #[path = "../../../src/game_reader/cached.rs"]
-    pub mod cached;
+    #[path = "../../../src/game_reader/frame_clock.rs"]
+    mod native_clock;
+    pub mod frame_clock {
+        pub(crate) use super::native_clock::Clock;
+        pub fn counter() -> Option<u32> { Some(77) }
+    }
+    #[path = "../../../src/game_reader/reader.rs"]
+    pub mod reader;
     #[path = "../../../src/game_reader/queries.rs"]
     pub mod queries;
-    #[path = "../../../src/game_reader/coordinator.rs"]
-    pub mod coordinator;
     #[path = "../../../src/game_reader/sampling.rs"]
     pub mod sampling;
 }
@@ -366,6 +363,14 @@ mod live {
         }
     }
 }
+unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<game_reader::sampling::MatchSample> {
+    game_reader::reader::sample_mapper(wrapper, index, &mut game_reader::reader::Reader::new())
+}
+
+fn read_fighter(id: u32) -> game_reader::sampling::FighterSample {
+    unsafe { game_reader::reader::read_fighter(id) }.unwrap()
+}
+
 fn reset() {
     let _ = live::CONFIG.set(live::Config { player_index: 0 });
     WORLD.with(|w| {
@@ -392,16 +397,33 @@ fn reset() {
     POSITION_OVERRIDE.with(|position| position.set(None));
     ATTACK_MODE.with(|mode| mode.set(0));
     STATUS_CHANGE_ON_DAMAGE_READ.with(|change| change.set(None));
-    game_reader::coordinator::invalidate();
+    game_reader::reader::invalidate();
     game_reader::objects::clear();
 }
+#[test]
+fn callback_publication_is_isolated_from_another_reader_thread() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    let fence = game_reader::reader::packet_fence().unwrap();
+    std::thread::spawn(|| {
+        assert!(game_reader::reader::latest().is_none());
+        assert!(game_reader::reader::packet_fence().is_none());
+        game_reader::reader::invalidate();
+    }).join().unwrap();
+    assert_eq!(game_reader::reader::packet_fence(), Some(fence));
+    assert_eq!(game_reader::reader::latest().unwrap().identity(), sample.identity());
+}
+
 #[test]
 fn incomplete_manager_roster_keeps_only_verified_local_controls() {
     let _lock = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_some());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_some());
     WORLD.with(|world| {
         world.borrow_mut().push(Box::new(native::Object {
             id: 3, damage: 0., stopped: false, active: false, status: 0,
@@ -409,7 +431,7 @@ fn incomplete_manager_roster_keeps_only_verified_local_controls() {
     });
     READS.with(|reads| reads.borrow_mut().clear());
     for _ in 0..30 {
-        let local = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+        let local = unsafe { sample_mapper(wrapper, 0) }.unwrap();
         assert_eq!(local.local, 1);
         assert!(local.fighter(1, local.captured).is_some());
         assert!(local.combat_roster(local.captured).is_none());
@@ -418,12 +440,12 @@ fn incomplete_manager_roster_keeps_only_verified_local_controls() {
         assert!(local.fighter(2, local.captured).is_none());
     }
     WORLD.with(|world| world.borrow_mut()[0].active = false);
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-    assert!(game_reader::coordinator::latest().is_none());
-    assert!(game_reader::coordinator::packet_fence().is_none());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::reader::latest().is_none());
+    assert!(game_reader::reader::packet_fence().is_none());
     WORLD.with(|world| world.borrow_mut()[0].active = true);
     WORLD.with(|world| world.borrow_mut()[2].active = true);
-    let restored = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let restored = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(restored.roster_ids[..3], [Some(1), Some(2), Some(3)]);
     assert!(restored.opponent_clock(None).is_none());
     assert_eq!(restored.opponent_sample(Some(3)).unwrap().id, 3);
@@ -444,8 +466,8 @@ fn battle_capture_records_opponent_damage_facts_without_policy_demand_and_reuses
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     READS.with(|reads| reads.borrow_mut().clear());
     unsafe { game_reader::queries::capture_battle_facts(0); }
     game_reader::queries::observations(|queries, _, coverage| {
@@ -509,9 +531,9 @@ fn battle_capture_preserves_independent_facts_when_battle_bundle_is_absent() {
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     let mut controller = live::controller::Controller { connected: 1 };
-    let mut sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let mut sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     sample.fighters.iter_mut().flatten().find(|fighter| fighter.id == 1).unwrap().additional.battle = None;
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     unsafe { game_reader::queries::capture_battle_facts(0); }
     game_reader::queries::observations(|queries, _, coverage| {
         assert_eq!(coverage.query_dropped, 0);
@@ -532,15 +554,15 @@ fn battle_capture_skips_disabled_logging_and_missing_leases() {
     let _lock = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
-    let lease = game_reader::cached::SampleLease::install(Some(sample));
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let lease = game_reader::reader::SampleLease::install(Some(sample));
     READS.with(|reads| reads.borrow_mut().clear());
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     unsafe { game_reader::queries::capture_battle_facts(0); }
     assert!(READS.with(|reads| reads.borrow().is_empty()));
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     drop(lease);
-    let _lease = game_reader::cached::SampleLease::install(None);
+    let _lease = game_reader::reader::SampleLease::install(None);
     unsafe { game_reader::queries::capture_battle_facts(0); }
     assert!(READS.with(|reads| reads.borrow().is_empty()));
 }
@@ -551,11 +573,11 @@ fn battle_capture_does_not_query_lifecycle_opponents() {
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     let mut controller = live::controller::Controller { connected: 1 };
-    let mut sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let mut sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     for status in [kirby_assist_core::fighters::native_states::status::DEAD,
         kirby_assist_core::fighters::native_states::status::REBIRTH] {
         sample.fighters.iter_mut().flatten().find(|fighter| fighter.id == 2).unwrap().status = status;
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         unsafe { game_reader::queries::capture_battle_facts(0); }
         game_reader::queries::observations(|queries, _, _| {
             assert!(queries.iter().any(|query| query.object == 1));
@@ -580,37 +602,37 @@ fn independent_object_tracker_validates_categories_and_removes_inactive_objects(
     assert!(collected.iter().flatten().all(|object| object.active_attacks == 1));
     WORLD.with(|w| w.borrow_mut().iter_mut().find(|o| o.id == 0x10000001).unwrap().active = false);
     assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 1);
-    game_reader::coordinator::invalidate();
+    game_reader::reader::invalidate();
     assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 1);
     game_reader::objects::clear();
     assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 0);
 }
 
 #[test]
-fn coordinator_rejects_a_local_status_change_during_capture() {
+fn reader_rejects_a_local_status_change_during_capture() {
     use kirby_assist_core::fighters::native_states::status;
 
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_some());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_some());
 
     STATUS_CHANGE_ON_DAMAGE_READ.with(|change| change.set(Some((1, status::DAMAGE))));
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-    assert!(game_reader::coordinator::latest().is_none());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::reader::latest().is_none());
 
-    let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let next = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(next.fighter(1, Instant::now()).unwrap().status, status::DAMAGE);
 }
 
 #[test]
-fn coordinator_samples_all_fighters_and_reuses_only_within_the_mapper_lease() {
+fn reader_samples_all_fighters_and_reuses_only_within_the_mapper_lease() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
     let sample = unsafe {
-        game_reader::coordinator::sample_mapper(
+        sample_mapper(
             (&mut controller as *mut live::controller::Controller).cast(),
             0,
         )
@@ -625,21 +647,21 @@ fn coordinator_samples_all_fighters_and_reuses_only_within_the_mapper_lease() {
     let object = unsafe { native::module_accessor(2) };
     let before = READS.with(|r| r.borrow().len());
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         unsafe {
-            assert_eq!(game_reader::cached::damage_percent(object, 0), 20.0);
-            assert_eq!(game_reader::cached::motion_frame(object), 2.0);
-            assert_eq!(game_reader::cached::hitstop_remaining(object), 3);
-            assert!(game_reader::cached::is_link(object, 2));
+            assert_eq!(game_reader::reader::damage_percent(object, 0), 20.0);
+            assert_eq!(game_reader::reader::motion_frame(object), 2.0);
+            assert_eq!(game_reader::reader::hitstop_remaining(object), 3);
+            assert!(game_reader::reader::is_link(object, 2));
         }
         assert_eq!(READS.with(|r| r.borrow().len()), before);
     }
     unsafe {
-        game_reader::cached::damage_percent(object, 0);
+        game_reader::reader::damage_percent(object, 0);
     }
     assert_eq!(READS.with(|r| r.borrow().len()), before);
-    assert!(!game_reader::cached::complete());
-    assert!(game_reader::cached::counts()
+    assert!(!game_reader::reader::complete());
+    assert!(game_reader::reader::counts()
         .iter()
         .any(|c| c.name == "damage_percent" && c.native >= 2 && c.reused >= 1));
 }
@@ -649,9 +671,9 @@ fn new_updates_refresh_values_and_loading_or_disconnect_revokes_the_snapshot() {
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    let first = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let first = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     WORLD.with(|w| w.borrow_mut()[1].damage = 35.0);
-    let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let next = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_ne!(next.identity(), first.identity());
     assert_eq!(next.identity().generation, first.identity().generation);
     assert_eq!(next.fighter(2, Instant::now()).unwrap().damage, 35.0);
@@ -659,53 +681,30 @@ fn new_updates_refresh_values_and_loading_or_disconnect_revokes_the_snapshot() {
         .fighter(2, next.captured + Duration::from_millis(36))
         .is_none());
     READY.with(|r| r.set(false));
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-    assert!(game_reader::coordinator::latest().is_none());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::reader::latest().is_none());
     READY.with(|r| r.set(true));
     controller.connected = 0;
     assert_eq!(controller.connected, 0);
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
 }
 #[test]
-fn duplicate_roster_ids_invalid_fighters_and_missing_local_are_not_published() {
+fn invalid_fighter_keeps_only_identity_in_the_shared_frame() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut sampler = game_reader::sampling::Sampler::new();
-    let mut ids = [None; 16];
-    ids[..4].copy_from_slice(&[Some(1), Some(1), Some(2), Some(9)]);
     WORLD.with(|w| w.borrow_mut()[1].damage = f32::NAN);
-    sampler.collect(
-        1,
-        ids,
-        &mut game_reader::baseline::NativeSource,
-        Instant::now(),
-    );
-    assert_eq!(sampler.latest.unwrap().fighters.iter().flatten().count(), 1);
-    assert_eq!(sampler.metrics.missing, 2);
-    assert_eq!(sampler.latest.unwrap().roster(Instant::now()).unwrap()[..4],
-        [Some(1), None, Some(2), Some(9)]);
-    WORLD.with(|w| w.borrow_mut()[0].active = false);
-    sampler.collect(
-        1,
-        ids,
-        &mut game_reader::baseline::NativeSource,
-        Instant::now(),
-    );
-    let partial = sampler.latest.unwrap();
-    assert!(partial.fighters.iter().flatten().all(|fighter| fighter.id != 1));
-    assert_eq!(partial.roster_ids[0], Some(1));
-    assert!(sampler.metrics.rejected > 0);
+    let mut reader = game_reader::reader::Reader::new();
+    let (sample, _) = unsafe { reader.read(None) }.unwrap();
+    assert!(sample.fighters[0].unwrap().has_combat_state());
+    assert!(!sample.fighters[1].unwrap().has_combat_state());
+    assert_eq!(sample.roster_ids[..2], [Some(1), Some(2)]);
 }
 
 #[test]
 fn unknown_situations_cannot_establish_combat_candidates_or_opponent_clocks() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut sampler = game_reader::sampling::Sampler::new();
-    let mut ids = [None; 16];
-    ids[..2].copy_from_slice(&[Some(1), Some(2)]);
-    sampler.collect(1, ids, &mut game_reader::baseline::NativeSource, Instant::now());
-    let mut sample = sampler.latest.unwrap();
+    let (mut sample, _) = unsafe { game_reader::reader::Reader::new().read(Some(0)) }.unwrap();
     sample.fighters[1].as_mut().unwrap().team = 1;
     for situation in [-1, 3, i32::MAX] {
         sample.fighters[1].as_mut().unwrap().situation = situation;
@@ -731,7 +730,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
         .next()
         .unwrap();
     assert!(
-        mapper.find("game::sample_mapper(wrapper, index, capture.baseline.as_ref())").unwrap()
+        mapper.find("game::sample_mapper(wrapper, index, &mut reader)").unwrap()
             < mapper
                 .find("mapper::prepare_poll(wrapper, index")
                 .unwrap()
@@ -753,43 +752,33 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
 fn stale_baseline_does_not_read_memory_and_nonbaseline_keys_stay_in_acquisition() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut sampler = game_reader::sampling::Sampler::new();
-    let mut ids = [None; 16];
-    ids[0] = Some(1);
-    sampler.collect(
-        1,
-        ids,
-        &mut game_reader::baseline::NativeSource,
-        Instant::now(),
-    );
-    let sample = sampler.latest.unwrap();
+    let (sample, _) = unsafe { game_reader::reader::Reader::new().read(Some(0)) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         let before = READS.with(|r| r.borrow().len());
         unsafe {
-            game_reader::cached::damage_percent(object, 1);
+            game_reader::reader::damage_percent(object, 1);
         }
         assert_eq!(READS.with(|r| r.borrow().len()), before + 1);
     }
     let mut stale = sample;
     stale.captured = Instant::now() - Duration::from_millis(40);
-    let _lease = game_reader::cached::SampleLease::install(Some(stale));
+    let _lease = game_reader::reader::SampleLease::install(Some(stale));
     WORLD.with(|w| w.borrow_mut()[0].damage = 55.0);
     let before = READS.with(|r| r.borrow().len());
-    assert!(unsafe { game_reader::cached::damage_percent(object, 0) }.is_nan());
+    assert!(unsafe { game_reader::reader::damage_percent(object, 0) }.is_nan());
     assert_eq!(READS.with(|r| r.borrow().len()), before);
-    assert!(!game_reader::cached::complete());
+    assert!(!game_reader::reader::complete());
 }
 
 #[test]
 fn decision_modules_only_consume_copied_facts() {
     for source in [
+        include_str!("../../../src/live/decisions.rs"),
         include_str!("../../../src/live/decisions/publication.rs"),
-        include_str!("../../../src/live/decisions/defense_sampling.rs"),
         include_str!("../../../src/live/decisions/ledge_sampling.rs"),
         include_str!("../../../src/live/decisions/reaction_sampling.rs"),
-        include_str!("../../../src/live/decisions/survival_sampling.rs"),
     ] {
         assert!(!source.contains("game::"));
         assert!(!source.contains("unsafe fn"));
@@ -803,17 +792,17 @@ fn auxiliary_queries_share_exact_keys_and_refresh_at_lease_boundaries() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     let before = READS.with(|r| r.borrow().len());
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         for _ in 0..8 {
             assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 2) }, 12.);
         }
         assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 3) }, 13.);
         assert_eq!(READS.with(|r| r.borrow().len()), before + 2);
-        assert!(game_reader::cached::complete());
+        assert!(game_reader::reader::complete());
         game_reader::queries::controller(2, Some(game_reader::recording::ControllerState { buttons: 42, ..Default::default() }), None, false);
         game_reader::queries::controller(2, None, Some(game_reader::recording::ControllerState { buttons: 7, ..Default::default() }), true);
         game_reader::queries::observations(|queries, controllers, coverage| {
@@ -832,7 +821,7 @@ fn auxiliary_queries_share_exact_keys_and_refresh_at_lease_boundaries() {
         });
     }
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 2) }, 12.);
         assert_eq!(READS.with(|r| r.borrow().len()), before + 3);
     }
@@ -846,15 +835,15 @@ fn exact_launch_vulnerability_and_attacker_queries_do_not_add_native_reads() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     let before = READS.with(|r| r.borrow().len());
     for _ in 0..2 {
         unsafe {
-            game_reader::cached::work_float(object, FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
-            game_reader::cached::work_float(object, FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
-            game_reader::cached::work_int(object, FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+            game_reader::reader::work_float(object, FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
+            game_reader::reader::work_float(object, FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
+            game_reader::reader::work_int(object, FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
             game_reader::queries::hit_status(object, 0);
         }
     }
@@ -875,8 +864,8 @@ fn passthrough_output_keeps_unknown_route_and_copied_physical_input() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     game_reader::queries::controller(0, Some(game_reader::recording::ControllerState { buttons: 42, ..Default::default() }), None, false);
     let mut physical_time = None;
     game_reader::queries::observations(|_, c, _| physical_time = Some(c[0].captured));
@@ -905,11 +894,11 @@ fn final_controller_capture_survives_unavailable_assistance_facts() {
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     game_reader::queries::controller(0, Some(game_reader::recording::ControllerState { buttons: 42, ..Default::default() }), None, false);
     assert!(unsafe { game_reader::queries::scale(std::ptr::null_mut()) }.is_nan());
-    assert!(!game_reader::cached::complete());
+    assert!(!game_reader::reader::complete());
     game_reader::queries::controller(0, None, Some(game_reader::recording::ControllerState { buttons: 7, ..Default::default() }), false);
     game_reader::queries::observations(|_, controllers, coverage| {
         assert_eq!(coverage.controller_dropped, 0);
@@ -918,9 +907,9 @@ fn final_controller_capture_survives_unavailable_assistance_facts() {
         assert_eq!(controllers[0].mapped.unwrap().buttons, 7);
         assert!(!controllers[0].current);
     });
-    assert!(!game_reader::cached::complete());
+    assert!(!game_reader::reader::complete());
     drop(_lease);
-    let _lease = game_reader::cached::SampleLease::install(None);
+    let _lease = game_reader::reader::SampleLease::install(None);
     game_reader::queries::controller(0, None, Some(game_reader::recording::ControllerState::default()), false);
     game_reader::queries::observations(|_, controllers, coverage| {
         assert!(controllers.is_empty());
@@ -933,28 +922,28 @@ fn nested_leases_restore_outer_snapshot_and_rejection_state() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
-    let _outer = game_reader::cached::SampleLease::install(Some(sample));
-    assert_eq!(unsafe { game_reader::cached::damage_percent(object, 0) }, 10.);
+    let _outer = game_reader::reader::SampleLease::install(Some(sample));
+    assert_eq!(unsafe { game_reader::reader::damage_percent(object, 0) }, 10.);
     {
-        let _inner = game_reader::cached::SampleLease::install(None);
+        let _inner = game_reader::reader::SampleLease::install(None);
         assert!(unsafe { game_reader::queries::scale(object) }.is_nan());
-        assert!(!game_reader::cached::complete());
+        assert!(!game_reader::reader::complete());
         game_reader::queries::controller(0, None, Some(game_reader::recording::ControllerState::default()), false);
         game_reader::queries::observations(|_, controllers, coverage| {
             assert!(controllers.is_empty());
             assert_eq!(coverage.controller_dropped, 1);
         });
     }
-    assert!(game_reader::cached::complete());
-    assert_eq!(unsafe { game_reader::cached::damage_percent(object, 0) }, 10.);
+    assert!(game_reader::reader::complete());
+    assert_eq!(unsafe { game_reader::reader::damage_percent(object, 0) }, 10.);
     assert!(unsafe { game_reader::queries::scale(std::ptr::null_mut()) }.is_nan());
     {
-        let _inner = game_reader::cached::SampleLease::install(Some(sample));
-        assert!(game_reader::cached::complete());
+        let _inner = game_reader::reader::SampleLease::install(Some(sample));
+        assert!(game_reader::reader::complete());
     }
-    assert!(!game_reader::cached::complete());
+    assert!(!game_reader::reader::complete());
 }
 
 #[test]
@@ -962,13 +951,13 @@ fn spatial_queries_are_copied_deduplicated_and_invalidated_without_native_reads(
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     let origin = native::Vector2 { x: 1., y: 2. };
     let delta = native::Vector2 { x: 3., y: 4. };
     let point = native::Vector3 { x: 1., y: 2., z: 3. };
     let before = READS.with(|r| r.borrow().len());
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     for _ in 0..8 {
         assert_eq!(unsafe { game_reader::queries::ray_check(object, &origin, &delta, false) }, 10);
         assert_eq!(unsafe { game_reader::queries::check_dead_area(&point) }, 6);
@@ -979,7 +968,7 @@ fn spatial_queries_are_copied_deduplicated_and_invalidated_without_native_reads(
     let invalid = native::Vector2 { x: f32::NAN, y: 0. };
     assert_eq!(unsafe { game_reader::queries::ray_check(object, &invalid, &delta, false) }, 0);
     assert_eq!(READS.with(|r| r.borrow().len()), before + 3);
-    assert!(!game_reader::cached::complete());
+    assert!(!game_reader::reader::complete());
 }
 
 #[test]
@@ -987,10 +976,10 @@ fn optional_scalar_exhaustion_discards_feature_but_preserves_required_capture() 
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper(
+    let sample = unsafe { sample_mapper(
         (&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
-    let _sample = game_reader::cached::SampleLease::install(Some(sample));
+    let _sample = game_reader::reader::SampleLease::install(Some(sample));
     let _capture = game_reader::queries::CaptureLease::acquire();
     let feature = game_reader::queries::optional_feature(|| {
         for parameter in 0..449 {
@@ -999,9 +988,9 @@ fn optional_scalar_exhaustion_discards_feature_but_preserves_required_capture() 
         Some(true)
     });
     assert_eq!(feature, None);
-    assert!(game_reader::cached::complete());
+    assert!(game_reader::reader::complete());
     assert!(unsafe { game_reader::queries::param_float(object, 88, 0) }.is_finite());
-    assert!(game_reader::cached::complete());
+    assert!(game_reader::reader::complete());
 }
 
 #[test]
@@ -1009,16 +998,16 @@ fn optional_edge_probe_exhaustion_preserves_combat_and_reserves_required_probes(
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper(
+    let sample = unsafe { sample_mapper(
         (&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
-    let _sample = game_reader::cached::SampleLease::install(Some(sample));
+    let _sample = game_reader::reader::SampleLease::install(Some(sample));
     let _capture = game_reader::queries::CaptureLease::acquire();
     let delta = native::Vector2 { x: 0., y: -6. };
     {
         let optional = game_reader::queries::OptionalProbeLease::acquire();
-        let limit = game_reader::capture_profile::RAY_PROBE_LIMIT
-            - game_reader::capture_profile::REQUIRED_RAY_RESERVE;
+        let limit = game_reader::queries::RAY_PROBE_LIMIT
+            - game_reader::queries::REQUIRED_RAY_RESERVE;
         for x in 0..limit {
             let origin = native::Vector2 { x: x as f32, y: 2. };
             unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
@@ -1028,11 +1017,11 @@ fn optional_edge_probe_exhaustion_preserves_combat_and_reserves_required_probes(
         assert_eq!(unsafe { game_reader::queries::ray_check(object, &origin, &delta, true) }, 0);
         assert_eq!(READS.with(|r| r.borrow().len()), before);
         assert!(!optional.complete());
-        assert!(game_reader::cached::complete());
+        assert!(game_reader::reader::complete());
     }
     let origin = native::Vector2 { x: 300., y: 2. };
     unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
-    assert!(game_reader::cached::complete());
+    assert!(game_reader::reader::complete());
     assert!(unsafe { game_reader::queries::param_float(object, 1, 0) }.is_finite());
 }
 
@@ -1041,13 +1030,13 @@ fn capture_budget_reuses_exact_queries_and_rejects_exhausted_probes_without_nati
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper(
+    let sample = unsafe { sample_mapper(
         (&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
-    let _sample = game_reader::cached::SampleLease::install(Some(sample));
+    let _sample = game_reader::reader::SampleLease::install(Some(sample));
     let _capture = game_reader::queries::CaptureLease::acquire();
     let delta = native::Vector2 { x: 0., y: -6. };
-    for x in 0..game_reader::capture_profile::RAY_PROBE_LIMIT {
+    for x in 0..game_reader::queries::RAY_PROBE_LIMIT {
         let origin = native::Vector2 { x: x as f32, y: 2. };
         unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
     }
@@ -1055,10 +1044,10 @@ fn capture_budget_reuses_exact_queries_and_rejects_exhausted_probes_without_nati
     let origin = native::Vector2 { x: 0., y: 2. };
     unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
     assert_eq!(READS.with(|r| r.borrow().iter().filter(|name| **name == "ray_check").count()), before);
-    let exhausted = native::Vector2 { x: game_reader::capture_profile::RAY_PROBE_LIMIT as f32, y: 2. };
+    let exhausted = native::Vector2 { x: game_reader::queries::RAY_PROBE_LIMIT as f32, y: 2. };
     assert_eq!(unsafe { game_reader::queries::ray_check(object, &exhausted, &delta, true) }, 0);
     assert_eq!(READS.with(|r| r.borrow().iter().filter(|name| **name == "ray_check").count()), before);
-    assert!(!game_reader::cached::complete());
+    assert!(!game_reader::reader::complete());
 }
 
 #[test]
@@ -1066,10 +1055,10 @@ fn full_query_cache_does_not_evict_or_replay_overflow_and_stale_reads_are_reject
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         for key in 0..256 {
             assert_eq!(unsafe { game_reader::queries::param_float(object, 1, key) }, (key + 1) as f32);
         }
@@ -1086,12 +1075,12 @@ fn full_query_cache_does_not_evict_or_replay_overflow_and_stale_reads_are_reject
         });
     }
     let stale = game_reader::sampling::MatchSample { captured: Instant::now() - Duration::from_millis(40), ..sample };
-    let _lease = game_reader::cached::SampleLease::install(Some(stale));
+    let _lease = game_reader::reader::SampleLease::install(Some(stale));
     let before = READS.with(|r| r.borrow().len());
     assert!(unsafe { game_reader::queries::scale(object) }.is_nan());
     assert!(!unsafe { game_reader::queries::transition_enabled(object, 1) });
     assert_eq!(READS.with(|r| r.borrow().len()), before);
-    assert!(game_reader::cached::current().is_none());
+    assert!(game_reader::reader::current().is_none());
 }
 
 #[test]
@@ -1118,14 +1107,14 @@ fn copied_geometry_and_world_transforms_share_exact_keys_only_within_callback() 
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     ATTACK_MODE.with(|mode| mode.set(1));
     for callback in 0..2 {
         let mut current = sample;
         current.generation += callback;
         current.update += callback;
-        let _lease = game_reader::cached::SampleLease::install(Some(current));
+        let _lease = game_reader::reader::SampleLease::install(Some(current));
         let _budget = game_reader::queries::CaptureLease::acquire();
         READS.with(|reads| reads.borrow_mut().clear());
         for _consumer in 0..3 {
@@ -1149,17 +1138,17 @@ fn copied_geometry_and_world_transforms_share_exact_keys_only_within_callback() 
         }
         let metrics = game_reader::queries::capture_metrics();
         assert_eq!((metrics.geometry, metrics.joints, metrics.reads, metrics.exhausted), (4, 5, 9, 0));
-        assert!(game_reader::cached::complete());
+        assert!(game_reader::reader::complete());
     }
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_some());
         WORLD.with(|world| world.borrow_mut()[0].active = false);
         READS.with(|reads| reads.borrow_mut().clear());
         assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
         assert!(READS.with(|reads| reads.borrow().is_empty()));
     }
-    let _lease = game_reader::cached::SampleLease::install(None);
+    let _lease = game_reader::reader::SampleLease::install(None);
     READS.with(|reads| reads.borrow_mut().clear());
     assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
     assert!(READS.with(|reads| reads.borrow().is_empty()));
@@ -1170,11 +1159,11 @@ fn copied_geometry_rejects_reentry_identity_loss_and_snapshot_phase_before_reuse
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     for mode in [0, 1, 2, 3] {
         WORLD.with(|w| w.borrow_mut()[0].active = true);
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         ATTACK_MODE.with(|value| value.set(mode));
         let result = unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) };
         assert_eq!(result.is_some(), mode == 1);
@@ -1194,9 +1183,8 @@ fn copied_geometry_rejects_reentry_identity_loss_and_snapshot_phase_before_reuse
 }
 
 fn copied_status_test_sample() -> game_reader::sampling::FighterSample {
-    use game_reader::sampling::Source;
     reset();
-    game_reader::baseline::NativeSource.fighter(1).unwrap()
+    read_fighter(1)
 }
 
 #[test]
@@ -1291,7 +1279,7 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let fighter = sample.fighter(1, Instant::now()).unwrap();
     assert_eq!(sample.stage_id, Some(7));
     assert_eq!(fighter.stocks, None);
@@ -1303,12 +1291,12 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
     assert_eq!(fighter.additional.ground_contact, [true, false, false, false]);
     assert_eq!(fighter.additional.hit_status, Some(0));
     let object = unsafe { native::module_accessor(1) };
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     let before = READS.with(|r| r.borrow().len());
     for _ in 0..8 {
-        assert_eq!(unsafe { game_reader::cached::work_float(object, 0x6) }, 40.);
-        assert_eq!(unsafe { game_reader::cached::work_float(object, 0x8) }, 50.);
-        assert_eq!(unsafe { game_reader::cached::work_int(object, 0x10000002) }, 1);
+        assert_eq!(unsafe { game_reader::reader::work_float(object, 0x6) }, 40.);
+        assert_eq!(unsafe { game_reader::reader::work_float(object, 0x8) }, 50.);
+        assert_eq!(unsafe { game_reader::reader::work_int(object, 0x10000002) }, 1);
         assert_eq!(unsafe { game_reader::queries::whole_hit_status(object, 0) }, 0);
         assert!(unsafe { game_reader::queries::ground_touch(object, 0x8) });
         for term in game_reader::sampling::OBSERVED_TRANSITIONS {
@@ -1316,20 +1304,18 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
         }
     }
     assert_eq!(READS.with(|r| r.borrow().len()), before);
-    assert!(game_reader::cached::complete());
+    assert!(game_reader::reader::complete());
 }
 
 #[test]
-fn coordinator_capture_survives_unavailable_recording_storage() {
+fn reader_capture_survives_unavailable_recording_storage() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     RECORDED_SAMPLES.with(|samples| samples.set(0));
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    let cost_before = game_reader::capture_profile::additional_native_reads();
-    let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-    assert_eq!(game_reader::capture_profile::additional_native_reads() - cost_before, 0);
+    let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(sample.fighter(1, Instant::now()).unwrap().stocks, None);
     assert_eq!(sample.fighter(2, Instant::now()).unwrap().damage, 20.);
     assert!(sample.fighters.iter().flatten().all(|fighter|
@@ -1341,24 +1327,24 @@ fn coordinator_capture_survives_unavailable_recording_storage() {
         }
         assert_eq!(reads.iter().filter(|read| **read == "stock_count").count(), 0);
     });
-    assert!(unsafe { game_reader::coordinator::capture_current(&sample, 0) });
+    assert!(unsafe { game_reader::reader::capture_current(&sample, 0) });
     assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
-        let fresh = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
+        let fresh = unsafe { sample_mapper(wrapper, 0) }.unwrap();
         assert_ne!(fresh.identity(), sample.identity());
-        assert_eq!(game_reader::cached::current().unwrap().identity(), sample.identity());
-        assert!(!unsafe { game_reader::coordinator::capture_current(&sample, 0) });
+        assert_eq!(game_reader::reader::current().unwrap().identity(), sample.identity());
+        assert!(!unsafe { game_reader::reader::capture_current(&sample, 0) });
     }
     assert!(sample.fighter(1, sample.captured + Duration::from_millis(36)).is_none());
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
-    let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let next = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(next.generation, sample.generation);
     assert!(next.update > sample.update);
     assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
     READY.with(|ready| ready.set(false));
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-    assert!(game_reader::coordinator::packet_fence().is_none());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::reader::packet_fence().is_none());
 }
 
 #[test]
@@ -1372,48 +1358,27 @@ fn object_capture_requires_demand_and_keeps_remembered_identities_without_storag
     })));
     unsafe { game_reader::objects::remember(native::module_accessor(id)); }
     READS.with(|reads| reads.borrow_mut().clear());
-    assert!(unsafe { game_reader::objects::collect_if_requested(false) }.iter().all(Option::is_none));
     assert!(READS.with(|reads| reads.borrow().is_empty()));
-    let cost_before = game_reader::capture_profile::additional_native_reads();
-    let objects = unsafe { game_reader::objects::collect_if_requested(true) };
-    assert_eq!(game_reader::capture_profile::additional_native_reads() - cost_before, 16);
+    let objects = unsafe { game_reader::objects::collect() };
     assert_eq!(objects.iter().flatten().map(|object| object.id).collect::<Vec<_>>(), [id]);
     READS.with(|reads| {
         let reads = reads.borrow();
         assert_eq!(reads.iter().filter(|read| **read == "attack_active").count(), 8);
         assert_eq!(reads.len(), 19); // Includes final status, kind and owner validation.
     });
-    RECORDED_SAMPLES.with(|samples| samples.set(0));
-    let mut controller = live::controller::Controller { connected: 1 };
-    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-    assert!(game_reader::objects::latest(&sample).is_none());
-    game_reader::publish_objects(&sample, objects);
-    assert_eq!(game_reader::objects::latest(&sample).unwrap().iter().flatten()
-        .map(|object| object.id).collect::<Vec<_>>(), [id]);
-    assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
-    let fresh = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-    assert_ne!(fresh.identity(), sample.identity());
-    assert_eq!(game_reader::objects::latest(&sample).unwrap().iter().flatten()
-        .map(|object| object.id).collect::<Vec<_>>(), [id]);
-    assert!(game_reader::objects::latest(&fresh).is_none());
-    game_reader::objects::while_snapshot_locked(|| {
-        game_reader::objects::clear();
-        assert!(game_reader::objects::latest(&sample).is_none());
-    });
-    assert!(game_reader::objects::latest(&sample).is_none());
+    game_reader::objects::clear();
+    assert!(unsafe { game_reader::objects::collect() }.iter().all(Option::is_none));
     unsafe { game_reader::objects::remember(native::module_accessor(id)); }
     WORLD.with(|world| world.borrow_mut().last_mut().unwrap().active = false);
-    assert!(unsafe { game_reader::objects::collect_if_requested(true) }.iter().all(Option::is_none));
+    assert!(unsafe { game_reader::objects::collect() }.iter().all(Option::is_none));
 }
 
 #[test]
 fn baseline_surface_prefetch_is_suspended_but_explicit_recording_capture_remains() {
-    use game_reader::sampling::Source;
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
-    let fighter = game_reader::baseline::NativeSource.fighter(1).unwrap();
+    let fighter = read_fighter(1);
     assert_eq!(fighter.additional.ground_contact, [true, false, false, false]);
     assert!(fighter.additional.surfaces.iter().all(Option::is_none));
     READS.with(|reads| {
@@ -1422,19 +1387,17 @@ fn baseline_surface_prefetch_is_suspended_but_explicit_recording_capture_remains
             assert_eq!(reads.iter().filter(|read| **read == name).count(), 0);
         }
     });
-    let fighter = game_reader::baseline::NativeSource::with_surfaces(false).fighter(1).unwrap();
-    assert!(fighter.additional.surfaces.iter().all(Option::is_none));
-    let fighter = game_reader::baseline::NativeSource::with_surfaces(true).fighter(1).unwrap();
+    let mut fighter = fighter;
+    unsafe { game_reader::reader::recording_fields(&mut fighter); }
     assert!(fighter.additional.surfaces[0].is_some());
     assert!(!CAPTURE_ENABLED.with(|enabled| enabled.get()));
 }
 
 #[test]
 fn baseline_rejects_nonfinite_xy_before_native_dead_area_probe() {
-    use game_reader::sampling::Source;
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let fighter = game_reader::baseline::NativeSource.fighter(1).unwrap();
+    let fighter = read_fighter(1);
     assert_eq!(fighter.additional.battle.unwrap().dead_area, 1);
     assert_eq!(READS.with(|reads| reads.borrow().iter()
         .filter(|name| **name == "check_dead_area").count()), 1);
@@ -1444,7 +1407,7 @@ fn baseline_rejects_nonfinite_xy_before_native_dead_area_probe() {
             position[axis] = invalid;
             POSITION_OVERRIDE.with(|override_position| override_position.set(Some(position)));
             READS.with(|reads| reads.borrow_mut().clear());
-            assert!(game_reader::baseline::NativeSource.fighter(1).is_none());
+            assert!(!read_fighter(1).has_combat_state());
             assert!(!READS.with(|reads| reads.borrow().contains(&"check_dead_area")));
         }
     }
@@ -1456,37 +1419,33 @@ fn invalid_resource_values_remain_unknown_and_cannot_trigger_native_fallback() {
     reset();
     INVALID_RESOURCES.with(|invalid| invalid.set(true));
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let fighter = sample.fighter(1, Instant::now()).unwrap();
     assert!(fighter.additional.shield.is_none());
     assert!(fighter.additional.jumps.is_none());
     let object = unsafe { native::module_accessor(1) };
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     let before = READS.with(|r| r.borrow().len());
-    assert!(unsafe { game_reader::cached::work_float(object, 0x6) }.is_nan());
-    assert!(!game_reader::cached::complete());
+    assert!(unsafe { game_reader::reader::work_float(object, 0x6) }.is_nan());
+    assert!(!game_reader::reader::complete());
     assert_eq!(READS.with(|r| r.borrow().len()), before);
 }
 
 #[test]
 fn lifecycle_snapshots_keep_status_without_combat_reads_or_losing_opponents() {
-    use game_reader::sampling::{Sampler, Source};
     use kirby_assist_core::fighters::native_states::{status, situation};
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut sampler = Sampler::new();
     for status in [status::DEAD, status::REBIRTH] {
         WORLD.with(|world| world.borrow_mut()[0].status = status);
         READS.with(|reads| reads.borrow_mut().clear());
-        let fighter = game_reader::baseline::NativeSource.fighter(1).unwrap();
+        let fighter = read_fighter(1);
         assert_eq!(fighter.status, status);
         assert_eq!(fighter.situation, situation::UNAVAILABLE);
         assert!(fighter.additional.shield.is_none());
         assert!(!READS.with(|reads| reads.borrow().contains(&"motion_frame")));
-        let mut ids = [None; 16];
-        ids[..2].copy_from_slice(&[Some(1), Some(2)]);
-        sampler.collect(1, ids, &mut game_reader::baseline::NativeSource, Instant::now());
-        assert_eq!(sampler.latest.unwrap().fighters.iter().flatten().count(), 2);
+        let (sample, _) = unsafe { game_reader::reader::Reader::new().read(None) }.unwrap();
+        assert_eq!(sample.fighters.iter().flatten().count(), 2);
     }
 }
 
@@ -1496,15 +1455,15 @@ fn local_death_and_rebirth_reject_samples_but_respawn_reacquires_same_match() {
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    let first = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let first = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     for status in [kirby_assist_core::fighters::native_states::status::DEAD,
         kirby_assist_core::fighters::native_states::status::REBIRTH] {
         WORLD.with(|world| world.borrow_mut()[0].status = status);
-        assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-        assert!(game_reader::coordinator::latest().is_none());
+        assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+        assert!(game_reader::reader::latest().is_none());
     }
     WORLD.with(|world| world.borrow_mut()[0].status = 0);
-    let respawn = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let respawn = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(respawn.generation, first.generation);
     assert!(respawn.update > first.update);
     assert_eq!(respawn.local, 1);
@@ -1520,19 +1479,19 @@ fn consecutive_capture_rejects_out_of_play_local_without_opponent_reads() {
         reset();
         let mut controller = live::controller::Controller { connected: 1 };
         let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-        let first = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+        let first = unsafe { sample_mapper(wrapper, 0) }.unwrap();
         WORLD.with(|world| world.borrow_mut()[0].status = status);
         READS.with(|reads| reads.borrow_mut().clear());
-        assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+        assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
         READS.with(|reads| {
             let reads = reads.borrow();
-            let expected_status_reads = if matches!(status, status::DEAD | status::REBIRTH) { 2 } else { 1 };
+            let expected_status_reads = 2;
             assert_eq!(reads.iter().filter(|&&read| read == "status_kind").count(), expected_status_reads);
             assert!(!reads.contains(&"damage_percent"));
         });
-        assert!(game_reader::coordinator::packet_fence().is_none());
+        assert!(game_reader::reader::packet_fence().is_none());
         WORLD.with(|world| world.borrow_mut()[0].status = 0);
-        let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+        let next = unsafe { sample_mapper(wrapper, 0) }.unwrap();
         assert_eq!(next.generation, first.generation);
         assert!(next.update > first.update);
     }
@@ -1543,16 +1502,16 @@ fn disabled_recording_skips_capture_and_nonfinite_queries_are_unavailable_only()
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 2) }, 12.);
         game_reader::queries::observations(|_, _, _| panic!("disabled capture invoked receiver"));
     }
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 3) }, 13.);
     game_reader::queries::controller(-1, None, None, false);
     game_reader::queries::controller(0, Some(game_reader::recording::ControllerState {
@@ -1572,10 +1531,10 @@ fn existing_geometry_reads_are_deduplicated_bounded_and_reset_per_lease() {
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     let mut controller = live::controller::Controller { connected: 1 };
-    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     {
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         unsafe {
             game_reader::queries::cliff_position(object);
             game_reader::queries::cliff_position(object);
@@ -1599,7 +1558,7 @@ fn existing_geometry_reads_are_deduplicated_bounded_and_reset_per_lease() {
             assert!(details.iter().all(|d| d.update == sample.update && d.object == 1));
         });
     }
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     game_reader::queries::finish(sample);
     CAPTURED_GEOMETRY.with(|g| {
         assert!(g.borrow().0.is_empty());
@@ -1615,17 +1574,17 @@ fn recording_only_disconnect_and_post_delivery_details() {
     RECORDED_SAMPLES.with(|n| n.set(0));
     let mut controller = live::controller::Controller { connected: 0 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-    assert!(game_reader::coordinator::packet_fence().is_none());
+    assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::reader::packet_fence().is_none());
     assert_eq!(RECORDED_SAMPLES.with(|n| n.get()), 0);
     controller.connected = 1;
     assert_eq!(controller.connected, 1);
-    let mut sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let mut sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     // Exercise a round previously skipped by the match context sampler.
     sample.update = 5;
     assert_eq!(sample.fighter(2, sample.captured).unwrap().stocks, None);
     assert_eq!(RECORDED_SAMPLES.with(|n| n.get()), 0);
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     let _budget = game_reader::queries::CaptureLease::acquire();
     unsafe { game_reader::queries::capture_recording_details(&sample); }
     use game_reader::recording::Query;
@@ -1664,67 +1623,72 @@ fn recording_only_disconnect_and_post_delivery_details() {
 
 #[test]
 fn recorder_rejects_motion_and_hitstop_drift_independently() {
-    use game_reader::baseline::{NativeSource, recording_timing_matches};
-    use game_reader::sampling::Source;
+    use game_reader::reader::timing_matches;
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut source = NativeSource::for_recording();
-    let mut moving = source.fighter(1).unwrap();
-    let mut frozen = source.fighter(2).unwrap();
+    let mut moving = read_fighter(1);
+    let mut frozen = read_fighter(2);
     unsafe {
-        assert!(recording_timing_matches(&moving));
-        assert!(recording_timing_matches(&frozen));
+        assert!(timing_matches(&moving));
+        assert!(timing_matches(&frozen));
         moving.frame += 1.;
-        assert!(!recording_timing_matches(&moving));
-        assert!(recording_timing_matches(&frozen));
+        assert!(!timing_matches(&moving));
+        assert!(timing_matches(&frozen));
         frozen.hitstop = Some(2);
-        assert!(!recording_timing_matches(&frozen));
+        assert!(!timing_matches(&frozen));
         frozen.hitstop = Some(3);
         WORLD.with(|world| world.borrow_mut()[1].stopped = false);
-        assert!(!recording_timing_matches(&frozen));
+        assert!(!timing_matches(&frozen));
     }
 }
 
 #[test]
-fn mapper_reuses_only_a_matching_complete_capture_and_owns_its_clock() {
-    use game_reader::coordinator::{sample_mapper, sample_mapper_with_capture};
+fn recorder_and_assist_share_fighter_reads_with_and_without_a_verified_tick() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut controller = live::controller::Controller { connected: 1 };
-    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    let mut recorded = unsafe { sample_mapper(wrapper, 0) }.unwrap();
-    let previous = recorded.update;
-    recorded.local = game_reader::recording::NO_LOCAL_FIGHTER;
-    recorded.generation = u64::MAX;
-    recorded.update = 10000;
-    recorded.fighters[1].as_mut().unwrap().stocks = Some(2);
-    let sample = |source, tick| {
+    for tick in [None, Some(77)] {
+        let mut reader = game_reader::reader::Reader::new();
+        reader.tick = tick;
+        let (base, _) = unsafe { reader.read(None) }.unwrap();
         READS.with(|reads| reads.borrow_mut().clear());
-        let next = unsafe { sample_mapper_with_capture(wrapper, 0, Some(&(source, tick))) }.unwrap();
-        let slots = READS.with(|r| r.borrow().iter().filter(|v| **v == "attack_active").count());
-        (next, slots)
-    };
-    let (shared, slots) = sample(recorded, 77);
-    assert_eq!(slots, 0);
-    assert_eq!(shared.local, 1);
-    assert_ne!(shared.generation, recorded.generation);
-    assert_eq!(shared.update, previous + 1);
-    assert_eq!(shared.captured, recorded.captured);
-    assert_eq!(shared.fighters[1].unwrap().stocks, Some(2));
-    assert_eq!(sample(recorded, 78).1, 16);
-    for invalid in 0..5 {
-        let mut changed = recorded;
-        match invalid {
-            0 => changed.fighters[1] = None,
-            1 => changed.stage_id = Some(99),
-            2 => changed.roster_ids.swap(0, 1),
-            3 => changed.captured -= std::time::Duration::from_secs(1),
-            _ => changed.fighters[0].as_mut().unwrap().frame += 1.,
-        }
-        let (independent, slots) = sample(changed, 77);
-        assert_eq!(slots, 16);
-        assert_eq!(independent.fighters[1].unwrap().stocks, None);
+        let mut controller = live::controller::Controller { connected: 1 };
+        let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+        let local = unsafe { game_reader::reader::sample_mapper(wrapper, 0, &mut reader) }.unwrap();
+        assert_eq!(local.captured, base.captured);
+        assert_eq!(local.local, 1);
+        assert_ne!(local.update, base.update);
+        assert_eq!(local.fighters[1].unwrap().damage, base.fighters[1].unwrap().damage);
+        assert!(!READS.with(|r| r.borrow().contains(&"attack_active")));
+        WORLD.with(|w| w.borrow_mut()[1].stopped = !base.fighters[1].unwrap().stopped);
+        let (changed, _) = unsafe { reader.read(Some(0)) }.unwrap();
+        assert!(changed.fighters[1].is_none());
     }
+}
+
+#[test]
+fn later_callbacks_reuse_only_a_verified_current_tick() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let read = |tick, index| {
+        let mut reader = game_reader::reader::Reader::new();
+        reader.tick = tick;
+        READS.with(|r| r.borrow_mut().clear());
+        let sample = unsafe { reader.read(index) };
+        let count = READS.with(|r| r.borrow().iter().filter(|&&name| name == "damage_percent").count());
+        (sample, count)
+    };
+    let (_, first) = read(Some(77), Some(0));
+    assert_eq!(first, 2);
+    let (recorded, repeated) = read(Some(77), None);
+    assert_eq!(repeated, 0);
+    assert_eq!(recorded.unwrap().0.local, game_reader::recording::NO_LOCAL_FIGHTER);
+    assert!(read(Some(78), None).0.is_none()); // Native counter remained at 77.
+    assert_eq!(read(None, Some(0)).1, 2);
+    assert_eq!(read(None, None).1, 2);
+    READY.set(false);
+    assert!(read(Some(77), None).0.is_none());
+    READY.set(true);
+    assert_eq!(read(Some(77), None).1, 2);
 }
 
 #[test]
@@ -1735,10 +1699,10 @@ fn assistance_reuses_exact_battle_fields_but_not_other_slots_or_masks() {
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
-    let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     let f = sample.fighters[0].unwrap();
     let battle = f.additional.battle.unwrap();
-    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
     let _budget = q::CaptureLease::acquire();
     let object = unsafe { native::module_accessor(f.id) };
     unsafe {
@@ -1779,11 +1743,10 @@ fn recorder_objects_preserve_owner_and_reject_ownership_drift() {
 
 #[test]
 fn recorder_baseline_copies_supported_fighter_facts_without_policy_dependency() {
-    use game_reader::sampling::Source;
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let mut source = game_reader::baseline::NativeSource::for_recording();
-    let fighter = source.fighter(1).unwrap();
+    let mut fighter = read_fighter(1);
+    unsafe { game_reader::reader::recording_fields(&mut fighter); }
     assert_eq!((fighter.id, fighter.status, fighter.situation), (1, 0, 0));
     assert_eq!((fighter.motion, fighter.frame, fighter.rate), (123, 2., 1.));
     assert_eq!(fighter.position, [1., 0.]);
@@ -1798,7 +1761,7 @@ fn recorder_baseline_copies_supported_fighter_facts_without_policy_dependency() 
     let surface = fighter.additional.surfaces[0].unwrap();
     assert_eq!((surface.position, surface.normal, surface.material), ([1., 2.], [0., 1.], 7));
     assert!(fighter.additional.surfaces[1..].iter().all(Option::is_none));
-    assert!(unsafe { game_reader::baseline::recording_timing_matches(&fighter) });
+    assert!(unsafe { game_reader::reader::timing_matches(&fighter) });
 }
 
 #[test]
@@ -1815,14 +1778,14 @@ fn recorder_details_rotate_across_larger_rosters_without_losing_base_fighters() 
     });
     let mut controller = live::controller::Controller { connected: 1 };
     let mut sample = unsafe {
-        game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0)
+        sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0)
     }.unwrap();
     assert_eq!(sample.fighters.iter().flatten().count(), 5);
     let mut visited = Vec::new();
     for batch in 0..3 {
-        sample.update = 1 + batch * recording::DETAIL_STRIDE;
+        sample.update = 1 + batch * game_reader::detail_stride();
         sample.captured = Instant::now();
-        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
         let _budget = game_reader::queries::CaptureLease::acquire();
         unsafe { game_reader::queries::capture_recording_details(&sample); }
         game_reader::queries::observations(|queries, _, coverage| {

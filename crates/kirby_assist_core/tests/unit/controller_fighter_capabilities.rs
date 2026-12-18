@@ -26,7 +26,7 @@ fn adapters_do_not_imply_other_fighter_support() {
 fn existing_support_apis_share_the_registry() {
     for kind in [MARIO, MARTH, LUCINA, MR_GAME_AND_WATCH, KIRBY, -1] {
         assert_eq!(
-            crate::fighters::auto_counter::supports(kind),
+            crate::fighters::lucina::supports(kind),
             supports(kind, Capability::MeleeCounter)
         );
         assert_eq!(
