@@ -384,6 +384,55 @@ fn prepare()->Option<Prep>{let mut prep=Prep::default();BLOCK prep.overlaid=true
             subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True)
 
+    def test_recording_reads_every_active_attack_slot_and_stops_on_invalid_lease(self):
+        traversal = section('src/game_reader/queries/battle_details.rs',
+                            'unsafe fn capture_attack_details(', 'unsafe fn capture_attack_slot(')
+        harness = r'''
+extern crate self as kirby_assist_core;
+mod fighters {pub mod native_states {pub mod status {
+ pub const ATTACK:i32=1;pub const ATTACK_AIR:i32=10;
+}}}
+use std::cell::{Cell,RefCell};
+thread_local!{static SLOTS:RefCell<Vec<i32>>=const{RefCell::new(Vec::new())};
+ static VALID:Cell<bool>=const{Cell::new(true)};}
+mod native {pub type Object=std::ffi::c_void;}
+#[derive(Clone,Copy)]struct Battle{active_attacks:u16}
+struct Additional{battle:Option<Battle>}
+struct FighterSample{additional:Additional,status:i32,motion:u64}
+struct MatchSample;
+const ATTACK_CAPACITY:i32=8;
+unsafe fn capture_admitted(_: &MatchSample,_:Option<i32>,_:Option<&FighterSample>,_:Option<*mut native::Object>)->bool{VALID.get()}
+fn unavailable_observation(){}
+unsafe fn attack_contact_mask(_: *mut native::Object){}
+unsafe fn attack_status_contact_mask(_: *mut native::Object){}
+unsafe fn attack_infliction_now(_: *mut native::Object,_:i32){}
+unsafe fn cancel_frame(_: *mut native::Object,_:u64,_:bool){}
+unsafe fn capture_attack_slot(_: &MatchSample,_:*mut native::Object,_:&FighterSample,slot:i32,_:Option<u16>){
+ SLOTS.with(|slots|slots.borrow_mut().push(slot));
+}
+TRAVERSAL
+#[test]fn captures_all_active_slots_on_each_observation(){unsafe{
+ for mask in [0,1,0b10010101,255]{
+  let fighter=FighterSample{additional:Additional{battle:Some(Battle{active_attacks:mask})},status:1,motion:1};
+  SLOTS.with(|slots|slots.borrow_mut().clear());
+  capture_attack_details(&MatchSample,std::ptr::null_mut(),&fighter);
+  assert_eq!(SLOTS.with(|slots|slots.borrow().clone()),(0..8).filter(|slot|mask&(1<<slot)!=0).collect::<Vec<_>>());
+ }
+}}
+#[test]fn invalid_lease_does_not_read_slots(){unsafe{
+ VALID.set(false);SLOTS.with(|slots|slots.borrow_mut().clear());
+ let fighter=FighterSample{additional:Additional{battle:Some(Battle{active_attacks:255})},status:1,motion:0};
+ capture_attack_details(&MatchSample,std::ptr::null_mut(),&fighter);
+ assert!(SLOTS.with(|slots|slots.borrow().is_empty()));
+}}
+'''.replace('TRAVERSAL', traversal)
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-slot-capture-') as directory:
+            source = Path(directory) / 'slots.rs'
+            binary = Path(directory) / 'slots-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_capture_budget_bounds_reads_and_preserves_nested_windows(self):
         budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\nstruct CaptureBudget', '#[derive(Clone, Copy)]\nstruct CopiedAttackEntry')
         lease = section('src/game_reader/queries.rs', 'pub(crate) struct OptionalProbeLease', '/// Prevents auxiliary native acquisition')
@@ -394,8 +443,21 @@ LIMITS_BLOCK
 #[derive(Clone,Copy,PartialEq)] enum Query { RayCheck, Other }
 BUDGET_BLOCK
 thread_local! {static CAPTURE_BUDGET:Cell<Option<CaptureBudget>>=const{Cell::new(None)};
-static OPTIONAL_PROBE:Cell<bool>=const{Cell::new(false)};}
+static OPTIONAL_PROBE:Cell<bool>=const{Cell::new(false)};
+static RECORDING_CAPTURE:Cell<bool>=const{Cell::new(false)};}
 LEASE_BLOCK
+#[test] fn recorder_reads_do_not_consume_assistance_budgets() {
+ let _capture=CaptureLease::acquire();
+ RECORDING_CAPTURE.set(true);
+ for _ in 0..2048 {
+  assert!(acquire_read(Some(Query::RayCheck)));
+  assert!(acquire_geometry(false));assert!(acquire_geometry(true));
+ }
+ assert_eq!(capture_metrics().reads,0);
+ RECORDING_CAPTURE.set(false);
+ for _ in 0..ATTACK_GEOMETRY_LIMIT {assert!(acquire_geometry(false));}
+ assert!(!acquire_geometry(false));
+}
 #[test] fn optional_windows_preserve_capacity_and_report_incomplete_searches() {
  let _capture=CaptureLease::acquire();
  { let search=OptionalProbeLease::acquire();
@@ -834,7 +896,8 @@ BODY
         self.assertIn('capture_admitted(sample, None, Some(fighter)', details)
         self.assertIn('effective_button_on(', details)
         geometry = (ROOT / 'src/game_reader/queries/geometry.rs').read_text()
-        self.assertRegex(geometry, r'#\[cfg\(test\)\]\npub\(super\) fn record_unavailable_indexed_collision_details')
+        self.assertIn('pub(super) fn record_unavailable_indexed_collision_details', geometry)
+        self.assertIn('super::record_unavailable_indexed_collision_details(fighter.id, sample.update)', details)
 
     def test_battle_floats_share_baseline_and_only_objects_use_native_fallback(self):
         readers = section('src/game_reader/reader.rs', 'macro_rules! battle_float',

@@ -279,6 +279,18 @@ extern "C" {
     // Pinned skyline-smash cpp.rs:17037,20835,20743; scalar read-only ABIs.
     #[link_name = "\u{1}_ZN3app8lua_bind36KineticModule__get_kinetic_type_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn kinetic_type(object: *mut Object) -> i32;
+    // Pinned d2ca90d cpp.rs:7814,9948,13447,7126,13507. Raw counts
+    // are not geometry, active group identifiers, or valid index bounds.
+    #[link_name = "\u{1}_ZN3app8lua_bind28AttackModule__part_size_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_part_size(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind32ShieldModule__get_group_num_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn shield_group_count(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ReflectorModule__get_group_num_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflector_group_count(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind34AbsorberModule__get_group_num_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn absorber_group_count(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind34SearchModule__active_part_num_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn search_active_part_count(object: *mut Object) -> u64;
     // Current contact mask versus contact latch for the current native status.
     #[link_name = "\u{1}_ZN3app8lua_bind30AttackModule__get_inflict_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn attack_contact_mask(object: *mut Object) -> i32;

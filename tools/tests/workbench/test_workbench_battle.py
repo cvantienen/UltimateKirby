@@ -379,7 +379,7 @@ def test_v4_controller_optional_states(flags):
     controller_tlv(flags=2), controller_tlv(flags=8), controller_tlv(flags=16),
     controller_tlv(update=9), controller_tlv(elapsed=99), tlv(2, bytes(24)),
     controller_tlv(index=-1), controller_tlv(index=8), coverage_tlv(scope=8),
-    tlv(3, bytes(15)), query_tlv() * 257 + coverage_tlv(),
+    tlv(3, bytes(15)), query_tlv() * 1025 + coverage_tlv(),
     controller_tlv() * 9 + coverage_tlv(),
 ])
 def test_v4_malformed_extensions_rejected(extension):
@@ -673,6 +673,31 @@ def geometry_tlv(kind=1, availability=1, source=1, values=None, elapsed=100):
                               2, 0, 123, *values, 45, 90, 0, 20, 0))
 
 
+@pytest.mark.parametrize('query,name', [
+    (62, 'attack_part_size'), (63, 'shield_group_count'),
+    (64, 'reflector_group_count'), (65, 'absorber_group_count'),
+    (66, 'search_active_part_count'),
+])
+def test_collision_module_metadata_preserves_raw_counts_without_geometry(query, name):
+    extension = query_tlv(query, 3, 7) + coverage_tlv() + tlv(6, bytes(12))
+    row = decode(recording_v4(extension, version=9))['records'][0]
+    observation = row['queries'][0]
+    assert observation['name'] == name
+    assert observation['value'] == '7'
+    assert observation['arguments'] == {}
+    assert row['geometry'] == []
+    with pytest.raises(ValueError, match='value type'):
+        decode(recording_v4(query_tlv(query, 4, 0) + coverage_tlv(), version=9))
+
+
+def test_expanded_capture_preserves_all_queries_and_geometry():
+    extension = (query_tlv() * 1024 + coverage_tlv()
+                 + geometry_tlv() * 256 + tlv(6, bytes(12)))
+    row = decode(recording_v4(extension, version=9))['records'][0]
+    assert len(row['queries']) == 1024
+    assert len(row['geometry']) == 256
+
+
 def test_geometry_timestamp_can_set_recording_duration():
     extension = coverage_tlv() + geometry_tlv(elapsed=160) + tlv(6, bytes(12))
     data = bytearray(recording_v4(extension, version=9))
@@ -711,7 +736,7 @@ def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_covera
 
 @pytest.mark.parametrize('detail', [geometry_tlv(kind=4), geometry_tlv(source=2),
                                    geometry_tlv(availability=2), geometry_tlv(values=[float('nan')] * 11),
-                                   geometry_tlv() * 17])
+                                   geometry_tlv() * 257])
 def test_v6_geometry_invalid_values_and_bounds_are_rejected(detail):
     with pytest.raises(ValueError):
         decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12)), version=9))

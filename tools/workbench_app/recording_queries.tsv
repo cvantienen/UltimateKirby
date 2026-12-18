@@ -60,3 +60,8 @@ id	variant	name	type	since	arguments
 59	MotionEnded	motion_ended	1	8	-
 60	FighterHitPoint	fighter_hit_point	4	8	-
 61	FighterHitPointMax	fighter_hit_point_max	4	8	alternate:bool
+62	AttackPartSize	attack_part_size	3	8	-
+63	ShieldGroupCount	shield_group_count	3	8	-
+64	ReflectorGroupCount	reflector_group_count	3	8	-
+65	AbsorberGroupCount	absorber_group_count	3	8	-
+66	SearchActivePartCount	search_active_part_count	3	8	-

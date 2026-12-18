@@ -58,11 +58,10 @@ pub(crate) use recorder::{enabled as recording_enabled, local_packet, local_pack
 pub(crate) use local_packets::Packet as LocalPacket;
 pub(crate) use recorder::install as install_recorder;
 
+/// Supplemental capture runs on every accepted observation. The legacy
+/// configuration stride no longer reduces native recorder coverage.
 pub(crate) fn detail_stride() -> u64 {
-    u64::from(crate::live::CONFIG.get().map_or(
-        kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE,
-        |config| config.battle_log_detail_stride,
-    ))
+    1
 }
 
 pub(crate) use battle_capture::{packet_fence as recording_packet_fence, pulse as recording_pulse};

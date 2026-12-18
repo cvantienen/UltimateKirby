@@ -1,4 +1,8 @@
-//! Bounded supplemental native observations for the Battle Logger.
+//! Supplemental native observations for every live roster member on each
+//! accepted capture. Traversal uses verified selectors; storage remains bounded.
+//! Hurtbox/grab enumeration is unavailable, not inferred from scalar status.
+//! Shield/reflector/absorber group metadata and search counts are raw scalars;
+//! they neither enumerate active volumes nor establish valid indexed selectors.
 use super::{
     admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask,
     reader, cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
@@ -31,8 +35,6 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
     // The base capture already ran the bounded object scan, even if no
     // tracked objects remained active. This describes scope, not completeness.
     OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
-    // Rotate by detail sample, so the stride cannot starve later roster slots.
-    let observation = battle_sample.update.saturating_sub(1) / crate::game_reader::detail_stride();
     capture_battle_context(battle_sample);
 
     let Some(sample) = reader::current().filter(|_| reader::complete()) else {
@@ -55,11 +57,6 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         return;
     }
 
-    const DETAIL_FIGHTERS: usize = 2;
-    let limit = DETAIL_FIGHTERS;
-    let batches = count.div_ceil(limit);
-    let first = (observation % batches as u64) as usize * limit;
-    let round = observation / batches as u64;
     let terms = [
         t::CONT_ATTACK,
         t::CONT_SPECIAL_N,
@@ -69,7 +66,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         t::CONT_CATCH_TURN,
     ];
 
-    for fighter in live.skip(first).take(limit) {
+    for fighter in live {
         if !capture_admitted(&sample, None, Some(fighter), None) {
             unavailable_observation();
             return;
@@ -99,6 +96,13 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
             effective_command_flags(object, category);
         }
         super::readiness(object);
+        // Preserve aggregate native metadata without using it as an index
+        // bound or claiming that individual collision volumes were observed.
+        super::attack_part_size(object);
+        super::shield_group_count(object);
+        super::reflector_group_count(object);
+        super::absorber_group_count(object);
+        super::search_active_part_count(object);
         if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {
             for (query, value) in [(Query::FighterHitPoint, current),
                 (Query::FighterHitPointMax, maximum)] {
@@ -108,21 +112,21 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         } else {
             unavailable_observation();
         }
-        if round % 4 == 0 {
-            let key = Key {
-                id: fighter.id,
-                query: Query::FighterIsCpu,
-                args: [0; 5],
-            };
-            if let Some(is_cpu) = observations::fighter_is_cpu(fighter.id) {
-                observe_query(key, u64::from(is_cpu), sample.update);
-            } else {
-                unavailable_observation();
-            }
+        let key = Key {
+            id: fighter.id,
+            query: Query::FighterIsCpu,
+            args: [0; 5],
+        };
+        if let Some(is_cpu) = observations::fighter_is_cpu(fighter.id) {
+            observe_query(key, u64::from(is_cpu), sample.update);
+        } else {
+            unavailable_observation();
         }
-        capture_movement_details(object, fighter, round);
+        capture_movement_details(object, fighter);
         capture_status_details(object, fighter);
-        capture_attack_details(&sample, object, fighter, round);
+        super::hit_status(object, 0);
+        super::record_unavailable_indexed_collision_details(fighter.id, sample.update);
+        capture_attack_details(&sample, object, fighter);
 
         if !capture_admitted(&sample, None, Some(fighter), Some(object))
             || !crate::game_reader::reader::timing_matches(fighter)
@@ -190,7 +194,6 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
 unsafe fn capture_movement_details(
     object: *mut native::Object,
     fighter: &FighterSample,
-    round: u64,
 ) {
     use crate::live::native_params::{
         PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE, PARAM_GROUND_BRAKE,
@@ -207,33 +210,26 @@ unsafe fn capture_movement_details(
         cancel_enabled(object);
         passable_ground(object);
     }
-    match round % 4 {
-        0 => match fighter.situation {
-            situation::GROUND => {
-                param_float(object, PARAM_GROUND_BRAKE, 0);
-            }
-            situation::AIR => {
-                param_float(object, PARAM_AIR_ACCEL_Y, 0);
-                param_float(object, PARAM_AIR_SPEED_Y_STABLE, 0);
-            }
-            _ => {}
-        },
-        1 if matches!(fighter.situation, situation::GROUND | situation::AIR) => {
-            // Short, fighter-relative probes sample nearby collision. Keep the
-            // native passable selector with the result to preserve its meaning.
-            let [x, y] = fighter.position;
-            let dy = native::Vector2 { x: 0., y: -6. };
-            let distance = (fighter.velocity[0].abs() * 4. + 4.).clamp(4., 16.);
-            let passable = (round / 4) % 2 == 0;
+    match fighter.situation {
+        situation::GROUND => {
+            param_float(object, PARAM_GROUND_BRAKE, 0);
+        }
+        situation::AIR => {
+            param_float(object, PARAM_AIR_ACCEL_Y, 0);
+            param_float(object, PARAM_AIR_SPEED_Y_STABLE, 0);
+        }
+        _ => {}
+    }
+    if matches!(fighter.situation, situation::GROUND | situation::AIR) {
+        let [x, y] = fighter.position;
+        let dy = native::Vector2 { x: 0., y: -6. };
+        let distance = (fighter.velocity[0].abs() * 4. + 4.).clamp(4., 16.);
+        for passable in [false, true] {
             for dx in [-distance, distance] {
-                let origin = native::Vector2 {
-                    x: x + dx,
-                    y: y + 2.,
-                };
+                let origin = native::Vector2 { x: x + dx, y: y + 2. };
                 ray_check(object, &origin, &dy, passable);
             }
         }
-        _ => {}
     }
 }
 
@@ -315,7 +311,6 @@ unsafe fn capture_attack_details(
     sample: &MatchSample,
     object: *mut native::Object,
     fighter: &FighterSample,
-    round: u64,
 ) {
     use kirby_assist_core::fighters::native_states::status;
     let active = fighter
@@ -336,19 +331,25 @@ unsafe fn capture_attack_details(
         }
     }
 
-    let capacity = ATTACK_CAPACITY;
-    let slot = match active {
-        Some(0) => return,
-        Some(mask) => {
-            let mut slots = (0..capacity).filter(|slot| mask & (1 << slot) != 0);
-            let Some(slot) = slots.nth((round % u64::from(mask.count_ones())) as usize) else {
-                return;
-            };
-            slot
+    for slot in 0..ATTACK_CAPACITY {
+        if active.is_some_and(|mask| mask & (1 << slot) == 0) {
+            continue;
         }
-        None => (round % capacity as u64) as i32,
-    };
+        if !capture_admitted(sample, None, Some(fighter), Some(object)) {
+            unavailable_observation();
+            return;
+        }
+        capture_attack_slot(sample, object, fighter, slot, active);
+    }
+}
 
+unsafe fn capture_attack_slot(
+    sample: &MatchSample,
+    object: *mut native::Object,
+    fighter: &FighterSample,
+    slot: i32,
+    active: Option<u16>,
+) {
     if !capture_admitted(sample, None, Some(fighter), Some(object)) {
         unavailable_observation();
         return;

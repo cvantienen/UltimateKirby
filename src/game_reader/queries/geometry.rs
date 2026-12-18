@@ -60,7 +60,6 @@ fn geometry_detail(
     }
 }
 
-#[cfg(test)]
 pub(super) fn record_unavailable_indexed_collision_details(id: u32, update: u64) {
     // Zero selectors do not establish an allocated grab/hurt slot. Preserve
     // format coverage without calling getters whose prerequisites are unknown.

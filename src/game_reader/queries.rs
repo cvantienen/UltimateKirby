@@ -12,7 +12,7 @@ pub(crate) const JOINT_PROBE_LIMIT: u32 = 64;
 pub(crate) const REQUIRED_READ_RESERVE: u32 = 64;
 pub(crate) const REQUIRED_RAY_RESERVE: u32 = 32;
 
-const CAPACITY: usize = 256;
+const CAPACITY: usize = super::recording::QUERY_LIMIT;
 
 use super::recording::Query;
 
@@ -319,8 +319,8 @@ struct JointEntry {
     value: [f32; 3],
 }
 thread_local! {
-    static COPIED_ATTACKS: RefCell<[Option<CopiedAttackEntry>; 32]> = const { RefCell::new([None; 32]) };
-    static JOINTS: RefCell<[Option<JointEntry>; 64]> = const { RefCell::new([None; 64]) };
+    static COPIED_ATTACKS: RefCell<[Option<CopiedAttackEntry>; 64]> = const { RefCell::new([None; 64]) };
+    static JOINTS: RefCell<[Option<JointEntry>; 128]> = const { RefCell::new([None; 128]) };
     static OPTIONAL_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CAPTURE_BUDGET: std::cell::Cell<Option<CaptureBudget>> = const { std::cell::Cell::new(None) };
     static SNAPSHOT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -368,7 +368,12 @@ impl Drop for CaptureLease {
     }
 }
 
+// Recorder traversal is bounded by the roster and verified selectors rather
+// than assistance budgets. Fixed output buffers still account for overflow.
 fn acquire_read(query: Option<Query>) -> bool {
+    if RECORDING_CAPTURE.with(std::cell::Cell::get) {
+        return true;
+    }
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
         let optional = OPTIONAL_PROBE.with(std::cell::Cell::get);
@@ -390,6 +395,9 @@ fn acquire_read(query: Option<Query>) -> bool {
     })
 }
 fn acquire_geometry(joint: bool) -> bool {
+    if RECORDING_CAPTURE.with(std::cell::Cell::get) {
+        return true;
+    }
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
         let reserve = if OPTIONAL_PROBE.with(std::cell::Cell::get) {
@@ -430,8 +438,8 @@ impl Drop for SnapshotOnlyLease {
 }
 
 pub(super) fn clear() {
-    COPIED_ATTACKS.with(|entries| *entries.borrow_mut() = [None; 32]);
-    JOINTS.with(|entries| *entries.borrow_mut() = [None; 64]);
+    COPIED_ATTACKS.with(|entries| *entries.borrow_mut() = [None; 64]);
+    JOINTS.with(|entries| *entries.borrow_mut() = [None; 128]);
     if collecting_recording() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
@@ -796,6 +804,11 @@ bool_query!(cancel_enabled, CancelEnabled, false);
 bool_query!(is_link, IsLink, true, link_kind: i32);
 
 integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
+integer_query!(attack_part_size, AttackPartSize);
+integer_query!(shield_group_count, ShieldGroupCount);
+integer_query!(reflector_group_count, ReflectorGroupCount);
+integer_query!(absorber_group_count, AbsorberGroupCount);
+integer_query!(search_active_part_count, SearchActivePartCount);
 /// Paired whole-body and total status from the current fighter observation.
 pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
@@ -851,7 +864,6 @@ pub unsafe fn whole_hit_status(object: *mut native::Object, index: i32) -> i32 {
 #[path = "queries/geometry.rs"]
 mod geometry;
 pub use geometry::{check_dead_area, cliff_position, copied_attack_geometry, joint_position, ray_check};
-#[cfg(test)]
 use geometry::record_unavailable_indexed_collision_details;
 
 #[cfg(test)]

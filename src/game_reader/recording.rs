@@ -19,8 +19,8 @@ pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
 pub const MAX_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 
-// Preserve the base sample and controller packets on every capture. Supplemental
-// probes encode 78 bytes per query plus geometry, easily exceeding the base by 20x.
+// Preserve the base sample and controller packets on every capture. Full detail
+// capture uses stride one; larger records can exhaust the bounded buffer sooner.
 pub(crate) fn detail_due(update: u64, stride: u64) -> bool {
     update > 0 && stride > 0 && (update - 1) % stride == 0
 }
@@ -201,7 +201,11 @@ pub struct GeometryObservation {
     pub floats: [f32; 11],
     pub ints: [i32; 4],
 }
-pub const GEOMETRY_LIMIT: usize = 16;
+/// Bounded storage for all eight fighters' supplemental scalar observations.
+pub const QUERY_LIMIT: usize = 1024;
+/// Eight fighters, eight attack slots, local geometry and two world endpoints,
+/// plus cliff observations and explicit unavailable collision categories.
+pub const GEOMETRY_LIMIT: usize = 256;
 /// TLV 6: dropped, deduplicated, unavailable detail counts (u32).
 #[derive(Clone, Copy, Default, Debug)]
 pub struct GeometryCoverage {
@@ -565,7 +569,7 @@ impl RecordingBuffer {
         if self.metrics.records == 0 || update != self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
-        if self.observations_attached || queries.len() > 256 || controllers.len() > 8 || geometry.len() > GEOMETRY_LIMIT {
+        if self.observations_attached || queries.len() > QUERY_LIMIT || controllers.len() > 8 || geometry.len() > GEOMETRY_LIMIT {
             return Err(RecordingError::InvalidLimit);
         }
         validate_details(queries, controllers, coverage, geometry)?;

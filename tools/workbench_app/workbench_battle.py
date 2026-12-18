@@ -17,6 +17,8 @@ import threading
 from types import SimpleNamespace
 
 MAX_BYTES = 24 * 1024 * 1024
+QUERY_LIMIT = 1024
+GEOMETRY_LIMIT = 256
 MAX_REPORT_BYTES = 8192
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
@@ -61,7 +63,7 @@ def typed_query_value(raw, kind):
 
 def capture_extension(reader, row, recording_generation):
     length = reader.take('I')
-    maximum_length = 256 * 78 + 8 * 103 + 22 + 64 * 70 + 16 * 118 + 18
+    maximum_length = QUERY_LIMIT * 78 + 8 * 103 + 22 + 64 * 70 + GEOMETRY_LIMIT * 118 + 18
     if not 22 <= length <= maximum_length or length != len(reader.data) - reader.offset:
         raise ValueError('Invalid battle capture extension length')
     end = reader.offset + length
@@ -72,7 +74,7 @@ def capture_extension(reader, row, recording_generation):
         payload = Reader(reader.data[reader.offset:reader.offset + payload_length])
         reader.offset += payload_length
         if kind == 1:
-            if payload_length != 72 or len(row['queries']) >= 256:
+            if payload_length != 72 or len(row['queries']) >= QUERY_LIMIT:
                 raise ValueError('Invalid query payload length or count')
             object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
             args, raw = payload.take('5Q'), payload.take('Q')
@@ -161,7 +163,7 @@ def capture_extension(reader, row, recording_generation):
                 'count_lower_bound': bool(flags & 8), 'queries': queries, 'controllers': controllers,
             })
         elif kind == 5:
-            if payload_length != 112 or len(row['geometry']) >= 16:
+            if payload_length != 112 or len(row['geometry']) >= GEOMETRY_LIMIT:
                 raise ValueError('Invalid geometry payload length or count')
             object_id, update, elapsed, detail_kind, availability, source, reserved = payload.take('IQQ4B')
             args, node = payload.take('2Q'), payload.take('Q')
