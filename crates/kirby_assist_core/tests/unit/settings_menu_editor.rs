@@ -8,6 +8,38 @@ use crate::settings_menu::MenuSelection;
 use crate::settings_menu::MENU_STICK_CLICK;
 
 #[test]
+fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
+    let p = presets();
+    let mut menu = MenuSelection::new(&p);
+    menu.show();
+    tap(&mut menu, &p, MENU_STICK_CLICK);
+    let actions = menu.menu_actions();
+    assert!(!actions.contains(&"Sequence settings"));
+    assert!(!actions.contains(&"Insert template"));
+    for action in ["Save sequence", "New sequence", "Copy sequence", "Use sequence or template", "Steps"] {
+        assert!(actions.contains(&action), "{action}");
+    }
+    let key = (0, menu.choices[0]);
+    menu.editor.as_mut().unwrap().jump_step(key, true).unwrap();
+    let actions = menu.menu_actions();
+    assert!(!actions.contains(&"Previous step"));
+    assert!(!actions.contains(&"Clear step"));
+    for action in ["Next step", "Sequence settings", "Insert template", "Delete step", "Copy step"] {
+        assert!(actions.contains(&action), "{action}");
+    }
+    let editor = menu.editor.as_mut().unwrap();
+    editor.apply_tool(key, "Delete step");
+    assert_eq!(menu.menu_actions(), vec!["Back", "Confirm focused item"]);
+    menu.editor.as_mut().unwrap().close_commands();
+    menu.show_quick();
+    menu.row = crate::settings_menu::MenuRow::RollRules;
+    let actions = menu.menu_actions();
+    for action in ["New sequence", "Duplicate sequence", "Set as default"] {
+        assert!(!actions.contains(&action), "{action}");
+    }
+}
+
+#[test]
 fn malformed_sequence_length_is_bounded_before_editor_operations() {
     let sequence = Sequence {
         len: u8::MAX,
@@ -251,10 +283,10 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     assert_ne!(menu.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
-    assert_eq!(
+    assert_ne!(
         menu.input(MAPPER_ZR, &p) & MAPPER_ZR,
         0,
-        "a trigger stays available while closing the menu"
+        "a consumed page trigger stays owned while closing the menu"
     );
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
@@ -607,9 +639,12 @@ fn only_the_focused_step_expands_and_preview_keeps_all_settings() {
         .unwrap(); // Exact field, independent of added settings.
     let panel = editor.panel(key, true);
     let body = panel.body.join("\n");
-    for step in 1..=32 {
-        assert!(body.contains(&format!("{step:02}  ")));
-    }
+    assert!(body.contains("32  "));
+    assert!(!body.contains("01  "));
+    assert!(panel.rows.iter().all(|row| matches!(
+        row.field,
+        Some(crate::settings_menu::PanelField::Recipe(field)) if field_slot(field) == Some(31)
+    )));
     let settings = ["Hold input: 4f", "Left X: 50%", "Left Y: -25%"];
     for field in settings {
         assert_eq!(body.matches(field).count(), 1);
@@ -641,7 +676,8 @@ fn numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state() {
         .unwrap();
     let next = e.lines(key).join("\n");
     assert!(next.contains("STEP 2 / 6"));
-    assert!(next.contains("01  Short hop *"));
+    assert!(!next.contains("01  Short hop *"));
+    assert!(e.step_list(key).unwrap().body[0].contains("Short hop"));
     assert!(next.contains("Last change: slot 1"));
     assert!(e.edited(key));
     e.mark_saved(key);

@@ -47,12 +47,12 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
         (8, "Horizontal inset"), (9, "Vertical inset"),
         (10, "Corner rounding"), (11, "Background opacity")] {
         match &snapshot.body_widgets[row] {
-            PanelWidget::Meter { label: actual, fraction, .. } => {
+            PanelWidget::Choice { label: actual, value } => {
                 assert_eq!(actual.to_str().unwrap(), label);
-                assert!((0.0..=1.0).contains(fraction));
-                if row == 3 { assert_eq!(*fraction, 0.0); }
+                assert!(!value.to_bytes().is_empty());
+                if row == 3 { assert_eq!(value.to_bytes(), b"240 px"); }
             }
-            _ => panic!("appearance row {row} must be a meter"),
+            _ => panic!("appearance row {row} must be a text choice"),
         }
     }
     assert!(matches!(&snapshot.body_widgets[5], PanelWidget::Choice { .. }));

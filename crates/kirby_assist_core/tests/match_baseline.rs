@@ -692,6 +692,29 @@ fn duplicate_roster_ids_invalid_fighters_and_missing_local_are_not_published() {
 }
 
 #[test]
+fn unknown_situations_cannot_establish_combat_candidates_or_opponent_clocks() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut sampler = game_reader::sampling::Sampler::new();
+    let mut ids = [None; 16];
+    ids[..2].copy_from_slice(&[Some(1), Some(2)]);
+    sampler.collect(1, ids, &mut game_reader::baseline::NativeSource, Instant::now());
+    let mut sample = sampler.latest.unwrap();
+    sample.fighters[1].as_mut().unwrap().team = 1;
+    for situation in [-1, 3, i32::MAX] {
+        sample.fighters[1].as_mut().unwrap().situation = situation;
+        assert!(!sample.fighters[1].unwrap().has_combat_state());
+        assert_eq!(sample.combat_roster(sample.captured).unwrap()[1], None);
+        assert!(sample.opponent_clock(Some(2)).is_none());
+    }
+    for situation in [0, 1, 2] {
+        sample.fighters[1].as_mut().unwrap().situation = situation;
+        assert!(sample.fighters[1].unwrap().has_combat_state());
+        assert_eq!(sample.combat_roster(sample.captured).unwrap()[1], Some(2));
+    }
+}
+
+#[test]
 fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_commands() {
     let source = include_str!("../../../src/live.rs");
     let mapper = source

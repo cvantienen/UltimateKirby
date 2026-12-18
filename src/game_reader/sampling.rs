@@ -115,7 +115,10 @@ pub(super) fn is_lifecycle_status(value: i32) -> bool {
 
 impl FighterSample {
     pub(crate) fn has_combat_state(&self) -> bool {
-        self.status >= 0 && self.situation >= 0 && !is_lifecycle_status(self.status)
+        use kirby_assist_core::fighters::native_states::situation;
+        self.status >= 0
+            && matches!(self.situation, situation::GROUND | situation::CLIFF | situation::AIR)
+            && !is_lifecycle_status(self.status)
     }
 
     pub(super) fn identity_only(id: u32, kind: i32, status: i32) -> Self {

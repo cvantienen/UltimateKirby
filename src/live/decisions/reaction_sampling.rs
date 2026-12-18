@@ -29,34 +29,6 @@ pub(super) fn sample_reactions(state: &mut State, p: &DecisionSnapshot, c: &Coll
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
     sample_roll_read(state, p, c);
-    sample_fair(state, p, c);
-}
-
-/// Advances Kirby's fair follow-up policy using admitted hit observations.
-pub(super) fn sample_fair(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
-        fighter_kind,
-        config,
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *p;
-    let Collected {
-        combat: CombatFacts { fair_context, .. },
-        combo_velocity_y,
-        ..
-    } = *c;
-    let fair_allowed = state.delivery.action_owner.allows(Owner::Fair);
-    state.combat.fair_output = kirby_followups::fair(
-        &mut state.combat.fair_followup,
-        kirby_followups::is_kirby(fighter_kind) && config.kirby_fair1_smash
-            && state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist()),
-        !clatter && fair_allowed,
-        fair_context,
-        combo_velocity_y,
-    );
-    if state.combat.fair_output.owned == 0 {
-        state.delivery.action_owner.release(Owner::Fair);
-    }
 }
 
 /// An incoming-grab defense is sampled once before new offensive
@@ -288,28 +260,5 @@ pub(super) fn sample_roll_read(state: &mut State, p: &DecisionSnapshot, c: &Coll
     } else {
         state.combat.reactions.cancel();
         state.delivery.action_owner.release(Owner::RollRead);
-    }
-}
-
-/// Advances Kirby trip-follow-up state using current target snapshots.
-pub(super) fn sample_trip(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
-        flags: AutomaticFlags { trip_kirby, .. },
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *p;
-    let Collected {
-        combat: CombatFacts { trip_context, .. },
-        ..
-    } = *c;
-    let trip_allowed = state.delivery.action_owner.allows(Owner::Trip);
-    state.combat.trip_output = kirby_followups::trip(
-        &mut state.combat.trip_followup,
-        trip_kirby && state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist()),
-        !clatter && trip_allowed,
-        trip_context,
-    );
-    if state.combat.trip_output.owned == 0 {
-        state.delivery.action_owner.release(Owner::Trip);
     }
 }

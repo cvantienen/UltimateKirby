@@ -22,11 +22,14 @@ impl MenuSelection {
             if editor.picker_field(key) { actions.push("Confirm focused item"); }
             actions.push("Save sequence");
             if self.preview_allowed() { actions.push("Test / stop sequence"); }
-            actions.extend(["Previous step", "Next step", "Steps", "Sequence settings"]);
+            if editor.can_jump_step(key, false) { actions.push("Previous step"); }
+            if editor.can_jump_step(key, true) { actions.push("Next step"); }
+            actions.push("Steps");
+            if !editor.settings_focused(key) { actions.push("Sequence settings"); }
             if editor.can_redo(key) { actions.push("Redo"); }
             if editor.step_selected(key) {
                 actions.push(if editor.range_marked() { "Copy range" } else { "Mark range" });
-                actions.extend(["Insert template", "Clear step"]);
+                actions.push("Insert template");
             }
             actions.push("Copy sequence");
             if self.clipboard.is_some() { actions.push("Paste sequence"); }
@@ -76,10 +79,12 @@ impl MenuSelection {
             actions.extend(Self::BATTLE_LOG_SECTIONS);
         }
         if self.tuning_page {
-            actions.extend(["Save fighter settings", "Restore selected setting"]);
+            actions.push("Save fighter settings");
+            if self.tuning_row < crate::fighters::fighter_tuning::COUNT { actions.push("Restore selected setting"); }
         } else if self.editing_allowed() && !self.appearance_page() && !self.battle_logs_page() {
             if self.row.slot().is_some() {
-                actions.extend(["Edit sequence", "New sequence"]);
+                actions.push("Edit sequence");
+                if !self.assist_rule_page() { actions.push("New sequence"); }
                 if self.preview_allowed() {
                     actions.push("Test / stop sequence");
                 }
@@ -98,18 +103,19 @@ impl MenuSelection {
             actions.push("Save fighter settings");
         }
         if self.tuning_page {
-            actions.push("Category");
             if self.modified_settings().next().is_some() { actions.push("Modified settings"); }
-            actions.extend(["Restore group", "Restore saved settings"]);
+            if self.selected_tuning_section().is_some() { actions.push("Restore section"); }
+            actions.push("Restore saved settings");
         }
         if self.appearance_page() {
-            actions.push("Layout presets");
-            actions.push(if self.appearance.hide_battle_hud { "Show battle HUD" } else { "Hide battle HUD" });
-            if self.previous_appearance.is_some() { actions.push("Undo layout"); }
+            actions.extend(["Restore defaults", "Save appearance"]);
+            if self.previous_appearance.is_some() { actions.push("Undo appearance"); }
         }
         if self.row.slot().is_some() && !self.appearance_page() && !self.battle_logs_page() && !self.tuning_page {
             actions.extend(["Assignments", "Sequence details"]);
-            if self.editing_allowed() { actions.extend(["Duplicate sequence", "Set as default"]); }
+            if self.editing_allowed() && !self.assist_rule_page() {
+                actions.extend(["Duplicate sequence", "Set as default"]);
+            }
         }
         if self.browsing_without_fighter && !self.roster.is_empty() { actions.push("Change fighter"); }
         if self.has_edits() && self.editing_allowed() && !self.appearance_page() && !self.battle_logs_page() {
@@ -121,11 +127,9 @@ impl MenuSelection {
 
     pub(in crate::settings_menu) fn action_label(&self, action: &'static str) -> &'static str {
         match action {
-            "Category" => "Category...",
             "Modified settings" => "Modified settings...",
             "Sequence details" => "Sequence details...",
             "Change fighter" => "Change fighter...",
-            "Layout presets" => "Layout presets...",
             "Assignments" => "Assignments...",
             "Open rule list" => match self.row {
                 MenuRow::GrabDodge => "Go to grab dodge rules",
@@ -229,7 +233,9 @@ impl MenuSelection {
                 return Some(s.consume(MAPPER_L));
             }
         } else if select {
-            if self.appearance_page() && self.appearance_row >= 12 {
+            if self.tuning_page && self.tuning_row >= crate::fighters::fighter_tuning::COUNT {
+                self.toggle_tuning_section();
+            } else if self.appearance_page() && self.appearance_row >= 12 {
                 self.apply_appearance_action();
             } else {
                 self.menu_action_cursor = Some(0);
@@ -308,8 +314,12 @@ impl MenuSelection {
         if self.open_dropdown(action, presets) { return; }
         if self.appearance_page() {
             match action {
-                "Show battle HUD" | "Hide battle HUD" => self.appearance.hide_battle_hud = action == "Hide battle HUD",
-                "Undo layout" => {
+                "Restore defaults" | "Save appearance" => {
+                    self.appearance_row = if action == "Restore defaults" { 12 } else { 13 };
+                    self.apply_appearance_action();
+                    return;
+                }
+                "Undo appearance" => {
                     if let Some(old) = self.previous_appearance.take() { self.appearance = old; }
                 }
                 _ => return,
@@ -394,7 +404,7 @@ impl MenuSelection {
                 self.tuning_save_requested = true;
                 self.changed();
             }
-            "Restore selected setting" if self.tuning_page => {
+            "Restore selected setting" if self.tuning_page && self.tuning_visible(self.tuning_row) => {
                 self.tuning.0[self.tuning_row] = None;
                 self.recipes_edited("Default restored");
                 self.changed();

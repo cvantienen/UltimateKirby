@@ -101,10 +101,8 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         let snapshot = view::build(p, &m, false, 0).unwrap();
         assert!(!snapshot.editing_allowed);
         assert!(snapshot.navigation.is_some());
-        assert_eq!(
-            snapshot.categories.len(),
-            MenuSelection::TRAINING_CATEGORIES.len()
-        );
+        assert_eq!(snapshot.training_category, category);
+        assert!(snapshot.location.to_str().unwrap().contains(MenuSelection::TRAINING_CATEGORIES[category as usize]));
         assert!(!snapshot.commands.is_empty());
     }
     input(&mut m, p, 0, true);
@@ -132,7 +130,8 @@ fn unified_menu_preserves_categories_choices_and_hud_across_scene_permissions() 
     input(&mut menu, p, 0, true);
     let training = view::build(p, &menu, false, 7).unwrap();
     assert!(training.editing_allowed);
-    assert_eq!(training.categories.len(), battle.categories.len());
+    assert_eq!(training.training_category, battle.training_category);
+    assert_eq!(training.location, battle.location);
     assert_eq!(training.values.len(), battle.values.len());
     assert_eq!(menu.training_category, 1);
     assert_eq!(menu.choices, choices);
@@ -169,10 +168,8 @@ fn training_help_is_present_once_without_losing_controls() {
         .iter()
         .any(|line| line.to_str().unwrap().starts_with("Help:")));
     assert!(!snapshot.commands.is_empty());
-    assert_eq!(
-        snapshot.categories.len(),
-        MenuSelection::TRAINING_CATEGORIES.len()
-    );
+    assert_eq!(snapshot.training_category, 2);
+    assert!(snapshot.location.to_str().unwrap().contains("Assist"));
 }
 
 #[test]

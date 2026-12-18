@@ -185,7 +185,7 @@ pub fn in_retreat_range(config: Config, c: GameplayContext, enemy: Opponent) -> 
     let reach = c.spacing_reach.unwrap_or(config.engagement_range);
     c.situation == situation::GROUND && c.can_control && !c.stopped
         && matches!(c.status, status::WAIT..=status::TURN_RUN_BRAKE | status::SQUAT..=status::SQUAT_RV)
-        && matches!(enemy.situation, situation::GROUND | situation::AIR)
+        && valid_target(&enemy)
         && prediction_known(c, enemy) && reach.is_finite() && reach > 0.
         && proximity_entry(c, enemy, c.input_delay + 4.,
             [(reach + 1.).max(poke_distance(config)), config.engagement_height]).is_some()
@@ -482,11 +482,13 @@ fn valid_context(config: Config, c: GameplayContext) -> bool {
 }
 
 fn valid_target(e: &Opponent) -> bool {
-    e.position
-        .iter()
-        .chain(e.velocity.iter())
-        .all(|v| v.is_finite())
-        && e.motion.is_none_or(|motion| motion.frame.is_finite() && motion.frame >= 0.)
+    crate::policies::reaction_rules::automatic_target_available(e.status)
+        && matches!(e.situation, situation::GROUND | situation::AIR)
+        && e.position.iter().chain(e.velocity.iter()).all(|v| v.is_finite())
+        && e.motion.is_none_or(|motion| {
+            motion.frame.is_finite() && motion.frame >= 0.
+                && motion.rate.is_finite() && motion.rate >= 0.
+        })
 }
 
 #[cfg(test)]

@@ -1211,6 +1211,15 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     };
     let save_action = |menu: &mut SettingsMenu| {
         sample(menu, MAPPER_L);
+        if menu.selections[&15].tuning_page {
+            assert!(menu.selections[&15].tuning_row >= kirby_assist_core::fighters::fighter_tuning::COUNT);
+            sample(menu, MAPPER_L | MENU_STICK_CLICK);
+            sample(menu, MAPPER_L);
+            assert!(menu.selections[&15].menu_action_cursor.is_none());
+            sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN);
+            sample(menu, MAPPER_L);
+            assert!(menu.selections[&15].tuning_row < kirby_assist_core::fighters::fighter_tuning::COUNT);
+        }
         sample(
             menu,
             MAPPER_L | MENU_STICK_CLICK,
@@ -1288,8 +1297,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     let mut selection = MenuSelection::new(presets);
     selection.input_with_editing(0, presets, true);
     selection.show();
-    selection.row = MenuRow::FighterSettings;
-    selection.tuning_page = true;
+    selection.set_training_category(3);
     selection.tuning.set("auto_walk_ledge_percent", "40").unwrap();
     let mut menu = SettingsMenu {
         kind: Some(15),

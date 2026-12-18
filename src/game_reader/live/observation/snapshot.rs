@@ -272,7 +272,7 @@ pub(super) fn snapshot_observation_policy(
                 grab_handoff_pending: state.combat.grab_handoff.pending(),
                 grab_handoff_target: state.combat.grab_handoff.target(),
                 trip_queued: !automatic_suspended
-                    && kirby_followups::watching(&state.combat.trip_followup),
+                    && kirby_followups::watching(&state.combat.kirby.trip_followup),
                 grab_dodge_enabled: dodge_enabled,
                 posture_modes: if !automatic_suspended {
                     let (crouch, tilts) = menu.map_or_else(
@@ -319,7 +319,7 @@ pub(super) fn snapshot_observation_policy(
                 auto_tech_enabled: menu.map_or(config.controls.auto_tech,
                     |m| m.auto_tech(config.controls.auto_tech)),
                 fair_pending: !automatic_suspended
-                    && kirby_followups::fair_active(&state.combat.fair_followup),
+                    && kirby_followups::fair_active(&state.combat.kirby.fair_followup),
                 damage_geometry: state.survival.damage_geometry,
                 reflect_config: menu.and_then(|m| m.reflect_config(fighter_kind)),
                 reflect_target: state.combat.reflector.policy().target_key(),

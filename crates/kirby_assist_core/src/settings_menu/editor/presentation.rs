@@ -635,3 +635,56 @@ pub(super) fn recipe_panel(
     }
     panel
 }
+
+impl RecipeEditor {
+    pub(in crate::settings_menu) fn step_list(&self, key: (usize, usize)) -> Option<RecipePanel> {
+        let recipe = self.recipes.get(&key)?;
+        let body = (0..usize::from(recipe.sequence.len))
+            .map(|i| format!("{:02}  {}{}", i + 1, action_name(recipe, i),
+                if recipe.edited & (1 << i) != 0 { " *" } else { "" }))
+            .collect();
+        Some(RecipePanel {
+            body,
+            focus: self.focused_field(key).and_then(field_slot),
+            ..Default::default()
+        })
+    }
+
+    pub(in crate::settings_menu) fn fields_panel(&self, key: (usize, usize), editing: bool) -> RecipePanel {
+        let Some(r) = self.recipes.get(&key) else {
+            return RecipePanel::default();
+        };
+        let fs = fields(r);
+        let cursor = self.cursor.min(fs.len() - 1);
+        let mut panel = recipe_panel(
+            r,
+            &fs,
+            editing.then_some(fs[cursor]),
+            self.limited,
+            self.last_edit.as_deref(),
+        );
+        if editing {
+            let selected_slot = field_slot(fs[cursor]);
+            let mut body = Vec::new();
+            let mut rows = Vec::new();
+            let mut focus = None;
+            for (i, (text, row)) in panel.body.into_iter().zip(panel.rows).enumerate() {
+                let Some(super::super::PanelField::Recipe(field)) = row.field else { continue; };
+                let visible = if self.compact_steps {
+                    matches!(field, Field::Kind(_))
+                } else {
+                    field_slot(field) == selected_slot
+                };
+                if visible {
+                    if panel.focus == Some(i) { focus = Some(body.len()); }
+                    body.push(text);
+                    rows.push(row);
+                }
+            }
+            panel.body = body;
+            panel.rows = rows;
+            panel.focus = focus;
+        }
+        panel
+    }
+}

@@ -148,8 +148,8 @@ impl Tuning {
             TILT_TURN_DOWN..=TILT_TURN_UP => false,
             REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => crate::fighters::game_and_watch::supports(kind),
             COUNTER_STARTUP..=COUNTER_HALF_DEPTH => crate::fighters::auto_counter::supports(kind),
-            COUNTER_AIM_AFTER_ACTIVATION => kind == crate::fighters::fighter_kinds::LUCINA,
-            CROUCH_RANGE..=CROUCH_HEIGHT => kind == crate::fighters::fighter_kinds::KIRBY,
+            COUNTER_AIM_AFTER_ACTIVATION => crate::fighters::auto_counter::supports(kind),
+            CROUCH_RANGE..=CROUCH_HEIGHT => crate::config::button_bindings::Mode::IdleCrouch.supports(kind),
             _ => i < COUNT,
         }
     }

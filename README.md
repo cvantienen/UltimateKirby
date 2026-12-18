@@ -10,9 +10,22 @@ Kirby Assist is an input-only Skyline plugin for Super Smash Bros. Ultimate. It 
 | [Assist features](docs/ASSISTS.md) · [Fighters](docs/FIGHTERS.md) | Check activation and fighter-specific support |
 | [Workbench](docs/WORKBENCH.md) · [Build](docs/BUILD.md) · [Development](docs/DEVELOPMENT.md) | Work locally, inspect recordings, or change the code |
 
-Press **Minus** to open or close the menu, including while saving. Hold **L** to navigate: D-pad Up/Down selects, Left/Right adjusts, and ZL/ZR changes pages. Release held directions before switching between navigation and gameplay; navigation held during a save must also be released before it resumes. Pages remember their selection. **R3** opens a compact command list; editor commands are grouped into **Sequence**, **Step**, and **More**. **Sequence → Steps** shows a compact step list, and **Sequence settings** jumps to global settings. Step deletion requires confirmation; Undo retains up to 16 edits. Use **Open rule list** to edit reactions. Local menus support editing and saving, and live sequence tests require active Training gameplay.
+The compact bookmarks and **Actions** dropdown share the top bar. Fighter settings uses one page: select a category to expand or collapse its settings, then adjust the displayed values with the D-pad. The sequence editor keeps the step list beside the focused fields when space permits; create, rename, save and other context-specific commands live in **Actions**.
 
-The menu and editor respect the same window dimensions. **UI scale** adjusts panel dimensions and spacing; **Text size** independently adjusts the font. Minimum on-screen dimensions preserve readability. Appearance starts with basic controls; **R3 → Advanced appearance** exposes detailed placement and surface settings.
+Press **Minus** to open or close the menu, including while saving. Hold **L** to navigate: D-pad Up/Down selects, Left/Right adjusts, and ZL/ZR changes pages. Release navigation directions and ZL/ZR before switching back to gameplay; buttons used for navigation remain reserved until released, including during a save. Pages remember their selection. **R3** opens the context-specific **Actions** list, or expands/collapses the selected fighter category. **Browse steps** switches editor focus to the step list, and **Sequence settings** opens global sequence fields. Step deletion requires confirmation; Undo retains up to 16 edits. Use **Open rule list** to edit reactions. Local menus support editing and saving, and live sequence tests require active Training gameplay.
+
+The menu and editor respect the same window dimensions. **UI scale** adjusts panel dimensions and spacing; **Text size** independently adjusts the font. Minimum on-screen dimensions preserve readability. Appearance offers Dracula, Monokai, Nord, Solarized Dark and High contrast schemes with coordinated surfaces, text and status colors. Layout presets and the Hide battle HUD option have been removed; the default battle badge remains. Obsolete scalar appearance fields are rejected rather than migrated. Remove those fields from an older configuration before saving.
+
+## Battle assistance ownership
+
+Shared assistance policies remain independent of fighter-only modes. Kirby's
+Fair1 and confirmed tilt-trip follow-ups are dispatched by the Kirby adapter;
+other fighters do not evaluate or retain those follow-ups. Fighter-only menu
+controls and tuning use the same capability predicates as their policies.
+
+Incomplete or mismatched roster entries and unknown fighter situations do not
+authorize combat assistance. Spacing rejects unavailable target observations,
+and out-of-shield hit admission resets when the controlled actor changes.
 
 ## Recording and configuration recovery
 
@@ -25,7 +38,22 @@ Malformed reaction recipes are disabled as entire recipes at startup, rather tha
 falling back to manual activation. Their TOML remains unchanged for repair.
 Valid appearance saves can repair malformed appearance fields while preserving
 extensions; unrelated invalid settings or templates must still be corrected
-before saving.
+before saving. Interrupted appearance saves restore the original configuration,
+including repairable appearance fields, without weakening settings or template
+validation. Training shortcuts take priority over menu handling even when the
+local fighter observation is temporarily unavailable.
+
+## Host configuration validation
+
+The core crate contains portable Rust code, runtime assets and tests; project
+documentation lives in the root `docs/` directory. Its active configuration
+validator is a host binary, not an example:
+
+```sh
+cargo run --offline --manifest-path crates/kirby_assist_core/Cargo.toml --bin validate_sequences -- --toml --owner config < configs.toml
+```
+
+The workbench uses this same validator before saving or uploading configurations.
 
 ## Build and upload outputs
 

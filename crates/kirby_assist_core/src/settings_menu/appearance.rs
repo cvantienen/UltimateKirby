@@ -16,9 +16,22 @@ pub struct Appearance {
     pub position_x: u16,
     pub position_y: u16,
     pub rounding: u16,
-    pub hide_battle_hud: bool,
     pub show_help: bool,
 }
+
+#[derive(Clone, Copy)]
+pub struct ThemeScheme {
+    pub surface: (f32, f32, f32),
+    pub text: (f32, f32, f32),
+    pub muted: (f32, f32, f32),
+    pub accent: (f32, f32, f32),
+    pub value: (f32, f32, f32),
+    pub success: (f32, f32, f32),
+    pub warning: (f32, f32, f32),
+    pub error: (f32, f32, f32),
+}
+
+pub const THEMES: [&str; 5] = ["Dracula", "Monokai", "Nord", "Solarized Dark", "High contrast"];
 
 impl Default for Appearance {
     fn default() -> Self {
@@ -35,7 +48,6 @@ impl Default for Appearance {
             position_x: 8,
             position_y: 8,
             rounding: 6,
-            hide_battle_hud: false,
             show_help: true,
         }
     }
@@ -64,8 +76,10 @@ impl Appearance {
 
     pub fn from_toml_value(value: toml::Value) -> Result<Self, String> {
         let mut fields = value.as_table().ok_or("menu: expected a TOML table")?.clone();
-        // Unknown structured extensions survive saves but do not affect rendering.
-        fields.retain(|key, _| matches!(key, "theme" | "scale" | "text_size" | "anchor" | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y" | "rounding" | "show_help" | "hide_battle_hud"));
+        // Structured extensions remain data, never appearance controls.
+        fields.retain(|key, value| matches!(key, "theme" | "scale" | "text_size" | "anchor"
+            | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y"
+            | "rounding" | "show_help") || (!value.is_table() && !value.is_array()));
         let appearance: Self = toml::Value::Table(fields).try_into().map_err(|e: toml::de::Error| e.to_string())?;
         Ok(appearance.validated())
     }
@@ -78,23 +92,24 @@ impl Appearance {
         toml::to_string_pretty(&self.validated()).map_err(|e| e.to_string())
     }
 
-    pub fn accent(self) -> (f32, f32, f32) {
-        match self.theme {
-            1 => (0.35, 0.65, 1.0),
-            2 => (1.0, 0.73, 0.30),
-            3 => (0.72, 0.50, 1.0),
-            4 => (1.0, 1.0, 1.0),
-            _ => (0.25, 0.88, 0.75),
-        }
+    pub fn scheme(self) -> ThemeScheme {
+        let rgb = |hex: u32| ((hex >> 16) as f32 / 255.0,
+            ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0);
+        let [surface, text, muted, accent, value, success, warning, error] = match self.validated().theme {
+            1 => [0x272822, 0xf8f8f2, 0xa6a69a, 0xf92672, 0xae81ff, 0xa6e22e, 0xe6db74, 0xfd5f79],
+            2 => [0x2e3440, 0xeceff4, 0xaab6c9, 0x88c0d0, 0xb48ead, 0xa3be8c, 0xebcb8b, 0xe58b92],
+            3 => [0x002b36, 0xc5d3d5, 0x93a1a1, 0x2aa198, 0x79b5dc, 0xa3b53e, 0xd9af54, 0xf07872],
+            4 => [0x000000, 0xffffff, 0xc0c0c0, 0x00ffff, 0xffff00, 0x80ff80, 0xffd080, 0xff8080],
+            _ => [0x282a36, 0xf8f8f2, 0xa6afd1, 0xbd93f9, 0xffb86c, 0x50fa7b, 0xf1fa8c, 0xff5555],
+        };
+        ThemeScheme { surface: rgb(surface), text: rgb(text), muted: rgb(muted),
+            accent: rgb(accent), value: rgb(value), success: rgb(success),
+            warning: rgb(warning), error: rgb(error) }
     }
 
-    pub fn surface(self) -> (f32, f32, f32) {
-        if self.theme == 4 {
-            (0.0, 0.0, 0.0)
-        } else {
-            (0.018, 0.020, 0.026)
-        }
-    }
+    pub fn accent(self) -> (f32, f32, f32) { self.scheme().accent }
+
+    pub fn surface(self) -> (f32, f32, f32) { self.scheme().surface }
 
     pub fn ui_scale(self, display_height: f32) -> f32 {
         let v = self.validated();
@@ -144,7 +159,7 @@ impl MenuSelection {
 
     pub fn appearance_panel(&self) -> RecipePanel {
         let v = self.appearance.validated();
-        let themes = ["Teal", "Blue", "Amber", "Violet", "High contrast"];
+        let themes = THEMES;
         let anchors = [
             "Top left",
             "Top right",
@@ -155,7 +170,7 @@ impl MenuSelection {
         let mut panel = RecipePanel {
             header: vec!["Menu appearance".into()],
             body: vec![
-                format!("Accent color: {}", themes[v.theme as usize]),
+                format!("Color theme: {}", themes[v.theme as usize]),
                 format!("UI scale: {}%", v.scale),
                 format!("Text size: {}", v.text_size),
                 format!("Width: {} px", v.width),
@@ -176,7 +191,7 @@ impl MenuSelection {
         for (index, text) in panel.body.iter().enumerate() {
             let widget = match index {
                 0 => PanelWidget::Choice {
-                    label: "Accent color".into(),
+                    label: "Color theme".into(),
                     value: themes[v.theme as usize].into(),
                 },
                 5 => PanelWidget::Choice {
@@ -272,7 +287,7 @@ impl MenuSelection {
                 value.saturating_sub(step).max(min)
             }
         };
-        self.previous_appearance = Some(self.appearance);
+        let previous = self.appearance;
         let v = &mut self.appearance;
         match self.appearance_row {
             0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,
@@ -289,7 +304,8 @@ impl MenuSelection {
             11 => v.opacity = adjust(v.opacity, 5, 35, 100),
             _ => {}
         }
-        if self.appearance_row < 12 {
+        if self.appearance != previous {
+            self.previous_appearance = Some(previous);
             self.appearance_status = Some("Unsaved appearance".into());
         }
     }

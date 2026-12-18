@@ -20,7 +20,6 @@ impl BattleHud {
     }
 
     pub(super) fn publish(&self, selection: &MenuSelection, player_index: u32) {
-        if selection.appearance.hide_battle_hud { self.clear(); return; }
         let mode = match selection.l_spacing_selected() {
             true if selection.spacing_disabled => 3,
             false if selection.held_ledge_disabled => 3,
@@ -58,69 +57,15 @@ impl BattleHud {
     }
 }
 
-mod text_cache {
-    //! Explicit owned C-string copies for cached UI. Never reuse a Vec<String>
-    //! allocation as Vec<CString> or transfer the source strings' byte allocations.
-    use std::ffi::CString;
-
-    /// Copies valid UTF-8 bytes into an independently owned NUL-terminated CString.
-    pub(super) fn copy_text(text: &str) -> Result<Option<CString>, &'static str> {
-        if text.as_bytes().contains(&0) {
-            return Ok(None);
-        }
-        let size = text.len().checked_add(1).ok_or("Menu text is too large")?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(size)
-            .map_err(|_| "Not enough memory for menu text")?;
-        // The Switch host font may lack punctuation glyphs; keep cached UI text portable.
-        for character in text.chars() {
-            let mut encoded = [0; 4];
-            bytes.extend_from_slice(
-                super::presentation_cache::portable(character)
-                    .encode_utf8(&mut encoded)
-                    .as_bytes(),
-            );
-        }
-        bytes.push(0);
-        // Safe constructor, including empty strings: every retained entry owns at
-        // least the NUL byte. Exact capacity avoids a shrink/reallocation step.
-        CString::from_vec_with_nul(bytes)
-            .map(Some)
-            .map_err(|_| "Invalid menu text")
-    }
-    /// Reserves and copies each display line into separately owned C strings.
-    pub(super) fn copy_lines(lines: &[String]) -> Result<Vec<CString>, &'static str> {
-        let mut cached = Vec::new();
-        cached
-            .try_reserve_exact(lines.len())
-            .map_err(|_| "Not enough memory for menu rows")?;
-        for source in lines {
-            cached.push(
-                copy_text(source)?
-                    .unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
-            );
-        }
-        Ok(cached)
-    }
-
-    #[cfg(test)]
-    owned_menu_tests! { view;
-        /// Ownership and text-validity regressions for native display copies.
-        mod tests {
-            include!("../../../tests/unit/live/settings_menu/view/text_cache_tests.rs");
-        }
-    }
-}
 
 #[path = "presentation_cache.rs"]
 mod presentation_cache;
+use presentation_cache::text_cache;
 pub(super) use presentation_cache::Detail;
 
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
     pub(super) location: CString,
-    pub(super) position: CString,
     #[cfg(test)]
     pub(super) actions_open: bool,
     pub(super) commands: Vec<CString>,
@@ -128,7 +73,6 @@ pub(super) struct Snapshot {
     pub(super) dropdown: Option<CString>,
     pub(super) summary: Option<CString>,
     pub(super) controls_strip: &'static CStr,
-    pub(super) unsaved: bool,
     pub(super) popup_scroll: u8,
     pub(super) editor_workspace: bool,
     pub(super) editor_note: Option<CString>,
@@ -193,8 +137,6 @@ pub(super) struct Snapshot {
     /// Optional cached navigation heading.
     #[cfg(test)]
     pub(super) navigation: Option<CString>,
-    /// Cached category labels; drawing never allocates native strings.
-    pub(super) categories: Vec<CString>,
     /// One bounded-list context label per possible cursor position.
     #[cfg(test)]
     pub(super) row_context: Vec<CString>,
@@ -228,11 +170,6 @@ pub(super) enum PanelWidget {
     },
     Action {
         label: CString,
-    },
-    Meter {
-        label: CString,
-        fraction: f32,
-        value: CString,
     },
 }
 
@@ -279,13 +216,8 @@ pub(super) fn panel_widgets(
             Some(Widget::Action { label }) => PanelWidget::Action {
                 label: text(label)?,
             },
-            Some(Widget::Meter {
-                label,
-                fraction,
-                value,
-            }) => PanelWidget::Meter {
+            Some(Widget::Meter { label, value, .. }) => PanelWidget::Choice {
                 label: text(label)?,
-                fraction: *fraction,
                 value: text(value)?,
             },
             _ => PanelWidget::Text,
@@ -740,14 +672,6 @@ pub(super) fn build(
         }
     }
 
-    let mut page_labels: Vec<String> = MenuSelection::TRAINING_CATEGORIES
-        .iter()
-        .map(|label| (*label).to_owned())
-        .collect();
-    if selection.tuning_page {
-        page_labels[3] = selection.page_title();
-    }
-    let categories = text_cache::copy_lines(&page_labels)?;
     #[cfg(test)]
     let row_context = Vec::new();
     let actions_open = selection.menu_action_cursor.is_some();
@@ -764,7 +688,7 @@ pub(super) fn build(
     } else if selection.assist_rule_page() && !selection.recipe_editing {
         "Reaction rules"
     } else if selection.tuning_page {
-        selection.category_name()
+        "Fighter settings"
     } else if selection.appearance_page() {
         match panel.focus.unwrap_or(0) {
             0..=2 => "Theme and text",
@@ -801,7 +725,7 @@ pub(super) fn build(
             .and_then(|slot| selection.choice(&profile.menu_options, slot, selection.choices[slot as usize]))
             .map(|choice| choice.name).unwrap_or(selection.row.label());
         let tool = if section == "Sequence editor" { String::new() } else { format!(" / {section}") };
-        format!("{} / Sequence Editor / {name}{tool}", profile.name)
+        format!("{} / {name}{tool}", profile.name)
     } else {
         let page = MenuSelection::TRAINING_CATEGORIES[selection.current_page() as usize];
         if section == page { format!("{} / {page}", profile.name) }
@@ -810,16 +734,6 @@ pub(super) fn build(
     let location = text_cache::copy_text(&heading)?
         .ok_or("Invalid menu location")?;
     let training_category = selection.current_page();
-    let cursor = selection.menu_action_cursor.map(|i| (i, commands.len())).or_else(|| panel.focus.map(|i| (i, body.len()))).or_else(|| {
-        values.iter().position(|v| v.row == selection.row).map(|i| (i, values.len()))
-    });
-    let position = match cursor {
-        _ if selection.battle_logs_page() && !actions_open => format!("{} / {}",
-            selection.battle_log_section + 1, MenuSelection::BATTLE_LOG_SECTIONS.len()),
-        Some((i, n)) if i < n => format!("{} / {n}", i + 1),
-        _ => format!("Page {} / {}", MenuSelection::page_position(training_category) + 1, categories.len()),
-    };
-    let position = CString::new(position).unwrap();
     let test = selection.test_result.filter(|(slot, index, _, _)|
         selection.row.slot() == Some(*slot) && selection.choices[*slot as usize] == *index
             && !selection.tuning_page && !selection.appearance_page() && !selection.battle_logs_page() && !selection.managing());
@@ -852,6 +766,10 @@ pub(super) fn build(
     } else { None };
     let controls_strip = if actions_open {
         c"L   Up/Down Select    R3 Confirm    Left/Right Back"
+    } else if selection.tuning_page && selection.tuning_row >= kirby_assist_core::fighters::fighter_tuning::COUNT {
+        c"L   Up/Down Section    R3 Expand/collapse    ZL/ZR Pages"
+    } else if selection.tuning_page {
+        c"L   Up/Down Row    Left/Right Adjust    R3 Actions"
     } else if selection.editor_tool_title().is_some() {
         c"L   Up/Down Item    Left/Right Group    R3 Actions"
     } else if selection.battle_logs_page() {
@@ -863,10 +781,8 @@ pub(super) fn build(
     };
     Ok(Snapshot {
         controls_strip,
-        unsaved: selection.has_edits(),
         summary: summary.as_deref().map(text_cache::copy_text).transpose()?.flatten(),
         location,
-        position,
         #[cfg(test)]
         actions_open,
         commands,
@@ -922,7 +838,6 @@ pub(super) fn build(
         values,
         #[cfg(test)]
         navigation,
-        categories,
         #[cfg(test)]
         row_context,
         #[cfg(test)]

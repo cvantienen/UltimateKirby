@@ -344,7 +344,7 @@ struct Sample {
     directions: u32,
     /// Owned directions currently held.
     pad: u32,
-    /// Direction quarantine as it was before this sample.
+    /// Menu-control quarantine as it was before this sample.
     quarantined: u32,
     toggled: bool,
     editing: bool,
@@ -387,7 +387,10 @@ impl MenuSelection {
     ) -> u32 {
         let navigating = !self.menu_hidden
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
-        let mask = self.input_menu_sample(buttons, presets, allow_editing, allow_editing && allow_preview);
+        // Carry ownership across every early return, including release edges.
+        let quarantined = self.pad_quarantine;
+        let mask = self.input_menu_sample(buttons, presets, allow_editing, allow_editing && allow_preview)
+            | quarantined | self.pad_quarantine;
         if navigating {
             mask & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS)
         } else {
@@ -456,6 +459,9 @@ impl MenuSelection {
         s.editing = !self.menu_hidden;
         if s.navigation {
             self.pad_quarantine |= s.pad | (s.buttons & MENU_STICK_CLICK);
+            if !s.toggled {
+                self.pad_quarantine |= s.buttons & (MAPPER_ZL | MAPPER_ZR);
+            }
         }
         if !s.navigation || s.toggled {
             self.select_pending = false;
@@ -628,33 +634,26 @@ impl MenuSelection {
         let repeat = self
             .hold
             .step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if !s.toggled && (s.pad_pressed() || repeat) {
+        if !s.toggled && s.pad.count_ones() == 1 && (s.pad_pressed() || repeat) {
             if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
                 self.tuning_row = self.next_tuning_row(s.pad == DPAD_DOWN);
+                self.content_changed();
             } else if self.tuning_row < crate::fighters::fighter_tuning::COUNT {
                 self.adjust_tuning(s.pad == DPAD_RIGHT);
-            }
-            if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                self.content_changed();
-            } else {
                 self.changed();
             }
         }
         Some(s.consume(MAPPER_L))
     }
     pub(super) fn next_tuning_row(&self, forward: bool) -> usize {
-        let mut row = self.tuning_row;
-        let count = crate::fighters::fighter_tuning::COUNT;
-        for _ in 0..count {
-            row = cycle(row, count, forward);
-            if self.tuning_visible(row) {
-                return row;
-            }
-        }
-        self.tuning_row
+        let count = self.tuning_rows().count();
+        if count == 0 { return self.tuning_row; }
+        let cursor = self.tuning_rows().position(|row| row == self.tuning_row).unwrap_or(0);
+        self.tuning_rows().nth(cycle(cursor, count, forward)).unwrap_or(self.tuning_row)
     }
     pub(super) fn adjust_tuning(&mut self, increase: bool) {
         let i = self.tuning_row;
+        if !self.tuning_visible(i) { return; }
         let (lo, hi, step) = crate::fighters::fighter_tuning::Tuning::bounds(i);
         let value = self.resolved_tuning_value(i);
         self.tuning.0[i] = Some((value + if increase { step } else { -step }).clamp(lo, hi));

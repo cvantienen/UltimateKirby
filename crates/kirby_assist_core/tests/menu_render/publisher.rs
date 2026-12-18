@@ -1,4 +1,38 @@
 // Compile the native publisher itself.
+struct PublicationAllocator;
+thread_local! {
+    static PUBLICATION_THREAD: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static RENDER_HEAP_OPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+static DROP_TARGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static DROP_THREAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+#[global_allocator]
+static PUBLICATION_ALLOCATOR: PublicationAllocator = PublicationAllocator;
+unsafe impl std::alloc::GlobalAlloc for PublicationAllocator {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let _ = PUBLICATION_THREAD.try_with(|role| {
+            if role.get() == 1 {
+                let _ = RENDER_HEAP_OPS.try_with(|count| count.set(count.get() + 1));
+            }
+        });
+        std::alloc::System.alloc(layout)
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        let _ = PUBLICATION_THREAD.try_with(|role| {
+            if role.get() == 1 {
+                let _ = RENDER_HEAP_OPS.try_with(|count| count.set(count.get() + 1));
+            }
+            if DROP_TARGET.compare_exchange(
+                ptr as usize, 0,
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+            ).is_ok() {
+                DROP_THREAD.store(role.get(), std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        std::alloc::System.dealloc(ptr, layout);
+    }
+}
 mod save {
     use std::sync::{
         atomic::{AtomicBool, Ordering},
@@ -31,15 +65,7 @@ mod publisher {
     static MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
     static REQUESTED_FIGHTER: AtomicI32 = AtomicI32::new(-1);
     static REQUESTED_REVISION: AtomicU64 = AtomicU64::new(0);
-    fn finish_deferred_clear() {
-        let Some(_gate) = super::save::try_ui_edit() else {
-            return;
-        };
-        if let Ok(mut view) = VIEW.try_lock() {
-            view.take();
-            DEFERRED_CLEAR.store(false, Ordering::Release);
-        }
-    }
+    static RENDER_VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
     include!("../../../../src/live/settings_menu/publish.rs");
 
     #[test]
@@ -76,6 +102,125 @@ mod publisher {
         assert!(render_snapshot(&published, &mut retained).is_none());
     }
 
+    fn reset_publication() {
+        super::save::BUSY.store(false, Ordering::Release);
+        DEFERRED_CLEAR.store(true, Ordering::Release);
+        finish_deferred_clear();
+        reclaim_retired_views();
+        VIEW_GENERATION.store(0, Ordering::Release);
+    }
+
+    #[test]
+    fn actual_publisher_retires_local_draw_owner_until_worker_can_destroy_it() {
+        let _test = TEST.lock().unwrap();
+        let profiles = profiles();
+        let p = profiles.profile(15).unwrap();
+        for replacements in [0, 3] {
+            reset_publication();
+            let mut m = MenuSelection::new(&p.menu_options);
+            m.menu_hidden = false;
+            assert!(publish(p, &m, false));
+            DROP_THREAD.store(0, Ordering::Relaxed);
+            DROP_TARGET.store(VIEW.lock().unwrap().as_ref().unwrap().location.as_ptr() as usize, Ordering::Relaxed);
+            let ready = std::sync::Barrier::new(2);
+            let cleared = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let render = scope.spawn(|| {
+                    PUBLICATION_THREAD.with(|role| role.set(1));
+                    RENDER_HEAP_OPS.with(|count| count.set(0));
+                    let drawn = render_snapshot(&VIEW, &mut RENDER_VIEW.try_lock().unwrap()).unwrap();
+                    PUBLICATION_THREAD.with(|role| role.set(0));
+                    ready.wait();
+                    cleared.wait();
+                    PUBLICATION_THREAD.with(|role| role.set(1));
+                    drop(drawn);
+                    assert_eq!(RENDER_HEAP_OPS.with(|count| count.get()), 0);
+                    PUBLICATION_THREAD.with(|role| role.set(0));
+                });
+                ready.wait();
+                // Rapid replacement retires the draw's old card; clearing also
+                // releases RENDER_VIEW while its local draw owner is still alive.
+                for _ in 0..replacements {
+                    m.revision += 1;
+                    assert!(publish(p, &m, false));
+                }
+                VIEW_GENERATION.fetch_add(1, Ordering::AcqRel);
+                m.menu_hidden = true;
+                assert!(publish(p, &m, false));
+                assert!(RENDER_VIEW.lock().unwrap().is_none());
+                reclaim_retired_views();
+                assert_eq!(DROP_THREAD.load(Ordering::Relaxed), 0);
+                cleared.wait();
+                render.join().unwrap();
+            });
+            assert_eq!(DROP_THREAD.load(Ordering::Relaxed), 0);
+            PUBLICATION_THREAD.with(|role| role.set(2));
+            reclaim_retired_views();
+            PUBLICATION_THREAD.with(|role| role.set(0));
+            assert_eq!(DROP_THREAD.load(Ordering::Relaxed), 2);
+            DROP_TARGET.store(0, Ordering::Relaxed);
+        }
+        reset_publication();
+    }
+
+    #[test]
+    fn retirement_capacity_and_contention_defer_updates_and_clear_without_losing_owners() {
+        let _test = TEST.lock().unwrap();
+        reset_publication();
+        let profiles = profiles();
+        let p = profiles.profile(15).unwrap();
+        let mut m = MenuSelection::new(&p.menu_options);
+        m.menu_hidden = false;
+        assert!(publish(p, &m, false));
+        let mut held = Vec::new();
+        for _ in 0..RETIRED_VIEW_CAPACITY {
+            held.push(VIEW.lock().unwrap().as_ref().unwrap().clone());
+            m.revision += 1;
+            assert!(publish(p, &m, false));
+        }
+        let local_draw = render_snapshot(&VIEW, &mut RENDER_VIEW.lock().unwrap()).unwrap();
+        reclaim_retired_views();
+        let revision = REQUESTED_REVISION.load(Ordering::Acquire);
+        m.revision += 1;
+        assert!(!publish(p, &m, false));
+        assert_eq!(REQUESTED_REVISION.load(Ordering::Acquire), revision);
+        m.menu_hidden = true;
+        assert!(!publish(p, &m, false));
+        assert!(DEFERRED_CLEAR.load(Ordering::Acquire));
+        assert!(Arc::ptr_eq(VIEW.lock().unwrap().as_ref().unwrap(), &local_draw));
+        assert!(Arc::ptr_eq(RENDER_VIEW.lock().unwrap().as_ref().unwrap(), &local_draw));
+        drop(held);
+        reclaim_retired_views();
+        {
+            let _busy = RETIRED_VIEWS.lock().unwrap();
+            finish_deferred_clear();
+            assert!(DEFERRED_CLEAR.load(Ordering::Acquire));
+            m.menu_hidden = false;
+            assert!(!publish(p, &m, false));
+        }
+        {
+            let _busy = RENDER_VIEW.lock().unwrap();
+            finish_deferred_clear();
+            assert!(DEFERRED_CLEAR.load(Ordering::Acquire));
+        }
+        {
+            let _busy = VIEW.lock().unwrap();
+            finish_deferred_clear();
+            assert!(DEFERRED_CLEAR.load(Ordering::Acquire));
+        }
+        finish_deferred_clear();
+        assert!(!DEFERRED_CLEAR.load(Ordering::Acquire));
+        assert!(VIEW.lock().unwrap().is_none());
+        assert!(RENDER_VIEW.lock().unwrap().is_none());
+        reclaim_retired_views();
+        assert_eq!(Arc::strong_count(&local_draw), 2);
+        drop(local_draw);
+        reclaim_retired_views();
+        assert!(RETIRED_VIEWS.lock().unwrap().iter().all(Option::is_none));
+        assert!(publish(p, &m, false));
+        reset_publication();
+    }
+
     #[test]
     fn hidden_mode_publication_does_not_wait_for_cached_menu_or_depend_on_l_hold() {
         let _test = TEST.lock().unwrap();
@@ -104,12 +249,6 @@ mod publisher {
         publish_hud(&m, 2);
         assert_eq!(BATTLE_HUD.current().unwrap().1.as_ptr(), label.as_ptr());
         m.input(0, &p.menu_options);
-        publish_hud(&m, 2);
-        assert_eq!(BATTLE_HUD.current().unwrap().1.as_ptr(), label.as_ptr());
-        m.appearance.hide_battle_hud = true;
-        publish_hud(&m, 2);
-        assert!(BATTLE_HUD.current().is_none());
-        m.appearance.hide_battle_hud = false;
         publish_hud(&m, 2);
         assert_eq!(BATTLE_HUD.current().unwrap().1.as_ptr(), label.as_ptr());
         let next = MenuSelection::new(&p.menu_options);

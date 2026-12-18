@@ -90,18 +90,26 @@ pub(in crate::live) unsafe fn prepare_standalone_menu(
     // switch still needs scene updates when the menu or assistance is off.
     let menu_ready_go = observations::battle_menu_ready_go();
     refresh_master_match_lock(menu_ready_go);
-    if !menu_enabled {
-        return None;
-    }
     let training = game::is_training_mode();
     settings_menu::observe_scene(menu_ready_go, training);
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return None;
     }
+    let training_test_mode = kirby_assist_core::runtime::training_test::active(training);
+    if training_test_mode && enter_training_passthrough(controller, config, index) {
+        return None;
+    }
+    training::finish_passthrough(training_test_mode);
+    if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
+        return None;
+    }
+    if !menu_enabled {
+        return None;
+    }
     settings_menu::poll_maintenance();
     settings_menu::observe_menu_controller(Instant::now());
     let physical = trace(controller);
-    if TRAINING_PASSTHROUGH.load(Ordering::Acquire) || pass_monitor_chord(config, physical) {
+    if pass_monitor_chord(config, physical) {
         return None;
     }
     let consumed = {
@@ -144,16 +152,15 @@ pub(in crate::live) unsafe fn prepare_standalone_menu(
     controller::consume_menu_input(controller, consumed)
 }
 
-/// Enters the training passthrough mode for the admitted controller, returning `true` when the callback should stay a passthrough.
-/// Passes the copied physical input and configured layout to training handoff policy.
+/// Passes copied physical input to Training handoff policy without fighter admission.
 /// # Safety
-/// The admission must still refer to the current native controller callback.
-pub(super) unsafe fn enter_training_passthrough(admission: &MapperAdmission, index: i32) -> bool {
-    training::enter_passthrough(
-        trace(admission.controller),
-        index,
-        admission.config.control_layout,
-    )
+/// `controller` must be the validated, connected selected controller of this callback.
+pub(super) unsafe fn enter_training_passthrough(
+    controller: *mut controller::Controller,
+    config: &Config,
+    index: i32,
+) -> bool {
+    training::enter_passthrough(trace(controller), index, config.control_layout)
 }
 
 /// The classic monitor chord passes through untouched before D-pad Down can

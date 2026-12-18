@@ -2,31 +2,12 @@
 use super::*;
 use crate::fighters::fighter_tuning::*;
 
-pub(super) fn tuning_group(i: usize) -> &'static str {
-    match i {
-        GRAB_RANGE | GRAB_DODGE_LOOKAHEAD | GRAB_DODGE_PADDING | GRAB_DODGE_HEIGHT
-        | AUTO_GRAB_CLOSE => "Grab and dodge",
-        SHIELD_WARNING_X..=SHIELD_HOLD | SHIELD_SCAN_Y => "Shield",
-        TECH_HALF_WIDTH..=TECH_CEILING_PADDING => "Tech",
-        REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => "Reflect",
-        COUNTER_STARTUP..=COUNTER_HALF_DEPTH | COUNTER_AIM_AFTER_ACTIVATION => "Counter",
-        TILT_TURN_DOWN..=TILT_TURN_UP => "Tilts",
-        AUTO_SPACING_ENGAGEMENT_RANGE
-        | AUTO_SPACING_ENGAGEMENT_HEIGHT
-        | AUTO_SPACING_POKE
-        | AUTO_SPACING_AERIAL => "Spacing",
-        _ => "Movement",
-    }
-}
-
 #[derive(Clone, Copy)]
 enum Pick {
-    Category(Option<&'static str>),
     Setting(usize),
     Fighter(i32),
-    Layout(u16, u16, u16),
     Assignment(usize),
-    RestoreGroup,
+    RestoreSection(usize),
     Cancel,
 }
 
@@ -38,10 +19,6 @@ pub(super) struct Dropdown {
 impl MenuSelection {
     pub fn dropdown_title(&self) -> Option<&'static str> {
         self.dropdown.as_ref().map(|list| list.title)
-    }
-
-    pub fn category_name(&self) -> &'static str {
-        self.tuning_filter.unwrap_or("All settings")
     }
 
     pub fn command_labels(&self) -> Vec<String> {
@@ -63,19 +40,6 @@ impl MenuSelection {
         let mut rows = Vec::new();
         let mut cursor = 0;
         let title = match action {
-            "Category" => {
-                rows.push(("All settings".into(), Pick::Category(None)));
-                for i in 0..COUNT {
-                    let group = tuning_group(i);
-                    if self.setting_available(i) && !rows.iter().any(|(name, _)| name == group) {
-                        if self.tuning_filter == Some(group) {
-                            cursor = rows.len();
-                        }
-                        rows.push((group.into(), Pick::Category(Some(group))));
-                    }
-                }
-                "Category"
-            }
             "Modified settings" if self.tuning_page => {
                 for i in self.modified_settings() {
                     if self.tuning_row == i {
@@ -121,18 +85,6 @@ impl MenuSelection {
                 }
                 "Fighter"
             }
-            "Layout presets" => {
-                for (name, w, h, font) in [
-                    ("Compact", 620, 480, 15),
-                    ("Standard", 680, 560, 17),
-                    ("Handheld", 820, 620, 20),
-                    ("Wide editor", 1000, 600, 17),
-                    ("Large text", 960, 660, 23),
-                ] {
-                    rows.push((name.to_owned(), Pick::Layout(w, h, font)));
-                }
-                "Layout"
-            }
             "Assignments" => {
                 let Some(slot) = self.row.slot() else {
                     return false;
@@ -145,11 +97,12 @@ impl MenuSelection {
                 }
                 "Assignments"
             }
-            "Restore group" => {
+            "Restore section" if self.tuning_page => {
+                let Some(section) = self.selected_tuning_section() else { return false; };
                 rows.push(("Cancel".into(), Pick::Cancel));
                 rows.push((
-                    format!("Reset {}", self.category_name()),
-                    Pick::RestoreGroup,
+                    format!("Reset {}", Self::TUNING_SECTIONS[section]),
+                    Pick::RestoreSection(section),
                 ));
                 "Confirm reset"
             }
@@ -176,29 +129,12 @@ impl MenuSelection {
         self.menu_action_cursor = None;
         self.hold.reset();
         match list.rows.get(cursor).map(|row| row.1) {
-            Some(Pick::Category(group)) => {
-                self.tuning_filter = group;
-                self.tuning_row = self.tuning_visible_index(0);
-            }
             Some(Pick::Setting(i)) if self.tuning_page && self.setting_available(i) => {
-                if !self.tuning_visible(i) {
-                    self.tuning_filter = Some(tuning_group(i));
-                }
+                self.tuning_expanded |= 1 << Self::tuning_section_index(i);
                 self.tuning_row = i;
             }
             Some(Pick::Fighter(kind)) if self.browsing_without_fighter => {
                 self.fighter_request = Some(kind);
-            }
-            Some(Pick::Layout(width, height, text_size)) => {
-                self.previous_appearance = Some(self.appearance);
-                self.appearance = Appearance {
-                    width,
-                    height,
-                    text_size,
-                    scale: 100,
-                    ..self.appearance
-                };
-                self.appearance_status = Some("Unsaved appearance".into());
             }
             Some(Pick::Assignment(i)) => {
                 if let Some(slot) = self.row.slot() {
@@ -206,9 +142,9 @@ impl MenuSelection {
                     self.changed();
                 }
             }
-            Some(Pick::RestoreGroup) if self.tuning_page => {
+            Some(Pick::RestoreSection(section)) if self.tuning_page => {
                 for i in 0..COUNT {
-                    if self.tuning_visible(i) {
+                    if Self::tuning_section_index(i) == section && self.tuning_visible(i) {
                         self.tuning.0[i] = None;
                     }
                 }

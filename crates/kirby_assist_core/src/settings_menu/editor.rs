@@ -844,6 +844,19 @@ impl RecipeEditor {
         self.compact_steps
     }
 
+    pub(super) fn settings_focused(&self, key: (usize, usize)) -> bool {
+        !self.compact_steps && self.focused_field(key).is_some_and(|field| field_slot(field).is_none())
+    }
+
+    pub(super) fn can_jump_step(&self, key: (usize, usize), forward: bool) -> bool {
+        let Some(recipe) = self.recipes.get(&key) else { return false; };
+        match self.focused_field(key).and_then(field_slot) {
+            None => true,
+            Some(slot) if forward => slot + 1 < usize::from(recipe.sequence.len),
+            Some(slot) => slot > 0,
+        }
+    }
+
     pub fn focus_steps(&mut self, key: (usize, usize)) {
         if let Some(r) = self.recipes.get(&key) {
             self.compact_steps = !self.compact_steps;
@@ -953,45 +966,7 @@ impl RecipeEditor {
         self.fields_panel(key, editing)
     }
 
-    pub(super) fn step_list(&self, key: (usize, usize)) -> Option<super::RecipePanel> {
-        let recipe = self.recipes.get(&key)?;
-        let body = (0..usize::from(recipe.sequence.len))
-            .map(|i| format!("{:02}  {}", i + 1, action_name(recipe, i)))
-            .collect();
-        Some(super::RecipePanel {
-            body,
-            focus: self.focused_field(key).and_then(field_slot),
-            ..Default::default()
-        })
-    }
 
-    pub(super) fn fields_panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
-        let Some(r) = self.recipes.get(&key) else {
-            return super::RecipePanel::default();
-        };
-        let fs = fields(r);
-        let cursor = self.cursor.min(fs.len() - 1);
-        let mut panel = recipe_panel(
-            r,
-            &fs,
-            editing.then_some(fs[cursor]),
-            self.limited,
-            self.last_edit.as_deref(),
-        );
-        if editing && self.compact_steps && self.modal.is_none() {
-            let mut body = Vec::new();
-            let mut rows = Vec::new();
-            let mut focus = None;
-            for (i, (text, row)) in panel.body.into_iter().zip(panel.rows).enumerate() {
-                if matches!(row.field, Some(super::PanelField::Recipe(Field::Kind(_)))) {
-                    if panel.focus == Some(i) { focus = Some(body.len()); }
-                    body.push(text); rows.push(row);
-                }
-            }
-            panel.body = body; panel.rows = rows; panel.focus = focus;
-        }
-        panel
-    }
 }
 
 #[cfg(test)]

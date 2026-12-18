@@ -355,6 +355,21 @@ fn one_shield_hit_admits_one_ready_response_and_does_not_rearm_on_held_guard() {
 }
 
 #[test]
+fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
+    use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let mut runtime = Runtime::new();
+    let ready = native(context(GUARD_DAMAGE, 1.), true);
+    assert!(runtime.admit_hit(true, GUARD_DAMAGE, ready));
+    assert!(!runtime.admit_hit(true, GUARD_DAMAGE, ready));
+    let next = kirby_assist_core::policies::out_of_shield::Context {
+        object: ready.object + 1, ..ready
+    };
+    assert!(runtime.admit_hit(true, GUARD_DAMAGE, next));
+    assert!(!runtime.admit_hit(true, GUARD_DAMAGE, next));
+}
+
+#[test]
 fn only_imminent_contacts_can_renew_automatic_shield() {
     use kirby_assist_core::policies::autopilot_guard::IncomingAssessment::*;
     assert!(!WarningOnly { source: Some(2), requires_guard: true }.imminent(1.));

@@ -35,9 +35,14 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
     menu.tuning = loaded;
     menu.set_training_category(3);
+    menu.tuning_row = COUNT + crate::settings_menu::MenuSelection::tuning_section_index(AUTO_SPACING_ENGAGEMENT_HEIGHT);
+    menu.menu_hidden = false;
+    menu.input(crate::shared::native_input::MAPPER_L, &p);
+    menu.input(crate::shared::native_input::MAPPER_L | crate::settings_menu::MENU_STICK_CLICK, &p);
+    menu.input(crate::shared::native_input::MAPPER_L, &p);
     let panel = menu.recipe_panel(&p);
     assert!(panel.rows.iter().any(|row| matches!(&row.widget,
-        crate::settings_menu::PanelWidget::Meter { label, value, .. }
+        crate::settings_menu::PanelWidget::Choice { label, value }
         if label == "Spacing: estimated cross-axis coverage (units)" && value == "7.5 units *"
     )));
     let body = panel.body.join("\n");
@@ -171,6 +176,29 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
         assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
     }
 }
+#[test]
+fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_available() {
+    use crate::config::button_bindings::Mode;
+    use crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT;
+    for kind in -1..=PLAYABLE_KIND_COUNT {
+        for index in [CROUCH_RANGE, CROUCH_HEIGHT] {
+            assert_eq!(Tuning::visible(kind, index), Mode::IdleCrouch.supports(kind));
+        }
+        for index in COUNTER_STARTUP..=COUNTER_HALF_DEPTH {
+            assert_eq!(Tuning::visible(kind, index), crate::fighters::auto_counter::supports(kind));
+        }
+        assert_eq!(Tuning::visible(kind, COUNTER_AIM_AFTER_ACTIVATION),
+            crate::fighters::auto_counter::supports(kind));
+        for index in REFLECT_DEFAULT..=REFLECT_HALF_DEPTH {
+            assert_eq!(Tuning::visible(kind, index), crate::fighters::game_and_watch::supports(kind));
+        }
+        for index in [GRAB_RANGE, SHIELD_FORECAST, TECH_HALF_WIDTH,
+            AUTO_SPACING_POKE, AUTO_SPACING_AERIAL, AUTO_WALK_LEDGE_PERCENT] {
+            assert!(Tuning::visible(kind, index));
+        }
+    }
+}
+
 #[test]
 fn applied_values_change_manual_caps_without_changing_recipe_inputs() {
     let base = AssistSettings::default();

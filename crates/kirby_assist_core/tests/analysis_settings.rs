@@ -254,13 +254,19 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     let mut m = MenuSelection::new(&p);
     m.y_fighter_kind = 15;
     m.menu_hidden = false;
-    m.recipe_editing = true;
-    m.tuning_page = true;
-    m.row = MenuRow::FighterSettings;
+    m.set_training_category(3);
+    assert_eq!(m.row, MenuRow::FighterSettings);
     m.tuning_values = Tuning::values(AssistSettings {
         fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     });
+    let shield_section = MenuSelection::tuning_section_index(SHIELD_SCAN_Y);
+    m.tuning_row = COUNT + shield_section;
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L
+        | kirby_assist_core::settings_menu::MENU_STICK_CLICK, &p);
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
+    assert!(m.tuning_section_expanded(shield_section));
     m.tuning_row = SHIELD_SCAN_Y;
     let panel = m.recipe_panel(&p);
     assert!(
@@ -277,7 +283,7 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     );
     m.tuning_row = usize::MAX;
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
-    assert!(Tuning::visible(15, m.tuning_row));
+    assert!(m.tuning_rows().any(|row| row == m.tuning_row));
 }
 
 #[test]

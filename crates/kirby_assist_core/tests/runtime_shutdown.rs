@@ -18,6 +18,8 @@ use kirby_assist_core::runtime::session::SessionTicket;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_input::TechOutput;
 use kirby_assist_core::shared::timing::AnimationClock;
+#[path = "../../../src/live/fighters/kirby_followups.rs"]
+mod kirby_followups;
 #[path = "../../../src/live/session/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
@@ -815,13 +817,13 @@ fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_ticket
 fn rejected_followup_clears_only_its_output_and_keeps_session() {
     let mut state = callback_state::State::new();
     let ticket = state.update_match(true).unwrap();
-    state.combat.trip_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
-    state.combat.fair_output = ControllerOutput { requested: 2, owned: 2, ..ControllerOutput::NONE };
+    state.combat.kirby.trip_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    state.combat.kirby.fair_output = ControllerOutput { requested: 2, owned: 2, ..ControllerOutput::NONE };
     state.cancel_rejected_sequence(Owner::Trip);
-    assert_eq!(state.combat.trip_output, ControllerOutput::NONE);
-    assert_eq!(state.combat.fair_output.owned, 2);
+    assert_eq!(state.combat.kirby.trip_output, ControllerOutput::NONE);
+    assert_eq!(state.combat.kirby.fair_output.owned, 2);
     state.cancel_rejected_sequence(Owner::Fair);
-    assert_eq!(state.combat.fair_output, ControllerOutput::NONE);
+    assert_eq!(state.combat.kirby.fair_output, ControllerOutput::NONE);
     assert!(state.session_route.session.accepts(ticket));
 }
 
@@ -921,4 +923,23 @@ fn missing_sample_revokes_only_the_configured_controller() {
     assert!(STATE.lock().unwrap().presentation.menu_battle_active);
     poll(0, 0, 0);
     assert_clean(ticket);
+}
+
+#[test]
+fn same_object_fighter_kind_change_clears_kirby_state_and_proposals() {
+    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, YOSHI};
+    let mut state = callback_state::State::new();
+    let ticket = state.update_match(true).unwrap();
+    assert!(state.publish_reader_route(0, ticket, 7, KIRBY, Instant::now()));
+    state.combat.kirby.fair_followup = Some(Default::default());
+    state.combat.kirby.trip_followup = Some(Default::default());
+    state.combat.kirby.fair_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    state.combat.kirby.trip_output = state.combat.kirby.fair_output;
+    assert!(state.publish_reader_route(0, ticket, 7, YOSHI, Instant::now()));
+    assert!(state.combat.kirby.fair_followup.is_none());
+    assert!(state.combat.kirby.trip_followup.is_none());
+    assert_eq!(state.combat.kirby.fair_output, ControllerOutput::NONE);
+    assert_eq!(state.combat.kirby.trip_output, ControllerOutput::NONE);
+    assert_eq!(state.session_route.fighter_kind, Some(YOSHI));
+    assert!(state.session_route.session.accepts(ticket));
 }

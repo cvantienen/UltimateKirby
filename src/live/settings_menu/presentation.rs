@@ -208,20 +208,40 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
-unsafe fn page_strip(view: &Snapshot, scale: f32) {
-    let active = (view.training_category as usize).min(view.categories.len() - 1);
-    icon_label(&view.location, category_icon(active), scale, accent(view));
+unsafe fn page_strip(view: &Snapshot, scale: f32) -> ImVec2_c {
+    let active = view.training_category as usize;
     let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"Logs"];
-    let width = igGetContentRegionAvail().x;
-    let required = labels.iter().map(|label| measure_text(label, 0.0).x + 8.0 * scale)
-        .fold(0.0, f32::max) * labels.len() as f32;
     let compact = [c"Ldg", c"Btn", c"Ast", c"Ftr", c"UI", c"Log"];
-    draw_tabs(view, scale, 6, active, if width >= required { &labels } else { &compact });
+    let width = igGetContentRegionAvail().x;
+    let required = labels.iter().chain([c"Actions"].iter())
+        .map(|label| measure_text(label, 0.0).x + 8.0 * scale)
+        .fold(0.0, f32::max) * 7.0;
+    let labels = if width >= required { &labels } else { &compact };
+    let mut anchor = igGetCursorScreenPos();
+    let columns = if width >= igGetTextLineHeight() * 20.0 { 7 } else { 4 };
+    if igBeginTable(c"##bookmarks".as_ptr(), columns, ImGuiTableFlags_SizingStretchProp as _,
+        ImVec2_c { x: 0.0, y: 0.0 }, 0.0) {
+        for _ in 0..columns {
+            igTableSetupColumn(c"".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 1.0, 0);
+        }
+        for (index, label) in labels.iter().enumerate() {
+            if index % columns as usize == 0 { igTableNextRow(0 as _, 0.0); }
+            igTableNextColumn();
+            style::design::tab(label, active == index, scale, accent(view));
+        }
+        igTableNextColumn();
+        anchor = igGetCursorScreenPos();
+        style::design::tab(c"Actions", view.command_cursor.is_some(), scale, accent(view));
+        igEndTable();
+    }
+    anchor.y += igGetTextLineHeightWithSpacing() + 4.0 * scale;
+    anchor
 }
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     // Keep padding and controls proportional to the selected font, not just the display.
+    let _palette = palette::apply(view.appearance);
     let text_size = view.appearance.font_size(display.y);
     let scale = view.appearance.ui_scale(display.y);
     let gap = 4.0 * scale;
@@ -242,23 +262,20 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     } else if view.mode == 0 && view.focus.is_none() && !view.values.is_empty()
         && view.body.is_empty() && (view.training_category <= 1 || view.values.len() == 1)
     {
-        let content_width = (inside * 0.68 - 6.0 * scale).max(1.0);
         let rows: f32 = view.values.iter().map(|value|
-            value_row_height(value, content_width, scale) + 2.0 * scale).sum();
-        let actions = line * 2.0 + view.commands.iter().map(|label|
-            style::design::button_height(label, (inside * 0.32).max(1.0), scale) + 2.0 * scale).sum::<f32>();
+            value_row_height(value, inside, scale) + 2.0 * scale).sum();
         let status = view.status.as_ref().map_or(0.0, |status| measure_text(status, inside).y + 4.0 * scale);
-        height.min(rows.max(actions) + line * 3.0 + status + 24.0 * scale)
+        height.min(rows + line * 4.0 + status + 24.0 * scale)
     } else { height };
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
             let (r, g, b) = view.appearance.surface();
             color(r, g, b, view.appearance.opacity as f32 / 100.0)
         }),
-        (ImGuiCol_Border, color(0.40, 0.55, 0.70, 0.74)),
-        (ImGuiCol_Separator, color(0.40, 0.51, 0.65, 0.28)),
-        (ImGuiCol_Text, color(0.91, 0.94, 0.98, 1.0)),
-        (ImGuiCol_FrameBg, color(0.09, 0.10, 0.12, 1.0)),
+        (ImGuiCol_Border, palette::muted()),
+        (ImGuiCol_Separator, color(accent(view).x, accent(view).y, accent(view).z, 0.28)),
+        (ImGuiCol_Text, palette::text()),
+        (ImGuiCol_FrameBg, palette::surface(1.0)),
         (ImGuiCol_ChildBg, color(0.0, 0.0, 0.0, 0.0)),
         (ImGuiCol_PlotHistogram, accent(view)),
         (ImGuiCol_TableRowBgAlt, color(0.5, 0.5, 0.55, 0.06)),
@@ -318,7 +335,8 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
 unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
-    page_strip(view, scale);
+    let action_anchor = page_strip(view, scale);
+    icon_label(&view.location, category_icon(view.training_category as usize), scale, accent(view));
     igSeparator();
     if let Some(status) = &view.status {
         icon_label(status, MenuIcon::Save, scale, message_tint(status));
@@ -328,6 +346,9 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
     let controls = if measure_text(view.controls_strip, f32::MAX).x <= width {
         view.controls_strip
     } else if view.command_cursor.is_some() { c"R3 OK   L+Left Back" }
+    else if view.mode == 3 && view.focus.is_some_and(|focus| matches!(view.body_widgets.get(focus), Some(view::PanelWidget::Action { .. }))) {
+        c"R3 Expand/collapse"
+    } else if view.mode == 3 { c"R3 Actions" }
     else { c"L+D-pad   R3   ZL/ZR" };
     let footer = if igGetContentRegionAvail().y >= line * 5.0 { line + 4.0 * scale } else { 0.0 };
     if let Some(summary) = &view.summary {
@@ -345,27 +366,41 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
         igSeparator();
         style::design::inline_text(controls, width, palette::muted());
     }
+    if view.command_cursor.is_some() {
+        draw_commands(view, display, action_anchor, scale);
+    }
 }
 
 /// Keep the selected item in view while choosing its command.
-unsafe fn draw_commands(view: &Snapshot, scale: f32) {
-    section(view.dropdown.as_deref().unwrap_or(c"Actions"), accent(view));
-    section(&view.position, palette::muted());
-    if view.unsaved && view.status.is_none() { section(c"Unsaved", palette::warning()); }
-    if view.command_cursor.is_none() { igSetScrollY(0.0); }
-    for index in 0..view.commands.len() {
-        let label = &view.commands[index];
-        let focused = view.command_cursor == Some(index);
-        let start = igGetCursorScreenPos().y;
-        igPushID_Int(index as i32);
-        if view.dropdown.is_some() {
-            style::design::list_item(label, focused, scale, accent(view));
-        } else {
-            style::design::button(label, focused, scale, accent(view));
+unsafe fn draw_commands(view: &Snapshot, display: ImVec2_c, anchor: ImVec2_c, scale: f32) {
+    let line = igGetTextLineHeightWithSpacing();
+    let width = (line * 17.0).min(display.x - 12.0 * scale).max(1.0);
+    let height = (line * (view.commands.len() as f32 + 2.0))
+        .min(display.y * 0.62).max(line * 2.0);
+    let position = ImVec2_c {
+        x: anchor.x.min((display.x - width - 6.0 * scale).max(0.0)),
+        y: anchor.y.min((display.y - height - 6.0 * scale).max(0.0)),
+    };
+    igSetNextWindowPos(position, ImGuiCond_Always as _, ImVec2_c { x: 0.0, y: 0.0 });
+    igSetNextWindowSize(ImVec2_c { x: width, y: height }, ImGuiCond_Always as _);
+    igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(0.99));
+    if igBegin(c"##actions_dropdown".as_ptr(), std::ptr::null_mut(),
+        OVERLAY_FLAGS & !(ImGuiWindowFlags_AlwaysAutoResize as i32)) {
+        section(view.dropdown.as_deref().unwrap_or(c"Actions"), accent(view));
+        if begin_child(c"##commands" , ImVec2_c { x: 0.0, y: 0.0 }, true) {
+            for (index, label) in view.commands.iter().enumerate() {
+                let focused = view.command_cursor == Some(index);
+                let start = igGetCursorScreenPos().y;
+                igPushID_Int(index as i32);
+                style::design::list_item(label, focused, scale, accent(view));
+                igPopID();
+                if focused { keep_focus_visible(start); }
+            }
         }
-        igPopID();
-        if focused { keep_focus_visible(start); }
+        igEndChild();
     }
+    igEnd();
+    igPopStyleColor(1);
 }
 
 unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
@@ -401,14 +436,6 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
             }
         }
     }
-    let available = igGetContentRegionAvail();
-    let share = if view.dropdown.is_some() { 0.46 } else if view.command_cursor.is_some() { 0.39 } else { 0.32 };
-    let command_size = ImVec2_c { x: available.x * share, y: (pane_height - 4.0 * scale).max(1.0) };
-    if begin_child(c"##commands", command_size, true) {
-        draw_commands(view, scale);
-    }
-    igEndChild();
-    igSameLine(0.0, 6.0 * scale);
     if begin_child(c"##page_content", ImVec2_c { x: 0.0, y: (pane_height - 4.0 * scale).max(1.0) }, true) {
         if view.editor_workspace {
             draw_recipe_body(view, display, scale, igGetContentRegionAvail().y);
@@ -417,20 +444,6 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
         }
     }
     igEndChild();
-}
-
-unsafe fn draw_tabs(view: &Snapshot, scale: f32, columns: usize, active: usize, labels: &[&CStr]) {
-    if !igBeginTable(c"##tabs".as_ptr(), columns as i32, ImGuiTableFlags_SizingStretchProp as _,
-        ImVec2_c { x: 0.0, y: 0.0 }, 0.0) { return; }
-    for _ in 0..columns {
-        igTableSetupColumn(c"".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 1.0, 0);
-    }
-    for (i, label) in labels.iter().enumerate() {
-        if i % columns == 0 { igTableNextRow(0 as _, 0.0); }
-        igTableNextColumn();
-        style::design::tab(label, active == i, scale, accent(view));
-    }
-    igEndTable();
 }
 
 unsafe fn draw_page(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
@@ -774,9 +787,6 @@ unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32)
         Some(view::PanelWidget::Toggle { label, .. }) => {
             row_height = style::design::toggle_height(label, width);
         }
-        Some(view::PanelWidget::Meter { .. }) => {
-            row_height = style::design::meter_height();
-        }
         _ => {}
     }
     row_height
@@ -864,13 +874,6 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
                 }
                 Some(view::PanelWidget::Toggle { label, enabled }) => {
                     style::design::toggle(label, *enabled, width)
-                }
-                Some(view::PanelWidget::Meter {
-                    label,
-                    fraction,
-                    value,
-                }) => {
-                    style::design::meter(label, value, *fraction, accent(view));
                 }
                 _ => {
                     if let Some(details) = view.body_details.get(index) {

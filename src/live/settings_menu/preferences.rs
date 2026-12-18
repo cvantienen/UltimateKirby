@@ -67,7 +67,9 @@ pub(super) fn recover(path: &str) -> Result<(), String> {
         Err(error) if super::save::is_not_found(&error) => return Ok(()),
         Err(error) => return Err(error.to_string()),
     };
-    kirby_assist_core::central_config::parse(&source)?;
+    // Validate the same repairable source accepted by appearance saves, but
+    // restore its original bytes rather than silently replacing preferences.
+    kirby_assist_core::central_config::with_appearance(&source, Appearance::default())?;
     std::fs::rename(&rollback, path).map_err(|error| error.to_string())
 }
 

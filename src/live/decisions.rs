@@ -1,10 +1,10 @@
 //! Assistance evaluation consumes copied capture facts, never native accessors.
 use super::{
-    AutoGrabLimits, AutomaticFlags, Collected, CombatFacts, DamageFacts, DerivedTechFacts,
+    AutoGrabLimits, AutomaticFlags, Collected, DamageFacts, DerivedTechFacts,
     LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts,
     ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechConfig, TechObservation,
 };
-use crate::live::{kirby_followups, State, CONTROLLER_SAMPLE_LIFETIME};
+use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;

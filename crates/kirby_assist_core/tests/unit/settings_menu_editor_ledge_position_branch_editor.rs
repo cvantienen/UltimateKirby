@@ -51,6 +51,7 @@ fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
             .sequence,
         edited
     );
+    e.cursor = fields(&e.recipes[&key]).iter().position(|f| *f == Field::Kind(0)).unwrap();
     let panel = e.panel(key, true).body.join(" ");
     for label in [
         "Inward distance from ledge",

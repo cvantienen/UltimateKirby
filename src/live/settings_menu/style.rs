@@ -5,37 +5,39 @@ use imgui_api::bindings::*;
 #[path = "design.rs"]
 pub(super) mod design;
 
-// Keep status separate from focus.
+// The render-scoped copy never touches shared menu state or allocates.
 pub(super) mod palette {
     use super::{color, ImVec4_c};
-    pub(crate) fn surface(alpha: f32) -> ImVec4_c {
-        color(0.035, 0.052, 0.085, alpha)
+    use kirby_assist_core::settings_menu::{Appearance, ThemeScheme};
+    use std::cell::Cell;
+
+    thread_local! {
+        static CURRENT: Cell<ThemeScheme> = Cell::new(Appearance::default().scheme());
     }
-    pub(crate) fn text() -> ImVec4_c {
-        color(0.90, 0.93, 0.98, 1.0)
+
+    pub(crate) struct Scope(ThemeScheme);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            CURRENT.with(|current| current.set(self.0));
+        }
     }
-    pub(crate) fn muted() -> ImVec4_c {
-        color(0.66, 0.72, 0.82, 1.0)
+    pub(crate) fn apply(appearance: Appearance) -> Scope {
+        Scope(CURRENT.with(|current| current.replace(appearance.scheme())))
     }
+    fn tint(select: impl FnOnce(ThemeScheme) -> (f32, f32, f32), alpha: f32) -> ImVec4_c {
+        let (r, g, b) = CURRENT.with(|current| select(current.get()));
+        color(r, g, b, alpha)
+    }
+    pub(crate) fn surface(alpha: f32) -> ImVec4_c { tint(|scheme| scheme.surface, alpha) }
+    pub(crate) fn text() -> ImVec4_c { tint(|scheme| scheme.text, 1.0) }
+    pub(crate) fn muted() -> ImVec4_c { tint(|scheme| scheme.muted, 1.0) }
     #[cfg(test)]
-    pub(crate) fn focus() -> ImVec4_c {
-        color(1.0, 0.86, 0.92, 1.0)
-    }
-    pub(crate) fn value() -> ImVec4_c {
-        color(0.98, 0.79, 0.51, 1.0)
-    }
-    pub(crate) fn action() -> ImVec4_c {
-        color(0.80, 0.70, 1.0, 1.0)
-    }
-    pub(crate) fn success() -> ImVec4_c {
-        color(0.53, 0.89, 0.68, 1.0)
-    }
-    pub(crate) fn warning() -> ImVec4_c {
-        color(1.0, 0.74, 0.40, 1.0)
-    }
-    pub(crate) fn error() -> ImVec4_c {
-        color(1.0, 0.57, 0.59, 1.0)
-    }
+    pub(crate) fn focus() -> ImVec4_c { tint(|scheme| scheme.accent, 1.0) }
+    pub(crate) fn value() -> ImVec4_c { tint(|scheme| scheme.value, 1.0) }
+    pub(crate) fn action() -> ImVec4_c { tint(|scheme| scheme.accent, 1.0) }
+    pub(crate) fn success() -> ImVec4_c { tint(|scheme| scheme.success, 1.0) }
+    pub(crate) fn warning() -> ImVec4_c { tint(|scheme| scheme.warning, 1.0) }
+    pub(crate) fn error() -> ImVec4_c { tint(|scheme| scheme.error, 1.0) }
 }
 
 pub(crate) fn value_tint(enabled: Option<bool>, action: bool) -> ImVec4_c {

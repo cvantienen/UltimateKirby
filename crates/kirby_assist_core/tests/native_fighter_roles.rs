@@ -259,6 +259,29 @@ fn missing_manager_entry_cannot_turn_three_fighters_into_a_duel() {
 }
 
 #[test]
+fn duplicate_or_wrong_entry_actor_keeps_the_manager_roster_incomplete() {
+    for duplicate in [true, false] {
+        reset();
+        WORLD.with(|w| {
+            let mut w = w.borrow_mut();
+            for id in 1..=3 {
+                let entry = w.entry(id, id != 1);
+                w.actor(id, 6, entry, u32::MAX);
+            }
+            if duplicate {
+                w.current[2] = 2;
+            } else {
+                w.actors[2].entry = 1;
+            }
+        });
+        let (ids, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
+        assert_eq!(ids[..3], [Some(1), Some(2), None]);
+        assert_eq!(missing, 1);
+        assert!(unsafe { roster::fighter_ids() }.is_none());
+    }
+}
+
+#[test]
 fn olimars_pikmin_and_rosalinas_luma_are_not_fighter_roster_or_control_candidates() {
     reset();
     WORLD.with(|w| {

@@ -127,8 +127,8 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
         TRACE.with(|t| {
             let t = t.borrow();
             match category {
-                4 => assert!(t.widgets.contains(&"slider")),
-                _ => assert!(t.text.iter().any(|text| text.contains("Accent color"))),
+                4 => assert!(!t.widgets.contains(&"slider")),
+                _ => assert!(t.text.iter().any(|text| text.contains("Theme"))),
             }
             assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
         });
@@ -140,19 +140,19 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
 }
 
 #[test]
-fn numeric_meters_never_submit_nonfinite_geometry() {
-    for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 2.0] {
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            style::design::meter(c"Timing", c"Inherited", fraction, style::palette::success());
-        }
-        TRACE.with(|t| {
-            let t = t.borrow();
-            assert_eq!(t.rectangles, 0);
-            assert!(t.widgets.contains(&"slider"));
-            assert_eq!(t.colors, 0);
-        });
-    }
+fn cached_numeric_fields_render_text_without_sliders() {
+    let panel = kirby_assist_core::settings_menu::RecipePanel {
+        body: vec!["Timing: Inherited".into()],
+        rows: vec![kirby_assist_core::settings_menu::PanelRow {
+            widget: kirby_assist_core::settings_menu::PanelWidget::Meter {
+                label: "Timing".into(), value: "Inherited".into(), fraction: f32::NAN,
+            },
+            field: None,
+        }],
+        ..Default::default()
+    };
+    let widgets = view::panel_widgets(&panel, &[c"Timing: Inherited".to_owned()]).unwrap();
+    assert!(matches!(&widgets[0], view::PanelWidget::Choice { .. }));
 }
 
 #[test]
@@ -362,13 +362,22 @@ fn shared_fields_keep_source_names_states_and_selection_unchanged() {
 }
 
 #[test]
-fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
+fn fighter_settings_use_cached_choices_without_mutating_defaults() {
     use kirby_assist_core::fighters::fighter_tuning;
     use kirby_assist_core::fighters::fighter_tuning::Tuning;
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.tuning_page = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(3);
+    for section in 0..MenuSelection::TUNING_SECTIONS.len() {
+        if menu.tuning_section_available(section) {
+            menu.tuning_row = fighter_tuning::COUNT + section;
+            input(&mut menu, p, MAPPER_L, true);
+            input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+            input(&mut menu, p, MAPPER_L, true);
+        }
+    }
     let original = (
         menu.tuning.0,
         menu.tuning_values.0,
@@ -400,21 +409,8 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
                     assert_eq!(*enabled, expected == 1.0);
                     toggles += 1;
                 }
-                view::PanelWidget::Meter {
-                    label: cached,
-                    fraction,
-                    value,
-                } => {
-                    let (min, max, _) = Tuning::bounds(index);
+                view::PanelWidget::Choice { label: cached, value } => {
                     assert_eq!(cached.to_str().unwrap(), label);
-                    assert_eq!(
-                        *fraction,
-                        if max > min && expected.is_finite() {
-                            ((expected - min) / (max - min)).clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        }
-                    );
                     assert!(
                         source.ends_with(value.to_str().unwrap()),
                         "units and origin must remain visible"
@@ -424,7 +420,7 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
                 _ => panic!("unconverted fighter setting: {label}"),
             }
         }
-    assert!(numeric > 0 && toggles == 0);
+    assert!(numeric > 0, "no expanded numeric choices rendered; toggles={toggles}");
     assert_eq!(
         original,
         (
@@ -683,7 +679,6 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
                                 Some(view::PanelWidget::Choice { value, .. }) | Some(view::PanelWidget::Field { value, .. }) => value.as_c_str(),
                                 Some(view::PanelWidget::Action { label }) => label.as_c_str(),
                                 Some(view::PanelWidget::Toggle { enabled, .. }) => if *enabled { c"ON" } else { c"OFF" },
-                                Some(view::PanelWidget::Meter { value, .. }) => value.as_c_str(),
                                 _ => detail.value.as_c_str(),
                             };
                             let (_, _, y, h) = t

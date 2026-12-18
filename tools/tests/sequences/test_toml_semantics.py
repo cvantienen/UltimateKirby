@@ -22,6 +22,8 @@ def test_frozen_bytes_and_exact_owner_are_sent_to_runtime(monkeypatch):
     command, options = observed[0]
     assert command[-3:] == ['--toml', '--owner', 'kirby']
     assert '--offline' in command and '+stable' in command
+    assert command[command.index('--bin') + 1] == 'validate_sequences'
+    assert '--example' not in command
     assert options['input'] == raw
     assert options['cwd'] == validation.PROJECT_ROOT
     assert options['capture_output'] is True

@@ -26,6 +26,36 @@ fn run_menu_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str)
 }
 
 #[test]
+fn assistance_and_tuning_pages_keep_fighter_adapters_local() {
+    use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MR_GAME_AND_WATCH, PLAYABLE_KIND_COUNT};
+    use crate::fighters::fighter_tuning::{CROUCH_RANGE, COUNTER_STARTUP, REFLECT_STARTUP};
+    let presets = MenuPresets::EMPTY;
+    for kind in -1..=PLAYABLE_KIND_COUNT {
+        let mut menu = MenuSelection::new(&presets);
+        menu.y_fighter_kind = kind;
+        menu.tuning.set("reflect_default", "true").unwrap();
+        menu.tuning.set("counter_aim_after_activation", "true").unwrap();
+        menu.tuning.set("crouch_range", "100").unwrap();
+        menu.show_modes();
+        for row in [MenuRow::IdleCrouch, MenuRow::ComboAssist] {
+            assert_eq!(menu.row_visible(row), kind == KIRBY, "{kind}: {row:?}");
+        }
+        for row in [MenuRow::AutoCounter, MenuRow::CounterAim] {
+            assert_eq!(menu.row_visible(row), kind == LUCINA, "{kind}: {row:?}");
+        }
+        assert_eq!(menu.row_visible(MenuRow::AutoReflect), kind == MR_GAME_AND_WATCH);
+        for row in [MenuRow::AutoSpacing, MenuRow::TiltTurn, MenuRow::AutoShield,
+            MenuRow::AutoTech, MenuRow::GrabDodge, MenuRow::OutOfShield, MenuRow::AutoWalk] {
+            assert!(menu.row_visible(row), "{kind}: {row:?}");
+        }
+        menu.set_training_category(3);
+        assert_eq!(menu.tuning_visible(CROUCH_RANGE), kind == KIRBY);
+        assert_eq!(menu.tuning_visible(COUNTER_STARTUP), kind == LUCINA);
+        assert_eq!(menu.tuning_visible(REFLECT_STARTUP), kind == MR_GAME_AND_WATCH);
+    }
+}
+
+#[test]
 fn holding_r3_never_opens_a_page_picker_or_repeats_an_inline_action() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
@@ -40,7 +70,8 @@ fn holding_r3_never_opens_a_page_picker_or_repeats_an_inline_action() {
         assert!(!menu.tuning_save_requested);
     }
     menu.input(MAPPER_L, &presets);
-    assert_eq!(menu.menu_action_cursor, Some(0));
+    assert!(menu.menu_action_cursor.is_none());
+    assert!(menu.tuning_section_expanded(menu.selected_tuning_section().unwrap()));
     menu.input(MAPPER_L | MAPPER_ZR, &presets);
     assert_eq!(menu.training_category, 4);
     assert!(menu.menu_action_cursor.is_none());
@@ -132,6 +163,11 @@ fn r3_confirms_only_on_release_and_gameplay_buttons_pass_through() {
     let mut menu = MenuSelection::new(&presets);
     menu.menu_hidden = false;
     menu.set_training_category(3);
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | DPAD_DOWN, &presets);
+    menu.input(MAPPER_L, &presets);
     tap_menu(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
     menu.input(MAPPER_L, &presets);
     for key in [MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y, MAPPER_R] {
@@ -601,6 +637,10 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
     m.open_category(3);
     assert!(m.tuning_page && !m.recipe_editing);
     assert!(!m.ledge_held(MAPPER_L));
+    m.input(MAPPER_L | MENU_STICK_CLICK, &profile.menu_options);
+    m.input(MAPPER_L, &profile.menu_options);
+    m.input(MAPPER_L | DPAD_DOWN, &profile.menu_options);
+    m.input(MAPPER_L, &profile.menu_options);
     m.input(
         MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT,
         &profile.menu_options,
@@ -840,6 +880,7 @@ fn assistance_toggle_page_and_numeric_page_are_separate_and_saveable() {
             assert!(menu.tuning_visible(i));
         }
     }
+    menu.tuning_expanded = u8::MAX;
     let panel = menu.recipe_panel(&presets);
     assert!(!panel
         .rows
@@ -857,6 +898,7 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
     menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_category(3);
+    menu.tuning_expanded = 1 << MenuSelection::tuning_section_index(crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE);
     menu.tuning_row = crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE;
     let (_, _, step) = crate::fighters::fighter_tuning::Tuning::bounds(
         crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE,
@@ -905,14 +947,12 @@ fn fighter_settings_navigation_wraps_visible_rows() {
     menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_category(3);
-    let visible = (0..crate::fighters::fighter_tuning::COUNT)
-        .filter(|row| menu.tuning_visible(*row))
-        .collect::<Vec<_>>();
+    let visible = menu.tuning_rows().collect::<Vec<_>>();
     let first = visible[0];
     let last = *visible.last().unwrap();
     menu.tuning_row = last;
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets);
-    assert!(menu.tuning_visible(menu.tuning_row));
+    assert_eq!(menu.tuning_row, first);
     assert!(menu.tuning_page && menu.dropdown_title().is_none());
 
     menu.tuning_row = first;
@@ -948,14 +988,21 @@ fn fighter_page_covers_all_available_settings_once() {
         let mut m = MenuSelection::new(&presets);
         m.y_fighter_kind = kind;
         m.set_training_category(3);
-        let expected = (0..crate::fighters::fighter_tuning::COUNT + 2)
+        m.tuning_expanded = u8::MAX;
+        let expected = (0..crate::fighters::fighter_tuning::COUNT)
             .filter(|i| m.tuning_visible(*i))
             .collect::<Vec<_>>();
         let panel = m.recipe_panel(&presets);
-        assert_eq!(panel.body.len(), expected.len());
+        let fields = panel.rows.iter().filter_map(|row| match row.field {
+            Some(PanelField::Tuning(i)) => Some(i), _ => None,
+        }).collect::<Vec<_>>();
+        let mut sorted_fields = fields.clone();
+        sorted_fields.sort_unstable();
+        assert_eq!(sorted_fields, expected);
+        assert!(panel.rows.iter().all(|row| !matches!(row.widget, PanelWidget::Meter { .. })));
         let mut seen = Vec::new();
-        for _ in 0..expected.len() {
-            seen.push(m.tuning_row);
+        for _ in 0..m.tuning_rows().count() {
+            if m.tuning_row < crate::fighters::fighter_tuning::COUNT { seen.push(m.tuning_row); }
             m.tuning_row = m.next_tuning_row(true);
         }
         seen.sort_unstable();
@@ -973,7 +1020,9 @@ fn fighter_settings_are_continuous_and_editable_outside_training() {
     m.open_category(3);
     m.menu_hidden = false;
     m.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
-    m.input_with_editing(0, &presets, false);
+    m.input_with_editing(MAPPER_L, &presets, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, false);
+    m.input_with_editing(MAPPER_L, &presets, false);
     let original = m.tuning_row;
     m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
     assert_ne!(m.tuning_row, original);
@@ -1012,13 +1061,15 @@ fn fighter_settings_navigation_refreshes_focus_and_edits_selected_value() {
     menu.set_training_category(3);
     menu.menu_hidden = false;
     menu.input(MAPPER_L, &p);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input(MAPPER_L, &p);
     let first = menu.tuning_row;
     let content = menu.content_revision;
     menu.input(MAPPER_L | MAPPER_DPAD_DOWN, &p);
     assert_ne!(menu.tuning_row, first);
     assert!(menu.content_revision > content);
     let panel = menu.recipe_panel(&p);
-    assert!(panel.body[panel.focus.unwrap()].starts_with('>'));
+    assert_eq!(panel.rows[panel.focus.unwrap()].field, Some(PanelField::Tuning(menu.tuning_row)));
     menu.input(MAPPER_L, &p);
     menu.input(MAPPER_L | DPAD_RIGHT, &p);
     assert!(menu.tuning.0[menu.tuning_row].is_some());
@@ -1064,6 +1115,10 @@ fn navigating_during_a_click_cannot_confirm_a_different_command() {
     menu.menu_hidden = false;
     menu.set_training_category(3);
     menu.input(0, &p);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    menu.input(MAPPER_L, &p);
+    menu.input(MAPPER_L | DPAD_DOWN, &p);
+    menu.input(MAPPER_L, &p);
     menu.input(MAPPER_L | MENU_STICK_CLICK, &p);
     menu.input(MAPPER_L, &p);
     assert_eq!(menu.menu_action_cursor, Some(0));

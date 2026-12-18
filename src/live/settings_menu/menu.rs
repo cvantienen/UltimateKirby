@@ -241,23 +241,6 @@ pub(super) fn clear() {
     DEFERRED_CLEAR.store(true, Ordering::Release);
     finish_deferred_clear();
 }
-/// Acquires the UI/save gate and frees an invalidated snapshot without blocking.
-pub(super) fn finish_deferred_clear() {
-    if !DEFERRED_CLEAR.load(Ordering::Acquire) {
-        return;
-    }
-    let Some(_save_gate) = super::save::try_ui_edit() else {
-        return;
-    };
-    // Use the renderer's lock order and leave cleanup pending on contention.
-    if let (Ok(mut retained), Ok(mut published)) = (RENDER_VIEW.try_lock(), VIEW.try_lock()) {
-        let old = (retained.take(), published.take());
-        DEFERRED_CLEAR.store(false, Ordering::Release);
-        drop(published);
-        drop(retained);
-        drop(old);
-    }
-}
 
 include!("publish.rs");
 
@@ -402,6 +385,8 @@ pub(super) fn install() {
             super::preferences::worker_available();
             loop {
                 std::thread::sleep(Duration::from_millis(16));
+                reclaim_retired_views();
+                finish_deferred_clear();
                 super::preferences::process_pending();
                 diagnostics::refresh_recording_report();
                 unsafe {

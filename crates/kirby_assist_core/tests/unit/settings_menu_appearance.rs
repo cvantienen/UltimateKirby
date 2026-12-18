@@ -23,6 +23,40 @@ fn damaged_preferences_are_clamped_and_unknown_extensions_ignored() {
 }
 
 #[test]
+fn theme_selection_updates_the_displayed_name_and_full_scheme() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    m.menu_hidden = false;
+    m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    m.appearance_row = 0;
+    let first = m.appearance.scheme();
+    m.adjust_appearance(true);
+    let next = m.appearance.scheme();
+    assert!(matches!(&m.appearance_panel().rows[0].widget,
+        PanelWidget::Choice { value, .. } if value == "Monokai"));
+    assert_ne!(first.surface, next.surface);
+    assert_ne!(first.accent, next.accent);
+    assert_ne!(first.muted, next.muted);
+    let saved = Appearance::parse(&m.appearance.to_toml().unwrap()).unwrap();
+    assert_eq!(saved, m.appearance);
+}
+
+#[test]
+fn clamped_appearance_adjustment_preserves_the_last_useful_undo() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    m.menu_hidden = false;
+    m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    m.appearance_row = 3;
+    m.appearance.width = 260;
+    m.adjust_appearance(false);
+    let previous = m.previous_appearance;
+    m.adjust_appearance(false);
+    assert_eq!(m.previous_appearance, previous);
+    assert_eq!(m.appearance.width, 240);
+}
+
+#[test]
 fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     let p = MenuPresets::default();
     let mut m = MenuSelection::new(&p);
@@ -103,9 +137,8 @@ fn panel_size_remains_independent_of_font_and_inside_screen() {
             }
         }
     }
-    let legacy = Appearance::parse("compact=true\ntheme=2").unwrap();
-    assert_eq!(legacy.theme, 2);
-    assert!(!legacy.to_toml().unwrap().contains("compact"));
+    assert!(Appearance::parse("compact=true\ntheme=2").is_err());
+    assert!(Appearance::parse("hide_battle_hud=true").is_err());
 }
 
 #[test]

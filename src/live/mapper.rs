@@ -92,7 +92,9 @@ pub(super) unsafe fn prepare_poll(
     };
     let training_mode = game::is_training_mode();
     let training_test_mode = training_test::active(training_mode);
-    if training_test_mode && admission::enter_training_passthrough(&admission, index) {
+    if training_test_mode
+        && admission::enter_training_passthrough(admission.controller, admission.config, index)
+    {
         return Poll::Pass;
     }
     training::finish_passthrough(training_test_mode);

@@ -1,4 +1,52 @@
 //! Exercise the production Training handoff with host-only state and menu stubs.
+#![allow(dead_code)]
+use std::{ffi::c_void, sync::OnceLock};
+use kirby_assist_core::live_input::LiveConfig as Config;
+use kirby_assist_core::runtime::session::SessionTicket;
+#[path = "../../../src/game_reader/controller.rs"]
+mod controller;
+use controller::{selected_controller, trace, ControllerRestore};
+static CONFIG: OnceLock<Box<Config>> = OnceLock::new();
+static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
+
+mod game {
+    pub fn is_training_mode() -> bool { super::TRAINING_MODE.load(super::Ordering::Relaxed) }
+    pub struct Sample { pub local: u32 }
+    pub struct Fighter { pub id: u32, pub kind: i32 }
+    impl Fighter { pub fn has_combat_state(&self) -> bool { false } }
+    impl Sample {
+        pub fn fighter(&self, _: u32, _: super::Instant) -> Option<Fighter> { None }
+    }
+    pub fn with_current<T>(_: impl FnOnce(&Sample, super::Instant) -> T) -> Option<T> {
+        panic!("standalone fallback must not query combat admission")
+    }
+}
+mod observations { pub fn battle_menu_ready_go() -> Option<bool> { Some(true) } }
+mod runtime {
+    pub fn suspend_participation() {}
+    pub fn admit_selected_route(_: i32) -> bool { false }
+}
+fn refresh_master_match_lock(_: Option<bool>) {}
+fn live_match_ticket() -> Option<SessionTicket> { None }
+static TRAINING_MODE: AtomicBool = AtomicBool::new(true);
+#[path = "../../../src/live"]
+mod live {
+    use super::*;
+    #[path = "mapper"]
+    pub mod mapper {
+        pub fn startup_systems(_: &crate::Config) -> (bool, bool, bool, bool, bool) {
+            (true, true, true, false, false)
+        }
+        mod physical_menu {
+            pub fn local_route_current(_: &crate::State, _: i32) -> bool { false }
+            pub fn track_menu_battle(_: &mut crate::State, _: i32, _: bool, _: Option<bool>) {}
+        }
+        pub mod admission;
+        pub unsafe fn standalone(wrapper: *mut crate::c_void, index: i32) -> Option<crate::ControllerRestore> {
+            admission::prepare_standalone_menu(wrapper, index)
+        }
+    }
+}
 use kirby_assist_core::manual_controls::DPAD_UP;
 use kirby_assist_core::shared::native_input::ButtonTrace;
 use kirby_assist_core::shared::native_input::ControlLayout;
@@ -21,6 +69,21 @@ mod settings_menu {
     use super::*;
 
     pub fn observe_menu_controller(_: Instant) {}
+    pub fn observe_scene(_: Option<bool>, _: bool) {}
+    pub fn poll_maintenance() {}
+    pub fn monitor_chord(buttons: u32) -> bool {
+        kirby_assist_core::settings_menu::monitor_chord(buttons)
+    }
+    #[derive(Default)]
+    pub struct MenuInput {
+        pub fighter_kind: Option<i32>,
+        pub buttons: u32,
+    }
+    impl MenuInput {
+        pub fn from_controller(_: &Config, buttons: u32, _: bool) -> Self {
+            Self { buttons, ..Default::default() }
+        }
+    }
 
     #[derive(Default)]
     pub struct SettingsMenu {
@@ -28,9 +91,20 @@ mod settings_menu {
         pub displayed: std::cell::Cell<Option<bool>>,
         pub resumed: usize,
         pub opened: usize,
+        pub consumed: u32,
+        pub builtin_consumed: u32,
+        pub inputs: usize,
     }
 
     impl SettingsMenu {
+        pub fn input(&mut self, input: MenuInput) {
+            self.inputs += 1;
+            self.consumed = input.buttons;
+        }
+        pub fn input_retained_presentation(&mut self, input: MenuInput) -> u32 {
+            self.input(input);
+            self.consumed
+        }
         pub fn observe_passthrough(&mut self, buttons: u32, layout: ControlLayout) {
             self.observations.push((buttons, layout));
         }
@@ -54,6 +128,7 @@ struct State {
 }
 struct SessionRouteState {
     mapping_index: Option<i32>,
+    fighter_kind: Option<i32>,
 }
 struct DeliveryState {
     raw_tick: i64,
@@ -65,6 +140,7 @@ struct DeliveryState {
 struct PresentationState {
     settings_menu: Option<settings_menu::SettingsMenu>,
     menu_battle_active: bool,
+    menu_fighter_kind: Option<i32>,
 }
 
 impl State {
@@ -72,6 +148,7 @@ impl State {
         Self {
             session_route: SessionRouteState {
                 mapping_index: None,
+                fighter_kind: None,
             },
             delivery: DeliveryState {
                 raw_tick: 0,
@@ -83,9 +160,13 @@ impl State {
             presentation: PresentationState {
                 settings_menu: None,
                 menu_battle_active: true,
+                menu_fighter_kind: Some(6),
             },
             cancellations: 0,
         }
+    }
+    fn publish_reader_route(&mut self, _: i32, _: SessionTicket, _: u32, _: i32, _: Instant) -> bool {
+        panic!("standalone fallback must not publish a combat route")
     }
     fn cancel(&mut self) {
         self.cancellations += 1;
@@ -98,9 +179,93 @@ static STATE: Mutex<State> = Mutex::new(State::new());
 mod training;
 
 fn reset() {
+    CONFIG.get_or_init(|| Box::new(Config::default()));
+    TRAINING_MODE.store(true, Ordering::Relaxed);
+    RUNTIME_ENABLED.store(true, Ordering::Relaxed);
     TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
     TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
     *STATE.lock().unwrap() = State::new();
+}
+
+#[repr(C)]
+struct Wrapper {
+    prefix: [u8; 0x10],
+    controller: *mut controller::Controller,
+}
+
+#[test]
+fn fallback_hands_off_first_training_shortcut_without_a_fighter_or_report_mutation() {
+    use kirby_assist_core::shared::native_input::*;
+    let _guard = SERIAL.lock().unwrap();
+    for shortcut in [MAPPER_ZL | MAPPER_DPAD_UP, MAPPER_PLUS | MAPPER_DPAD_DOWN] {
+        reset();
+        let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+        native.connected = 1;
+        native.current_buttons = shortcut | MAPPER_A | MAPPER_L;
+        native.previous_buttons = MAPPER_A;
+        native.just_down = shortcut | MAPPER_L;
+        native.just_release = MAPPER_B;
+        native.left_stick_x = 0.4;
+        native.left_stick_y = -0.8;
+        native.right_stick_x = -0.3;
+        native.right_stick_y = 0.7;
+        native.left_trigger = 0.65;
+        native.right_trigger = 0.9;
+        native.autorepeat = [11, 22, 33];
+        let physical = unsafe { trace(&native) };
+        let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
+        assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+        assert!(TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+        assert_eq!(unsafe { trace(&native) }, physical);
+        assert_eq!([native.left_stick_x, native.left_stick_y, native.right_stick_x, native.right_stick_y], [0.4, -0.8, -0.3, 0.7]);
+        assert_eq!([native.left_trigger, native.right_trigger], [0.65, 0.9]);
+        assert_eq!(native.autorepeat, [11, 22, 33]);
+        {
+            let state = STATE.lock().unwrap();
+            assert_eq!(state.cancellations, 1);
+            let menu = state.presentation.settings_menu.as_ref().unwrap();
+            assert_eq!(menu.inputs, 0, "first shortcut must never reach menu input");
+            assert_eq!(menu.observations[0].0, physical.held);
+        }
+        native.current_buttons = 0;
+        native.just_down = 0;
+        let modal = TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed);
+        if modal {
+            assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+            assert_eq!(STATE.lock().unwrap().presentation.settings_menu.as_ref().unwrap().inputs, 0);
+            native.current_buttons = MAPPER_MINUS;
+            native.just_down = MAPPER_MINUS;
+        }
+        let released = unsafe { trace(&native) };
+        if let Some(saved) = unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) } {
+            unsafe { saved.restore() };
+        }
+        assert_eq!(unsafe { trace(&native) }, released);
+        assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+        let state = STATE.lock().unwrap();
+        let menu = state.presentation.settings_menu.as_ref().unwrap();
+        assert_eq!((menu.resumed, menu.opened), if modal { (0, 1) } else { (1, 0) });
+        assert_eq!(menu.inputs, 1);
+    }
+}
+
+#[test]
+fn fallback_rejects_other_or_disconnected_pads_without_clearing_training_handoff() {
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    TRAINING_PASSTHROUGH.store(true, Ordering::Relaxed);
+    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+    native.current_buttons = MAPPER_PLUS;
+    native.just_down = MAPPER_PLUS;
+    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
+    for (npad, connected, index) in [(0, 0, 0), (1, 1, 1), (0, 1, -1)] {
+        native.npad = npad;
+        native.connected = connected;
+        wrapper.controller = &mut native;
+        assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), index) }.is_none());
+        assert!(TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+        assert!(STATE.lock().unwrap().presentation.settings_menu.is_none());
+    }
 }
 
 #[test]

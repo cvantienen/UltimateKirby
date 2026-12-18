@@ -124,8 +124,8 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     let revision = selection.revision;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(
-        matches!(&snapshot.body_widgets[1], PanelWidget::Meter { fraction, value, .. }
-        if *fraction == 1.0 && value.to_bytes() == b"200%")
+        matches!(&snapshot.body_widgets[1], PanelWidget::Choice { value, .. }
+        if value.to_bytes() == b"200%")
     );
     assert!(matches!(
         snapshot.body_widgets[12],
@@ -145,19 +145,19 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
 }
 
 #[test]
-fn tuning_widgets_bound_invalid_and_out_of_range_meter_values() {
-    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
-    let profile = profiles.profile(0).unwrap();
-    let mut selection = MenuSelection::new(&profile.menu_options);
-    selection.menu_hidden = false;
-    selection.tuning_page = true;
-    let index = 0;
-    for (value, expected) in [(f32::NAN, 0.0), (f32::INFINITY, 0.0), (f32::MAX, 1.0), (-f32::MAX, 0.0)] {
-        selection.tuning.0[index] = Some(value);
-        let snapshot = build(profile, &selection, false, 0).unwrap();
-        assert!(matches!(snapshot.body_widgets[0], PanelWidget::Meter { fraction, .. } if fraction == expected));
-    }
-    assert!(build(profile, &selection, false, 0).is_ok());
+fn numeric_widgets_keep_text_without_native_slider_state() {
+    let panel = RecipePanel {
+        body: vec!["Timing: Inherited".into()],
+        rows: vec![kirby_assist_core::settings_menu::PanelRow {
+            field: None,
+            widget: kirby_assist_core::settings_menu::PanelWidget::Meter {
+                label: "Timing".into(), value: "Inherited".into(), fraction: f32::NAN,
+            },
+        }],
+        ..Default::default()
+    };
+    let widgets = panel_widgets(&panel, &[c"Timing: Inherited".to_owned()]).unwrap();
+    assert!(matches!(&widgets[0], PanelWidget::Choice { value, .. } if value.to_bytes() == b"Inherited"));
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn structured_chrome_keeps_source_owned_names_paths_and_controller_chords() {
 }
 
 #[test]
-fn focused_pages_disclose_row_count_without_hiding_settings() {
+fn focused_pages_keep_location_and_selected_widgets_without_duplicate_navigation() {
     let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(6).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
@@ -207,10 +207,12 @@ fn focused_pages_disclose_row_count_without_hiding_settings() {
     let count = snapshot.body.len();
     let focus = snapshot.focus.unwrap();
     assert!(count > 0);
-    assert!(snapshot.position.to_str().unwrap() == format!("{} / {}", focus + 1, count));
+    assert!(focus < count);
+    assert!(snapshot.location.to_str().unwrap().contains("Fighter settings"));
     assert_eq!(snapshot.body_widgets.len(), count);
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let appearance = build(profile, &selection, false, 0).unwrap();
     assert_eq!(appearance.body.len(), MenuSelection::APPEARANCE_ROWS);
-    assert!(appearance.position.to_str().unwrap().ends_with("/ 14"));
+    assert!(appearance.focus.is_some_and(|focus| focus < appearance.body.len()));
+    assert!(appearance.location.to_str().unwrap().contains("Appearance"));
 }

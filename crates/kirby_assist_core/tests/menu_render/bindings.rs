@@ -504,6 +504,8 @@ pub mod bindings {
         let mut open = false;
         record(|t| {
             t.begins += 1;
+            t.windows.push((t.window_size, t.position));
+            t.window_bounds.push((t.window_size, t.position));
             t.regions.push(Region {
                 name: CStr::from_ptr(name).to_str().unwrap().into(),
                 width: if t.window_size[0] > 0.0 {
@@ -526,6 +528,11 @@ pub mod bindings {
     pub unsafe fn igEnd() {
         record(|t| {
             t.ends += 1;
+            t.windows.pop();
+            if let Some((size, position)) = t.windows.last().copied() {
+                t.window_size = size;
+                t.position = position;
+            }
             if let Some(r) = t.regions.pop() {
                 r.check_cursor_boundary();
                 t.finished.push(r);

@@ -48,6 +48,35 @@ fn distant_shielded_and_unknown_targets_do_not_move_or_attack() {
 }
 
 #[test]
+fn spacing_rejects_noncombat_and_unknown_target_observations() {
+    let c = GameplayContext { walk_stick: Some(0.7), safe_ground: [true; 2], ..context() };
+    for target in [
+        Opponent { status: status::DEAD, ..enemy() },
+        Opponent { status: status::REBIRTH, ..enemy() },
+        Opponent { status: status::CAPTURE_WAIT, ..enemy() },
+        Opponent { status: -1, ..enemy() },
+        Opponent { situation: -1, ..enemy() },
+        Opponent { motion: Some(crate::shared::observations::gameplay::MotionTiming {
+            kind: 1, frame: 1., rate: f32::NAN, remaining: None,
+        }), ..enemy() },
+        Opponent { motion: Some(crate::shared::observations::gameplay::MotionTiming {
+            kind: 1, frame: 1., rate: -1., remaining: None,
+        }), ..enemy() },
+    ] {
+        assert_eq!(Spacing::default().sample(1, true, config(), c, Some(target)), Output::default());
+        assert!(!in_retreat_range(config(), c, target));
+        let mut spacing = Spacing::default();
+        assert!(spacing.sample(1, true, config(), c, Some(enemy())).attack);
+        spacing.mapped(1);
+        assert_eq!(spacing.sample(2, true, config(), c, Some(target)), release_output());
+    }
+    let stationary = Opponent { motion: Some(crate::shared::observations::gameplay::MotionTiming {
+        kind: 1, frame: 1., rate: 0., remaining: None,
+    }), ..enemy() };
+    assert!(Spacing::default().sample(1, true, config(), c, Some(stationary)).attack);
+}
+
+#[test]
 fn mapped_attack_requires_a_release_and_native_progress_before_rearming() {
     let mut runtime = Runtime::new();
     runtime.evaluate(1, config(), context(), Some(enemy()));

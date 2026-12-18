@@ -235,9 +235,7 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     m.show();
     m.input(0, &p);
     m.set_training_category(3);
-    let visible = (0..crate::fighters::fighter_tuning::COUNT)
-        .filter(|i| m.tuning_visible(*i))
-        .collect::<Vec<_>>();
+    let visible = m.tuning_rows().collect::<Vec<_>>();
     m.tuning_row = visible[0];
     assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
     let with_r = m.tuning_row;
@@ -255,7 +253,67 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
         m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     assert_ne!(m.tuning_row, once);
-    assert!(m.tuning_visible(m.tuning_row));
+    assert!(m.tuning_rows().any(|row| row == m.tuning_row));
+}
+
+#[test]
+fn fighter_sections_toggle_on_release_and_preserve_focus_across_pages() {
+    use crate::fighters::fighter_tuning::COUNT;
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.open_category(3);
+    m.input(MAPPER_L, &p);
+    let header = m.tuning_row;
+    let section = header - COUNT;
+    let collapsed = m.tuning_rows().count();
+    let revision = m.recipe_revision;
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    assert_eq!(m.recipe_revision, revision, "headers never edit fighter tuning");
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    assert!(!m.tuning_section_expanded(section));
+    m.input(MAPPER_L, &p);
+    assert!(m.tuning_section_expanded(section));
+    assert!(m.menu_action_cursor.is_none());
+    assert!(m.tuning_rows().count() > collapsed);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    let field = m.tuning_row;
+    assert!(field < COUNT);
+    m.set_training_category(2);
+    m.set_training_category(3);
+    assert_eq!(m.tuning_row, field);
+    m.tuning_row = header;
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
+    assert!(!m.tuning_section_expanded(section));
+    assert_eq!(m.tuning_rows().count(), collapsed);
+    assert_eq!(m.recipe_revision, revision);
+}
+
+#[test]
+fn modified_setting_jump_opens_section_and_reset_is_section_scoped() {
+    use crate::fighters::fighter_tuning::*;
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.set_training_category(3);
+    m.tuning.0[GRAB_RANGE] = Some(12.);
+    m.tuning.0[SHIELD_FORECAST] = Some(8.);
+    assert!(m.open_dropdown("Modified settings", &p));
+    let cursor = m.command_labels().iter().position(|label| label == LABELS[SHIELD_FORECAST]).unwrap();
+    m.choose_dropdown(cursor);
+    assert_eq!(m.tuning_row, SHIELD_FORECAST);
+    assert!(m.tuning_section_expanded(MenuSelection::tuning_section_index(SHIELD_FORECAST)));
+    assert!(m.tuning_rows().any(|i| i == SHIELD_FORECAST));
+    assert!(m.open_dropdown("Restore section", &p));
+    m.choose_dropdown(0);
+    assert_eq!(m.tuning.0[SHIELD_FORECAST], Some(8.), "cancel leaves settings unchanged");
+    assert!(m.open_dropdown("Restore section", &p));
+    m.choose_dropdown(1);
+    assert_eq!(m.tuning.0[SHIELD_FORECAST], None);
+    assert_eq!(m.tuning.0[GRAB_RANGE], Some(12.));
+    assert!(!m.menu_actions().contains(&"Category"));
+    assert!(!m.open_dropdown("Category", &p));
 }
 
 #[test]
@@ -872,6 +930,99 @@ fn menu_starts_hidden_and_minus_preserves_choices_in_every_scene() {
 }
 
 #[test]
+fn menu_navigation_shoulders_stay_quarantined_until_physical_release() {
+    let p = configured();
+    let layout = ControlLayout::Default;
+    for training in [false, true] {
+        for page in MenuSelection::PAGE_ORDER {
+            for shoulders in [MAPPER_ZL, MAPPER_ZR, MAPPER_ZL | MAPPER_ZR] {
+                let mut m = MenuSelection::new(&p);
+                m.set_training_category(page);
+                m.menu_hidden = false;
+                let sample = |m: &mut MenuSelection, physical| {
+                    m.set_binding_input(physical, layout);
+                    m.input_with_editing(layout.policy_buttons(physical), &p, training)
+                };
+                sample(&mut m, 0);
+                assert_eq!(sample(&mut m, shoulders) & shoulders, 0, "manual shoulders pass through");
+                sample(&mut m, 0);
+                assert_eq!(sample(&mut m, MAPPER_L | shoulders) & shoulders, shoulders);
+                let selected = m.current_page();
+                for _ in 0..3 {
+                    assert_eq!(sample(&mut m, shoulders) & shoulders, shoulders, "releasing L must not leak navigation shoulders");
+                    assert_eq!(m.current_page(), selected);
+                }
+                assert_eq!(sample(&mut m, 0) & shoulders, shoulders, "release edge remains owned");
+                assert_eq!(sample(&mut m, 0) & shoulders, 0);
+                assert_eq!(sample(&mut m, shoulders) & shoulders, 0, "fresh manual shoulders pass through");
+                assert!(m.preview_slot.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn menu_navigation_quarantine_preserves_independent_manual_shoulder() {
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.set_training_category(0);
+    m.menu_hidden = false;
+    m.input(0, &p);
+    m.input(MAPPER_L | MAPPER_ZL, &p);
+    let consumed = m.input(MAPPER_ZL | MAPPER_ZR | MAPPER_R, &p);
+    assert_ne!(consumed & MAPPER_ZL, 0);
+    assert_eq!(consumed & (MAPPER_ZR | MAPPER_R), 0);
+    m.input(MAPPER_ZR | MAPPER_R, &p);
+    assert_eq!(m.input(MAPPER_ZL | MAPPER_ZR | MAPPER_R, &p) & (MAPPER_ZL | MAPPER_ZR | MAPPER_R), 0);
+}
+
+#[test]
+fn menu_navigation_click_release_stays_owned_when_l_releases_together() {
+    let p = presets("[kirby.r3.manual]\nbuiltin=normal\ndefault=true\n");
+    for dropdown in [false, true] {
+        let mut m = MenuSelection::new(&p);
+        m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+        m.menu_hidden = false;
+        m.input(0, &p);
+        if dropdown {
+            m.set_training_category(3);
+            assert!(m.open_dropdown("Restore section", &p));
+        }
+        let cursor = m.menu_action_cursor;
+        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+        assert_ne!(m.input(0, &p) & MENU_STICK_CLICK, 0);
+        assert!(!m.select_pending);
+        assert_eq!(m.menu_action_cursor, cursor);
+        assert_eq!(m.input(0, &p) & MENU_STICK_CLICK, 0);
+        if !dropdown {
+            m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+            assert_ne!(m.input(MAPPER_L, &p) & MENU_STICK_CLICK, 0);
+            assert_eq!(m.input(0, &p) & MENU_STICK_CLICK, 0);
+        }
+    }
+}
+
+#[test]
+fn menu_navigation_shoulders_stay_owned_when_menu_closes() {
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.set_training_category(0);
+    m.menu_hidden = false;
+    m.input(0, &p);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
+    assert_ne!(m.input(MAPPER_L | MAPPER_ZR | MAPPER_MINUS, &p) & MAPPER_ZR, 0);
+    assert!(m.menu_hidden);
+    assert_ne!(m.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    assert_ne!(m.input(0, &p) & MAPPER_ZR, 0);
+    assert_eq!(m.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    m.input(0, &p);
+    m.menu_hidden = false;
+    m.input(MAPPER_L | MAPPER_ZR | MAPPER_MINUS, &p);
+    assert!(m.menu_hidden);
+    assert_eq!(m.input(MAPPER_ZR, &p) & MAPPER_ZR, 0, "a fresh shoulder on close was not used to navigate");
+}
+
+#[test]
 fn menu_l_navigation_requires_direction_release_before_gameplay() {
     let p = presets("[kirby.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
     let mut m = MenuSelection::new(&p);
@@ -1089,10 +1240,12 @@ fn physical_edit_opens_custom_steps_and_blank_steps_leave_x_available() {
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     m.input(MAPPER_L, &p);
-    let focus = m.recipe_panel(&p).focus.unwrap();
+    let panel = m.recipe_panel(&p);
+    let focused_field = panel.rows[panel.focus.unwrap()].field;
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_ne!(m.recipe_panel(&p).focus, Some(focus));
+    let panel = m.recipe_panel(&p);
+    assert_ne!(panel.rows[panel.focus.unwrap()].field, focused_field);
     m.input(0, &p);
     assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
     assert_eq!(m.preview_slot, None);

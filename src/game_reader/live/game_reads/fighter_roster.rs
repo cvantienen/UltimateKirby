@@ -48,7 +48,9 @@ pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u6
             continue;
         }
         let object = game::module_accessor(id);
-        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
+        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id
+            || game_entry_id(id) != entry_id || ids.contains(&Some(id))
+        {
             continue;
         }
         observed_entries |= 1 << entry_id;

@@ -16,7 +16,7 @@ def validate_semantics(data: bytes, owner: str | None, *, editor=False):
     result = subprocess.run(
         ['cargo', '+stable', 'run', '--quiet', '--offline', '--manifest-path',
          str(PROJECT_ROOT / 'crates/kirby_assist_core/Cargo.toml'),
-         '--example', 'validate_sequences', '--', *(['--editor'] if editor else []), '--toml', '--owner', owner or 'config'],
+         '--bin', 'validate_sequences', '--', *(['--editor'] if editor else []), '--toml', '--owner', owner or 'config'],
         input=data, capture_output=True, cwd=PROJECT_ROOT,
     )
     if result.returncode:

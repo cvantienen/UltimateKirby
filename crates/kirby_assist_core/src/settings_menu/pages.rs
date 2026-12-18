@@ -110,8 +110,68 @@ impl MenuSelection {
         }
     }
 
-    /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
+    pub const TUNING_SECTIONS: [&'static str; 8] = [
+        "Grab and dodge", "Shield", "Tech", "Reflect", "Counter", "Tilts", "Spacing", "Movement",
+    ];
+
+    pub fn tuning_section_index(setting: usize) -> usize {
+        use crate::fighters::fighter_tuning::*;
+        match setting {
+            GRAB_RANGE | GRAB_DODGE_LOOKAHEAD | GRAB_DODGE_PADDING | GRAB_DODGE_HEIGHT
+            | AUTO_GRAB_CLOSE => 0,
+            SHIELD_WARNING_X..=SHIELD_HOLD | SHIELD_SCAN_Y => 1,
+            TECH_HALF_WIDTH..=TECH_CEILING_PADDING => 2,
+            REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => 3,
+            COUNTER_STARTUP..=COUNTER_HALF_DEPTH | COUNTER_AIM_AFTER_ACTIVATION => 4,
+            TILT_TURN_DOWN..=TILT_TURN_UP => 5,
+            AUTO_SPACING_ENGAGEMENT_RANGE | AUTO_SPACING_ENGAGEMENT_HEIGHT
+            | AUTO_SPACING_POKE | AUTO_SPACING_AERIAL => 6,
+            _ => 7,
+        }
+    }
+
+    pub fn tuning_section_available(&self, section: usize) -> bool {
+        section < Self::TUNING_SECTIONS.len() &&
+            (0..crate::fighters::fighter_tuning::COUNT)
+                .any(|i| Self::tuning_section_index(i) == section && self.tuning_visible(i))
+    }
+
+    pub fn tuning_section_expanded(&self, section: usize) -> bool {
+        section < Self::TUNING_SECTIONS.len() && self.tuning_expanded & (1 << section) != 0
+    }
+
+    /// Stable setting IDs and section header IDs in controller navigation order.
+    pub fn tuning_rows(&self) -> impl Iterator<Item = usize> + '_ {
+        let count = crate::fighters::fighter_tuning::COUNT;
+        (0..Self::TUNING_SECTIONS.len())
+            .filter(|&section| self.tuning_section_available(section))
+            .flat_map(move |section| {
+                std::iter::once(count + section).chain((0..count).filter(move |&i| {
+                    self.tuning_section_expanded(section)
+                        && Self::tuning_section_index(i) == section && self.tuning_visible(i)
+                }))
+            })
+    }
+
+    pub fn selected_tuning_section(&self) -> Option<usize> {
+        let count = crate::fighters::fighter_tuning::COUNT;
+        let section = if self.tuning_row < count {
+            Self::tuning_section_index(self.tuning_row)
+        } else {
+            self.tuning_row - count
+        };
+        self.tuning_section_available(section).then_some(section)
+    }
+
+    pub(super) fn toggle_tuning_section(&mut self) {
+        if let Some(section) = self.selected_tuning_section() {
+            self.tuning_expanded ^= 1 << section;
+            self.tuning_row = crate::fighters::fighter_tuning::COUNT + section;
+            self.hold.reset();
+            self.content_changed();
+        }
+    }
     /// Physical L is the sole menu-navigation modifier.
     pub(super) fn menu_navigation(&self) -> bool {
         !self.menu_hidden && self.binding_physical & MAPPER_L != 0
@@ -222,7 +282,12 @@ impl MenuSelection {
         }
         match row {
             MenuRow::AutoCounter => crate::fighters::auto_counter::supports(self.y_fighter_kind),
-            MenuRow::IdleCrouch | MenuRow::ComboAssist => self.y_fighter_kind == crate::fighters::fighter_kinds::KIRBY,
+            MenuRow::IdleCrouch => crate::config::button_bindings::Mode::IdleCrouch.supports(self.y_fighter_kind),
+            MenuRow::ComboAssist => {
+                use crate::shared::controller::fighter_capabilities::{supports, Capability};
+                supports(self.y_fighter_kind, Capability::FairFollowup)
+                    || supports(self.y_fighter_kind, Capability::TripFollowup)
+            }
             MenuRow::AutoReflect => crate::fighters::game_and_watch::Config::for_fighter(
                 self.y_fighter_kind,
                 self.tuning,

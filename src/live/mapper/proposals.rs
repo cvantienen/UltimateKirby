@@ -90,8 +90,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
                 || gate.mash_stick.is_some()
                 || samples.damage.damage_stick.is_some(),
         ),
-        committed_intent(Owner::Trip, state.combat.trip_output.owned != 0),
-        committed_intent(Owner::Fair, state.combat.fair_output.owned != 0),
+        committed_intent(Owner::Trip, state.combat.kirby.trip_output.owned != 0),
+        committed_intent(Owner::Fair, state.combat.kirby.fair_output.owned != 0),
         committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
         spacing,
         ledge,
@@ -170,8 +170,8 @@ pub(super) fn selected_owner_output(
     let mut selected = match winner {
         Some(Owner::Reflect) => state.combat.reflector.output(),
         Some(Owner::Counter) => state.combat.counter.output(),
-        Some(Owner::Trip) => state.combat.trip_output,
-        Some(Owner::Fair) => state.combat.fair_output,
+        Some(Owner::Trip) => state.combat.kirby.trip_output,
+        Some(Owner::Fair) => state.combat.kirby.fair_output,
         Some(Owner::Trump) => state.combat.trump_output,
         Some(Owner::Spacing) => state.combat.spacing.output().controller,
         Some(Owner::OutOfShield) => state.survival.oos.output(),

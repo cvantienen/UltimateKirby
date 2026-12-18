@@ -15,6 +15,7 @@ mod shield_up_b;
 #[derive(Default)]
 pub struct Runtime {
     policy: OutOfShield,
+    actor: Option<(u32, i32)>,
     hit_actor: Option<u32>,
     in_damage: bool,
     output: ControllerOutput,
@@ -24,6 +25,7 @@ impl Runtime {
     pub const fn new() -> Self {
         Self {
             policy: OutOfShield::new(),
+            actor: None,
             hit_actor: None,
             in_damage: false,
             output: ControllerOutput::NONE,
@@ -44,6 +46,10 @@ impl Runtime {
     /// Spend the hit once, on the first actionable observation after shieldstun.
     pub fn admit_hit(&mut self, allowed: bool, status: i32, c: Context) -> bool {
         use crate::fighters::native_states::{GUARD_DAMAGE, GUARD, GUARD_ON};
+        if self.actor != Some((c.object, c.kind)) {
+            *self = Self::new();
+            self.actor = Some((c.object, c.kind));
+        }
         let damage = status == GUARD_DAMAGE;
         if !allowed || !c.grounded || !matches!(status, GUARD_DAMAGE | GUARD | GUARD_ON) {
             self.hit_actor = None;

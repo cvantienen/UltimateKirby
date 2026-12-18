@@ -123,5 +123,5 @@ fn main() {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/validate_sequences.rs"]
+#[path = "../../tests/unit/validate_sequences.rs"]
 mod tests;

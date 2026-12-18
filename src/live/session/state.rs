@@ -5,8 +5,6 @@
 //! session and active helpers.
 
 use super::*;
-use kirby_assist_core::fighters::kirby::FairFollowup;
-use kirby_assist_core::fighters::kirby::TripFollowup;
 
 // One session for the configured controller, rather than one global session per
 // fighter. `cancel` clears assistance without changing the game's native state.
@@ -110,14 +108,8 @@ pub(super) struct CombatState {
     // Turbo/ledge must also respect grounded movement and native busy states.
     /// Observation-derived readiness gate for turbo and ledge movement.
     pub(super) turbo_ready: bool,
-    /// Kirby forward-air follow-up policy state.
-    pub(super) fair_followup: Option<FairFollowup>,
-    /// Current forward-air follow-up controller proposal.
-    pub(super) fair_output: ControllerOutput,
-    /// Kirby trip follow-up policy state.
-    pub(super) trip_followup: Option<TripFollowup>,
-    /// Current trip follow-up controller proposal.
-    pub(super) trip_output: ControllerOutput,
+    /// Kirby-only follow-up state and controller proposals.
+    pub(super) kirby: kirby_followups::Runtime,
     /// Native-observation gate for ledge-walk assistance.
     pub(super) ledge_walk_ready: bool,
     /// Current and target movement vectors for ledge walking.
@@ -188,20 +180,6 @@ pub(super) struct PresentationState {
 }
 
 impl CombatState {
-    fn cancel_trip(&mut self) {
-        if let Some(tool) = self.trip_followup.as_mut() {
-            tool.cancel_pending();
-        }
-        self.trip_output = ControllerOutput::NONE;
-    }
-
-    fn cancel_fair(&mut self) {
-        if let Some(tool) = self.fair_followup.as_mut() {
-            tool.cancel_pending();
-        }
-        self.fair_output = ControllerOutput::NONE;
-    }
-
     fn cancel_trump(&mut self) {
         if let Some(tool) = self.trump.as_mut() {
             tool.cancel_pending();
@@ -287,8 +265,8 @@ impl State {
             Owner::RollRead => self.combat.reactions.cancel(),
             Owner::OutOfShield => self.survival.oos.cancel_pending(),
             Owner::OptionRead | Owner::GrabDodge => self.survival.spot_dodge.preempt(false),
-            Owner::Trip => self.combat.cancel_trip(),
-            Owner::Fair => self.combat.cancel_fair(),
+            Owner::Trip => self.combat.kirby.cancel_trip(),
+            Owner::Fair => self.combat.kirby.cancel_fair(),
             Owner::Trump => self.combat.cancel_trump(),
             Owner::Reflect => self.combat.reflector.cancel(),
             Owner::Counter => self.combat.counter.cancel(),
@@ -319,12 +297,7 @@ impl State {
                 tool.cancel_pending();
             }
         }
-        if keep != Some(Owner::Trip) && self.combat.trip_output.owned != 0 {
-            self.combat.cancel_trip();
-        }
-        if keep != Some(Owner::Fair) && self.combat.fair_output.owned != 0 {
-            self.combat.cancel_fair();
-        }
+        self.combat.kirby.cancel_non_owner(keep);
         if keep != Some(Owner::RollRead) {
             self.combat.reactions.suspend();
         }
@@ -418,10 +391,7 @@ impl State {
                 posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
                 posture_floor_safe: false,
                 turbo_ready: false,
-                fair_followup: None,
-                fair_output: ControllerOutput::NONE,
-                trip_followup: None,
-                trip_output: ControllerOutput::NONE,
+                kirby: kirby_followups::Runtime::new(),
                 ledge_walk_ready: false,
                 ledge_walk_motion: None,
                 ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
@@ -491,10 +461,7 @@ impl State {
         self.combat.trump = None;
         self.combat.trump_output = ControllerOutput::default();
         self.combat.spacing.reset();
-        self.combat.fair_followup = None;
-        self.combat.fair_output = ControllerOutput::default();
-        self.combat.trip_followup = None;
-        self.combat.trip_output = ControllerOutput::default();
+        self.combat.kirby = kirby_followups::Runtime::new();
         self.combat.turbo = None;
         self.combat.dash_pivot = None;
     }

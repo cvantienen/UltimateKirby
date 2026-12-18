@@ -32,6 +32,5 @@ mod live;
 #[skyline::main(name = "kirby_assist")]
 /// Initializes the live plugin integration when Skyline loads the module.
 pub fn main() {
-    let _ = std::hint::black_box(live::install as fn());
     live::install();
 }

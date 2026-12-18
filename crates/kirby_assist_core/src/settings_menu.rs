@@ -41,7 +41,7 @@ use crate::shared::native_input::MAPPER_X;
 use crate::shared::native_input::MAPPER_Y;
 use crate::shared::native_input::MAPPER_ZL;
 use crate::shared::native_input::MAPPER_ZR;
-pub use appearance::Appearance;
+pub use appearance::{Appearance, ThemeScheme, THEMES};
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
 
@@ -326,7 +326,7 @@ pub struct MenuSelection {
     previous_appearance: Option<Appearance>,
     pub appearance_row: usize,
     dropdown: Option<dropdown::Dropdown>,
-    tuning_filter: Option<&'static str>,
+    tuning_expanded: u8,
     pub fighter_request: Option<i32>,
     pub roster: &'static [(i32, &'static str)],
     pub recent_fighters: [Option<i32>; 4],
@@ -411,7 +411,7 @@ pub struct MenuSelection {
     pub tuning: crate::fighters::fighter_tuning::Tuning,
     pub tuning_values: crate::fighters::fighter_tuning::Values,
     pub tuning_page: bool,
-    /// Selected group of fighter settings; independent of the main category tabs.
+    /// Setting index, or COUNT plus the section index for a section header.
     pub tuning_row: usize,
     pub tuning_save_requested: bool,
     pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
@@ -592,8 +592,7 @@ impl MenuSelection {
 
     /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
-        self.tuning_filter.is_none_or(|group| group == dropdown::tuning_group(i))
-            && self.setting_available(i)
+        i < crate::fighters::fighter_tuning::COUNT && self.setting_available(i)
     }
     fn setting_available(&self, i: usize) -> bool {
         use crate::fighters::fighter_tuning::{Tuning, REFLECT_DEFAULT, REFLECT_HALF_DEPTH};
@@ -602,14 +601,15 @@ impl MenuSelection {
             && (!(REFLECT_DEFAULT..=REFLECT_HALF_DEPTH).contains(&i)
                 || !self.reflect_unavailable && self.tuning.0[REFLECT_DEFAULT].is_some())
     }
-    /// The first visible fighter-setting row at or after `row`, wrapping to the first one.
+    /// Retain the focused row, or its header when a section is collapsed.
     fn tuning_visible_index(&self, row: usize) -> usize {
-        (row..crate::fighters::fighter_tuning::COUNT)
-            .find(|i| self.tuning_visible(*i))
-            .or_else(|| {
-                (0..crate::fighters::fighter_tuning::COUNT).find(|i| self.tuning_visible(*i))
-            })
-            .unwrap_or(0)
+        if self.tuning_rows().any(|i| i == row) {
+            return row;
+        }
+        let header = crate::fighters::fighter_tuning::COUNT + Self::tuning_section_index(row);
+        self.tuning_rows().find(|&i| i == header)
+            .or_else(|| self.tuning_rows().next())
+            .unwrap_or(crate::fighters::fighter_tuning::COUNT)
     }
     /// Returns the current recipe-input validation error, if any.
     pub fn recipe_input_error(&self, presets: &MenuPresets) -> Option<String> {

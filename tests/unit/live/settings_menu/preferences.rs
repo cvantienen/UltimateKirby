@@ -246,6 +246,35 @@ fn atomic_save_refuses_external_edits_after_merge() {
 }
 
 #[test]
+fn appearance_recovery_accepts_only_repairable_menu_errors() {
+    let directory = std::env::temp_dir()
+        .join(format!("kirby-appearance-repair-recovery-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("configs.toml");
+    let rollback = directory.join("configs.toml.menu.rollback");
+    let name = path.to_str().unwrap();
+    let original = "[settings]\nauto_tech=true\n[menu]\nscale='large'\nfuture={value=7}\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
+    std::fs::write(&rollback, original).unwrap();
+    recover(name).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    assert!(!rollback.exists());
+    save_value(name, Appearance::default()).unwrap();
+    let saved: toml::Value = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+    assert_eq!(saved["settings"]["auto_tech"].as_bool(), Some(true));
+    assert_eq!(saved["menu"]["future"]["value"].as_integer(), Some(7));
+    assert_eq!(saved["template"]["defend"]["actions"].as_str(), Some("shield:4"));
+    std::fs::remove_file(&path).unwrap();
+    for invalid in ["[settings]\nauto_tech='invalid'\n[menu]\nscale='large'\n",
+        "[template.bad]\nactions='invalid'\n[menu]\nscale='large'\n"] {
+        std::fs::write(&rollback, invalid).unwrap();
+        assert!(recover(name).is_err());
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(&rollback).unwrap(), invalid);
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn interrupted_appearance_write_preserves_gameplay_and_external_changes() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-recovery-{}", std::process::id()));

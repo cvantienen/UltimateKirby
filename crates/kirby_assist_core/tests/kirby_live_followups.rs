@@ -163,3 +163,57 @@ fn replay_rewound_fair_does_not_inherit_an_old_hit() {
     assert_eq!(followups::fair(&mut state, true, true, fair, -1.).owned, 0);
     assert!(!followups::fair_active(&state));
 }
+
+#[test]
+fn foreign_fighters_cannot_query_or_retain_kirby_followups() {
+    let observation = followups::Observation {
+        object: 1, kind: fighter_kinds::YOSHI, status: status::ATTACK_AIR,
+        situation: situation::AIR, motion: MOTION_ATTACK_AIR_F,
+        frame: 10., rate: 1., stopped: false, facing: 1.,
+    };
+    let fair = followups::fair_context(&observation, true, || panic!("foreign hit query"));
+    let trip = followups::trip_context(&observation, true, Default::default());
+    assert!(!fair.kirby && !trip.kirby);
+    let mut fair_state = Some(Default::default());
+    let mut trip_state = Some(Default::default());
+    assert_eq!(followups::fair(&mut fair_state, true, true, fair, -1.), ControllerOutput::NONE);
+    assert_eq!(followups::trip(&mut trip_state, true, true, trip), ControllerOutput::NONE);
+    assert!(fair_state.is_none() && trip_state.is_none());
+    let mut runtime = followups::Runtime::new();
+    runtime.fair_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    runtime.trip_output = runtime.fair_output;
+    let claimed_fair = FairContext { kirby: true, ..fair };
+    let claimed_trip = TripContext { kirby: true, ..trip };
+    runtime.sample(fighter_kinds::YOSHI, true, true, true, [true; 2], claimed_fair, -1., claimed_trip);
+    assert_eq!(runtime.fair_output, ControllerOutput::NONE);
+    assert_eq!(runtime.trip_output, ControllerOutput::NONE);
+    assert!(runtime.fair_followup.is_none() && runtime.trip_followup.is_none());
+}
+
+#[test]
+fn competing_owner_cancels_a_queued_trip_during_stop() {
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
+    targets[0] = Some(TripTarget {
+        id: 2, status: status::WAIT, relative_position: [8., 0.],
+        grounded: true, hit_confirmed: false,
+    });
+    let mut context = TripContext {
+        object: 1, kirby: true, status: status::ATTACK_LW3, motion: 1,
+        frame: 0., grounded: true, facing: 1., stopped: false, targets,
+    };
+    let mut runtime = followups::Runtime::new();
+    runtime.trip_output = followups::trip(&mut runtime.trip_followup, true, true, context);
+    context.frame = 1.;
+    context.targets[0].as_mut().unwrap().status = status::SLIP;
+    context.targets[0].as_mut().unwrap().hit_confirmed = true;
+    runtime.trip_output = followups::trip(&mut runtime.trip_followup, true, true, context);
+    assert!(followups::watching(&runtime.trip_followup));
+    context.stopped = true;
+    runtime.trip_output = followups::trip(&mut runtime.trip_followup, true, true, context);
+    assert_eq!(runtime.trip_output.requested, 0);
+    assert_ne!(runtime.trip_output.owned, 0);
+    runtime.cancel_non_owner(Some(Owner::Safety));
+    assert!(!followups::watching(&runtime.trip_followup));
+    assert_eq!(runtime.trip_output, ControllerOutput::NONE);
+}

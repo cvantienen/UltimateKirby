@@ -127,6 +127,8 @@ struct Trace {
     auto_resize_tables: bool,
     button_bounds: Vec<[f32; 3]>,
     window_size: [f32; 2],
+    windows: Vec<([f32; 2], [f32; 2])>,
+    window_bounds: Vec<([f32; 2], [f32; 2])>,
     collapse: bool,
     flags: i32,
     width: f32,

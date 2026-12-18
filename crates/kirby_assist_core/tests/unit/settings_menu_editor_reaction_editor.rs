@@ -93,6 +93,10 @@ fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
     let key = (0, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, source);
+    editor.cursor = fields(&editor.recipes[&key])
+        .iter()
+        .position(|f| *f == Field::Kind(0))
+        .unwrap();
     assert!(editor.lines(key).join(" ").contains("(opponent)"));
     editor.cursor = fields(&editor.recipes[&key])
         .iter()

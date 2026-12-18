@@ -175,6 +175,32 @@ fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
 }
 
 #[test]
+fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
+    let mapper = include_str!("../../../src/live/mapper.rs");
+    let poll = mapper.split("unsafe fn prepare_poll(").nth(1).unwrap()
+        .split("unsafe fn prepare_mapper_overlay(").next().unwrap();
+    assert!(poll.contains("let menu = || prepare_standalone_menu(wrapper, index)"));
+    for fallback in ["if !sampled {", "let Some(slot) = flush_delivery() else {",
+        "let Some(admission) = admission::admit_mapper_callback(wrapper, index) else {"] {
+        let branch = poll.split(fallback).nth(1).unwrap().split("return menu();").next().unwrap();
+        assert!(!branch.contains("prepare_mapper_overlay("));
+        assert!(poll.split(fallback).nth(1).unwrap().contains("return menu();"));
+    }
+    let admission = include_str!("../../../src/live/mapper/admission.rs");
+    let fallback = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
+        .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
+    let training = fallback.find("enter_training_passthrough(controller, config, index)").unwrap();
+    assert!(fallback.find("selected_controller(wrapper, index, config.player_index)").unwrap() < training);
+    assert!(fallback.find("controller::connected(controller)").unwrap() < training);
+    assert!(training < fallback.find("training::finish_passthrough(training_test_mode)").unwrap());
+    assert!(training < fallback.find("STATE.try_lock()").unwrap());
+    assert!(training < fallback.find("consume_menu_input(controller, consumed)").unwrap());
+    for combat in ["live_match_ticket(", "game::with_current(", "publish_reader_route(", "admit_selected_route("] {
+        assert!(!fallback.contains(combat), "fallback must not require {combat}");
+    }
+}
+
+#[test]
 fn native_scene_publication_and_contended_sampling_fail_closed() {
     let admission = include_str!("../../../src/live/mapper/admission.rs");
     let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();

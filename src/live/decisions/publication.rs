@@ -73,7 +73,27 @@ pub(super) fn publish_observation(
     sample_ledge(state, p, c, tick);
     admit_automatic(state, p);
     sample_reactions(state, p, c);
-    sample_trip(state, p, c);
+    let combo_enabled = state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist());
+    let clatter = p.tech_obs.derived.clatter;
+    state.combat.kirby.sample(
+        p.fighter_kind,
+        combo_enabled,
+        p.config.kirby_fair1_smash,
+        p.flags.trip_kirby,
+        [
+            !clatter && state.delivery.action_owner.allows(Owner::Fair),
+            !clatter && state.delivery.action_owner.allows(Owner::Trip),
+        ],
+        c.combat.fair_context,
+        c.combo_velocity_y,
+        c.combat.trip_context,
+    );
+    if state.combat.kirby.fair_output.owned == 0 {
+        state.delivery.action_owner.release(Owner::Fair);
+    }
+    if state.combat.kirby.trip_output.owned == 0 {
+        state.delivery.action_owner.release(Owner::Trip);
+    }
     if let Some(context) = c.ledge.guard_context {
         let ledge_active = state.combat.ledge_active;
         sample_defensive_guard(state, p, c, &context, ledge_active);

@@ -223,7 +223,7 @@ pub(crate) unsafe fn list_item(label: &CStr, selected: bool, scale: f32, tint: I
 pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
     let width = igGetContentRegionAvail().x.max(1.0);
     let padding = 2.0 * scale;
-    let height = igGetTextLineHeight() + padding * 2.0;
+    let height = button_height(label, width, scale);
     let start = igGetCursorPosY();
     igPushStyleColor_Vec4(ImGuiCol_Button as _, color(tint.x, tint.y, tint.z, if selected { 0.28 } else { 0.09 }));
     igButton(c"##tab".as_ptr(), ImVec2_c { x: width, y: height });
@@ -233,42 +233,19 @@ pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_
     let inset = ((width - text_width) * 0.5).max(0.0);
     igIndent(inset);
     igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected { tint } else { palette::text() });
+    igPushTextWrapPos(igGetCursorPosX() + (width - inset).max(1.0));
     igTextUnformatted(label.as_ptr(), std::ptr::null());
+    igPopTextWrapPos();
     igPopStyleColor(1);
     igUnindent(inset);
     finish_cursor(end);
     igPopStyleColor(1);
 }
 
-// Measurement and rendering share one fixed-height label/bar/value row.
-pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, tint: ImVec4_c) {
-    let x = igGetCursorPosX();
-    let width = igGetContentRegionAvail().x.max(1.0);
-    let line = igGetTextLineHeight();
-    let slider = (width * 0.12).min(line * 3.0).max(1.0);
-    let slider_x = width * 0.55;
-    let value_x = slider_x + slider + line * 0.2;
-    inline_text(label, width * 0.5, palette::text());
-    igSameLine(x + slider_x, 0.0);
-    let mut fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
-    igPushStyleColor_Vec4(ImGuiCol_SliderGrab as _, tint);
-    igSetNextItemWidth(slider);
-    igSliderFloat(c"##value".as_ptr(), &mut fraction, 0.0, 1.0, c"".as_ptr(), ImGuiSliderFlags_NoInput as _);
-    igPopStyleColor(1);
-    let end = igGetCursorPosY();
-    igSameLine(x + value_x, 0.0);
-    inline_text(value, width - value_x, palette::value());
-    finish_cursor(end.max(igGetCursorPosY()));
-}
-
-pub(crate) unsafe fn meter_height() -> f32 {
-    igGetFrameHeight().max(igGetTextLineHeight())
-}
-
 pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {
     for (slot, tint) in [
         (ImGuiCol_FrameBg, color(accent.x, accent.y, accent.z, 0.13)),
-        (ImGuiCol_Button, color(0.11, 0.12, 0.15, 1.0)),
+        (ImGuiCol_Button, palette::surface(1.0)),
         (ImGuiCol_Header, color(accent.x, accent.y, accent.z, 0.22)),
         (ImGuiCol_CheckMark, palette::success()),
         (ImGuiCol_SliderGrab, accent),

@@ -234,6 +234,14 @@ fn bounded_undo_restores_multiple_edits_and_compact_steps_skip_fields() {
     assert_eq!(e.focused_field(DST), Some(Field::Kind(1)));
     e.focus_settings(DST);
     assert!(field_slot(e.focused_field(DST).unwrap()).is_none());
+    let settings = e.fields_panel(DST, true);
+    assert!(settings.rows.iter().all(|row| matches!(
+        row.field,
+        Some(crate::settings_menu::PanelField::Recipe(field)) if field_slot(field).is_none()
+    )));
+    assert!(settings.body.iter().any(|line| line.contains("Start delay")));
+    assert!(settings.body.iter().any(|line| line.contains("Sequence timeout")));
+    assert!(settings.focus.is_some());
 }
 
 #[test]
@@ -258,6 +266,26 @@ fn range_paste_is_one_undoable_edit_and_new_edits_invalidate_redo() {
     assert!(e.undo_edit(DST));
     assert!(e.paste_step(DST, 0, false));
     assert!(!e.can_redo(DST));
+}
+
+#[test]
+fn step_navigation_availability_matches_bounded_commands() {
+    let mut e = RecipeEditor::default();
+    e.ensure(DST, recipe("a:4,b:4"));
+    assert!(e.settings_focused(DST));
+    assert!(e.can_jump_step(DST, false) && e.can_jump_step(DST, true));
+    e.jump_step(DST, true).unwrap();
+    assert!(!e.settings_focused(DST));
+    assert!(!e.can_jump_step(DST, false));
+    assert!(e.can_jump_step(DST, true));
+    e.jump_step(DST, false).unwrap();
+    assert_eq!(e.focused_field(DST), Some(Field::Kind(0)));
+    let last = usize::from(e.recipes[&DST].sequence.len) - 1;
+    e.focus_slot(DST, last);
+    assert!(e.can_jump_step(DST, false));
+    assert!(!e.can_jump_step(DST, true));
+    e.focus_settings(DST);
+    assert!(e.settings_focused(DST));
 }
 
 #[test]

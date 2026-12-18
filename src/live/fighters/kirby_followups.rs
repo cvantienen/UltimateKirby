@@ -13,6 +13,77 @@ use kirby_assist_core::fighters::native_states::status;
 use kirby_assist_core::shared::timing::motion_hash;
 use kirby_assist_core::shared::timing::MOTION_ATTACK_AIR_F;
 
+/// Kirby-owned state and proposals, reset with the local fighter association.
+pub(super) struct Runtime {
+    pub(super) fair_followup: Option<FairFollowup>,
+    pub(super) fair_output: ControllerOutput,
+    pub(super) trip_followup: Option<TripFollowup>,
+    pub(super) trip_output: ControllerOutput,
+}
+
+impl Runtime {
+    pub(super) const fn new() -> Self {
+        Self {
+            fair_followup: None,
+            fair_output: ControllerOutput::NONE,
+            trip_followup: None,
+            trip_output: ControllerOutput::NONE,
+        }
+    }
+
+    pub(super) fn sample(
+        &mut self,
+        kind: i32,
+        combo_enabled: bool,
+        fair_enabled: bool,
+        trip_enabled: bool,
+        allowed: [bool; 2],
+        fair_context: FairContext,
+        velocity_y: f32,
+        trip_context: TripContext,
+    ) {
+        if !is_kirby(kind) {
+            *self = Self::new();
+            return;
+        }
+        self.fair_output = fair(
+            &mut self.fair_followup, combo_enabled && fair_enabled,
+            allowed[0], fair_context, velocity_y,
+        );
+        self.trip_output = trip(
+            &mut self.trip_followup, combo_enabled && trip_enabled,
+            allowed[1], trip_context,
+        );
+    }
+
+    pub(super) fn cancel_trip(&mut self) {
+        if let Some(tool) = self.trip_followup.as_mut() {
+            tool.cancel_pending();
+        }
+        self.trip_output = ControllerOutput::NONE;
+    }
+
+    pub(super) fn cancel_fair(&mut self) {
+        if let Some(tool) = self.fair_followup.as_mut() {
+            tool.cancel_pending();
+        }
+        self.fair_output = ControllerOutput::NONE;
+    }
+
+    pub(super) fn cancel_non_owner(
+        &mut self,
+        keep: Option<kirby_assist_core::shared::controller::action_owner::Owner>,
+    ) {
+        use kirby_assist_core::shared::controller::action_owner::Owner;
+        if keep != Some(Owner::Trip) && self.trip_output.owned != 0 {
+            self.cancel_trip();
+        }
+        if keep != Some(Owner::Fair) && self.fair_output.owned != 0 {
+            self.cancel_fair();
+        }
+    }
+}
+
 /// Compares a native fighter-kind value with Kirby's catalog ID.
 pub(super) fn is_kirby(kind: i32) -> bool {
     kirby_assist_core::fighters::kirby::supports_fair_followup(kind)
@@ -73,7 +144,7 @@ pub(super) fn trip_context(
 ) -> TripContext {
     TripContext {
         object: observation.object,
-        kirby: enabled,
+        kirby: enabled && kirby_assist_core::fighters::kirby::supports_trip_followup(observation.kind),
         status: observation.status,
         motion: observation.motion,
         frame: observation.frame,
@@ -101,7 +172,7 @@ pub(super) fn fair_context(
         grounded: observation.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
         stopped: observation.stopped,
         facing: observation.facing,
-        hit_now: hit_window && hit(),
+        hit_now: is_kirby(observation.kind) && hit_window && hit(),
     }
 }
 
@@ -130,7 +201,7 @@ pub(super) fn fair(
     context: FairContext,
     velocity_y: f32,
 ) -> ControllerOutput {
-    if enabled {
+    if enabled && context.kirby {
         state
             .get_or_insert_with(FairFollowup::default)
             .sample_with_velocity(allowed, context, velocity_y)
@@ -148,7 +219,7 @@ pub(super) fn trip(
     allowed: bool,
     context: TripContext,
 ) -> ControllerOutput {
-    if enabled {
+    if enabled && context.kirby {
         state
             .get_or_insert_with(TripFollowup::default)
             .sample(allowed, context)

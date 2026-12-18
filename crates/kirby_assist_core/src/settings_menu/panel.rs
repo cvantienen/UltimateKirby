@@ -97,27 +97,21 @@ impl MenuSelection {
             header: vec!["FIGHTER SETTINGS / Explicit save".into()],
             ..Default::default()
         };
-        for i in (0..fighter_tuning::COUNT).filter(|i| self.tuning_visible(*i)) {
-            let value = self.resolved_tuning_value(i);
-            let (min, max, step) = Tuning::bounds(i);
-            let label = fighter_tuning::LABELS[i].to_owned();
-            let shown = self.tuning_value(i, value, step);
-            let marker = if i == row {
-                panel.focus = Some(panel.body.len());
-                ">"
+        for i in self.tuning_rows() {
+            if i == row { panel.focus = Some(panel.body.len()); }
+            if i >= fighter_tuning::COUNT {
+                let section = i - fighter_tuning::COUNT;
+                let state = if self.tuning_section_expanded(section) { "Collapse" } else { "Expand" };
+                let label = format!("{state} {}", Self::TUNING_SECTIONS[section]);
+                panel.push_body(label.clone(), PanelWidget::Action { label });
             } else {
-                " "
-            };
-            panel.body.push(format!("{marker} {label}: {shown}"));
-            let fraction = if max > min && value.is_finite() {
-                ((value - min) / (max - min)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            panel.rows.push(PanelRow {
-                field: Some(PanelField::Tuning(i)),
-                widget: PanelWidget::Meter { label, value: shown, fraction },
-            });
+                let value = self.resolved_tuning_value(i);
+                let (_, _, step) = Tuning::bounds(i);
+                let label = fighter_tuning::LABELS[i].to_owned();
+                let shown = self.tuning_value(i, value, step);
+                panel.push_field(format!("{label}: {shown}"), Some(PanelField::Tuning(i)),
+                    PanelWidget::Choice { label, value: shown });
+            }
         }
         panel
     }
