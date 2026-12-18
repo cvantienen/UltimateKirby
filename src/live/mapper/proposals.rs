@@ -41,7 +41,6 @@ pub(super) struct Arbitration {
 }
 
 fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 15] {
-    let menu = state.presentation.settings_menu.as_ref();
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
     let turbo_active = samples.turbo_stick.is_some();
@@ -53,17 +52,17 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let cancel_spacing = (spacing.attack || spacing.controller.stick.is_some()) && !samples.manual_context.is_some_and(|c| {
         state.delivery.action_owner.physical_inputs().spacing_attack_clear(c.status)
     });
+    let spacing_active = state.held_modes().spacing_active;
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
         ledge_pending: ledge.is_some_and(LedgeTrap::committed_input_pending),
         ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
         ledge: state.combat.ledge.output(),
-        spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
+        spacing_held: spacing_active,
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
         spacing_requested: !cancel_spacing
-            && kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing)
-            && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
+            && kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
         turbo_active,

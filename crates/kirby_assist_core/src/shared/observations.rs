@@ -107,6 +107,7 @@ pub mod battle_objects {
     }
 }
 
+pub mod projectiles;
 pub mod gameplay;
 pub mod trajectory;
 pub mod observation {
@@ -123,6 +124,28 @@ pub mod observation {
         pub generation: u64,
         pub update: u64,
         pub local: u32,
+    }
+
+    /// Identity and wall-clock limit of copied live information. Freshness alone
+    /// does not establish controller-update or native-object validity.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SnapshotStamp {
+        pub id: SnapshotId,
+        pub captured: std::time::Instant,
+    }
+    impl SnapshotStamp {
+        pub fn fresh_at(self, now: std::time::Instant) -> bool {
+            now.checked_duration_since(self.captured)
+                .is_some_and(|age| age <= SNAPSHOT_LIFETIME)
+        }
+    }
+
+    /// Shared base predictions for one opponent in one synchronous observation.
+    /// None is missing evidence, not false vulnerability or a zero-frame deadline.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct OpponentInformation {
+        pub vulnerability: Option<bool>,
+        pub predictions: super::gameplay::OpponentPredictions,
     }
 
     /// Input proposals belong to exactly one selected-controller update. Wall-clock
@@ -299,6 +322,7 @@ pub mod observation {
         /// battle-object ID.
         id: Cell<Option<u32>>,
         facts: [Cell<Option<Fact>>; FIELDS],
+        opponent: Cell<Option<OpponentInformation>>,
     }
     /// At most eight fighter identities; an unexpected extra identity reads through.
     /// Construction allocates no heap memory and does not read the game eagerly.
@@ -316,6 +340,7 @@ pub mod observation {
                 fighters: std::array::from_fn(|_| Fighter {
                     id: Cell::new(None),
                     facts: std::array::from_fn(|_| Cell::new(None)),
+                    opponent: Cell::new(None),
                 }),
             }
         }
@@ -369,19 +394,35 @@ pub mod observation {
         }
         /// Most consumers read several fields from the same fighter in a row.
         /// This cursor only speeds slot lookup; fact lifetime/overflow stay exact.
-        pub fn read(&self, id: u32, field: Field, read: impl FnOnce() -> Fact) -> Fact {
+        fn fighter(&self, id: u32) -> Option<&Fighter> {
             let index = self
                 .last
                 .get()
                 .filter(|i| self.fighters[*i].id.get() == Some(id))
                 .or_else(|| self.fighters.iter().position(|e| e.id.get() == Some(id)))
-                .or_else(|| self.fighters.iter().position(|e| e.id.get().is_none()));
-            let Some(index) = index else {
-                return read();
-            };
+                .or_else(|| self.fighters.iter().position(|e| e.id.get().is_none()))?;
             self.last.set(Some(index));
             let entry = &self.fighters[index];
             entry.id.set(Some(id));
+            Some(entry)
+        }
+
+        /// Memoize base predictions, including missing optional evidence. Policy-
+        /// specific filtering must modify a copy, never the shared information.
+        pub fn opponent(
+            &self,
+            id: u32,
+            read: impl FnOnce() -> OpponentInformation,
+        ) -> OpponentInformation {
+            let Some(entry) = self.fighter(id) else { return read(); };
+            if let Some(value) = entry.opponent.get() { return value; }
+            let value = read();
+            entry.opponent.set(Some(value));
+            value
+        }
+
+        pub fn read(&self, id: u32, field: Field, read: impl FnOnce() -> Fact) -> Fact {
+            let Some(entry) = self.fighter(id) else { return read(); };
             let fact = &entry.facts[field as usize];
             if let Some(value) = fact.get() {
                 return value;

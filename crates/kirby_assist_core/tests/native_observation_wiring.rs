@@ -104,16 +104,16 @@ mod game_reader {
 }
 use game_reader as game;
 observation_adapter_state!();
-#[path = "../../../src/game_reader/live/defense/counter.rs"]
-mod counter;
+#[path = "../../../src/game_reader/live/defense.rs"]
+mod defense;
+use defense::{counter, reflect};
 #[path = "../../../src/game_reader/live/game_reads/frame.rs"]
 mod frame;
 #[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
 mod hitboxes;
 #[path = "../../../src/game_reader/live/game_reads/observations.rs"]
 mod observations;
-#[path = "../../../src/game_reader/live/defense/reflect.rs"]
-mod reflect;
+
 #[path = "../../../src/game_reader/live/survival/tech.rs"]
 mod tech;
 
@@ -729,7 +729,7 @@ fn guard_forecast_does_not_translate_a_hitbox_past_known_active_expiry() {
         assert_eq!(
             unsafe {
                 observations::incoming_fighter_attack(
-                    &frame::FrameReads::default(),
+                    &source_reads(),
                     own.object(),
                     1,
                     [0.; 2],
@@ -763,7 +763,7 @@ fn guard_bounds_ganondorf_down_tilt_on_its_first_observed_active_frame() {
         SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
         let incoming = unsafe {
             observations::incoming_fighter_attack(
-                &frame::FrameReads::default(),
+                &source_reads(),
                 own.object(),
                 1,
                 [0.; 2],
@@ -786,7 +786,7 @@ fn overlapping_zero_power_and_invalid_volumes_do_not_trigger_auto_shield() {
         SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
         let result = unsafe {
             observations::incoming_fighter_assessment(
-                &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
+                &source_reads(), own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
             )
         };
         assert_eq!(result.imminent(1.), power == 3., "power={power}");
@@ -818,7 +818,7 @@ fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
             assert_eq!(
                 unsafe {
                     observations::incoming_fighter_attack(
-                        &frame::FrameReads::default(),
+                        &source_reads(),
                         own.object(),
                         1,
                         [0.; 2],
@@ -845,7 +845,7 @@ fn distant_roots_do_not_hide_disjoint_fighter_weapon_or_item_hitboxes() {
         SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
         assert!(unsafe {
             observations::incoming_fighter_attack(
-                &frame::FrameReads::default(),
+                &source_reads(),
                 own.object(),
                 1,
                 [0.; 2],
@@ -877,7 +877,7 @@ fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
         enemy.motion = motion;
         enemy.status = status;
         SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
-        let reads = frame::FrameReads::default();
+        let reads = source_reads();
         let assessment = unsafe {
             observations::incoming_fighter_assessment(
                 &reads, own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
@@ -954,7 +954,7 @@ fn harmless_hitboxes_cannot_exhaust_guard_scan_and_latch_shield() {
     });
     assert!(!unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             1,
             [0.; 2],
@@ -974,7 +974,7 @@ fn distant_unavailable_geometry_does_not_create_a_stage_wide_guard_warning() {
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     assert!(!unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2],
+            &source_reads(), own.object(), 1, [0.; 2], [0.; 2],
             kirby_assist_core::policies::autopilot_guard::Envelope::default(),
         )
     });
@@ -990,7 +990,7 @@ fn unavailable_active_geometry_preserves_conservative_guard_warning() {
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     assert!(unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             1,
             [0.; 2],
@@ -1009,7 +1009,7 @@ fn misaligned_attack_geometry_is_uncertainty_not_a_native_read() {
     MISALIGNED_GEOMETRY.with(|flag| flag.set(true));
     let threat = unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             1,
             [0.; 2],
@@ -1030,7 +1030,7 @@ fn misaligned_attack_accessor_is_rejected_before_identity_and_module_reads() {
     MISALIGNED_ACCESSOR.with(|flag| flag.set(true));
     let threat = unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             1,
             [0.; 2],
@@ -1053,7 +1053,7 @@ fn stopped_defender_does_not_project_reserved_kinetic_speed() {
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     assert!(!unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             1,
             [0.; 2],
@@ -1072,7 +1072,7 @@ fn attack_geometry_is_copied_before_the_next_native_call() {
     INVALIDATE_GEOMETRY_ON_SCALE.with(|flag| flag.set(true));
     let threat = unsafe {
         observations::incoming_fighter_attack(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             1,
             [0.; 2],
@@ -1103,7 +1103,7 @@ fn only_moving_fighters_use_fighter_startup_tables() {
         assert_eq!(
             unsafe {
                 observations::incoming_fighter_attack(
-                    &frame::FrameReads::default(),
+                    &source_reads(),
                     own.object(),
                     1,
                     [0.; 2],
@@ -1131,7 +1131,7 @@ fn stopped_projectile_keeps_current_geometry_without_projecting_frozen_speed() {
         assert_eq!(
             unsafe {
                 observations::incoming_fighter_attack(
-                    &frame::FrameReads::default(),
+                    &source_reads(),
                     own.object(),
                     1,
                     [0.; 2],
@@ -1168,7 +1168,7 @@ fn unknown_defender_bounds_or_unsupported_attack_size_cannot_prove_a_guard_gap()
         assert_eq!(
             unsafe {
                 observations::incoming_fighter_attack(
-                    &frame::FrameReads::default(),
+                    &source_reads(),
                     own.object(),
                     1,
                     position,
@@ -1212,7 +1212,7 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
     let sample = |input: &mut TechInput, own: &mut Actor| {
         let assessment = unsafe {
             tech::assess_tech(
-                &frame::FrameReads::default(),
+                &source_reads(),
                 own.object(),
                 true,
                 5.,
@@ -1402,7 +1402,7 @@ fn native_hitstop_forecast_includes_frozen_frames_before_contact() {
     let assess = |own: &mut Actor| unsafe {
         let stopped = own.stopped;
         tech::assess_tech(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             true,
             5.,
@@ -1426,7 +1426,7 @@ fn assess_native_tech(
     unsafe {
         let stopped = own.stopped;
         tech::assess_tech(
-            &frame::FrameReads::default(),
+            &source_reads(),
             own.object(),
             true,
             5.,
@@ -1897,7 +1897,7 @@ fn incoming_scan_keeps_measured_contact_after_an_earlier_root_warning() {
     SOURCES.with(|sources| *sources.borrow_mut() = vec![warning, contact]);
     let assessment = unsafe {
         observations::incoming_fighter_assessment(
-            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2],
+            &source_reads(), own.object(), 1, [0.; 2], [0.; 2],
             Envelope::default(),
         )
     };
@@ -1918,4 +1918,49 @@ fn posture_braking_prediction_stops_at_rest_instead_of_crossing_the_player() {
     SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
     let offset = unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 4.) }.unwrap();
     assert!((offset[0] - 0.3).abs() < 0.001);
+}
+
+#[test]
+fn projectile_base_information_and_source_scope_are_shared_only_in_one_observation() {
+    let _fixture = observation_test();
+    let id = 0x10000001;
+    let mut projectile = Box::new(Actor::new(id));
+    projectile.position = [10., 8., 0.];
+    projectile.velocity = [-2., 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![projectile]);
+    let reads = frame::FrameReads::default();
+    let key = reads.projectile_sources()[0].unwrap();
+    let first = unsafe { reads.projectile_information(key) }.unwrap();
+    SOURCES.with(|sources| {
+        let mut sources = sources.borrow_mut();
+        sources[0].position[0] = 50.;
+        sources[0].velocity[0] = -8.;
+        sources[0].stopped = true;
+        sources.push(Box::new(Actor::new(0x40000002)));
+    });
+    assert_eq!(unsafe { reads.projectile_information(key) }, Some(first));
+    assert_eq!(reads.projectile_sources().iter().flatten().count(), 1);
+    let next = frame::FrameReads::default();
+    assert_eq!(next.projectile_sources().iter().flatten().count(), 2);
+    let changed = unsafe { next.projectile_information(key) }.unwrap();
+    assert_eq!(changed.position, [50., 8.]);
+    assert_eq!(changed.velocity, [-8., 0.]);
+    assert!(changed.stopped);
+    assert!(changed.hostile_to(0));
+    assert!(!changed.hostile_to(u64::MAX));
+}
+
+#[test]
+fn unreadable_projectile_information_is_unknown_until_a_new_observation() {
+    let _fixture = observation_test();
+    let id = 0x10000001;
+    let mut projectile = Box::new(Actor::new(id));
+    projectile.velocity[0] = f32::NAN;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![projectile]);
+    let reads = frame::FrameReads::default();
+    let key = reads.projectile_sources()[0].unwrap();
+    assert_eq!(unsafe { reads.projectile_information(key) }, None);
+    SOURCES.with(|sources| sources.borrow_mut()[0].velocity[0] = -1.);
+    assert_eq!(unsafe { reads.projectile_information(key) }, None);
+    assert!(unsafe { frame::FrameReads::default().projectile_information(key) }.is_some());
 }

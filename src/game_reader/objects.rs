@@ -51,7 +51,7 @@ pub(crate) fn latest(sample: &MatchSample) -> Option<[Option<ObjectSample>; OBJE
         && Instant::now().checked_duration_since(latest.captured)? <= FRESHNESS)
         .then_some(latest.objects)
 }
-use kirby_assist_core::fighters::game_and_watch::Sources;
+use kirby_assist_core::shared::observations::projectiles::Sources;
 
 static SOURCES: Sources = Sources::new();
 
@@ -105,6 +105,9 @@ pub unsafe fn collect() -> [Option<ObjectSample>; OBJECT_CAPACITY] {
         };
         if !game::is_active(id) || game::module_accessor(id) != object
             || game::battle_object_id(object) != id
+            || game::status_kind(object) != sample.status
+            || game::fighter_kind(id) != sample.kind
+            || game::team_owner_id(object) != sample.owner
             || !sample.position.iter().chain(sample.velocity.iter()).all(|v| v.is_finite()) {
             return None;
         }

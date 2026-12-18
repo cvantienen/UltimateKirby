@@ -44,6 +44,32 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
 }
 
 #[test]
+fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
+    let lifecycle = include_str!("../../../src/live/session/state.rs");
+    let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
+    let proposals = include_str!("../../../src/live/mapper/proposals.rs");
+    let snapshot = include_str!("../../../src/game_reader/live/observation/snapshot.rs");
+    let sampling = include_str!("../../../src/live/decisions/defense_sampling.rs");
+    let collection = include_str!("../../../src/game_reader/live/observation/collection.rs");
+    assert!(lifecycle.contains("fn held_modes(&self)"));
+    assert!(lifecycle.contains("counter_held: self.held_modes().counter_watch"));
+    assert!(mapper.contains("let modes = state.held_modes();"));
+    assert!(snapshot.contains("let modes = state.held_modes();"));
+    assert!(snapshot.contains("counter_held = current && modes.counter_watch"));
+    assert!(snapshot.contains("observe_spacing: state.spacing_allowed()"));
+    assert!(snapshot.contains("spacing_allowed: current && state.spacing_allowed()"));
+    assert!(collection.contains("if !p.policy.spacing_allowed"));
+    assert!(sampling.contains("let held = p.policy.spacing_allowed"));
+    assert!(sampling.contains("state.spacing_allowed()"));
+    assert!(lifecycle.contains("action_owner.allows(Owner::Spacing)"));
+    assert!(lifecycle.contains("!self.combat.grab_handoff.pending()"));
+    assert!(sampling.contains("let allowed = p.policy.counter_held"));
+    assert!(!sampling.contains(".settings_menu"));
+    assert!(proposals.contains("let spacing_active = state.held_modes().spacing_active"));
+    assert!(proposals.contains("spacing_held: spacing_active"));
+}
+
+#[test]
 fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets() {
     let live = include_str!("../../../src/live.rs");
     let map = live.split("unsafe fn map_controls(").nth(1).unwrap()

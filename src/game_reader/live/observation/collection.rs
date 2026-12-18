@@ -231,7 +231,7 @@ pub(super) unsafe fn collect_spacing(
     GameplayContext,
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
 )> {
-    if !p.policy.spacing_held {
+    if !p.policy.spacing_allowed {
         return None;
     }
     let spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;

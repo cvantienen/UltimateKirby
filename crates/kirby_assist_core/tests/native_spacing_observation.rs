@@ -6,6 +6,9 @@ use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
+thread_local! {
+    static PREDICTION_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 include!("support/native_observation.rs");
 #[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
@@ -31,6 +34,7 @@ mod game_reader {
         30.
     }
     pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 {
+        super::PREDICTION_READS.with(|n| n.set(n.get() + 1));
         30.
     }
     pub unsafe fn normal_hit_frame(o: *mut Object, _: u64, _: bool) -> f32 {
@@ -93,6 +97,48 @@ mod frame;
 mod hitboxes;
 #[path = "../../../src/game_reader/live/game_reads/observations.rs"]
 mod observations;
+
+#[test]
+fn spacing_and_rule_follow_share_base_predictions_without_sharing_spacing_filter() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = kirby_assist_core::fighters::native_states::status::ATTACK_LW3;
+    enemy.active = false;
+    enemy.position = [12., 0., 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    PREDICTION_READS.with(|n| n.set(0));
+    let reads = source_reads();
+    let spacing = unsafe { observations::spacing_opponent(&reads, own.object(), 1) }.unwrap();
+    assert_eq!(spacing.actionable_in, None, "spacing cannot punish before the last active frame");
+    let follow = unsafe { observations::rule_targets(&reads, own.object(), 1,
+        observations::RuleTargetQuery { follow: Some(2), watch_shield_punish: false,
+            watch_events: false, sequence_follow: true }) }.1.unwrap();
+    assert_eq!(follow.actionable_in, Some(29.), "follow retains the unfiltered base recovery");
+    assert_eq!(follow.motion, spacing.motion);
+    PREDICTION_READS.with(|n| assert_eq!(n.get(), 1));
+    unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) };
+    PREDICTION_READS.with(|n| assert_eq!(n.get(), 2, "next observation must refresh"));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
+fn missing_vulnerability_does_not_become_a_known_contact_deadline() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.whole_status = -1;
+    enemy.normal_hit_frame = 2.;
+    enemy.position = [12., 0., 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    let reads = source_reads();
+    let target = unsafe { observations::spacing_opponent(&reads, own.object(), 1) }.unwrap();
+    assert!(!target.vulnerable);
+    assert_eq!(target.vulnerable_in, None);
+    assert_eq!(target.actionable_in, Some(0.), "independent known facts survive");
+    assert_eq!(reads.opponent_information(2, || panic!("shared information missing")).vulnerability, None);
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
 
 #[test]
 fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {

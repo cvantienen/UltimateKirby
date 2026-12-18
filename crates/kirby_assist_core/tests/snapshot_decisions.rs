@@ -459,16 +459,57 @@ fn mash_hitstop_preserves_cadence_even_when_clatter_is_temporarily_unknown() {
     assert_eq!(state.delivery.policy.as_ref().unwrap().mash_stick(), None);
 }
 
+fn hold_spacing(state: &mut State, config: &Config) {
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_UP, MAPPER_L};
+    PROFILES.get_or_init(FighterProfiles::default);
+    let menu = state.presentation.settings_menu.as_mut().unwrap();
+    menu.input(settings_menu::MenuInput {
+        available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+        fighter_kind: Some(6), buttons: 0, physical: 0, layout: config.control_layout,
+        base: config.assist, mash_default: false, grab_default: false, tech_default: false,
+        damage_defaults: [false; 2], training: true,
+    });
+    menu.load_replay_bindings(6, "[kirby.dpad_up.spacing]\nbuiltin='l_mode_swap'\ndefault=true\n");
+    for buttons in [0, MAPPER_DPAD_UP, 0, MAPPER_L] {
+        menu.input(settings_menu::MenuInput {
+            available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+            fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
+            base: config.assist, mash_default: false, grab_default: false, tech_default: false,
+            damage_defaults: [false; 2], training: true,
+        });
+    }
+    assert!(menu.auto_spacing_held());
+}
+
+#[test]
+fn spacing_observation_demand_yields_to_committed_response_then_resumes() {
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    let config = Config::default();
+    let (mut state, _) = ready_state();
+    hold_spacing(&mut state, &config);
+    assert!(captured_policy::observation_needs(&state, &config).observe_spacing);
+    let response = Intent::sequence_receipt(Owner::RollRead, 0, true);
+    for _ in 0..3 {
+        assert_eq!(state.delivery.action_owner.select(true, &[response]), Some(Owner::RollRead));
+        assert!(!captured_policy::observation_needs(&state, &config).observe_spacing);
+        assert!(state.delivery.action_owner.allows(Owner::Safety));
+    }
+    state.delivery.action_owner.release(Owner::RollRead);
+    assert!(captured_policy::observation_needs(&state, &config).observe_spacing);
+}
+
 #[test]
 fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     use kirby_assist_core::shared::native_input::MAPPED_ATTACK;
     use kirby_assist_core::shared::observations::gameplay::Opponent;
     let config = Config::default();
     let (mut state, mut publication) = ready_state();
+    hold_spacing(&mut state, &config);
     state.delivery.action_owner.observe_manual(0, [0.; 4]);
     let mut captured = snapshot(&config);
     captured.context.fighter_kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
     captured.context.policy.spacing_held = true;
+    captured.context.policy.spacing_allowed = state.spacing_allowed();
     captured.context.policy.analysis_settings.0[
         kirby_assist_core::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE
     ] = Some(20.);
@@ -718,9 +759,11 @@ fn spacing_never_grabs_a_shield_or_repeats_an_out_of_shield_receipt() {
     let config = Config::default();
     let (mut state, mut publication) = guard_state(&config);
     state.combat.ledge_active = false;
+    hold_spacing(&mut state, &config);
     state.delivery.action_owner.observe_manual(0, [0.; 4]);
     let mut step = snapshot(&config);
     step.context.policy.spacing_held = true;
+    step.context.policy.spacing_allowed = state.spacing_allowed();
     let cfg = step.context.policy.analysis_settings.live_spacing(6, 1.).unwrap();
     let own = GameplayContext { gameplay: true, can_grab: true, can_control: true,
         facing: 1., situation: situation::GROUND, status: status::WAIT, ..Default::default() };
@@ -1153,8 +1196,10 @@ fn spacing_yields_only_to_confirmed_player_jump_until_takeoff() {
         (true, MAPPED_JUMP_MINI, true),
     ] {
         let (mut state, publication) = ready_state();
+        hold_spacing(&mut state, &config);
         let mut captured = snapshot(&config);
         captured.context.policy.spacing_held = true;
+        captured.context.policy.spacing_allowed = state.spacing_allowed();
         captured.facts.spacing_observation = Some((Default::default(), GameplayContext {
             gameplay: true, facing: 1., can_control: true, walk_stick: Some(0.6),
             safe_ground: [true; 2], ..Default::default()

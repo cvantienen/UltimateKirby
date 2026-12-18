@@ -4,6 +4,70 @@ mod takeover_tests {
     use crate::shared::observations::gameplay::ControllerOutput;
 
     #[test]
+    fn resolved_counter_watch_yields_to_ledge_through_release_then_resumes() {
+        use crate::shared::controller::mode_rules::{HeldModes, LifecycleModes};
+        let mut ownership = ActionOwnership::new();
+        let ledge = Intent::sequence_receipt(Owner::Ledge, 0, true);
+        for _ in 0..3 {
+            let modes = HeldModes::resolve_controller(true, true, true, true, false, true, true);
+            assert!(!modes.counter_watch && !modes.spacing_active);
+            ownership.set_counter_watch(modes.counter_watch);
+            ownership.set_l_mode_hold(modes.l_owner);
+            ownership.set_automatic_suspended(modes.automatic_suspended);
+            assert!(!ownership.allows(Owner::Counter));
+            assert!(ownership.allows(Owner::Safety));
+            assert!(ownership.allows(Owner::GrabDodge));
+            assert_eq!(ownership.select(true, &[ledge]), Some(Owner::Ledge));
+            let lifecycle = LifecycleModes { counter_held: modes.counter_watch, ..Default::default() };
+            assert!(!lifecycle.preemption(Some(Owner::GrabDodge)).keep_counter);
+            assert!(lifecycle.retain_suspended_counter(true));
+        }
+        assert_eq!(ownership.select(true, &[]), None);
+        let modes = HeldModes::resolve_controller(false, true, false, true, false, false, false);
+        assert!(modes.counter_watch && modes.spacing_active);
+        ownership.set_l_mode_hold(modes.l_owner);
+        ownership.set_counter_watch(modes.counter_watch);
+        ownership.set_automatic_suspended(modes.automatic_suspended);
+        assert!(ownership.allows(Owner::Counter));
+        assert_eq!(ownership.select(true, &[Intent::sequence_receipt(Owner::Counter, 0, true)]), Some(Owner::Counter));
+    }
+
+    #[test]
+    fn resolved_idle_counter_does_not_reserve_spacing_but_acquisition_does() {
+        use crate::shared::controller::mode_rules::HeldModes;
+        let idle = HeldModes::resolve_controller(false, true, false, true, true, false, false);
+        assert!(idle.counter_watch && idle.spacing_active && !idle.ledge_active);
+        assert!(!idle.automatic_suspended);
+        let acquired = HeldModes::resolve_controller(false, true, true, true, true, false, false);
+        assert!(acquired.counter_watch && acquired.automatic_suspended);
+        assert!(!acquired.spacing_active && !acquired.ledge_active);
+        let released = HeldModes::resolve_controller(false, false, true, true, false, false, false);
+        assert!(!released.counter_watch && released.spacing_active && !released.automatic_suspended);
+        let custom = HeldModes::resolve_controller(false, true, false, true, true, true, true);
+        assert!(custom.counter_watch && custom.ledge_active && custom.automatic_suspended);
+        assert!(!custom.spacing_active);
+    }
+
+    #[test]
+    fn controller_resolution_preserves_existing_hold_precedence_for_all_inputs() {
+        use crate::shared::controller::mode_rules::HeldModes;
+        for bits in 0..128 {
+            let flag = |bit| bits & (1 << bit) != 0;
+            let (committed, held, acquired, spacing, ledge, custom, reserved) =
+                (flag(0), flag(1), flag(2), flag(3), flag(4), flag(5), flag(6));
+            let resolved = HeldModes::resolve_controller(committed, held, acquired, spacing, ledge, custom, reserved);
+            let watch = held && !committed;
+            let existing = HeldModes::resolve_committed_ledge(committed,
+                (watch && acquired).then_some(Owner::Counter), spacing, ledge, custom, reserved);
+            assert_eq!(resolved.counter_watch, watch);
+            assert_eq!(resolved.ledge_active, existing.ledge_active);
+            assert_eq!(resolved.l_owner, existing.l_owner);
+            assert_eq!(resolved.spacing_active, existing.spacing_active);
+            assert_eq!(resolved.automatic_suspended, existing.automatic_suspended);
+        }
+    }
+
+    #[test]
     fn reaction_outranks_idle_and_acquired_ledge() {
         let mut ownership = ActionOwnership::new();
         let reaction = Intent { owner: Owner::RollRead, present: true, committed: true };

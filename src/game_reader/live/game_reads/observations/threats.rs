@@ -63,21 +63,20 @@ unsafe fn object_has_active_hitbox_threat(
     target_velocity: [f32; 2],
     scan: &mut HitboxScan<'_>,
 ) -> IncomingAssessment {
-    let mut scale = None;
+    let mut attacks = super::super::hitboxes::AttackScan::new(enemy);
     let mut result = IncomingAssessment::Clear;
     let warning = |requires_guard| IncomingAssessment::WarningOnly { source: None, requires_guard };
-    for slot in 0..8 {
-        if !game::attack_active(enemy, slot, false) {
-            continue;
-        }
+    while let Some(attack) = attacks.next(scan.geometry_budget) {
         *scan.observed_active = true;
-        if *scan.geometry_budget == 0 {
-            return result.merge(warning(scan.nearby_warning));
-        }
-        *scan.geometry_budget -= 1;
-        let Some(data) = game::copied_attack_geometry(enemy, slot, false) else {
-            result = result.merge(warning(scan.nearby_warning));
-            continue;
+        let data = match attack {
+            super::super::hitboxes::ActiveAttack::Copied(data) => data,
+            super::super::hitboxes::ActiveAttack::Unavailable => {
+                result = result.merge(warning(scan.nearby_warning));
+                continue;
+            }
+            super::super::hitboxes::ActiveAttack::Exhausted => {
+                return result.merge(warning(scan.nearby_warning));
+            }
         };
         // Wind and search volumes can overlap the fighter without a damaging
         // strike. Keep scanning other slots, but do not arm shield from these.
@@ -97,8 +96,7 @@ unsafe fn object_has_active_hitbox_threat(
         let Some(envelope) = scan.envelope.scaled_body(own_scale) else {
             return warning(true);
         };
-        let scale = *scale.get_or_insert_with(|| scan.reads.scale(enemy));
-        let Some(hitbox) = super::super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
+        let Some(hitbox) = attacks.geometry(scan.reads, data, target_velocity)
         else {
             result = result.merge(warning(scan.nearby_warning));
             continue;
@@ -170,10 +168,11 @@ unsafe fn scan_incoming_fighter_attack(
     let mut own_scale = None;
 
     let mut result = IncomingAssessment::Clear;
-    // Iterate over all potential attack sources.
+    let projectiles = reads.projectile_sources();
+    // Fighter roster and bounded ATTACK-observed projectiles are distinct scopes.
     for id in roster
         .into_iter()
-        .chain(super::super::attack_sources::sources())
+        .chain(projectiles.map(|key| key.map(|key| key.id)))
         .flatten()
     {
         if unsafe { should_skip_attack_source_id(id, own_id) } {
@@ -183,14 +182,20 @@ unsafe fn scan_incoming_fighter_attack(
         if unsafe { should_skip_attack_source(reads, enemy, id, team) } {
             continue;
         }
-        let target = [reads.pos_x(enemy), reads.pos_y(enemy)];
-        let stopped = reads.is_stop(enemy);
-        let target_velocity = if stopped {
-            [0.; 2]
-        } else {
-            [reads.speed_x(enemy), reads.speed_y(enemy)]
-        };
         let fighter = id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
+        let (target, stopped, speed) = if fighter {
+            ([reads.pos_x(enemy), reads.pos_y(enemy)], reads.is_stop(enemy),
+                [reads.speed_x(enemy), reads.speed_y(enemy)])
+        } else {
+            let Some(key) = projectiles.iter().flatten().find(|key| key.id == id) else { continue; };
+            let Some(information) = reads.projectile_information(*key) else {
+                result = result.merge(IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true });
+                continue;
+            };
+            if !information.hostile_to(team) { continue; }
+            (information.position, information.stopped, information.velocity)
+        };
+        let target_velocity = if stopped { [0.; 2] } else { speed };
         let enemy_air = (fighter && !stopped && reads.situation_kind(enemy)
             == kirby_assist_core::fighters::native_states::situation::AIR)
             .then(|| reads.air_physics(enemy, false)).flatten();

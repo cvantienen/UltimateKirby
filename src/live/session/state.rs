@@ -221,11 +221,36 @@ impl State {
         });
     }
 
+    /// Resolve physical holds once per consumer without acquiring or releasing an owner.
+    pub(super) fn held_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::HeldModes {
+        let menu = self.presentation.settings_menu.as_ref();
+        kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_controller(
+            self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
+            menu.is_some_and(|m| m.counter_held()),
+            self.combat.counter.policy().active() || self.combat.counter.output().owned != 0,
+            menu.is_some_and(|m| m.auto_spacing_held()),
+            menu.is_some_and(|m| m.ledge_held),
+            menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
+            menu.is_some_and(|m| m.reserves_automatic_modes()),
+        )
+    }
+
+    /// New spacing work must yield to reservations and pending native delivery.
+    /// Suspension still retains any already-mapped attack's release obligation.
+    pub(super) fn spacing_allowed(&self) -> bool {
+        let modes = self.held_modes();
+        modes.spacing_active && !modes.automatic_suspended
+            && !self.survival.autopilot_guarding
+            && !self.combat.grab_handoff.pending()
+            && !self.survival.oos.policy().grab_delivery_pending()
+            && self.delivery.action_owner.allows(Owner::Spacing)
+    }
+
     fn lifecycle_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
             spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
-            counter_held: menu.is_some_and(|m| m.counter_held()),
+            counter_held: self.held_modes().counter_watch,
             grab_dodge_enabled: menu.is_some_and(|m| m.grab_dodge_enabled()),
         }
     }

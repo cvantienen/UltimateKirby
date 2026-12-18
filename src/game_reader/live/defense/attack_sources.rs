@@ -1,13 +1,13 @@
 //! Skyline hook layer over the portable projectile source tracker.
 //! Technical: Records copied weapon/item IDs from native attack callbacks into
-//! `kirby_assist_core::fighters::game_and_watch::Sources` for later read-only
+//! `kirby_assist_core::shared::observations::projectiles::Sources` for later read-only
 //! projectile validation.
 //! Plain English: This module remembers which projectiles have attacked without
 //! keeping pointers into the game.
 use crate::game_reader as game;
-use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
-use kirby_assist_core::fighters::game_and_watch::Sources;
-use kirby_assist_core::fighters::game_and_watch::SOURCE_CAPACITY;
+use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
+use kirby_assist_core::shared::observations::projectiles::Sources;
+use kirby_assist_core::shared::observations::projectiles::SOURCE_CAPACITY;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Projectile identities observed since the last clear.
@@ -19,12 +19,6 @@ static TRACKING: AtomicBool = AtomicBool::new(false);
 /// Publishes whether the attack callback should record projectile IDs.
 pub(super) fn tracking(enabled: bool) {
     TRACKING.store(enabled, Ordering::Relaxed);
-}
-
-/// Copied IDs only. Callers revalidate native identity/team before geometry.
-/// Returns a copied snapshot of tracked object IDs, omitting generation data.
-pub(super) fn sources() -> [Option<u32>; SOURCE_CAPACITY] {
-    SOURCES.snapshot().map(|key| key.map(|key| key.id))
 }
 
 /// Returns copied IDs with software ATTACK observation generations. This is

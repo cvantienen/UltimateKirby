@@ -13,29 +13,61 @@ pub(super) fn situation_mask(value: i32) -> Option<u16> {
     }
 }
 
-/// Reads only the identity fields required by projectile classification.
-/// # Safety
-/// `object` must be a live accessor already validated against `id`.
-pub(super) unsafe fn projectile_source(
-    reads: &super::frame::FrameReads,
+/// One active slot's acquisition result. Missing and exhausted reads are not misses.
+pub(super) enum ActiveAttack {
+    Copied(game::AttackGeometry),
+    Unavailable,
+    Exhausted,
+}
+
+/// Bounded synchronous acquisition for one validated source; retains no native data.
+pub(super) struct AttackScan {
     object: *mut game::Object,
-    id: u32,
-) -> bool {
-    use kirby_assist_core::shared::observations::battle_objects as objects;
-    let (kind, status) = match id >> objects::BITSHIFT_CATEGORY {
-        objects::OBJECT_CATEGORY_ITEM => (0, 0),
-        objects::OBJECT_CATEGORY_WEAPON => {
-            let kind = reads.fighter_kind(object);
-            let status = if kind == objects::WEAPON_KIND_PIKMIN_PIKMIN {
-                reads.status_kind(object)
-            } else {
-                0
-            };
-            (kind, status)
+    slot: i32,
+    scale: Option<f32>,
+}
+
+impl AttackScan {
+    /// The caller must keep this validated accessor live throughout the scan.
+    pub(super) fn new(object: *mut game::Object) -> Self {
+        Self { object, slot: 0, scale: None }
+    }
+
+    /// Acquires the next active slot, charging even unreadable geometry to the budget.
+    /// # Safety
+    /// The source accessor must still match its validated identity.
+    pub(super) unsafe fn next(&mut self, budget: &mut usize) -> Option<ActiveAttack> {
+        while self.slot < 8 {
+            let slot = self.slot;
+            self.slot += 1;
+            if !game::attack_active(self.object, slot, false) {
+                continue;
+            }
+            if *budget == 0 {
+                self.slot = 8;
+                return Some(ActiveAttack::Exhausted);
+            }
+            *budget -= 1;
+            return Some(match game::copied_attack_geometry(self.object, slot, false) {
+                Some(data) => ActiveAttack::Copied(data),
+                None => ActiveAttack::Unavailable,
+            });
         }
-        _ => return false,
-    };
-    objects::is_projectile(id, kind, status)
+        None
+    }
+
+    /// Lazily caches source scale after policy-specific admission of copied geometry.
+    /// # Safety
+    /// The source accessor must still match the copied attack's identity.
+    pub(super) unsafe fn geometry(
+        &mut self,
+        reads: &super::frame::FrameReads,
+        data: game::AttackGeometry,
+        velocity: [f32; 2],
+    ) -> Option<Hitbox> {
+        let scale = *self.scale.get_or_insert_with(|| reads.scale(self.object));
+        world_geometry(self.object, data, scale, velocity)
+    }
 }
 
 /// `data` must already be copied before any further native call.

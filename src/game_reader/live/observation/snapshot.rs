@@ -35,6 +35,7 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) counter_enabled: bool,
     /// Physical spacing hold captured before native queries.
     pub(super) spacing_held: bool,
+    pub(super) spacing_allowed: bool,
     pub(super) counter_held: bool,
     /// Whether a trip follow-up is queued.
     pub(super) trip_queued: bool,
@@ -112,7 +113,6 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         .policy()
         .is_some_and(LedgeTrap::file_timeline_active);
 
-    let spacing = state.presentation.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held());
     ObservationNeeds {
         find_trump_edge: state
             .combat
@@ -139,7 +139,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
             .policy()
             .is_some_and(LedgeTrap::file_needs_ground),
         observe_trump: trump_held || state.combat.trump.as_ref().is_some_and(LedgeTrump::active),
-        observe_spacing: spacing,
+        observe_spacing: state.spacing_allowed(),
         observe_guard: state.presentation.settings_menu.as_ref().is_some_and(|m| {
             m.auto_shield_active(state.combat.ledge_active, config.autopilot_shield)
         }),
@@ -199,17 +199,13 @@ pub(super) fn snapshot_observation_policy(
                     counter
                 });
             let analysis_settings = menu.map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind));
+            let modes = state.held_modes();
             let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
-            let counter_held = menu.is_some_and(|menu| menu.counter_held());
-            let ledge_acquired = state.combat.ledge_active
-                && state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending);
-            let counter_acquired = counter_held && (state.combat.counter.policy().active()
-                || state.combat.counter.output().owned != 0);
             // Ordinary helpers yield to playback. Keep priority observations
             // alive for this fighter so the controller can rank actual events.
             let current = state.session_route.fighter_kind == Some(fighter_kind);
-            let automatic_suspended = !current || ledge_acquired || counter_acquired
-                || menu.is_some_and(|menu| menu.reserves_automatic_modes());
+            let counter_held = current && modes.counter_watch;
+            let automatic_suspended = !current || modes.automatic_suspended;
             let reactions = menu.filter(|_| current);
             let rules = reactions.and_then(|menu| menu.rule_config());
             let dodge_enabled = reactions.is_some_and(|menu| menu.grab_dodge_enabled());
@@ -291,6 +287,7 @@ pub(super) fn snapshot_observation_policy(
                 counter_enabled: counter_config.is_some() && counter_held,
                 counter_held,
                 spacing_held,
+                spacing_allowed: current && state.spacing_allowed(),
                 oos_enabled: grabs_enabled,
                 oos_target,
                 reaction_target: state.delivery.action_owner.reaction_target(

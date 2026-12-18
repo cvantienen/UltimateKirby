@@ -40,6 +40,7 @@ macro_rules! cached_reads {
 #[derive(Default)]
 pub(super) struct FrameReads {
     clocks_seeded: std::cell::Cell<bool>,
+    projectiles: kirby_assist_core::shared::observations::projectiles::ProjectileSnapshot,
     /// Bounded cache of copied native facts keyed by object and field.
     facts: ObservationSnapshotSized<16>,
     /// Per-observation cache of swept ground-support probes.
@@ -53,6 +54,49 @@ pub(super) struct FrameReads {
     guard_threat: std::cell::Cell<Option<([u32; 12], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
+    pub fn projectile_sources(&self) -> [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>; 32] {
+        self.projectiles.sources(super::attack_sources::projectiles)
+    }
+
+    /// Validate identity before and after copying; missing evidence never proves safety.
+    pub unsafe fn projectile_information(
+        &self,
+        key: kirby_assist_core::shared::observations::projectiles::ProjectileKey,
+    ) -> Option<kirby_assist_core::shared::observations::projectiles::ProjectileInformation> {
+        use kirby_assist_core::shared::observations::projectiles::ProjectileInformation;
+        self.projectiles.read(key, || {
+            let id = key.id;
+            if !matches!(id >> 28, 1 | 4) || !game::is_active(id) {
+                super::attack_sources::forget(id);
+                return None;
+            }
+            let object = game::module_accessor(id);
+            if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
+                return None;
+            }
+            let value = ProjectileInformation {
+                key,
+                kind: self.fighter_kind(object),
+                status: self.status_kind(object),
+                team: self.team(object),
+                stopped: self.is_stop(object),
+                position: [self.pos_x(object), self.pos_y(object)],
+                velocity: [self.speed_x(object), self.speed_y(object)],
+            };
+            (game::is_active(id) && game::module_accessor(id) == object
+                && game::battle_object_id(object) == id).then_some(value)
+        })
+    }
+
+    /// Share base opponent evidence only during this synchronous observation.
+    pub fn opponent_information(
+        &self,
+        id: u32,
+        read: impl FnOnce() -> kirby_assist_core::shared::observations::observation::OpponentInformation,
+    ) -> kirby_assist_core::shared::observations::observation::OpponentInformation {
+        self.facts.opponent(id, read)
+    }
+
     /// A failed native team read uses u64::MAX and cannot establish hostility.
     pub unsafe fn hostile_to(&self, object: *mut game::Object, own_team: u64) -> bool {
         let team = self.team(object);

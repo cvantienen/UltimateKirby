@@ -218,6 +218,30 @@ mod frame {
             read();
             (*o).rate
         }
+        pub fn projectile_sources(&self) -> [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>; 32] {
+            super::attack_sources::projectiles()
+        }
+        pub unsafe fn projectile_information(
+            &self,
+            key: kirby_assist_core::shared::observations::projectiles::ProjectileKey,
+        ) -> Option<kirby_assist_core::shared::observations::projectiles::ProjectileInformation> {
+            let id = key.id;
+            if !matches!(id >> 28, 1 | 4) || !game_reader::is_active(id) { return None; }
+            let object = game_reader::module_accessor(id);
+            if !game_reader::object_pointer_aligned(object) || game_reader::battle_object_id(object) != id {
+                return None;
+            }
+            let value = kirby_assist_core::shared::observations::projectiles::ProjectileInformation {
+                key, kind: self.fighter_kind(object), status: self.status_kind(object),
+                team: self.team(object), stopped: self.is_stop(object),
+                position: [self.pos_x(object), self.pos_y(object)],
+                velocity: [self.speed_x(object), self.speed_y(object)],
+            };
+            (game_reader::is_active(id) && game_reader::module_accessor(id) == object
+                && game_reader::battle_object_id(object) == id
+                && value.position.iter().chain(value.velocity.iter()).all(|v| v.is_finite()))
+                .then_some(value)
+        }
         pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
             Some(OBJECTS.with(|v| std::array::from_fn(|i| v.borrow().get(i).map(|o| o.id))))
         }
@@ -277,10 +301,10 @@ mod attack_sources {
 }
 #[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/game_reader/live/defense/reflect.rs"]
-mod reflect;
-#[path = "../../../src/game_reader/live/defense/counter.rs"]
-mod counter;
+
+#[path = "../../../src/game_reader/live/defense.rs"]
+mod defense;
+use defense::{counter, reflect};
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::fighters::game_and_watch::Config;
 fn config() -> Config {
@@ -326,6 +350,40 @@ fn counter_enemy(edit: impl FnOnce(&mut game_reader::Object)) {
     OBJECTS.with(|v| v.borrow_mut().push(enemy));
 }
 #[test]
+fn bounded_acquisition_distinguishes_missing_exhausted_and_inactive_sources() {
+    let mut source = reset();
+    let mut budget = 1;
+    MISSING_GEOMETRY.with(|v| v.set(source.id));
+    let mut attacks = hitboxes::AttackScan::new(&mut *source);
+    assert!(matches!(unsafe { attacks.next(&mut budget) }, Some(hitboxes::ActiveAttack::Unavailable)));
+    assert_eq!(budget, 0);
+    assert!(matches!(unsafe { attacks.next(&mut budget) }, Some(hitboxes::ActiveAttack::Exhausted)));
+    assert!(unsafe { attacks.next(&mut budget) }.is_none());
+    assert_eq!(GEOMETRY.with(Cell::get), 1, "exhaustion must not read geometry");
+    source.attacks = false;
+    let mut attacks = hitboxes::AttackScan::new(&mut *source);
+    assert!(unsafe { attacks.next(&mut budget) }.is_none(), "an exhausted budget alone is not evidence of activity");
+}
+
+#[test]
+fn acquisition_keeps_geometry_current_and_scale_local_to_one_source_scan() {
+    let mut source = reset();
+    let mut budget = 3;
+    let reads = frame::FrameReads;
+    let mut attacks = hitboxes::AttackScan::new(&mut *source);
+    let Some(hitboxes::ActiveAttack::Copied(data)) = (unsafe { attacks.next(&mut budget) }) else { panic!("missing active geometry") };
+    let first = unsafe { attacks.geometry(&reads, data, [0.; 2]) }.unwrap();
+    source.position[0] = 10.;
+    source.scale = 2.;
+    let second = unsafe { attacks.geometry(&reads, data, [0.; 2]) }.unwrap();
+    assert_eq!(second.start[0], first.start[0] + 10., "joint positions cannot be cached across reads");
+    assert_eq!(second.radius, first.radius, "source scale is acquired once per scan");
+    let mut refreshed = hitboxes::AttackScan::new(&mut *source);
+    let third = unsafe { refreshed.geometry(&reads, data, [0.; 2]) }.unwrap();
+    assert_eq!(third.radius, first.radius * 2., "a new scan refreshes scale");
+}
+
+#[test]
 fn shared_conversion_uses_native_transformed_endpoints_and_rejects_missing_facts() {
     let mut own = reset();
     own.position = [20., 3., 2.];
@@ -347,24 +405,22 @@ fn shared_conversion_uses_native_transformed_endpoints_and_rejects_missing_facts
 }
 
 #[test]
-fn projectile_classification_reads_only_required_native_identity_fields() {
+fn projectile_classification_uses_copied_information() {
     use kirby_assist_core::shared::observations::battle_objects as objects;
-    let mut object = reset();
-    for (id, kind, status, expected, expected_reads) in [
-        (0x40000001, 0, 0, true, 0),
-        (0x10000001, 0, 0, true, 1),
-        (0x10000001, objects::WEAPON_KIND_ROSETTA_TICO, 0, false, 1),
-        (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN, 0, true, 2),
+    let _own = reset();
+    for (id, kind, status, expected) in [
+        (0x40000001, 0, 0, Some(true)),
+        (0x10000001, 0, 0, Some(true)),
+        (0x10000001, objects::WEAPON_KIND_ROSETTA_TICO, 0, Some(false)),
+        (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN, 0, Some(true)),
         (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN,
-            kirby_assist_core::fighters::native_states::status::LANDING_LIGHT, false, 2),
-        (1, 0, 0, false, 0),
+            kirby_assist_core::fighters::native_states::status::LANDING_LIGHT, Some(false)),
+        (1, 0, 0, None),
     ] {
-        object.id = id;
-        object.kind = kind;
-        object.status = status;
-        READS.with(|reads| reads.set(0));
-        assert_eq!(unsafe { hitboxes::projectile_source(&frame::FrameReads, &mut *object, id) }, expected);
-        assert_eq!(READS.with(Cell::get), expected_reads);
+        OBJECTS.with(|v| v.borrow_mut().clear());
+        projectile(|object| { object.id = id; object.kind = kind; object.status = status; });
+        let key = kirby_assist_core::shared::observations::projectiles::ProjectileKey { id, generation: 1 };
+        assert_eq!(unsafe { frame::FrameReads.projectile_information(key) }.map(|info| info.projectile()), expected);
     }
 }
 

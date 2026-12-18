@@ -30,9 +30,10 @@ mod attack_sources;
 mod config;
 /// Defines the native controller layout and mapper restoration helpers.
 pub(crate) use crate::game_reader::controller;
-/// Observes incoming melee/projectile contacts for configured counters.
-#[path = "game_reader/live/defense/counter.rs"]
-mod counter;
+/// Cohesive read-only counter and reflection adapters over shared attack geometry.
+#[path = "game_reader/live/defense.rs"]
+mod defense;
+use defense::{counter, reflect};
 /// Builds cached blast-zone and trajectory observations during damage stop.
 #[path = "game_reader/live/survival/damage.rs"]
 mod damage;
@@ -107,9 +108,6 @@ pub(crate) use reader_refresh::refresh_selected_fighter;
 /// Implements bounded read-only native queries for fighters and stage geometry.
 #[path = "game_reader/live/game_reads/observations.rs"]
 pub(crate) mod observations;
-/// Adapts copied attack geometry to the core projectile-reflection policy.
-#[path = "game_reader/live/defense/reflect.rs"]
-mod reflect;
 /// Owns runtime gates and local-session teardown.
 #[path = "live/session/runtime.rs"]
 mod runtime;

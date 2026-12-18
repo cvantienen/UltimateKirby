@@ -218,22 +218,11 @@ pub(super) fn run_settings_menu(
 /// suspension and the ledge-assist lifecycle.
 fn apply_menu_modes(state: &mut State) {
     let menu = state.presentation.settings_menu.as_ref();
-    let committed_ledge = state.combat.ledge.policy()
-        .is_some_and(LedgeTrap::committed_input_pending);
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
-    let custom_button = menu.and_then(|m| m.preview_slot())
-        .is_some_and(|slot| slot.is_button());
-    let counter_watch = !committed_ledge && menu.is_some_and(|m| m.counter_held());
+    let modes = state.held_modes();
+    let counter_watch = modes.counter_watch;
     let counter_active = counter_watch && (state.combat.counter.policy().active()
         || state.combat.counter.output().owned != 0);
-    let modes = kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_committed_ledge(
-        committed_ledge,
-        counter_active.then_some(Owner::Counter),
-        spacing_held,
-        menu.is_some_and(|menu| menu.ledge_held),
-        custom_button,
-        menu.is_some_and(|m| m.reserves_automatic_modes()),
-    );
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
     state.delivery.action_owner.set_counter_watch(counter_watch);

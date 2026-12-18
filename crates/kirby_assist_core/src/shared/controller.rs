@@ -515,9 +515,36 @@ pub mod mode_rules {
         pub l_owner: Option<Owner>,
         pub automatic_suspended: bool,
         pub spacing_active: bool,
+        /// Effective Counter hold, distinct from an acquired reservation.
+        pub counter_watch: bool,
     }
 
     impl HeldModes {
+        /// A held Counter watches without reserving input until acquisition.
+        /// A committed ledge tape suppresses that watch until its final release.
+        pub fn resolve_controller(
+            committed_ledge: bool,
+            counter_held: bool,
+            counter_acquired: bool,
+            spacing_held: bool,
+            ledge_requested: bool,
+            custom_button: bool,
+            reserves_automatic: bool,
+        ) -> Self {
+            let counter_watch = counter_held && !committed_ledge;
+            Self {
+                counter_watch,
+                ..Self::resolve_committed_ledge(
+                    committed_ledge,
+                    (counter_watch && counter_acquired).then_some(Owner::Counter),
+                    spacing_held,
+                    ledge_requested,
+                    custom_button,
+                    reserves_automatic,
+                )
+            }
+        }
+
         /// A selected ledge tape owns its activation until completion; other
         /// held modes cannot cancel it between emitted input steps.
         pub fn resolve_committed_ledge(
@@ -556,6 +583,7 @@ pub mod mode_rules {
                 l_owner,
                 automatic_suspended: defensive_owner.is_some() || custom_button || reserves_automatic,
                 spacing_active: l_owner == Some(Owner::Spacing),
+                counter_watch: defensive_owner == Some(Owner::Counter),
             }
         }
     }

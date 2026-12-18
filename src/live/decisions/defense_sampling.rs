@@ -2,12 +2,7 @@
 use super::*;
 
 pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let held = p.policy.spacing_held
-        && !state.survival.autopilot_guarding
-        && !p.policy.automatic_suspended
-        && !state.combat.grab_handoff.pending()
-        && !state.survival.oos.policy().grab_delivery_pending()
-        && state.delivery.action_owner.allows(Owner::Spacing);
+    let held = p.policy.spacing_allowed && state.spacing_allowed();
     let physical = state.delivery.action_owner.physical_inputs();
     if let Some((config, context, target)) = c.spacing_observation.filter(|(_, context, _)| {
         held && physical.spacing_attack_clear(context.status)
@@ -34,11 +29,7 @@ pub(super) fn sample_counter(state: &mut State, p: &DecisionSnapshot, c: &Collec
             .policy_mut()
             .observe_attacker_pose(pose);
     }
-    let allowed = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .is_some_and(|m| m.counter_held())
+    let allowed = p.policy.counter_held
         && state.delivery.action_owner.allows(Owner::Counter)
         && !p.tech_obs.derived.clatter;
     if let Some((config, context, threat)) = c.counter_observation {

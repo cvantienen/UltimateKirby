@@ -42,16 +42,7 @@ pub struct SurfaceContact {
     pub material: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ObjectSample {
-    pub id: u32,
-    pub kind: i32,
-    pub owner: u64,
-    pub status: i32,
-    pub position: [f32; 3],
-    pub velocity: [f32; 2],
-    pub active_attacks: u16,
-}
+pub use kirby_assist_core::shared::observations::projectiles::ObjectInformation as ObjectSample;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BattleContext {
@@ -201,8 +192,15 @@ impl MatchSample {
         }
     }
 
+    pub fn stamp(&self) -> kirby_assist_core::shared::observations::observation::SnapshotStamp {
+        kirby_assist_core::shared::observations::observation::SnapshotStamp {
+            id: self.identity(),
+            captured: self.captured,
+        }
+    }
+
     pub fn roster(&self, now: Instant) -> Option<[Option<u32>; CAPACITY]> {
-        if now.checked_duration_since(self.captured)? > FRESHNESS {
+        if !self.stamp().fresh_at(now) {
             return None;
         }
         Some(self.roster_ids)
@@ -259,7 +257,7 @@ impl MatchSample {
     }
 
     pub(super) fn fighter_ref(&self, id: u32, now: Instant) -> Option<&FighterSample> {
-        if now.checked_duration_since(self.captured)? > FRESHNESS {
+        if !self.stamp().fresh_at(now) {
             return None;
         }
         self.fighters.iter().flatten().find(|f| f.id == id)

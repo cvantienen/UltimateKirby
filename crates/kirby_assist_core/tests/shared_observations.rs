@@ -11,6 +11,37 @@ use kirby_assist_core::shared::timing::MotionStamp;
 use std::cell::Cell;
 
 #[test]
+fn shared_snapshot_freshness_rejects_future_and_expired_captures() {
+    use kirby_assist_core::shared::observations::observation::{SnapshotId, SnapshotStamp, SNAPSHOT_LIFETIME};
+    let captured = std::time::Instant::now();
+    let stamp = SnapshotStamp { id: SnapshotId { generation: 1, update: 2, local: 3 }, captured };
+    assert!(stamp.fresh_at(captured));
+    assert!(stamp.fresh_at(captured + SNAPSHOT_LIFETIME));
+    assert!(!stamp.fresh_at(captured + SNAPSHOT_LIFETIME + std::time::Duration::from_nanos(1)));
+    assert!(!stamp.fresh_at(captured - std::time::Duration::from_nanos(1)));
+}
+
+#[test]
+fn opponent_information_preserves_missing_evidence_and_refreshes_per_observation() {
+    use kirby_assist_core::shared::observations::observation::{ObservationSnapshotSized, OpponentInformation};
+    use kirby_assist_core::shared::observations::gameplay::OpponentPredictions;
+    let snapshot = ObservationSnapshotSized::<1>::default();
+    let missing = OpponentInformation::default();
+    assert_eq!(snapshot.opponent(1, || missing), missing);
+    assert_eq!(snapshot.opponent(1, || panic!("missing evidence must be cached")), missing);
+    let known = OpponentInformation { vulnerability: Some(false),
+        predictions: OpponentPredictions { actionable_in: Some(0.), ..Default::default() } };
+    assert_eq!(snapshot.opponent(2, || known), known);
+    assert_eq!(snapshot.opponent(2, || missing), missing, "overflow reads through");
+    assert_eq!(snapshot.opponent(1, || known), missing, "overflow must not evict");
+    let fresh = ObservationSnapshotSized::<1>::default();
+    assert_eq!(fresh.opponent(1, || {
+        fresh.read(1, Field::Status, || Fact::Int(0));
+        known
+    }), known, "nested scalar reads are safe");
+}
+
+#[test]
 fn observation_setup_rejects_settings_or_controller_changes_before_publication() {
     use kirby_assist_core::shared::observations::observation::observation_inputs_current;
 
@@ -387,4 +418,56 @@ fn earliest_observed_contact_survives_catalog_warnings_and_unrelated_misses() {
         assert_eq!(best.contact().unwrap().in_frames, 2.);
     }
     assert_eq!(miss.merge(warning), warning);
+}
+
+#[test]
+fn shared_projectiles_cache_unknowns_and_separate_attack_generations() {
+    use kirby_assist_core::shared::observations::projectiles::*;
+    let snapshot = ProjectileSnapshot::<1>::default();
+    let key = ProjectileKey { id: 0x10000001, generation: 1 };
+    assert_eq!(snapshot.read(key, || None), None);
+    assert_eq!(snapshot.read(key, || panic!("unknown is cached")), None);
+    let next = ProjectileKey { generation: 2, ..key };
+    let value = ProjectileInformation {
+        key: next, kind: 0, status: 0, team: 2, stopped: false,
+        position: [1., 2.], velocity: [3., 4.],
+    };
+    assert_eq!(snapshot.read(next, || Some(value)), Some(value));
+    assert_eq!(snapshot.read(next, || None), None, "overflow reads through");
+    assert!(value.hostile_to(1));
+    assert!(!value.hostile_to(u64::MAX));
+    assert!(!ProjectileInformation { team: u64::MAX, ..value }.hostile_to(1));
+    assert!(value.projectile());
+    let fresh = ProjectileSnapshot::<1>::default();
+    assert_eq!(fresh.read(next, || Some(ProjectileInformation {
+        velocity: [f32::NAN, 0.], ..value
+    })), None);
+    assert_eq!(fresh.read(next, || panic!("invalid evidence is cached")), None);
+    let fresh = ProjectileSnapshot::<1>::default();
+    assert_eq!(fresh.read(key, || Some(value)), None, "wrong identity is unknown");
+    let mut sources = [None; SOURCE_CAPACITY];
+    sources[0] = Some(next);
+    assert_eq!(fresh.sources(|| sources), sources);
+    assert_eq!(fresh.sources(|| panic!("source scope shared")), sources);
+}
+
+#[test]
+fn shared_projectile_tracker_is_bounded_and_keeps_generation_after_clear() {
+    use kirby_assist_core::shared::observations::projectiles::*;
+    let sources = Sources::new();
+    sources.remember(1);
+    assert!(sources.snapshot().iter().all(Option::is_none));
+    for index in 0..SOURCE_CAPACITY as u32 + 1 { sources.remember(0x10000000 + index); }
+    let full = sources.snapshot();
+    assert_eq!(full.iter().flatten().count(), SOURCE_CAPACITY);
+    let key = full.into_iter().flatten().next().unwrap();
+    sources.remember(key.id);
+    let renewed = sources.snapshot().into_iter().flatten().find(|value| value.id == key.id).unwrap();
+    assert_ne!(renewed.generation, key.generation);
+    sources.forget(key.id);
+    assert!(!sources.snapshot().iter().flatten().any(|value| value.id == key.id));
+    sources.clear();
+    assert!(sources.snapshot().iter().all(Option::is_none));
+    sources.remember(key.id);
+    assert_ne!(sources.snapshot()[0].unwrap().generation, renewed.generation);
 }

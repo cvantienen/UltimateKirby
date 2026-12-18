@@ -78,6 +78,21 @@ unsafe fn opponent_motion(
     }
 }
 
+unsafe fn opponent_information(
+    reads: &super::super::frame::FrameReads,
+    enemy: *mut game::Object,
+    status: i32,
+    situation: i32,
+) -> kirby_assist_core::shared::observations::observation::OpponentInformation {
+    reads.opponent_information(game::battle_object_id(enemy), || {
+        let vulnerability = game::target_vulnerability(enemy);
+        kirby_assist_core::shared::observations::observation::OpponentInformation {
+            vulnerability,
+            predictions: opponent_predictions(reads, enemy, status, situation, vulnerability),
+        }
+    })
+}
+
 unsafe fn opponent_predictions(
     reads: &super::super::frame::FrameReads,
     enemy: *mut game::Object,
@@ -197,10 +212,10 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         {
             continue;
         }
-        let vulnerability = game::target_vulnerability(enemy);
-        let vulnerable = vulnerability == Some(true);
+        let information = opponent_information(reads, enemy, status, situation);
+        let vulnerable = information.vulnerability == Some(true);
         let stopped = reads.is_stop(enemy);
-        let mut predictions = opponent_predictions(reads, enemy, status, situation, vulnerability);
+        let mut predictions = information.predictions;
         // A gap before the first or between successive hits is not recovery.
         // Withhold the spacing opening until the final known active frame ends.
         use kirby_assist_core::fighters::{fighter_data, native_states::status as st};
@@ -416,8 +431,9 @@ pub(in super::super) unsafe fn rule_targets(
         let position = [reads.pos_x(e), reads.pos_y(e)];
         let stopped = reads.is_stop(e);
         let tracked = follow == Some(id);
-        let vulnerability = game::target_vulnerability(e);
-        let predictions = opponent_predictions(reads, e, status, situation, vulnerability);
+        let information = opponent_information(reads, e, status, situation);
+        let vulnerability = information.vulnerability;
+        let predictions = information.predictions;
         let eligible_grab = watch_punish && predictions.vulnerable_in.is_some();
         let motion = predictions.motion.unwrap_or_else(|| opponent_motion(reads, e, stopped));
         let velocity = if !stopped {
@@ -490,8 +506,8 @@ unsafe fn rule_follow(
         return None;
     }
     let situation = reads.situation_kind(e);
-    let vulnerability = game::target_vulnerability(e);
-    let vulnerable = vulnerability == Some(true);
+    let information = opponent_information(reads, e, status, situation);
+    let vulnerable = information.vulnerability == Some(true);
     Some(Opponent {
         id,
         status,
@@ -500,7 +516,7 @@ unsafe fn rule_follow(
         position: [reads.pos_x(e), reads.pos_y(e)],
         velocity: if reads.is_stop(e) { [0.; 2] } else { [reads.speed_x(e), reads.speed_y(e)] },
         ..Default::default()
-    }.with_predictions(opponent_predictions(reads, e, status, situation, vulnerability)))
+    }.with_predictions(information.predictions))
 }
 
 // Prefer the tracked opponent through its get-up; selection uses the existing
