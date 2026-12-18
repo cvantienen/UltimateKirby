@@ -45,7 +45,7 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
             .presentation
             .settings_menu
             .get_or_insert_with(settings_menu::SettingsMenu::default)
-            .observe_passthrough(training_test::policy_buttons(physical.held), layout);
+            .observe_passthrough(physical.held, layout);
         if let Some(menu) = state.presentation.settings_menu.as_ref() {
             menu.display_battle(
                 state.presentation.menu_battle_active
@@ -55,7 +55,7 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
         // Keep the controller session alive during a long Training handoff.
         state.session_route.mapping_index = Some(index);
         state.delivery.raw_tick = state.delivery.raw_tick.wrapping_add(1);
-        state.delivery.raw_buttons = training_test::policy_buttons(physical.held);
+        state.delivery.raw_buttons = physical.held;
         state.delivery.raw_seen = Some(Instant::now());
         state.delivery.request_seen = state.delivery.raw_seen;
         state.delivery.raw_connected = true;
@@ -63,12 +63,12 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
     true
 }
 
-/// Finishes the training passthrough mode, restoring the appropriate state based on the training test mode.
+/// Finishes the training passthrough mode, restoring the appropriate state based on the training scene.
 /// # Parameters
-/// * `training_test_mode` - Indicates whether the training test mode is active.
+/// * `training_mode` - Indicates whether the training scene is active.
 /// Ends passthrough and either resumes saved state or requests the
 /// settings menu according to the handoff mode.
-pub(super) fn finish_passthrough(training_test_mode: bool) {
+pub(super) fn finish_passthrough(training_mode: bool) {
     if !TRAINING_PASSTHROUGH.load(Ordering::Relaxed) {
         return;
     }
@@ -82,7 +82,7 @@ pub(super) fn finish_passthrough(training_test_mode: bool) {
         state.cancel();
     }
     let was_modal = TRAINING_MODAL_HANDOFF.swap(false, Ordering::Relaxed);
-    if training_test_mode {
+    if training_mode {
         let menu = state
             .presentation
             .settings_menu

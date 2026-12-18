@@ -192,7 +192,7 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
     let training = fallback.find("enter_training_passthrough(controller, config, index)").unwrap();
     assert!(fallback.find("selected_controller(wrapper, index, config.player_index)").unwrap() < training);
     assert!(fallback.find("controller::connected(controller)").unwrap() < training);
-    assert!(training < fallback.find("training::finish_passthrough(training_test_mode)").unwrap());
+    assert!(training < fallback.find("training::finish_passthrough(training)").unwrap());
     assert!(training < fallback.find("STATE.try_lock()").unwrap());
     assert!(training < fallback.find("consume_menu_input(controller, consumed)").unwrap());
     for combat in ["live_match_ticket(", "game::with_current(", "publish_reader_route(", "admit_selected_route("] {
@@ -228,7 +228,7 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     assert!(prepare.find("prep.menu_consumed = menu_consumed").unwrap()
         < prepare.find("refresh_selected_fighter(index)").unwrap());
     let map = mapper.split("unsafe fn prepare_poll(").nth(1).unwrap();
-    let handoff = map.find("training::finish_passthrough(training_test_mode)").unwrap();
+    let handoff = map.find("training::finish_passthrough(training_mode)").unwrap();
     let blocked = map[handoff..].find("if TRAINING_PASSTHROUGH.load(Ordering::Acquire)").unwrap() + handoff;
     assert!(blocked < map.find("prepare_mapper_overlay(").unwrap());
 }

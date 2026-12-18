@@ -42,7 +42,7 @@ pub(super) fn request_saves(
         return;
     }
     if let Some(slot) = selection.row.slot() {
-        let message = match recipe_job(selection, kind, slot, options) {
+        let message = match job_at(selection, kind, slot, selection.choices[slot as usize], options) {
             Ok(job) => save::request(job, available),
             Err(message) => message.into(),
         };
@@ -53,16 +53,7 @@ pub(super) fn request_saves(
     selection.delete_requested = false;
     selection.default_requested = false;
 }
-/// Captures the selected recipe or delete operation as an immutable save job.
-fn recipe_job(
-    selection: &MenuSelection,
-    kind: i32,
-    slot: PresetSlot,
-    options: &MenuPresets,
-) -> Result<save::Job, &'static str> {
-    job_at(selection, kind, slot, selection.choices[slot as usize], options)
-}
-
+/// Captures a recipe or delete operation as an immutable save job.
 fn job_at(
     selection: &MenuSelection, kind: i32, slot: PresetSlot, index: usize, options: &MenuPresets,
 ) -> Result<save::Job, &'static str> {
@@ -140,7 +131,7 @@ impl SettingsMenu {
         profiles: Option<&FighterProfiles>,
     ) {
         let result_kind = result.kind;
-        if self.pending_batch.as_ref().is_some_and(|jobs| jobs[0].kind == result_kind) {
+        if self.pending_batch.as_ref().is_some_and(|jobs| jobs.first().is_some_and(|job| job.kind == result_kind)) {
             let jobs = self.pending_batch.take().unwrap();
             if result.success {
                 for job in jobs.iter() {
@@ -150,6 +141,14 @@ impl SettingsMenu {
                         message: "Fighter edits saved".into(),
                         snapshot: job.tuning.is_none().then(|| (job.sequence, job.name.clone())),
                     }, profiles);
+                }
+                if let Some(saved) = self.selections.get_mut(&result_kind) {
+                    saved.save_status = Some(if saved.has_edits() {
+                        "Fighter snapshots saved; newer edits are unsaved".into()
+                    } else {
+                        "Fighter edits saved".into()
+                    });
+                    bump_content(saved);
                 }
                 return;
             }
@@ -213,12 +212,15 @@ impl SettingsMenu {
         }
         let current = saved.row.slot() == Some(result.slot)
             && saved.choices[result.slot as usize] == result.index;
-        saved.save_status = Some(if !current {
-            format!("{:?}: {}", result.slot, result.message)
-        } else if newer_edits {
+        let message = if newer_edits {
             "Saved earlier snapshot; newer edits are unsaved".into()
         } else {
             result.message
+        };
+        saved.save_status = Some(if current {
+            message
+        } else {
+            format!("{:?}: {message}", result.slot)
         });
         bump_content(saved);
     }

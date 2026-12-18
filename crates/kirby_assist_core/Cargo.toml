@@ -10,8 +10,7 @@ edition = "2021"
 description = "Platform-independent controller-input policies, fighter profiles, configuration and menu logic."
 license = "MIT"
 
-# A crate is a Rust compilation unit. This library is imported by the plugin
-# through its path dependency; the configuration validator runs on the host computer.
+# Imported by the plugin; the configuration validator runs on the host.
 [lib]
 path = "src/lib.rs"
 

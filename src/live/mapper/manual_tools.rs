@@ -164,8 +164,7 @@ pub(super) fn sample_damage_sticks(
         .zip(state.session_route.fighter_kind)
         .map_or(defaults, |(menu, kind)| menu.damage_sticks(kind, defaults));
     let sdi_context = state.survival.sdi_context;
-    let damage_enabled = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED;
-    let sdi_enabled = damage_enabled && sdi_enabled && manual_scope && fresh;
+    let sdi_enabled = sdi_enabled && manual_scope && fresh;
     let di_context = state.survival.di_context;
     let damage_trajectory = state.survival.damage_trajectory;
     let di_stick = di_context.and_then(|context| {
@@ -175,14 +174,14 @@ pub(super) fn sample_damage_sticks(
             .get_or_insert_with(Default::default)
             .sample_exclusive_with_trajectory(
                 kirby_assist_core::shared::survival::auto_di::Settings {
-                    enabled: damage_enabled && di_enabled && manual_scope && fresh,
+                    enabled: di_enabled && manual_scope && fresh,
                     ..config.auto_di
                 },
                 context,
                 damage_trajectory,
             )
     });
-    if !damage_enabled || !di_enabled || di_context.is_none() || !manual_scope || !fresh {
+    if !di_enabled || di_context.is_none() || !manual_scope || !fresh {
         state.survival.di = None;
     }
 
@@ -208,7 +207,7 @@ pub(super) fn sample_damage_sticks(
         state.survival.sdi = None;
         None
     };
-    let damage_stick = damage_enabled.then(|| di_stick.or(sdi_stick)).flatten();
+    let damage_stick = di_stick.or(sdi_stick);
     if !sdi_enabled || sdi_context.is_none() {
         state.survival.sdi = None;
     }

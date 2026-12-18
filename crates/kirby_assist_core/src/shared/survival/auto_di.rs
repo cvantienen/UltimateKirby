@@ -450,8 +450,7 @@ impl AutoDi {
         trajectory: Option<Trajectory>,
     ) -> Option<[f32; 2]> {
         self.sample_exclusive(settings, c);
-        if !crate::config::AUTO_DAMAGE_STICK_ENABLED
-            || !settings.enabled
+        if !settings.enabled
             || !c.damage_stop
             || c.remaining > LAUNCH_DI_FRAMES
         {
@@ -471,8 +470,7 @@ impl AutoDi {
         c: Context,
         physical: [f32; 2],
     ) -> Option<[f32; 2]> {
-        if !crate::config::AUTO_DAMAGE_STICK_ENABLED
-            || !settings.enabled
+        if !settings.enabled
             || !c.damage_stop
             || c.remaining > MAX_DAMAGE_STOP_DI_FRAMES
             || !physical.iter().all(|v| v.is_finite())

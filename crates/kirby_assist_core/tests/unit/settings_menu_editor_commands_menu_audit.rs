@@ -22,10 +22,7 @@ fn tap(e: &mut RecipeEditor, key: (usize, usize), b: u32) -> Option<(bool, bool)
 fn confirm_on_a_held_arrow_toggles_the_selected_button_without_moving_the_cursor() {
     let mut e = RecipeEditor::default();
     e.ensure(DST, recipe("input:a:0:0:4"));
-    e.cursor = fields(&e.recipes[&DST])
-        .iter()
-        .position(|f| matches!(f, Field::Buttons(0)))
-        .unwrap();
+    e.focus_field(DST, Field::Buttons(0));
     tap(&mut e, DST, MAPPER_A);
     tap(&mut e, DST, DPAD_DOWN);
     let Some(Modal::Buttons { item, .. }) = e.modal else {
@@ -164,10 +161,7 @@ fn onstage_direct_kind_cycle_skips_ledge_presets() {
     source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     let mut e = RecipeEditor::default();
     e.ensure(DST, source);
-    e.cursor = fields(&e.recipes[&DST])
-        .iter()
-        .position(|f| *f == Field::Kind(0))
-        .unwrap();
+    e.focus_field(DST, Field::Kind(0));
     let count = PRESETS.len() + e.recipes[&DST].imported.len();
     for forward in [true, false] {
         for _ in 0..count {
@@ -190,10 +184,7 @@ fn onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_t
             assert!(!PRESETS[kind].1.needs_ledge());
         }
     }
-    e.cursor = fields(&e.recipes[&DST])
-        .iter()
-        .position(|f| matches!(f, Field::Direction(0)))
-        .unwrap();
+    e.focus_field(DST, Field::Direction(0));
     for _ in 0..16 {
         assert!(e.adjust(DST, true));
         assert!(!e.compiled(DST).unwrap().actions()[0].needs_ledge());
@@ -204,7 +195,7 @@ fn onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_t
 fn deleting_a_step_requires_confirmation_and_can_be_cancelled() {
     let mut e = RecipeEditor::default();
     e.ensure(DST, recipe("a:4,b:4"));
-    e.cursor = fields(&e.recipes[&DST]).iter().position(|f| *f == Field::Kind(0)).unwrap();
+    e.focus_field(DST, Field::Kind(0));
     let original = e.compiled(DST).unwrap();
     assert_eq!(e.apply_tool(DST, "Delete step"), Some(false));
     assert_eq!(e.compiled(DST), Some(original));

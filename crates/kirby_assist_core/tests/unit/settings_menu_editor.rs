@@ -340,10 +340,7 @@ fn button_activation_is_editable_and_not_exposed_for_ledge_recipes() {
         .any(|f| matches!(f, Field::WhileHeld)));
     let key = (5, 0);
     e.ensure(key, source);
-    e.cursor = fields(&e.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::WhileHeld))
-        .unwrap();
+    e.focus_field(key, Field::WhileHeld);
     assert!(!e.repeatable(key));
     assert!(e.adjust(key, true));
     assert!(e.compiled(key).unwrap().while_held);
@@ -369,10 +366,7 @@ fn repeated_tap_picker_has_only_buttons_and_tilts_with_gap_and_total_fields() {
     let fs = fields(&e.recipes[&key]);
     assert!(!fs.iter().any(|f| matches!(f, Field::X(0) | Field::Y(0))));
     for (button, stick, label) in TAP_BUTTONS.iter().skip(1).chain(TAP_BUTTONS.iter().take(1)) {
-        e.cursor = fields(&e.recipes[&key])
-            .iter()
-            .position(|f| matches!(f, Field::TapButtons(0)))
-            .unwrap();
+        e.focus_field(key, Field::TapButtons(0));
         assert!(e.adjust(key, true));
         assert!(
             matches!(e.compiled(key).unwrap().actions(), [Action::Tap {buttons,stick:axes,hold:1,..}] if buttons==button && axes==stick)
@@ -613,10 +607,7 @@ fn button_hold_duration_changes_only_the_input_hold() {
     let mut editor = RecipeEditor::default();
     let key = (0, 0);
     editor.ensure(key, source);
-    editor.cursor = fields(&editor.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::Duration(0)))
-        .unwrap();
+    editor.focus_field(key, Field::Duration(0));
     for _ in 0..6 {
         assert!(editor.adjust(key, true));
     }
@@ -633,10 +624,7 @@ fn only_the_focused_step_expands_and_preview_keeps_all_settings() {
     let mut editor = RecipeEditor::default();
     let key = (0, 0);
     editor.ensure(key, sequence);
-    editor.cursor = fields(&editor.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::Before(31)))
-        .unwrap(); // Exact field, independent of added settings.
+    editor.focus_field(key, Field::Before(31)); // Exact field, independent of added settings.
     let panel = editor.panel(key, true);
     let body = panel.body.join("\n");
     assert!(body.contains("32  "));
@@ -670,10 +658,7 @@ fn numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state() {
     let first = e.lines(key).join("\n");
     assert!(first.contains("STEP 1 / 6"));
     assert!(first.contains("01  Short hop *"));
-    e.cursor = fields(&e.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::Kind(1)))
-        .unwrap();
+    e.focus_field(key, Field::Kind(1));
     let next = e.lines(key).join("\n");
     assert!(next.contains("STEP 2 / 6"));
     assert!(!next.contains("01  Short hop *"));
@@ -903,10 +888,7 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
     let k = (0, menu.choices[0]);
     {
         let e = menu.editor.as_mut().unwrap();
-        e.cursor = fields(&e.recipes[&k])
-            .iter()
-            .position(|f| matches!(f, Field::Kind(1)))
-            .unwrap();
+        e.focus_field(k, Field::Kind(1));
     }
     super::super::select_menu_action(&mut menu, &p, "Confirm focused item", true);
     for _ in 0..5 {
@@ -915,10 +897,7 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
     tap(&mut menu, &p, MAPPER_A); // Neutral A.
     {
         let e = menu.editor.as_mut().unwrap();
-        e.cursor = fields(&e.recipes[&k])
-            .iter()
-            .position(|f| matches!(f, Field::Before(1)))
-            .unwrap();
+        e.focus_field(k, Field::Before(1));
     }
     for _ in 0..2 {
         tap(&mut menu, &p, DPAD_RIGHT);
@@ -998,10 +977,7 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
     let mut editor = RecipeEditor::default();
     let recipe = (PresetSlot::X as usize, 0);
     editor.ensure(recipe, source);
-    editor.cursor = fields(&editor.recipes[&recipe])
-        .iter()
-        .position(|f| matches!(f, Field::Duration(0)))
-        .unwrap();
+    editor.focus_field(recipe, Field::Duration(0));
     for _ in 4..60 {
         assert!(editor.adjust(recipe, true));
     }
@@ -1077,6 +1053,10 @@ fn editor_fields_keep_units_without_explanatory_tooltips() {
 }
 
 impl RecipeEditor {
+    pub fn focus_field(&mut self, key: (usize, usize), field: Field) {
+        self.cursor = fields(&self.recipes[&key]).iter().position(|f| *f == field).unwrap();
+    }
+
     pub fn lines(&self, key: (usize, usize)) -> Vec<String> {
         self.panel(key, true).into_lines()
     }
@@ -1163,10 +1143,7 @@ fn distance_measurement_roundtrips_without_changing_limit_or_wait() {
         let mut editor = RecipeEditor::default();
         let key = (5, 0);
         editor.ensure(key, Catalog::parse(&text).unwrap().entries()[0].sequence);
-        editor.cursor = fields(&editor.recipes[&key])
-            .iter()
-            .position(|f| *f == Field::Measure(0))
-            .unwrap();
+        editor.focus_field(key, Field::Measure(0));
         for axis in ["y_", "next_x_", ""] {
             assert!(editor.adjust(key, true));
             let edited = editor.compiled(key).unwrap();

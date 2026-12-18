@@ -3,6 +3,29 @@ mod tests {
     use crate::fighters::native_states::situation;
     use crate::fighters::native_states::status;
 
+    #[test]
+    fn receipt_counts_unique_polls_only_after_delivery() {
+        let mut receipt = UpBReceipt::new();
+        for tick in 0..30 {
+            receipt.tick(tick);
+        }
+        assert!(!receipt.sent());
+        assert!(!receipt.expired());
+        receipt.mapped(30);
+        for _ in 0..30 {
+            receipt.mapped(30);
+            receipt.tick(30);
+        }
+        assert!(receipt.sent());
+        assert!(!receipt.expired());
+        for tick in 31..53 {
+            receipt.tick(tick);
+        }
+        assert!(!receipt.expired());
+        receipt.tick(53);
+        assert!(receipt.expired());
+    }
+
     /// Regression test for `receipt_preserves_startup_wait_and_cancellation_gates`.
     #[test]
     fn receipt_preserves_startup_wait_and_cancellation_gates() {

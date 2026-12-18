@@ -39,8 +39,8 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
         .next()
         .unwrap();
     assert!(!damage.contains("counter_held()"));
-    assert!(damage.contains("damage_enabled && di_enabled && manual_scope && fresh"));
-    assert!(damage.contains("damage_enabled && sdi_enabled && manual_scope && fresh"));
+    assert!(damage.contains("di_enabled && manual_scope && fresh"));
+    assert!(damage.contains("sdi_enabled && manual_scope && fresh"));
 
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
     let poll = proposals

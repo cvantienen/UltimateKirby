@@ -93,10 +93,7 @@ fn button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_dela
     };
     let mut e = RecipeEditor::default();
     e.ensure(KEY, source);
-    e.cursor = fields(&e.recipes[&KEY])
-        .iter()
-        .position(|f| matches!(f, Field::Buttons(0)))
-        .unwrap();
+    e.focus_field(KEY, Field::Buttons(0));
     assert_eq!(tap(&mut e, MAPPER_A), Some((true, false)));
     for i in 0..INPUT_BUTTONS.len() {
         e.modal = Some(Modal::Buttons { slot: 0, item: i });

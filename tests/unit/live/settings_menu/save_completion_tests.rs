@@ -1412,3 +1412,54 @@ fn roster_picker_routes_edits_only_outside_gameplay_and_ignores_stale_requests()
     assert_eq!(menu.kind, Some(first));
     assert!(!menu.current().unwrap().menu_actions().contains(&"Change fighter"));
 }
+
+#[test]
+fn batch_completion_preserves_newer_recipe_edits_before_tuning_completion() {
+    let _guard = save_test_guard();
+    for newer in [false, true] {
+        let (profiles, mut menu, result, sequence) = prepared();
+        let selection = menu.current_mut().unwrap();
+        selection.tuning.set("auto_walk_ledge_percent", "40").unwrap();
+        let tuning = selection.tuning;
+        if newer {
+            tap(selection, &profiles, kirby_assist_core::manual_controls::DPAD_RIGHT);
+        }
+        menu.pending_batch = Some(std::sync::Arc::new(vec![
+            save::Job {
+                kind: 15, slot: PresetSlot::Roll, index: 0, choice: "saved".into(),
+                name: None, delete: false, make_default: false, allow_new: false,
+                sequence, tuning: None,
+            },
+            save::Job {
+                kind: 15, slot: PresetSlot::Neutral, index: 0, choice: String::new(),
+                name: None, delete: false, make_default: false, allow_new: false,
+                sequence: Sequence::default(), tuning: Some(tuning),
+            },
+        ]));
+        menu.apply_save_result(result, Some(&profiles));
+        let selection = menu.current().unwrap();
+        assert_eq!(selection.saved_tuning, tuning);
+        assert_eq!(selection.recipe_modified(PresetSlot::Roll), newer);
+        assert_eq!(selection.has_edits(), newer);
+        assert_eq!(selection.save_status.as_deref(), Some(if newer {
+            "Fighter snapshots saved; newer edits are unsaved"
+        } else {
+            "Fighter edits saved"
+        }));
+        assert!(menu.pending_batch.is_none());
+    }
+}
+
+#[test]
+fn noncurrent_recipe_completion_keeps_the_newer_edits_warning() {
+    let _guard = save_test_guard();
+    let (profiles, mut menu, result, _) = prepared();
+    let selection = menu.current_mut().unwrap();
+    tap(selection, &profiles, kirby_assist_core::manual_controls::DPAD_RIGHT);
+    selection.row = MenuRow::Jump;
+    menu.apply_save_result(result, Some(&profiles));
+    let selection = menu.current().unwrap();
+    assert!(selection.recipe_modified(PresetSlot::Roll));
+    assert_eq!(selection.save_status.as_deref(),
+        Some("Roll: Saved earlier snapshot; newer edits are unsaved"));
+}

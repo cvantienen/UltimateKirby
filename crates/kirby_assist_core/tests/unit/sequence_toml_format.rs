@@ -82,6 +82,24 @@ actions = 'opponent_input:a:0:0.6:4'
 }
 
 #[test]
+fn mode_activation_is_independent_of_toml_property_order() {
+    use crate::config::button_bindings::Activation;
+    for properties in [
+        "activation='toggle'\nmode='auto_tech'\n",
+        "mode='auto_tech'\nactivation='toggle'\n",
+        "ACTIVATION='toggle'\nmode='auto_tech'\n",
+    ] {
+        let source = format!("[kirby.x.walk]\n{properties}");
+        let catalog = Catalog::parse_toml(&source).unwrap();
+        assert_eq!(catalog.entries()[0].sequence.mode.unwrap().activation, Activation::Toggle);
+        assert_eq!(Catalog::parse(&toml_to_legacy(&source).unwrap()).unwrap(), catalog);
+    }
+    assert!(Catalog::parse_toml("[kirby.x.walk]\nactivation='toggle'\n").is_err());
+    assert!(Catalog::parse_toml("[kirby.x.walk]\nactivation='toggle'\nACTIVATION='hold'\nmode='auto_tech'\n").is_err());
+    assert!(Catalog::parse("[kirby.x.walk]\nactivation=toggle\nmode=auto_tech\n").is_err());
+}
+
+#[test]
 fn real_toml_roundtrip_and_ownership() {
     let source = "[kirby.neutral.test]\nname = \"Quoted \\\"move\\\"\"\nstart_delay = 0\ndefault = true\nactions = \"wait:1\"\n";
     let catalog = Catalog::parse_toml(source).unwrap();

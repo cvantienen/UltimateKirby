@@ -53,8 +53,7 @@ fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     assert!(!snapshot.commands.iter().any(|command| command.as_bytes() == b"Pages"));
     for (width, height) in [(640., 360.), (1280., 720.)] {
-        TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
-        unsafe { full::render(&snapshot, width, height); }
+        render_default(&snapshot, width, height);
         TRACE.with(|trace| {
             let trace = trace.borrow();
             for label in ["Ledge", "Buttons", "Assists", "Fighter", "Style", "Logs", "Actions"] {
@@ -140,10 +139,7 @@ fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
     menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
     menu.menu_hidden = false;
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
-    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|trace| {
         let trace = trace.borrow();
         assert_eq!(trace.begins, 1);
@@ -168,8 +164,7 @@ fn assist_decisions_display_skips_and_mapper_overhead_without_recording() {
     menu.battle_log_section = MenuSelection::BATTLE_LOG_SECTIONS.iter()
         .position(|name| *name == "Assist decisions").unwrap();
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
-    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
-    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|trace| {
         let trace = trace.borrow();
         for expected in ["1 / Stale", "450 / 800", "Over 250 / 750 us", "1 / 1"] {
@@ -190,10 +185,7 @@ fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
         menu.set_training_category(category as u8);
         let before = (menu.choices, menu.revision, menu.row);
         let snapshot = view::build(p, &menu, false, 0).unwrap();
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            full::render(&snapshot, 1280.0, 720.0);
-        }
+        render_default(&snapshot, 1280.0, 720.0);
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.window_size[0] <= 1280.0 * 0.85);
@@ -224,10 +216,7 @@ fn menu_spacing_tracks_text_and_center_workspace_has_no_background() {
     for ui_scale in [50, 100, 200] {
         menu.appearance.scale = ui_scale;
         let snapshot = view::build(p, &menu, false, 0).unwrap();
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            full::render(&snapshot, 1280.0, 720.0);
-        }
+        render_default(&snapshot, 1280.0, 720.0);
         TRACE.with(|t| {
             let t = t.borrow();
             let (_, padding) = t
@@ -292,10 +281,7 @@ fn menu_font_scale_does_not_override_saved_dimensions() {
             menu.appearance.scale = scale;
             menu.appearance.text_size = 24;
             let snapshot = view::build(p, &menu, false, 0).unwrap();
-            TRACE.with(|t| *t.borrow_mut() = Trace::default());
-            unsafe {
-                full::render(&snapshot, 1280.0, 720.0);
-            }
+            render_default(&snapshot, 1280.0, 720.0);
             measured.push(TRACE.with(|t| {
                 let t = t.borrow();
                 assert!((t.smallest_font - menu.appearance.font_size(720.0)).abs() < 0.001);
@@ -372,10 +358,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
         menu.set_training_category(category);
         menu.menu_action_cursor = None;
         let snapshot = view::build(p, &menu, false, 0).unwrap();
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            full::render(&snapshot, 1280.0, 720.0);
-        }
+        render_default(&snapshot, 1280.0, 720.0);
         TRACE.with(|t| {
             let t = t.borrow();
             sizes.push(t.window_size);
@@ -397,10 +380,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
     assert_eq!(sizes[0][0], sizes[1][0]);
     menu.menu_action_cursor = None;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(t.window_size[0] <= 1280.0 * 0.90);
@@ -421,10 +401,7 @@ fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text
         for text_size in [15, 24] {
             menu.appearance.text_size = text_size;
             let snapshot = view::build(p, &menu, false, 0).unwrap();
-            TRACE.with(|t| *t.borrow_mut() = Trace::default());
-            unsafe {
-                full::render(&snapshot, width, height);
-            }
+            render_default(&snapshot, width, height);
             TRACE.with(|t| {
                 let t = t.borrow();
                 assert!(!t.finished.iter().any(|r| r.name == "##categories"));
@@ -491,10 +468,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.appearance_row = 13;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(t.text.iter().any(|text| text == "Save appearance"));
@@ -532,10 +506,7 @@ fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
     snapshot.row = MenuRow::AutoTech;
     snapshot.body.clear();
     snapshot.body_widgets.clear();
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         let maximum = menu.appearance.panel_size(1280.0, 720.0);
@@ -559,10 +530,7 @@ fn short_sequence_choice_list_does_not_reserve_a_third_of_the_workspace() {
     menu.set_training_category(0);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
     snapshot.values.retain(|value| value.row == snapshot.row);
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(!t.finished.iter().any(|r| r.name == "##preview_choices"));
@@ -588,10 +556,7 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
     input(&mut menu, p, MAPPER_L, true);
     assert!(menu.dropdown_title().is_none() && !menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(!t
@@ -678,10 +643,7 @@ fn sequence_browsing_hides_steps_until_editing() {
     let before = (menu.choices, menu.revision, menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     assert!(snapshot.body.is_empty() && snapshot.timing.is_empty());
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(!t.text.iter().any(|s| s.starts_with("SEQUENCE PREVIEW")));
@@ -805,10 +767,7 @@ fn recipe_views_keep_focused_actions_and_save_status_visible_to_renderer() {
             control: false,
         }];
         snapshot.body_details.clear();
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            full::render(&snapshot, 1280.0, 720.0);
-        }
+        render_default(&snapshot, 1280.0, 720.0);
         TRACE.with(|t| {
             let t = t.borrow();
             for line in snapshot.body.iter() {
@@ -889,10 +848,7 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
                 let mut snapshot = view::build(p, &menu, false, 0).unwrap();
                 snapshot.appearance.scale = scale;
                 snapshot.appearance.text_size = 24;
-                TRACE.with(|t| *t.borrow_mut() = Trace::default());
-                unsafe {
-                    full::render(&snapshot, width, height);
-                }
+                render_default(&snapshot, width, height);
                 TRACE.with(|t| {
                     let t = t.borrow();
                     assert!(t.window_size[0] <= width && t.window_size[1] <= height);
@@ -998,8 +954,7 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
         assert_eq!(focused.commands.iter().filter(|s| s.as_bytes() == b"Pages").count(), 0);
         assert_eq!(focused.commands.last().unwrap().as_bytes(), b"Back");
         for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
-            TRACE.with(|t| *t.borrow_mut() = Trace::default());
-            unsafe { full::render(&focused, width, height); }
+            render_default(&focused, width, height);
             TRACE.with(|t| {
                 let t = t.borrow();
                 for id in ["##workspace"] {
@@ -1047,8 +1002,7 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     assert_eq!(editor.timing, picker.timing);
     for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
         for view in [&editor, &toolbar, &picker] {
-            TRACE.with(|t| *t.borrow_mut() = Trace::default());
-            unsafe { full::render(view, width, height); }
+            render_default(view, width, height);
             TRACE.with(|t| {
                 let t = t.borrow();
                 assert_eq!(t.window_size, view.appearance.workspace_size(width, height, true));
@@ -1189,8 +1143,7 @@ fn actions_overlay_preserves_full_width_content_and_stays_inside_display() {
             menu.appearance.text_size = text_size;
             menu.menu_action_cursor = None;
             let closed = view::build(profile, &menu, false, 0).unwrap();
-            TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
-            unsafe { full::render(&closed, width, height); }
+            render_default(&closed, width, height);
             let content_width = TRACE.with(|trace| {
                 let trace = trace.borrow();
                 assert!(!trace.finished.iter().any(|region| region.name == "##commands"));
@@ -1199,8 +1152,7 @@ fn actions_overlay_preserves_full_width_content_and_stays_inside_display() {
             });
             menu.menu_action_cursor = Some(0);
             let opened = view::build(profile, &menu, false, 0).unwrap();
-            TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
-            unsafe { full::render(&opened, width, height); }
+            render_default(&opened, width, height);
             TRACE.with(|trace| {
                 let trace = trace.borrow();
                 let content = trace.finished.iter().find(|region| region.name == "##page_content").unwrap();

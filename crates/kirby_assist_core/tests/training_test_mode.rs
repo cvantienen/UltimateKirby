@@ -5,7 +5,6 @@ use kirby_assist_core::manual_controls::DPAD_UP;
 use kirby_assist_core::shared::native_input::MAPPER_L;
 use kirby_assist_core::shared::native_input::MAPPER_MINUS;
 use kirby_assist_core::shared::native_input::MAPPER_PLUS;
-use kirby_assist_core::shared::native_input::MAPPER_X;
 use kirby_assist_core::shared::native_input::MAPPER_Y;
 use kirby_assist_core::shared::native_input::MAPPER_ZL;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
@@ -13,20 +12,6 @@ use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
 use kirby_assist_core::settings_menu::MENU_TOGGLE_CHORD;
 use kirby_assist_core::runtime::training_test;
-
-#[test]
-fn compatibility_uses_training_scene_without_an_installation_dependency() {
-        for training in [false, true] {
-            let active = training_test::active(training);
-            assert_eq!(active, training);
-            let original=LiveConfig::parse("auto_mash = true\nauto_tech = true\nauto_sdi = true\nturbo_walk_strength = 0.4\nledge_trap = true\nauto_turn_tilts_active = true").unwrap();
-            assert_eq!(
-                format!("{original:?}"),
-                format!("{:?}", training_test::settings(original, active)),
-                "compatibility must not silently disable gameplay features"
-            );
-        }
-}
 
 #[test]
 fn retired_training_compatibility_settings_are_rejected() {
@@ -40,24 +25,11 @@ fn minus_is_a_policy_menu_event_and_preserves_real_l_x_y_inputs() {
     use kirby_assist_core::manual_controls::ManualOverlay;
     use kirby_assist_core::manual_controls::TurboOutput;
     use kirby_assist_core::shared::native_input::ButtonTrace;
-    assert_eq!(
-        training_test::policy_buttons(MENU_TOGGLE_CHORD | MAPPER_X | MAPPER_Y),
-        MENU_TOGGLE_CHORD | MAPPER_X | MAPPER_Y
-    );
-    assert_eq!(
-        training_test::policy_buttons(MAPPER_L | MAPPER_Y),
-        MAPPER_L | MAPPER_Y
-    );
-    assert_eq!(
-        training_test::policy_buttons(MAPPER_MINUS),
-        MAPPER_MINUS,
-        "real Minus belongs to the assist menu"
-    );
     let profiles = FighterProfiles::default();
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
     menu.input(0, presets);
-    let minus = training_test::policy_buttons(MENU_TOGGLE_CHORD);
+    let minus = MENU_TOGGLE_CHORD;
     let consumed = menu.input(minus, presets);
     let mapped = ManualOverlay::default().apply_controls(
         ButtonTrace {

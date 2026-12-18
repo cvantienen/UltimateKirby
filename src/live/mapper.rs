@@ -91,20 +91,19 @@ pub(super) unsafe fn prepare_poll(
         return menu();
     };
     let training_mode = game::is_training_mode();
-    let training_test_mode = training_test::active(training_mode);
-    if training_test_mode
+    if training_mode
         && admission::enter_training_passthrough(admission.controller, admission.config, index)
     {
         return Poll::Pass;
     }
-    training::finish_passthrough(training_test_mode);
+    training::finish_passthrough(training_mode);
     if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
         return Poll::Pass;
     }
     let ticket = admission.session_ticket;
     // A fallback reuses the reservation from this poll's menu decision.
     let Some(mut prep) =
-        prepare_mapper_overlay(admission, index, output, training_mode, training_test_mode)
+        prepare_mapper_overlay(admission, index, output, training_mode)
     else {
         return Poll::Pass;
     };
@@ -136,7 +135,6 @@ unsafe fn prepare_mapper_overlay(
     index: i32,
     output: *const c_void,
     training_mode: bool,
-    training_test_mode: bool,
 ) -> Option<MapperPreparation> {
     let MapperAdmission {
         config,
@@ -154,7 +152,7 @@ unsafe fn prepare_mapper_overlay(
     if pass_monitor_chord(config, physical) {
         return None;
     }
-    let frame = sample_physical_controller(controller, index, config, physical, training_test_mode);
+    let frame = sample_physical_controller(controller, index, config, physical);
     // Without Training Modpack, query only the selected controller;
     // with it, reuse the earlier shortcut-policy scene read.
     let Some(menu_consumed) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {

@@ -298,6 +298,11 @@ fn is_context(snapshot: &Snapshot, text: &str) -> bool {
             .iter()
             .any(|line| line.to_str().unwrap() == text)
 }
+fn render_default(snapshot: &Snapshot, width: f32, height: f32) {
+    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
+    unsafe { full::render(snapshot, width, height); }
+}
+
 fn draw(snapshot: &Snapshot, collapse: bool) -> Vec<String> {
     TRACE.with(|t| {
         *t.borrow_mut() = Trace {

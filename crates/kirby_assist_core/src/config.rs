@@ -30,16 +30,6 @@ pub mod button_bindings {
         OutOfShield,
     }
     impl Mode {
-        fn identity(self) -> (&'static str, &'static str) {
-            match self {
-                Self::LedgeTrap => ("ledge_trap", "Ledge trap"),
-                Self::AutoTech => ("auto_tech", "Auto-tech"),
-                Self::AutoMash => ("auto_mash", "Auto-mash"),
-                Self::IdleCrouch => ("idle_crouch", "Idle crouch"),
-                Self::TiltTurn => ("tilt_turn", "Tilt face"),
-                Self::OutOfShield => ("out_of_shield", "Out of shield"),
-            }
-        }
         /// `ALL` is a configuration value used by the Smash runtime.
         pub const ALL: [Self; 6] = [
             Self::LedgeTrap,
@@ -49,17 +39,16 @@ pub mod button_bindings {
             Self::TiltTurn,
             Self::OutOfShield,
         ];
-        /// Tests whether the requested bit is set in the value.
-        pub fn bit(self) -> u16 {
-            1 << self as usize
-        }
-        /// Returns the native identifier of the observed object.
+        /// Stable token for a saved mode assignment.
         pub fn id(self) -> &'static str {
-            self.identity().0
-        }
-        /// Returns the display label for the value.
-        pub fn label(self) -> &'static str {
-            self.identity().1
+            match self {
+                Self::LedgeTrap => "ledge_trap",
+                Self::AutoTech => "auto_tech",
+                Self::AutoMash => "auto_mash",
+                Self::IdleCrouch => "idle_crouch",
+                Self::TiltTurn => "tilt_turn",
+                Self::OutOfShield => "out_of_shield",
+            }
         }
         /// Parses the supplied source into the module’s validated representation.
         pub fn parse(s: &str) -> Option<Self> {
@@ -228,11 +217,9 @@ pub mod settings {
         pub enabled: bool,
         /// Enable the selected response to a witnessed generic ledge release.
         pub drop_defense: bool,
-        /// Native-time budget to request/confirm the drop punish before shielding.
-        // Ranges/heights/stance distances are WORLD units, not stick percentages.
-        // Increasing reach only makes the policy willing to attack from farther
-        // away; it does not enlarge Kirby's real hitbox and can create more whiffs.
+        /// Enables controller-stick walking toward a policy-selected stance.
         pub auto_walk: bool,
+        /// Requested stick magnitude as a percentage, not world-space speed.
         pub auto_walk_ledge_percent: f32,
         pub auto_walk_spacing_percent: f32,
         /// Heuristic stage-side stance offset, not a universal optimal location.
@@ -259,9 +246,6 @@ pub mod settings {
         }
     }
 }
-
-/// Experimental DI/SDI support; independent runtime preferences default OFF.
-pub const AUTO_DAMAGE_STICK_ENABLED: bool = true;
 
 #[cfg(test)]
 #[path = "../tests/unit/config.rs"]

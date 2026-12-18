@@ -250,6 +250,30 @@ fn fallback_hands_off_first_training_shortcut_without_a_fighter_or_report_mutati
 }
 
 #[test]
+fn fallback_outside_training_does_not_treat_save_load_as_a_handoff() {
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    TRAINING_MODE.store(false, Ordering::Relaxed);
+    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+    native.connected = 1;
+    native.current_buttons = MAPPER_ZL | DPAD_UP;
+    native.just_down = native.current_buttons;
+    let physical = unsafe { trace(&native) };
+    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
+    if let Some(saved) = unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) } {
+        unsafe { saved.restore() };
+    }
+    assert_eq!(unsafe { trace(&native) }, physical);
+    assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+    assert!(!TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));
+    let state = STATE.lock().unwrap();
+    assert_eq!(state.cancellations, 0);
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
+    assert_eq!(menu.inputs, 1);
+    assert!(menu.observations.is_empty());
+}
+
+#[test]
 fn fallback_rejects_other_or_disconnected_pads_without_clearing_training_handoff() {
     let _guard = SERIAL.lock().unwrap();
     reset();

@@ -41,7 +41,9 @@ pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u6
         if !game::object_pointer_aligned(entry) {
             continue;
         }
-        let id = game::current_fighter_id(entry) as u32;
+        let Ok(id) = u32::try_from(game::current_fighter_id(entry)) else {
+            continue;
+        };
         if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
             || !game::is_active(id)
         {

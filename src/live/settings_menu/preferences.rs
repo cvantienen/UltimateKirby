@@ -1,7 +1,7 @@
 use super::{bump_content, MenuSelection};
 use kirby_assist_core::settings_menu::Appearance;
 use std::{
-    io::{Read, Write},
+    io::Read,
     sync::Mutex,
 };
 
@@ -190,20 +190,14 @@ fn write_atomic(path: &str, text: &str, expected_source: Option<&str>) -> Result
     super::save::ensure_parent_directory(std::path::Path::new(path))?;
     let temporary = format!("{path}.tmp");
     let result = (|| {
-        let mut file = std::fs::File::create(&temporary)
+        let file = std::fs::File::create(&temporary)
             .map_err(|e| format!("Cannot create {temporary}: {e}"))?;
-        // Skyline does not grow ordinary writes beyond the allocated file size.
-        file.set_len(text.len() as u64)
-            .map_err(|e| format!("Cannot allocate {temporary}: {e}"))?;
-        file.write_all(text.as_bytes())
-            .map_err(|e| format!("Cannot write {temporary}: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("Cannot flush {temporary}: {e}"))?;
-        drop(file);
-        let saved = read_bounded(&temporary).map_err(|e| e.to_string())?;
-        if saved != text {
-            return Err("Appearance verification failed".into());
-        }
+        super::save::write_verified(
+            file,
+            std::path::Path::new(&temporary),
+            text.as_bytes(),
+            "Appearance verification failed",
+        )?;
         let original = match read_bounded(path) {
             Ok(source) => Some(source),
             Err(error) if super::save::is_not_found(&error) => None,

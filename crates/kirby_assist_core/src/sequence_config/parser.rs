@@ -609,6 +609,7 @@ impl Catalog {
                 &line,
                 index + 1,
             )?;
+            let mut activation = None;
             for (key, value) in table {
                 let key = key.to_ascii_lowercase();
                 let known = match parser.body {
@@ -648,7 +649,17 @@ impl Catalog {
                         "{header}.{key}: unsupported line/comment character"
                     ));
                 }
-                parser.property_value(&key, &text, index + 1, true)?;
+                // TOML tables are unordered; resolve the mode before its activation.
+                if matches!(parser.body, Body::Recipe) && key == "activation" {
+                    if activation.replace(text).is_some() {
+                        return Err(format!("{header}.activation: duplicate activation"));
+                    }
+                } else {
+                    parser.property_value(&key, &text, index + 1, true)?;
+                }
+            }
+            if let Some(activation) = activation {
+                parser.property_value("activation", &activation, index + 1, true)?;
             }
         }
         parser.finish()

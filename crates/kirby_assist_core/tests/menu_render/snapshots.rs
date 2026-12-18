@@ -8,10 +8,7 @@ fn match_and_training_entry_points_share_layout_and_readable_text() {
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     let compact_text = draw(&snapshot, false);
     let compact_size = TRACE.with(|trace| trace.borrow().window_size);
-    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|trace| {
         let trace = trace.borrow();
         assert_eq!(trace.window_size, compact_size);

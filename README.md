@@ -16,6 +16,14 @@ Press **Minus** to open or close the menu, including while saving. Hold **L** to
 
 The menu and editor respect the same window dimensions. **UI scale** adjusts panel dimensions and spacing; **Text size** independently adjusts the font. Minimum on-screen dimensions preserve readability. Appearance offers Dracula, Monokai, Nord, Solarized Dark and High contrast schemes with coordinated surfaces, text and status colors. Layout presets and the Hide battle HUD option have been removed; the default battle badge remains. Obsolete scalar appearance fields are rejected rather than migrated. Remove those fields from an older configuration before saving.
 
+## Runtime boundaries
+
+The core crate owns portable policies, fighter capabilities, configuration and
+menu state. The Switch adapter reads native observations, publishes copied
+requests and temporarily overlays standard controller reports. Training handoff
+passes physical buttons directly; it does not substitute reduced settings or
+rewrite gameplay inputs through compatibility wrappers.
+
 ## Battle assistance ownership
 
 Shared assistance policies remain independent of fighter-only modes. Kirby's

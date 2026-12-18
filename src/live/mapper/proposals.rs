@@ -297,13 +297,12 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         index,
         config,
         physical,
-        tested_held,
         ..
     } = *frame;
     // Recreate the canonical policy view in this lock scope.
     // The earlier copy configures observation/menu state, but
     // is intentionally scoped to that mapper-state update.
-    let policy_buttons = config.control_layout.policy_buttons(tested_held);
+    let policy_buttons = config.control_layout.policy_buttons(physical.held);
     let policy_buttons = state
         .presentation
         .settings_menu

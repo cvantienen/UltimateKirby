@@ -148,7 +148,7 @@ fn malformed_shared_configuration_is_never_replaced_by_appearance_save() {
 
 #[test]
 fn appearance_save_repairs_invalid_fields_and_preserves_extensions() {
-    let directory = std::env::temp_dir()
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-repair-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("configs.toml");
@@ -247,7 +247,7 @@ fn atomic_save_refuses_external_edits_after_merge() {
 
 #[test]
 fn appearance_recovery_accepts_only_repairable_menu_errors() {
-    let directory = std::env::temp_dir()
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-repair-recovery-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("configs.toml");

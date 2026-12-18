@@ -18,7 +18,7 @@ struct Actor {
 struct World {
     actors: Vec<Actor>,
     entries: Vec<Box<Object>>,
-    current: Vec<u32>,
+    current: Vec<u64>,
     cpu: Vec<bool>,
 }
 impl World {
@@ -37,7 +37,7 @@ impl World {
             id: 0,
             pad: 0,
         }));
-        self.current.push(current);
+        self.current.push(u64::from(current));
         self.cpu.push(cpu);
         id as i32
     }
@@ -85,7 +85,7 @@ mod game {
         })
     }
     pub unsafe fn current_fighter_id(e: *mut Object) -> u64 {
-        WORLD.with(|w| w.borrow().current[(*e).tag as usize] as u64)
+        WORLD.with(|w| w.borrow().current[(*e).tag as usize])
     }
     pub unsafe fn module_accessor(id: u32) -> *mut Object {
         WORLD.with(|w| {
@@ -279,6 +279,22 @@ fn duplicate_or_wrong_entry_actor_keeps_the_manager_roster_incomplete() {
         assert_eq!(missing, 1);
         assert!(unsafe { roster::fighter_ids() }.is_none());
     }
+}
+
+#[test]
+fn malformed_wide_native_identity_cannot_alias_a_valid_fighter() {
+    reset();
+    WORLD.with(|w| {
+        let mut w = w.borrow_mut();
+        let entry = w.entry(1, false);
+        w.actor(1, 6, entry, u32::MAX);
+        w.current[0] = (1_u64 << 32) | 1;
+    });
+    let (ids, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
+    assert!(ids.iter().all(Option::is_none));
+    assert_eq!(missing, 1);
+    assert!(unsafe { roster::fighter_ids() }.is_none());
+    assert!(!unsafe { roster::human_fighter(game::module_accessor(1)) });
 }
 
 #[test]

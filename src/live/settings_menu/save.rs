@@ -352,11 +352,7 @@ fn spawn_worker(
 /// Persists a tuning or recipe job and publishes the catalog reread from disk.
 fn write(job: &Job) -> Result<bool, String> {
     let (path, temp, backup) = fighter_paths(job.kind)?;
-    let (catalog, changed) = if let Some(tuning) = job.tuning {
-        write_tuning_paths(job.kind, tuning, &path, &temp, &backup)?
-    } else {
-        write_recipe_paths(job, &path, &temp, &backup)?
-    };
+    let (catalog, changed) = write_recipe_paths(job, &path, &temp, &backup)?;
     publish_catalog(job.kind, catalog);
     Ok(changed)
 }
@@ -390,6 +386,7 @@ fn read_updated(
     Ok((original, updated))
 }
 /// Applies tuning persistence and commits only after validating the full file.
+#[cfg(test)]
 fn write_tuning_paths(
     kind: i32,
     tuning: kirby_assist_core::fighters::fighter_tuning::Tuning,
@@ -397,11 +394,19 @@ fn write_tuning_paths(
     temp: &Path,
     backup: &Path,
 ) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
-    let (original, updated) = read_updated(path, temp, |original| {
-        persist::update_tuning(original, kind, tuning)
-    })?;
+    write_updated(path, temp, backup, |original| persist::update_tuning(original, kind, tuning))
+}
+
+fn write_updated(
+    path: &Path,
+    temp: &Path,
+    backup: &Path,
+    update: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
+    let (original, updated) = read_updated(path, temp, update)?;
     let changed = commit_source_paths(path, temp, backup, original.as_deref(), &updated)?;
-    Ok((reload_saved_catalog(path, if changed { &updated } else { original.as_deref().unwrap_or(&updated) })?, changed))
+    let expected = if changed { &updated } else { original.as_deref().unwrap_or(&updated) };
+    Ok((reload_saved_catalog(path, expected)?, changed))
 }
 
 fn reload_saved_catalog(
@@ -450,9 +455,7 @@ fn write_recipe_paths(
     temp: &Path,
     backup_path: &Path,
 ) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
-    let (original, updated) = read_updated(path, temp, |original| update_job(original, job))?;
-    let changed = commit_source_paths(path, temp, backup_path, original.as_deref(), &updated)?;
-    Ok((reload_saved_catalog(path, if changed { &updated } else { original.as_deref().unwrap_or(&updated) })?, changed))
+    write_updated(path, temp, backup_path, |original| update_job(original, job))
 }
 fn update_job(original: &str, job: &Job) -> Result<String, String> {
     if let Some(tuning) = job.tuning {
@@ -483,7 +486,7 @@ fn write_batch_paths(jobs: &[Job], path: &Path, temp: &Path, backup: &Path)
     -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String>
 {
     let kind = jobs.first().ok_or("No edits")?.kind;
-    let (original, updated) = read_updated(path, temp, |original| {
+    write_updated(path, temp, backup, |original| {
         let mut text = original.to_owned();
         for job in jobs {
             if job.kind != kind || job.delete || job.make_default {
@@ -491,13 +494,8 @@ fn write_batch_paths(jobs: &[Job], path: &Path, temp: &Path, backup: &Path)
             }
             text = update_job(&text, job)?;
         }
-        let parsed = kirby_assist_core::sequence_config::Catalog::parse_toml(&text)?;
-        parsed.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())?;
         Ok(text)
-    })?;
-    let changed = commit_source_paths(path, temp, backup, original.as_deref(), &updated)?;
-    let expected = if changed { &updated } else { original.as_deref().unwrap_or(&updated) };
-    Ok((reload_saved_catalog(path, expected)?, changed))
+    })
 }
 
 pub(super) fn request_batch(jobs: std::sync::Arc<Vec<Job>>, available: bool) -> Result<(), String> {
@@ -519,7 +517,7 @@ fn ensure_unchanged(path: &Path, original: &str) -> Result<(), String> {
 /// Write through an already opened file, close the native handle, then read the
 /// bytes back before any rename or later step relies on them.
 /// Flushes, closes, and verifies a complete file before it can be renamed.
-fn write_verified(
+pub(super) fn write_verified(
     mut file: fs::File,
     path: &Path,
     bytes: &[u8],

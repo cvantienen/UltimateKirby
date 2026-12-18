@@ -179,7 +179,7 @@ fn finish_suspension(state: &mut State, selected_index: Option<i32>, was_active:
         TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
         TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
     }
-    state.session_route.mapping_index = selected_index;
+    state.session_route.mapping_index = if disconnected { None } else { selected_index };
 }
 /// Enable or disable the runtime, resetting state and clearing relevant flags as necessary.
 /// Refuses activation during a match, disables activity during teardown,

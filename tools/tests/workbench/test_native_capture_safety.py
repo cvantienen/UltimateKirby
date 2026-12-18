@@ -447,7 +447,8 @@ BODY
     def test_shared_startup_registers_only_after_configuration_and_resolution(self):
         startup = section('src/live.rs', 'pub fn install() {', 'fn diagnose_passive_hook_on_nro(')
         harness = r'''
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
 static PHASE: AtomicUsize = AtomicUsize::new(0);
 static FAILURE: AtomicUsize = AtomicUsize::new(0);
 static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
@@ -816,8 +817,8 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
 
     def test_mapper_polls_capture_fresh_baselines_and_enrich_current_sample_once(self):
         mapper = section('src/game_reader/coordinator.rs',
-                         'pub unsafe fn sample_mapper(', 'fn in_play(')
-        self.assertLess(mapper.index('observations::fighter_ids()'), mapper.index('sampler.collect('))
+                         'pub unsafe fn sample_mapper_with_capture(', 'fn in_play(')
+        self.assertLess(mapper.index('observations::roster_with_missing_entries()'), mapper.index('sampler.collect('))
         self.assertIn('sampler.generation() != generation || REVISION.load', mapper)
         self.assertNotIn('sampler.recent(', mapper)
         enrich = section('src/game_reader/recorder.rs', 'pub(crate) fn enrich(', 'pub fn ended(')
@@ -838,7 +839,7 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
 extern crate self as kirby_assist_core;
 mod fighters {pub mod native_states {pub mod status {
  pub const DEAD:i32=181;pub const REBIRTH:i32=182;pub const STANDBY:i32=183;pub const ENTRY:i32=184;pub const LOSE:i32=186;
-}}}
+}pub mod situation{pub const GROUND:i32=0;pub const CLIFF:i32=1;pub const AIR:i32=2;}}}
 struct FighterSample {status:i32,situation:i32,stocks:Option<u64>}
 LIFECYCLE
 }
@@ -895,21 +896,21 @@ impl Recording{
  fn finish(&mut self,r:EndReason)->Result<(),()>{self.active=false;self.reason=Some(r);Ok(())}
 }
 struct State{quality:Option<()>,spare:Option<Recording>,queued:Option<(Recording,())>,writing_quality:Option<()>,
- phase_active:bool,inactive_since:Instant,last_sample:Option<Instant>,
+ capture_error:Option<&'static str>,phase_active:bool,inactive_since:Instant,last_sample:Option<Instant>,
  generation:Option<u64>,buffer:Option<Recording>,pending:bool,writing:bool,retry_after:Option<Instant>}
 impl State { fn match_quality(&self)->Option<()>{self.quality} END PHASE JOB }
 #[test]fn idle_closes_recording_drains_packets_and_respects_save_grace(){
- let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,phase_active:true,inactive_since:now,last_sample:Some(now),
+ let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,capture_error:Some("prior warning"),phase_active:true,inactive_since:now,last_sample:Some(now),
  generation:Some(1),buffer:Some(Recording{active:true,..Default::default()}),pending:false,writing:false,retry_after:None};
  LOCAL_PACKETS.lock().unwrap().push(local_packets::Packet{fence:(1,0),observation:recording::ControllerObservation{index:0,captured:now}});
- s.phase(false,now);assert!(!s.buffer.as_ref().unwrap().active);assert!(s.pending);
+ s.phase(false,now);assert!(!s.buffer.as_ref().unwrap().active);assert!(s.pending);assert!(s.capture_error.is_none());
  assert_eq!(s.buffer.as_ref().unwrap().dropped,1);assert_eq!(s.generation,None);
  assert!(LOCAL_PACKETS.lock().unwrap().drain(Some((2,0)),now).0.iter().all(Option::is_none));
  assert!(s.take_job(now,false).is_none());assert!(s.take_job(now+SAVE_GRACE,true).is_none());
  s.phase(false,now+SAVE_GRACE);assert!(s.take_job(now+SAVE_GRACE,false).is_some());
 }
 #[test]fn pre_go_idle_has_no_recording_or_save_job(){
- let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,phase_active:true,inactive_since:now,last_sample:None,
+ let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,capture_error:None,phase_active:true,inactive_since:now,last_sample:None,
  generation:None,buffer:Some(Recording::default()),pending:false,writing:false,retry_after:None};
  s.phase(false,now);assert!(!s.pending);assert!(s.take_job(now+SAVE_GRACE,false).is_none());
 }

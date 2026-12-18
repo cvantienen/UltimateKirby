@@ -55,10 +55,7 @@ fn shield_hold_selector_round_trips_without_losing_neighbor_actions() {
     let key = (4, 0);
     let mut e = RecipeEditor::default();
     e.ensure(key, source);
-    e.cursor = fields(&e.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::ShieldHold(0)))
-        .unwrap();
+    e.focus_field(key, Field::ShieldHold(0));
     assert!(e.adjust(key, true));
     let compiled = e.compiled(key).unwrap();
     assert!(matches!(
@@ -93,24 +90,15 @@ fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
     let key = (0, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, source);
-    editor.cursor = fields(&editor.recipes[&key])
-        .iter()
-        .position(|f| *f == Field::Kind(0))
-        .unwrap();
+    editor.focus_field(key, Field::Kind(0));
     assert!(editor.lines(key).join(" ").contains("(opponent)"));
-    editor.cursor = fields(&editor.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::Duration(0)))
-        .unwrap();
+    editor.focus_field(key, Field::Duration(0));
     assert!(editor.adjust(key, true));
     assert!(matches!(
         editor.compiled(key).unwrap().actions[0],
         Action::OpponentInput { frames: 2, .. }
     ));
-    editor.cursor = fields(&editor.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::X(0)))
-        .unwrap();
+    editor.focus_field(key, Field::X(0));
     assert!(editor.adjust(key, true));
     assert!(
         matches!(editor.compiled(key).unwrap().actions[0],Action::OpponentInput{stick:[x,0.],..} if x > -1.)
@@ -124,10 +112,7 @@ fn assist_ground_only_switch_preserves_other_recipe_fields() {
     let key = (0, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, source);
-    editor.cursor = fields(&editor.recipes[&key])
-        .iter()
-        .position(|f| matches!(f, Field::GroundOnly))
-        .unwrap();
+    editor.focus_field(key, Field::GroundOnly);
 
     assert!(editor.adjust(key, true));
     let compiled = editor.compiled(key).unwrap();

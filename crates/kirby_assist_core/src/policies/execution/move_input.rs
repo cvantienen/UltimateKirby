@@ -50,39 +50,31 @@ impl DeliveryBudget {
 #[derive(Default)]
 pub(crate) struct UpBReceipt {
     sent: bool,
-    ticks: u8,
-    last_tick: Option<i64>,
+    delivery: DeliveryBudget,
 }
 impl UpBReceipt {
     /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             sent: false,
-            ticks: 0,
-            last_tick: None,
+            delivery: DeliveryBudget::new(),
         }
     }
     /// Checks whether the requested input was acknowledged by the mapper.
     pub fn mapped(&mut self, tick: i64) {
-        if !self.sent {
-            self.sent = true;
-            self.ticks = 1;
-            self.last_tick = Some(tick);
-        } else {
-            self.tick(tick);
-        }
+        self.sent = true;
+        self.tick(tick);
     }
     pub fn tick(&mut self, tick: i64) {
-        if self.sent && self.last_tick != Some(tick) {
-            self.last_tick = Some(tick);
-            self.ticks = self.ticks.saturating_add(1);
+        if self.sent {
+            self.delivery.mapped(tick);
         }
     }
     pub fn sent(&self) -> bool {
         self.sent
     }
     pub fn expired(&self) -> bool {
-        self.ticks >= MAX_DELIVERY_PACKETS
+        self.delivery.exhausted()
     }
 }
 /// What an automatic direct Up-B tape must do after this sample's checks.

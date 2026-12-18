@@ -1234,7 +1234,6 @@ mod mapper_replay {
             pub index: i32,
             pub config: &'static Config,
             pub physical: ButtonTrace,
-            pub tested_held: u32,
             pub physical_stick: [f32; 2],
             pub physical_right_stick: [f32; 2],
             pub physical_triggers: [f32; 2],
@@ -1283,7 +1282,7 @@ mod mapper_replay {
                 }
                 pad.current_buttons = held;
                 let frame = OverlayFrame {
-                    controller: &mut pad, index: 0, config, tested_held: held,
+                    controller: &mut pad, index: 0, config,
                     physical: ButtonTrace { held, previous, pressed: held & !previous, released: previous & !held },
                     physical_stick: [0.; 2], physical_right_stick: [0.; 2], physical_triggers: [0.; 2],
                 };
@@ -1325,7 +1324,7 @@ mod mapper_replay {
             pad.current_buttons = held;
             let frame = OverlayFrame {
                 controller: &mut pad, index: 0, config: CONFIG.get_or_init(Config::default),
-                physical: ButtonTrace { held, ..Default::default() }, tested_held: held,
+                physical: ButtonTrace { held, ..Default::default() },
                 physical_stick: [0.; 2], physical_right_stick: [0.; 2], physical_triggers: [0.; 2],
             };
             let gate = PollGate { fresh: true, manual_scope: true, policy_buttons: held,

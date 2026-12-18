@@ -12,9 +12,6 @@ pub(super) struct OverlayFrame {
     pub(super) config: &'static Config,
     /// Physical button trace captured before any helper mutation.
     pub(super) physical: ButtonTrace,
-    /// `physical.held` as seen by the Training compatibility layer.
-    /// Button mask translated by the active Training compatibility adapter.
-    pub(super) tested_held: u32,
     /// Physical left-stick axes copied before mutation.
     pub(super) physical_stick: [f32; 2],
     /// Physical right-stick axes copied before mutation.
@@ -113,7 +110,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
         )
     });
     let layout = frame.config.control_layout;
-    let manual = layout.unreserved_buttons(frame.tested_held, reserved);
+    let manual = layout.unreserved_buttons(frame.physical.held, reserved);
     let [x, y] = frame.physical_stick;
     let [cx, cy] = frame.physical_right_stick;
     state.delivery.action_owner.observe_manual(layout.policy_buttons(manual), [x, y, cx, cy]);
@@ -132,7 +129,6 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
     let OverlayFrame {
         config,
         physical,
-        tested_held,
         ..
     } = *frame;
     // A new mapper call advances our local scheduling tick.
@@ -144,7 +140,7 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
         .flatten().map(|ids| (ids, state.delivery.raw_tick));
     state.delivery.raw_seen = Some(now);
     state.delivery.raw_connected = true;
-    let policy_buttons = config.control_layout.policy_buttons(tested_held);
+    let policy_buttons = config.control_layout.policy_buttons(physical.held);
     state.delivery.raw_buttons = policy_buttons;
     if physical.held & MAPPER_PLUS != 0 {
         state.cancel();
@@ -163,7 +159,6 @@ pub(super) fn run_settings_menu(
     let OverlayFrame {
         config,
         physical,
-        tested_held,
         ..
     } = *frame;
     settings_menu::observe_menu_controller(Instant::now());
@@ -193,7 +188,7 @@ pub(super) fn run_settings_menu(
         safety_jump,
         fighter_kind: kind,
         buttons: policy_buttons,
-        ..settings_menu::MenuInput::from_controller(config, tested_held, menu_training_mode)
+        ..settings_menu::MenuInput::from_controller(config, physical.held, menu_training_mode)
     };
     let menu = state
         .presentation
@@ -290,18 +285,12 @@ pub(super) unsafe fn sample_physical_controller(
     index: i32,
     config: &'static Config,
     physical: ButtonTrace,
-    training_test_mode: bool,
 ) -> OverlayFrame {
     OverlayFrame {
         controller,
         index,
         config,
         physical,
-        tested_held: if training_test_mode {
-            training_test::policy_buttons(physical.held)
-        } else {
-            physical.held
-        },
         physical_stick: controller::left_stick(controller),
         physical_right_stick: controller::right_stick(controller),
         physical_triggers: controller::triggers(controller),

@@ -59,8 +59,7 @@ mod damage_collection {
         };
         // Read reserved launch velocity only for the damage victim during hitstop.
         // Pinned FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X/Y.
-        let di_context = (kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED
-            && config.auto_di.enabled
+        let di_context = (config.auto_di.enabled
             && damage_stop
             && (kirby_assist_core::fighters::native_states::status::DAMAGE_FLY
                 ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL)
@@ -72,8 +71,7 @@ mod damage_collection {
             launch: reads.damage_launch(object),
             outward,
         });
-        let sdi_enabled = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED
-            && config.auto_sdi
+        let sdi_enabled = config.auto_sdi
             && damage_stop
             && sdi_context.damage_percent.is_finite()
             && (0.0..=60.0).contains(&sdi_context.damage_percent);

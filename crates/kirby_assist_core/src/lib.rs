@@ -11,10 +11,6 @@
 //! transition, cancellation, and native-delivery checks.
 //! This crate can be tested on a computer without Skyline or a connected Switch.
 
-// See docs/DEVELOPER_GUIDE.md for the architecture, execution flow, and module map.
-//
-// Follow canonical config, fighters, policies, runtime and shared module paths.
-
 pub mod config;
 pub mod central_config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.

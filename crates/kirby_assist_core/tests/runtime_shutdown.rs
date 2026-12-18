@@ -410,6 +410,7 @@ fn deferred_disconnect_wins_over_respawn_and_clears_training_handoff() {
     assert!(!state.session_route.session.accepts(old));
     assert!(state.session_route.associated_object.is_none());
     assert!(!state.presentation.menu_battle_active);
+    assert!(state.session_route.mapping_index.is_none(), "disconnect must discard mapper discovery too");
     assert!(!TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));
     assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
 }

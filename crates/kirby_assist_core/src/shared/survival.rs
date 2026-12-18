@@ -108,8 +108,7 @@ pub mod combat_assist {
         ) -> Option<[f32; 2]> {
             // None means leave the player's stick alone. Some([0, 0]) deliberately
             // owns a neutral sample between flicks; those outputs are different.
-            if !crate::config::AUTO_DAMAGE_STICK_ENABLED
-                || !enabled
+            if !enabled
                 || !(0.0..=60.0).contains(&ctx.damage_percent)
                 || !ctx.damage_stop
                 || ctx.remaining <= LAUNCH_DI_FRAMES

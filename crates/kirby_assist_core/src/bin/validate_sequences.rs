@@ -4,27 +4,41 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::io::{self, Read};
 
-fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), String> {
+fn read_source(reader: impl Read) -> Result<String, String> {
     let mut bytes = Vec::new();
-    io::stdin()
+    reader
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("Configuration exceeds the startup size limit".into());
     }
-    let source = std::str::from_utf8(&bytes).map_err(|e| format!("invalid UTF-8: {e}"))?;
-    let catalog = parse_document(source, toml_owner)?;
+    String::from_utf8(bytes).map_err(|error| format!("invalid UTF-8: {error}"))
+}
+
+fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), String> {
+    let source = read_source(io::stdin())?;
+    let catalog = parse_document(&source, toml_owner)?;
     let profiles = FighterProfiles::default();
     profiles.validate()?;
     catalog.validate(&profiles)?;
     if editor {
         use kirby_assist_core::sequence_config::persist::action;
         for (group, name, preset) in kirby_assist_core::settings_menu::action_presets() {
-            println!("preset\t{group}\t{name}\t{}\t{}", action(preset)?, preset.needs_ledge());
+            println!(
+                "preset\t{group}\t{name}\t{}\t{}",
+                action(preset)?,
+                preset.needs_ledge()
+            );
         }
         for entry in catalog.entries() {
-            let steps = entry.sequence.actions().iter().copied().map(action).collect::<Result<Vec<_>, _>>()?;
+            let steps = entry
+                .sequence
+                .actions()
+                .iter()
+                .copied()
+                .map(action)
+                .collect::<Result<Vec<_>, _>>()?;
             println!("steps\t{}\t{}", entry.table_name(), steps.join(", "));
         }
     }
@@ -38,10 +52,7 @@ fn parse_document(source: &str, owner: Option<&str>) -> Result<Catalog, String> 
         return Ok(catalog);
     }
     if let Some(owner) = owner {
-        kirby_assist_core::sequence_config::toml_format::validate_owner(
-            source,
-            (owner != "config").then_some(owner),
-        )?;
+        kirby_assist_core::sequence_config::toml_format::validate_owner(source, Some(owner))?;
         Catalog::parse_toml(source)
     } else {
         Catalog::parse(source)
@@ -58,13 +69,7 @@ fn main() {
         let result = std::fs::File::open(path)
             .map_err(|e| e.to_string())
             .and_then(|file| {
-                let mut source = String::new();
-                file.take(MAX_FILE_BYTES + 1)
-                    .read_to_string(&mut source)
-                    .map_err(|e| e.to_string())?;
-                if source.len() as u64 > MAX_FILE_BYTES {
-                    return Err("Configuration exceeds the startup size limit".into());
-                }
+                let source = read_source(file)?;
                 if path.ends_with(".toml") {
                     Catalog::parse_toml(&source)
                 } else {

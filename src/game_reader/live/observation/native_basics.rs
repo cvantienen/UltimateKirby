@@ -75,8 +75,7 @@ pub(super) unsafe fn observe_native_basics(
             kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME,
         ));
     }
-    let damage_stop = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED
-        && (config.auto_sdi || config.auto_di.enabled)
+    let damage_stop = (config.auto_sdi || config.auto_di.enabled)
         && (kirby_assist_core::fighters::native_states::status::DAMAGE
             ..=kirby_assist_core::fighters::native_states::status::DOWN_REFLECT_LR)
             .contains(&native.status)

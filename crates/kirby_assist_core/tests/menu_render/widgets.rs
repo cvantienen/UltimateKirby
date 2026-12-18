@@ -120,10 +120,7 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
         menu.set_training_category(category);
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         let before = (menu.revision, menu.choices, menu.appearance, menu.tuning.0);
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            full::render(&snapshot, 1280.0, 720.0);
-        }
+        render_default(&snapshot, 1280.0, 720.0);
         TRACE.with(|t| {
             let t = t.borrow();
             match category {
@@ -440,10 +437,7 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     menu.menu_hidden = false;
     menu.set_training_category(2);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         assert!(t.borrow().column_widths.iter().any(|(table, column, width)|
             table == "##assist_group" && *column == 1 && *width > 0.0));
@@ -470,10 +464,7 @@ fn short_pages_shrink_without_changing_saved_height_or_width() {
     snapshot.status = None;
     snapshot.values.truncate(1);
     let appearance = snapshot.appearance;
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 1280.0, 720.0);
-    }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert_eq!(t.window_size[0], appearance.width as f32);
@@ -491,8 +482,7 @@ fn battle_log_page_shrinks_without_mutating_saved_geometry() {
     menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     let appearance = snapshot.appearance;
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert_eq!(t.window_size[0], appearance.width as f32);
@@ -520,10 +510,7 @@ fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
                 menu.menu_action_cursor = picker.then_some(0);
                 let snapshot = view::build(p, &menu, false, 0).unwrap();
                 let before = (menu.revision, menu.choices, menu.appearance);
-                TRACE.with(|t| *t.borrow_mut() = Trace::default());
-                unsafe {
-                    full::render(&snapshot, 1280.0, 720.0);
-                }
+                render_default(&snapshot, 1280.0, 720.0);
                 TRACE.with(|t| {
                     let t = t.borrow();
                     assert_eq!(t.window_size[0], width as f32);
@@ -650,10 +637,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
             snapshot.appearance.text_size = 24;
             snapshot.appearance.scale = 200;
             for _ in 0..2 {
-                TRACE.with(|t| *t.borrow_mut() = Trace::default());
-                unsafe {
-                    full::render(&snapshot, width, height);
-                }
+                render_default(&snapshot, width, height);
                 TRACE.with(|t| {
                     let t = t.borrow();
                     let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
@@ -725,10 +709,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     direct_command(&mut menu, p, "Rename sequence", true);
     let rename = view::build(p, &menu, false, 0).unwrap();
     assert!(rename.focus.is_none());
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&rename, 640.0, 360.0);
-    }
+    render_default(&rename, 640.0, 360.0);
     TRACE.with(|t| {
         let t = t.borrow();
         let form = t
@@ -744,10 +725,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
                 .any(|text| text == "More below"));
         }
     });
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 640.0, 360.0);
-    }
+    render_default(&snapshot, 640.0, 360.0);
     TRACE.with(|t| {
         let t = t.borrow();
         let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
@@ -765,10 +743,7 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
         label:None, value:std::ffi::CString::new("Long static reference explanation with no independent controller navigation route.").unwrap(), control:false,
     }).collect();
     for (width, height) in [(640.0, 360.0), (1280.0, 720.0)] {
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            full::render(&snapshot, width, height);
-        }
+        render_default(&snapshot, width, height);
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0));
@@ -796,10 +771,7 @@ fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
         .collect();
     snapshot.body_widgets.clear();
     snapshot.body_details.clear();
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        full::render(&snapshot, 640.0, 360.0);
-    }
+    render_default(&snapshot, 640.0, 360.0);
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(t.smallest_font >= 8.0);

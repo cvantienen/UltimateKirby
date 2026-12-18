@@ -94,7 +94,10 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
     let mut output = String::new();
     for (header, table) in sections(source)? {
         output.push_str(&format!("[{header}]\n"));
-        for (key, value) in table {
+        // The legacy grammar requires mode before activation, unlike TOML.
+        let properties = table.iter().filter(|(key, _)| key.eq_ignore_ascii_case("mode"))
+            .chain(table.iter().filter(|(key, _)| !key.eq_ignore_ascii_case("mode")));
+        for (key, value) in properties {
             if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
                 return Err(format!("Invalid property {key:?}"));
             }
@@ -112,7 +115,7 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
                     if name_property(&key) {
                         format!("\"{text}\"")
                     } else {
-                        text
+                        text.clone()
                     }
                 }
                 Value::Integer(number) => number.to_string(),

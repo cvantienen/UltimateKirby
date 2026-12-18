@@ -95,11 +95,10 @@ pub(in crate::live) unsafe fn prepare_standalone_menu(
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return None;
     }
-    let training_test_mode = kirby_assist_core::runtime::training_test::active(training);
-    if training_test_mode && enter_training_passthrough(controller, config, index) {
+    if training && enter_training_passthrough(controller, config, index) {
         return None;
     }
-    training::finish_passthrough(training_test_mode);
+    training::finish_passthrough(training);
     if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
         return None;
     }
