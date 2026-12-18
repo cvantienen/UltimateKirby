@@ -160,6 +160,7 @@ pub(crate) unsafe fn pulse(from_mapper: bool) -> Option<(MatchSample, u32)> {
         // Full and skipped sessions cannot resume within this generation.
         // Keep accounting for missed updates without acquiring native data.
         recorder::observe(sample, &[], 0, from_mapper, tick);
+        if let Some(value) = tick { capture.clock.commit(value); }
         return None;
     }
     ACTIVE_GENERATION.store(capture.generation, Ordering::Release);
@@ -177,7 +178,7 @@ pub(crate) unsafe fn pulse(from_mapper: bool) -> Option<(MatchSample, u32)> {
             return None;
         }
         sample.fighters[slot] = source.fighter(id).map(|mut fighter| {
-            if BATTLE_LOG.stocks {
+            if BATTLE_LOG.stocks && fighter.has_combat_state() {
                 super::capture_profile::count_additional_read();
                 fighter.stocks = observations::fighter_stock_count(id);
             }
@@ -214,6 +215,9 @@ pub(crate) unsafe fn pulse(from_mapper: bool) -> Option<(MatchSample, u32)> {
     if tick.is_some() && counter() != tick { return None; }
     match recorder::observe(sample, &objects[..count], unresolved_entries, from_mapper, tick) {
         recorder::CaptureAction::Suspended => {
+            // The rejected tick has already been counted. Other fighter and
+            // mapper callbacks on this tick must not inflate the drop count.
+            if let Some(value) = tick { capture.clock.commit(value); }
             capture.suspended = true;
             ACTIVE_GENERATION.store(0, Ordering::Release);
             return None;

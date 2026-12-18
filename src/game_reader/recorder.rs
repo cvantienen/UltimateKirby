@@ -55,8 +55,6 @@ fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
 /// Update IDs count sampler observations. They are not simulation frame IDs.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct MatchQuality {
-    pub part: u64,
-    pub continues: bool,
     pub last_tick: Option<u32>,
     pub skipped_ticks: u64,
     pub stage: Option<i32>,
@@ -142,6 +140,16 @@ impl State {
             }
         }
         self.last_sample = Some(now);
+        // A rematch can start before the idle grace expires. Keep the sealed
+        // match first in the writer queue and use the preallocated spare.
+        if self.pending && self.queued.is_none() && self.skipped_generation != Some(sample.generation) {
+            if let Some(quality) = self.match_quality().filter(|q| q.generation != sample.generation) {
+                if let (Some(current), Some(spare)) = (self.buffer.as_mut(), self.spare.take()) {
+                    self.queued = Some((std::mem::replace(current, spare), quality));
+                    self.pending = false;
+                }
+            }
+        }
         if self.pending || self.buffer.is_none() || self.skipped_generation == Some(sample.generation) {
             self.skipped_generation = Some(sample.generation);
             self.skipped = self.skipped.saturating_add(1);
@@ -154,7 +162,7 @@ impl State {
                 self.skipped = self.skipped.saturating_add(1);
                 return;
             }
-            self.quality = Some(MatchQuality { generation: sample.generation, part: 1, ..Default::default() });
+            self.quality = Some(MatchQuality { generation: sample.generation, ..Default::default() });
             self.last_capture = None;
             self.generation = Some(sample.generation);
             self.last_observed_update = None;
@@ -384,7 +392,7 @@ impl State {
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
             pending: self.pending || self.writing || self.queued.is_some(), saved: self.saved,
             failed: self.failed, skipped: self.skipped,
-            waiting_for_idle: self.pending && self.phase_active,
+            waiting_for_idle: (self.pending || self.queued.is_some()) && self.phase_active,
             last_error: self.last_error, last_os_error: self.last_os_error,
             samples: self.samples,
             records: self.buffer.as_ref().map_or(0, |buffer| buffer.metrics().records),
@@ -838,7 +846,7 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
     let lossy_or_incomplete = bytes.get(13).is_none_or(|flags| flags & 0b0110_1100 != 0);
     let loss_reasons = bytes.get(15).copied().unwrap_or_default();
     let loss_domains = bytes.get(121).copied().unwrap_or_default();
-    let coverage_complete = quality.skipped_ticks == 0 && quality.part <= 1 && !quality.continues && framing_valid && !lossy_or_incomplete && loss_reasons == 0
+    let coverage_complete = quality.skipped_ticks == 0 && framing_valid && !lossy_or_incomplete && loss_reasons == 0
         && quality.end_reason == Some(EndReason::Ended)
         && metrics.omitted_callbacks == 0 && metrics.gaps == 0 && metrics.dropped_on_full == 0
         && metrics.missing_fighters == 0 && quality.unresolved_roster_entries == 0
@@ -847,7 +855,8 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
         && quality.out_of_order == 0 && metrics.omitted_queries == 0 && metrics.omitted_controllers == 0
         && metrics.omitted_unavailable_queries == 0;
     let mut report = String::new();
-    let _ = writeln!(report, "part={}\ncontinues={}", quality.part, quality.continues);
+    // Preserve the existing report fields for single-file matches.
+    report.push_str("part=1\ncontinues=false\n");
     let _ = writeln!(report, "generation={}\nend_reason={:?}\nauthoritative_result={}\nframing_valid={}\nobservation_coverage_complete={}\ndeterministic_replay=unverified\nsimulation_frame_clock=unavailable",
         quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
     let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
@@ -930,9 +939,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             Some(EndReason::Truncated) => "buffer-full",
             None => "unfinished",
         };
-        let part = if q.continues || q.part > 1 { format!("_part-{:04}", q.part) } else { String::new() };
-        let end = if q.continues && q.end_reason != Some(EndReason::Truncated) { "continued" } else { end };
-        format!("_match-{}_stage-{stage}_{}m{:02}s{part}_{end}", q.generation, seconds / 60, seconds % 60)
+        format!("_match-{}_stage-{stage}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
     }).unwrap_or_default();
     let mut attempt = 0u64;
     let (path, temporary, mut file) = loop {
@@ -998,7 +1005,11 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             unfinished.push(pending.clone());
             idle()?;
             file.set_len(quality.len() as u64).map_err(SaveError::Io)?;
-            file.write_all(quality.as_bytes()).map_err(SaveError::Io)?;
+            for chunk in quality.as_bytes().chunks(64 * 1024) {
+                idle()?;
+                file.write_all(chunk).map_err(SaveError::Io)?;
+            }
+            idle()?;
             file.sync_all().map_err(SaveError::Io)?;
             drop(file);
             idle()?;

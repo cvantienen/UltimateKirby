@@ -117,7 +117,7 @@ impl ShieldUpB {
         let valid = |e: Opponent| {
             lc.input_delay.is_finite()
                 && (0.0..=120.0).contains(&lc.input_delay)
-                && super::simple::timing_feasible(e, startup)
+                && super::simple::response_timing(lc, e, startup)
                 && startup.is_some_and(|frames| super::simple::projected_within_range(c, lc, e, range, height, frames))
                 && super::can_be_vulnerable(e)
                 && super::automatic_shield_target_status(e.status)

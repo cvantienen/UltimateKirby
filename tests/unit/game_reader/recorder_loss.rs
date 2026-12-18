@@ -347,3 +347,40 @@ fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
     let report = quality_report(last.bytes(), state.match_quality().unwrap());
     assert!(report.contains("global_counter_skipped=2"));
 }
+
+#[test]
+fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::with_ticks(4096).unwrap(), now);
+    state.spare = Some(Recording::with_ticks(4096).unwrap());
+    for generation in 1..=2 {
+        state.phase(true, now);
+        let first = sample(now, generation, 1);
+        state.observe(first, now);
+        assert_eq!(state.capture_action(&first), CaptureAction::Enrich);
+        state.record_tick(Some(generation as u32));
+        assert!(state.status().recording);
+        assert!(state.take_job(now + SAVE_GRACE, false).is_none());
+        state.result(super::super::recording::MatchResult { winners: generation as u8 });
+        state.ended(now);
+    }
+    assert_eq!(state.status().skipped, 0);
+    state.phase(true, now);
+    state.observe(sample(now, 3, 1), now);
+    assert_eq!(state.status().skipped, 1);
+    state.result(super::super::recording::MatchResult { winners: 4 });
+    state.ended(now);
+    let first = state.take_job(now + SAVE_GRACE, false).unwrap();
+    state.complete(first, Err(SaveError::Active));
+    for generation in 1..=2 {
+        let job = state.take_job(now + SAVE_GRACE, false).unwrap();
+        assert_eq!(job.generation(), Some(generation));
+        assert_eq!(job.bytes()[120], generation as u8);
+        assert_eq!(job.ticks(), &[Some(generation as u32)]);
+        assert_eq!(state.writing_quality.unwrap().generation, generation);
+        state.complete(job, Ok(()));
+    }
+    assert_eq!(state.status().saved, 2);
+    assert!(!state.status().pending);
+    assert!(state.spare.is_some());
+}

@@ -77,7 +77,7 @@ def battle_asset_file(ui_root, route):
 
 def launch(app):
     controller = Controller(app)
-    from workbench_battle import BattleLogs, MAX_BYTES
+    from workbench_battle import BattleLogs, MAX_BYTES, MAX_REPORT_BYTES
     battle = BattleLogs(app)
     from workbench_local_broker import shared_broker
     broker = shared_broker()
@@ -251,7 +251,7 @@ def launch(app):
                 if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length', [])) > 1:
                     raise ValueError('Unsupported request framing')
                 size = int(self.headers.get('Content-Length', '0'))
-                limit = ((MAX_BYTES + 2) // 3 * 4 + 16384) if route.path == '/api/battle' else 4 * 1024 * 1024 if self.path in ('/api/lan', '/api/run') else 65536
+                limit = ((MAX_BYTES + 2) // 3 * 4 + MAX_REPORT_BYTES + 16384) if route.path == '/api/battle' else 4 * 1024 * 1024 if self.path in ('/api/lan', '/api/run') else 65536
                 if not 0 < size <= limit:
                     raise ValueError('Invalid request size')
                 body = self.rfile.read(size)

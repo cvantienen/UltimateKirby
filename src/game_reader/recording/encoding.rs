@@ -8,7 +8,15 @@ pub(super) fn validate_details(
     geometry: &[GeometryObservation],
 ) -> Result<(), RecordingError> {
     for q in queries {
-        if query_value_type(q.query) != Some(q.value_type)
+        let valid_args = match q.query {
+            id if id == Query::EffectiveButtonOn as u16 =>
+                matches!(q.args[0], 0..=3 | 5..=9) && q.args[1..] == [0; 4],
+            id if id == Query::EffectiveCommandFlags as u16 => q.args[0] < 4 && q.args[1..] == [0; 4],
+            id if id == Query::EffectiveStickX as u16 || id == Query::EffectiveStickY as u16 =>
+                q.args == [0; 5],
+            _ => true,
+        };
+        if !valid_args || query_value_type(q.query) != Some(q.value_type)
             || (q.value_type == 1 && q.value > 1)
             || (q.value_type == 2 && (q.value as i32 as i64 as u64) != q.value)
             || (q.value_type == 4

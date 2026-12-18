@@ -101,14 +101,10 @@ pub fn is_tumble_status(status: i32) -> bool {
     (status_kind::DAMAGE_FLY..=status_kind::DAMAGE_FALL).contains(&status)
 }
 
-/// Statuses in which a shield press can be a tech or release request: tumble,
-/// wall/ceiling bounce, and the Flame Choke capture/release pair. Release
-/// eligibility additionally requires a verified grounded predecessor in the
-/// native adapter; aerial releases never receive a contact forecast.
+/// Tumble and native wall or ceiling impact states.
 pub fn is_tech_status(status: i32) -> bool {
     is_tumble_status(status)
         || matches!(status, status_kind::STOP_WALL | status_kind::STOP_CEIL)
-        || crate::fighters::ganondorf::guard_lockout_status(status)
 }
 
 /// Withhold automatic guard once native air escape can consume the input.
@@ -610,7 +606,3 @@ pub fn first_contact_swept(
 #[cfg(test)]
 #[path = "../../../tests/unit/tech_prediction.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../../tests/unit/tech_prediction_grounded_ganon.rs"]
-mod grounded_ganon_tests;

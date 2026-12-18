@@ -10,7 +10,7 @@ import re
 from sequence_sources import ROOT, SOURCE
 from lan_network import load_routes, saved_route
 ACTIVE = '/ultimate/kirby_assist'
-BACKUP_ROOT = SOURCE.parents[3] / '.sequence-sync-backups'
+BACKUP_ROOT = ROOT.parent / (ROOT.name + '-workbench-state') / 'sequence-backups'
 
 
 def fighter_id(value):
@@ -40,6 +40,7 @@ def main(argv=None):
     parser.add_argument('--port', type=int)
     parser.add_argument('--dry-run', action='store_true', help='read and preview only, no writes')
     parser.add_argument('--confirm', action='store_true', help='confirm applying the printed immutable preview')
+    parser.add_argument('--backup', action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument('--smash-closed', action='store_true')
     args = parser.parse_args(argv)
     if not args.dry_run and not args.confirm:
@@ -55,7 +56,7 @@ def main(argv=None):
     print(plan.description)
     print(plan.details())
     if not args.dry_run:
-        print(commit(plan, BACKUP_ROOT))
+        print(commit(plan, BACKUP_ROOT if args.backup else None))
 
 if __name__ == '__main__':
     main()

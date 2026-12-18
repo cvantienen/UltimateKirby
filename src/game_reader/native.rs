@@ -423,7 +423,6 @@ extern "C" {
     /// Queries whether a native transition term is enabled.
     pub fn transition_enabled(module_accessor: *mut Object, transition_term: i32) -> bool;
     #[link_name = "\u{1}_ZN3app8lua_bind35CancelModule__is_enable_cancel_implEPNS_26BattleObjectModuleAccessorE"]
-    #[allow(dead_code)] // Used by the parked offline whiff-observation prototype.
     /// Reads the native cancel-enabled flag for an object.
     pub fn cancel_enabled(module_accessor: *mut Object) -> bool;
     #[link_name = "\u{1}_ZN3app8lua_bind36GroundModule__hang_cliff_pos_3f_implEPNS_26BattleObjectModuleAccessorE"]

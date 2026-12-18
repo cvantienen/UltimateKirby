@@ -182,9 +182,7 @@ pub enum MenuRow {
     HeldLedge,
     AutoSpacing,
     AutoCounter,
-    ShieldBackup,
-    AutoGrab,
-    ComboAssist,
+    ComboAssist = 48,
     ManualAssist,
 }
 impl MenuRow {
@@ -227,7 +225,6 @@ impl MenuRow {
             Self::HeldLedge => "Ledge trap (hold L)",
             Self::AutoSpacing => "Spacing (hold L)",
             Self::AutoCounter => "Counter bindings",
-            Self::ShieldBackup => "Shield backup",
             Self::ComboAssist => "Combo follow-ups",
             Self::ManualAssist => "Manual tools",
             Self::FighterSettings => "Fighter settings",
@@ -237,7 +234,6 @@ impl MenuRow {
             Self::GrabDodge => "Dodge incoming grabs",
             Self::AutoTech => "Auto-tech",
             Self::OutOfShield => "Out of shield",
-            Self::AutoGrab => "Auto grab (shield)",
             Self::AutoReflect => "Auto-reflect",
             Self::AutoShield => "Auto-shield",
             Self::AutoWalk => "Auto Walk",
@@ -371,8 +367,6 @@ pub struct MenuSelection {
     pub held_ledge_disabled: bool,
     pub spacing_disabled: bool,
     pub counter_disabled: bool,
-    pub shield_backup: bool,
-    pub auto_grab_disabled: bool,
     pub combo_assist: bool,
     pub manual_assist: bool,
     pub y_fighter_kind: i32,
@@ -462,7 +456,6 @@ impl MenuSelection {
                 }
             }),
             roll_rules: true,
-            shield_backup: true,
             combo_assist: true,
             manual_assist: true,
             y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
@@ -483,8 +476,6 @@ impl MenuSelection {
             MenuRow::HeldLedge => &mut self.held_ledge_disabled,
             MenuRow::AutoSpacing => &mut self.spacing_disabled,
             MenuRow::AutoCounter => &mut self.counter_disabled,
-            MenuRow::ShieldBackup => &mut self.shield_backup,
-            MenuRow::AutoGrab => &mut self.auto_grab_disabled,
             MenuRow::ComboAssist => &mut self.combo_assist,
             MenuRow::ManualAssist => &mut self.manual_assist,
             MenuRow::AutoTech => &mut self.auto_tech,
@@ -761,6 +752,7 @@ impl MenuSelection {
         let buttons = layout.policy_buttons(physical);
         self.binding_layout = layout;
         self.binding_physical = physical;
+        self.binding_pressed = 0;
         self.binding_previous = Some(physical);
         self.binding_ready |= !physical & bindings::BUTTON_MASK;
         self.button_latch &= physical;

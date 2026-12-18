@@ -6,10 +6,9 @@ use super::{
     MapperPreparation,
 };
 use super::super::{ControllerRestore, Owner, State};
-use kirby_assist_core::manual_controls::{ManualFrame, ManualOverlay, TurboOutput};
-use kirby_assist_core::shared::native_input::ButtonTrace;
-
-const LEFT_STICK_SIDE_FLICKS: u32 = (1 << 21) | (1 << 23);
+use kirby_assist_core::manual_controls::{ManualFrame, ManualOverlay};
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_LEFT_STICK_HORIZONTAL};
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 
 fn mask_if(condition: bool, mask: u32) -> u32 {
     if condition {
@@ -22,23 +21,19 @@ fn mask_if(condition: bool, mask: u32) -> u32 {
 /// The button masks and stick packets the winning owner asks the native mapper to treat as its input.
 #[derive(Clone, Copy)]
 pub(super) struct NativeRequest {
+    owner: Option<Owner>,
     /// Canonical consumed button mask.
     consumed: u32,
-    /// Button mask requested from the selected owner.
-    pub(super) requested: u32,
-    /// Button mask reserved as exclusively owned by the selected action.
-    owned: u32,
-    left_stick: Option<[f32; 2]>,
+    pub(super) output: ControllerOutput,
     right_stick: Option<[f32; 2]>,
 }
 
 /// Combines arbitration and sampled helper outputs into a native request.
 pub(super) fn compose_native_request(
-    frame: &OverlayFrame,
     gate: &PollGate,
     samples: &ToolSamples,
     arbitration: &Arbitration,
-    prep: &mut MapperPreparation,
+    prep: &MapperPreparation,
 ) -> NativeRequest {
     let PollGate { fresh, .. } = *gate;
     let manual_walk_stick = samples.manual_walk_stick;
@@ -52,35 +47,29 @@ pub(super) fn compose_native_request(
     } = *arbitration;
     let cancel_stick = metadata.cancel_right_stick(winner, selected, handoff_situation, fresh);
     let exclusive_sequence = kirby_assist_core::shared::native_input::fully_owned(selected.owned);
-    let direction_flick_reserved = exclusive_sequence
-        || selected.owned & kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS == 0
-        || matches!(winner, Some(Owner::Trip | Owner::Fair));
-    let owned_direction_flick = !direction_flick_reserved;
+    let suppress_flick = !exclusive_sequence
+        && selected.owned & kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS != 0
+        && !matches!(winner, Some(Owner::Trip | Owner::Fair | Owner::Spacing));
     let walk_cap_flick = manual_walk_stick.is_some()
         && kirby_assist_core::shared::controller::mode_rules::ModeRules::permits_walk(winner, selected);
     let consumed = kirby_assist_core::shared::native_input::sequence_flick_consumption(
         selected.owned,
         metadata.walking,
     ) | prep.menu_consumed
-        | mask_if(
-            winner != Some(Owner::Spacing) && owned_direction_flick || walk_cap_flick,
-            LEFT_STICK_SIDE_FLICKS,
-        );
-    // A one-poll jump tap or a simultaneous attack + jump is interpreted by
-    // the game's own bindings. Never synthesize a mapped short-hop flag.
-    prep.feedback.manual_jump = winner == Some(Owner::Ledge)
-        && selected.requested & kirby_assist_core::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0;
+        | mask_if(suppress_flick || walk_cap_flick, MAPPER_LEFT_STICK_HORIZONTAL);
     let posture_right = samples.posture.right_stick.filter(|_| winner == Some(Owner::Posture));
     NativeRequest {
+        owner: winner,
         consumed,
-        requested: selected.requested,
-        owned: selected.owned
-            | mask_if(
+        output: ControllerOutput {
+            owned: selected.owned | mask_if(
                 cancel_stick.is_some(),
                 kirby_assist_core::manual_controls::RIGHT_STICK_DIRECTIONS,
             ),
-        left_stick: winner_left_stick(arbitration, samples)
-            .or_else(|| (winner == Some(Owner::Counter) || exclusive_sequence).then_some([0.; 2])),
+            stick: winner_left_stick(arbitration, samples)
+                .or_else(|| (winner == Some(Owner::Counter) || exclusive_sequence).then_some([0.; 2])),
+            ..selected
+        },
         right_stick: cancel_stick
             .or(posture_right)
             .or_else(|| neutralize_right_stick.then_some([0.; 2])),
@@ -98,21 +87,33 @@ pub(super) fn apply_manual_overlay(
         physical_stick,
         ..
     } = *frame;
-    let turbo_output = TurboOutput {
-        stick: request.left_stick,
-    };
-    state
+    use kirby_assist_core::shared::native_input::MAPPER_X;
+    // Damage bindings may share a stick-only DI/SDI report. Never add a
+    // button to a tech, mash, or another owner's controller packet.
+    let mut output = request.output;
+    let jump = matches!(request.owner, None | Some(Owner::Safety))
+        && output.owned == 0 && output.requested == 0
+        && state.presentation.settings_menu.as_ref().is_some_and(|m| m.safety_jump_pressed());
+    if jump {
+        output.requested |= MAPPER_X;
+        output.owned |= MAPPER_X;
+    }
+    let mut manual = state
         .delivery
         .manual_overlay
         .get_or_insert_with(ManualOverlay::default)
-        .apply_controls(
+        .apply_for_owner(
+            request.owner,
             physical,
             physical_stick,
-            turbo_output,
             request.consumed,
-            request.requested,
-            request.owned,
-        )
+            output,
+        );
+    if jump {
+        // The button was remapped by the player. Keep the manual jump fence active.
+        manual.owned_buttons &= !MAPPER_X;
+    }
+    manual
 }
 
 /// Publishes the final buttons and sticks into the native controller and records what to restore.

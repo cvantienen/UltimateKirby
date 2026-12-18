@@ -348,13 +348,50 @@ fn post_map_fence_rejects_cancelled_replaced_or_newer_packets() {
 #[test]
 fn native_route_admission_skips_busy_state_without_blocking_or_authorizing_work() {
     let _serial = SERIAL.lock().unwrap();
-    RUNTIME_ENABLED.store(true, Ordering::Release);
-    LOCAL_PARTICIPANT.store(true, Ordering::Release);
+    let old = seed();
     let state = STATE.lock().unwrap();
     assert!(runtime::mapper_candidate(0).is_none());
     runtime::suspend_selected_route(0);
     assert!(!LOCAL_PARTICIPANT.load(Ordering::Acquire));
     drop(state);
+    assert!(runtime::mapper_candidate(0).is_none());
+    let state = STATE.lock().unwrap();
+    assert!(!state.session_route.session.accepts(old));
+    assert!(state.presentation.menu_battle_active);
+    assert_eq!((state.requested, state.owned), (0, 0));
+}
+
+#[test]
+fn deferred_disconnect_wins_over_respawn_and_clears_training_handoff() {
+    let _serial = SERIAL.lock().unwrap();
+    let old = seed();
+    let state = STATE.lock().unwrap();
+    runtime::suspend_participation();
+    runtime::suspend_selected_route(0);
+    drop(state);
+    assert!(!runtime::feature_activity_allowed());
+    assert!(runtime::mapper_candidate(0).is_none());
+    let state = STATE.lock().unwrap();
+    assert!(!state.session_route.session.accepts(old));
+    assert!(state.session_route.associated_object.is_none());
+    assert!(!state.presentation.menu_battle_active);
+    assert!(!TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));
+    assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+}
+
+#[test]
+fn repeated_respawn_polls_clear_once_and_preserve_modal_training() {
+    let _serial = SERIAL.lock().unwrap();
+    let old = seed();
+    for _ in 0..10 {
+        runtime::suspend_selected_route(0);
+    }
+    let state = STATE.lock().unwrap();
+    assert!(!state.session_route.session.accepts(old));
+    assert_eq!(CLEANUPS.load(Ordering::Relaxed), 1);
+    assert!(state.presentation.menu_battle_active);
+    assert!(TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));
+    assert!(TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
 }
 
 #[test]
@@ -387,7 +424,7 @@ fn post_map_feedback_only_reads_game_output_and_restores_before_contention() {
     assert!(finish.contains("output: *const c_void"));
     let restore = finish.find("saved.restore();").unwrap();
     let queue = finish.find("*slot = Some(DeliveryReceipt").unwrap();
-    let drain = finish.find("flush_delivery(true)").unwrap();
+    let drain = finish.find("flush_delivery()").unwrap();
     assert!(restore < queue && queue < drain);
     let flush = source.split("fn flush_delivery(").nth(1).unwrap();
     assert!(flush.find("runtime::mapper_output_current").unwrap()
@@ -667,12 +704,20 @@ fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
     let mut state = callback_state::State::new();
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX });
-    state.delivery.action_owner.select(true, &[Intent { owner: Owner::RollRead, present: true, committed: true }]);
+    let roll = Intent { owner: Owner::RollRead, present: true, committed: true };
+    let spacing = Intent { owner: Owner::Spacing, present: true, committed: false };
+    let safety = Intent { owner: Owner::Safety, present: true, committed: false };
+    assert_eq!(state.delivery.action_owner.select(true, &[roll]), Some(Owner::RollRead));
     state.combat.reactions.evaluate(|_| ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
-    state.cancel_non_owner(Some(Owner::Spacing));
+    assert_eq!(state.delivery.action_owner.set_l_mode_hold(Some(Owner::Spacing)), None);
     state.suspend_automatic_punishes();
+    let winner = state.delivery.action_owner.select(true, &[roll, spacing]);
+    assert_eq!(winner, Some(Owner::RollRead));
+    state.cancel_non_owner(winner);
     assert_eq!(state.combat.reactions.output().owned, 1);
-    state.cancel_non_owner(Some(Owner::Safety));
+    let winner = state.delivery.action_owner.select(true, &[roll, spacing, safety]);
+    assert_eq!(winner, Some(Owner::Safety));
+    state.cancel_non_owner(winner);
     assert_eq!(state.combat.reactions.output().owned, 0);
 }
 
@@ -795,4 +840,31 @@ fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
             assert_eq!(state.combat.counter.output().owned, 0);
         }
     }
+}
+
+#[test]
+fn missing_sample_revokes_only_the_configured_controller() {
+    let _serial = SERIAL.lock().unwrap();
+    let ticket = seed();
+    READY_GO.store(true, Ordering::Relaxed);
+    #[repr(C)]
+    struct Wrapper {
+        prefix: [u8; 0x10],
+        controller: *mut controller::Controller,
+    }
+    let poll = |index, npad, connected| {
+        let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+        pad.npad = npad;
+        pad.connected = connected;
+        let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut pad };
+        unsafe { runtime::suspend_unsampled_controller((&mut wrapper as *mut Wrapper).cast(), index, 0) };
+    };
+    poll(1, 1, 0);
+    assert!(runtime::feature_activity_allowed());
+    assert!(STATE.lock().unwrap().session_route.session.accepts(ticket));
+    poll(0, 0, 1);
+    assert!(!runtime::feature_activity_allowed());
+    assert!(STATE.lock().unwrap().presentation.menu_battle_active);
+    poll(0, 0, 0);
+    assert_clean(ticket);
 }

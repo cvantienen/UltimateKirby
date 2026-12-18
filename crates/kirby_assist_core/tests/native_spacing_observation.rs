@@ -227,15 +227,16 @@ fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
 #[test]
 fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() {
     let _fixture = observation_test();
-    use kirby_assist_core::policies::auto_spacing::{can_intercept, Config};
+    use kirby_assist_core::policies::auto_spacing::{Spacing, Config};
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     use kirby_assist_core::fighters::native_states::{situation, status};
     let mut own = Actor::new(1);
     let context = GameplayContext { gameplay: true, situation: situation::AIR,
         status: status::FALL, facing: 1., can_air_attack: true, can_control: true,
+        air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.08, 1.5),
         ..Default::default() };
     let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
-        engagement_height: 0., ..Default::default() };
+        engagement_height: 12., ..Default::default() };
     for (stopped, vulnerable) in [(false, false), (true, false), (true, true)] {
         let mut enemy = Box::new(Actor::new(2));
         enemy.position = [10., 0., 0.];
@@ -252,7 +253,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
             else if stopped { None } else { Some(1.) });
         assert_eq!(target.actionable_in, if stopped { None } else { Some(29.) });
         assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-        assert_eq!(can_intercept(config, context, target), !stopped,
+        assert_eq!(Spacing::default().sample(1, true, config, context, Some(target)).attack, !stopped,
             "only a running clock can establish contact after protection ends");
     }
     SOURCES.with(|sources| sources.borrow_mut().clear());
@@ -262,7 +263,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
 fn native_recovery_clocks_override_animation_for_spacing_and_punish() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::auto_spacing::{can_intercept, Config};
+    use kirby_assist_core::policies::auto_spacing::{Spacing, Config};
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     let mut own = Actor::new(1);
     let context = GameplayContext { gameplay: true, facing: 1., can_tilt: true,
@@ -286,9 +287,9 @@ fn native_recovery_clocks_override_animation_for_spacing_and_punish() {
             assert_eq!(target.actionable_in, expected, "status {state}, reaction {remaining}, stop {stopped}");
             assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
             if expected.is_none_or(|frames| frames <= 2.) || state == status::GUARD_DAMAGE {
-                assert!(!can_intercept(config, context, target));
+                assert!(!Spacing::default().sample(1, true, config, context, Some(target)).attack);
             } else {
-                assert!(can_intercept(config, context, target));
+                assert!(Spacing::default().sample(1, true, config, context, Some(target)).attack);
             }
         }
     }

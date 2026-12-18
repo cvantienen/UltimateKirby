@@ -6,8 +6,6 @@
 
 use crate::game_reader as game;
 use kirby_assist_core::shared::survival::tech_prediction::NativeTechMotion;
-use kirby_assist_core::fighters::ganondorf::grounded_ganon_contact_in;
-use kirby_assist_core::fighters::ganondorf::grounded_ganon_release;
 use kirby_assist_core::shared::survival::tech_prediction::late_damage_stop_prediction;
 use kirby_assist_core::shared::survival::tech_prediction::tech_gate_with_floor;
 use kirby_assist_core::shared::survival::tech_prediction::Body;
@@ -122,80 +120,6 @@ pub(super) unsafe fn assess_tech(
     } else {
         0
     };
-    if (kirby_assist_core::fighters::native_states::status::PASSIVE
-        ..=kirby_assist_core::fighters::native_states::status::PASSIVE_CEIL)
-        .contains(&status)
-    {
-        return TechAssessment {
-            status,
-            situation,
-            contact_in: None,
-            remaining_stop,
-            #[cfg(test)]
-            reason: "tech_status_observed",
-        };
-    }
-    if status == kirby_assist_core::fighters::native_states::status::CATCHED_GANON {
-        let contact_in = if situation == kirby_assist_core::fighters::native_states::situation::GROUND
-            && !stopped
-            && game::is_link(object, 0)
-        {
-            u32::try_from(game::link_node_object_id(object, 0))
-                .ok()
-                .filter(|id| {
-                    *id >> 28 == 0 && *id != game::battle_object_id(object) && game::is_active(*id)
-                })
-                .and_then(|id| {
-                    let captor = game::module_accessor(id);
-                    if !game::object_pointer_aligned(captor)
-                        || game::battle_object_id(captor) != id
-                        || reads.situation_kind(captor)
-                            != kirby_assist_core::fighters::native_states::situation::GROUND
-                        || reads.is_stop(captor)
-                    {
-                        return None;
-                    }
-                    grounded_ganon_contact_in(
-                        status,
-                        game::fighter_kind(id),
-                        reads.status_kind(captor),
-                        reads.motion_frame(captor),
-                        reads.motion_rate(captor),
-                    )
-                })
-        } else {
-            None
-        };
-        return TechAssessment {
-            status,
-            situation,
-            contact_in,
-            remaining_stop,
-            #[cfg(test)]
-            reason: if contact_in.is_some() {
-                "grounded_ganon_capture"
-            } else {
-                "unverified_ganon_capture"
-            },
-        };
-    }
-    if status == kirby_assist_core::fighters::native_states::status::CATCHED_AIR_END_GANON
-        && grounded_ganon_release(status, game::previous_status(object, 0))
-    {
-        let contact_in = (situation == kirby_assist_core::fighters::native_states::situation::GROUND
-            && floor_enabled
-            && !passive_disabled
-            && !stopped)
-            .then_some(0.0);
-        return TechAssessment {
-            status,
-            situation,
-            contact_in,
-            remaining_stop,
-            #[cfg(test)]
-            reason: "grounded_ganon_release",
-        };
-    }
     let wall_enabled = game::transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_WALL,

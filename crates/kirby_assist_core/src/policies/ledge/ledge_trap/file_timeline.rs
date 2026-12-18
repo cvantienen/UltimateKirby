@@ -535,6 +535,9 @@ impl Timeline {
         }
         if let Some(Action::ShieldUntilBlock(limit)) = self.current() {
             if now >= self.step_start {
+                if ctx.situation != situation::GROUND {
+                    return self.release("shield_requires_ground");
+                }
                 self.observe_block(ctx.status, now - self.step_start, limit);
                 self.output = guard_hold();
             }
@@ -545,12 +548,14 @@ impl Timeline {
         self.output = neutral();
         self.output
     }
-    /// At most MAX_ACTIONS transitions, including zero-waits and already
-    /// satisfied spatial conditions. No unbounded per-frame interpreter loop.
+    /// A held sequence can finish one pass and enter the next on this sample.
+    /// Allow both passes of immediate checks and one rewind between them.
     fn advance(&mut self, mut f: Frame) -> ControllerOutput {
-        for _ in 0..=MAX_ACTIONS {
+        let mut rewound = false;
+        for _ in 0..=2 * MAX_ACTIONS {
             let Some(action) = self.current() else {
-                if self.rewind_loop(&mut f) {
+                if !rewound && self.rewind_loop(&mut f) {
+                    rewound = true;
                     if f.now < self.step_start {
                         return self.hold_neutral();
                     }

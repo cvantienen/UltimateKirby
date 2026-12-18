@@ -100,8 +100,6 @@ impl MenuSelection {
     pub(super) fn process_bindings(
         &mut self,
         p: &MenuPresets,
-        _buttons: u32,
-        _pressed: u32,
         available: bool,
         quarantined: u32,
     ) -> u32 {
@@ -278,6 +276,7 @@ impl MenuSelection {
         self.trump_sources = 0;
         self.l_swap_sources = 0;
         self.counter_sources = 0;
+        let previous_toggles = self.counter_toggle_sources;
         self.counter_toggle_sources = 0;
         self.binding_sources = 0;
         self.recipe_sources = 0;
@@ -325,7 +324,26 @@ impl MenuSelection {
             self.binding_sources |= button;
             self.builtin_consumed |= button;
         }
+        // A newly assigned toggle must wait for its own press. Keep an active
+        // group only while at least one existing toggle remains assigned.
+        if previous_toggles & self.counter_toggle_sources == 0 {
+            self.counter_toggled = false;
+        }
     }
+    fn safety_jump_sources(&self) -> u32 {
+        if !self.binding_safety_jump || self.menu_navigation()
+            || self.binding_physical & (MAPPER_MINUS | MAPPER_PLUS) != 0
+        {
+            return 0;
+        }
+        self.single_jump_sources & self.binding_physical & !(self.button_latch | self.pad_quarantine)
+    }
+
+    /// Held sources signal manual intent, but only a fresh press sends a one-poll jump.
+    pub fn safety_jump_pressed(&self) -> bool {
+        self.binding_pressed & self.safety_jump_sources() != 0
+    }
+
     /// Canonical inputs for existing helpers only. Physical game inputs are
     /// untouched until the final overlay consumes the chosen binding source.
     pub fn native_buttons(&self, buttons: u32) -> u32 {
@@ -343,15 +361,12 @@ impl MenuSelection {
             0
         };
         let latched = self.button_latch | self.pad_quarantine;
-        let safety_jumps = if self.binding_safety_jump {
-            self.single_jump_sources
-        } else {
-            0
-        };
+        if self.safety_jump_sources() != 0 {
+            result |= MAPPER_X;
+        }
         // The source always comes from the captured PHYSICAL trace. Using an
         // already-routed logical button here can remap it a second time.
         for (dest, sources, blocked) in [
-            (MAPPER_X, safety_jumps, reserved | latched),
             (MAPPER_L, self.ledge_assist_sources, reserved),
             (TURBO_TRIGGER, self.turbo_sources, reserved | latched),
         ] {

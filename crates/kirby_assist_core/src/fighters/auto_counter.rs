@@ -229,6 +229,15 @@ impl Runtime {
         *self = Self::new();
     }
 
+    /// Hitstop or a centered target may leave a confirmed counter with no aim input.
+    pub fn idle_poll(&mut self, held: bool) {
+        if held && self.policy.confirmed_target().is_some() {
+            self.clear_output();
+        } else {
+            self.cancel();
+        }
+    }
+
     /// Returns whether the counter reservation can be released after this mapped poll.
     pub fn acknowledge(
         &mut self,

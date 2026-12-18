@@ -130,22 +130,6 @@ struct Worker {
 }
 /// Owns the sole current save worker until its join completes.
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
-/// Keeps replaced libraries alive until the menu/input thread can drop them.
-/// Large catalog destruction on the save worker caused post-save pauses/crashes.
-static RETIRED_LIBRARIES: Mutex<Vec<kirby_assist_core::sequence_config::SequenceLibrary>> =
-    Mutex::new(Vec::new());
-/// Drops replaced catalogs outside the save worker.
-pub(super) fn reap_retired_libraries() {
-    let retired = {
-        let mut libraries = match RETIRED_LIBRARIES.try_lock() {
-            Ok(libraries) => libraries,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return,
-        };
-        std::mem::take(&mut *libraries)
-    };
-    drop(retired);
-}
 // Only explicit saves and cached-text replacement use this gate; never inputs,
 // detection or drawing. Check BUSY under the gate to close the start/rebuild race.
 /// Serializes explicit saves with cached-view replacement.
@@ -359,16 +343,6 @@ fn spawn_worker(
         .map_err(|error| format!("Cannot start save worker: {error}"))
 }
 
-#[cfg(test)]
-/// Publishes the verified disk catalog and returns the old library for deferred cleanup.
-fn publish_catalog(
-    saved: &Mutex<kirby_assist_core::sequence_config::SequenceLibrary>,
-    catalog: kirby_assist_core::sequence_config::Catalog,
-) -> kirby_assist_core::sequence_config::SequenceLibrary {
-    let library = kirby_assist_core::sequence_config::SequenceLibrary::from_catalog(catalog);
-    let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
-    std::mem::replace(&mut *saved, library)
-}
 /// Persists a tuning or recipe job and publishes the catalog reread from disk.
 fn write(job: &Job) -> Result<bool, String> {
     let (path, temp, backup) = fighter_paths(job.kind)?;
@@ -381,7 +355,6 @@ fn write(job: &Job) -> Result<bool, String> {
         let mut library = saved.lock().unwrap_or_else(|e| e.into_inner());
         library.replace_fighter(job.kind, catalog);
         kirby_assist_core::fighters::fighter_data::publish_reach(job.kind, library.tuning.get(&job.kind));
-        super::super::SEQUENCES_UPDATED.store(true, Ordering::Release);
     }
     Ok(changed)
 }
@@ -630,8 +603,10 @@ fn exists(path: &Path) -> Result<bool, String> {
     }
 }
 /// Bounded-reads and validates persisted sequence syntax.
-fn validate_file(path: &Path) -> Result<(), String> {
+fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
     let source = String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?;
+    let owner = destination.file_stem().and_then(|s| s.to_str()).ok_or("Invalid fighter path")?;
+    kirby_assist_core::sequence_config::toml_format::validate_owner(&source, Some(owner))?;
     let catalog = kirby_assist_core::sequence_config::Catalog::parse_toml(&source)?;
     catalog.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())
 }
@@ -654,12 +629,12 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
     if !exists(&rollback)? {
         if exists(temp)? {
             if !exists(path)? {
-                validate_file(temp)?;
+                validate_file(temp, path)?;
                 fs::rename(temp, path)
                     .map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
             } else {
                 // An existing valid canonical file wins over an unfinished draft.
-                validate_file(path)?;
+                validate_file(path, path)?;
                 fs::remove_file(temp)
                     .map_err(|e| format!("Cannot remove interrupted save temporary file: {e}"))?;
             }
@@ -667,7 +642,7 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
         return Ok(());
     }
     if exists(path)? {
-        validate_file(path).map_err(|e| {
+        validate_file(path, path).map_err(|e| {
             format!(
                 "Interrupted menu save: live file invalid; original retained at {}: {e}",
                 rollback.display()
@@ -677,7 +652,7 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
         // A later save retries cleanup before moving the live file again.
         let _ = fs::remove_file(&rollback);
     } else {
-        validate_file(&rollback)?;
+        validate_file(&rollback, path)?;
         fs::rename(&rollback, path)
             .map_err(|e| format!("Cannot restore interrupted menu save: {e}"))?;
     }

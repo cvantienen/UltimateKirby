@@ -294,8 +294,6 @@ mod trip_followup {
         pub id: u32,
         /// Opponent's current native status.
         pub status: i32,
-        /// Opponent's immediately preceding native status.
-        pub previous_status: i32,
         /// Opponent position relative to Kirby.
         pub relative_position: [f32; 2],
         /// Whether the opponent is grounded.
@@ -348,7 +346,7 @@ mod trip_followup {
         /// Bounded snapshot of nearby opponents eligible for trip recognition.
         pub targets: TripTargets,
     }
-    /// State machine for Kirby's confirmed down-tilt trip follow-up.
+    /// State machine for Kirby's confirmed side- or down-tilt trip follow-up.
     #[derive(Default)]
     pub struct TripFollowup {
         /// Previous Kirby observation used to detect native progress.
@@ -357,7 +355,7 @@ mod trip_followup {
         output: ControllerOutput,
         /// Whether a confirmed trip has armed the follow-up.
         queued: bool,
-        /// Whether the current down tilt already consumed its follow-up.
+        /// Whether the current tilt already consumed its follow-up.
         spent: bool,
         /// Facing captured when the trip armed the follow-up.
         facing: f32,
@@ -377,9 +375,15 @@ mod trip_followup {
         }
         /// Advances the trip follow-up from Kirby's current native observation.
         pub fn sample(&mut self, enabled: bool, ctx: TripContext) -> ControllerOutput {
-            // Invalid/changed identity resets the tool. An identical observation
-            // reuses output, so repeated mapper polls do not manufacture new pulses.
-            if self.last.is_some_and(|last| last.object != ctx.object) {
+            // A new tilt needs its own non-trip baseline. Neither a queued smash
+            // nor a target transition can cross a restart, even during hitstop.
+            if self.last.is_some_and(|last| {
+                last.object != ctx.object
+                    || trip_tilt(ctx.status)
+                        && (last.status != ctx.status
+                            || last.motion != ctx.motion
+                            || ctx.frame < last.frame)
+            }) {
                 *self = Self::default();
             }
             if !enabled
@@ -439,19 +443,10 @@ mod trip_followup {
         }
         /// Requires an observed non-trip to trip transition during this tilt.
         fn recognize(&mut self, ctx: TripContext) -> bool {
-            let new_tilt = trip_tilt(ctx.status)
-                && self.last.is_none_or(|last| {
-                    last.status != ctx.status || ctx.frame < last.frame || ctx.motion != last.motion
-                });
-            if new_tilt && !self.queued {
-                self.spent = false;
-            }
             if self.queued || self.spent || !ctx.grounded || !trip_tilt(ctx.status) {
                 return false;
             }
-            let Some(last) = self.last.as_ref().filter(|last| {
-                last.status == ctx.status && last.motion == ctx.motion
-            }) else {
+            let Some(last) = self.last.as_ref() else {
                 return false;
             };
             let target = ctx.targets.iter().flatten()

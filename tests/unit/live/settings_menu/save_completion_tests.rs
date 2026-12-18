@@ -118,6 +118,32 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
 }
 
 #[test]
+fn disabled_menu_leaves_minus_native_and_keeps_gameplay_bindings() {
+    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    let mut menu = SettingsMenu::default();
+    let config = LiveConfig::default();
+    let sample = |menu: &mut SettingsMenu, physical| {
+        let mut input = MenuInput::from_controller(&config, physical, true);
+        input.fighter_kind = Some(kirby_assist_core::fighters::fighter_kinds::KIRBY);
+        input.gameplay = true;
+        input.bindings_blocked = false;
+        menu.input_with_menu(input, false);
+        assert!(menu.current().unwrap().menu_hidden);
+        assert_eq!((menu.consumed | menu.builtin_consumed) & MAPPER_MINUS, 0);
+    };
+    sample(&mut menu, 0);
+    menu.request_open();
+    sample(&mut menu, MAPPER_MINUS);
+    assert_ne!(menu.gameplay_buttons() & MAPPER_MINUS, 0);
+    sample(&mut menu, 0);
+    sample(&mut menu, MENU_STICK_CLICK);
+    sample(&mut menu, MAPPER_L);
+    assert!(menu.auto_spacing_held());
+}
+
+#[test]
 fn auto_tilt_switch_controls_all_configured_directions() {
     let _guard = save_test_guard();
     let profiles = PROFILES.get_or_init(FighterProfiles::default);
@@ -1258,4 +1284,26 @@ fn retained_menu_applies_auto_mash_once_without_granting_gameplay_scope() {
         assert!(!menu.scope && !menu.ledge_held);
     }
     assert!(menu.auto_mash(false));
+}
+
+#[test]
+fn maintenance_deletion_cancels_once_when_gameplay_can_accept_it() {
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    let (profiles, mut menu, mut result, _) = prepared();
+    result.deleted = true;
+    result.snapshot = None;
+    menu.apply_save_result(result, Some(&profiles));
+    let input = MenuInput {
+        gameplay: true,
+        fighter_kind: Some(15),
+        available: true,
+        bindings_blocked: false,
+        ..MenuInput::from_controller(&LiveConfig::default(), 0, true)
+    };
+    menu.input(MenuInput { bindings_blocked: true, ..input });
+    assert!(menu.recipe_deleted);
+    assert!(menu.input(input));
+    assert!(!menu.recipe_deleted);
+    assert!(!menu.input(input));
 }

@@ -21,7 +21,7 @@ import uuid
 
 ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
 TOOLS_DIR = tool_paths.resource_root()
-STATE = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", ROOT / ".mod-workbench")).expanduser().resolve()
+STATE = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", ROOT.parent / (ROOT.name + "-workbench-state"))).expanduser().resolve()
 os.environ.setdefault("KIRBY_ASSIST_STATE_DIR", str(STATE))
 
 

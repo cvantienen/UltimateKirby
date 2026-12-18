@@ -1,4 +1,4 @@
-//! Portable, bounded callback recordings. Version 5 uses little-endian primitives,
+//! Portable, bounded callback recordings. Version 8 uses little-endian primitives,
 //! retaining the v4 128-byte header and TLVs 1-3. Loss TLV 4 is documented
 //! by LossObservation below. Header 15 is reason bitmap (reason minus one),
 //! 121 is loss domain bitmap; flag bit 6 marks incomplete/unavailable details.
@@ -12,7 +12,7 @@
 //! missing roster fighters 112; version 2 winner entry mask at 120 (header flag
 //! bit 4 means authoritative result present); remaining bytes are reserved zeroes.
 //! Identity-only fighter packets use UNAVAILABLE situation and retain the
-//! status. Combat fields are placeholders; stocks may still come from the manager.
+//! status. Combat fields are placeholders and live capture skips stock reads.
 //! Records: u32 total length, generation/update/elapsed u64, local u32, option
 //! flags u8 (stage/input), roster/fighter slot masks u16, optional stage i32,
 //! roster IDs u32 in slot order, fighters in slot order, optional input metadata.
@@ -381,10 +381,6 @@ impl RecordingBuffer {
             observations_attached: false,
             loss_count: 0,
         })
-    }
-
-    pub fn with_defaults() -> Result<Self, RecordingError> {
-        Self::new(DEFAULT_PAYLOAD_LIMIT, DEFAULT_MAX_RECORDS)
     }
 
     /// Starts a recording, replacing previous finalized bytes without reallocating.

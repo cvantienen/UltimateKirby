@@ -117,7 +117,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
                 vec![
                     current,
                     Intent {
-                        owner: Owner::GrabDodge,
+                        owner: Owner::Trip,
                         present: true,
                         committed: true,
                     },

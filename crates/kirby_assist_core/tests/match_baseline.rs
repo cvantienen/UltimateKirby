@@ -1554,12 +1554,18 @@ fn recording_only_disconnect_and_post_delivery_details() {
     use game_reader::recording::Query;
     game_reader::queries::observations(|queries, _, coverage| {
         assert_eq!(coverage.query_dropped, 0);
+        assert_eq!(coverage.scope, 1 | 4);
         for id in [1, 2] {
             let count = |key: Query| queries.iter().filter(|q| q.object == id && q.query == key as u16).count();
             assert_eq!(count(Query::TransitionEnabled), 6);
             assert_eq!(count(Query::EffectiveButtonOn), 9);
             assert_eq!(count(Query::EffectiveStickX), 1);
             assert_eq!(count(Query::EffectiveStickY), 1);
+            let flags: Vec<_> = queries.iter()
+                .filter(|q| q.object == id && q.query == Query::EffectiveCommandFlags as u16)
+                .map(|q| (q.args[0], q.value))
+                .collect();
+            assert_eq!(flags, [(0, 0), (1, 1), (2, 2), (3, i32::MIN as u64)]);
             for timer in [0x10000051, 0x10000004, 0x10000092, 0x10000093, 0x1000009A, 0x10000079] {
                 assert!(queries.iter().any(|q| q.object == id && q.query == Query::WorkInt as u16
                     && q.args[0] == timer && q.update == sample.update));
@@ -1573,8 +1579,8 @@ fn recording_only_disconnect_and_post_delivery_details() {
         }
     });
     let reads = game_reader::queries::capture_metrics().reads;
-    // Recording details now include movement and the full damage-status flags.
-    assert_eq!(reads, 72);
+    // Four command categories per fighter in addition to the 72 other reads.
+    assert_eq!(reads, 80);
     unsafe { game_reader::queries::capture_recording_details(&sample); }
     assert_eq!(game_reader::queries::capture_metrics().reads, reads);
 }

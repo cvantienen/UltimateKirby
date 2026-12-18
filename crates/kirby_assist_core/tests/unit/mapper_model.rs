@@ -53,34 +53,6 @@ pub fn mapped_attack_hold(buttons: u32, requested: bool) -> u32 {
     }
 }
 
-pub fn mapped_spacing_attack(buttons: u32, attack: bool, cstick: bool) -> u32 {
-    let clean = buttons
-        & !(MAPPED_ATTACK_HOLD_BITS
-            | MAPPED_CSTICK_BUTTON
-            | MAPPED_SPECIAL
-            | MAPPED_GUARD
-            | MAPPED_GUARD_HOLD
-            | MAPPED_CATCH);
-    mapped_attack_hold(clean, attack) | bits_if(attack && cstick, MAPPED_CSTICK_BUTTON)
-}
-
-pub fn mapped_spacing_input(
-    buttons: u32,
-    attack: bool,
-    left: [f32; 2],
-    right: [f32; 2],
-) -> (u32, [f32; 2], [f32; 2]) {
-    let attack = attack && buttons & (MAPPED_JUMP | MAPPED_JUMP_MINI) == 0;
-    let cstick =
-        attack && right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
-
-    (
-        mapped_spacing_attack(buttons, attack, cstick),
-        left,
-        if cstick { right } else { [0.; 2] },
-    )
-}
-
 pub fn mapped_guard_release(buttons: u32) -> u32 {
     buttons & !(MAPPED_GUARD | MAPPED_GUARD_HOLD)
 }

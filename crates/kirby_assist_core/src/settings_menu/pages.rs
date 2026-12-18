@@ -63,11 +63,9 @@ impl MenuSelection {
         MenuRow::R3Sequence,
     ];
     /// Assistance order shared by Training and the legacy menu.
-    pub const ASSIST_ROWS: [MenuRow; 23] = [
+    pub const ASSIST_ROWS: [MenuRow; 21] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
-        MenuRow::AutoGrab,
-        MenuRow::ShieldBackup,
         MenuRow::GrabDodge,
         MenuRow::AutoShield,
         MenuRow::AutoCounter,
@@ -169,7 +167,7 @@ impl MenuSelection {
         } else if self.browsing_training_page() {
             match self.training_category {
                 1 => &Self::TRAINING_BUTTON_ROWS,
-                2 => &Self::ASSIST_ROWS[..20],
+                2 => &Self::ASSIST_ROWS[..Self::ASSIST_ROWS.len() - 3],
                 _ => &Self::TRAINING_LEDGE_ROWS,
             }
         } else if self.modes_menu {

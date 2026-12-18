@@ -237,7 +237,7 @@ pub mod mapper_hook {
 const DEFAULT_TECH_COOLDOWN_FRAMES: u16 = 40;
 /// Sets the default value for collision lookahead frames.
 /// Holds the DEFAULT COLLISION LOOKAHEAD FRAMES value.
-const DEFAULT_COLLISION_LOOKAHEAD_FRAMES: f32 = 3.0;
+const DEFAULT_COLLISION_LOOKAHEAD_FRAMES: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug)]
 // These are Copy values, so each callback can take a stable settings snapshot.

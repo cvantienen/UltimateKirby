@@ -7,7 +7,7 @@ use kirby_assist_core::shared::native_input::MAPPER_A;
 fn context(tilt: i32) -> TripContext {
     let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
     targets[0] = Some(TripTarget {
-        id: 2, status: 0x88, previous_status: 0,
+        id: 2, status: 0x88,
         relative_position: [-8.0, 0.0], grounded: true, hit_confirmed: true,
     });
     TripContext {
@@ -59,6 +59,36 @@ fn only_fresh_nearby_grounded_hit_confirmed_trip_during_either_tilt_arms() {
         assert!(!tool.watching());
     }
 }
+#[test]
+fn a_new_tilt_discards_the_previous_smash_and_requires_its_own_trip() {
+    let original = context(0x2c);
+    for next in [
+        TripContext { frame: 1., ..original },
+        TripContext { motion: 124, ..original },
+        TripContext { status: 0x2a, ..original },
+    ] {
+        let mut tool = TripFollowup::default();
+        arm(&mut tool, original);
+        assert_eq!(tool.sample(true, next).requested, 0);
+        assert!(!tool.watching());
+        let later = TripContext { frame: next.frame + 1., ..next };
+        assert_eq!(tool.sample(true, later).owned, 0);
+        let fresh = TripContext { frame: next.frame + 3., ..next };
+        arm(&mut tool, fresh);
+    }
+}
+
+#[test]
+fn rewound_tilt_cannot_inherit_non_trip_evidence_even_in_hitstop() {
+    let original = context(0x2c);
+    let mut tool = TripFollowup::default();
+    tool.sample(true, baseline(original));
+    let restart = TripContext { frame: 1., stopped: true, ..original };
+    assert_eq!(tool.sample(true, restart).owned, 0);
+    assert!(!tool.watching());
+    assert_eq!(tool.sample(true, TripContext { frame: 2., ..original }).owned, 0);
+}
+
 #[test]
 fn target_loss_recovery_replacement_range_and_facing_changes_cancel_without_resumption() {
     for case in 0..7 {
@@ -115,7 +145,7 @@ fn retries_are_bounded_by_native_progress_and_release_permanently_for_spent_tilt
     arm(&mut tool, c);
 }
 #[test]
-fn smash_startup_releases_and_prior_trip_damage_does_not_arm() {
+fn smash_startup_releases_and_damage_does_not_arm() {
     let c = context(0x2c);
     let mut tool = TripFollowup::default();
     arm(&mut tool, c);
@@ -128,6 +158,5 @@ fn smash_startup_releases_and_prior_trip_damage_does_not_arm() {
     assert_eq!(tool.sample(true, TripContext { frame: 1.0, ..startup }).owned, 0);
     let mut damage = c;
     damage.targets[0].as_mut().unwrap().status = 0x47;
-    damage.targets[0].as_mut().unwrap().previous_status = 0x88;
     assert_eq!(TripFollowup::default().sample(true, damage).owned, 0);
 }

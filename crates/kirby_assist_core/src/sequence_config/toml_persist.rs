@@ -136,9 +136,7 @@ pub fn update_named(
         let keys: Vec<_> = table.keys().cloned().collect();
         for key in keys {
             let lower = key.to_ascii_lowercase();
-            let canonical = match lower.as_str() {
-                _ => lower.as_str(),
-            };
+            let canonical = lower.as_str();
             if matches!(
                 canonical,
                 "while_held"

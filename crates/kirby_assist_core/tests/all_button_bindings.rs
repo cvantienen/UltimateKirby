@@ -841,7 +841,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
             owner.set_automatic_suspended(m.reserves_automatic_modes());
             assert!(owner.allows(read));
             owner.set_ledge_priority(true);
-            assert!(!owner.allows(read));
+            assert!(owner.allows(read));
             assert_eq!(
                 owner.select(
                     true,
@@ -851,7 +851,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
                         committed: true
                     }]
                 ),
-                None
+                Some(read)
             );
             assert_eq!(
                 owner.select(
@@ -900,6 +900,12 @@ fn safety_preserves_configured_one_frame_jump_recipes_on_every_button_binding() 
             0,
             "{layout:?} {slot:?}"
         );
+        assert!(!m.safety_jump_pressed(), "a held source cannot replay its press");
+        input(&mut m, &p, 0, layout);
+        input(&mut m, &p, slot.button(), layout);
+        assert!(m.safety_jump_pressed(), "{slot:?}");
+        m.observe_physical_passthrough(slot.button(), layout);
+        assert!(!m.safety_jump_pressed(), "passthrough cannot repeat an old edge");
         assert!(m.preview_slot.is_none(), "safety must not start a new tape");
         m.block_binding_starts(false);
         input(&mut m, &p, 0, layout);
@@ -924,6 +930,7 @@ fn safety_does_not_run_attacks_or_conditioned_or_delayed_jump_tapes() {
         input(&mut m, &p, 1 << 17, ControlLayout::Default);
         assert!(m.preview_slot.is_none());
         assert_eq!(m.native_buttons(1 << 17) & MAPPER_X, 0, "{recipe}");
+        assert!(!m.safety_jump_pressed(), "{recipe}");
     }
 }
 

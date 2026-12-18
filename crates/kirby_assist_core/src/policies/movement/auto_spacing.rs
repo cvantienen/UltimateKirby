@@ -1,4 +1,4 @@
-//! Held attack wall-out. Never moves the fighter; contact uses bounded root-space estimates.
+//! Intercept predicted approaches and walk away from pressure on supported ground.
 use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status;
@@ -144,7 +144,7 @@ impl Spacing {
                 return (enemy.id == id && c.situation == situation
                     && attack_contact(config, c, enemy, direction).is_some()).then_some(direction);
             }
-            select_attack(config, c, enemy, |_| true)
+            select_attack(config, c, enemy)
         });
         if previous_attack.is_some() && repeated_poll && attack.is_none() && !releasing {
             return self.output;
@@ -160,20 +160,50 @@ impl Spacing {
                 controller: ControllerOutput {
                     requested: MAPPER_A,
                     owned: MAPPER_A | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS,
-                    stick: None,
+                    stick: (c.situation == situation::GROUND && c.walk_stick.is_some()).then_some([0.; 2]),
                     ..ControllerOutput::NONE
                 },
                 right_stick: direction,
                 attack: true,
                 ..Output::default()
             }
-        } else if releasing {
-            release_output()
         } else {
-            Output::default()
+            let mut output = if releasing { release_output() } else { Output::default() };
+            // Releasing A or waiting for the attack receipt blocks another
+            // poke, but the left stick can still retreat on supported ground.
+            if let Some(stick) = target.and_then(|enemy| retreat(config, c, enemy)) {
+                output.controller.stick = Some(stick);
+                output.controller.owned |= crate::shared::native_input::MAPPER_LEFT_STICK_HORIZONTAL;
+            }
+            output
         };
         self.output
     }
+}
+
+pub fn in_retreat_range(config: Config, c: GameplayContext, enemy: Opponent) -> bool {
+    let reach = c.spacing_reach.unwrap_or(config.engagement_range);
+    c.situation == situation::GROUND && c.can_control && !c.stopped
+        && matches!(c.status, status::WAIT..=status::TURN_RUN_BRAKE | status::SQUAT..=status::SQUAT_RV)
+        && matches!(enemy.situation, situation::GROUND | situation::AIR)
+        && prediction_known(c, enemy) && reach.is_finite() && reach > 0.
+        && proximity_entry(c, enemy, c.input_delay + 4.,
+            [(reach + 1.).max(poke_distance(config)), config.engagement_height]).is_some()
+}
+
+// Never stop retreating short of the distance where neutral pokes become eligible.
+fn poke_distance(config: Config) -> f32 {
+    config.engagement_range * 0.8
+}
+
+fn retreat(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
+    let walk = c.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)?;
+    let away = -side(c, enemy);
+    if !in_retreat_range(config, c, enemy) || !c.safe_ground[usize::from(away > 0.)]
+        || !away.is_finite() || away.abs() != 1. {
+        return None;
+    }
+    Some([away * walk, 0.])
 }
 
 fn release_output() -> Output {
@@ -199,8 +229,6 @@ fn recovery(enemy: Opponent) -> bool {
         | status::LANDING_ATTACK_AIR | status::DAMAGE..=status::DAMAGE_FALL
         | status::CATCH | status::CATCH_DASH | status::CATCH_TURN)
 }
-
-type AttackContact = crate::shared::observations::gameplay::ContactEstimate;
 
 // Zero keeps automatic selection. Explicit moves never fall back to a
 // different tilt or aerial when the chosen attack is unavailable.
@@ -228,10 +256,9 @@ fn select_attack(
     config: Config,
     c: GameplayContext,
     enemy: Opponent,
-    accept: impl Fn(AttackContact) -> bool,
 ) -> Option<[f32; 2]> {
     if let Some(direction) = fixed_aim(config, c, enemy) {
-        return attack_contact(config, c, enemy, direction).is_some_and(accept).then_some(direction);
+        return attack_contact(config, c, enemy, direction).is_some().then_some(direction);
     }
     let [x, y] = [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]];
     let horizontal = [if x.abs() <= 0.001 { c.facing.signum() } else { x.signum() }, 0.];
@@ -243,7 +270,6 @@ fn select_attack(
         return [first, second, [-first[0], -first[1]], [-second[0], -second[1]]]
             .into_iter().filter_map(|direction| {
                 let hit = attack_contact(config, c, enemy, direction)?;
-                if !accept(hit) { return None; }
                 let data = crate::fighters::fighter_data::named_move(
                     config.fighter_kind, move_name(c, direction))?;
                 let end = if c.situation == situation::AIR {
@@ -261,10 +287,10 @@ fn select_attack(
         let prefer_low = config.fighter_kind == crate::fighters::fighter_kinds::KIRBY;
         let timed = enemy.actionable_in.is_some_and(|frames| frames > 0.);
         if prefer_low || timed {
-            if let Some(low) = attack_contact(config, c, enemy, down).filter(|v| accept(*v)) {
+            if let Some(low) = attack_contact(config, c, enemy, down) {
                 if timed && attack_contact(config, c, enemy, horizontal)
-                    .is_some_and(|v| accept(v) && (v.in_frames < low.in_frames
-                        || !prefer_low && v.in_frames == low.in_frames))
+                    .is_some_and(|v| v.in_frames < low.in_frames
+                        || !prefer_low && v.in_frames == low.in_frames)
                 {
                     return Some(horizontal);
                 }
@@ -276,7 +302,7 @@ fn select_attack(
     // fallback when their trajectory takes them through the fighter.
     [first, [-first[0], -first[1]], second, [-second[0], -second[1]]]
         .into_iter()
-        .find(|&direction| attack_contact(config, c, enemy, direction).is_some_and(&accept))
+        .find(|&direction| attack_contact(config, c, enemy, direction).is_some())
 }
 
 fn move_name(c: GameplayContext, direction: [f32; 2]) -> &'static str {
@@ -331,13 +357,18 @@ fn attack_contact(
     let wall_out = neutral && enemy.vulnerable_in == Some(0.)
         && enemy.attack_active == Some(false)
         && enemy.actionable_in == Some(0.);
-    // A grounded neutral poke is an intercept. Standing in range, walking
-    // toward a stationary target or watching them retreat isn't a whiff.
-    let ground_wall = wall_out && c.situation == situation::GROUND
-        && enemy.situation == situation::GROUND;
-    if ground_wall && enemy.velocity[0] * side(c, enemy) >= 0.
-    {
-        return None;
+    // Intercept a closing opponent or poke at the edge of our range.
+    // Walk out of close neutral instead of repeatedly trading at point blank.
+    if wall_out && c.situation == situation::GROUND && enemy.situation == situation::GROUND {
+        let closing = (enemy.velocity[0] - c.velocity[0]) * side(c, enemy) < 0.;
+        let at_tip = (enemy.position[0] - c.position[0]).abs() >= poke_distance(config);
+        // A checked retreat path can end at a ledge. Prefer a reachable
+        // poke there, still requiring vulnerability, timing and native readiness.
+        let cornered = c.walk_stick.is_some_and(|walk| walk > 0. && walk < 1.)
+            && !c.safe_ground[usize::from(side(c, enemy) < 0.)];
+        if !closing && ((!at_tip && !cornered) || enemy.velocity[0] * side(c, enemy) > 0.) {
+            return None;
+        }
     }
     let mut bounds = attack_bounds(config, c.situation, direction);
     if c.situation == situation::GROUND && config.poke == 2 {

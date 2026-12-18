@@ -79,6 +79,11 @@ unsafe fn object_has_active_hitbox_threat(
             result = result.merge(warning(scan.nearby_warning));
             continue;
         };
+        // Wind and search volumes can overlap the fighter without a damaging
+        // strike. Keep scanning other slots, but do not arm shield from these.
+        if !data.power.is_finite() || data.power <= 0. {
+            continue;
+        }
         let Some(mask) = super::super::hitboxes::situation_mask(scan.situation) else {
             return warning(scan.nearby_warning);
         };
@@ -114,7 +119,7 @@ unsafe fn object_has_active_hitbox_threat(
     result
 }
 
-/// L shield defense uses the cached roster and bounded remembered weapon/item sources.
+#[cfg(test)]
 pub(in super::super) unsafe fn incoming_fighter_attack(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,
@@ -126,7 +131,7 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
     incoming_fighter_assessment(reads, own, own_id, position, velocity, envelope).requires_guard()
 }
 
-/// Copied evidence shares the same demand-driven scan as the boolean guard facade.
+/// Shield defense shares one scan of the roster and remembered weapon/item sources.
 pub(in super::super) unsafe fn incoming_fighter_assessment(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,

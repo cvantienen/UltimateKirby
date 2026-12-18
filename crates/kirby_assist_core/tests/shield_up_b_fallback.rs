@@ -341,7 +341,7 @@ fn fallback_is_bounded_by_delivered_packets_and_releases_on_native_start_or_manu
     assert_eq!(sample(&mut o, false, c(1.), lc(1.), targets(-10.)).owned, 0);
 }
 #[test]
-fn native_grab_acceptance_and_other_input_owners_are_never_replaced_by_the_fallback() {
+fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() {
     let mut o = OutOfShield::new();
     sample(&mut o, true, c(0.), lc(0.), targets(10.));
     assert_eq!(
@@ -375,8 +375,8 @@ fn native_grab_acceptance_and_other_input_owners_are_never_replaced_by_the_fallb
                 lc(0.),
                 targets(-10.)
             )
-            .owned,
-            0,
+            .owned != 0,
+            matches!(owner, Owner::Ledge | Owner::RollRead),
             "{owner:?}"
         );
     }
@@ -507,7 +507,7 @@ fn cancelled_fallback_can_choose_a_new_legal_grab_without_an_empty_decision_fram
 }
 
 #[test]
-fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() {
+fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
     let cat = Catalog::parse(
         "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
     )
@@ -536,10 +536,8 @@ fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() 
         position: [-15., 0.],
         ..t
     });
-    assert!(
-        !engine.preempt_automatic_grab(true, &rules, kirby_assist_core::fighters::fighter_kinds::BOWSER, lc(1.), [true; 3], &next, None, &mut o, &mut owner),
-        "protect the existing B pulse"
-    );
+    assert!(o.reserves_input(first));
+    assert!(!owner.allows(Owner::RollRead));
     let proposed = sample(&mut o, true, c(1.), lc(1.), next);
     assert_ne!(proposed.requested & MAPPER_R, 0);
     assert!(
@@ -547,20 +545,17 @@ fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() 
         "the old fallback was canceled before new admission"
     );
     owner.release(Owner::OutOfShield);
-    assert!(
-        engine.preempt_automatic_grab(true, &rules, kirby_assist_core::fighters::fighter_kinds::BOWSER, lc(1.), [true; 3], &next, None, &mut o, &mut owner),
-        "new grab still yields before mapping"
-    );
+    assert!(o.reserves_input(proposed), "the replacement grab owns this observation");
     let out = engine.sample_simple(
-        owner.allows(Owner::RollRead),
+        owner.allows(Owner::RollRead) && !o.reserves_input(proposed),
         &rules,
         AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
         lc(1.),
         next,
         None,
     );
-    assert_eq!(out.requested, MAPPER_B | MAPPER_ZR);
-    assert!(o.target().is_none());
+    assert_eq!(out.owned, 0);
+    assert_eq!(o.target(), Some(3));
 }
 
 #[test]

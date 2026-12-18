@@ -941,7 +941,7 @@ fn numeric_settings_keep_small_sliders_on_one_line_at_all_widths() {
             ..Default::default()
         });
         unsafe {
-            let height = style::design::meter_height(c"Text size", c"16 px", width);
+            let height = style::design::meter_height();
             assert!(height <= bindings::igGetFrameHeight());
             style::design::meter(c"Text size", c"16 px", 0.5, style::palette::value());
         }

@@ -199,26 +199,24 @@ fn first_reservation_clears_stale_dpad_history_and_takeover_releases_human_attac
     assert_eq!(press.buttons.pressed & MAPPER_A, MAPPER_A);
 }
 #[test]
-fn diagonal_up_is_quarantined_until_its_release_without_disabling_normal_up_taunt() {
-    let mut reservation = DpadReservation::default();
-    let diagonal = reservation.sample(DPAD_SIDES, DPAD_LEFT | DPAD_UP, true);
-    assert_ne!(diagonal & DPAD_UP, 0);
-    assert_eq!(
-        suppress_reserved_taunts(
-            crate::shared::native_input::MAPPED_TAUNT_SIDES
-                | crate::shared::native_input::MAPPED_TAUNT_UP
-                | crate::shared::native_input::MAPPED_TAUNT_DOWN
-                | crate::shared::native_input::MAPPER_DPAD_UP,
-            diagonal
-        ),
-        crate::shared::native_input::MAPPED_TAUNT_DOWN
-            | crate::shared::native_input::MAPPER_DPAD_UP
-    );
-    assert_ne!(reservation.sample(DPAD_SIDES, DPAD_UP, true) & DPAD_UP, 0);
-    assert_ne!(reservation.sample(DPAD_SIDES, 0, true) & DPAD_UP, 0);
-    assert_eq!(reservation.sample(DPAD_SIDES, 0, true) & DPAD_UP, 0);
-    assert_eq!(reservation.sample(DPAD_SIDES, DPAD_UP, true) & DPAD_UP, 0);
-    assert_eq!(reservation.sample(DPAD_SIDES, DPAD_LEFT, false), 0);
+fn menu_navigation_releases_diagonal_buttons_before_normal_taunts_resume() {
+    use crate::fighters::fighter_profiles::presets::MenuPresets;
+    use crate::settings_menu::MenuSelection;
+    use crate::shared::native_input::{ControlLayout, MAPPER_L};
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.show();
+    let mut sample = |buttons| {
+        menu.set_binding_input(buttons, ControlLayout::Default);
+        menu.input(buttons, &presets)
+    };
+    sample(0);
+    sample(MAPPER_L);
+    let diagonal = DPAD_LEFT | DPAD_UP;
+    assert_eq!(sample(MAPPER_L | diagonal) & diagonal, diagonal);
+    assert_ne!(sample(DPAD_UP) & DPAD_UP, 0);
+    assert_ne!(sample(0) & DPAD_UP, 0);
+    assert_eq!(sample(DPAD_UP) & DPAD_UP, 0);
 }
 #[test]
 fn turbo_starts_crouch_and_creep_on_first_eligible_input_update() {
@@ -616,5 +614,61 @@ fn held_walk_stop_preserves_retreat_and_only_applies_at_known_ledge_height() {
             stop_walk_at_ledge(toward, [inward * 8.0, 20.0], [0.0; 2], spot, 8.0),
             toward
         );
+    }
+}
+
+#[test]
+fn dash_walk_thresholds_are_mirrored_and_invalid_axes_clear_history() {
+    for sign in [-1., 1.] {
+        let mut tool = DashPivotAssist::default();
+        let mut step = |tick, x| tool.sample(tick, status::DASH, situation::GROUND, false, [sign * x, 0.]).stick;
+        assert_eq!(step(1, 1.), None);
+        assert_eq!(step(2, 0.8), None);
+        assert_eq!(step(3, 0.1), Some([sign * 0.49, 0.]));
+        assert_eq!(step(4, 1.1), None);
+        assert_eq!(step(5, 0.3), None);
+    }
+}
+
+#[test]
+fn only_unreserved_player_jumps_start_a_manual_wait() {
+    use crate::shared::native_input::{MAPPER_X, MAPPER_Y, MAPPER_ZL};
+    for button in [MAPPER_X, MAPPER_ZL, MAPPER_Y] {
+        let mut overlay = ManualOverlay::default();
+        let physical = ButtonTrace { held: button, ..Default::default() };
+        let mut report = |menu, request, owned| {
+            overlay.apply_controls(physical, [0.; 2], TurboOutput::default(), menu, request, owned)
+        };
+        assert_eq!(report(0, 0, 0).manual_jump(), button != MAPPER_Y);
+        assert!(!report(button, 0, 0).manual_jump());
+        assert!(!report(0, button, button).manual_jump());
+    }
+}
+
+#[test]
+fn controller_handoff_preserves_real_guard_edges_and_unrelated_jumps() {
+    use crate::shared::controller::action_owner::Owner;
+    use crate::shared::native_input::*;
+    use crate::shared::observations::gameplay::ControllerOutput;
+    for (owner, suppressed) in [
+        (Owner::Safety, SEQUENCE_GUARD_INPUTS),
+        (Owner::OutOfShield, MAPPER_ZR),
+        (Owner::RollRead, MAPPER_ZR),
+    ] {
+        let mut overlay = ManualOverlay::default();
+        let mut poll = |owner, held, owned, requested| overlay.apply_for_owner(
+            owner, ButtonTrace { held, ..Default::default() }, [0.; 2], 0,
+            ControllerOutput { owned, requested, ..Default::default() },
+        ).buttons;
+        let held = suppressed | MAPPER_ZL;
+        poll(None, held, 0, 0);
+        poll(Some(owner), held, suppressed, 0);
+        let returned = poll(None, held, 0, 0);
+        assert_eq!(returned.held, MAPPER_ZL);
+        assert_eq!(returned.pressed & suppressed, 0);
+        poll(None, 0, 0, 0);
+        assert_eq!(poll(None, held, 0, 0).held, held);
+        poll(Some(owner), held, suppressed, suppressed);
+        assert_eq!(poll(None, held, 0, 0).held, held);
     }
 }

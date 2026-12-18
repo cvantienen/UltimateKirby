@@ -135,18 +135,7 @@ mod damage_collection {
                 | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
         );
         ((oos_enabled && (automatic_scope.acquire || guarding)) || oos_target.is_some()).then(|| {
-            let threatened = guard_threat
-                || oos_enabled
-                    && guarding
-                    && !p.own.native.stopped
-                    && observations::incoming_fighter_attack(
-                        reads,
-                        object,
-                        object_id,
-                        [reads.pos_x(object), reads.pos_y(object)],
-                        [reads.speed_x(object), reads.speed_y(object)],
-                        p.policy.analysis_settings.shield(),
-                    );
+            let threatened = guard_threat;
             kirby_assist_core::policies::out_of_shield::Context {
                 object: object_id,
                 kind: fighter_kind,

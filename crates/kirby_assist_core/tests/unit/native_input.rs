@@ -27,12 +27,6 @@ fn custom_reservations_precede_grab_aliasing() {
     assert_eq!(layout.policy_buttons(MAPPER_X | MAPPER_ZL), MAPPER_X | MAPPER_ZL);
     assert_eq!(layout.unreserved_buttons(MAPPER_Y | MAPPER_X, MAPPER_Y), MAPPER_X);
     assert_eq!(menu_button_reservation(true, MAPPER_Y, 0), MAPPER_Y);
-    for jump in [MAPPER_X, MAPPER_ZL] {
-        let raw = jump;
-        assert_eq!(raw & MAPPER_Y, 0);
-        assert_ne!(raw & (MAPPER_X | MAPPER_ZL), 0);
-        assert_eq!(spacing_controls(layout, raw, MAPPER_A, [0.; 2], [1., 0.]).0, 0);
-    }
 }
 
 #[test]
@@ -264,27 +258,43 @@ fn full_gameplay_ownership_covers_unused_raw_buttons() {
 }
 
 #[test]
-fn aerial_spacing_preserves_retreat_and_jump_handback_for_every_attack_axis() {
-    let layout = ControlLayout::Default;
+fn spacing_overlay_preserves_air_drift_and_ground_neutral_for_each_aim() {
+    use crate::fighters::native_states::situation;
+    use crate::manual_controls::ManualOverlay;
+
     for aim in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
-        let drift = [-0.65, 0.];
-        assert_eq!(spacing_air_controls(layout, 0, MAPPER_A, drift, aim),
-            (MAPPER_A, drift, aim));
-        for jump in [MAPPER_X, MAPPER_ZL] {
-            assert_eq!(spacing_air_controls(layout, jump, MAPPER_A, drift, aim),
-                (0, drift, [0.; 2]));
+        let metadata = ProposalMetadata { right_stick: Some(aim), ..Default::default() };
+        for ground in [false, true] {
+            let drift = [-0.65, 0.];
+            let pose = if ground { situation::GROUND } else { situation::AIR };
+            let owner = Some(Owner::Spacing);
+            let output = ControllerOutput {
+                requested: MAPPER_A,
+                owned: MAPPER_A | MAPPER_RIGHT_STICK_DIRECTIONS,
+                stick: ground.then_some([0.; 2]),
+                ..Default::default()
+            };
+            let raw = ManualOverlay::default().apply_for_owner(
+                owner, ButtonTrace::default(), drift, 0, output,
+            );
+            assert_eq!(raw.stick, if ground { [0.; 2] } else { drift });
+            assert_ne!(raw.buttons.held & MAPPER_A, 0);
+            assert_eq!(metadata.cancel_right_stick(owner, output, pose, true), Some(aim));
         }
     }
 }
 
 #[test]
-fn grounded_spacing_preserves_jump_and_aims_without_left_stick_movement() {
-    let layout = ControlLayout::Default;
+fn both_physical_jumps_block_spacing_in_air_and_on_ground() {
+    use crate::fighters::native_states::status;
+    use crate::manual_controls::ManualTakeover;
+
     for jump in [MAPPER_X, MAPPER_ZL] {
-        let held = jump;
-        assert_eq!(spacing_controls(layout, held, MAPPER_A, [-1., 0.], [0., 1.]),
-            (0, [0.; 2], [0.; 2]));
+        let mut manual = ManualTakeover::default();
+        manual.sample(0, [0.; 4]);
+        manual.sample(ControlLayout::Default.policy_buttons(jump), [0.; 4]);
+        for pose in [status::WAIT, status::FALL] {
+            assert!(!manual.spacing_attack_clear(pose));
+        }
     }
-    assert_eq!(spacing_controls(layout, 0, MAPPER_A, [0.; 2], [0., 1.]),
-        (MAPPER_A, [0.; 2], [0., 1.]));
 }

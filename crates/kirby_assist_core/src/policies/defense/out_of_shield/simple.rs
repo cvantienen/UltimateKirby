@@ -50,7 +50,7 @@ fn grab_distance(c: super::Context, lc: GameplayContext, e: Opponent, reach: Rea
         && (e.position[0] - c.position[0]) * c.facing > 0.
         && offset[0] * c.facing > 0.
         && super::target_within_range([0.; 2], offset, range, height)
-        && timing_feasible(e, Some(frames)))
+        && response_timing(lc, e, Some(frames)))
         .then_some(offset[0].abs())
 }
 
@@ -63,6 +63,21 @@ pub(super) fn timing_feasible(e: Opponent, startup: Option<f32>) -> bool {
         .is_some_and(|contact| crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
             e, contact, 0.,
         ).within_known_opening())
+}
+
+pub(super) fn response_timing(lc: GameplayContext, e: Opponent, startup: Option<f32>) -> bool {
+    if !lc.shield_hit {
+        return timing_feasible(e, startup);
+    }
+    // A shield response is an attempt even if the attacker can act first.
+    // Require a known hittable target at contact, not a guaranteed punish.
+    let Some(frames) = startup.filter(|f| (0.0..=120.0).contains(f)) else {
+        return false;
+    };
+    e.motion.is_none_or(|m| m.frame.is_finite() && m.frame >= 0.)
+        && e.actionable_in.is_none_or(|frames| frames.is_finite() && frames >= 0.)
+        && e.vulnerable_in
+            .is_some_and(|first| (0.0..=frames).contains(&first))
 }
 
 pub(super) fn projected_within_range(

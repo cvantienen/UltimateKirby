@@ -114,7 +114,6 @@ fn disabling_or_disallowing_followups_releases_state_and_inputs() {
     targets[0] = Some(TripTarget {
         id: 2,
         status: status::SLIP,
-        previous_status: status::WAIT,
     relative_position: [8.0, 0.0],
     grounded: true,
     hit_confirmed: true,

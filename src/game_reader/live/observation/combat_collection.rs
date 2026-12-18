@@ -164,9 +164,6 @@ pub(super) unsafe fn collect_spot_dodge(
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
-                spacing_held,
-                counter_held,
-                automatic_suspended,
                 dodge_follow,
                 ..
             },
@@ -183,7 +180,6 @@ pub(super) unsafe fn collect_spot_dodge(
     } = *p;
     // Observe pending ground dodges through hitstop without acquiring another request.
     if grab_dodge_enabled
-        && (!automatic_suspended || spacing_held || counter_held)
         && !own_capture_link
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && kirby_assist_core::policies::spot_dodge::observation_status(

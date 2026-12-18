@@ -92,7 +92,6 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
             },
             reaction_remaining,
             kirby_assist_core::shared::survival::tech_input::DEFAULT_PASSIVE_TRIGGER_FRAME,
-            kirby_assist_core::shared::survival::tech_input::DEFAULT_GANON_PASSIVE_TRIGGER_FRAME,
             native_guard,
         );
 

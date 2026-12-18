@@ -20,7 +20,7 @@ fn diagnostics_report_native_receipt_and_bounded_delivery_expiry() {
     let sample = |input: &mut TechInput, frame, guard| {
         input.sample_with_native_delivery(true, true, 40,
             TechContext { prepare_guard: true, ..ctx(frame) },
-            None, 12, 8, guard)
+            None, 12, guard)
     };
     let mut input = TechInput::default();
     assert!(sample(&mut input, 1.0, false).press);
@@ -35,10 +35,10 @@ fn diagnostics_report_native_receipt_and_bounded_delivery_expiry() {
     let mut input = TechInput::default();
     sample(&mut input, 1.0, false);
     input.mapped_press();
-    for frame in 2..=3 {
+    for frame in 2..=4 {
         assert!(sample(&mut input, frame as f32, false).press);
     }
-    assert!(!sample(&mut input, 4.0, false).press);
+    assert!(!sample(&mut input, 5.0, false).press);
     assert_eq!(input.diagnostic().reason, TechReason::DeliveryExpired);
     assert!(!input.diagnostic().waiting_for_native);
     assert!(input.cooldown_remaining() > 0.0);

@@ -73,6 +73,49 @@ class BuildTests(unittest.TestCase):
             hashlib.sha256(contents).digest(),
         )
 
+    def test_deployment_copy_selects_only_valid_switch_tomls(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'deployment/ultimate/kirby_assist'
+            (source / 'fighters').mkdir(parents=True)
+            (source / 'configs.toml').write_bytes(b'[settings]\nenabled=true\n')
+            (source / 'fighters/kirby.toml').write_bytes(b'[kirby.settings]\nenabled=true\n')
+            (source / 'fighters/kirby.toml.workbench.bak').write_bytes(b'junk')
+            (source / 'battle.jsonl').write_bytes(b'junk')
+            output = root / 'output'
+            with patch.object(builder, 'ROOT', root):
+                builder.copy_deployment(output)
+                deployed = output / 'ultimate/kirby_assist'
+                self.assertEqual((deployed / 'configs.toml').read_bytes(), (source / 'configs.toml').read_bytes())
+                self.assertEqual({p.relative_to(deployed).as_posix() for p in deployed.rglob('*') if p.is_file()},
+                                 {'configs.toml', 'fighters/kirby.toml'})
+                (source / 'fighters/kirby.toml').unlink()
+                (source / 'fighters/kirby.toml').symlink_to(source / 'configs.toml')
+                with self.assertRaisesRegex(RuntimeError, 'regular file'):
+                    builder.copy_deployment(output)
+
+    def test_source_archive_prunes_junk_directories(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'project'
+            root.mkdir()
+            (root / 'Cargo.toml').write_bytes(b'source')
+            for folder in ('target', 'data', 'deployment', 'node_modules', '.pytest_cache'):
+                (root / folder).mkdir()
+                (root / folder / 'junk').write_bytes(b'junk')
+            (root / 'stale.nro').write_bytes(b'junk')
+            visited = []
+            walk = os.walk
+            def tracked(*args, **kwargs):
+                for row in walk(*args, **kwargs):
+                    visited.append(Path(row[0]))
+                    yield row
+            with patch.object(builder, 'ROOT', root), patch.object(builder.os, 'walk', side_effect=tracked):
+                archive = builder.create_source_backup(Path(directory) / 'output')
+            self.assertEqual(visited, [root])
+            with zipfile.ZipFile(archive) as contents:
+                self.assertEqual(contents.namelist(), ['project/Cargo.toml'])
+
     def test_standard_build_flags(self):
         self.assertFalse(builder.parse_options([]).upload)
         self.assertTrue(builder.parse_options(["--upload"]).upload)
@@ -93,21 +136,18 @@ class BuildTests(unittest.TestCase):
             binary.write_bytes(nro_fixture(b"diagnostic"))
             with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
                     patch.object(builder, "read_release_summary", return_value=b"description"), \
-                    patch.object(builder, "documentation_files", return_value={}), \
+                    patch.object(builder, "copy_deployment"), \
                     patch.object(builder.subprocess, "run") as run:
-                output = builder.build_standard({}, diagnostic=True)
+                output = builder.build_standard({}, diagnostic=True, destination=root / "external")
             self.assertEqual(run.call_args.args[0], ["cargo", "skyline", "build", "--release", "--features",
                              "diagnostic"])
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_TARGET_DIR"],
                              str(root / "target/diagnostic"))
-            self.assertEqual(output.name, f"kirby_assist-{builder.RELEASE_VERSION}-Diagnostic.zip")
+            self.assertEqual(output.name, "Diagnostic")
             self.assertEqual(standard.read_bytes(), b"standard")
-            metadata = json.loads((root / "releases/Diagnostic/VALIDATION.json").read_text())
-            flat = root / "flat"
-            builder.copy_release_output(root / "releases/Diagnostic", flat)
-            self.assertEqual(json.loads((flat / "VALIDATION.json").read_text()), metadata)
+            metadata = json.loads((output / "VALIDATION.json").read_text())
             import upload_switch
-            upload_switch.verify_diagnostic_metadata(flat / "VALIDATION.json")
+            upload_switch.verify_diagnostic_metadata(output / "VALIDATION.json")
             self.assertEqual(metadata["build"], "Diagnostic")
             self.assertTrue(metadata["startup_install_enabled"])
             self.assertEqual(metadata["diagnostic_mode"], "retained-live")
@@ -119,47 +159,40 @@ class BuildTests(unittest.TestCase):
             for field in ("attack_source_tracking_enabled", "gui_enabled", "recorder_enabled", "persistent_workers_enabled"):
                 self.assertFalse(metadata[field])
             self.assertFalse(metadata["explicit_plugin_logging"])
-            summary = (root / "releases/Diagnostic" / builder.RELEASE_SUMMARY_NAME).read_bytes()
+            summary = (output / builder.RELEASE_SUMMARY_NAME).read_bytes()
             import upload_switch
             upload_switch.verify_standard_summary(summary, diagnostic=True)
             with self.assertRaises(RuntimeError):
                 upload_switch.verify_standard_summary(summary)
 
 
-    def test_diagnostic_main_preserves_standard_and_publishes_distinct_source(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+    def test_diagnostic_main_replaces_shared_source_and_preserves_standard(self):
+        with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
-            root = base / "project"
-            stage = root / "releases/Diagnostic"
-            stage.mkdir(parents=True)
-            (root / "Cargo.toml").write_text("fixture")
-            for file in (builder.PLUGIN, Path(builder.RELEASE_SUMMARY_NAME), Path("VALIDATION.json")):
-                target = stage / file
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(b"diagnostic")
-            standard = root / "releases/kirby_assist-0.0.1-Standard.zip"
-            standard.write_bytes(b"preserve")
-            output = root / "releases" / f"kirby_assist-{builder.RELEASE_VERSION}-Diagnostic.zip"
-            output.write_bytes(b"diagnostic package")
-            latest = base / f"Latestbuild-{builder.RELEASE_VERSION}"
-            (latest / "Standard").mkdir(parents=True)
-            (latest / "Standard/keep.txt").write_bytes(b"preserve")
-            source = latest / f"kirby_assist-{builder.RELEASE_VERSION}-source.zip"
-            source.write_bytes(b"standard source")
-            with patch.object(builder, "ROOT", root), \
-                    patch.object(builder, "parse_options", return_value=builder.parse_options(["--diagnostic"])), \
-                    patch.object(builder, "build_standard", return_value=output), \
-                    contextlib.redirect_stdout(io.StringIO()):
+            root = base / 'project'
+            root.mkdir()
+            (root / 'Cargo.toml').write_text('fixture')
+            latest = base / f'Latestbuild-{builder.RELEASE_VERSION}'
+            (latest / 'Standard').mkdir(parents=True)
+            (latest / 'Standard/keep.txt').write_bytes(b'preserve')
+            source = latest / f'kirby_assist-{builder.RELEASE_VERSION}-source.zip'
+            source.write_bytes(b'old')
+            def fake_build(env, *, diagnostic, destination):
+                self.assertTrue(diagnostic)
+                output = destination / 'Diagnostic'
+                output.mkdir()
+                (output / 'libkirby_assist.nro').write_bytes(b'diagnostic')
+                return output
+            with patch.object(builder, 'ROOT', root), \
+                 patch.object(builder, 'parse_options', return_value=builder.parse_options(['--diagnostic'])), \
+                 patch.object(builder, 'build_standard', side_effect=fake_build), \
+                 contextlib.redirect_stdout(io.StringIO()):
                 builder.main()
-            self.assertEqual(standard.read_bytes(), b"preserve")
-            self.assertEqual(source.read_bytes(), b"standard source")
-            self.assertEqual((latest / "Standard/keep.txt").read_bytes(), b"preserve")
-            self.assertEqual((latest / "Diagnostic/libkirby_assist.nro").read_bytes(), b"diagnostic")
-            self.assertTrue((latest / f"kirby_assist-{builder.RELEASE_VERSION}-Diagnostic-source.zip").is_file())
-            with patch.object(builder, "ROOT", root):
-                builder.clean_repository_releases(standard)
-            self.assertTrue(output.is_file())
-            self.assertTrue(stage.is_dir())
+            self.assertEqual((latest / 'Standard/keep.txt').read_bytes(), b'preserve')
+            self.assertEqual((latest / 'Diagnostic/libkirby_assist.nro').read_bytes(), b'diagnostic')
+            self.assertEqual(list(latest.glob('*.zip')), [source])
+            with zipfile.ZipFile(source) as archive:
+                self.assertEqual(archive.read('project/Cargo.toml'), b'fixture')
 
 
     def test_only_canonical_diagnostic_flag_is_supported(self):
@@ -192,23 +225,6 @@ class BuildTests(unittest.TestCase):
             self.assertEqual((latest / "release.zip").read_bytes(), b"old")
             self.assertEqual((staged / "Standard/plugin").read_bytes(), b"new")
 
-    def test_cleanup_preserves_retired_stage_artifacts(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-            root = Path(directory)
-            releases = root / "releases"
-            releases.mkdir()
-            output = releases / "kirby_assist-1.7.6-Standard.zip"
-            output.write_bytes(b"new")
-            for label in ("Diagnostic", "DiagnosticConfig", "DiagnosticRetained", "DiagnosticMenu"):
-                (releases / label).mkdir()
-                (releases / label / "keep.nro").write_bytes(b"old")
-                for suffix in (".zip", "-source.zip"):
-                    (releases / ("kirby_assist-0.0.1-" + label + suffix)).write_bytes(b"old archive")
-            before = {path.relative_to(releases): path.read_bytes() for path in releases.rglob("*") if path.is_file()}
-            with patch.object(builder, "ROOT", root):
-                builder.clean_repository_releases(output)
-            self.assertEqual(before, {path.relative_to(releases): path.read_bytes() for path in releases.rglob("*") if path.is_file()})
-
     def test_desktop_path_resolves_installed_cargo_without_changing_parent_environment(self):
         import os
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
@@ -233,7 +249,7 @@ class BuildTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Cargo was not found"):
                 builder.cargo_command({"PATH": ""})
 
-    def test_standard_package_does_not_read_or_include_configuration(self):
+    def test_standard_package_is_external_without_release_zip(self):
         import json
         from types import SimpleNamespace
         config = b"tech_debug = true\nplayer_index = 0\n"
@@ -244,15 +260,14 @@ class BuildTests(unittest.TestCase):
             binary.write_bytes(nro_fixture())
             with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
                     patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
-                    patch.object(builder, "documentation_files", return_value={}), \
+                    patch.object(builder, "copy_deployment"), \
                     patch.object(builder.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
-                output = builder.build_standard({})
+                output = builder.build_standard({}, destination=root / "external")
             run.assert_called_once_with(["cargo", "skyline", "build", "--release"], cwd=root, env={"CARGO_TARGET_DIR": str(root / "target")}, check=True)
-            self.assertEqual(output.name, f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip")
-            self.assertFalse((root / "releases/Standard/ultimate").exists())
-            with zipfile.ZipFile(output) as archive:
-                self.assertFalse(any(name.startswith("ultimate/") for name in archive.namelist()))
-            metadata = json.loads((root / "releases/Standard/VALIDATION.json").read_text())
+            self.assertEqual(output.name, "Standard")
+            self.assertFalse((root / "releases").exists())
+            self.assertEqual((output / "libkirby_assist.nro").read_bytes(), nro_fixture())
+            metadata = json.loads((output / "VALIDATION.json").read_text())
             self.assertEqual(metadata["build"], "Standard")
             self.assertTrue(metadata["explicit_plugin_logging"])
 
@@ -270,71 +285,51 @@ class BuildTests(unittest.TestCase):
             check=True,
         )
 
-    def test_failed_source_backup_preserves_previous_repository_releases(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-            project = Path(directory) / "project"
-            stage = project / "releases/Standard"
-            stage.mkdir(parents=True)
-            old = project / "releases/kirby_assist-0.0.1-Standard.zip"
-            old.write_bytes(b"previous release")
-            output = project / "releases" / f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip"
-            output.write_bytes(b"new release")
-            with patch.object(builder, "ROOT", project), \
-                    patch.object(builder, "parse_options", return_value=builder.parse_options([])), \
-                    patch.object(builder, "read_release_summary", return_value=b"summary"), \
-                    patch.object(builder, "build_standard", return_value=output), \
-                    patch.object(builder, "copy_release_output"), \
-                    patch.object(builder, "create_source_backup", side_effect=OSError("backup failed")), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                with self.assertRaisesRegex(OSError, "backup failed"):
-                    builder.main()
-            self.assertEqual(old.read_bytes(), b"previous release")
-
-    def test_main_builds_and_publishes_one_standard_package(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-            base = Path(directory)
-            project = base / "project"
-            project.mkdir()
-            (project / "Cargo.toml").write_text("fixture")
-            stage = project / "releases/Standard"
-            stage.mkdir(parents=True)
-            (project / "releases/kirby_assist-0.0.1-Standard.zip").write_bytes(b"old")
-            (project / "releases/diagnostic").mkdir()
-            latest = base / f"Latestbuild-{builder.RELEASE_VERSION}"
-            latest.mkdir()
-            (latest / f"kirby_assist-{builder.RELEASE_VERSION}-source.zip").write_bytes(b"old source")
-            (latest / "Standard").mkdir()
-            (latest / "Standard/stale.txt").write_bytes(b"old output")
-            previous = base / "Latestbuild-0.0.1"
-            previous.mkdir()
-            (previous / "keep.zip").write_bytes(b"preserve")
-            def fake_build(env):
-                for file in (builder.PLUGIN, Path(builder.RELEASE_SUMMARY_NAME), Path("VALIDATION.json")):
-                    target = stage / file
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(b"fixture")
-                output = project / "releases" / f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip"
-                with zipfile.ZipFile(output, "w") as archive:
-                    archive.writestr(str(builder.PLUGIN), b"fixture")
+    def test_failed_source_backup_preserves_previous_external_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'project'
+            root.mkdir()
+            latest = root.parent / f'Latestbuild-{builder.RELEASE_VERSION}'
+            (latest / 'Standard').mkdir(parents=True)
+            (latest / 'Standard/libkirby_assist.nro').write_bytes(b'old')
+            def fake_build(env, *, destination):
+                output = destination / 'Standard'
+                output.mkdir()
+                (output / 'libkirby_assist.nro').write_bytes(b'new')
                 return output
-            with patch.object(builder, "ROOT", project), patch.object(builder, "parse_options", return_value=builder.parse_options([])), \
-                    patch.object(builder, "read_release_summary", return_value=b"summary"), \
-                    patch.object(builder, "build_standard", side_effect=fake_build) as build, \
-                    contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(builder, 'ROOT', root), \
+                 patch.object(builder, 'parse_options', return_value=builder.parse_options([])), \
+                 patch.object(builder, 'build_standard', side_effect=fake_build), \
+                 patch.object(builder, 'create_source_backup', side_effect=OSError('backup failed')):
+                with self.assertRaisesRegex(OSError, 'backup failed'):
+                    builder.main()
+            self.assertEqual((latest / 'Standard/libkirby_assist.nro').read_bytes(), b'old')
+
+    def test_main_without_backup_publishes_and_uploads_without_archiving(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'project'
+            root.mkdir()
+            latest = root.parent / f'Latestbuild-{builder.RELEASE_VERSION}'
+            latest.mkdir()
+            source = latest / f'kirby_assist-{builder.RELEASE_VERSION}-source.zip'
+            source.write_bytes(b'existing')
+            def fake_build(env, *, destination):
+                output = destination / 'Standard'
+                output.mkdir()
+                (output / 'libkirby_assist.nro').write_bytes(b'new')
+                return output
+            with patch.object(builder, 'ROOT', root), \
+                 patch.object(builder, 'parse_options', return_value=builder.parse_options(['--no-backup', '--upload'])), \
+                 patch.object(builder, 'build_standard', side_effect=fake_build), \
+                 patch.object(builder, 'create_source_backup') as archive, \
+                 patch.object(builder, 'upload_built_release') as upload, \
+                 contextlib.redirect_stdout(io.StringIO()):
                 builder.main()
-            build.assert_called_once()
-            latest = base / f"Latestbuild-{builder.RELEASE_VERSION}"
-            release_name = f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip"
-            source_name = f"kirby_assist-{builder.RELEASE_VERSION}-source.zip"
-            self.assertEqual({p.name for p in latest.iterdir()}, {"Standard", release_name, source_name})
-            self.assertEqual((latest / "Standard/libkirby_assist.nro").read_bytes(), b"fixture")
-            self.assertFalse((latest / "Standard/stale.txt").exists())
-            self.assertEqual((latest / release_name).read_bytes(), (project / "releases" / release_name).read_bytes())
-            self.assertEqual({p.name for p in (project / "releases").iterdir()}, {"Standard", release_name})
-            self.assertEqual((previous / "keep.zip").read_bytes(), b"preserve")
-            with zipfile.ZipFile(latest / source_name) as archive:
-                self.assertIsNone(archive.testzip())
-                self.assertEqual(archive.read("project/Cargo.toml"), b"fixture")
+            archive.assert_not_called()
+            upload.assert_called_once_with(backup=False)
+            self.assertEqual(source.read_bytes(), b'existing')
+            self.assertEqual((latest / 'Standard/libkirby_assist.nro').read_bytes(), b'new')
+            self.assertFalse((root / 'releases').exists())
 
 
 if __name__ == "__main__":
@@ -356,8 +351,7 @@ def test_standard_uses_configured_target_directory_and_never_packages_default_ar
     with patch.object(builder, "ROOT", tmp_path), \
          patch.object(builder, "cargo_command", return_value=("cargo", {"CARGO_TARGET_DIR": "alternate"})), \
          patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
-         patch.object(builder, "documentation_files", return_value={}), \
+         patch.object(builder, "copy_deployment"), \
          patch.object(builder.subprocess, "run", side_effect=cargo):
-        output = builder.build_standard({})
-    with zipfile.ZipFile(output) as archive:
-        assert archive.read(str(builder.PLUGIN)) == nro_fixture(b"current")
+        output = builder.build_standard({}, destination=tmp_path / "external")
+    assert (output / "libkirby_assist.nro").read_bytes() == nro_fixture(b"current")

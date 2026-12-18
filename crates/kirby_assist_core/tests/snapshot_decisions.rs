@@ -27,12 +27,20 @@ static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
     OnceLock::new();
-static SEQUENCES_UPDATED: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<State> = Mutex::new(State::new());
 fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
     base
 }
 macro_rules! owned_menu_tests {
+    (adapter; $(#[$meta:meta])* mod save_completion_tests;) => {
+        impl SettingsMenu {
+            pub(crate) fn load_replay_bindings(&mut self, kind: i32, text: &str) {
+                let catalog = kirby_assist_core::sequence_config::Catalog::parse_toml(text).unwrap();
+                let options = &PROFILES.get().unwrap().profile(kind).unwrap().menu_options;
+                self.current_mut().unwrap().load_saved_recipes(options, &catalog, kind);
+            }
+        }
+    };
     ($scope:ident; $($items:item)*) => {};
 }
 #[path = "../../../src/live/settings_menu.rs"]
@@ -74,10 +82,10 @@ mod game {
     pub(crate) struct Object;
 }
 mod frame {
-    pub(crate) struct FrameReads;
+    pub(crate) struct FrameReads { pub linked: bool }
     impl FrameReads {
         pub(crate) fn capture_link(&self, _: *mut super::game::Object) -> bool {
-            panic!("native capture reads are forbidden during evaluation")
+            self.linked
         }
         pub(crate) fn scale(&self, _: *mut super::game::Object) -> f32 {
             panic!("native scale reads are forbidden during evaluation")
@@ -152,7 +160,6 @@ type LedgeObservation = (
     GameplayContext,
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     Option<[f32; 2]>,
-    Option<kirby_assist_core::policies::ledge_trap::LedgeSpot>,
 );
 #[derive(Clone, Copy)]
 pub(crate) struct DamageFacts {
@@ -425,7 +432,7 @@ fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
             gameplay: true, held: true, can_act: true, can_control: true,
             facing: 1., motion_kind: 1, motion_rate: 1., ..Default::default()
         }, Some(Opponent { id: 8, status: status::CLIFF_CLIMB,
-            previous_status: status::CLIFF_WAIT, ..Default::default() }), None, None));
+            previous_status: status::CLIFF_WAIT, ..Default::default() }), None));
         decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
         assert_eq!(state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
             owner != Owner::Safety && owner != Owner::Spacing && !receipt);
@@ -540,12 +547,41 @@ fn provenance_rejects_aged_future_or_mismatched_capture_before_policy_work() {
 }
 
 #[test]
-fn incoming_grab_request_respects_tech_and_committed_owners_and_retains_hitstop() {
+fn playback_keeps_priority_observations_live_without_bypassing_capture_or_hitstop() {
+    use kirby_assist_core::fighters::native_states::{status, situation::GROUND};
+    let config = Config::default();
+    for mode in 0..3 {
+        let mut step = snapshot(&config);
+        let policy = &mut step.context.policy;
+        policy.automatic_suspended = true;
+        policy.rules_on = mode == 0;
+        policy.grab_dodge_enabled = mode == 1;
+        policy.oos_enabled = mode == 2;
+        policy.automatic_limits[1] = Some((12., 8.));
+        for (linked, stopped) in [(false, false), (true, false), (false, true)] {
+            let own = &mut step.context.own;
+            own.native.status = status::GUARD;
+            own.native.situation = GROUND;
+            own.native.stopped = stopped;
+            let mut object = game::Object;
+            let flags = unsafe {
+                captured_policy::derive_automatic_flags(
+                    &frame::FrameReads { linked }, &mut object, &config, 6, own, policy,
+                )
+            };
+            assert_eq!(flags.scope.acquire, !linked && !stopped, "mode {mode}");
+            assert!(!flags.trip_kirby);
+        }
+    }
+}
+
+#[test]
+fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hitstop() {
     use kirby_assist_core::policies::spot_dodge::{Context, Target};
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
     let config = Config::default();
-    for blocked in 0..4 {
+    for blocked in 0..5 {
         let (mut state, mut publication) = ready_state();
         let mut captured = snapshot(&config);
         captured.context.policy.grab_dodge_enabled = true;
@@ -569,13 +605,19 @@ fn incoming_grab_request_respects_tech_and_committed_owners_and_retains_hitstop(
                 owner: Owner::Spacing, present: true, committed: true,
             }]);
         }
+        if blocked == 4 {
+            captured.context.policy.automatic_suspended = true;
+            state.delivery.action_owner.select(true, &[Intent {
+                owner: Owner::Ledge, present: true, committed: true,
+            }]);
+        }
         if blocked == 2 {
             state.delivery.action_owner.select(true, &[Intent {
                 owner: Owner::OptionRead, present: true, committed: true,
             }]);
         }
         decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
-        assert_eq!(state.survival.spot_dodge.output().requested, if matches!(blocked, 0 | 3) { MAPPER_ZR } else { 0 });
+        assert_eq!(state.survival.spot_dodge.output().requested, if blocked != 1 { MAPPER_ZR } else { 0 });
         if blocked == 0 {
             captured.facts.spot_observation = Some(([2., 8.], Context { stopped: true, can_spot_dodge: false, ..own }, targets));
             state.delivery.raw_tick += 1;
@@ -647,6 +689,42 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
         });
     state.combat.ledge_active = true;
     (state, publication)
+}
+
+#[test]
+fn shield_hit_during_button_playback_beats_manual_attack_on_first_ready_frame() {
+    use kirby_assist_core::fighters::native_states::{status, situation::GROUND};
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_R};
+    use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
+    let config = Config::default();
+    let (mut state, publication) = guard_state(&config);
+    state.delivery.action_owner.observe_manual(MAPPER_A, [1., 0., 0., 0.]);
+    state.delivery.action_owner.select(true, &[Intent::input_sequence(Owner::Ledge, 1)]);
+    let mut step = snapshot(&config);
+    step.context.needs.file_ledge_timeline = true;
+    step.context.policy.automatic_suspended = true;
+    step.context.policy.oos_enabled = true;
+    step.context.policy.self_shielded = true;
+    step.context.own.native.status = status::GUARD_DAMAGE;
+    step.context.tech_obs.derived.assessment.status = status::GUARD_DAMAGE;
+    step.context.flags.limits.fallback_grab_range = 20.;
+    // Zero remaining stun can coincide with the first observed damage frame.
+    let own = GameplayContext { gameplay: true, held: true, status: status::GUARD,
+        situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
+        shield_stun_frames: Some(0), facing: 1., can_grab: true, ..Default::default() };
+    let mut targets = [None; 8];
+    targets[0] = Some(ObservedOpponent { id: 8, status: status::GUARD, situation: GROUND,
+        motion: 2, frame: 1., rate: 1., position: [6., 0.], velocity: [0.; 2],
+        air_physics: None, vulnerable_in: Some(0.), actionable_in: Some(120.) });
+    step.facts.rule_observation = Some((own, targets, None));
+    step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
+        object: 7, kind: 6, status: status::GUARD, motion: 1, frame: 4., rate: 1.,
+        stopped: false, grounded: true, position: [0.; 2], facing: 1., shield_ready: true,
+        can_grab: true, can_jump: false, can_up_special: false, threatened: false,
+    });
+    decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+    assert_ne!(state.survival.oos.output().requested & MAPPER_R, 0);
 }
 
 #[test]
@@ -1035,6 +1113,233 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
             } else if manual || update >= 20 {
                 assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
             }
+        }
+    }
+}
+
+#[test]
+fn missing_observations_release_inactive_owners() {
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    let config = Config::default();
+    for owner in [Owner::GrabDodge, Owner::OptionRead, Owner::RollRead, Owner::Ledge,
+        Owner::Trump, Owner::Fair, Owner::Trip, Owner::Reflect, Owner::Spacing] {
+        let (mut state, publication) = ready_state();
+        state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
+        assert_eq!(state.delivery.action_owner.current_owner(), Some(owner));
+        let mut captured = snapshot(&config);
+        captured.facts.ledge.observation = None;
+        captured.facts.spot_observation = None;
+        captured.facts.rule_observation = None;
+        decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
+        assert_eq!(state.delivery.action_owner.current_owner(), None, "{owner:?}");
+    }
+}
+
+#[test]
+fn spacing_yields_only_to_confirmed_player_jump_until_takeoff() {
+    use kirby_assist_core::shared::native_input::{MAPPED_JUMP, MAPPED_JUMP_MINI};
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::fighters::native_states::status;
+    let config = Config::default();
+    for (player, mapped, pending) in [
+        (false, MAPPED_JUMP, false),
+        (true, 0, false),
+        (true, MAPPED_JUMP, true),
+        (true, MAPPED_JUMP_MINI, true),
+    ] {
+        let (mut state, publication) = ready_state();
+        let mut captured = snapshot(&config);
+        captured.context.policy.spacing_held = true;
+        captured.facts.spacing_observation = Some((Default::default(), GameplayContext {
+            gameplay: true, facing: 1., can_control: true, walk_stick: Some(0.6),
+            safe_ground: [true; 2], ..Default::default()
+        }, Some(Opponent { id: 8, position: [10., 0.], ..Default::default() })));
+        state.combat.manual_context = Some(captured.facts.manual_context);
+        state.observe_manual_jump(player, mapped);
+        state.observe_manual_jump(false, 0);
+        state.delivery.action_owner.observe_manual(0, [0.; 4]);
+        decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
+        assert_eq!(state.combat.manual_jump_fence.pending(), pending);
+        assert_eq!(state.combat.spacing.output().controller.stick,
+            if pending { None } else { Some([-0.6, 0.]) });
+        state.combat.manual_context.as_mut().unwrap().status = status::JUMP_SQUAT;
+        state.observe_manual_jump(false, 0);
+        assert!(!state.combat.manual_jump_fence.pending());
+    }
+}
+
+#[test]
+fn ledge_trump_pauses_during_stop_but_never_resumes_after_preemption() {
+    let (mut state, _) = ready_state();
+    let context = GameplayContext {
+        gameplay: true, can_act: true, facing: 1., motion_kind: 1, motion_rate: 1.,
+        ..Default::default()
+    };
+    let mut trump = LedgeTrump::default();
+    let run = trump.sample(true, 1, true, context, Some([5., 0.]));
+    assert_ne!(run.owned, 0);
+    state.combat.trump_output = trump.sample(true, 2, false,
+        GameplayContext { stopped: true, can_act: false, ..context }, None);
+    assert_eq!(state.combat.trump_output.owned, 0);
+    state.combat.trump = Some(trump);
+    state.cancel_non_owner(None);
+    let resumed = state.combat.trump.as_mut().unwrap().sample(true, 3, false, context, None);
+    assert_eq!(resumed.stick, run.stick);
+    state.combat.trump_output = resumed;
+    state.cancel_non_owner(Some(Owner::Safety));
+    assert!(!state.combat.trump.as_ref().unwrap().active());
+    assert_eq!(state.combat.trump_output.owned, 0);
+}
+
+#[path = "../../../src/game_reader/controller.rs"]
+mod controller;
+use controller::ControllerRestore;
+
+// Exercise the same owner selector, manual tools and report writer as the live
+// mapper. No native reads are allowed once the copied poll gate is supplied.
+#[path = "."]
+mod mapper_replay {
+    use super::*;
+    use kirby_assist_core::manual_controls::TURBO_TRIGGER;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::native_input::*;
+    use manual_tools::{DamageStickSample, PostureSample, ToolSamples};
+    use physical_menu::OverlayFrame;
+    use proposals::PollGate;
+    const REQUEST_LIFETIME: Duration = CONTROLLER_SAMPLE_LIFETIME;
+
+    mod game {
+        pub struct Sample;
+        impl Sample {
+            pub fn identity(&self) -> super::SnapshotId { unreachable!() }
+        }
+        pub fn with_current<T>(_: impl FnOnce(&Sample, ()) -> T) -> Option<T> { unreachable!() }
+    }
+    fn local_route_current(_: &State, _: i32) -> bool { unreachable!() }
+    #[derive(Default)]
+    struct MapperPreparation {
+        menu_consumed: u32,
+        restore: Option<ControllerRestore>,
+    }
+    mod physical_menu {
+        use super::*;
+        #[derive(Clone, Copy)]
+        pub(super) struct OverlayFrame {
+            pub controller: *mut controller::Controller,
+            pub index: i32,
+            pub config: &'static Config,
+            pub physical: ButtonTrace,
+            pub tested_held: u32,
+            pub physical_stick: [f32; 2],
+            pub physical_right_stick: [f32; 2],
+            pub physical_triggers: [f32; 2],
+        }
+    }
+    #[path = "../../../src/live/mapper/manual_tools.rs"]
+    mod manual_tools;
+    #[path = "../../../src/live/mapper/proposals.rs"]
+    mod proposals;
+    #[path = "../../../src/live/mapper/overlay.rs"]
+    mod overlay;
+
+    #[test]
+    fn damage_jump_binding_delivers_one_pulse_and_preserves_di() {
+        static CONFIG: OnceLock<Config> = OnceLock::new();
+        let config = CONFIG.get_or_init(Config::default);
+        let (mut state, _) = guard_state(config);
+        state.combat.ledge_active = false;
+        state.presentation.settings_menu.as_mut().unwrap().load_replay_bindings(
+            6, "[kirby.dpad_up.jump]\nstart_delay=0\nactions='facing_input:x:0:0:1'\ndefault=true\n\
+                [kirby.x.jump]\nstart_delay=0\nactions='facing_input:x:0:0:1'\ndefault=true\n",
+        );
+        let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+        let mut previous = 0;
+        for source in [MAPPER_DPAD_UP, MAPPER_X] {
+            for (held, press, release) in [
+                (0, false, false), (source, true, false), (source, false, true),
+                (source, false, false), (0, false, false),
+            ] {
+                let menu = state.presentation.settings_menu.as_mut().unwrap();
+                menu.input(settings_menu::MenuInput {
+                    available: true, gameplay: true, bindings_blocked: true, safety_jump: true,
+                    fighter_kind: Some(6), buttons: held, physical: held, layout: config.control_layout,
+                    base: config.assist, mash_default: false, grab_default: false, tech_default: false,
+                    damage_defaults: [false; 2], training: true,
+                });
+                let mut prep = MapperPreparation {
+                    menu_consumed: menu_button_reservation(true, menu.consumed, menu.builtin_consumed),
+                    ..Default::default()
+                };
+                let gate = PollGate { fresh: true, manual_scope: true, policy_buttons: menu.gameplay_buttons(),
+                    native_grab: false, mash_stick: None };
+                if press {
+                    assert_ne!(gate.policy_buttons & MAPPER_X, 0);
+                    assert_ne!(prep.menu_consumed & source, 0);
+                }
+                pad.current_buttons = held;
+                let frame = OverlayFrame {
+                    controller: &mut pad, index: 0, config, tested_held: held,
+                    physical: ButtonTrace { held, previous, pressed: held & !previous, released: previous & !held },
+                    physical_stick: [0.; 2], physical_right_stick: [0.; 2], physical_triggers: [0.; 2],
+                };
+                previous = held;
+                let mut samples = manual_tools::sample_tools(&mut state, &frame, &gate);
+                let di = Some([0.8, 0.]);
+                samples.damage.di_stick = di;
+                samples.damage.damage_stick = di;
+                let winner = proposals::arbitrate_owner(&mut state, &gate, &samples);
+                assert_eq!(winner.winner, Some(Owner::Safety));
+                let request = overlay::compose_native_request(&gate, &samples, &winner, &prep);
+                let manual = overlay::apply_manual_overlay(&mut state, &frame, &request);
+                assert_eq!(manual.stick, di.unwrap());
+                assert_eq!(manual.buttons.pressed & MAPPER_X != 0, press);
+                assert_eq!(manual.buttons.released & MAPPER_X != 0, release);
+                assert_eq!(manual.manual_jump(), press);
+                unsafe {
+                    overlay::commit_overlay(&frame, &request, &manual, manual.buttons, &mut prep);
+                    assert_eq!(pad.current_buttons & (MAPPER_X | MAPPER_DPAD_UP), if press { MAPPER_X } else { 0 });
+                    prep.restore.unwrap().restore();
+                }
+                assert_eq!(pad.current_buttons, held);
+            }
+        }
+    }
+
+    #[test]
+    fn tech_release_does_not_repress_a_held_shield_or_swallow_a_new_jump() {
+        static CONFIG: OnceLock<Config> = OnceLock::new();
+        let (mut state, _) = ready_state();
+        let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+        for (held, release, expected) in [
+            (MAPPER_ZR, false, MAPPER_ZR),
+            (MAPPER_ZR, true, 0),
+            (MAPPER_ZR | MAPPER_X, false, MAPPER_X),
+            (0, false, 0),
+            (MAPPER_ZR, false, MAPPER_ZR),
+        ] {
+            pad.current_buttons = held;
+            let frame = OverlayFrame {
+                controller: &mut pad, index: 0, config: CONFIG.get_or_init(Config::default),
+                physical: ButtonTrace { held, ..Default::default() }, tested_held: held,
+                physical_stick: [0.; 2], physical_right_stick: [0.; 2], physical_triggers: [0.; 2],
+            };
+            let gate = PollGate { fresh: true, manual_scope: true, policy_buttons: held,
+                native_grab: false, mash_stick: None };
+            state.survival.tech_output = TechOutput { press: false, owns_guard: release };
+            let samples = manual_tools::sample_tools(&mut state, &frame, &gate);
+            let winner = proposals::arbitrate_owner(&mut state, &gate, &samples);
+            assert_eq!(winner.winner, release.then_some(Owner::Safety));
+            state.cancel_non_owner(winner.winner);
+            let mut prep = MapperPreparation::default();
+            let request = overlay::compose_native_request(&gate, &samples, &winner, &prep);
+            let manual = overlay::apply_manual_overlay(&mut state, &frame, &request);
+            assert_eq!(manual.manual_jump(), held & MAPPER_X != 0);
+            unsafe {
+                overlay::commit_overlay(&frame, &request, &manual, manual.buttons, &mut prep);
+                assert_eq!(pad.current_buttons, expected);
+                prep.restore.unwrap().restore();
+            }
+            assert_eq!(pad.current_buttons, held);
         }
     }
 }

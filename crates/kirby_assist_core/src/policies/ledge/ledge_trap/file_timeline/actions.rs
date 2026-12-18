@@ -112,8 +112,7 @@ impl Timeline {
                 self.observe_block(f.ctx.status, f.elapsed, frames);
                 if self.blocked
                     && !f.ctx.shield_threat
-                    && (f.ctx.status != GUARD_DAMAGE
-                        || f.ctx.shield_stun_frames.is_some_and(|frames| frames <= 0))
+                    && shield_input_status(f.ctx) != GUARD_DAMAGE
                 {
                     Step::Advance(f.now)
                 } else if !self.blocked && f.elapsed >= f32::from(frames) {
@@ -234,7 +233,7 @@ impl Timeline {
         let phase = f.elapsed.floor() as u16 % period;
         Step::Output(if phase < u16::from(hold) {
             stick[0] *= self.direction;
-            let mut output = shield_grab_input(f.ctx.status, controls(stick, buttons), [0.; 2]);
+            let mut output = controls(stick, buttons);
             output.native_short_hop =
                 buttons & SEQUENCE_JUMP_BUTTONS != 0 && (hold == 1 || buttons & MAPPER_A != 0);
             output
@@ -256,11 +255,7 @@ impl Timeline {
         stick[0] *= self.direction;
         cstick[0] *= self.cstick_direction;
         self.right_stick = cstick;
-        let mut output = shield_grab_input(
-            f.ctx.status,
-            controls(stick, buttons | cstick_buttons(cstick)),
-            cstick,
-        );
+        let mut output = controls(stick, buttons | cstick_buttons(cstick));
         output.native_short_hop =
             buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
         Step::Output(output)
@@ -339,7 +334,7 @@ impl Timeline {
         if relative {
             stick[0] *= self.direction;
         }
-        let mut output = shield_grab_input(f.ctx.status, controls(stick, buttons), [0.; 2]);
+        let mut output = controls(stick, buttons);
         // A one-frame recipe jump is an intentional short hop. Preserve that
         // decision until the native mapper handles the cached output instead
         // of relying on the mapper observing a very short release window.

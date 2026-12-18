@@ -468,9 +468,12 @@ impl MenuSelection {
             {
                 self.changed();
             }
-            let bound = self.process_bindings(presets, s.buttons, s.pressed, true, s.quarantined);
+            let bound = self.process_bindings(presets, true, s.quarantined);
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
-            return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
+            // Keep the release edge of a navigation direction out of the
+            // native report, even after L and the direction are both up.
+            return bound | self.button_latch | self.pad_quarantine
+                | (s.quarantined & MAPPER_DPAD_BUTTONS) | MAPPER_MINUS;
         }
         if let Some(mask) = self.navigation_command_input(presets, &s) {
             return mask;
@@ -480,12 +483,12 @@ impl MenuSelection {
         }
         if !s.editing && !s.toggled {
             let bound =
-                self.process_bindings(presets, s.buttons, s.pressed, !s.navigation, s.quarantined);
+                self.process_bindings(presets, !s.navigation, s.quarantined);
             return self.page_mask(&s, bound);
         }
         if s.editing && self.appearance_page() && !s.navigation {
             let bound =
-                self.process_bindings(presets, s.buttons, s.pressed, !s.toggled, s.quarantined);
+                self.process_bindings(presets, !s.toggled, s.quarantined);
             return s.consume(bound | s.quarantined | self.pad_quarantine);
         }
         if let Some(mask) = self.appearance_input(s.pressed, s.pad) {
@@ -513,8 +516,6 @@ impl MenuSelection {
             && self.binding_pressed & MAPPER_DPAD_BUTTONS != 0;
         let bound = self.process_bindings(
             presets,
-            s.buttons,
-            s.pressed,
             (!s.editing
                 || dpad_gameplay
                 || released_navigation_dpad)

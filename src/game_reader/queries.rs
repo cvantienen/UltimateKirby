@@ -15,7 +15,9 @@ impl Query {
 
 struct Observations {
     queries: [super::recording::QueryObservation; CAPACITY],
+    #[cfg(test)]
     controllers: [super::recording::ControllerObservation; 8],
+    #[cfg(test)]
     controller_len: usize,
     len: usize,
     coverage: super::recording::Coverage,
@@ -26,8 +28,11 @@ struct Observations {
 thread_local! {
     static OBSERVATIONS: RefCell<Observations> = RefCell::new(Observations {
         queries: [super::recording::QueryObservation { object: 0, update: 0, captured: Instant::now(), query: 1, value_type: 4, args: [0; 5], value: 0 }; CAPACITY],
+        #[cfg(test)]
         controllers: [super::recording::ControllerObservation { detached: false, mapped_captured: None, index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
-        len: 0, controller_len: 0, coverage: super::recording::Coverage::default(),
+        #[cfg(test)]
+        controller_len: 0,
+        len: 0, coverage: super::recording::Coverage::default(),
         geometry: [super::recording::GeometryObservation {
             object: 0, update: 0, captured: Instant::now(), kind: 1, availability: 2,
             args: [0; 2], node: 0, floats: [0.; 11], ints: [0; 4],
@@ -51,7 +56,12 @@ pub(crate) fn finish(sample: super::sampling::MatchSample) {
     if !recording_enabled() { return; }
     OBSERVATIONS.with(|o| {
         let o = o.borrow();
-        super::recorder::enrich(sample, &o.queries[..o.len], &o.controllers[..o.controller_len],
+        // Live mapper packets have their own fence and pre/post timestamps.
+        #[cfg(not(test))]
+        let controllers = &[];
+        #[cfg(test)]
+        let controllers = &o.controllers[..o.controller_len];
+        super::recorder::enrich(sample, &o.queries[..o.len], controllers,
             o.coverage, &o.geometry[..o.geometry_len], o.geometry_coverage);
     });
 }
@@ -178,6 +188,7 @@ unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: Option<
         && current()
 }
 
+#[cfg(test)]
 pub(crate) fn controller(index: i32, physical: Option<super::recording::ControllerState>, mapped: Option<super::recording::ControllerState>, current: bool) {
     if !collecting_recording() { return; }
     if !(0..8).contains(&index) { dropped_controller(); return; }
@@ -208,6 +219,7 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
     });
 }
 
+#[cfg(test)]
 fn dropped_controller() {
     OBSERVATIONS.with(|o| {
         let mut o = o.borrow_mut();
@@ -420,7 +432,9 @@ pub(super) fn clear() {
     if collecting_recording() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
-            o.len = 0; o.controller_len = 0;
+            o.len = 0;
+            #[cfg(test)]
+            { o.controller_len = 0; }
             o.geometry_len = 0;
             o.geometry_coverage = super::recording::GeometryCoverage::default();
             o.coverage = super::recording::Coverage { scope: 1, ..Default::default() };
@@ -766,7 +780,6 @@ unsafe fn effective_stick_y(object: *mut native::Object) {
         || native::get_stick_y(object).to_bits() as u64);
 }
 
-#[cfg(test)]
 unsafe fn effective_command_flags(object: *mut native::Object, category: i32) {
     scalar(object, Query::EffectiveCommandFlags, arguments!(category), (-1_i32) as u64,
         || native::game_command_flags(object, category) as u64);
@@ -795,6 +808,7 @@ pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Optio
     Some(context.active_attacks != 0)
 }
 
+#[cfg(test)]
 integer_query!(link_node_object_id, LinkNodeObjectId, link_kind: i32);
 integer_query!(team_owner_id, TeamOwnerId);
 

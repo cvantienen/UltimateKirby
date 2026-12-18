@@ -242,59 +242,6 @@ impl Engine {
         None
     }
 
-    /// Only a usable immediate Up-B may replace an unaccepted automatic grab.
-    fn prefers_simple_up_b(
-        &self,
-        rules: &Resolved,
-        kind: i32,
-        c: GameplayContext,
-        readiness: [bool; 3],
-        targets: &[Option<Target>; 8],
-        follow: Option<Opponent>,
-    ) -> bool {
-        if self.plan.is_some() || !c.can_act || follow.is_some_and(|e| {
-            matches!(e.status, crate::fighters::native_states::status::CLIFF_CATCH_MOVE
-                ..=crate::fighters::native_states::status::CLIFF_WAIT)
-        }) {
-            return false;
-        }
-        let eligible = targets.map(|target| target.filter(|t| {
-            event(t.status).and_then(|event| rules.simple_sequence(event)).is_some_and(|sequence| {
-                Self::simple_rejection(kind, c, t, sequence).is_none()
-            })
-        }));
-        self.simple_candidate(rules, c, &eligible, readiness)
-            .is_some_and(|(_, sequence)| sequence.start_delay == 0 && starts_up_b(sequence))
-    }
-
-    /// Yield an uncommitted shield grab before R is delivered.
-    /// The caller clears cached grab output before sampling the reaction.
-    pub fn preempt_automatic_grab(
-        &self,
-        allowed: bool,
-        rules: &Resolved,
-        kind: i32,
-        c: GameplayContext,
-        readiness: [bool; 3],
-        targets: &[Option<Target>; 8],
-        follow: Option<Opponent>,
-        grab: &mut crate::policies::out_of_shield::OutOfShield,
-        ownership: &mut crate::shared::controller::action_owner::ActionOwnership,
-    ) -> bool {
-        use crate::shared::controller::action_owner::Owner;
-        let admitted = ownership.allows(Owner::RollRead);
-        if !allowed
-            || !grab.automatic_grab_pending()
-            || grab.grab_delivery_pending()
-            || !admitted
-            || !self.prefers_simple_up_b(rules, kind, c, readiness, targets, follow)
-        {
-            return false;
-        }
-        grab.cancel_pending();
-        true
-    }
-
     /// Samples an automatic simple reaction.
     pub fn sample_simple(
         &mut self,

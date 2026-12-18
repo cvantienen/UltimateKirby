@@ -21,7 +21,7 @@ pub(super) fn is_kirby(kind: i32) -> bool {
 /// Enables trip assistance only when it is not suspended, configured,
 /// and the fighter kind is Kirby.
 pub(super) fn trip_enabled(suspended: bool, enabled: bool, kind: i32) -> bool {
-    !suspended && enabled && is_kirby(kind)
+    !suspended && enabled && kirby_assist_core::fighters::kirby::supports_trip_followup(kind)
 }
 
 /// Admits trip watching for enabled side/down tilts or a queued follow-up.

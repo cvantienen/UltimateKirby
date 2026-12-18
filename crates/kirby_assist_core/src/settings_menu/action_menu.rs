@@ -79,8 +79,6 @@ impl MenuSelection {
                 MenuRow::RollRules
                     | MenuRow::GrabDodge
                     | MenuRow::OutOfShield
-                    | MenuRow::AutoGrab
-                    | MenuRow::ShieldBackup
             ) || self.row.slot().is_some()
             {
                 actions.push("Open rule list");
@@ -100,7 +98,7 @@ impl MenuSelection {
         match action {
             "Open rule list" => match self.row {
                 MenuRow::GrabDodge => "Go to grab dodge rules",
-                MenuRow::OutOfShield | MenuRow::AutoGrab | MenuRow::ShieldBackup => {
+                MenuRow::OutOfShield => {
                     "Go to shield rules"
                 }
                 _ => "Go to reaction rules",

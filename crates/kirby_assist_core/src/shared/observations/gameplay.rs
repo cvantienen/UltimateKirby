@@ -366,6 +366,8 @@ pub struct GameplayContext {
     pub ground_brake: Option<f32>,
     /// Largest mapped horizontal input below the observed native dash threshold.
     pub walk_stick: Option<f32>,
+    /// Scaled reach of the selected spacing opponent.
+    pub spacing_reach: Option<f32>,
     /// Facing uses its sign (+right/-left); position/velocity remain absolute
     /// world axes. Multiplying dx by facing asks if the target is in front.
     pub facing: f32,
@@ -404,6 +406,8 @@ pub struct GameplayContext {
     pub shield_stun_frames: Option<i32>,
     /// A currently observed incoming attack still requires shield protection.
     pub shield_threat: bool,
+    /// This response follows observed native shield damage.
+    pub shield_hit: bool,
     /// The ID of the attacker causing the shield stun, if applicable.
     pub shield_attacker: Option<u32>,
     /// Native hit infliction during Kirby's current assisted attack.

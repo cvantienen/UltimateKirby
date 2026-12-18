@@ -86,7 +86,9 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
     assert_eq!(ownership.select(true, &[intent(Owner::Spacing)]), Some(Owner::Spacing));
     let mut spacing = Spacing::default();
     let own = GameplayContext { gameplay: true, situation: situation::AIR, status: status::FALL,
-        facing: 1., can_air_attack: true, can_control: true, ..Default::default() };
+        facing: 1., can_air_attack: true, can_control: true,
+        air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.08, 1.5),
+        ..Default::default() };
     let enemy = Some(Opponent { id: 2, position: [10., 0.], vulnerable: true,
         vulnerable_in: Some(0.), actionable_in: Some(120.), attack_active: Some(false),
         ..Default::default() });
@@ -95,7 +97,7 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
     let attack = spacing.sample(1, true, config, own, enemy);
     assert!(attack.attack);
     assert_eq!(attack.controller.requested, MAPPER_A);
-    assert_eq!(attack.controller.stick, Some([-config.air_retreat_stick, 0.]));
+    assert_eq!(attack.controller.stick, None, "preserve physical aerial drift");
     spacing.mapped(1);
     let mut dodge = SpotDodge::default();
     let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
@@ -116,7 +118,7 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
         situation: situation::GROUND, status: status::WAIT, can_tilt: true,
         safe_ground: [true; 2], ..own }, enemy);
     assert!(!resumed.attack);
-    assert_eq!(resumed.controller.stick, Some([0.; 2]));
+    assert_eq!(resumed.controller.stick, None, "release attack without moving");
     spacing.mapped(4);
     assert!(spacing.sample(5, true, config, GameplayContext {
         situation: situation::GROUND, status: status::WAIT, can_tilt: true,
@@ -161,7 +163,7 @@ fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() 
 }
 
 #[test]
-fn duplicate_delivery_poll_is_neutral_until_native_dodge() {
+fn duplicate_delivery_poll_preserves_guard_until_native_progress() {
     use kirby_assist_core::policies::spot_dodge::{delivery_lookahead, Runtime};
     assert_eq!(delivery_lookahead(5., 2), 7.);
     assert_eq!(delivery_lookahead(6., 12), 8.);
@@ -170,11 +172,29 @@ fn duplicate_delivery_poll_is_neutral_until_native_dodge() {
     runtime.acknowledge_dodge(1, false, None, Some((1, target().id)));
     assert_eq!(runtime.output().requested, MAPPER_ZR);
     runtime.acknowledge_dodge(2, true, None, Some((2, target().id)));
-    assert_eq!(runtime.output().requested, 0);
-    assert_eq!(runtime.output().stick, Some([0.; 2]));
+    assert_eq!(runtime.output().requested, MAPPER_ZR);
+    assert_eq!(runtime.output().stick, Some([0., -1.]));
     assert!(!runtime.policy().unwrap().punish_pending());
     runtime.evaluate(|d| d.sample(true, Context { status: ESCAPE, ..context(1.) }, roster(target())));
     assert!(runtime.policy().unwrap().punish_pending());
+}
+
+#[test]
+fn new_grab_interrupts_a_pending_punish_only_when_it_can_be_dodged() {
+    let mut tool = SpotDodge::default();
+    tool.sample(true, context(1.), roster(target()));
+    tool.mapped_dodge(1, target().id);
+    tool.sample(true, Context { status: ESCAPE, ..context(2.) }, roster(target()));
+    assert!(tool.punish_pending());
+
+    let next = Target { id: 3, ..target() };
+    let unavailable = Context { can_spot_dodge: false, ..context(3.) };
+    assert_eq!(tool.sample(true, unavailable, roster(next)).requested, 0);
+    assert!(tool.punish_pending());
+    let out = tool.sample(true, context(4.), roster(next));
+    assert_eq!(out.requested, MAPPER_ZR);
+    assert_eq!(tool.target(), Some(next.id));
+    assert!(!tool.punish_pending());
 }
 
 #[test]
@@ -1088,7 +1108,7 @@ fn delivered_dodge_wait_has_a_mapper_budget_even_with_frozen_poses_and_never_rep
     for _ in 0..100 {
         tool.delivery_tick(1);
         let out = tool.sample(true, context(0.), roster(t));
-        assert_eq!(out.requested, 0);
+        assert_eq!(out.requested, MAPPER_ZR);
         assert_ne!(out.owned, 0);
     }
     for tick in 2..=25 {
@@ -1265,7 +1285,7 @@ fn runtime_held_defense_retains_request_but_full_preemption_clears_it() {
 }
 
 #[test]
-fn replay_recent_dodge_waits_for_imminent_grab() {
+fn replay_recent_dodge_retains_full_warning_for_new_grab() {
     let mut dodge = SpotDodge::default();
     let mut c = context(0.);
     assert_eq!(dodge.sample(true, c, roster(target())).requested, MAPPER_ZR);
@@ -1274,7 +1294,7 @@ fn replay_recent_dodge_waits_for_imminent_grab() {
     dodge.sample(true, c, roster(target()));
     dodge.cancel_response();
     let mut t = Target { id: 3, ..target() };
-    assert_eq!(dodge.sample(true, context(1.), roster(t)).owned, 0);
+    assert_eq!(dodge.sample(true, context(1.), roster(t)).requested, MAPPER_ZR);
     t.frame = 5.;
     assert_ne!(dodge.sample(true, context(2.), roster(t)).requested & MAPPER_ZR, 0);
 }

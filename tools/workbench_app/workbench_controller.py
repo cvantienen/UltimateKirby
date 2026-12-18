@@ -159,6 +159,11 @@ class Controller:
             diagnostic = data.get('diagnostic', False)
             label, feature = upload_switch.tool_paths.release_mode(diagnostic=diagnostic)
             mode = {'diagnostic': True} if diagnostic else {}
+            backup = data.get('backup', True)
+            if type(backup) is not bool:
+                raise ValueError('Backup must be a boolean')
+            if not backup:
+                mode['backup'] = False
             release = upload_switch.release_version(str(data.get('version', '')).strip())
             target = data.get('target', 'all')
             if target not in {'all', 'switch1', 'switch2'}:

@@ -1,5 +1,4 @@
-//! Shared ledge recognition and routing. The sole option catalog and every
-//! fighter-specific input schedule live in startup-loaded sequences.txt.
+//! Shared ledge recognition and routing for the selected fighter’s input sequences.
 //! No fighter recipe, move-start delay, hitbox window or retry engine lives here.
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 pub use crate::shared::native_input::ASSIST_BUTTONS;

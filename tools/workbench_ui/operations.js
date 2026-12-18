@@ -182,6 +182,7 @@ function settings() {
     ready: $("ready").checked,
     replace_fighters: $("replaceFighters").checked,
     replace_config: $("replaceConfig").checked,
+    backup: $("createBackup").checked,
     switch1_host: $("switch1Host").value,
     switch2_host: $("switch2Host").value,
     switch1_port: $("switch1Port").value,
@@ -246,7 +247,8 @@ async function run(action, extra = {}) {
             (selected.length
               ? "Then REPLACE from local sources: " +
                 selected.join(", ") +
-                ". Selected files are backed up; unselected files stay untouched. Legacy sequences are not migrated."
+                (request.backup ? ". Recovery copies are kept outside the project; " : ". NO recovery backups will be created; ") +
+                "unselected files stay untouched. Legacy sequences are not migrated."
               : "Configuration and menu files remain untouched."),
         )
       )

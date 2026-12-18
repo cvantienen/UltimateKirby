@@ -4,7 +4,7 @@ mod takeover_tests {
     use crate::shared::observations::gameplay::ControllerOutput;
 
     #[test]
-    fn idle_ledge_watch_has_no_reservation_but_acquired_tape_blocks_new_actions() {
+    fn reaction_outranks_idle_and_acquired_ledge() {
         let mut ownership = ActionOwnership::new();
         let reaction = Intent { owner: Owner::RollRead, present: true, committed: true };
         let ledge = Intent { owner: Owner::Ledge, present: false, committed: true };
@@ -13,9 +13,9 @@ mod takeover_tests {
         ownership.set_ledge_priority(true);
         ownership.set_counter_watch(true);
         let ledge = Intent { present: true, ..ledge };
-        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::Ledge));
+        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::RollRead));
         assert!(!ownership.allows(Owner::Counter));
-        assert!(!ownership.allows(Owner::OutOfShield));
+        assert!(ownership.allows(Owner::OutOfShield));
         assert!(ownership.allows(Owner::Safety));
     }
 
@@ -30,9 +30,9 @@ mod takeover_tests {
         assert!(!ownership.allows(Owner::Counter));
         ownership.release(Owner::OutOfShield);
         let counter = Intent { owner: Owner::Counter, present: true, committed: true };
-        assert_eq!(ownership.select(true, &[counter, grab]), Some(Owner::Counter));
+        assert_eq!(ownership.select(true, &[counter, grab]), Some(Owner::OutOfShield));
         ownership.set_counter_hold(true);
-        assert!(!ownership.allows(Owner::OutOfShield));
+        assert!(ownership.allows(Owner::OutOfShield));
         assert!(ownership.allows(Owner::Safety));
     }
 
@@ -48,11 +48,11 @@ mod takeover_tests {
         ownership.set_automatic_suspended(true);
         ownership.set_ledge_priority(true);
         let rules = ownership.rules();
-        assert!(!rules.admits(Owner::OptionRead));
+        assert!(rules.admits(Owner::OptionRead));
         assert!(ownership.allows(Owner::OptionRead));
         assert!(rules.allows(Owner::Safety, Some(Owner::RollRead)));
         assert!(ownership.allows(Owner::Safety));
-        assert!(!ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
+        assert!(ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
         ownership.set_counter_hold(true);
         let rules = ownership.rules();
         assert!(rules.allows(Owner::Safety, Some(Owner::Counter)));
@@ -62,12 +62,12 @@ mod takeover_tests {
     }
 
     #[test]
-    fn ledge_reservation_blocks_spacing_exception_but_counter_hold_overrides_it() {
+    fn ledge_and_counter_holds_preserve_grab_dodge() {
         let mut ownership = ActionOwnership::new();
         ownership.set_l_mode_hold(Some(Owner::Spacing));
         ownership.set_automatic_suspended(true);
         ownership.set_ledge_priority(true);
-        assert!(!ownership.allows(Owner::GrabDodge));
+        assert!(ownership.allows(Owner::GrabDodge));
         assert!(!ownership.allows(Owner::Spacing));
         assert!(ownership.allows(Owner::Safety));
         ownership.set_counter_hold(true);
@@ -75,10 +75,10 @@ mod takeover_tests {
         assert!(ownership.allows(Owner::Counter));
         assert!(ownership.allows(Owner::Safety));
         ownership.set_counter_hold(false);
-        assert!(!ownership.allows(Owner::GrabDodge));
+        assert!(ownership.allows(Owner::GrabDodge));
         ownership.set_l_mode_hold(Some(Owner::Ledge));
         assert!(ownership.allows(Owner::Ledge));
-        assert!(!ownership.allows(Owner::OptionRead));
+        assert!(ownership.allows(Owner::OptionRead));
     }
 
     #[test]
@@ -132,7 +132,7 @@ mod takeover_tests {
             ledge_priority: true,
             ..rules
         };
-        assert!(!ledge.allows(Owner::OptionRead, Some(Owner::Spacing)));
+        assert!(ledge.allows(Owner::OptionRead, Some(Owner::Spacing)));
         assert!(ledge.allows(Owner::Defense, Some(Owner::Spacing)));
     }
 
@@ -170,7 +170,7 @@ mod takeover_tests {
         assert!(ownership.allows(Owner::GrabDodge));
         ownership.set_counter_hold(false);
         ownership.set_l_mode_hold(Some(Owner::Ledge));
-        assert!(!ownership.allows(Owner::GrabDodge));
+        assert!(ownership.allows(Owner::GrabDodge));
     }
 
     #[test]
@@ -233,7 +233,7 @@ mod takeover_tests {
         );
         ownership.set_counter_hold(false);
         ownership.set_automatic_suspended(true);
-        assert!(!ownership.allows(Owner::GrabDodge));
+        assert!(ownership.allows(Owner::GrabDodge));
     }
 
     #[test]

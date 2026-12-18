@@ -186,17 +186,6 @@ pub mod button_bindings {
                 _ => Self::Normal,
             }
         }
-        pub fn template_offset(self) -> usize {
-            match self {
-                Self::Normal => 0,
-                Self::LedgeAssist => 2,
-                Self::TurboTeabag => 3,
-                Self::LedgeTrump => 4,
-                Self::Counter => 6,
-                Self::CounterToggle => 8,
-                Self::LModeSwap => 5,
-            }
-        }
         /// Returns the selected menu index for a visible button built-in.
         pub fn visible_template_offset(self) -> Option<usize> {
             match self {

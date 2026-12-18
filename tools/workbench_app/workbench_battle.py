@@ -16,6 +16,8 @@ import threading
 from types import SimpleNamespace
 
 MAX_BYTES = 24 * 1024 * 1024
+# Up to 100,000 retained records, each a u32 and separator or a fallback marker.
+MAX_REPORT_BYTES = 8192 + 100_000 * 11
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
 REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated'}
@@ -201,6 +203,11 @@ def capture_extension(reader, row, version, recording_generation):
             raise ValueError(f'Unknown version {version} capture TLV kind')
         if kind in (1, 2, 5) and not (kind == 2 and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
             raise ValueError('Invalid capture observation provenance')
+    # A failed or contended enrichment can leave only loss TLVs on a valid
+    # base record. Do not fabricate coverage or relax checks for data TLVs.
+    if (row['losses'] and not (row['queries'] or row['controllers'] or row['geometry'])
+            and row['capture_coverage'] is None and row['geometry_coverage'] is None):
+        return
     if row['capture_coverage'] is None:
         raise ValueError('Missing capture coverage')
     if version >= 6 and row['geometry_coverage'] is None:
@@ -307,6 +314,7 @@ def decode(data, vocabulary=None):
     if not 0 <= header['count'] <= min(header['record_limit'], 100_000) or header['duration_us'] > 2**53 - 1:
         raise ValueError('Battle log record count or duration exceeds supported limits')
     records, events, previous = [], [], {}
+    observed_stocks = {}
     offset, last_time, last_update, retained_time = 128, -1, -1, -1
     for index in range(header['count']):
         if offset + 4 > len(data):
@@ -370,6 +378,7 @@ def decode(data, vocabulary=None):
             raise ValueError('Unexpected bytes in battle record')
         current = {f['id']: f for f in row['fighters']}
         if index and (elapsed - last_time >= 250_000 or update > last_update + 1):
+            observed_stocks.clear()
             events.append({'index': index, 'time_us': elapsed, 'type': 'gap', 'text': 'Observation gap or omitted callbacks; no movement or hit attribution inferred'})
         elif index:
             for identity, f in current.items():
@@ -382,8 +391,17 @@ def decode(data, vocabulary=None):
                     event('status', f"{old['status_name']} → {f['status_name']}")
                 if f['situation'] != -1 and old['situation'] != -1 and f['damage'] > old['damage'] + 0.01:
                     event('damage', f"Damage +{f['damage'] - old['damage']:.1f}% → {f['damage']:.1f}% (attacker unknown)")
-                if 'stocks' in f and 'stocks' in old and int(f['stocks']) < int(old['stocks']):
-                    event('stock', f"Stock count {old['stocks']} → {f['stocks']}")
+                prior = observed_stocks.get((identity, f['slot'], f['kind']))
+                if 'stocks' in f and prior is not None and int(f['stocks']) < int(prior):
+                    event('stock', f"Stock count {prior} → {f['stocks']}")
+        # Keep the last observed count only across consecutive identity-only
+        # samples. Report the new count when first observed, never backdate it.
+        observed_stocks = {
+            key: f.get('stocks', observed_stocks.get(key))
+            for f in current.values()
+            if 'stocks' in f or not f['combat_state_available']
+            for key in [(f['id'], f['slot'], f['kind'])]
+        }
         row['captured_state_sha256'] = captured_state_checksum(row)
         records.append(row)
         previous, last_time, last_update = current, elapsed, update
@@ -548,10 +566,14 @@ def atomic_write(path, data):
 def quality_report(raw, summary):
     # The writer publishes the companion report before the binary. Check the
     # shared counters before attributing the extra diagnostics to this match.
+    if len(raw) > MAX_REPORT_BYTES:
+        raise ValueError('Oversized quality report')
     fields = {}
     for line in raw.decode('ascii').splitlines():
         key, sep, value = line.partition('=')
-        if not sep or not re.fullmatch(r'[a-z_]+', key) or key in fields or len(value) > 100:
+        if not sep or not re.fullmatch(r'[a-z_]+', key) or key in fields:
+            raise ValueError('Invalid quality report')
+        if key != 'global_counter_by_record' and len(value) > 100:
             raise ValueError('Invalid quality report')
         fields[key] = value
     for key, field in [('generation', 'generation'), ('retained_observations', 'count'),
@@ -563,6 +585,29 @@ def quality_report(raw, summary):
         raise ValueError('Quality report finish does not match')
     if 'authoritative_result' in fields and fields['authoritative_result'] != str(summary['winner_entries'] is not None).lower():
         raise ValueError('Quality report match result does not match')
+    index = fields.get('global_counter_by_record')
+    if len(raw) - len(index or '') > 8192:
+        raise ValueError('Oversized quality metadata')
+    if index is not None:
+        count = summary['count']
+        if index.count(',') + bool(index) != count:
+            raise ValueError('Wrong number of counter entries')
+        fallback = skipped = 0
+        previous = None
+        for token in index.split(',') if index else ():
+            if token == '-':
+                fallback += 1
+                previous = None
+                continue
+            if not token.isdecimal() or len(token) > 10 or int(token) > 0xffffffff:
+                raise ValueError('Invalid global counter')
+            current = int(token)
+            if previous is not None:
+                skipped += max(0, ((current - previous) & 0xffffffff) - 1)
+            previous = current
+        for key, expected in [('fallback_records', fallback), ('global_counter_skipped', skipped)]:
+            if key in fields and fields[key] != str(expected):
+                raise ValueError('Inconsistent global counter summary')
     return fields
 
 
@@ -594,7 +639,7 @@ class BattleLogs:
             return {}
         try:
             with sidecar.open('rb') as stream:
-                entry = json.loads(stream.read(65537))
+                entry = json.loads(stream.read(MAX_REPORT_BYTES + 65536))
             if (isinstance(entry, dict) and entry.get('id') == path.stem
                     and isinstance(entry.get('sources'), list)
                     and all(isinstance(source, dict) and isinstance(source.get('name'), str)
@@ -731,8 +776,10 @@ class BattleLogs:
             content = data.get('content')
             report = data.get('report')
             if report is not None:
-                if not isinstance(report, str) or len(report) > 8192:
-                    raise ValueError('Invalid quality report or size exceeds 8 KiB')
+                if not isinstance(report, str) or len(report) > MAX_REPORT_BYTES:
+                    raise ValueError('Invalid or oversized quality report')
+                if len(report) > 8192 and 'global_counter_by_record=' not in report:
+                    raise ValueError('Quality metadata exceeds 8 KiB')
                 report = report.encode('utf-8')
             if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
                 raise ValueError('Battle log import exceeds 24 MiB')
@@ -793,7 +840,7 @@ class BattleLogs:
             if data.get('include_report') is True:
                 report = bytearray()
                 def receive_report(block):
-                    if len(report) + len(block) > 8192:
+                    if len(report) + len(block) > MAX_REPORT_BYTES:
                         raise ValueError('Oversized quality report')
                     report.extend(block)
                 try:

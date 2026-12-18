@@ -824,3 +824,59 @@ def test_local_report_import_and_missing_quality_fields(tmp_path):
     assert result['summary']['quality']['generation'] == '7'
     with pytest.raises(ValueError, match='8 KiB'):
         logs.perform({**request, 'report': 'x' * 8193})
+
+
+def test_counter_report_round_trip_across_large_catalog_and_ftp(tmp_path):
+    count = 6500
+    raw = recording(samples=count, inputs=False)
+    counters = ','.join(['4294967295', '1', '-'] + [str(1000000000 + i) for i in range(count - 3)])
+    report = (f'generation=7\nretained_observations={count}\nomitted_observations=0\ncapture_gaps=0\n'
+              f'gap_microseconds=0\nbuffer_full_drops=0\nglobal_counter_skipped=1\n'
+              f'global_counter_by_record={counters}\nfallback_records=1\n')
+    assert len(report) > 65536
+
+    class FTP:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cwd(self, path): pass
+        def retrbinary(self, command, receive):
+            data = report.encode() if command.endswith('.quality.txt') else raw
+            for offset in range(0, len(data), 8192):
+                receive(data[offset:offset + 8192])
+
+    with patch('sequence_transfer.connect', return_value=FTP()):
+        remote = BattleLogs(app(tmp_path / 'remote', False)).perform(
+            dict(operation='download', target='switch2', name='test.bin', include_report=True))
+    assert remote['summary']['quality']['global_counter_by_record'] == counters
+    logs = BattleLogs(app(tmp_path))
+    result = logs.perform(dict(operation='import', content=base64.b64encode(raw).decode(), report=report))
+    identity = result['id']
+    assert result['summary']['quality']['global_counter_by_record'] == counters
+    reopened = BattleLogs(app(tmp_path))
+    assert reopened.library()['logs'][0]['has_report']
+    assert reopened.get(identity)['summary']['quality']['global_counter_by_record'] == counters
+
+
+@pytest.mark.parametrize('ticks', ['12,13', '12,-,4294967296', '12,-1,13', '12,,13', '0,1,2,3'])
+def test_invalid_counter_index_keeps_binary_without_report(tmp_path, ticks):
+    logs = BattleLogs(app(tmp_path))
+    report = ('generation=7\nretained_observations=3\nomitted_observations=0\ncapture_gaps=0\n'
+              f'gap_microseconds=0\nbuffer_full_drops=0\nglobal_counter_by_record={ticks}\n')
+    result = logs.archive(recording(), report=report.encode())
+    assert 'quality' not in result['summary']
+    assert result['summary']['count'] == 3
+
+
+@pytest.mark.parametrize('situation,gap,expected', [(-1, False, [2]), (-1, True, []), (0, False, [])])
+def test_stock_change_after_identity_only_sample(situation, gap, expected):
+    data = bytearray(recording(inputs=False, gap=gap))
+    second = 128 + struct.unpack_from('<I', data, 128)[0]
+    fighter = second + 45
+    struct.pack_into('<i', data, fighter + 24, situation)
+    struct.pack_into('<H', data, fighter + 72, 63)  # Only stock count is missing.
+    del data[fighter + 110:fighter + 118]
+    struct.pack_into('<I', data, second, struct.unpack_from('<I', data, second)[0] - 8)
+    struct.pack_into('<Q', data, 48, len(data))
+    parsed = decode(data)
+    assert 'stocks' not in parsed['records'][1]['fighters'][0]
+    assert [e['index'] for e in parsed['events'] if e['type'] == 'stock'] == expected

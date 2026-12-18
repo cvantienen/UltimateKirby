@@ -34,7 +34,7 @@ def lan_endpoint(host, port):
 
 def load_routes(project):
     root = Path(os.environ.get("KIRBY_ASSIST_FROZEN_ROOT", project))
-    state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", root / ".mod-workbench")).expanduser()
+    state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", root.parent / (root.name + "-workbench-state"))).expanduser()
     try:
         preferences = json.loads((state / "preferences.json").read_text(encoding="utf-8"))
     except FileNotFoundError:

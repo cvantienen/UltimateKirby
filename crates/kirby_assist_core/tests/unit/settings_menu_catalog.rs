@@ -353,3 +353,49 @@ fn deleting_only_saved_custom_restores_an_empty_reusable_template() {
     tap(&mut m, &p, MENU_STICK_CLICK);
     assert!(m.recipe_editing);
 }
+
+#[test]
+fn removing_a_button_recipe_never_binds_an_unrelated_action() {
+    let p = MenuPresets::EMPTY;
+    for slot in PresetSlot::BUTTONS {
+        let mut m = MenuSelection::new(&p);
+        let original = m.choices[slot as usize];
+        let index = slot.templates();
+        m.catalog_mut().drafts.insert((slot as usize, index), catalog::Draft {
+            id: "saved".into(),
+            sequence: editor::RecipeEditor::custom(),
+            ..Default::default()
+        });
+        m.choices[slot as usize] = index;
+        m.complete_recipe_deletion(&p, slot, index);
+        assert_eq!(m.choices[slot as usize], original, "{slot:?}");
+        m.refresh_native_bindings(&p);
+        assert_eq!(m.builtin_consumed & slot.button() != 0, slot == PresetSlot::R3);
+    }
+}
+
+#[test]
+fn reloading_saved_templates_keeps_one_editable_choice_per_file_id() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    let saved = FileCatalog::parse_toml(
+        "[yoshi.neutral.menu_custom]\nstart_delay=0\nactions='a'\n\
+         [yoshi.x.menu_custom]\nstart_delay=0\nactions='b'\n\
+         [yoshi.x.universal_b_reverse]\nstart_delay=0\nactions='wait:4'\n",
+    ).unwrap();
+    m.load_saved_recipes(&p, &saved, 5);
+    for (slot, id) in [
+        (PresetSlot::Neutral, "menu_custom"),
+        (PresetSlot::X, "menu_custom"),
+        (PresetSlot::X, "universal_b_reverse"),
+    ] {
+        let indices: Vec<_> = m.all_choices(&p, slot)
+            .filter(|&i| m.choice_labels(&p, slot, i).unwrap().0 == id)
+            .collect();
+        assert_eq!(indices.len(), 1, "{slot:?} {id}");
+        let choice = m.choice(&p, slot, indices[0]).unwrap();
+        assert!(!choice.allow_new);
+        assert_eq!(Some(choice.sequence), saved.find(5, slot, id));
+    }
+    assert_eq!(m.choices[PresetSlot::X as usize], PresetSlot::X.default_index(0));
+}

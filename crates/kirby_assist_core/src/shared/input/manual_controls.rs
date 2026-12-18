@@ -3,8 +3,7 @@
 //! The caller captures physical input first and restores native memory after
 //! mapping; this module only proposes a trace and left-stick position.
 //!
-//! Reading order: `DpadReservation` consumes reserved physical triggers,
-//! `TurboState` proposes its movement, then `ManualOverlay::apply_controls`
+//! Menu bindings reserve physical triggers before `ManualOverlay::apply_controls`
 //! combines one chosen stick proposal with button ownership. A button mask
 //! names several buttons at once; `owned` includes intentional releases.
 use crate::fighters::native_states::{situation, status};
@@ -80,7 +79,6 @@ mod assist_handoff {
     pub struct AssistGuardHandoff {
         blocked: u32,
         previous: Option<u32>,
-        protected: u32,
     }
     impl AssistGuardHandoff {
         /// Constructs a new value with the type’s initial state.
@@ -88,7 +86,6 @@ mod assist_handoff {
             Self {
                 blocked: 0,
                 previous: None,
-                protected: 0,
             }
         }
         /// Updates the toggle state from the current button sample and match state.
@@ -102,22 +99,16 @@ mod assist_handoff {
         ) -> u32 {
             // A real release immediately rearms the physical button. A fresh press
             // is an intentional manual command, not an old hold to resurrect.
-            let pressed = self.previous.map_or(0, |old| human.held & !old);
+            let pressed = self.previous.map_or(human.pressed, |old| human.held & !old);
             self.previous = Some(human.held);
             self.blocked &= human.held & guards & !pressed;
-            if !active {
-                self.blocked |= self.protected & human.held & guards & !pressed;
-            }
             // Only an actually SUPPRESSED human guard needs release-to-rearm.
             // Direct shield grab/Up-B explicitly keeps guard; quarantining that
             // unchanged hold after a failed request drops a perfectly valid shield.
-            self.protected = if active {
-                human.held & guards & owned & !requested & !pressed
-            } else {
-                0
-            };
-            self.blocked &= !(requested & guards);
-            self.blocked |= self.protected;
+            if active {
+                self.blocked |= human.held & guards & owned & !pressed;
+            }
+            self.blocked &= !requested;
             self.blocked
         }
     }
@@ -235,32 +226,6 @@ pub fn stop_walk_at_ledge(
     stick
 }
 
-/// A diagonal press can include Up even when the intended trigger is Left/Right.
-/// Quarantine all D-pad bits involved in a macro press until their release, so
-/// a diagonal or its release cannot turn into a different taunt.
-#[derive(Default)]
-pub struct DpadReservation {
-    quarantined: u32,
-}
-impl DpadReservation {
-    /// Updates the toggle state from the current button sample and match state.
-    pub fn sample(&mut self, enabled: u32, physical: u32, gameplay: bool) -> u32 {
-        if !gameplay || enabled == 0 {
-            *self = Self::default();
-            return 0;
-        }
-        if physical & enabled != 0 {
-            self.quarantined |= physical & crate::shared::native_input::MAPPER_DPAD_BUTTONS;
-        }
-        // Include the old quarantine BEFORE dropping released bits: this poll
-        // must swallow the release edge too. Enabled triggers stay reserved even
-        // while the fighter is too busy to execute the corresponding macro.
-        let consumed = enabled | self.quarantined;
-        self.quarantined &= physical;
-        consumed
-    }
-}
-
 /// Runtime Smash data carried by `TurboSettings`.
 #[derive(Clone, Copy, Debug)]
 pub struct TurboSettings {
@@ -322,7 +287,7 @@ impl DashPivotAssist {
         if situation != situation::GROUND
             || stopped
             || !(status::WAIT..=status::TURN_RUN).contains(&status)
-            || !physical_stick.iter().all(|v| v.is_finite())
+            || !physical_stick.iter().all(|v| (-1.0..=1.0).contains(v))
             || physical_stick[1].abs() > 0.3
             || physical_stick[0].abs() < 0.1
         {
@@ -377,20 +342,11 @@ impl DashPivotAssist {
         if status == status::DASH && direction != 0 {
             self.dash_walk_direction = direction;
         }
-        let gentle_direction = if (0.1..0.8).contains(&x) {
-            1
-        } else if (-0.8..-0.1).contains(&x) {
-            -1
-        } else {
-            0
-        };
-        let dash_walking = self.dash_walk_direction != 0
-            && gentle_direction == self.dash_walk_direction
-            && (status::WAIT..=status::TURN_RUN).contains(&status);
-        if x.abs() < 0.1
-            || direction != 0 && direction != self.dash_walk_direction
-            || gentle_direction != 0 && gentle_direction != self.dash_walk_direction
-        {
+        // Full deflection starts at |x| = 0.8 on either side. The early
+        // return above already excludes neutral and invalid samples.
+        let same_side = x * f32::from(self.dash_walk_direction) > 0.;
+        let dash_walking = direction == 0 && same_side;
+        if !same_side {
             self.dash_walk_direction = 0;
         }
         if direction != 0 {
@@ -488,13 +444,47 @@ pub struct ManualFrame {
     pub stick: [f32; 2],
     pub owned_buttons: u32,
 }
-/// Runtime Smash data carried by `ManualOverlay`.
+impl ManualFrame {
+    /// Exclude recipe inputs and menu-reserved buttons from player jump intent.
+    pub fn manual_jump(&self) -> bool {
+        self.buttons.held & !self.owned_buttons & crate::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0
+    }
+}
+
+/// Shared controller history across manual and automatic input.
 #[derive(Default)]
 pub struct ManualOverlay {
     buttons: MapperButtonOverlay,
+    last_requested: u32,
+    guard_handoff: AssistGuardHandoff,
     had_stick_override: bool,
 }
 impl ManualOverlay {
+    /// Do not turn an old held shield into a new dodge when automation releases it.
+    pub fn apply_for_owner(
+        &mut self,
+        owner: Option<crate::shared::controller::action_owner::Owner>,
+        human: ButtonTrace,
+        physical_stick: [f32; 2],
+        consumed: u32,
+        output: crate::shared::observations::gameplay::ControllerOutput,
+    ) -> ManualFrame {
+        use crate::shared::controller::{action_owner::Owner, mode_rules::ModeRules};
+        use crate::shared::native_input::{SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
+        let tech = owner == Some(Owner::Safety);
+        let blocked = self.guard_handoff.sample(
+            tech || owner.is_some_and(ModeRules::automatic),
+            human,
+            SEQUENCE_GUARD_INPUTS,
+            if tech { output.owned } else { output.owned & SEQUENCE_GUARD_BUTTONS },
+            output.requested,
+        );
+        self.apply_controls(
+            human, physical_stick, TurboOutput { stick: output.stick }, consumed,
+            output.requested, output.owned | blocked,
+        )
+    }
+
     /// Applies the supplied configuration or action.
     pub fn apply(
         &mut self,
@@ -516,6 +506,7 @@ impl ManualOverlay {
         requested_buttons: u32,
         owned_buttons: u32,
     ) -> ManualFrame {
+        let previous_request = std::mem::replace(&mut self.last_requested, requested_buttons);
         // Invalid proposals relinquish stick ownership, including its prior
         // direction history, without dropping an independent button request.
         let output = TurboOutput {
@@ -578,10 +569,10 @@ impl ManualOverlay {
         ManualFrame {
             // Menu controls can share buttons with a configured recipe. Physical
             // menu presses were filtered above; retain explicitly owned macro
-            // press/release history rather than erasing the generated input.
+            // presses and their final release even when ownership ended this poll.
             buttons: remove_consumed(
                 self.buttons.apply_raw(human, requested, owned),
-                consumed & !owned_buttons,
+                consumed & !(owned_buttons | previous_request),
             ),
             stick: output.stick.unwrap_or(physical_stick),
             owned_buttons: affected,

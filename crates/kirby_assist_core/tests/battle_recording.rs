@@ -905,7 +905,8 @@ fn v4_rejects_bad_provenance_and_type_before_mutating_packet() {
 #[test]
 fn v4_rejects_nonfinite_channels_and_preserves_omissions_after_truncation() {
     use recording::{ControllerObservation, ControllerState, Coverage, QueryObservation};
-    let now = Instant::now();
+    // The valid query below is 13 µs after this sample, even on a fast host.
+    let now = Instant::now() - Duration::from_micros(13);
     let sample = sample(now);
     let mut recording = RecordingBuffer::new(2048, 10).unwrap();
     recording.begin(sample.generation, now).unwrap();
@@ -1182,4 +1183,59 @@ fn geometry_details_are_bounded_provenanced_and_atomically_encoded() {
     assert_eq!(u32_at(packet, detail_offset + 6), 71);
     assert_eq!(u16_at(packet, detail_offset + 118), 6);
     assert_eq!(u32_at(packet, detail_offset + 124), 2);
+}
+
+#[test]
+fn workbench_accepts_loss_only_record_when_enrichment_was_skipped() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let now = Instant::now();
+    let first = sample(now);
+    let mut buffer = RecordingBuffer::new(4096, 2).unwrap();
+    buffer.begin(first.generation, now).unwrap();
+    buffer.append(&first).unwrap();
+    buffer.sample_loss(&first, recording::LossReason::Contention, 1,
+        Some((first.update, first.update)), false, 0, 0);
+    let second = MatchSample { update: first.update + 1, ..first };
+    buffer.append(&second).unwrap();
+    buffer.attach_observations(second.generation, second.update, &[], &[], Default::default()).unwrap();
+    buffer.finish(EndReason::Ended).unwrap();
+    let script = r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
+from workbench_battle import decode
+parsed = decode(sys.stdin.buffer.read())
+first, second = parsed['records']
+assert first['losses'][0]['reason'] == 1
+assert first['capture_coverage'] is None and first['geometry_coverage'] is None
+assert second['capture_coverage'] is not None
+assert parsed['summary']['coverage']['capture_records'] == 1
+"#;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut child = Command::new("python3").arg("-B").arg("-c").arg(script).arg(root)
+        .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn effective_input_selectors_must_be_decodable_before_attachment() {
+    let now = Instant::now();
+    let first = sample(now);
+    let mut buffer = RecordingBuffer::new(4096, 1).unwrap();
+    buffer.begin(first.generation, now).unwrap();
+    buffer.append(&first).unwrap();
+    let original = buffer.as_bytes().to_vec();
+    for (query, selector) in [(42, 4), (43, 1), (44, 1), (45, 4)] {
+        let invalid = recording::QueryObservation {
+            object: first.local, update: first.update, captured: now, query,
+            value_type: recording::query_value_type(query).unwrap(),
+            args: [selector, 0, 0, 0, 0], value: 0,
+        };
+        assert!(matches!(buffer.attach_observations(first.generation, first.update,
+            &[invalid], &[], Default::default()), Err(RecordingError::InvalidObservation)));
+        assert_eq!(buffer.as_bytes(), original);
+    }
 }

@@ -111,6 +111,15 @@ class HistoryAndLauncherTests(unittest.TestCase):
             row = app.history.rows()[-1]
             self.assertEqual(len(row["result"]["artifacts"]), 1)
             self.assertEqual(row["status"], "success")
+            self.assertFalse((app.history.directory / 'artifacts').exists())
+            with patch.object(workbench, 'version', return_value='2.2.2'), \
+                 patch.object(workbench.upload_switch, 'selected_source', return_value=release), \
+                 patch.object(workbench, 'command', return_value={'exit_code': 0}) as run, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                app.build_release('', backup=False)
+                self.assertIn('--no-backup', run.call_args.args[0])
+                app.upload_release('2.2.2', [app.targets()[0]], backup=False)
+                self.assertIn('--no-backup', run.call_args.args[0])
 
     def test_diagnostic_build_and_upload_are_explicit_and_history_labeled(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:

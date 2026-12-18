@@ -228,7 +228,7 @@ pub mod action_owner {
         }
 
         /// An unsubmitted spacing attack may yield. Always finish a delivered
-        /// attack's release without taking over movement.
+        /// attack's release even if manual attack input arrives.
         pub fn spacing_requested(
             manual_attack: bool,
             output: crate::policies::auto_spacing::Output,
@@ -286,9 +286,6 @@ pub mod action_owner {
         /// Current committed owner; preparation with no committed input is None.
         pub fn current_owner(&self) -> Option<Owner> {
             self.locked
-        }
-        pub fn automatic_active(&self) -> bool {
-            self.locked.is_some_and(ModeRules::automatic)
         }
         /// Observe fresh physical intent continuously, but freeze the automatic
         /// admission/movement view for the lifetime of the committed owner. Explicit
@@ -460,17 +457,17 @@ pub mod mode_rules {
         use Owner::*;
         let (priority, activation, exclusive_output, ledge_compatible, capability) = match owner {
             Safety      => (17, PassiveOrExplicit, true , true,  None),
-            GrabDodge   => (16, Automatic,         true,  false, None),
-            Counter     => (15, HeldCounter,       true,  false, Some(Capability::MeleeCounter)),
-            Reflect     => (14, Automatic,         true,  false, Some(Capability::ProjectileReflector)),
-            OutOfShield => (13, Automatic,         true,  false, None),
-            Defense     => (if incoming { 12 } else { 6 }, PassiveOrExplicit, false, true, None),
-            OptionRead  => (10, Automatic,         true,  false, None),
-            RollRead    => ( 9, Automatic,         true,  false, None),
+            GrabDodge   => (16, Automatic,         true,  true,  None),
+            OutOfShield => (15, Automatic,         true,  true,  None),
+            OptionRead  => (14, Automatic,         true,  true,  None),
+            RollRead    => (13, Automatic,         true,  true,  None),
+            Counter     => (12, HeldCounter,       true,  false, Some(Capability::MeleeCounter)),
+            Reflect     => (11, Automatic,         true,  false, Some(Capability::ProjectileReflector)),
+            Defense     => (if incoming { 10 } else { 6 }, PassiveOrExplicit, false, true, None),
             Trip        => ( 8, Automatic,         true,  false, Some(Capability::TripFollowup)),
             Fair        => ( 7, Automatic,         true,  false, Some(Capability::FairFollowup)),
             Trump       => ( 5, PassiveOrExplicit, true,  false, None),
-            Ledge       => (if ledge_reserved { 11 } else { 4 }, PassiveOrExplicit, true, true, None),
+            Ledge       => (if ledge_reserved { 9 } else { 4 }, PassiveOrExplicit, true, true, None),
             Spacing     => ( 3, PassiveOrExplicit, false, false, None),
             Turbo       => ( 2, PassiveOrExplicit, false, true,  None),
             Posture     => ( 1, PassiveOrExplicit, false, true,  None),
@@ -584,21 +581,10 @@ pub mod mode_rules {
             }
         }
 
-        pub fn spacing_reaction(self, committed: Option<Owner>) -> bool {
-            self.spacing_held && committed == Some(Owner::RollRead)
-        }
-
         pub fn retain_suspended_counter(self, awaiting_receipt: bool) -> bool {
             self.counter_held || awaiting_receipt
         }
 
-        pub fn retain_suspended_out_of_shield(self) -> bool {
-            self.spacing_held && !self.counter_held
-        }
-
-        pub fn retain_suspended_dodge(self) -> bool {
-            (self.spacing_held || self.counter_held) && self.grab_dodge_enabled
-        }
     }
 
     impl ModeRules {
@@ -606,6 +592,12 @@ pub mod mode_rules {
         // must not displace the same response on the next controller poll.
         fn spacing_response(owner: Owner) -> bool {
             Self::automatic(owner) || owner == Owner::Defense
+        }
+
+        /// These responses keep watching during held modes and playback.
+        /// Their relative priority also governs interruption of an active response.
+        pub fn priority_response(owner: Owner) -> bool {
+            matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::OptionRead | Owner::RollRead)
         }
 
         pub fn automatic(owner: Owner) -> bool {
@@ -623,20 +615,21 @@ pub mod mode_rules {
             if self.awaiting_grab && !Self::permits_grab_wait(owner, None) {
                 return false;
             }
+            if Self::priority_response(owner) {
+                return true;
+            }
             if self.counter_held {
-                return matches!(owner, Owner::Safety | Owner::Counter | Owner::GrabDodge);
+                return matches!(owner, Owner::Safety | Owner::Counter);
             }
             if feature(owner).activation == Activation::HeldCounter {
                 return self.counter_watch && !self.ledge_priority && !self.automatic_suspended;
             }
-            (!self.automatic_suspended
-                || !Self::automatic(owner)
-                || self.spacing_held && matches!(owner, Owner::GrabDodge | Owner::OutOfShield))
+            (!self.automatic_suspended || !Self::automatic(owner))
                 && (!self.ledge_priority || feature(owner).ledge_compatible)
         }
 
-        /// A committed tape includes its neutral waits and release. Only
-        /// safety, interruptible spacing and the counter-to-dodge handoff cross it.
+        /// A committed tape includes its neutral waits and release. A new
+        /// priority response must outrank it. Native safety always wins.
         pub fn allows(self, owner: Owner, committed: Option<Owner>) -> bool {
             if owner == Owner::Safety || committed == Some(owner) {
                 return true;
@@ -646,17 +639,16 @@ pub mod mode_rules {
             }
             match committed {
                 None => true,
+                Some(active) if Self::priority_response(owner) =>
+                    self.selection_priority(owner) > self.selection_priority(active),
                 Some(Owner::Spacing) => self.spacing_held && Self::spacing_response(owner),
-                Some(Owner::Counter) => self.counter_held && owner == Owner::GrabDodge,
                 _ => false,
             }
         }
 
-        /// Only an observed cliff option may interrupt a general read. Never
-        /// break an outstanding native receipt or a defensive reservation.
+        /// An observed cliff option can displace ordinary assists only.
         pub fn ledge_displaces(owner: Owner) -> bool {
-            matches!(owner, Owner::Spacing | Owner::RollRead | Owner::OptionRead
-                | Owner::Trip | Owner::Fair | Owner::Trump)
+            matches!(owner, Owner::Spacing | Owner::Trip | Owner::Fair | Owner::Trump)
         }
 
         pub fn permits_grab_wait(owner: Owner, source: Option<Owner>) -> bool {
@@ -672,11 +664,12 @@ pub mod mode_rules {
             mode.is_some()
                 && Some(committed) != mode
                 && committed != Owner::Safety
+                && !Self::priority_response(committed)
                 && !(mode == Some(Owner::Spacing) && Self::spacing_response(committed))
         }
 
         pub fn counter_hold_displaces(held: bool, previous: bool, committed: Owner) -> bool {
-            held && !matches!(committed, Owner::Safety | Owner::Counter | Owner::GrabDodge)
+            held && !Self::priority_response(committed) && !matches!(committed, Owner::Safety | Owner::Counter)
                 || previous && committed == Owner::Counter && !held
         }
     }

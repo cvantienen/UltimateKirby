@@ -64,7 +64,9 @@ fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
 fn full_hop_does_not_inherit_native_mini_from_paired_buttons_or_history() {
     use kirby_assist_core::shared::native_input::MAPPER_Y;
     use kirby_assist_core::shared::native_input::MAPPER_ZL;
-    for requested in [MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_X | MAPPER_ZL] {
+    // Y is a grab alias, so it must clear stale jump flags.
+    assert_eq!(mapped_automatic_actions(MAPPED_JUMP | MAPPED_JUMP_MINI, MAPPER_Y), 0);
+    for requested in [MAPPER_X, MAPPER_ZL, MAPPER_X | MAPPER_ZL] {
         let jump = mapped_automatic_actions(MAPPED_JUMP | MAPPED_JUMP_MINI, requested);
         assert_eq!(mapped_short_hop(jump, false), MAPPED_JUMP);
         assert_eq!(mapped_short_hop(jump, true), MAPPED_JUMP | MAPPED_JUMP_MINI);

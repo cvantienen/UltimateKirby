@@ -1870,3 +1870,19 @@ fn rejected_counter_release_hands_back_control_without_repressing_special() {
     sample(&mut runtime, 8);
     assert_eq!(runtime.output().requested, MAPPER_B);
 }
+
+#[test]
+fn confirmed_counter_tracks_through_idle_hitstop_until_release() {
+    let mut runtime = Runtime::new();
+    let mut c = context();
+    runtime.evaluate(|policy| policy.sample(true, Some(config()), c, Some(threat(7))));
+    runtime.acknowledge(1, true, true, true, true);
+    c.animation.status = crate::fighters::native_states::status::SPECIAL_LW;
+    c.stopped = true;
+    runtime.evaluate(|policy| policy.sample(true, Some(config()), c, None));
+    runtime.idle_poll(true);
+    assert_eq!(runtime.output(), ControllerOutput::NONE);
+    assert_eq!(runtime.policy().confirmed_target(), Some(7));
+    runtime.idle_poll(false);
+    assert_eq!(runtime.policy().confirmed_target(), None);
+}

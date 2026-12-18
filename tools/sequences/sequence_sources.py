@@ -215,7 +215,7 @@ def main():
             plan = plan_breakdown(args.source, args.import_file.read_bytes())
             print(describe_breakdown(plan))
             if not args.dry_run:
-                backup = ROOT / '.sequence-sync-backups/source-imports' / secrets.token_hex(8)
+                backup = ROOT.parent / (ROOT.name + '-workbench-state') / 'source-imports' / secrets.token_hex(8)
                 replace_sources(args.source, plan['data'], backup, expected_files=plan['original_files'])
                 print(f'Imported TOML; backup: {backup}')
         else:

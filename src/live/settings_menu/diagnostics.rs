@@ -83,6 +83,8 @@ fn build_report(section: usize) -> LogReport {
         )
     } else if let Some(error) = status.capture_error {
         (error.to_owned(), palette::warning())
+    } else if status.recording && status.pending {
+        ("Recording match · Save queued".to_owned(), palette::action())
     } else if status.waiting_for_idle {
         ("Waiting for idle to save".to_owned(), palette::warning())
     } else if status.pending {
@@ -206,7 +208,7 @@ fn build_report(section: usize) -> LogReport {
                 );
                 add(
                     c"RAM limit",
-                    format!("{} MiB", q.capacity / 1_048_576),
+                    format!("{:.2} MiB", q.capacity as f64 / 1_048_576.0),
                     false,
                 );
                 let percent = q

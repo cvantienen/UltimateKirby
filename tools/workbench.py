@@ -275,10 +275,14 @@ class Workbench:
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
 
-    def build_release(self, cache, *, diagnostic=False):
-        """Build the explicitly selected mode and archive only successful outputs."""
+    def build_release(self, cache, *, diagnostic=False, backup=True):
+        """Build the selected mode and record output paths without duplicate snapshots."""
         label, feature = tool_paths.release_mode(diagnostic=diagnostic)
         argv = helper("build.py")
+        if type(backup) is not bool:
+            raise ValueError('Backup must be a boolean')
+        if not backup:
+            argv.append('--no-backup')
         if feature:
             argv.append("--" + feature)
         if cache:
@@ -289,7 +293,7 @@ class Workbench:
             result = self.execute(argv)
             mode = {"diagnostic": True} if diagnostic else {}
             folder = upload_switch.selected_source(built_version, **mode)
-            artifacts = [{"build": label, "source": str(path), **self.history.archive(path.read_bytes())}
+            artifacts = [{"build": label, "source": str(path), "bytes": path.stat().st_size}
                          for path in sorted(folder.iterdir()) if path.is_file() and not path.is_symlink()]
             return {**result, "artifacts": artifacts}
         self.history.perform("build", details, operation)
@@ -299,11 +303,13 @@ class Workbench:
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, config_parts=None, diagnostic=False):
+    def upload_release(self, release, targets, *, verify=False, config_parts=None, diagnostic=False, backup=True):
         """Verify plugins first, then replace explicitly selected configuration files."""
         label, feature = tool_paths.release_mode(diagnostic=diagnostic)
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
+        if type(backup) is not bool:
+            raise ValueError('Backup must be a boolean')
         if config_parts and (verify or not set(config_parts) <= {'fighters', 'config'}):
             raise ValueError('Configuration replacement requires an upload and valid selected parts')
         failures = []
@@ -313,6 +319,8 @@ class Workbench:
                 argv.append("--" + feature)
             if verify:
                 argv.append('--verify-only')
+            if not backup:
+                argv.append('--no-backup')
             if config_parts:
                 argv += ['--config-direction', 'repo-to-switch', '--confirm-config', '--smash-closed',
                          '--repo-config', str(sequence_sources.SOURCE.parent)]
@@ -431,13 +439,15 @@ def main():
         configured_state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", STATE)).expanduser().resolve()
         state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
         project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
+        if args.project and args.state_dir == STATE and 'KIRBY_ASSIST_STATE_DIR' not in os.environ:
+            state_dir = project.parent / (project.name + '-workbench-state')
         manifest = project / "Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/configs.toml").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
         if not tool_paths.helper_path(project / "tools", "build.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
-        if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
-            raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
+        if state_dir.is_relative_to(project):
+            raise RuntimeError("Keep Workbench state and recovery backups outside the project")
         PROJECT_ROOT = ROOT = project
         DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/configs.toml"
         workbench_history.ROOT = project

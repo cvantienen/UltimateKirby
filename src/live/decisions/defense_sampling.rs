@@ -8,13 +8,13 @@ pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collec
         && !state.combat.grab_handoff.pending()
         && !state.survival.oos.policy().grab_delivery_pending()
         && state.delivery.action_owner.allows(Owner::Spacing);
-    if let Some((config, context, target)) = c.spacing_observation.filter(|_| held) {
-        let physical = state.delivery.action_owner.physical_inputs();
-        if physical.spacing_attack_clear(context.status) {
-            state.combat.spacing.evaluate(tick, config, context, target);
-        } else {
-            state.combat.spacing.suspend_for_manual();
-        }
+    let physical = state.delivery.action_owner.physical_inputs();
+    if let Some((config, context, target)) = c.spacing_observation.filter(|(_, context, _)| {
+        held && physical.spacing_attack_clear(context.status)
+            && !(context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+                && state.combat.manual_jump_fence.pending())
+    }) {
+        state.combat.spacing.evaluate(tick, config, context, target);
     } else {
         if p.policy.spacing_held {
             state.combat.spacing.suspend_for_manual();
@@ -89,5 +89,8 @@ pub(super) fn sample_reflect(state: &mut State, p: &DecisionSnapshot, c: &Collec
             .evaluate(|reflector| reflector.sample(allowed, Some(configured), context, threat));
     } else {
         state.combat.reflector.missing_observation();
+    }
+    if !state.combat.reflector.policy().active() && state.combat.reflector.output().owned == 0 {
+        state.delivery.action_owner.release(Owner::Reflect);
     }
 }

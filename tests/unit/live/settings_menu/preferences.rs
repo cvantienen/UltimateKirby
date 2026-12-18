@@ -223,8 +223,33 @@ fn atomic_save_refuses_external_edits_after_merge() {
     let latest = "[settings]\nauto_tech=true\n";
     let text = kirby_assist_core::central_config::with_appearance(original, Appearance::default()).unwrap();
     std::fs::write(&path, latest).unwrap();
-    assert!(write_atomic(path.to_str().unwrap(), &text, original).unwrap_err().contains("changed"));
+    assert!(write_atomic(path.to_str().unwrap(), &text, Some(original)).unwrap_err().contains("changed"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), latest);
     assert!(!directory.join("configs.toml.tmp").exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn interrupted_appearance_write_preserves_gameplay_and_external_changes() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("kirby-appearance-recovery-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("configs.toml");
+    let name = path.to_str().unwrap();
+    let rollback = directory.join("configs.toml.menu.rollback");
+    let original = "[settings]\nauto_tech=false\n";
+    std::fs::write(&rollback, original).unwrap();
+    recover(name).unwrap();
+    assert_eq!(read_bounded(name).unwrap(), original);
+    std::fs::write(&rollback, "invalid [").unwrap();
+    recover(name).unwrap();
+    assert_eq!(read_bounded(name).unwrap(), original);
+    std::fs::remove_file(&path).unwrap();
+    assert!(save_value(name, Appearance::default()).is_err());
+    assert_eq!(std::fs::read_to_string(&rollback).unwrap(), "invalid [");
+    assert!(!path.exists());
+    std::fs::write(&path, "").unwrap();
+    assert!(write_atomic(name, original, None).is_err());
+    assert_eq!(read_bounded(name).unwrap(), "");
     std::fs::remove_dir_all(directory).unwrap();
 }

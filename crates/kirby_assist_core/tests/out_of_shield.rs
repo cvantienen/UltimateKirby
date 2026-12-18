@@ -297,7 +297,7 @@ fn native_actionable_dodge_cancel_can_start_without_waiting_for_idle() {
 }
 
 #[test]
-fn automatic_grab_dodge_does_not_hide_a_running_followup() {
+fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
     let r = rules("auto_grab_dodged", 12., "any", "hold:a:20");
     let mut s = spot_dodge::SpotDodge::default();
     let mut targets = [None; 8];
@@ -314,7 +314,7 @@ fn automatic_grab_dodge_does_not_hide_a_running_followup() {
         0
     );
     assert!(s.attack_hold());
-    targets[0] = Some(spot_dodge::Target { id: 3, ..grab() });
+    targets[0] = Some(spot_dodge::Target { id: 3, position: [100., 0.], ..grab() });
     assert_eq!(
         s.sample(true, dodge_context(0, 31.), targets).requested & MAPPER_ZR,
         0
@@ -324,7 +324,10 @@ fn automatic_grab_dodge_does_not_hide_a_running_followup() {
     );
     assert_ne!(old.requested & MAPPER_A, 0);
     assert!(s.attack_hold());
-    s.cancel_response();
+    targets[0] = Some(spot_dodge::Target { id: 3, ..grab() });
+    assert_eq!(s.sample(true, dodge_context(0, 32.), targets).requested, MAPPER_ZR);
+    assert!(!s.attack_hold());
+    assert_eq!(s.target(), Some(3));
     assert_eq!(
         s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 32.) },
             Some(enemy(4., 32.))
@@ -332,4 +335,32 @@ fn automatic_grab_dodge_does_not_hide_a_running_followup() {
         .owned,
         0
     );
+}
+
+#[test]
+fn one_shield_hit_admits_one_ready_response_and_does_not_rearm_on_held_guard() {
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let mut runtime = Runtime::new();
+    let ready = native(context(GUARD, 1.), true);
+    let stun = native(context(GUARD_DAMAGE, 0.), false);
+    assert!(!runtime.admit_hit(true, GUARD, ready));
+    assert!(runtime.admit_hit(true, GUARD_DAMAGE, stun));
+    assert!(runtime.admit_hit(true, GUARD_DAMAGE, ready));
+    assert!(!runtime.admit_hit(true, GUARD_DAMAGE, ready));
+    assert!(!runtime.admit_hit(true, GUARD, ready));
+    assert!(runtime.admit_hit(true, GUARD_DAMAGE, stun));
+    assert!(!runtime.admit_hit(false, GUARD, ready));
+    assert!(!runtime.admit_hit(true, GUARD, ready));
+}
+
+#[test]
+fn only_imminent_contacts_can_renew_automatic_shield() {
+    use kirby_assist_core::policies::autopilot_guard::IncomingAssessment::*;
+    assert!(!WarningOnly { source: Some(2), requires_guard: true }.imminent(1.));
+    assert!(!ObservedGeometry { source: Some(2), time: Some(0.), hit: false }.imminent(1.));
+    for time in [0., 1., 6.] {
+        assert!(!CatalogEstimate { source: Some(2), time: Some(time) }.imminent(1.));
+    }
+    assert!(ObservedGeometry { source: Some(2), time: Some(4.), hit: true }.imminent(1.));
 }

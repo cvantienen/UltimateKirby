@@ -295,25 +295,22 @@ def write_changes(plan, backup_root):
     if not files:
         return {'unchanged': True, **plan.details()}
     originals = {name: plan.originals[name] for name in files}
-    snapshot = Path(backup_root) / secrets.token_hex(12)
-    snapshot.mkdir(parents=True)
-    for name, raw in files.items():
-        write_generated(raw, snapshot / 'source' / name)
-    for name, original in originals.items():
-        if original is not None:
-            write_generated(original, snapshot / 'before' / name)
-            if (snapshot / 'before' / name).read_bytes() != original:
-                raise RuntimeError('Local backup verification failed')
+    snapshot = Path(backup_root) / secrets.token_hex(12) if backup_root is not None else None
+    if snapshot is not None:
+        snapshot.mkdir(parents=True)
+        for name, original in originals.items():
+            if original is not None:
+                write_generated(original, snapshot / 'before' / name)
+                if (snapshot / 'before' / name).read_bytes() != original:
+                    raise RuntimeError('Local backup verification failed')
     endpoint = plan.destination
     if endpoint.kind != 'local':
         with connect(endpoint) as ftp:
-            # Back up EVERY selected existing file before the first config overwrite.
+            # Recheck every selected file after the host recovery snapshot.
             for name, original in originals.items():
                 path = path_for(endpoint, name)
                 if remote_read(ftp, path) != original:
                     raise RuntimeError('Destination changed before backup: ' + name)
-                if original is not None:
-                    store_verified(ftp, path + '.workbench.bak', original)
             for name, original in originals.items():
                 if remote_read(ftp, path_for(endpoint, name)) != original:
                     raise RuntimeError('Destination changed during backup: ' + name)
@@ -334,4 +331,4 @@ def write_changes(plan, backup_root):
             write_generated(raw, path)
             if path.read_bytes() != raw:
                 raise RuntimeError('Local read-back failed; recovery copy: ' + str(snapshot))
-    return {'verified': True, 'backup': str(snapshot), **plan.details()}
+    return {'verified': True, 'backup': str(snapshot) if snapshot is not None else None, **plan.details()}

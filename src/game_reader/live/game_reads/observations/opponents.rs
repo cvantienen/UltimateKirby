@@ -320,8 +320,6 @@ pub(in super::super) unsafe fn combat_targets(
                 *slot = Some(TripTarget {
                     id,
                     status: reads.status_kind(enemy),
-                    previous_status: reads
-                        .previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
                     relative_position: [reads.pos_x(enemy) - own_x, reads.pos_y(enemy) - own_y],
                     grounded: reads.situation_kind(enemy) == kirby_assist_core::fighters::native_states::situation::GROUND,
                     // Victim-side last-attacker evidence corroborates HIT, but is not

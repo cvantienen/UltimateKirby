@@ -104,7 +104,6 @@ pub(super) fn is_predicate(action: Action) -> bool {
                 | Action::Chase { .. }
                 | Action::Approach { .. }
                 | Action::Drift { .. }
-                | Action::LedgePosition { .. }
         )
 }
 /// Predicates with no scheduled input boundary a observation gap could miss.
@@ -265,18 +264,6 @@ pub(super) fn ledge_goal(
     let goal = anchor[0] + side * offset;
     goal.is_finite().then_some(goal)
 }
-/// Gets the shield grab input result.
-pub(super) fn shield_grab_input(
-    status: i32,
-    out: ControllerOutput,
-    right: [f32; 2],
-) -> ControllerOutput {
-    if out.requested & SEQUENCE_GRAB_BUTTONS != 0 {
-        crate::policies::out_of_shield::direct_shield_input(status, out, right)
-    } else {
-        out
-    }
-}
 /// Checks whether shielding.
 pub(super) fn shielding(status: i32) -> bool {
     matches!(status, GUARD_ON | GUARD | GUARD_DAMAGE)
@@ -329,13 +316,10 @@ pub(super) fn buffers_after_shield_release(action: Action) -> bool {
 
 // Normalize only the copied input decision; never change native fighter status.
 pub(super) fn shield_input_status(ctx: GameplayContext) -> i32 {
-    if ctx.status == GUARD_DAMAGE
-        && !ctx.stopped
-        && ctx.shield_stun_frames.is_some_and(|frames| frames <= 0)
-    {
-        GUARD
-    } else {
+    if ctx.stopped {
         ctx.status
+    } else {
+        crate::policies::out_of_shield::shield_action_status(ctx.status, ctx.shield_stun_frames)
     }
 }
 

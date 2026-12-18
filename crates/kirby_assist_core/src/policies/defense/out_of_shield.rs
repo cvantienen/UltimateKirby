@@ -15,6 +15,8 @@ mod shield_up_b;
 #[derive(Default)]
 pub struct Runtime {
     policy: OutOfShield,
+    hit_actor: Option<u32>,
+    in_damage: bool,
     output: ControllerOutput,
 }
 
@@ -22,6 +24,8 @@ impl Runtime {
     pub const fn new() -> Self {
         Self {
             policy: OutOfShield::new(),
+            hit_actor: None,
+            in_damage: false,
             output: ControllerOutput::NONE,
         }
     }
@@ -34,6 +38,24 @@ impl Runtime {
     }
     pub fn output(&self) -> ControllerOutput {
         self.output
+    }
+
+    /// Arm on native shield damage, even if the policy already sees zero stun.
+    /// Spend the hit once, on the first actionable observation after shieldstun.
+    pub fn admit_hit(&mut self, allowed: bool, status: i32, c: Context) -> bool {
+        use crate::fighters::native_states::{GUARD_DAMAGE, GUARD, GUARD_ON};
+        let damage = status == GUARD_DAMAGE;
+        if !allowed || !c.grounded || !matches!(status, GUARD_DAMAGE | GUARD | GUARD_ON) {
+            self.hit_actor = None;
+        } else if damage && !self.in_damage {
+            self.hit_actor = Some(c.object);
+        }
+        self.in_damage = damage;
+        let armed = self.hit_actor == Some(c.object);
+        if armed && c.shield_ready && !c.stopped && !c.threatened {
+            self.hit_actor = None;
+        }
+        allowed && (armed || self.policy.target().is_some() || self.policy.configured_committed())
     }
 
     pub fn begin_guard_update(&mut self) {
@@ -56,11 +78,13 @@ impl Runtime {
     }
 
     pub fn cancel_pending(&mut self) {
+        self.hit_actor = None;
         self.policy.cancel_pending();
         self.clear_output();
     }
 
     pub fn suspend_automatic(&mut self) {
+        self.hit_actor = None;
         self.policy.suspend_automatic();
         self.clear_output();
     }
@@ -464,6 +488,11 @@ impl OutOfShield {
             AutomaticConfig::default(),
         )
     }
+    /// Neutral delivery waits reserve the controller just like active inputs.
+    pub fn reserves_input(&self, output: ControllerOutput) -> bool {
+        output.owned != 0 || self.grab_delivery_pending() || self.awaiting_up_b()
+    }
+
     pub fn shield_up_b_pending(&self) -> bool {
         self.shield_up_b.active() || self.configured_response && self.response.automatic_up_b()
     }
@@ -522,10 +551,18 @@ impl Contact {
         let delay = context.input_delay;
         if !delay.is_finite() || !(0.0..=120.0).contains(&delay) { return false; }
         let setup = if emitting { 0. } else { (self.setup - elapsed).max(0.) };
-        let frames = setup + self.startup.unwrap_or(0.) + delay;
-        let feasible = self.within_opening(enemy, delay, elapsed, emitting);
-        feasible
-            && can_be_vulnerable(enemy)
+        let Some(startup) = self.startup.filter(|s| s.is_finite() && *s > 0.) else {
+            return false;
+        };
+        let frames = setup + startup + delay;
+        let earliest = setup + self.earliest_startup.unwrap_or(startup) + delay;
+        let feasible = if context.shield_hit {
+            simple::response_timing(context, enemy, Some(frames))
+                && simple::response_timing(context, enemy, Some(earliest))
+        } else {
+            self.within_opening(enemy, delay, elapsed, emitting)
+        };
+        feasible && can_be_vulnerable(enemy)
             && automatic_shield_target_status(enemy.status)
             && (!self.grab || automatic_grab_target_status_with_shield(enemy.status, true))
             && simple::projected_within_range(c, context, enemy, range, height, frames)

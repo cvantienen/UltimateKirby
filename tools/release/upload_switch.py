@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Upload/verify a selected plugin FIRST; default never reads or writes configuration.
 Optional --config-direction repo-to-switch|switch-to-repo sync runs afterwards,
-using per-file previews, rechecks and verified backups. --confirm-config required.
+using per-file previews, rechecks and optional host recovery copies. --confirm-config required.
 No sequences.txt, config.txt or inactive staging files are transferred.
 --dry-run does not connect; --verify-only is read-only and plugin-only.
 """
@@ -128,8 +128,10 @@ def selected_source(version: str, *, diagnostic=False) -> Path:
 def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymous',
                  password='', dry_run=False, verify_only=False, version=None,
                  config_direction=None, fighter=None,
-                 repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None, diagnostic=False):
+                 repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None, diagnostic=False, backup=True):
     label, feature = tool_paths.release_mode(diagnostic=diagnostic)
+    if type(backup) is not bool:
+        raise ValueError('Backup must be a boolean')
     if source.name.startswith("Diagnostic") and source.name != label:
         raise RuntimeError(f"Retired or mismatched build folder: {source.name}; select Diagnostic with --diagnostic")
     if diagnostic and source.name != "Diagnostic":
@@ -201,7 +203,8 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
                               **({'parts': config_parts} if config_parts is not None else {}))
         print(config_plan.description, flush=True)
         print(config_plan.details(), flush=True)
-        print(commit(config_plan, PROJECT_ROOT / '.sequence-sync-backups/upload-config'), flush=True)
+        backup_root = PROJECT_ROOT.parent / (PROJECT_ROOT.name + '-workbench-state') / 'config-recovery'
+        print(commit(config_plan, backup_root if backup else None), flush=True)
 
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
@@ -220,6 +223,8 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument('--config-part', action='append', dest='config_parts',
                         choices=('fighters', 'config'), help='replace only selected parts; repeat to combine')
     parser.add_argument('--confirm-config', action='store_true')
+    parser.add_argument('--backup', action=argparse.BooleanOptionalAction, default=True,
+                        help='Keep external recovery copies for config writes; --no-backup disables recovery')
     parser.add_argument('--smash-closed', action='store_true')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Check files and print paths without connecting")
@@ -243,7 +248,7 @@ def main() -> None:
                      config_direction=options.config_direction, fighter=options.fighter,
                      repo_config=options.repo_config,
                      config_confirmed=options.confirm_config, smash_closed=options.smash_closed,
-                     config_parts=options.config_parts, diagnostic=options.diagnostic)
+                     config_parts=options.config_parts, diagnostic=options.diagnostic, backup=options.backup)
     except (OSError, RuntimeError, ValueError, argparse.ArgumentTypeError) as error:
         raise SystemExit(str(error)) from error
 

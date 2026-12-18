@@ -48,7 +48,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         || gate.policy_buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS) != 0;
     // A physical jump, C-stick or movement change can arrive between the
     // fighter observation and this poll. Never commit an outdated attack.
-    let cancel_poke = spacing.attack && !samples.manual_context.is_some_and(|c| {
+    let cancel_spacing = (spacing.attack || spacing.controller.stick.is_some()) && !samples.manual_context.is_some_and(|c| {
         state.delivery.action_owner.physical_inputs().spacing_attack_clear(c.status)
     });
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
@@ -59,7 +59,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge: state.combat.ledge.output(),
         spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
-        spacing_requested: !cancel_poke
+        spacing_requested: !cancel_spacing
             && kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing)
             && !menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
         auto_guarding: state.survival.autopilot_guarding,
@@ -78,9 +78,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         // An outstanding receipt reserves the neutral wait between pulses.
         Intent {
             owner: Owner::OutOfShield,
-            present: state.survival.oos.output().owned != 0
-                || state.survival.oos.policy().grab_delivery_pending()
-                || state.survival.oos.policy().awaiting_up_b(),
+            present: state.survival.oos.policy().reserves_input(state.survival.oos.output()),
             committed: !state.survival.oos.passive_guard(),
         },
         passive_intent(
@@ -226,10 +224,11 @@ pub(super) fn owner_metadata(
         _ => None,
     };
     let walking = match winner {
-        Some(Owner::Spacing) => false,
+        Some(Owner::Spacing) => state.combat.spacing.output().controller.stick.is_some_and(|s| s[0] != 0.),
         Some(Owner::Ledge) => state.combat.ledge.policy()
             .and_then(LedgeTrap::requested_walk_stick).is_some(),
         Some(Owner::RollRead) => state.combat.reactions.policy().is_some_and(|r| r.walking()),
+        Some(Owner::OutOfShield) => state.survival.oos.policy().walking(),
         Some(Owner::OptionRead) => state.survival.spot_dodge.policy().is_some_and(|s| s.walking()),
         _ => false,
     };
@@ -398,8 +397,7 @@ pub(super) fn arbitrate_owner(
         .observe_native(manual_scope, handoff_context);
     let proposed = intents.iter().filter(|i| i.present)
         .fold(0u16, |bits, i| bits | (1 << i.owner as u8));
-    state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending()
-        && state.delivery.action_owner.current_owner().is_none());
+    state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);

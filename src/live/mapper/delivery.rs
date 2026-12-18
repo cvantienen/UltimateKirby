@@ -13,7 +13,7 @@ struct GrabDelivery {
 /// Describes what the final controller report can acknowledge after mapping.
 #[derive(Clone, Copy, Default)]
 pub(super) struct MapperDeliveryFeedback {
-    /// Whether a manual jump was delivered.
+    /// Unreserved physical jump in the submitted report.
     pub(super) manual_jump: bool,
     pub(super) spacing_tick: Option<i64>,
     /// Whether a reflect action was delivered.
@@ -35,42 +35,6 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) tech_applied: bool,
 }
 
-/// Records a manual jump input for the given state and mapped inputs, updating the manual jump fence if applicable.
-/// Samples the manual-jump fence only after a manual jump is present in mapped output.
-pub(super) fn record_mapped_manual_jump(
-    state: &mut State,
-    mapped: &MappedInputs,
-    manual_jump: bool,
-) {
-    if manual_jump
-        && mapped.buttons
-            & (kirby_assist_core::shared::native_input::MAPPED_JUMP
-                | kirby_assist_core::shared::native_input::MAPPED_JUMP_MINI)
-            != 0
-    {
-        if let (Some(object), Some(kind), Some(context)) = (
-            state.session_route.associated_object,
-            state.session_route.fighter_kind,
-            state.combat.manual_context,
-        ) {
-            state.combat.manual_jump_fence.sample(
-                object,
-                kind,
-                true,
-                GameplayContext {
-                    gameplay: true,
-                    status: context.status,
-                    situation: context.situation,
-                    motion_kind: context.motion,
-                    motion_frame: context.frame,
-                    motion_rate: context.rate,
-                    stopped: context.stopped,
-                    ..GameplayContext::default()
-                },
-            );
-        }
-    }
-}
 /// Records a mapped reflector input for the given state and mapped inputs, handling reflector delivery and receipt polling.
 /// Acknowledges mapped reflector input and polls its bounded receipt state.
 pub(super) fn record_mapped_reflector(
@@ -183,7 +147,7 @@ fn record_mapped_delivery(
     if let Some(tick) = feedback.spacing_tick {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
     }
-    record_mapped_manual_jump(state, mapped, feedback.manual_jump);
+    state.observe_manual_jump(feedback.manual_jump, mapped.buttons);
     record_mapped_reflector(state, mapped, feedback.reflect, feedback.reflector_tick);
     let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
     let tick = state.delivery.raw_tick;
@@ -198,9 +162,8 @@ fn record_mapped_delivery(
         state.delivery.action_owner.release(Owner::Counter);
     }
     record_mapped_grabs(state, mapped, feedback.auto_grab, feedback.grab_handoff);
-    let delivery_tick = state.delivery.raw_tick;
-    state.survival.oos.delivery_tick(delivery_tick);
-    state.combat.reactions.delivery_tick(delivery_tick);
+    state.survival.oos.delivery_tick(tick);
+    state.combat.reactions.delivery_tick(tick);
     record_mapped_dodges(
         state,
         mapped,
@@ -267,6 +230,7 @@ pub(super) fn plan_delivery_feedback(
         submitted: grab_delivered,
         eligible: grab_eligible,
     });
+    feedback.manual_jump = manual.manual_jump();
     feedback.tech_applied = tech_press;
     feedback.reflector_tick = receipts.reflect.then_some(tick);
     let delivered = receipts.with_raw_delivery(grab_delivered, b_delivered);
@@ -296,15 +260,12 @@ static PENDING: std::sync::Mutex<Option<DeliveryReceipt>> = std::sync::Mutex::ne
 
 pub(super) type DeliverySlot = std::sync::MutexGuard<'static, Option<DeliveryReceipt>>;
 
-pub(super) fn flush_delivery(in_original_poll: bool) -> Option<DeliverySlot> {
+pub(super) fn flush_delivery() -> Option<DeliverySlot> {
     runtime::drain_delivery(&PENDING, &STATE, |state, receipt| {
         if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
             || state.delivery.evaluated_snapshot != receipt.snapshot
         {
             return;
-        }
-        if in_original_poll {
-            game::queries::controller(receipt.index, None, Some(game::controller_capture::mapped_state(receipt.mapped)), true);
         }
         if let Some(mut record) = receipt.decision {
             record.phase = kirby_assist_core::shared::reliability::ActionPhase::Mapped;
@@ -340,5 +301,5 @@ pub(super) unsafe fn finish_mapper_overlay(
         decision: preparation.decision,
     });
     drop(slot);
-    drop(flush_delivery(true));
+    drop(flush_delivery());
 }

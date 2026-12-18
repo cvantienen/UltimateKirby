@@ -7,7 +7,7 @@ use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate, 
 pub(crate) struct Contact {
     pub(crate) setup: f32,
     pub(crate) startup: Option<f32>,
-    earliest_startup: Option<f32>,
+    pub(crate) earliest_startup: Option<f32>,
     pub(crate) grab: bool,
 }
 

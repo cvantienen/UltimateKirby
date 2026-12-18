@@ -54,20 +54,24 @@ static SAVE: Mutex<SaveState> = Mutex::new(SaveState {
     result: None,
 });
 
-pub(super) fn load() -> (Appearance, Option<String>) {
-    let rollback = format!("{PATH}.menu.rollback");
-    if !std::path::Path::new(PATH).exists() && std::path::Path::new(&rollback).exists() {
-        let valid = read_bounded(&rollback)
-            .ok()
-            .and_then(|source| {
-                kirby_assist_core::central_config::parse(&source).ok()?;
-                kirby_assist_core::central_config::appearance(&source).ok()
-            })
-            .is_some();
-        if valid {
-            let _ = std::fs::rename(&rollback, PATH);
-        }
+/// Restore the shared file before either gameplay or appearance is read.
+pub(super) fn recover(path: &str) -> Result<(), String> {
+    match std::fs::metadata(path) {
+        Ok(_) => return Ok(()),
+        Err(error) if super::save::is_not_found(&error) => {}
+        Err(error) => return Err(error.to_string()),
     }
+    let rollback = format!("{path}.menu.rollback");
+    let source = match read_bounded(&rollback) {
+        Ok(source) => source,
+        Err(error) if super::save::is_not_found(&error) => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    kirby_assist_core::central_config::parse(&source)?;
+    std::fs::rename(&rollback, path).map_err(|error| error.to_string())
+}
+
+pub(super) fn load() -> (Appearance, Option<String>) {
     match read_bounded(PATH) {
         Ok(source) => match kirby_assist_core::central_config::appearance(&source).ok() {
             Some(value) => (value, None),
@@ -148,13 +152,14 @@ pub(super) fn poll(current: Appearance) -> Option<String> {
 }
 
 fn save_value(path: &str, value: Appearance) -> Result<Appearance, String> {
+    recover(path)?;
     let source = match read_bounded(path) {
-        Ok(source) => source,
-        Err(error) if super::save::is_not_found(&error) => String::new(),
+        Ok(source) => Some(source),
+        Err(error) if super::save::is_not_found(&error) => None,
         Err(error) => return Err(format!("Cannot read shared configuration: {error}")),
     };
-    let text = kirby_assist_core::central_config::with_appearance(&source, value)?;
-    write_atomic(path, &text, &source)?;
+    let text = kirby_assist_core::central_config::with_appearance(source.as_deref().unwrap_or_default(), value)?;
+    write_atomic(path, &text, source.as_deref())?;
     Ok(value)
 }
 
@@ -176,7 +181,7 @@ fn read_bounded(path: &str) -> Result<String, std::io::Error> {
     })
 }
 
-fn write_atomic(path: &str, text: &str, expected_source: &str) -> Result<(), String> {
+fn write_atomic(path: &str, text: &str, expected_source: Option<&str>) -> Result<(), String> {
     if text.len() > MAX_BYTES {
         return Err("Configuration file too large".into());
     }
@@ -202,7 +207,7 @@ fn write_atomic(path: &str, text: &str, expected_source: &str) -> Result<(), Str
             Err(error) if super::save::is_not_found(&error) => None,
             Err(error) => return Err(error.to_string()),
         };
-        if original.as_deref().unwrap_or_default() != expected_source {
+        if original.as_deref() != expected_source {
             return Err("Shared configuration changed during save; retry".into());
         }
         let rollback = format!("{path}.menu.rollback");

@@ -304,51 +304,6 @@ impl ControlLayout {
     }
 }
 
-/// Historical host mapper fixture; live wall-out never rewrites physical movement.
-#[cfg(test)]
-pub fn spacing_controls(
-    layout: ControlLayout,
-    held: u32,
-    requested: u32,
-    left: [f32; 2],
-    right: [f32; 2],
-) -> (u32, [f32; 2], [f32; 2]) {
-    // Keep the attack neutral, but allow braking on a confirmed release.
-    let releasing = requested & MAPPER_A == 0 && right == [0.; 2];
-    spacing_packet(layout, held, requested, if releasing { left } else { [0.; 2] }, right)
-}
-
-/// Historical host mapper fixture; not part of the live wall-out path.
-#[cfg(test)]
-pub fn spacing_air_controls(
-    layout: ControlLayout,
-    held: u32,
-    requested: u32,
-    left: [f32; 2],
-    right: [f32; 2],
-) -> (u32, [f32; 2], [f32; 2]) {
-    spacing_packet(layout, held, requested, left, right)
-}
-
-#[cfg(test)]
-fn spacing_packet(
-    layout: ControlLayout,
-    held: u32,
-    requested: u32,
-    left: [f32; 2],
-    right: [f32; 2],
-) -> (u32, [f32; 2], [f32; 2]) {
-    let jumping = held & layout.physical_jump_buttons() != 0;
-    let directional = right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
-    if jumping {
-        (requested & !MAPPER_A, left, [0.; 2])
-    } else if directional {
-        (requested | MAPPER_A, left, right)
-    } else {
-        (requested, left, [0.; 2])
-    }
-}
-
 /// Menu ownership is independent of whether a fighter policy can send a report.
 pub fn menu_button_reservation(battle: bool, consumed: u32, builtin: u32) -> u32 {
     if battle {

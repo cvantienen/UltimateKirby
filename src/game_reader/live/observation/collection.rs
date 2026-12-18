@@ -141,11 +141,11 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
             p.policy.analysis_settings.shield(),
         );
     }
-    let shield_threat = ledge.guard_threat || ledge.guard_assessment.requires_guard();
+    let shield_threat = ledge.guard_assessment.imminent(p.own.configured.sequence_input_delay);
     if let Some((context, _, _)) = rule_observation.as_mut() {
         context.shield_threat = shield_threat;
     }
-    if let Some((context, _, _, _)) = ledge.observation.as_mut() {
+    if let Some((context, _, _)) = ledge.observation.as_mut() {
         context.shield_threat = shield_threat;
     }
     let combat = collect_combat(p);
@@ -239,9 +239,10 @@ pub(super) unsafe fn collect_spacing(
         return None;
     }
     let spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;
-    let target = observations::spacing_opponent_ranked(p.reads, p.object, p.object_id,
+    let ranked = observations::spacing_opponent_ranked(p.reads, p.object, p.object_id,
         4. + p.own.configured.sequence_input_delay,
-        spacing_config.engagement_range, spacing_config.engagement_height).map(|(enemy, _)| enemy);
+        spacing_config.engagement_range, spacing_config.engagement_height);
+    let target = ranked.map(|(enemy, _)| enemy);
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
     let recovery_remaining = airborne_reaction_remaining(p);
     let recovering = kirby_assist_core::fighters::native_states::airborne_damage_input(
@@ -330,6 +331,15 @@ pub(super) unsafe fn collect_spacing(
                 time: Some(time), hit: true, ..
             } if time <= context.input_delay + 1.);
     }
+    if context.can_control && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND {
+        if let Some((enemy, reach)) = ranked {
+            context.spacing_reach = Some(reach);
+            if kirby_assist_core::policies::auto_spacing::in_retreat_range(spacing_config, context, enemy) {
+                context.walk_stick = p.reads.walk_limits(p.object).map(|(_, max)| max);
+                context.safe_ground = p.reads.ground_support(p.object, position, context.velocity[0]);
+            }
+        }
+    }
     Some((spacing_config, context, target))
 }
 
@@ -365,7 +375,6 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
         ..
     } = *p;
     let airborne_reaction = rules_on
-        && (!p.policy.automatic_suspended || automatic_sequence_committed)
         && !stopped && !clatter
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::AIR
         && !reads.capture_link(object)
@@ -378,7 +387,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
     let shield_recovered = self_shielded && !stopped && !clatter && !own_capture_link
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && action_status != assessment.status;
-    let watch_reactions = rules_on && (!p.policy.automatic_suspended || automatic_sequence_committed)
+    let watch_reactions = rules_on
         && (automatic_scope.acquire || airborne_reaction || shield_recovered);
     let watch_shield_punish = oos_enabled && self_shielded
         && (automatic_scope.acquire || shield_recovered);

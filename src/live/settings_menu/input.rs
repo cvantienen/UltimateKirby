@@ -11,6 +11,21 @@ pub(super) struct RouteInput {
     pub(super) training: bool,
 }
 
+/// Keep physical binding edges intact, but never reserve Minus or open navigation.
+pub(super) fn bindings_only(
+    selection: &mut MenuSelection,
+    options: &MenuPresets,
+    input: RouteInput,
+) -> u32 {
+    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+    selection.menu_hidden = true;
+    selection.block_binding_starts(input.bindings_blocked);
+    selection.preserve_safety_jump(input.safety_jump);
+    selection.set_binding_input(input.physical, input.layout);
+    selection.input_with_permissions(input.buttons & !MAPPER_MINUS, options, false, false)
+        & !MAPPER_MINUS
+}
+
 /// Routes local edits and permits live recipe tests only in Training gameplay.
 pub(super) fn route_input(
     selection: &mut MenuSelection,

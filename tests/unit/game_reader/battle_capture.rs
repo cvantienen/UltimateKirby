@@ -35,5 +35,20 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
     crate::CHANGE_TICK.set(false);
     assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), before + 1);
     assert_eq!(crate::CROSSED.load(std::sync::atomic::Ordering::Relaxed), 1);
+    // After capacity is exhausted the same global tick may be observed
+    // repeatedly by the mapper and by individual fighter callbacks.
+    {
+        let mut capture = CAPTURE.lock().unwrap();
+        capture.suspended = true;
+        capture.clock = recorder::frame_clock::Clock::new();
+        let at = Instant::now();
+        for value in 1..=5 {
+            capture.clock.poll(Some(value), at - std::time::Duration::from_millis(17 * u64::from(5 - value)));
+        }
+    }
+    let before = CAPTURE.lock().unwrap().update;
+    assert!(unsafe { pulse(true) }.is_none());
+    assert!(unsafe { pulse(false) }.is_none());
+    assert_eq!(CAPTURE.lock().unwrap().update, before + 1);
     COUNTER.store(0, Ordering::Release);
 }

@@ -89,16 +89,15 @@ fn recipe_job(
 }
 
 impl SettingsMenu {
-    /// Reconcile a finished save with the selection that requested it. Returns
-    /// true when a delete changed the active fighter's saved-file list.
+    /// Reconcile a finished save with the selection that requested it.
     pub(super) fn apply_save_result(
         &mut self,
         result: save::ResultMessage,
         profiles: Option<&FighterProfiles>,
-    ) -> bool {
+    ) {
         let result_kind = result.kind;
         let Some(saved) = self.selections.get_mut(&result_kind) else {
-            return false;
+            return;
         };
         if let Some(tuning) = result.tuning {
             if result.success {
@@ -110,7 +109,7 @@ impl SettingsMenu {
                 result.message
             });
             bump_content(saved);
-            return false;
+            return;
         }
         let active_fighter = self.kind == Some(result_kind);
         let mut newer_edits = false;
@@ -127,10 +126,11 @@ impl SettingsMenu {
             let Some(options) = options else {
                 saved.save_status = Some(result.message);
                 bump_content(saved);
-                return false;
+                return;
             };
 
             if result.deleted {
+                self.recipe_deleted |= active_fighter;
                 saved.cancel_actions();
                 saved.complete_recipe_deletion(options, result.slot, result.index);
             } else if let Some((sequence, name)) = result.snapshot {
@@ -158,6 +158,5 @@ impl SettingsMenu {
             result.message
         });
         bump_content(saved);
-        result.success && result.deleted && active_fighter
     }
 }

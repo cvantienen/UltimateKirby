@@ -34,7 +34,7 @@ impl MenuSelection {
             .as_ref()
             .map_or(MenuRow::RollRules, |origin| match origin.row {
                 MenuRow::GrabDodge => MenuRow::GrabDodge,
-                MenuRow::OutOfShield | MenuRow::AutoGrab | MenuRow::ShieldBackup => {
+                MenuRow::OutOfShield => {
                     MenuRow::OutOfShield
                 }
                 _ => MenuRow::RollRules,

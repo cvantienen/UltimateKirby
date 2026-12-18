@@ -241,6 +241,10 @@ input('ready').checked = true;
     input('diagnosticStage').value = stage;
     const settings = context.settings();
     assert.equal(settings.diagnostic, stage === 'diagnostic');
+    input('createBackup').checked = true;
+    assert.equal(context.settings().backup, true);
+    input('createBackup').checked = false;
+    assert.equal(context.settings().backup, false);
     assert.deepEqual(Object.keys(settings).filter(key => key.startsWith('diagnostic')), ['diagnostic']);
     await context.run('upload');
     assert.ok(prompt.includes(label), prompt);
@@ -445,6 +449,18 @@ input('ready').checked = true;
         assert result['build'] == 'Diagnostic'
 
 
+    def test_ship_can_skip_both_backups(self):
+        with patch.object(controller_module, 'version', return_value='2.2.5'), \
+             patch.object(self.app, 'build_release') as build, patch.object(self.app, 'run'), \
+             patch.object(self.app, 'upload_release', return_value=True) as upload:
+            self.gui.perform({'action': 'ship', 'version': '2.2.5', 'ready': True, 'backup': False})
+        assert build.call_args.kwargs == {'backup': False}
+        assert upload.call_args.kwargs == {'verify': False, 'backup': False}
+        with patch.object(self.app, 'build_release') as build:
+            with self.assertRaisesRegex(ValueError, 'boolean'):
+                self.gui.perform({'action': 'build', 'version': '2.2.5', 'backup': 'false'})
+            build.assert_not_called()
+
     def test_upload_passes_only_checked_replacement_parts(self):
         for parts in (('fighters',), ('config',), ('fighters', 'config')):
             with self.subTest(parts=parts), patch.object(self.app, 'run'), \
@@ -502,9 +518,11 @@ input('ready').checked = true;
             result = self.gui.perform(commit)
             assert result['destinations'][0]['verified']
             assert result['destinations'][1]['unchanged']
-            assert writes == [('switch1', path + '.workbench.bak'), ('switch1', path)]
+            assert writes == [('switch1', path)]
+            backup = Path(result['destinations'][0]['backup'])
+            assert (backup / 'before/fighters/kirby.toml').read_bytes() == old
             assert files['switch1'][path] == raw
-            assert files['switch1'][path + '.workbench.bak'] == old
+            assert path + '.workbench.bak' not in files['switch1']
 
     def test_single_device_upload_uses_selected_device_only(self):
         with patch.object(self.app, 'run') as preview, patch.object(self.app, 'upload_release', return_value=True) as upload:

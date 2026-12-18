@@ -57,7 +57,7 @@ impl Poll {
     pub(super) unsafe fn finish(self, output: *const c_void, index: i32) {
         match self {
             Self::Pass => {}
-            Self::Menu(saved) => restore_passthrough(saved, index),
+            Self::Menu(saved) => saved.restore(),
             Self::Assist(ticket, prep, slot) => finish_mapper_overlay(output, index, ticket, prep, slot),
         }
     }
@@ -71,23 +71,21 @@ pub(super) unsafe fn prepare_poll(
     output: *const c_void,
     sampled: bool,
 ) -> Poll {
-    let menu = || {
-        if CONFIG.get().is_some_and(|config| startup_systems(config).1) {
-            prepare_standalone_menu(wrapper, index).map_or(Poll::Pass, Poll::Menu)
-        } else {
-            Poll::Pass
+    let menu = || prepare_standalone_menu(wrapper, index).map_or(Poll::Pass, Poll::Menu);
+    // The sampler rejects a disconnected pad or absent local fighter before
+    // normal admission. Other controllers must never revoke the selected route.
+    if !sampled {
+        if let Some(config) = CONFIG.get().filter(|config| {
+            config.controls.enabled && RUNTIME_ENABLED.load(Ordering::Acquire)
+        }) {
+            runtime::suspend_unsampled_controller(wrapper, index, config.player_index);
         }
-    };
-    if passive_execution() {
         return menu();
     }
     // Apply the previous receipt before this poll changes any policy clocks.
-    let Some(slot) = flush_delivery(false) else {
+    let Some(slot) = flush_delivery() else {
         return menu();
     };
-    if !sampled {
-        return menu();
-    }
     let Some(admission) = admission::admit_mapper_callback(wrapper, index) else {
         return menu();
     };
@@ -109,7 +107,7 @@ pub(super) unsafe fn prepare_poll(
     };
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         if let Some(saved) = prep.restore.take() {
-            restore_passthrough(saved, index);
+            saved.restore();
         }
         return Poll::Pass;
     }
@@ -178,26 +176,6 @@ unsafe fn prepare_mapper_overlay(
     Some(prep)
 }
 
-/// Copies an already-owned physical packet before restoring a passthrough overlay.
-pub(super) unsafe fn restore_passthrough(saved: ControllerRestore, index: i32) {
-    game::queries::controller(
-        index,
-        Some(game::recording::ControllerState {
-            buttons: saved.physical.held as u64,
-            sticks: [
-                saved.stick[0],
-                saved.stick[1],
-                saved.right_stick[0],
-                saved.right_stick[1],
-            ],
-            triggers: saved.triggers,
-        }),
-        None,
-        false,
-    );
-    saved.restore();
-}
-
 /// Runs every overlay stage for one admitted poll while holding the state lock.
 unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut MapperPreparation) {
     let Some(object) = state
@@ -246,7 +224,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
 
     state.cancel_non_owner(arbitration.winner);
 
-    let request = compose_native_request(frame, &gate, &samples, &arbitration, prep);
+    let request = compose_native_request(&gate, &samples, &arbitration, prep);
     let manual = apply_manual_overlay(state, frame, &request);
     let modified = plan_delivery_feedback(state, &arbitration, &samples, &manual, prep);
 
@@ -255,7 +233,6 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         record.phase = if prep.restore.is_some() {
             kirby_assist_core::shared::reliability::ActionPhase::Submitted
         } else { kirby_assist_core::shared::reliability::ActionPhase::Rejected };
-        record.requested = request.requested;
         state.delivery.trace.push(record);
         prep.decision = Some(record);
     }

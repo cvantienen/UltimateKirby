@@ -514,7 +514,6 @@ pub struct SpotDodge {
     mapped: u8,
     last_mapped: Option<i64>,
     dodge_delivered: bool,
-    recent_escape: f32,
     punish_clock: crate::policies::ledge_trap::NativeAttempt,
 }
 impl SpotDodge {
@@ -599,13 +598,12 @@ impl SpotDodge {
     pub fn walking(&self) -> bool {
         self.response.walking()
     }
-    /// One delivered Down+Guard packet, then neutral while awaiting native
-    /// ESCAPE. Delivery is not a successful dodge or authorization to punish.
+    /// Keep Down+Guard stable across polls for this observation. Only native
+    /// ESCAPE authorizes a punish.
     pub fn mapped_dodge(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) {
             self.dodge_delivered = true;
             self.dodge_wait_tick(tick);
-            self.output = dodge_output(true);
         }
     }
     /// Rejected mapped packets still spend the bounded attempt budget; they
@@ -789,16 +787,6 @@ impl SpotDodge {
             // Keep the target through hitstop without reissuing Down + Guard.
             return if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
         }
-        // A recent native dodge shortens speculative lookahead. Keep
-        // imminent grabs eligible, without assuming native invincibility.
-        if c.status == ESCAPE && self.dodge_delivered {
-            self.recent_escape = 12.;
-        }
-        let lookahead = if self.recent_escape > 0. && lookahead <= fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES {
-            lookahead.min(3.)
-        } else {
-            lookahead
-        };
         let old = self.tracks;
         // Still observe identity/progress for existing releases, but avoid
         // collision forecasts when this sample cannot request a dodge.
@@ -807,8 +795,7 @@ impl SpotDodge {
             && c.situation == crate::fighters::native_states::situation::GROUND
             && ground_status(c.status)
             && c.can_spot_dodge
-            && self.punish_target.is_none()
-            && !self.response.configured_committed();
+            && !self.grab_delivery_pending();
         let (tracks, threat) = track_grabs(
             old,
             self.target,
@@ -873,7 +860,6 @@ impl SpotDodge {
             self.cancel_pending();
             return self.output;
         }
-        self.recent_escape = (self.recent_escape - elapsed).max(0.);
         if !c.can_spot_dodge && !self.dodge_delivered {
             // Readiness applies to retries too. Keep this grab eligible when
             // native recovery temporarily prevents the unaccepted request.
@@ -904,12 +890,20 @@ impl SpotDodge {
                 // One continuous Down+Guard request. Re-flicking Down every
                 // two frames can queue a second dodge behind the first online.
                 // Native ESCAPE confirmation releases both sources immediately.
-                self.output = dodge_output(self.dodge_delivered);
+                let release = self.dodge_delivered
+                    && (self.age >= 1. || self.mapped > 1 || !c.can_spot_dodge
+                        || !targets.iter().flatten().any(|t| t.id == id && t.rate > 0.));
+                self.output = dodge_output(release);
             }
             return self.output;
         }
         self.output = ControllerOutput::default();
         if let Some((id, _)) = threat {
+            // An actionable second grab takes precedence over the previous
+            // dodge's punish. Never resume that punish against the new target.
+            if self.punish_pending() {
+                self.cancel_response();
+            }
             self.target = Some(id);
             self.age = 0.0;
             self.mapped = 0;

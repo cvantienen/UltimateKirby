@@ -407,7 +407,7 @@ fn auto_spacing_hold_releases_without_toggling_or_latching() {
     let (mut selection, presets) = spacing_selection();
     assert!(selection.auto_spacing_held());
     assert_ne!(selection.builtin_consumed & MAPPER_L, 0);
-    selection.process_bindings(&presets, MAPPER_L, MAPPER_L, true, 0);
+    selection.process_bindings(&presets, true, 0);
     assert!(selection.auto_spacing_held());
     assert_eq!(selection.button_latch & MAPPER_L, 0);
     selection.capture_binding_input(0, &presets);

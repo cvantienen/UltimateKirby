@@ -225,45 +225,28 @@ pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_
 }
 
 // Measurement and rendering share one fixed-height label/bar/value row.
-struct MeterLayout {
-    height: f32,
-    slider: f32,
-    slider_x: Option<f32>,
-    value_x: Option<f32>,
-}
-
-unsafe fn meter_layout(label: &CStr, value: &CStr, width: f32) -> MeterLayout {
-    let width = width.max(1.0);
-    let line = igGetTextLineHeight();
-    let _ = (label, value);
-    let slider = (width * 0.12).min(line * 3.0).max(1.0);
-    MeterLayout {
-        height: igGetFrameHeight().max(line),
-        slider,
-        slider_x: Some(width * 0.55),
-        value_x: Some(width * 0.55 + slider + line * 0.2),
-    }
-}
-
 pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, tint: ImVec4_c) {
     let x = igGetCursorPosX();
     let width = igGetContentRegionAvail().x.max(1.0);
-    let layout = meter_layout(label, value, width);
+    let line = igGetTextLineHeight();
+    let slider = (width * 0.12).min(line * 3.0).max(1.0);
+    let slider_x = width * 0.55;
+    let value_x = slider_x + slider + line * 0.2;
     inline_text(label, width * 0.5, palette::text());
-    if let Some(left) = layout.slider_x { igSameLine(x + left, 0.0); }
+    igSameLine(x + slider_x, 0.0);
     let mut fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
     igPushStyleColor_Vec4(ImGuiCol_SliderGrab as _, tint);
-    igSetNextItemWidth(layout.slider);
+    igSetNextItemWidth(slider);
     igSliderFloat(c"##value".as_ptr(), &mut fraction, 0.0, 1.0, c"".as_ptr(), ImGuiSliderFlags_NoInput as _);
     igPopStyleColor(1);
     let end = igGetCursorPosY();
-    if let Some(right) = layout.value_x { igSameLine(x + right, 0.0); }
-    inline_text(value, width - layout.value_x.unwrap(), palette::value());
+    igSameLine(x + value_x, 0.0);
+    inline_text(value, width - value_x, palette::value());
     finish_cursor(end.max(igGetCursorPosY()));
 }
 
-pub(crate) unsafe fn meter_height(label: &CStr, value: &CStr, width: f32) -> f32 {
-    meter_layout(label, value, width).height
+pub(crate) unsafe fn meter_height() -> f32 {
+    igGetFrameHeight().max(igGetTextLineHeight())
 }
 
 pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {

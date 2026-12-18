@@ -227,26 +227,30 @@ fn lost_out_of_range_captured_airborne_and_disabled_followups_do_not_queue() {
 
 #[test]
 fn consumed_grab_stays_consumed_after_a_missing_roster_sample() {
-    let mut dodge = accepted();
-    dodge.cancel_response();
-    assert_eq!(dodge.sample(true, dodge_context(2., 0), [None; 8]).owned, 0);
-    assert_eq!(
-        dodge.sample(true, dodge_context(3., 0), threat(5.)).owned,
-        0
-    );
-    assert_eq!(
+    let after_gap = || {
+        let mut dodge = accepted();
+        dodge.cancel_response();
+        assert_eq!(dodge.sample(true, dodge_context(2., 0), [None; 8]).owned, 0);
+        assert_eq!(
+            dodge.sample(true, dodge_context(3., 0), threat(5.)).owned,
+            0
+        );
+        assert_eq!(
+            dodge
+                .sample(true, dodge_context(4., 0), threat(6.))
+                .requested,
+            0
+        );
+        dodge.observe_statuses(&[Some((2, 0)), None, None, None, None, None, None, None]);
         dodge
-            .sample(true, dodge_context(4., 0), threat(6.))
-            .requested,
-        0
-    );
-    dodge.observe_statuses(&[Some((2, 0)), None, None, None, None, None, None, None]);
-    // The post-dodge lookahead is three frames. The new grab is eligible
-    // when it reaches that window, even after the previous roster gap.
+    };
+    // A fresh grab starts six frames away, exactly at the default boundary.
+    assert_eq!(after_gap().sample(true, dodge_context(5., 0), threat(0.)).requested, MAPPER_ZR);
+    let mut dodge = after_gap();
     for (local, opponent) in [(5., 0.), (6., 1.), (7., 2.)] {
-        assert_eq!(dodge.sample(true, dodge_context(local, 0), threat(opponent)).requested, 0);
+        assert_eq!(dodge.sample_with_lookahead(true, dodge_context(local, 0), threat(opponent), 3.).requested, 0);
     }
-    assert_eq!(dodge.sample(true, dodge_context(8., 0), threat(3.)).requested, MAPPER_ZR);
+    assert_eq!(dodge.sample_with_lookahead(true, dodge_context(8., 0), threat(3.), 3.).requested, MAPPER_ZR);
 }
 
 #[test]
@@ -258,7 +262,9 @@ fn duplicate_observations_do_not_exhaust_neutral_acceptance_wait_but_real_mapper
                 dodge
                     .sample(true, dodge_context(0., 0), threat(2.))
                     .requested,
-                if tick == 0 { MAPPER_ZR } else { 0 }
+                // Sampling precedes delivery_tick. Tick 1 still sees only the
+                // first delivery and the same pose, so the edge stays held.
+                if tick <= 1 { MAPPER_ZR } else { 0 }
             );
         }
         if tick == 0 {
@@ -386,25 +392,8 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
         true,
         &[Intent::input_sequence(Owner::OutOfShield, out.owned)],
     );
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: 2,
-            index: 0,
-            sequence: recipe(),
-        })
-        .unwrap();
-    assert!(!Engine::default().preempt_automatic_grab(
-        true,
-        &rules,
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        c,
-        [true; 3],
-        &targets(ESCAPE),
-        None,
-        &mut grab,
-        &mut owner
-    ));
+    assert!(!owner.allows(Owner::RollRead));
+    assert!(grab.reserves_input(ControllerOutput::default()));
     // The target crosses behind after R is in flight: no backup B+Up.
     // Dropping enemy shield alone is now still a legal shield-grab target.
     let mut lost = targets(0);
@@ -480,6 +469,7 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         present: grab.grab_delivery_pending(),
         committed: true,
     };
+    owner.set_grab_wait(grab.grab_delivery_pending());
     for next in [
         Owner::RollRead,
         Owner::GrabDodge,

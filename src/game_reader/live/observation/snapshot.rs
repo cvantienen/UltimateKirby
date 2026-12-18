@@ -117,7 +117,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
             .as_ref()
             .is_none_or(|trump| trump.needs_edge(trump_held))
             && trump_held,
-        observe_ledge: config.assist.enabled && (state.combat.ledge_active || spacing),
+        observe_ledge: config.assist.enabled && state.combat.ledge_active,
         preview_start: preview_selected && !file_ledge_timeline,
         continue_ledge_response: state
             .combat
@@ -202,32 +202,21 @@ pub(super) fn snapshot_observation_policy(
                 && state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending);
             let counter_acquired = counter_held && (state.combat.counter.policy().active()
                 || state.combat.counter.output().owned != 0);
-            let automatic_suspended = state.session_route.fighter_kind != Some(fighter_kind)
-                || ledge_acquired || counter_acquired
+            // Ordinary helpers yield to playback. Keep priority observations
+            // alive for this fighter so the controller can rank actual events.
+            let current = state.session_route.fighter_kind == Some(fighter_kind);
+            let automatic_suspended = !current || ledge_acquired || counter_acquired
                 || menu.is_some_and(|menu| menu.reserves_automatic_modes());
-            let reaction_watch = state.session_route.fighter_kind == Some(fighter_kind)
-                && !counter_acquired;
-            let rules = reaction_watch
-                .then(|| menu.and_then(|menu| menu.rule_config()))
-                .flatten();
-            let dodge_enabled = menu.is_some_and(|menu| menu.grab_dodge_enabled())
-                && (!automatic_suspended
-                    || (spacing_held || counter_held)
-                        && state.session_route.fighter_kind == Some(fighter_kind)
-                        && !state.combat.ledge_active);
-            let spacing_defense = spacing_held
-                && state.session_route.fighter_kind == Some(fighter_kind)
-                && !state.combat.ledge_active;
-            let grabs_enabled = (spacing_defense || !automatic_suspended)
-                && menu.is_some_and(|menu| menu.out_of_shield_enabled());
+            let reactions = menu.filter(|_| current);
+            let rules = reactions.and_then(|menu| menu.rule_config());
+            let dodge_enabled = reactions.is_some_and(|menu| menu.grab_dodge_enabled());
+            let grabs_enabled = reactions.is_some_and(|menu| menu.out_of_shield_enabled());
             let event_mask = kirby_assist_core::policies::reaction_rules::AutomaticEvent::enabled_mask(
                 rules.is_some(),
                 grabs_enabled,
                 dodge_enabled,
             );
-            let cached_rules = reaction_watch
-                .then(|| menu.and_then(|menu| menu.automatic_rules()))
-                .flatten();
+            let cached_rules = reactions.and_then(|menu| menu.automatic_rules());
             let ground_watch =
                 cached_rules.and_then(|rules| rules.automatic_ground_watch(event_mask));
             let want_up_special =
@@ -244,60 +233,17 @@ pub(super) fn snapshot_observation_policy(
                                 .index(),
                         )
                 });
-            let continuing_reaction = spacing_held
-                && state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
-                && !state.combat.ledge_active && !counter_held;
-            let (rule_target, dodge_follow, automatic_sequence_committed, up_b_receipt) =
-                if automatic_suspended && !continuing_reaction {
-                    (
-                        None,
-                        if dodge_enabled {
-                            state
-                                .survival
-                                .spot_dodge
-                                .policy()
-                                .and_then(|dodge| dodge.target())
-                        } else {
-                            None
-                        },
-                        false,
-                        false,
-                    )
-                } else {
-                    (
-                        state
-                            .combat
-                            .reactions
-                            .policy()
-                            .and_then(|engine| engine.target()),
-                        state
-                            .survival
-                            .spot_dodge
-                            .policy()
-                            .and_then(|dodge| dodge.follow_target()),
-                        state
-                            .combat
-                            .reactions
-                            .policy()
-                            .is_some_and(|engine| engine.committed())
-                            || state.survival.oos.policy().configured_committed()
-                                && !state.survival.oos.policy().grab_delivery_pending()
-                            || state.survival.spot_dodge.policy().is_some_and(|dodge| {
-                                dodge.punish_pending() && !dodge.grab_delivery_pending()
-                            }),
-                        state.survival.oos.policy().up_b_receipt_pending()
-                            || state
-                                .combat
-                                .reactions
-                                .policy()
-                                .is_some_and(|engine| engine.up_b_receipt_pending())
-                            || state
-                                .survival
-                                .spot_dodge
-                                .policy()
-                                .is_some_and(|dodge| dodge.up_b_receipt_pending()),
-                    )
-                };
+            let engine = state.combat.reactions.policy().filter(|_| rules.is_some());
+            let dodge = state.survival.spot_dodge.policy().filter(|_| dodge_enabled);
+            let oos = state.survival.oos.policy();
+            let rule_target = engine.and_then(|e| e.target());
+            let dodge_follow = dodge.and_then(|d| d.follow_target());
+            let automatic_sequence_committed = engine.is_some_and(|e| e.committed())
+                || grabs_enabled && oos.configured_committed() && !oos.grab_delivery_pending()
+                || dodge.is_some_and(|d| d.punish_pending() && !d.grab_delivery_pending());
+            let up_b_receipt = grabs_enabled && oos.up_b_receipt_pending()
+                || engine.is_some_and(|e| e.up_b_receipt_pending())
+                || dodge.is_some_and(|d| d.up_b_receipt_pending());
             let rules_ground = ground_watch.map(|(distance, height)| {
                 (
                     distance,
@@ -341,11 +287,7 @@ pub(super) fn snapshot_observation_policy(
                 counter_held,
                 spacing_held,
                 oos_enabled: grabs_enabled,
-                oos_target: if automatic_suspended && !spacing_defense {
-                    None
-                } else {
-                    state.survival.oos.policy().target()
-                },
+                oos_target: if grabs_enabled { oos.target() } else { None },
                 rules_on: rules.is_some(),
                 rule_target,
                 dodge_follow,
@@ -430,9 +372,7 @@ pub(super) unsafe fn derive_automatic_flags(
         trip_queued,
         grab_dodge_enabled,
         oos_enabled,
-        oos_target,
         rules_on,
-        rule_target,
         dodge_follow,
         automatic_sequence_committed,
         up_b_receipt,
@@ -440,13 +380,10 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_limits,
         ..
     } = *policy;
-    let own_capture_link = if (!automatic_suspended || grab_dodge_enabled || oos_enabled || rules_on)
-        && (rules_on
-            || oos_enabled
-            || grab_dodge_enabled
-            || rule_target.is_some()
-            || oos_target.is_some()
-            || dodge_follow.is_some())
+    // Both acquisition and receipt tracking use the same scope. A held
+    // mode may suspend ordinary helpers while a response remains enabled.
+    let watch_responses = rules_on || oos_enabled || grab_dodge_enabled;
+    let own_capture_link = if watch_responses
         && (kirby_assist_core::policies::reaction_rules::automatic_start_status(native_status)
             || (oos_enabled || rules_on)
                 && native_status == kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE
@@ -459,7 +396,7 @@ pub(super) unsafe fn derive_automatic_flags(
         false
     };
     let automatic_scope = kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
-        automatic_suspended && !oos_enabled && !rules_on,
+        !watch_responses,
         native_status,
         native_auto_ground,
         native_auto_stopped,
@@ -468,7 +405,7 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_sequence_committed,
     )
     .with_up_b_receipt(
-        automatic_suspended && !automatic_sequence_committed,
+        !watch_responses,
         own_capture_link,
         up_b_receipt,
         native_status,

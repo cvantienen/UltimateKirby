@@ -596,7 +596,7 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     assert_eq!(m.row, MenuRow::Jump);
     m.set_training_category(2);
     assert_eq!(m.row, MenuRow::RollRules);
-    m.row = MenuRow::ShieldBackup;
+    m.row = MenuRow::OutOfShield;
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::GrabDodge);

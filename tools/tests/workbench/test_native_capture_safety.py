@@ -75,22 +75,22 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool)->(bool,bool,bool,bool)
 
     def test_battle_fallback_reserves_builtin_mode_buttons(self):
         body = section('src/live/mapper/admission.rs',
-                       '        kirby_assist_core::shared::native_input::fallback_menu_buttons(',
+                       '        kirby_assist_core::shared::native_input::menu_button_reservation(',
                        '    };\n    controller::consume_menu_input')
+        reservation = section('crates/kirby_assist_core/src/shared/input/native_input.rs',
+                              'pub fn menu_button_reservation(', '/// Bind the configured')
         harness = r'''
-mod kirby_assist_core { pub mod shared { pub mod native_input {
- pub fn fallback_menu_buttons(_:(),battle:bool,consumed:u32,builtin:u32)->u32 {
-  if battle {consumed|builtin}else{consumed & !builtin}
- }
-}}}
-struct Config {control_layout:()}struct Menu{builtin_consumed:u32}
-fn consume(battle_active:bool,menu_consumed:u32)->u32 {
- let config=Config{control_layout:()};let menu=Menu{builtin_consumed:64}; BODY
+mod kirby_assist_core { pub mod shared { pub mod native_input { RESERVATION }}}
+struct Menu { builtin_consumed: u32 }
+fn consume(battle_active: bool, menu_consumed: u32) -> u32 {
+ let menu = Menu { builtin_consumed: 64 }; BODY
 }
-#[test]fn fallback_keeps_mode_key_reserved_in_battle_only(){
- assert_eq!(consume(true,64),64);assert_eq!(consume(false,64),0);
+#[test] fn fallback_keeps_mode_key_reserved_in_battle_only() {
+ assert_eq!(consume(true, 0), 64);
+ assert_eq!(consume(true, 1), 65);
+ assert_eq!(consume(false, 65), 1);
 }
-'''.replace('BODY', body)
+'''.replace('BODY', body).replace('RESERVATION', reservation)
         with tempfile.TemporaryDirectory(prefix='kirby-mode-fallback-') as directory:
             source = Path(directory) / 'fallback.rs'
             binary = Path(directory) / 'fallback-tests'
@@ -205,38 +205,56 @@ BODY
             subprocess.run([str(binary)], check=True)
 
     def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
-        body = section('src/live/decisions/reaction_sampling.rs', 'pub(super) fn admit_automatic(', '/// The reaction policies')
+        body = section('src/live/decisions/reaction_sampling.rs',
+                       'pub(super) fn admit_automatic(', '\n///')
         harness = r'''
-#[derive(Clone,Copy)]struct ObservationPolicySnapshot{automatic_suspended:bool}
-#[derive(Clone,Copy)]struct Policy{automatic_suspended:bool,spacing_held:bool,counter_held:bool}
-#[derive(Clone,Copy)]struct ObservationNeeds{observe_ledge:bool}
-#[derive(Clone,Copy)]struct TechObservation;
-#[derive(Clone,Copy)]struct DecisionSnapshot{policy:Policy,needs:ObservationNeeds,tech_obs:TechObservation}
-struct Collected{ledge:CollectedLedge}struct CollectedLedge{opponent:Option<()>}
-struct LedgeTrap{complete:bool}impl LedgeTrap{fn manual_after_response(&self)->bool{self.complete}fn committed_input_pending(&self)->bool{!self.complete}fn reserves_response(&self,_:Option<()>)->bool{!self.complete}}
-struct Output{owned:u32,requested:u32,stick:Option<[f32;2]>}
-struct Ledge{trap:Option<LedgeTrap>,output:Output}impl Ledge{fn policy(&self)->Option<&LedgeTrap>{self.trap.as_ref()}fn output(&self)->&Output{&self.output}}
-struct Engine;impl Engine{fn committed(&self)->bool{true}}
-struct Reactions{engine:Option<Engine>}impl Reactions{fn policy(&self)->Option<&Engine>{self.engine.as_ref()}}
-struct Combat{ledge_active:bool,ledge:Ledge,reactions:Reactions,grab_handoff:Grab}
-struct Grab;impl Grab{fn pending(&self)->bool{false}}
-#[derive(PartialEq,Eq,Clone,Copy)]enum Owner{RollRead}
-struct Ownership{owner:Option<Owner>,suspended:bool,ledge:bool}impl Ownership{fn current_owner(&self)->Option<Owner>{self.owner}fn set_automatic_suspended(&mut self,v:bool){self.suspended=v}fn set_ledge_priority(&mut self,v:bool){self.ledge=v}}
-struct Delivery{action_owner:Ownership}struct Menu;impl Menu{fn reserves_automatic_modes(&self)->bool{true}}
-struct Presentation{settings_menu:Option<Menu>}struct State{combat:Combat,delivery:Delivery,presentation:Presentation}
-struct Admission{automatic_suspended:bool,ledge_priority:bool}
-BODY
-#[test]fn neutral_completion_allows_reactions_but_final_input_keeps_priority(){
- let p=DecisionSnapshot{policy:Policy{automatic_suspended:true,spacing_held:false,counter_held:false},needs:ObservationNeeds{observe_ledge:true},tech_obs:TechObservation};
- let c=Collected{ledge:CollectedLedge{opponent:Some(())}};
- let mut state=State{combat:Combat{ledge_active:true,ledge:Ledge{trap:Some(LedgeTrap{complete:true}),output:Output{owned:0,requested:0,stick:None}},reactions:Reactions{engine:None},grab_handoff:Grab},delivery:Delivery{action_owner:Ownership{owner:None,suspended:false,ledge:false}},presentation:Presentation{settings_menu:Some(Menu)}};
- assert!(!admit_automatic(&mut state,&p).automatic_suspended);
- state.combat.ledge.output.owned=1;assert!(admit_automatic(&mut state,&p).automatic_suspended);
- state.combat.ledge_active=false;state.combat.ledge.output.owned=0;state.combat.reactions.engine=Some(Engine);state.delivery.action_owner.owner=Some(Owner::RollRead);
- let p=DecisionSnapshot{policy:Policy{spacing_held:true,..p.policy},..p};assert!(!admit_automatic(&mut state,&p).automatic_suspended);
- state.delivery.action_owner.owner=None;assert!(admit_automatic(&mut state,&p).automatic_suspended);
+#[derive(Default)] struct Policy { automatic_suspended: bool, counter_held: bool }
+#[derive(Default)] struct DecisionSnapshot { policy: Policy }
+#[derive(Default)] struct LedgeTrap { complete: bool }
+impl LedgeTrap {
+ fn manual_after_response(&self) -> bool { self.complete }
+ fn committed_input_pending(&self) -> bool { !self.complete }
 }
-'''.replace('BODY', body.replace('pub(super) fn', 'fn')).replace('ObservationPolicySnapshot {\n                automatic_suspended,\n                ..\n            }', 'Policy { automatic_suspended, .. }')
+#[derive(Default)] struct Output { owned: u32, requested: u32, stick: Option<[f32; 2]> }
+#[derive(Default)] struct Ledge { trap: Option<LedgeTrap>, output: Output }
+impl Ledge {
+ fn policy(&self) -> Option<&LedgeTrap> { self.trap.as_ref() }
+ fn output(&self) -> &Output { &self.output }
+}
+#[derive(Default)] struct Combat { ledge_active: bool, ledge: Ledge }
+#[derive(Default)] struct Ownership { suspended: bool, ledge: bool }
+impl Ownership {
+ fn set_automatic_suspended(&mut self, v: bool) { self.suspended = v }
+ fn set_ledge_priority(&mut self, v: bool) { self.ledge = v }
+}
+#[derive(Default)] struct Delivery { action_owner: Ownership }
+struct Menu;
+impl Menu { fn reserves_automatic_modes(&self) -> bool { true } }
+#[derive(Default)] struct Presentation { settings_menu: Option<Menu> }
+#[derive(Default)] struct State { combat: Combat, delivery: Delivery, presentation: Presentation }
+BODY
+#[test] fn neutral_completion_allows_reactions_but_final_input_keeps_priority() {
+ let mut p = DecisionSnapshot::default();
+ let mut state = State::default();
+ state.presentation.settings_menu = Some(Menu);
+ state.combat.ledge_active = true;
+ state.combat.ledge.trap = Some(LedgeTrap { complete: true });
+ p.policy.automatic_suspended = true;
+ admit_automatic(&mut state, &p);
+ assert!(!state.delivery.action_owner.suspended);
+ state.combat.ledge.output.owned = 1;
+ admit_automatic(&mut state, &p);
+ assert!(state.delivery.action_owner.suspended && state.delivery.action_owner.ledge);
+ state.combat.ledge_active = false;
+ state.combat.ledge.output.owned = 0;
+ admit_automatic(&mut state, &p);
+ assert!(state.delivery.action_owner.suspended && !state.delivery.action_owner.ledge);
+ state.presentation.settings_menu = None;
+ p.policy.automatic_suspended = false;
+ admit_automatic(&mut state, &p);
+ assert!(!state.delivery.action_owner.suspended);
+}
+'''.replace('BODY', body.replace('pub(super) fn', 'fn'))
         with tempfile.TemporaryDirectory(prefix='kirby-admission-') as directory:
             source=Path(directory)/'admission.rs';binary=Path(directory)/'admission-tests'
             source.write_text(harness)
@@ -319,6 +337,7 @@ fn prepare()->Option<Prep>{let mut prep=Prep::default();BLOCK prep.overlaid=true
         harness = r'''
 use std::cell::Cell;
 mod capture_profile { LIMITS_BLOCK }
+use capture_profile::*;
 #[derive(Clone,Copy,PartialEq)] enum Query { RayCheck, Other }
 BUDGET_BLOCK
 thread_local! {static CAPTURE_BUDGET:Cell<Option<CaptureBudget>>=const{Cell::new(None)};
@@ -327,29 +346,36 @@ LEASE_BLOCK
 #[test] fn optional_windows_preserve_capacity_and_report_incomplete_searches() {
  let _capture=CaptureLease::acquire();
  { let search=OptionalProbeLease::acquire();
-   for _ in 0..96 {assert!(acquire_read(Some(Query::RayCheck)));}
+   for _ in 0..(RAY_PROBE_LIMIT - REQUIRED_RAY_RESERVE) {assert!(acquire_read(Some(Query::RayCheck)));}
    assert!(!acquire_read(Some(Query::RayCheck)));assert!(!search.complete()); }
- assert!(acquire_read(Some(Query::RayCheck)));
- assert!(acquire_read(Some(Query::Other)));
+ for _ in 0..REQUIRED_RAY_RESERVE {assert!(acquire_read(Some(Query::RayCheck)));}
+ assert!(!acquire_read(Some(Query::RayCheck)));
+ { let search=OptionalProbeLease::acquire();
+   for _ in RAY_PROBE_LIMIT..(AUXILIARY_READ_LIMIT - REQUIRED_READ_RESERVE) {
+    assert!(acquire_read(Some(Query::Other)));
+   }
+   assert!(!acquire_read(Some(Query::Other)));assert!(!search.complete()); }
+ for _ in 0..REQUIRED_READ_RESERVE {assert!(acquire_read(Some(Query::Other)));}
+ assert!(!acquire_read(Some(Query::Other)));
  assert!(!OPTIONAL_PROBE.with(Cell::get));
 }
 #[test] fn bounded_scalar_and_ray_windows() {
  let _lease=CaptureLease::acquire();
- for _ in 0..128 {assert!(acquire_read(Some(Query::RayCheck)));}
+ for _ in 0..RAY_PROBE_LIMIT {assert!(acquire_read(Some(Query::RayCheck)));}
  assert!(!acquire_read(Some(Query::RayCheck)));
- for _ in 128..512 {assert!(acquire_read(Some(Query::Other)));}
+ for _ in RAY_PROBE_LIMIT..AUXILIARY_READ_LIMIT {assert!(acquire_read(Some(Query::Other)));}
  assert!(!acquire_read(Some(Query::Other)));
  assert!(!acquire_geometry(false));
 }
 #[test] fn nested_windows_restore_parent_budget_and_unwind() {
  let _outer=CaptureLease::acquire();
- for _ in 0..32 {assert!(acquire_geometry(false));}
+ for _ in 0..ATTACK_GEOMETRY_LIMIT {assert!(acquire_geometry(false));}
  assert!(!acquire_geometry(false));
  {let _inner=CaptureLease::acquire();assert!(acquire_geometry(false));}
  assert!(!acquire_geometry(false));
  let _=std::panic::catch_unwind(||{let _inner=CaptureLease::acquire();panic!("unwind");});
  assert!(!acquire_geometry(false));
- for _ in 0..64 {assert!(acquire_geometry(true));}
+ for _ in 0..JOINT_PROBE_LIMIT {assert!(acquire_geometry(true));}
  assert!(!acquire_geometry(true));
 }
 '''.replace('LIMITS_BLOCK',limits).replace('BUDGET_BLOCK',budget).replace('LEASE_BLOCK',lease.replace('super::capture_profile', 'crate::capture_profile'))
@@ -531,26 +557,35 @@ fn main(){
 
     def test_spacing_guard_retains_threat_while_spacing_is_held(self):
         assignment = section('src/game_reader/live/observation/collection.rs',
-                             '    let mut spacing_requires_guard =', '    let oos_context =')
+                             '    if let Some((_, context, _)) = spacing_observation.as_mut()', '    let oos_context =')
         selection = section('src/live/decisions/ledge_sampling.rs',
-                            '    let guard_threat = if spacing_held', '    let guard_eligible =')
+                            '    let guard_eligible = defense_eligible', '    state.survival.autopilot_guarding =')
         harness = '''
 extern crate self as kirby_assist_core;
 mod fighters {pub mod native_states {pub mod situation {pub const GROUND:i32=0;}}}
-struct Context {shield_threat:bool,situation:i32}
-struct Collected { spacing_requires_guard: bool }
-fn guard(spacing_held: bool, threat: bool) -> bool {
- let mut spacing_observation = Some((Context{shield_threat:false,situation:0},()));
- let shield_threat = threat;
+struct Context { shield_threat: bool, situation: i32 }
+struct Owner(bool);
+impl Owner { fn set_guard_threat(&mut self, value: bool) { self.0 = value } }
+struct Delivery { action_owner: Owner }
+struct State { delivery: Delivery }
+fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool {
+ let mut spacing_observation = situation.map(|situation| ((), Context { shield_threat: false, situation }, ()));
+ let shield_threat = guard_threat;
  ASSIGNMENT
- let c = Collected { spacing_requires_guard };
- let guard_threat = threat;
+ if let Some((_, context, _)) = spacing_observation {
+  assert_eq!(context.shield_threat, context.situation == 0 && guard_threat);
+ }
+ let mut state = State { delivery: Delivery { action_owner: Owner(false) } };
+ let defense_eligible = true;
  SELECTION
- guard_threat
+ state.delivery.action_owner.0
 }
 #[test] fn held_spacing_does_not_erase_guard_threat() {
- assert!(guard(true, true)); assert!(!guard(true, false));
- assert!(guard(false, true)); assert!(!guard(false, false));
+ for situation in [None, Some(0), Some(1)] {
+  assert!(guard(situation, true, true));
+  assert!(!guard(situation, false, true));
+  assert!(!guard(situation, true, false));
+ }
 }
 '''.replace('ASSIGNMENT', assignment).replace('SELECTION', selection)
         with tempfile.TemporaryDirectory(prefix='kirby-spacing-guard-') as directory:
@@ -734,7 +769,8 @@ BODY
         admission = section('src/game_reader/live/observation/admission.rs',
                             '    let needs_roster =', '/// Begins a full observation')
         self.assertNotIn('fighter_ids()', admission)
-        self.assertIn('game::current().and_then(|sample| sample.combat_roster(Instant::now()))', admission)
+        self.assertIn('game::with_current(|sample, now| sample.combat_roster(now)).flatten()', admission)
+        self.assertIn('if publication.is_current(&state)', admission)
         query = (ROOT / 'src/game_reader/queries.rs').read_text()
         self.assertIn('#[cfg(test)]\npub(crate) unsafe fn capture_battle_facts(', query)
         details = (ROOT / 'src/game_reader/queries/battle_details.rs').read_text()
@@ -858,11 +894,12 @@ impl Recording{
  fn note_loss(&mut self,_:LossObservation){}
  fn finish(&mut self,r:EndReason)->Result<(),()>{self.active=false;self.reason=Some(r);Ok(())}
 }
-struct State{quality:Option<()>,phase_active:bool,inactive_since:Instant,last_sample:Option<Instant>,
+struct State{quality:Option<()>,spare:Option<Recording>,queued:Option<(Recording,())>,writing_quality:Option<()>,
+ phase_active:bool,inactive_since:Instant,last_sample:Option<Instant>,
  generation:Option<u64>,buffer:Option<Recording>,pending:bool,writing:bool,retry_after:Option<Instant>}
 impl State { fn match_quality(&self)->Option<()>{self.quality} END PHASE JOB }
 #[test]fn idle_closes_recording_drains_packets_and_respects_save_grace(){
- let now=Instant::now();let mut s=State{quality:None,phase_active:true,inactive_since:now,last_sample:Some(now),
+ let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,phase_active:true,inactive_since:now,last_sample:Some(now),
  generation:Some(1),buffer:Some(Recording{active:true,..Default::default()}),pending:false,writing:false,retry_after:None};
  LOCAL_PACKETS.lock().unwrap().push(local_packets::Packet{fence:(1,0),observation:recording::ControllerObservation{index:0,captured:now}});
  s.phase(false,now);assert!(!s.buffer.as_ref().unwrap().active);assert!(s.pending);
@@ -872,7 +909,7 @@ impl State { fn match_quality(&self)->Option<()>{self.quality} END PHASE JOB }
  s.phase(false,now+SAVE_GRACE);assert!(s.take_job(now+SAVE_GRACE,false).is_some());
 }
 #[test]fn pre_go_idle_has_no_recording_or_save_job(){
- let now=Instant::now();let mut s=State{quality:None,phase_active:true,inactive_since:now,last_sample:None,
+ let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,phase_active:true,inactive_since:now,last_sample:None,
  generation:None,buffer:Some(Recording::default()),pending:false,writing:false,retry_after:None};
  s.phase(false,now);assert!(!s.pending);assert!(s.take_job(now+SAVE_GRACE,false).is_none());
 }
@@ -889,7 +926,7 @@ impl State { fn match_quality(&self)->Option<()>{self.quality} END PHASE JOB }
         capture = section('src/game_reader/queries.rs',
                           'pub(crate) unsafe fn capture_battle_facts(',
                           '#[path = "queries/battle_details.rs"]')
-        capture += section('src/game_reader/queries.rs', 'unsafe fn capture_admitted(', 'pub(crate) fn controller(')
+        capture += section('src/game_reader/queries.rs', 'unsafe fn capture_admitted(', '#[cfg(test)]\npub(crate) fn controller(')
         indexed = section('src/game_reader/queries/geometry.rs',
                           'fn record_unavailable_indexed_collision_details(',
                           'fn invalid_vector()')

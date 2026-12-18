@@ -206,6 +206,26 @@ fn recipe_jump_duration_distinguishes_short_and_full_hop() {
     assert_eq!(sample(&mut full, ctx(4.)).requested, 0);
 }
 #[test]
+fn full_length_held_sequence_repeats_across_satisfied_checks() {
+    for timed_step in [0, MAX_ACTIONS / 2, MAX_ACTIONS - 1] {
+        let mut actions = ["check:self_grounded"; MAX_ACTIONS];
+        actions[timed_step] = "tap:a:0:0:1:1:2";
+        let mut seq = sequence(&actions.join(","));
+        seq.while_held = true;
+        let mut timeline = Timeline::new(seq, enemy(CLIFF_CLIMB, false));
+        for frame in 0..8 {
+            let observation = ctx(frame as f32);
+            let out = sample(&mut timeline, observation);
+            assert_eq!(out.requested, if frame % 2 == 0 { MAPPER_A } else { 0 },
+                "step {timed_step}, frame {frame}, {:?}", timeline.completion_reason());
+            assert_eq!(sample(&mut timeline, observation), out);
+        }
+        assert_eq!(sample(&mut timeline, GameplayContext { held: false, ..ctx(8.) }).owned, 0);
+        assert!(timeline.finished());
+    }
+}
+
+#[test]
 fn while_held_loops_without_extra_frames_and_rebases_clock_until_released() {
     let mut seq = sequence("tap:a:0:-0.6:1:3:8");
     seq.while_held = true;
@@ -856,6 +876,53 @@ fn file_observation_demand_drops_after_the_final_spatial_step() {
         .requested,
         MAPPER_ZR
     );
+}
+
+#[test]
+fn playback_guard_is_recomputed_on_stopped_grab_polls() {
+    let guard = GameplayContext { status: GUARD, ..ctx(0.) };
+    for action in [
+        "input:r:0:0:4",
+        "tap:r:0:0:2:1:4",
+        "controller_input:r:0:0:0:0:4:screen:screen",
+        "hold_until_manual:r:0:0",
+    ] {
+        let mut tape = timeline(action);
+        assert_eq!(sample(&mut tape, guard).requested, MAPPER_R | MAPPER_ZR);
+        let stopped = GameplayContext { stopped: true, ..ctx(0.) };
+        assert_eq!(sample(&mut tape, stopped).requested, MAPPER_R, "{action}");
+    }
+}
+
+#[test]
+fn playback_guard_wait_cannot_dodge_in_air_during_hitstop() {
+    for start_on_ground in [false, true] {
+        let mut tape = timeline("shield_until_block:5,grab");
+        if start_on_ground {
+            assert_eq!(sample(&mut tape, ctx(0.)).requested, MAPPER_ZR);
+        }
+        let airborne = GameplayContext {
+            stopped: true,
+            situation: situation::AIR,
+            status: crate::fighters::native_states::status::FALL,
+            ..ctx(1.)
+        };
+        let out = sample(&mut tape, airborne);
+        assert_eq!((out.requested, out.owned), (0, 0));
+        assert!(tape.finished());
+    }
+}
+
+#[test]
+fn playback_guard_wait_requires_confirmed_zero_stun() {
+    let mut tape = timeline("shield_until_block:5,grab");
+    let hit = GameplayContext { status: GUARD_DAMAGE, ..ctx(0.) };
+    for stun in [None, Some(1), Some(-1)] {
+        let frame = GameplayContext { shield_stun_frames: stun, ..hit };
+        assert_eq!(sample(&mut tape, frame).requested, MAPPER_ZR);
+    }
+    let ready = GameplayContext { shield_stun_frames: Some(0), ..hit };
+    assert_eq!(sample(&mut tape, ready).requested, MAPPER_R | MAPPER_ZR);
 }
 
 #[test]

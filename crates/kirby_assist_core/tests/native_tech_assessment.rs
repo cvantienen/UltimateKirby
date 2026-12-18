@@ -72,7 +72,7 @@ fn live_scheduler_releases_held_guard_and_stops_on_native_success() {
         stopped: false, remaining_stop: 0, contact_in: Some(1.), input_delay: 1.,
         previous_guard: true, prepare_guard: true,
     };
-    let mut sample = |c| input.sample_with_native_delivery(true, true, 40, c, None, 12, 7, false);
+    let mut sample = |c| input.sample_with_native_delivery(true, true, 40, c, None, 12, false);
     assert_eq!(sample(ctx), TechOutput { press: false, owns_guard: true });
     ctx.previous_guard = false;
     assert!(sample(ctx).press);

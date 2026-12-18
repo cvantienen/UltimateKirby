@@ -306,17 +306,17 @@ fn tech_window_and_lockout_follow_native_parameters_without_poll_or_transition_t
     };
     assert!(
         !tech
-            .sample_with_native_window(true, true, 28, c, None, 8, 7)
+            .sample_with_native_window(true, true, 28, c, None, 8)
             .press
     );
     assert!(
-        tech.sample_with_native_window(true, true, 28, c, None, 14, 7)
+        tech.sample_with_native_window(true, true, 28, c, None, 14)
             .press
     );
     tech.mapped_press();
     assert_eq!(tech.cooldown_remaining(), 28.);
     for _ in 0..20 {
-        tech.sample_with_native_window(true, true, 28, c, None, 14, 7);
+        tech.sample_with_native_window(true, true, 28, c, None, 14);
     }
     assert_eq!(tech.cooldown_remaining(), 28.);
     tech.sample_with_native_window(
@@ -331,7 +331,6 @@ fn tech_window_and_lockout_follow_native_parameters_without_poll_or_transition_t
         },
         None,
         14,
-        7,
     );
     assert_eq!(
         tech.cooldown_remaining(),
@@ -344,25 +343,25 @@ fn disabling_tech_releases_ownership_without_erasing_a_delivered_native_lockout(
     let mut tech = TechInput::default();
     let c = tech_context();
     assert!(
-        tech.sample_with_native_window(true, true, 28, c, None, 12, 7)
+        tech.sample_with_native_window(true, true, 28, c, None, 12)
             .press
     );
     tech.mapped_press();
     assert_eq!(
-        tech.sample_with_native_window(false, true, 28, c, None, 12, 7),
+        tech.sample_with_native_window(false, true, 28, c, None, 12),
         TechOutput::default()
     );
     assert_eq!(tech.cooldown_remaining(), 28.);
     assert!(
         !tech
-            .sample_with_native_window(true, true, 28, c, None, 12, 7)
+            .sample_with_native_window(true, true, 28, c, None, 12)
             .press
     );
-    tech.sample_with_native_window(false, true, 28, TechContext { frame: 1., ..c }, None, 12, 7);
+    tech.sample_with_native_window(false, true, 28, TechContext { frame: 1., ..c }, None, 12);
     assert_eq!(tech.cooldown_remaining(), 27.);
     assert!(
         !tech
-            .sample_with_native_window(true, true, 28, TechContext { frame: 1., ..c }, None, 12, 7)
+            .sample_with_native_window(true, true, 28, TechContext { frame: 1., ..c }, None, 12)
             .press
     );
 }

@@ -567,8 +567,9 @@ fn reflector_and_punishes_cannot_own_input_together_and_ledge_off_safety_win() {
     ] {
         assert_eq!(
             ownership.select(true, &[input(Owner::Reflect), input(contender)]),
-            Some(Owner::Reflect)
+            Some(contender)
         );
+        assert_eq!(ownership.select(true, &[input(Owner::Reflect)]), Some(Owner::Reflect));
     }
     assert_eq!(
         ownership.select(true, &[input(Owner::Reflect), input(Owner::Safety)]),

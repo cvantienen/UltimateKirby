@@ -40,7 +40,7 @@ fn intent(owner: Owner) -> Intent {
 }
 
 #[test]
-fn every_committed_owner_rejects_every_unrelated_sequence_even_after_reservation_changes() {
+fn only_higher_priority_responses_can_cross_a_committed_sequence() {
     for current in SEQUENCES {
         for contender in SEQUENCES {
             let mut owners = ActionOwnership::new();
@@ -48,7 +48,11 @@ fn every_committed_owner_rejects_every_unrelated_sequence_even_after_reservation
             owners.set_ledge_priority(true);
             owners.set_automatic_suspended(true);
             assert!(owners.allows(current));
-            let expected = if contender == Owner::Safety {
+            let rank = |owner| match owner {
+                Owner::Safety => 5, Owner::GrabDodge => 4, Owner::OutOfShield => 3,
+                Owner::OptionRead => 2, Owner::RollRead => 1, _ => 0,
+            };
+            let expected = if rank(contender) > rank(current) {
                 contender
             } else {
                 current

@@ -51,6 +51,7 @@ struct Actor {
 impl Actor {
     fn new(id: u32) -> Self {
         let mut geometry: native_abi::AttackGeometry = unsafe { std::mem::zeroed() };
+        geometry.power = 5.;
         geometry.y = 8.;
         geometry.size = 2.;
         geometry.situation =

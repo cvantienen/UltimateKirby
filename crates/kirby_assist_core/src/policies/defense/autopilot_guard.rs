@@ -28,6 +28,14 @@ impl IncomingAssessment {
         if rank(candidate) > rank(self) { candidate } else { self }
     }
 
+    /// A catalog window only places two fighter roots near each other.
+    /// Require a measured hitbox sweep before pressing or renewing shield.
+    pub fn imminent(self, delay: f32) -> bool {
+        (0.0..=12.).contains(&delay)
+            && matches!(self, Self::ObservedGeometry { hit: true, time: Some(t), .. }
+                if (0.0..=delay + 3.).contains(&t))
+    }
+
     pub const fn requires_guard(self) -> bool {
         match self {
             Self::Clear => false,

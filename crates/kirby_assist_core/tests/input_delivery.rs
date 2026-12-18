@@ -2,7 +2,7 @@
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
-use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_spacing_attack, mapped_spacing_input, mapped_guard_release, mapped_literal_buttons};
+use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_guard_release, mapped_literal_buttons};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::manual_controls::ManualOverlay;
 use kirby_assist_core::manual_controls::TurboOutput;
@@ -13,10 +13,19 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
-fn historical_spacing_air_controls(layout: ControlLayout, held: u32, requested: u32,
-    left: [f32; 2], right: [f32; 2]) -> (u32, [f32; 2], [f32; 2]) {
-    if held & layout.physical_jump_buttons() != 0 { (requested & !MAPPER_A, left, [0.; 2]) }
-    else { (requested, left, right) }
+#[test]
+fn ending_a_recipe_releases_its_output_even_if_the_same_button_is_reserved() {
+    let mut overlay = ManualOverlay::default();
+    let mut poll = |request| overlay.apply_controls(
+        ButtonTrace { held: MAPPER_X, previous: MAPPER_X, ..Default::default() },
+        [0.; 2], TurboOutput::default(), MAPPER_X, request, request,
+    ).buttons;
+    assert_eq!(poll(MAPPER_X).pressed, MAPPER_X);
+    let release = poll(0);
+    assert_eq!(release.held, 0);
+    assert_eq!(release.previous, MAPPER_X);
+    assert_eq!(release.released, MAPPER_X);
+    assert_eq!(poll(0), ButtonTrace::default());
 }
 
 #[test]
@@ -87,17 +96,12 @@ fn reserved_counter_and_spacing_keys_do_not_count_as_manual_attacks_or_jumps() {
     let mut manual = ManualTakeover::default();
     manual.sample(layout.policy_buttons(layout.unreserved_buttons(held, reserved)), [0.; 4]);
     assert!(manual.stationary_assist(status::WAIT));
-    let (attack, _, aim) = historical_spacing_air_controls(
-        layout, layout.unreserved_buttons(held, reserved), MAPPER_A, [-1., 0.], [1., 0.],
+    assert!(manual.spacing_attack_clear(status::WAIT));
+    manual.sample(
+        layout.policy_buttons(layout.unreserved_buttons(held | MAPPER_ZL, reserved)),
+        [0.; 4],
     );
-    assert_eq!((attack, aim), (MAPPER_A, [1., 0.]));
-
-    let jump = MAPPER_ZL;
-    let held_with_jump = held | jump;
-    let (attack, _, aim) = historical_spacing_air_controls(
-        layout, layout.unreserved_buttons(held_with_jump, reserved), MAPPER_A, [-1., 0.], [1., 0.],
-    );
-    assert_eq!((attack, aim), (0, [0.; 2]));
+    assert!(!manual.spacing_attack_clear(status::WAIT));
     let held_with_special = held | MAPPER_B;
     manual.sample(
         layout.policy_buttons(layout.unreserved_buttons(held_with_special, reserved)),
@@ -237,7 +241,7 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
 }
 
 #[test]
-fn spacing_delivery_drifts_in_air_and_preserves_manual_ground_input() {
+fn inactive_spacing_preserves_manual_movement_and_actions_on_ground_and_in_air() {
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::auto_spacing::Config;
@@ -304,19 +308,7 @@ fn spacing_delivery_drifts_in_air_and_preserves_manual_ground_input() {
                         raw.buttons.held & MAPPER_X,
                         MAPPER_X
                     );
-                    let (buttons, left, right) = mapped_spacing_input(
-                        MAPPED_JUMP | MAPPED_SPECIAL | MAPPED_GUARD | MAPPED_CATCH,
-                        out.attack,
-                        raw.stick,
-                        out.right_stick,
-                    );
-                    assert_eq!(left, selected);
-                    assert_eq!(right, [0.; 2]);
-                    assert_eq!(buttons, MAPPED_JUMP);
-                    let (attack_buttons, _, _) =
-                        mapped_spacing_input(0, false, selected, out.right_stick);
-                    assert_eq!(attack_buttons, mapped_spacing_attack(0, false, false));
-                    spacing.mapped(tick);
+                    assert_eq!(out.right_stick, [0.; 2]);
                 }
             }
         }
@@ -987,11 +979,11 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
     );
     owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
     assert!(owner.allows(Owner::RollRead));
-    assert!(!owner.allows(Owner::OutOfShield));
+    assert!(owner.allows(Owner::OutOfShield));
     owner.release(Owner::RollRead);
     assert!(
-        !owner.allows(Owner::RollRead),
-        "suspension still blocks new admission after explicit cancellation"
+        owner.allows(Owner::RollRead) && !owner.allows(Owner::Trip),
+        "manual input leaves priority reactions armed"
     );
     let mut overlay = ManualOverlay::default();
     overlay.apply_controls(
@@ -1134,4 +1126,30 @@ fn guard_release_clears_hold_history_without_losing_attack_or_jump() {
         mapped_guard_release(buttons),
         MAPPED_ATTACK_HOLD_BITS | MAPPED_JUMP
     );
+}
+
+#[test]
+fn spacing_retreat_requires_projected_pressure_and_floor_in_the_escape_direction() {
+    use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let mut c = GameplayContext {
+        gameplay: true, can_control: true, status: status::WAIT, situation: situation::GROUND,
+        facing: 1., walk_stick: Some(0.6), spacing_reach: Some(14.), ..Default::default()
+    };
+    let mut enemy = Opponent {
+        position: [20., 0.], velocity: [-2., 0.], situation: situation::GROUND,
+        status: status::WAIT, attack_active: Some(false), ..Default::default()
+    };
+    let sample = |c, e| Spacing::default().sample(1, true, Config::default(), c, Some(e)).controller.stick;
+    c.safe_ground = [false, true];
+    assert_eq!(sample(c, enemy), None);
+    c.safe_ground = [true, false];
+    assert_eq!(sample(c, enemy), Some([-0.6, 0.]));
+    enemy.velocity = [2., 0.];
+    assert_eq!(sample(c, enemy), None);
+    enemy.position = [-10., 0.];
+    assert_eq!(sample(c, enemy), None);
+    c.safe_ground = [true; 2];
+    assert_eq!(sample(c, enemy), Some([0.6, 0.]));
 }

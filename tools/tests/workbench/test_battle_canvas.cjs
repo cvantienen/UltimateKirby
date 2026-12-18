@@ -206,3 +206,12 @@ test("speed changes keep playback at the displayed timestamp",()=>{
   const h=battleHarness();
   assert.equal(h.run('playing=true; visualTime=23456; $("speed").onchange(); playing && playTime===23456 && playOrigin===500'),true);
 });
+
+test("playback does not interpolate across skipped global ticks and accepts wraparound", () => {
+  const h = battleHarness();
+  h.run('globalThis.pair = [{index:0,time_us:0}, {index:1,time_us:17000}]');
+  for (const [index, continuous] of [['9,11', false], ['9,10', true], ['4294967295,0', true], ['-,-', true]]) {
+    h.sandbox.counterIndex = index;
+    assert.equal(h.run('globalCounters = counterIndex.split(","); continuousSamples(...pair)'), continuous);
+  }
+});

@@ -28,7 +28,6 @@ pub(super) fn sample_reactions(state: &mut State, p: &DecisionSnapshot, c: &Coll
     if fallback && state.survival.oos.policy().automatic_grab_pending() {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
-    preempt_grab(state, p, c);
     sample_roll_read(state, p, c);
     sample_fair(state, p, c);
 }
@@ -55,6 +54,9 @@ pub(super) fn sample_fair(state: &mut State, p: &DecisionSnapshot, c: &Collected
         fair_context,
         combo_velocity_y,
     );
+    if state.combat.fair_output.owned == 0 {
+        state.delivery.action_owner.release(Owner::Fair);
+    }
 }
 
 /// An incoming-grab defense is sampled once before new offensive
@@ -64,7 +66,6 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
-                counter_held,
                 dodge_lookahead,
                 ..
             },
@@ -76,7 +77,6 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
         ..
     } = *p;
     let spot_observation = c.spot_observation;
-    let automatic_suspended = state.delivery.action_owner.automatic_suspended();
     if let Some(([padding, height], context, targets)) = spot_observation {
         let allowed = grab_dodge_enabled
             && !clatter
@@ -93,9 +93,6 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
                 padding,
                 height,
             );
-            if automatic_suspended || counter_held {
-                spot.suspend_response();
-            }
             if spot.target().is_none() {
                 if spot.punish_pending() {
                     action_owner.handoff(Owner::GrabDodge, Owner::OptionRead);
@@ -108,11 +105,12 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
     } else {
         if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.cancel_pending();
-            if !grab_dodge_enabled || automatic_suspended || clatter || tech {
+            if !grab_dodge_enabled || clatter || tech {
                 spot.suspend_response();
             }
         }
         state.survival.spot_dodge.clear_output();
+        state.delivery.action_owner.release(Owner::GrabDodge);
     }
 }
 
@@ -167,28 +165,11 @@ pub(super) fn sample_grab_dodge_followup(state: &mut State, p: &DecisionSnapshot
             }
             punish
         });
-    } else if let Some(spot) = state.survival.spot_dodge.policy_mut() {
-        spot.suspend_response();
-    }
-}
-
-/// The only attack-specific handoff happens before a grab is submitted.
-/// After delivery the native receipt owns the decision until confirmation or expiry.
-fn preempt_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    if !p.policy.rules_on || p.tech_obs.derived.clatter || p.flags.capture_link
-        || p.needs.file_ledge_timeline || !state.survival.oos.policy().automatic_grab_pending()
-        || state.survival.oos.policy().grab_delivery_pending()
-    {
-        return;
-    }
-    let Some((context, targets, follow)) = c.rule_observation else { return };
-    let Some(rules) = state.presentation.settings_menu.as_ref().and_then(|m| m.rule_config())
-        else { return };
-    if state.combat.reactions.acquire_policy().preempt_automatic_grab(
-        true, rules, p.fighter_kind, context, c.simple_readiness, &targets, follow,
-        state.survival.oos.policy_mut(), &mut state.delivery.action_owner,
-    ) {
-        state.survival.oos.clear_output();
+    } else {
+        if let Some(spot) = state.survival.spot_dodge.policy_mut() {
+            spot.suspend_response();
+        }
+        state.delivery.action_owner.release(Owner::OptionRead);
     }
 }
 
@@ -196,10 +177,6 @@ fn preempt_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
 pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
     let DecisionSnapshot {
         config,
-        needs: ObservationNeeds {
-            file_ledge_timeline,
-            ..
-        },
         policy:
             ObservationPolicySnapshot {
                 oos_enabled,
@@ -225,8 +202,6 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
         oos_follow,
         ..
     } = *c;
-    let oos_reserved = file_ledge_timeline
-        && state.delivery.action_owner.current_owner() != Some(Owner::OutOfShield);
     let oos_allowed = oos_enabled
         && !own_capture_link
         && (automatic_scope.acquire
@@ -239,37 +214,24 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
                         | kirby_assist_core::fighters::native_states::GUARD
                         | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
                 ))
-        && !oos_reserved
         && !clatter
         && state.delivery.action_owner.allows(Owner::OutOfShield);
-    if let Some(mut context) = oos_context {
+    if let Some(context) = oos_context {
         let (lc, targets) = rule_observation
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
-        // Don't reacquire a guard or start an automatic response over an
-        // explicit shield cancel. Already delivered actions keep their receipts.
-        let hand_back = !context.threatened && !context.stopped && !lc.stopped
-            && kirby_assist_core::policies::out_of_shield::ground_grab_state(
-                kirby_assist_core::policies::out_of_shield::shield_action_status(
-                    context.status, lc.shield_stun_frames,
-                ),
-            )
-            && state.survival.oos.policy().target().is_none()
-            && state.delivery.action_owner.physical_inputs().manual_shield_action();
-        let oos_allowed = oos_allowed && !hand_back;
+        // Only a real shield hit arms this response. Movement or a manual
+        // button on the first actionable frame must not spend that hit.
         let settings_menu = &state.presentation.settings_menu;
-        if settings_menu.as_ref().is_some_and(|m| !m.auto_grab_enabled()) {
-            context.can_grab = false;
-            if state.survival.oos.policy().automatic_grab_pending() {
-                state.survival.oos.suspend_automatic();
-            }
-        }
+        let oos_allowed = state.survival.oos.admit_hit(
+            oos_allowed, p.own.native.status, context,
+        );
         let sequences = settings_menu.as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());
         state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
             oos_allowed,
             context,
-            lc,
+            GameplayContext { shield_hit: oos_allowed, ..lc },
             targets,
             oos_follow,
             self_shielded,
@@ -304,32 +266,17 @@ pub(super) fn sample_roll_read(state: &mut State, p: &DecisionSnapshot, c: &Coll
         ..
     } = *c;
     if !rules_on {
-        if state.delivery.action_owner.automatic_suspended() {
-            if let Some(e) = state.combat.reactions.policy_mut() {
-                e.suspend();
-            }
-        } else {
-            state.combat.reactions.reset();
-        }
+        state.combat.reactions.reset();
+        state.delivery.action_owner.release(Owner::RollRead);
+        return;
     }
     if let Some((context, targets, follow)) = rule_observation {
-        let allowed = rules_on
-            && !own_capture_link
+        let allowed = !own_capture_link
             && !clatter
-            && (state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
-                || !state.combat.ledge.policy().is_some_and(LedgeTrap::file_timeline_active))
-            && !state.survival.oos.policy().grab_delivery_pending()
+            && !state.survival.oos.policy().reserves_input(state.survival.oos.output())
             && state.delivery.action_owner.allows(Owner::RollRead);
         let state = &mut *state;
-        let rules = rules_on
-            .then(|| {
-                state
-                    .presentation
-                    .settings_menu
-                    .as_ref()
-                    .and_then(|m| m.rule_config())
-            })
-            .flatten();
+        let rules = state.presentation.settings_menu.as_ref().and_then(|m| m.rule_config());
         state.combat.reactions.evaluate(|engine| kirby_assist_core::policies::reaction_rules::sample_optional_simple(
             engine,
             allowed,
@@ -342,6 +289,7 @@ pub(super) fn sample_roll_read(state: &mut State, p: &DecisionSnapshot, c: &Coll
         ));
     } else {
         state.combat.reactions.cancel();
+        state.delivery.action_owner.release(Owner::RollRead);
     }
 }
 
@@ -363,4 +311,7 @@ pub(super) fn sample_trip(state: &mut State, p: &DecisionSnapshot, c: &Collected
         !clatter && trip_allowed,
         trip_context,
     );
+    if state.combat.trip_output.owned == 0 {
+        state.delivery.action_owner.release(Owner::Trip);
+    }
 }

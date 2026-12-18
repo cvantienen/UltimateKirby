@@ -746,8 +746,8 @@ unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32)
         Some(view::PanelWidget::Toggle { label, .. }) => {
             row_height = style::design::toggle_height(label, width);
         }
-        Some(view::PanelWidget::Meter { label, value, .. }) => {
-            row_height = style::design::meter_height(label, value, width);
+        Some(view::PanelWidget::Meter { .. }) => {
+            row_height = style::design::meter_height();
         }
         _ => {}
     }

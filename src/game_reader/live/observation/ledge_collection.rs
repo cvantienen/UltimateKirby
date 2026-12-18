@@ -14,13 +14,11 @@ pub(super) struct LedgeFacts {
     pub(super) guard_assessment: kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
     pub(super) guard_context: Option<GameplayContext>,
 }
-/// Own context, the ledge opponent, the trump edge and the locked ground spot.
-/// Tuple of ledge gameplay context, followed actor, edge, and ground spot.
+/// Own context, the ledge opponent and the trump edge.
 pub(super) type LedgeObservation = (
     GameplayContext,
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     Option<[f32; 2]>,
-    Option<kirby_assist_core::policies::ledge_trap::LedgeSpot>,
 );
 
 // Observation stage: build ordinary Rust values from read-only game calls.
@@ -116,7 +114,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 velocity,
                 analysis_settings.shield(),
             );
-            guard_threat = guard_assessment.requires_guard();
+            guard_threat = guard_assessment.imminent(p.own.configured.sequence_input_delay);
         }
         // File actions are literal inputs; do not query move startup/readiness.
         let context = GameplayContext {
@@ -160,8 +158,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         } else {
             None
         };
-        let spot = None;
-        Some((context, ledge_opponent, edge, spot))
+        Some((context, ledge_opponent, edge))
     } else {
         None
     };
@@ -170,6 +167,6 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         guard_ready,
         guard_threat,
         guard_assessment,
-        guard_context: ledge_observation.map(|(context, _, _, _)| context),
+        guard_context: ledge_observation.map(|(context, _, _)| context),
     }
 }

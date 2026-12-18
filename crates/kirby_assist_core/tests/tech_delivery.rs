@@ -26,7 +26,7 @@ fn context() -> TechContext {
     }
 }
 fn sample(input: &mut TechInput, c: TechContext, native_guard: bool) -> TechOutput {
-    input.sample_with_native_delivery(true, true, 28, c, None, 12, 7, native_guard)
+    input.sample_with_native_delivery(true, true, 28, c, None, 12, native_guard)
 }
 #[test]
 fn native_held_guard_must_release_even_when_the_last_mapped_packet_was_neutral() {
@@ -89,7 +89,7 @@ fn an_unconsumed_mapped_press_expires_on_native_progress_instead_of_mapper_poll_
     let c = context();
     assert!(sample(&mut input, c, false).press);
     input.mapped_press();
-    for frame in 0..3 {
+    for frame in 0..4 {
         for _ in 0..30 {
             assert!(
                 sample(
@@ -104,10 +104,10 @@ fn an_unconsumed_mapped_press_expires_on_native_progress_instead_of_mapper_poll_
             );
         }
     }
-    let expired = sample(&mut input, TechContext { frame: 3., ..c }, false);
+    let expired = sample(&mut input, TechContext { frame: 4., ..c }, false);
     assert!(!expired.press);
     assert!(!input.urgent_press());
-    assert_eq!(input.cooldown_remaining(), 25.);
+    assert_eq!(input.cooldown_remaining(), 24.);
 }
 #[test]
 fn a_deadline_displaces_di_and_keeps_tech_release_neutral() {
@@ -211,7 +211,7 @@ fn no_contact_recovery_disable_and_cancel_invalidate_the_delivery_receipt() {
     sample(&mut input, c, false);
     input.mapped_press();
     assert_eq!(
-        input.sample_with_native_delivery(false, true, 28, c, None, 12, 7, false),
+        input.sample_with_native_delivery(false, true, 28, c, None, 12, false),
         TechOutput::default()
     );
     assert!(!sample(&mut input, c, false).press);

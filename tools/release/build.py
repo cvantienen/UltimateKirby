@@ -8,9 +8,9 @@ the normal cache has permission problems.
 Pass --diagnostic for same-binary passive/live execution controlled by
 five independent configs.toml [settings] diagnostic_*_enabled booleans (all default false).
 Pass -upload to run the fixed multi-Switch uploader after packaging succeeds.
-The repository retains the latest release ZIP/tree for each selected build mode.
-Latestbuild-<version>/ beside the project receives the flat Standard files,
-the release ZIP, and a source ZIP; rebuilding replaces that version's outputs.
+Latestbuild-<version>/ beside the project receives the selected mode's NRO,
+metadata and Switch configuration. No release tree or ZIP is stored in the project.
+One shared source ZIP is replaced when backup is enabled; --no-backup skips it.
 Source backups omit generated artifacts, dependency caches and private files.
 """
 from __future__ import annotations
@@ -69,11 +69,19 @@ SOURCE_ARCHIVE_EXCLUDES = {
     ".cargo-home",
     ".cargo",
     ".kilo",
+    ".codex",
+    ".copilot",
+    ".foundry",
     ".ssh",
     ".aws",
     ".azure",
     "site",
     "node_modules",
+    ".pytest_cache",
+    ".ruff_cache",
+    "data",
+    "deployment",
+    "logs",
 }
 SOURCE_ARCHIVE_EXCLUDED_FILES = {".DS_Store", ".env", ".netrc", "credentials", "credentials.toml", "id_rsa", "id_ed25519"}
 
@@ -84,7 +92,8 @@ def source_archive_excluded(path: Path) -> bool:
         or any(part in SOURCE_ARCHIVE_EXCLUDES for part in path.parts)
         or path.name in SOURCE_ARCHIVE_EXCLUDED_FILES
         or path.name.startswith(".env.")
-        or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx")
+        or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx", ".nro", ".pyc", ".pyo", ".zip", ".pending", ".log")
+        or path.name.startswith("Latestbuild-")
     )
 def read_release_summary() -> bytes:
     """Use the Cargo package description verbatim, including multiline strings."""
@@ -99,22 +108,6 @@ def standard_release_summary() -> bytes:
     """Label the Standard package while preserving the Cargo description body."""
     heading = f"Kirby Assist {RELEASE_VERSION}\nBuild: Standard\n\n"
     return heading.encode("utf-8") + read_release_summary()
-
-
-def documentation_files() -> dict[str, bytes]:
-    """Package the maintained guides and assets without a hard-coded page list."""
-    docs = ROOT / "docs"
-    if not (docs / "index.md").is_file():
-        raise RuntimeError(f"Documentation homepage missing: {docs / 'index.md'}")
-    files = {
-        path.relative_to(ROOT).as_posix(): path.read_bytes()
-        for path in sorted(docs.rglob("*"))
-        if path.is_file() and not path.is_symlink()
-        and not any(part.startswith(".") for part in path.relative_to(docs).parts)
-    }
-    for name in ("mkdocs.yml", "requirements-docs.txt"):
-        files[name] = (ROOT / name).read_bytes()
-    return files
 
 
 def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
@@ -171,7 +164,7 @@ def publish(staged: list[Path], destination: Path) -> None:
     shutil.rmtree(backup)
 
 
-def build_standard(env: dict[str, str], *, diagnostic=False) -> Path:
+def build_standard(env: dict[str, str], *, diagnostic=False, destination: Path | None = None) -> Path:
     """Compile and package the selected isolated mode; Standard remains default."""
     label, feature = tool_paths.release_mode(diagnostic=diagnostic)
     cargo, env = cargo_command(env)
@@ -199,8 +192,11 @@ def build_standard(env: dict[str, str], *, diagnostic=False) -> Path:
 
     install = f"""Kirby Assist {RELEASE_VERSION} - Standard BUILD
 
-Close Smash fully. Copy atmosphere/ to the SD-card root, replacing only this
-mod's plugin. Configuration is not included.
+Close Smash fully. Install libkirby_assist.nro in the Skyline plugins folder,
+replacing only this
+mod's plugin. The flat libkirby_assist.nro goes in the Skyline plugin directory.
+The ultimate/ folder contains the selected local configuration; copy it only
+when you intend to replace device configuration.
 Standard defers its live command hook until common loads, then restores
 the GUI/master workers and configuration-controlled battle recorder. Requires NRO
 Hook and ONE matching libimgui_smash.nro host; neither host is bundled here.
@@ -211,7 +207,7 @@ Upload with tools/release/upload_switch.py IP -v {RELEASE_VERSION}.
 The uploader uploads and verifies the plugin first. Configuration is untouched
 unless explicitly transferred afterwards with a reviewed, backed-up plan.
 Other files remain untouched. Building uploads only with explicit -upload/--upload.
-See the packaged guides for controller mappings, menus and device verification.
+See the project's guides for controller mappings, menus and device verification.
 """
     if diagnostic:
         install = f"""Kirby Assist {RELEASE_VERSION} - Diagnostic BUILD
@@ -277,65 +273,56 @@ Restore Standard afterwards using the uploader without that flag.
         RELEASE_SUMMARY_NAME: summary,
         "VALIDATION.json": (json.dumps(validation, indent=2) + "\n").encode(),
     }
-    files.update(documentation_files())
-
-    releases = ROOT / "releases"
-    releases.mkdir(parents=True, exist_ok=True)
-    output = releases / f"kirby_assist-{RELEASE_VERSION}-{label}.zip"
-    # Stage 3: Python compresses the already compiled files here. The ZIP is
-    # an SD-card folder bundle, not another program or another compilation.
-    pending = output.with_suffix(".zip.pending")
-    with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as archive:
-        for relative, data in files.items():
-            archive.writestr(relative, data)
-    # Reopen the finished archive and verify CRCs and every stored file's bytes.
-    # This validates packaging, not Switch installation or gameplay behavior.
-    with zipfile.ZipFile(pending) as archive:
-        if archive.testzip() is not None:
-            raise RuntimeError(f"ZIP CRC check failed: {output}")
-        for relative, data in files.items():
-            if archive.read(relative) != data:
-                raise RuntimeError(f"Packaged bytes differ: {relative}")
-    with tempfile.TemporaryDirectory(prefix=f".{label.lower()}-", dir=releases) as temporary:
+    output = destination if destination is not None else ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
+    with tempfile.TemporaryDirectory(prefix=f".{label.lower()}-", dir=ROOT.parent) as temporary:
         staged = Path(temporary) / label
         for relative, data in files.items():
-            target = staged / relative
+            target = staged / ("libkirby_assist.nro" if relative == str(PLUGIN) else relative)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        archive = Path(temporary) / output.name
-        pending.rename(archive)
-        publish([staged, archive], releases)
-    print(f"Verified {output.name}: {len(binary):,}-byte NRO", flush=True)
-    return output
+            if target.read_bytes() != data:
+                raise RuntimeError(f"Packaged bytes differ: {relative}")
+        copy_deployment(staged)
+        publish([staged], output)
+    print(f"Verified {label}: {len(binary):,}-byte NRO", flush=True)
+    return output / label
 
-def copy_release_output(source: Path, destination: Path) -> None:
-    """Copy the selected plugin and summary; never read configuration."""
-    destination.mkdir(parents=True, exist_ok=True)
-    # Retire only this known former generated payload; preserve unrelated files.
-    obsolete = destination / "fighter_configs.json"
-    if obsolete.is_file() or obsolete.is_symlink():
-        obsolete.unlink()
-    files = (PLUGIN, Path(RELEASE_SUMMARY_NAME), Path("VALIDATION.json"))
-    for file in files:
-        target = destination / file.name
-        target.write_bytes((source / file).read_bytes())
-    print(f"Copied {source} to {destination}", flush=True)
 
+def copy_deployment(destination: Path) -> None:
+    """Include only deployable TOMLs, never recordings or recovery files."""
+    from sequence_sources import validate_toml
+    source = ROOT / "deployment/ultimate/kirby_assist"
+    fighters = source / "fighters"
+    if (source.is_symlink() or fighters.is_symlink()
+            or source.resolve() != ROOT.resolve() / "deployment/ultimate/kirby_assist" or not fighters.is_dir()):
+        raise RuntimeError("Deployment configuration directories must be present and not symlinks")
+    paths = [source / "configs.toml", *sorted(fighters.glob("*.toml"))]
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Deployment configuration must be a regular file: {path}")
+        data = path.read_bytes()
+        validate_toml(data, None if path.name == "configs.toml" else path.stem)
+        target = destination / "ultimate/kirby_assist" / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        if target.read_bytes() != data:
+            raise RuntimeError(f"Deployment copy differs: {path}")
 
 def create_source_backup(destination: Path) -> Path:
     """Archive the release's source tree without generated build artifacts."""
     destination.mkdir(parents=True, exist_ok=True)
     output = destination / f"kirby_assist-{RELEASE_VERSION}-source.zip"
-    source_files = sorted(
-        path
-        for path in ROOT.rglob("*")
-        if path.is_file()
-        and not path.is_symlink()
-        and (
-            path.relative_to(ROOT) == Path("releases") / RELEASE_SUMMARY_NAME
-            or not source_archive_excluded(path.relative_to(ROOT))
-        )
-    )
+    source_files = []
+    for directory, directories, names in os.walk(ROOT, followlinks=False):
+        folder = Path(directory)
+        directories[:] = [name for name in directories
+                          if not (folder / name).is_symlink()
+                          and not source_archive_excluded((folder / name).relative_to(ROOT))]
+        source_files.extend(folder / name for name in names
+                            if not source_archive_excluded((folder / name).relative_to(ROOT))
+                            and not (folder / name).is_symlink()
+                            and (folder / name).is_file())
+    source_files.sort()
     if not source_files:
         raise RuntimeError("No source files found to back up")
 
@@ -365,12 +352,14 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     tool_paths.add_release_mode_options(parser)
     parser.add_argument("--cargo-home", type=Path, help="Optional isolated Cargo cache")
+    parser.add_argument("--backup", action=argparse.BooleanOptionalAction, default=True,
+                        help="Create one external source ZIP (default: enabled)")
     parser.add_argument("-upload", "--upload", action="store_true",
                         help="After a successful selected build, upload using the saved Switch routes")
     return parser.parse_args(argv)
 
 
-def upload_built_release(*, diagnostic=False) -> None:
+def upload_built_release(*, diagnostic=False, backup=True) -> None:
     """Run the fixed uploader only after main has packaged the selected build."""
     helper = tool_paths.helper_path(ROOT / "tools", "upload_all_switches.py")
     command = [sys.executable, str(helper), "-v", RELEASE_VERSION]
@@ -380,6 +369,8 @@ def upload_built_release(*, diagnostic=False) -> None:
     _, feature = tool_paths.release_mode(diagnostic=diagnostic)
     if feature:
         command.append("--" + feature)
+    if not backup:
+        command.append('--no-backup')
     subprocess.run(command, cwd=ROOT, check=True)
 
 
@@ -391,50 +382,28 @@ def sha256_digest(file_obj: BinaryIO) -> bytes:
     return digest.digest()
 
 
-def clean_repository_releases(release_zip: Path) -> None:
-    """Clean old selected-mode packages without touching the other build mode."""
-    releases = ROOT / "releases"
-    label = "Diagnostic" if release_zip.name.endswith("-Diagnostic.zip") else "Standard"
-    source_label = f"{label}-source" if label != "Standard" else "source"
-    for entry in releases.iterdir():
-        if entry == release_zip or entry.is_symlink():
-            continue
-        if label == "Standard" and re.search(r"-Diagnostic[A-Za-z]*-source\.zip$", entry.name):
-            continue
-        if entry.name in ("diagnostic", "silent") and entry.is_dir() and not entry.is_symlink():
-            shutil.rmtree(entry)
-        elif entry.is_file() and (
-            re.fullmatch(rf"kirby_assist-.+-(?:{label}|{source_label})\.zip", entry.name)
-            or re.fullmatch(r"RELEASE_SUMMARY-.+\.txt", entry.name)
-        ):
-            entry.unlink()
-
-
 def main() -> None:
     options = parse_options()
     env = os.environ.copy()
     if options.cargo_home:
         env["CARGO_HOME"] = str(options.cargo_home.expanduser().resolve())
     parent_release = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
-    label, feature = tool_paths.release_mode(diagnostic=options.diagnostic)
+    label, _ = tool_paths.release_mode(diagnostic=options.diagnostic)
     latest_build = parent_release / label
     mode = {"diagnostic": True} if options.diagnostic else {}
-    release_zip = build_standard(env, **mode)
-    print(f"Kirby Assist {RELEASE_VERSION} {label} build complete", flush=True)
     with tempfile.TemporaryDirectory(prefix=".kirby-publish-", dir=ROOT.parent) as temporary:
         staged = Path(temporary)
-        copy_release_output(ROOT / "releases" / label, staged / label)
-        source_zip = create_source_backup(staged)
-        if feature:
-            source_zip.rename(staged / f"kirby_assist-{RELEASE_VERSION}-{label}-source.zip")
-        shutil.copy2(release_zip, staged / release_zip.name)
-        publish([staged / label, *staged.glob("*.zip")], parent_release)
-    print(f"Copied: {label} build to {latest_build}", flush=True)
-    clean_repository_releases(release_zip)
-    print(f"Published: release and source ZIPs to {parent_release}", flush=True)
+        output = build_standard(env, **mode, destination=staged)
+        outputs = [output]
+        if options.backup:
+            outputs.append(create_source_backup(staged))
+        publish(outputs, parent_release)
+    print(f"Kirby Assist {RELEASE_VERSION} {label} build complete: {latest_build}", flush=True)
+    if not options.backup:
+        print("Source backup skipped; existing backups untouched.", flush=True)
     if options.upload:
         print(f"Uploading: {label} build to Switches using saved routes", flush=True)
-        upload_built_release(**mode)
+        upload_built_release(**mode, backup=options.backup)
 
 
 

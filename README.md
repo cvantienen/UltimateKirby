@@ -14,4 +14,29 @@ Press **Minus** to open or close the menu, including while saving. Hold **L** to
 
 The menu and editor respect the same window dimensions. **UI scale** adjusts panel dimensions and spacing; **Text size** independently adjusts the font. Minimum on-screen dimensions preserve readability. Appearance starts with basic controls; **R3 → Advanced appearance** exposes detailed placement and surface settings.
 
+## Build and upload outputs
+
+`python3 tools/release/build.py` builds Standard and writes only to the sibling
+`Latestbuild-<version>/Standard/` directory: the NRO, validation/installation
+metadata, and deployable `ultimate/kirby_assist/configs.toml` plus `fighters/*.toml`.
+Diagnostic uses `--diagnostic` and its own folder. No release tree or release ZIP
+is generated inside the project. Copy the NRO into the Skyline plugin directory
+and `ultimate/` to the SD root; NRO Hook and the matching ImGui host remain separate prerequisites.
+
+By default, each version folder also contains **one shared source ZIP**, replaced
+by either build mode. Generated artifacts, dependency caches, local state, data,
+private files and deployment copies are excluded; excluded directories are not traversed.
+Use `--no-backup` to skip source backup, or `--no-backup --upload` to build and
+upload without backups. Existing backups and older version folders are not deleted.
+Workbench has the same **Create source / configuration recovery backups** checkbox.
+
+Uploads are plugin-only unless configuration replacement is explicitly selected.
+Configuration uploads retain host-side recovery copies by default; `--no-backup`
+on either uploader or the sync CLI disables those copies without bypassing
+confirmation, change rechecks or read-back verification. No `.workbench.bak`
+files are written to the Switch. Workbench state defaults to the sibling
+`kirby_assist_v2-workbench-state/` directory (named after the checkout), not the
+project, and build history records output paths rather than duplicate NRO snapshots.
+Existing in-project backups/state are not automatically migrated or removed.
+
 Start with `sd:/ultimate/kirby_assist/configs.toml` and independent `fighters/<profile>.toml` files below the same directory. [Configuration layout](docs/SETTINGS_REFERENCE.md#files-and-precedence)

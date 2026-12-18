@@ -1,6 +1,4 @@
 //! Distinct shielded/unshielded grab policies and exclusive shield fallback.
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Owner;
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
@@ -11,9 +9,6 @@ use kirby_assist_core::shared::native_input::MAPPER_ZR;
 use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
 use kirby_assist_core::policies::out_of_shield::Context;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
@@ -447,27 +442,7 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     assert_eq!(out.requested, 0);
     assert!(tool.grab_delivery_pending());
     assert!(!tool.shield_up_b_pending());
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: 0,
-            index: 0,
-            sequence: recipe("auto_roll", 30., 12., "up_b:4"),
-        })
-        .unwrap();
-    let engine = Engine::default();
-    let mut owner = ActionOwnership::new();
-    assert!(!engine.preempt_automatic_grab(
-        true,
-        &rules,
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        lc(own(kirby_assist_core::fighters::native_states::GUARD, 1.)),
-        [true; 3],
-        &target(kirby_assist_core::fighters::native_states::ESCAPE_F, 5., 0.),
-        None,
-        &mut tool,
-        &mut owner
-    ));
+    assert!(tool.reserves_input(out), "a delivered grab blocks a new roll response");
     assert_eq!(
         sample(
             &mut tool,
@@ -481,7 +456,6 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     );
     assert!(!tool.grab_delivery_pending());
     assert!(!tool.shield_up_b_pending());
-    assert!(owner.allows(Owner::OutOfShield));
 }
 #[test]
 fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
@@ -687,5 +661,28 @@ fn neutral_air_backup_needs_jump_permission_and_an_opening_through_contact() {
             AutomaticConfig { shield_grab: None, backup: Some(&backup) },
         );
         assert_eq!(out.requested & (MAPPER_A | MAPPER_X), if expected { MAPPER_A | MAPPER_X } else { 0 });
+    }
+}
+
+#[test]
+fn confirmed_hit_chooses_front_grab_or_configured_backup_once() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4");
+    for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B), (15., MAPPER_B), (30., 0)] {
+        let mut runtime = Runtime::new();
+        let c = own(status::GUARD, 0.);
+        let mut targets = target(status::WAIT, x, 0.);
+        targets[0].as_mut().unwrap().actionable_in = Some(0.);
+        assert!(!runtime.admit_hit(true, status::GUARD, c));
+        let hit = runtime.admit_hit(true, status::GUARD_DAMAGE, c);
+        assert!(hit);
+        runtime.evaluate(|policy| policy.sample_automatic_configured(
+            hit, c, GameplayContext { shield_hit: hit, ..lc(c) }, targets, None,
+            true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
+            AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
+        ));
+        assert_eq!(runtime.output().requested & (MAPPER_R | MAPPER_B), expected, "x={x}");
     }
 }

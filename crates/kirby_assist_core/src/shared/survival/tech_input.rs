@@ -3,12 +3,10 @@
 //!
 //! The live adapter supplies a bounded collision forecast through [`TechContext`]
 //! and this scheduler handles timing, release, cooldown, and native delivery.
-pub use crate::fighters::ganondorf::DEFAULT_GANON_PASSIVE_TRIGGER_FRAME;
 use crate::fighters::native_states::status;
 use crate::shared::survival::tech_prediction::{is_tech_status, is_tumble_status};
-/// Sets the default value for passive trigger frame.
-/// Holds the DEFAULT PASSIVE TRIGGER FRAME value.
-pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 12;
+/// Ultimate allows eleven frames before impact.
+pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 11;
 /// Sets the upper bound for input delay frames.
 /// Holds the MAX INPUT DELAY FRAMES value.
 pub const MAX_INPUT_DELAY_FRAMES: f32 = 12.0;
@@ -56,7 +54,7 @@ const MIN_NATIVE_TECH_WINDOW_FRAMES: u16 = 2;
 /// Holds the MAX NATIVE TECH WINDOW FRAMES value.
 const MAX_NATIVE_TECH_WINDOW_FRAMES: u16 = 60;
 /// `TECH_WINDOW_SAFETY_MARGIN_FRAMES` is a configuration value used by the Smash runtime.
-const TECH_WINDOW_SAFETY_MARGIN_FRAMES: u16 = 3;
+const TECH_WINDOW_SAFETY_MARGIN_FRAMES: u16 = 2;
 /// Sets the lower bound for tech arrival lead frames.
 /// Holds the MIN TECH ARRIVAL LEAD FRAMES value.
 const MIN_TECH_ARRIVAL_LEAD_FRAMES: u16 = 1;
@@ -66,7 +64,7 @@ const NEAR_CONTACT_EXTRA_MARGIN_FRAMES: f32 = 2.0;
 const URGENT_CONTACT_LEAD_FRAMES: f32 = 1.25;
 /// Sets the upper bound for guard preparation advances.
 /// Holds the MAX GUARD PREPARATION ADVANCES value.
-const MAX_GUARD_PREPARATION_ADVANCES: u8 = 3;
+const MAX_GUARD_PREPARATION_ADVANCES: u8 = 4;
 /// Runtime Smash data carried by `TechContext`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TechContext {
@@ -221,9 +219,6 @@ impl TechInput {
         self.delivery = None;
         self.output = TechOutput::default();
     }
-    pub fn last_observation(&self) -> Option<TechContext> {
-        self.last
-    }
     pub fn cooldown_remaining(&self) -> f32 {
         self.cooldown
     }
@@ -293,10 +288,9 @@ impl TechInput {
             ctx,
             reaction_remaining,
             DEFAULT_PASSIVE_TRIGGER_FRAME,
-            DEFAULT_GANON_PASSIVE_TRIGGER_FRAME,
         )
     }
-    /// Native windows count the input frame too. Keep a three-frame margin for
+    /// Native windows count the input frame too. Keep a two-frame margin for
     /// release, mapper delivery and collision refinement, without guessing a
     /// Melee-style twenty-frame window. Lockout begins only on acknowledgment.
     pub fn sample_with_native_window(
@@ -307,7 +301,6 @@ impl TechInput {
         ctx: TechContext,
         reaction_remaining: Option<f32>,
         window: u16,
-        ganon_window: u16,
     ) -> TechOutput {
         self.sample_native(
             enabled,
@@ -316,7 +309,6 @@ impl TechInput {
             ctx,
             reaction_remaining,
             window,
-            ganon_window,
             None,
         )
     }
@@ -331,7 +323,6 @@ impl TechInput {
         mut ctx: TechContext,
         reaction_remaining: Option<f32>,
         window: u16,
-        ganon_window: u16,
         native_guard: bool,
     ) -> TechOutput {
         ctx.previous_guard |= native_guard;
@@ -342,7 +333,6 @@ impl TechInput {
             ctx,
             reaction_remaining,
             window,
-            ganon_window,
             Some(native_guard),
         )
     }
@@ -355,7 +345,6 @@ impl TechInput {
         ctx: TechContext,
         reaction_remaining: Option<f32>,
         window: u16,
-        ganon_window: u16,
         native_guard: Option<bool>,
     ) -> TechOutput {
         if self.last.is_some_and(|last| last.object != ctx.object) {
@@ -417,7 +406,7 @@ impl TechInput {
         }
         // The command-grab slam needs a tighter arrival margin than ordinary
         // tumble. Re-evaluate contact rather than replaying an old prediction.
-        let arrival_lead = native_arrival_lead(ctx.status, window, ganon_window);
+        let arrival_lead = native_arrival_lead(window);
         let due = ctx.contact_lead().is_some_and(|lead| lead <= arrival_lead);
         if !due || !eligible {
             let output = self.hold(TechOutput {
@@ -555,9 +544,9 @@ fn animation_advance(last: &TechContext, ctx: &TechContext) -> f32 {
 }
 
 /// The command-grab slam needs a tighter arrival margin than ordinary tumble.
-fn native_arrival_lead(status: i32, window: u16, ganon_window: u16) -> f32 {
+fn native_arrival_lead(window: u16) -> f32 {
     f32::from(
-        crate::fighters::ganondorf::passive_window(status, window, ganon_window)
+        window
             .clamp(MIN_NATIVE_TECH_WINDOW_FRAMES, MAX_NATIVE_TECH_WINDOW_FRAMES)
             .saturating_sub(TECH_WINDOW_SAFETY_MARGIN_FRAMES)
             .max(MIN_TECH_ARRIVAL_LEAD_FRAMES),
@@ -569,5 +558,5 @@ fn native_arrival_lead(status: i32, window: u16, ganon_window: u16) -> f32 {
 mod tests;
 
 #[cfg(test)]
-#[path = "../../../tests/unit/tech_input_ganon_and_release.rs"]
-mod ganon_and_release_regressions;
+#[path = "../../../tests/unit/tech_release.rs"]
+mod release_regressions;

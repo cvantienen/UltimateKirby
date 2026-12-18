@@ -124,6 +124,36 @@ def test_selected_folder_transfer_preserves_unselected_files(tmp_path, parts):
         assert (destination / name).read_bytes() == ((source / name).read_bytes() if name in expected else before[name])
 
 
+def test_no_backup_transfer_still_rechecks_and_verifies(tmp_path):
+    source, destination = tmp_path / 'source', tmp_path / 'destination'
+    for root, enabled in ((source, 'true'), (destination, 'false')):
+        root.mkdir()
+        (root / 'configs.toml').write_text('[settings]\nenabled=' + enabled + '\n')
+    plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('config',))
+    result = transfer.commit(plan, None)
+    assert result['verified'] and result['backup'] is None
+    assert (destination / 'configs.toml').read_bytes() == (source / 'configs.toml').read_bytes()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['destination', 'source']
+    plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('config',))
+    (destination / 'configs.toml').write_text('[settings]\nenabled=false\n')
+    with pytest.raises(RuntimeError, match='Destination changed'):
+        transfer.commit(plan, None)
+
+
+@pytest.mark.parametrize('backup', [True, False])
+def test_upload_recovery_is_external_or_disabled(tmp_path, backup):
+    class Plan:
+        description = 'preview'
+        def details(self): return {}
+    with patch.object(upload.ftplib, 'FTP', return_value=FTP([])), \
+         patch.object(transfer, 'prepare', return_value=Plan()), patch.object(transfer, 'commit') as commit, \
+         patch.object(upload, 'PROJECT_ROOT', tmp_path / 'project'):
+        upload.upload_files(plugin(tmp_path), '192.168.1.142', config_direction='switch-to-repo',
+                            config_confirmed=True, backup=backup)
+    assert commit.call_args.args[1] == (tmp_path / 'project-workbench-state/config-recovery' if backup else None)
+    assert upload.parse_options(['192.168.1.142', '-v', '1.2.3', '--no-backup']).backup is False
+
+
 def test_selected_config_requires_source_file(tmp_path):
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     source.mkdir()

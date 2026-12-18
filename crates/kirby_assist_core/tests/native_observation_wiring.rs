@@ -773,6 +773,25 @@ fn guard_bounds_ganondorf_down_tilt_on_its_first_observed_active_frame() {
 }
 
 #[test]
+fn overlapping_zero_power_and_invalid_volumes_do_not_trigger_auto_shield() {
+    let _fixture = observation_test();
+    use kirby_assist_core::policies::autopilot_guard::Envelope;
+    let mut own = Actor::new(1);
+    for power in [0., -1., f32::NAN, f32::INFINITY, 3.] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.geometry.power = power;
+        SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+        let result = unsafe {
+            observations::incoming_fighter_assessment(
+                &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
+            )
+        };
+        assert_eq!(result.imminent(1.), power == 3., "power={power}");
+    }
+    SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
 fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::native_states::situation;
@@ -862,6 +881,7 @@ fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
             )
         };
         assert_eq!(assessment.source(), (expected != 4).then_some(2));
+        assert_eq!(assessment.imminent(3.), expected == 0);
         match expected {
             0 => {
                 assert!(matches!(assessment, IncomingAssessment::ObservedGeometry { hit: true, time: Some(0.), .. }));
@@ -1219,7 +1239,6 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
             },
             reaction,
             12,
-            7,
             guard,
         )
     };
@@ -1340,7 +1359,7 @@ fn native_floor_contact_and_airborne_forecast_share_guard_delivery_without_mode_
         let mut input = TechInput::default();
         let sample = |input: &mut TechInput, own: &mut Actor| {
             let (guard, reaction) = unsafe { tech::input_feedback(own.object(), own.status) };
-            input.sample_with_native_delivery(true, true, 28, context, reaction, 12, 7, guard)
+            input.sample_with_native_delivery(true, true, 28, context, reaction, 12, guard)
         };
         assert!(sample(&mut input, &mut own).press);
         input.mapped_press();
@@ -1417,114 +1436,14 @@ fn assess_native_tech(
 }
 
 #[test]
-fn native_grounded_flame_choke_validates_captor_and_release_predecessor() {
+fn capture_states_do_not_request_tech() {
     let _fixture = observation_test();
-    use kirby_assist_core::fighters::fighter_kinds;
-    use kirby_assist_core::fighters::native_states::fighter_status;
-    use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::shared::survival::tech_prediction::Body;
     let mut own = Actor::new(1);
-    own.status = status::CATCHED_GANON;
-    own.captor = 2;
-    let mut captor = Box::new(Actor::new(2));
-    captor.kind = fighter_kinds::GANONDORF;
-    captor.status = fighter_status::GANON_SPECIAL_S_CATCH;
-    captor.frame = 27.;
-    SOURCES.with(|s| *s.borrow_mut() = vec![captor]);
-    LINKS.with(|l| l.set(1));
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        Some(4.)
-    );
-    for scenario in 0..7 {
-        SOURCES.with(|s| {
-            let mut s = s.borrow_mut();
-            let captor = &mut s[0];
-            captor.kind = fighter_kinds::GANONDORF;
-            captor.status = fighter_status::GANON_SPECIAL_S_CATCH;
-            captor.situation = situation::GROUND;
-            captor.stopped = false;
-            captor.frame = 27.;
-            match scenario {
-                0 => captor.kind = fighter_kinds::KIRBY,
-                1 => captor.status = fighter_status::GANON_SPECIAL_AIR_S_CATCH,
-                2 => captor.situation = situation::AIR,
-                3 => captor.stopped = true,
-                4 => captor.frame = f32::NAN,
-                5 => own.captor = u64::MAX,
-                _ => LINKS.with(|l| l.set(0)),
-            }
-        });
-        assert_eq!(
-            assess_native_tech(&mut own, Body::default()).contact_in,
-            None,
-            "scenario {scenario}"
-        );
-        own.captor = 2;
-    }
-    SOURCES.with(|s| {
-        let mut s = s.borrow_mut();
-        s[0].kind = fighter_kinds::GANONDORF;
-        s[0].status = fighter_status::GANON_SPECIAL_S_CATCH;
-        s[0].frame = 27.;
-    });
-    LINKS.with(|l| l.set(1));
-    own.situation = situation::AIR;
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        None
-    );
-    own.situation = situation::GROUND;
-    own.stopped = true;
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        None
-    );
-    own.stopped = false;
-    own.air_escape = true;
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        None
-    );
-    own.air_escape = false;
-    SOURCES.with(|s| s.borrow_mut().clear());
-    LINKS.with(|l| l.set(0));
-    own.status = status::CATCHED_AIR_END_GANON;
-    own.previous_status = status::CATCHED_GANON;
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        Some(0.)
-    );
-    for previous in [
-        status::CATCHED_AIR_GANON,
-        status::CATCHED_AIR_FALL_GANON,
-        status::WAIT,
-    ] {
-        own.previous_status = previous;
-        assert_eq!(
-            assess_native_tech(&mut own, Body::default()).contact_in,
-            None
-        );
-    }
-    own.previous_status = status::CATCHED_GANON;
-    own.floor_enabled = false;
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        None
-    );
-    own.floor_enabled = true;
-    own.passive_disabled = true;
-    assert_eq!(
-        assess_native_tech(&mut own, Body::default()).contact_in,
-        None
-    );
-    for aerial in [status::CATCHED_AIR_GANON, status::CATCHED_AIR_FALL_GANON] {
-        own.status = aerial;
-        assert_eq!(
-            assess_native_tech(&mut own, Body::default()).contact_in,
-            None
-        );
+    for kind in [status::CATCHED_GANON, status::CATCHED_AIR_END_GANON,
+        status::CATCHED_AIR_GANON, status::CATCHED_AIR_FALL_GANON] {
+        own.status = kind;
+        assert!(assess_native_tech(&mut own, Default::default()).contact_in.is_none());
     }
 }
 
@@ -1598,7 +1517,6 @@ fn native_tech_takeover_only_releases_guard_when_configured() {
             },
             Some(60.),
             12,
-            7,
             true,
         );
         assert!(!output.press);
@@ -1623,7 +1541,6 @@ fn native_tech_takeover_only_releases_guard_when_configured() {
             },
             Some(60.),
             12,
-            7,
             false,
         );
         assert!(output.press);

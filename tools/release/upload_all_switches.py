@@ -34,6 +34,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("-v", "--version", required=True, type=upload_switch.release_version)
     parser.add_argument("--config-direction", choices=("repo-to-switch", "switch-to-repo"))
     parser.add_argument("--confirm-config", action="store_true")
+    parser.add_argument('--backup', action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--fighter")
     parser.add_argument("--smash-closed", action="store_true", help="confirm Smash is fully closed on both Switches")
     mode = parser.add_mutually_exclusive_group()
@@ -69,6 +70,8 @@ def main() -> None:
             command += ['--config-direction', options.config_direction]
         if options.confirm_config:
             command.append('--confirm-config')
+        if not options.backup:
+            command.append('--no-backup')
         if options.fighter:
             command += ['--fighter', options.fighter]
         if options.smash_closed:

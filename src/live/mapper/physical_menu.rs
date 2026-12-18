@@ -199,10 +199,11 @@ pub(super) fn run_settings_menu(
         .presentation
         .settings_menu
         .get_or_insert_with(settings_menu::SettingsMenu::default);
-    let changed = if state.presentation.menu_battle_active && !has_fighter {
+    let menu_enabled = startup_systems(config).1;
+    let changed = if menu_enabled && state.presentation.menu_battle_active && !has_fighter {
         menu.input_retained_presentation(menu_input) != 0
     } else {
-        menu.input(menu_input)
+        menu.input_with_menu(menu_input, menu_enabled)
     };
     if changed && state.presentation.menu_battle_active && has_fighter && !bindings_blocked {
         state.cancel_manual_tools();
@@ -238,7 +239,7 @@ fn apply_menu_modes(state: &mut State) {
         custom_button,
         menu.is_some_and(|m| m.reserves_automatic_modes()),
     );
-    let ledge_held = modes.ledge_active || modes.spacing_active && state.combat.ledge_active;
+    let ledge_held = modes.ledge_active;
     attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
     state.delivery.action_owner.set_counter_watch(counter_watch);
     state.delivery.action_owner.set_counter_hold(counter_active);
@@ -263,17 +264,6 @@ fn apply_menu_modes(state: &mut State) {
     state.delivery.action_owner.set_automatic_suspended(modes.automatic_suspended);
     if modes.automatic_suspended {
         state.suspend_automatic_punishes();
-    }
-    if modes.automatic_suspended
-        && state.delivery.action_owner.current_owner().is_none()
-        && state.combat.grab_handoff.reserve_ledge_inputs()
-    {
-        // A queued Grab must settle before unrelated playback;
-        // only native confirmation/expiry can release its receipt.
-        state.survival.oos.policy_mut().cancel_pending();
-        if let Some(spot) = state.survival.spot_dodge.policy_mut() {
-            spot.cancel_response();
-        }
     }
     if state.combat.ledge_active != ledge_held {
         if !ledge_held {
@@ -308,7 +298,7 @@ pub(super) unsafe fn sample_physical_controller(
     physical: ButtonTrace,
     training_test_mode: bool,
 ) -> OverlayFrame {
-    let frame = OverlayFrame {
+    OverlayFrame {
         controller,
         index,
         config,
@@ -321,11 +311,5 @@ pub(super) unsafe fn sample_physical_controller(
         physical_stick: controller::left_stick(controller),
         physical_right_stick: controller::right_stick(controller),
         physical_triggers: controller::triggers(controller),
-    };
-    game::queries::controller(index, Some(game::recording::ControllerState {
-        buttons: physical.held as u64,
-        sticks: [frame.physical_stick[0], frame.physical_stick[1], frame.physical_right_stick[0], frame.physical_right_stick[1]],
-        triggers: frame.physical_triggers,
-    }), None, false);
-    frame
+    }
 }

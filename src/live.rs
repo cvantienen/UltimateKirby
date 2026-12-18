@@ -226,9 +226,6 @@ static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 /// Mutex-protected sequence library, updated only by explicit saves.
 static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
     OnceLock::new();
-/// Explicit saves replace compact definitions without publishing static menus.
-/// Marks the sequence library as changed by an explicit save.
-static SEQUENCES_UPDATED: AtomicBool = AtomicBool::new(false);
 // STATE.lock() yields a guard. Rust releases the lock when the guard leaves
 // its scope (`}`); explicit small scopes below let us copy values, unlock, query
 // the game, then lock again to publish results. `if let Ok` skips poisoned locks
@@ -315,12 +312,11 @@ unsafe fn map_controls(
         if first {
             println!("[kirby_assist] DIAGNOSTIC mapper: first invocation; calling original");
         }
-        let restore = CONFIG.get().filter(|config| startup_systems(config).1)
-            .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
+        let restore = mapper::prepare_standalone_menu(wrapper, index);
         let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
         let native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
-        if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
+        if let Some(saved) = restore { saved.restore(); }
         if first {
             println!("[kirby_assist] DIAGNOSTIC mapper: first original call completed");
         }

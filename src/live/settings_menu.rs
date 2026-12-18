@@ -88,6 +88,9 @@ pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
 
 /// Performs startup recovery of an interrupted saved-file update.
 pub(super) fn recover_saved_file() {
+    if let Err(error) = preferences::recover(kirby_assist_core::central_config::CONFIG_PATH) {
+        println!("[kirby_assist] startup: shared configuration recovery deferred ({error})");
+    }
     save::recover()
 }
 
@@ -157,7 +160,6 @@ pub(super) fn cleanup_pending() -> bool {
 /// Applies completed save results and eligible cleanup outside shared callbacks.
 pub(super) fn poll_maintenance() {
     use std::sync::atomic::Ordering;
-    save::reap_retired_libraries();
     #[cfg(not(test))]
     menu::finish_deferred_clear();
     let cleanup = cleanup_pending() && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
@@ -224,6 +226,8 @@ pub(super) struct SettingsMenu {
     pub ledge_held: bool,
     /// Whether the current selection is in gameplay scope.
     scope: bool,
+    /// Maintenance can finish deletion between gameplay polls.
+    recipe_deleted: bool,
     /// Cache of effective settings for the current selection.
     resolved: ResolvedSettings,
     /// Revision of the last successfully published view.
@@ -281,8 +285,10 @@ impl SettingsMenu {
         self.current().and_then(|s| s.preview_slot)
     }
     /// Polls the save worker and reconciles a completed result.
-    pub(super) fn poll_save_result(&mut self) -> bool {
-        save::poll().is_some_and(|result| self.apply_save_result(result, PROFILES.get()))
+    pub(super) fn poll_save_result(&mut self) {
+        if let Some(result) = save::poll() {
+            self.apply_save_result(result, PROFILES.get());
+        }
     }
     fn poll_appearance_result(&mut self) {
         if let Some(message) = preferences::poll(self.appearance) {
@@ -315,6 +321,9 @@ impl SettingsMenu {
     pub fn auto_spacing_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::auto_spacing_held)
     }
+    pub fn safety_jump_pressed(&self) -> bool {
+        self.scoped().is_some_and(MenuSelection::safety_jump_pressed)
+    }
     /// Use the same filtered controls in fighter decisions and mapper arbitration.
     pub fn gameplay_buttons(&self) -> u32 {
         kirby_assist_core::settings_menu::observation_buttons(
@@ -325,9 +334,6 @@ impl SettingsMenu {
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
         self.scoped()
             .is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
-    }
-    pub fn auto_grab_enabled(&self) -> bool {
-        self.scoped().is_some_and(|s| !s.auto_grab_disabled)
     }
     pub fn manual_assist(&self) -> bool {
         self.current().is_none_or(|s| s.manual_assist)
@@ -444,12 +450,12 @@ impl SettingsMenu {
     ) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
         let rules = self.current_rules();
         kirby_assist_core::policies::out_of_shield::AutomaticConfig {
-            shield_grab: rules.filter(|_| self.auto_grab_enabled()).and_then(|r| {
+            shield_grab: rules.and_then(|r| {
                 r.automatic_sequence(
                     kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab,
                 )
             }),
-            backup: rules.filter(|_| self.scoped().is_some_and(|s| s.shield_backup)).and_then(|r| {
+            backup: rules.and_then(|r| {
                 r.automatic_sequence(
                     kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup,
                 )
@@ -484,6 +490,7 @@ impl SettingsMenu {
     }
     /// Drops current scope, pending actions, and derived caches without deleting profiles.
     pub fn invalidate(&mut self) {
+        self.recipe_deleted = false;
         self.ledge_held = false;
         self.scope = false;
         if let Some(selection) = self.current_mut() {
@@ -601,6 +608,11 @@ impl SettingsMenu {
 
     /// Routes one physical-input sample, refreshes derived caches, and publishes changed views.
     pub fn input(&mut self, input: MenuInput) -> bool {
+        self.input_with_menu(input, true)
+    }
+
+    /// Diagnostic assistance can run with gameplay bindings but no menu worker or renderer.
+    pub(super) fn input_with_menu(&mut self, input: MenuInput, menu_enabled: bool) -> bool {
         let MenuInput {
             available,
             gameplay,
@@ -626,8 +638,8 @@ impl SettingsMenu {
                 .or(Some(kirby_assist_core::fighters::fighter_kinds::KIRBY))
         };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
-        let available = available && profile.is_some();
         let gameplay = gameplay && fighter_present;
+        let available = available && profile.is_some() && (menu_enabled || gameplay);
 
         let (Some(kind), Some(profile)) = (kind, profile.filter(|_| available)) else {
             #[cfg(not(test))]
@@ -654,7 +666,7 @@ impl SettingsMenu {
             };
             entry.insert(selection);
         }
-        let file_list_changed = self.poll_save_result();
+        self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
         selection.appearance = self.appearance;
@@ -683,21 +695,25 @@ impl SettingsMenu {
             self.resume_saved_state = false;
         }
         let options = &profile.menu_options;
-        self.consumed = route_input(
-            selection,
-            options,
-            RouteInput {
-                bindings_blocked: bindings_blocked || !gameplay,
-                safety_jump: safety_jump && gameplay,
-                buttons,
-                physical,
-                layout,
-                training: training && gameplay,
-            },
-        );
-        update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
+        let route = RouteInput {
+            bindings_blocked: bindings_blocked || !gameplay,
+            safety_jump: safety_jump && gameplay,
+            buttons,
+            physical,
+            layout,
+            training: training && gameplay,
+        };
+        self.consumed = if menu_enabled {
+            route_input(selection, options, route)
+        } else {
+            self.open_requested = false;
+            input::bindings_only(selection, options, route)
+        };
+        if menu_enabled {
+            update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
+        }
         #[cfg(not(test))]
-        if gameplay {
+        if menu_enabled && gameplay {
             menu::publish_battle_hud(selection);
         } else {
             menu::clear_battle_hud();
@@ -715,7 +731,8 @@ impl SettingsMenu {
         self.builtin_consumed = selection.builtin_consumed;
         self.rules.refresh(kind, selection, options);
         apply_mash_toggle(&mut self.auto_mash, mash_default, selection);
-        let changed = selection.cancel_pending || file_list_changed;
+        let deleted = gameplay && !bindings_blocked && std::mem::take(&mut self.recipe_deleted);
+        let changed = selection.cancel_pending || deleted;
         if !gameplay && !bindings_blocked {
             selection.preview_slot = None;
             selection.cancel_actions();
@@ -723,10 +740,12 @@ impl SettingsMenu {
         self.ledge_held = gameplay
             && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
         self.resolved.refresh(selection, profile, base);
-        request_saves(selection, kind, options, available);
+        if menu_enabled {
+            request_saves(selection, kind, options, available);
+        }
 
         #[cfg(not(test))]
-        if self.view_revision != Some(selection.revision)
+        if menu_enabled && self.view_revision != Some(selection.revision)
             && menu::publish(profile, selection, self.auto_mash.unwrap_or(mash_default))
         {
             self.view_revision = Some(selection.revision);
@@ -831,8 +850,6 @@ fn new_selection_from_library(
     s.auto_tech = tech_default;
     Some(s)
 }
-
-/// removed slot kept only so later rows stay aligned.
 
 /// Installs the renderer callbacks in the Standard plugin.
 pub(super) fn install() {

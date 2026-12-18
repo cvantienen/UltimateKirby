@@ -4,6 +4,12 @@
 //! Plain English: This module safely starts or pauses Kirby Assist for the local player.
 use super::*;
 
+// A contended mapper must revoke permission immediately and finish cleanup
+// before accepting another route. A disconnect takes precedence over a respawn.
+const LOST_FIGHTER: u8 = 1;
+const DISCONNECTED: u8 = 2;
+static PENDING_RESET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 /// Check if feature activity is allowed based on the runtime and local participant status.
 /// Requires both the master runtime flag and local participant flag to be set.
 pub(crate) fn feature_activity_allowed() -> bool {
@@ -20,6 +26,10 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
         return None;
     }
     let mut state = STATE.try_lock().ok()?;
+    if PENDING_RESET.load(Ordering::Acquire) != 0 {
+        finish_suspension(&mut state, Some(index), false);
+        return None;
+    }
     if state.session_route.mapping_index != Some(index) {
         state.cancel();
         state.session_route.associated_object = None;
@@ -68,8 +78,10 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     state.presentation.settings_menu = settings_menu;
     state.presentation.menu_fighter_kind = menu_fighter_kind;
     state.presentation.menu_battle_active = menu_battle_active;
-    if !retain_battle_presentation {
-        if let Some(menu) = state.presentation.settings_menu.as_mut() {
+    if let Some(menu) = state.presentation.settings_menu.as_mut() {
+        if retain_battle_presentation {
+            menu.invalidate();
+        } else {
             menu.end_match();
         }
     }
@@ -108,34 +120,60 @@ pub(super) fn mapper_output_current(
             && state.session_route.observed_object == Some(object)
     })
 }
+/// A missing sample can also mean that another controller is being mapped.
+/// # Safety
+/// The wrapper must belong to this live mapper callback.
+pub(super) unsafe fn suspend_unsampled_controller(
+    wrapper: *mut std::ffi::c_void,
+    index: i32,
+    player: u32,
+) {
+    let Some(pad) = controller::selected_controller(wrapper, index, player) else {
+        return;
+    };
+    if controller::connected(pad) == 0 || observations::battle_menu_ready_go() == Some(false) {
+        suspend_participation();
+    } else {
+        suspend_selected_route(index);
+    }
+}
+
 /// Suspend local participation in the runtime, clearing any active state and resetting relevant flags.
 /// Atomically revokes local participation, clears projectile tracking,
 /// and resets state only when local runtime state was active.
 pub(super) fn suspend_participation() {
-    suspend_route(None, false);
+    suspend_route(None);
 }
 
 /// Revoke assistance while retaining only a connected, physically selected
 /// mapper slot for the next human fighter callback to discover.
 /// This slot alone never authorizes participation or reuses a fighter route.
 pub(super) fn suspend_selected_route(index: i32) {
-    suspend_route((0..8).contains(&index).then_some(index), true);
+    suspend_route((0..8).contains(&index).then_some(index));
 }
 
-fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) {
+fn suspend_route(selected_index: Option<i32>) {
     let was_active = LOCAL_PARTICIPANT.swap(false, Ordering::AcqRel);
+    let reason = if selected_index.is_some() { LOST_FIGHTER } else { DISCONNECTED };
+    PENDING_RESET.fetch_max(reason, Ordering::AcqRel);
     if let Ok(mut state) = STATE.try_lock() {
-        if was_active
-            || state.session_route.associated_object.is_some()
-            || state.presentation.menu_battle_active
-        {
-            attack_sources::clear();
-            reset_state(&mut state, retain_battle_presentation);
-            TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
-            TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
-        }
-        state.session_route.mapping_index = selected_index;
+        finish_suspension(&mut state, selected_index, was_active);
     }
+}
+
+fn finish_suspension(state: &mut State, selected_index: Option<i32>, was_active: bool) {
+    let disconnected = PENDING_RESET.swap(0, Ordering::AcqRel) == DISCONNECTED;
+    if was_active || state.session_route.associated_object.is_some()
+        || disconnected && state.presentation.menu_battle_active
+    {
+        attack_sources::clear();
+        reset_state(state, !disconnected);
+    }
+    if disconnected {
+        TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
+        TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
+    }
+    state.session_route.mapping_index = selected_index;
 }
 /// Enable or disable the runtime, resetting state and clearing relevant flags as necessary.
 /// Refuses activation during a match, disables activity during teardown,
@@ -157,6 +195,7 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     attack_sources::clear();
     if let Ok(mut state) = STATE.lock() {
+        PENDING_RESET.store(0, Ordering::Release);
         reset_state(&mut state, false);
     } else {
         settings_menu::clear_master_presentation();

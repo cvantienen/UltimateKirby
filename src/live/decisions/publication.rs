@@ -59,8 +59,7 @@ pub(super) fn publish_observation(
     state.survival.oos.begin_guard_update();
     observe_grab_handoff_clock(state, p, c);
     release_completed_owners(state, p);
-    state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending()
-        && state.delivery.action_owner.current_owner().is_none());
+    state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
     publish_damage_contexts(state, p, c, tick);
     let policy_tick = sample_tech_and_mash(state, p);
     publish_manual_context(state, p, c);

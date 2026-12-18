@@ -105,6 +105,9 @@ pub mod presets {
         pub const B_REVERSE_OFFSET: usize = Self::BUTTON_CUSTOM_OFFSET + 1;
         /// Custom recipe offset within a ledge slot's template choices.
         pub const CUSTOM_OFFSET: usize = 0;
+        pub(crate) fn custom_offset(self) -> usize {
+            if self.is_button() { Self::BUTTON_CUSTOM_OFFSET } else { Self::CUSTOM_OFFSET }
+        }
         /// Returns the maximum number of choices supported by the slot.
         pub fn max_choices(self) -> usize {
             32

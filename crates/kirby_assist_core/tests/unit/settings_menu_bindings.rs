@@ -65,6 +65,29 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 }
 
 #[test]
+fn counter_toggle_does_not_restart_when_its_binding_returns() {
+    let (p, mut m) = setup("[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n", 6);
+    m.menu_hidden = true;
+    let x = PresetSlot::X as usize;
+    let counter = m.choices[x];
+    tap(&mut m, &p, MAPPER_X);
+    m.input(0, &p);
+    assert!(m.counter_held());
+    m.bump_recipes();
+    m.input(0, &p);
+    assert!(m.counter_held(), "an unrelated refresh preserves the toggle");
+
+    m.choices[x] = p.list(PresetSlot::X).options.len();
+    m.input(0, &p);
+    assert!(!m.counter_held());
+    m.choices[x] = counter;
+    m.input(0, &p);
+    assert!(!m.counter_held(), "reassigning X is not a physical press");
+    m.input(MAPPER_X, &p);
+    assert!(m.counter_held());
+}
+
+#[test]
 fn idle_counter_hold_preserves_spacing_until_runtime_acquisition() {
     let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
     m.load_saved_recipes(

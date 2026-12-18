@@ -17,7 +17,6 @@ mod tests {
                 targets[0] = Some(TripTarget {
                     id: 2,
                     status: target_status,
-                    previous_status: crate::fighters::native_states::status::WAIT,
                     relative_position: [8.0, 0.0],
                     grounded: true,
                     hit_confirmed: true,

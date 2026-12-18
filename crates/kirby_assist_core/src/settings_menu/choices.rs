@@ -160,11 +160,19 @@ impl MenuSelection {
             let mut selected = None;
             for entry in entries {
                 let old_index = options.iter().position(|o| o.id == entry.choice);
-                let index = old_index.unwrap_or_else(|| {
-                    let i = next;
+                // A saved template already has a menu slot. Appending it again
+                // would let two independent editors write the same TOML entry.
+                let index = if let Some(index) = old_index {
+                    index
+                } else if entry.choice == Source::Custom.id() {
+                    options.len() + slot.custom_offset()
+                } else if slot.is_button() && entry.choice == Source::BReverse.id() {
+                    options.len() + PresetSlot::B_REVERSE_OFFSET
+                } else {
+                    let index = next;
                     next += 1;
-                    i
-                });
+                    index
+                };
                 let name = entry
                     .name
                     .clone()
@@ -633,12 +641,7 @@ impl MenuSelection {
         };
         let key = (slot as usize, index);
         // A Custom saved at its template index becomes reusable after deletion.
-        let custom_index = presets.list(slot).options.len()
-            + if slot.is_button() {
-                PresetSlot::BUTTON_CUSTOM_OFFSET
-            } else {
-                PresetSlot::CUSTOM_OFFSET
-            };
+        let custom_index = presets.list(slot).options.len() + slot.custom_offset();
         if index == custom_index {
             self.catalog_mut().drafts.remove(&key);
         } else {
@@ -650,20 +653,15 @@ impl MenuSelection {
         }
         let was_selected = self.choices[slot as usize] == index;
         if was_selected {
-            let visible = self.visible_choices(presets, slot);
-            self.choices[slot as usize] = visible
-                .iter()
-                .copied()
-                .find(|i| *i > index)
-                .or_else(|| visible.last().copied())
-                .unwrap_or_else(|| {
-                    presets.list(slot).options.len()
-                        + if slot.is_button() {
-                            PresetSlot::B_REVERSE_OFFSET
-                        } else {
-                            PresetSlot::CUSTOM_OFFSET
-                        }
-                });
+            self.choices[slot as usize] = if slot.is_button() {
+                // Cycling to a neighbor would bind an unrelated action immediately.
+                slot.default_index(presets.list(slot).options.len())
+            } else {
+                let visible = self.visible_choices(presets, slot);
+                visible.iter().copied().find(|i| *i > index)
+                    .or_else(|| visible.last().copied())
+                    .unwrap_or(custom_index)
+            };
         }
         self.bump_recipes();
         if was_selected && self.row.slot() == Some(slot) {
@@ -742,7 +740,7 @@ impl MenuSelection {
         let Some(source) = self.source(presets, slot, index) else {
             return;
         };
-        let permanent = source.builtin().is_some() || source.id() == "universal_b_reverse";
+        let permanent = source.builtin().is_some() || source.id() == Source::BReverse.id();
         let draft = source.draft();
         if permanent && matches!(event, catalog::Event::Rename(_) | catalog::Event::Delete) {
             self.save_status =

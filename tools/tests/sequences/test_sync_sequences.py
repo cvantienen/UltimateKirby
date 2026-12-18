@@ -73,7 +73,7 @@ def test_remote_legacy_and_staged_paths_rejected():
             transfer.Endpoint('switch1', path)
 
 
-def test_remote_backups_all_verified_before_first_config_overwrite(tmp_path, monkeypatch):
+def test_host_backups_all_verified_before_first_config_overwrite(tmp_path, monkeypatch):
     origin = tmp_path / 'repo'
     catalog(origin, True)
     events = []
@@ -90,6 +90,10 @@ def test_remote_backups_all_verified_before_first_config_overwrite(tmp_path, mon
         def cwd(self, path): pass
         def storbinary(self, command, handle):
             path = command[5:]
+            backups = list((tmp_path / 'backups').iterdir())
+            assert len(backups) == 1
+            for name, raw in originals.items():
+                assert (backups[0] / 'before' / name).read_bytes() == raw
             events.append(('write', path))
             files[path] = handle.read()
         def retrbinary(self, command, consume):
@@ -99,12 +103,11 @@ def test_remote_backups_all_verified_before_first_config_overwrite(tmp_path, mon
     monkeypatch.setattr(transfer, 'connect', lambda endpoint: Peer())
     result = transfer.commit(plan, tmp_path / 'backups')
     assert result['verified']
-    first_write = next(i for i, event in enumerate(events) if event[0] == 'write' and not event[1].endswith('.bak'))
-    for name in originals:
-        assert ('read', transfer.ACTIVE + '/' + name + '.workbench.bak') in events[:first_write]
+    assert all(not path.endswith('.bak') for _, path in events)
+    assert {path for operation, path in events if operation == 'write'} == set(files)
 
 
-def test_remote_backup_failure_prevents_all_configuration_overwrites(tmp_path, monkeypatch):
+def test_host_backup_failure_prevents_all_configuration_overwrites(tmp_path, monkeypatch):
     origin = tmp_path / 'repo'
     catalog(origin, True)
     original = b'[settings]\nenabled=false\n'
@@ -122,9 +125,11 @@ def test_remote_backup_failure_prevents_all_configuration_overwrites(tmp_path, m
         def retrbinary(self, command, consume):
             consume(b'corrupt backup' if command.endswith('.bak') else original)
     monkeypatch.setattr(transfer, 'connect', lambda endpoint: Peer())
-    with pytest.raises(RuntimeError, match='Read-back verification failed'):
-        transfer.commit(plan, tmp_path / 'backups')
-    assert events == ['STOR ' + transfer.ACTIVE + '/configs.toml.workbench.bak']
+    from unittest.mock import patch
+    with patch.object(transfer, 'write_generated', side_effect=OSError('backup failed')):
+        with pytest.raises(OSError, match='backup failed'):
+            transfer.commit(plan, tmp_path / 'backups')
+    assert not events
 
 
 def test_explicit_direction_target_confirmation_required_before_connection():

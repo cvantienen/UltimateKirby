@@ -24,6 +24,7 @@ let playing = false,
   eventGeneration = 0,
   seekGeneration = 0;
 let currentRow = null;
+let globalCounters = [];
 let eventButtons = [];
 let focusedEvent = null;
 let eventLoading = false;
@@ -321,7 +322,7 @@ function overview() {
     const grid = node("div", "", report);
     grid.className = "metrics";
     for (const [key, value] of Object.entries(summary.quality))
-      metric(grid, key.replaceAll("_", " "), value);
+      if (key !== "global_counter_by_record") metric(grid, key.replaceAll("_", " "), value);
   }
   renderAvailableReadSummary(diagnostics);
   if (summary.stage != null) metric(diagnostics, "First observed stage", stageLabel(summary.stage));
@@ -473,6 +474,9 @@ function continuousSamples(before, after) {
       after.time_us <= before.time_us || after.time_us - before.time_us >= 250000 ||
       Number(after.update_gap) > 0 || before.stage !== after.stage ||
       (before.losses || []).concat(after.losses || []).some(loss => loss.reason !== 6 && loss.name !== "Excluded scope")) return false;
+  const firstTick = globalCounters[before.index], nextTick = globalCounters[after.index];
+  if (firstTick != null && nextTick != null && firstTick !== "-" && nextTick !== "-" &&
+      ((Number(nextTick) - Number(firstTick)) >>> 0) !== 1) return false;
   try {
     if (before.update != null && after.update != null &&
         BigInt(after.update) !== BigInt(before.update) + 1n) return false;
@@ -797,6 +801,10 @@ function renderSample(row) {
   );
   $("sample-quality").textContent =
     `${row.fighters.length} fighters observed · ${(row.objects || []).length} attack-observed objects · ${missing.length ? "Unobserved roster IDs: " + missing.map((item) => item.id).join(", ") : "No missing roster fighters in this sample"}${Number(row.update_gap) > 0 ? " · Gap before this sample; do not infer intervening actions" : ""}`;
+  const counter = globalCounters[row.index];
+  if (counter != null) {
+    $("sample-quality").textContent += counter === "-" ? " · Time-based capture" : " · Global counter " + counter;
+  }
   $("previous").disabled = $("first").disabled = selected === 0;
   $("next").disabled = $("last").disabled = selected >= summary.count - 1;
   $("jump-time").max = summary.duration_us / 1e6;
@@ -889,6 +897,7 @@ async function openLog(id) {
   eventStart = 0;
   records = [];
   summary = null;
+  globalCounters = [];
   currentRow = null;
   hiddenFighters.clear();
   fighterChoices.clear();
@@ -940,6 +949,7 @@ async function openLog(id) {
     const result = await api(query());
     if (current !== generation) return;
     summary = result.summary;
+    globalCounters = summary.quality?.global_counter_by_record?.split(",") ?? [];
     const opened = archiveRows.find(row => row.id === id);
     if (opened && summary.participants) {
       opened.roster = summary.participants.map(p => p.name).filter(Boolean).join(" / ");
@@ -1220,7 +1230,7 @@ $("import").onchange = () =>
     const companion = files.find(f => f !== file);
     if (!file || files.length > 2 || (companion && companion.name !== file.name + ".quality.txt"))
       throw new Error("Choose one .bin and optionally its matching .bin.quality.txt file.");
-    if (companion && companion.size > 8192) throw new Error("Quality report exceeds 8 KiB.");
+    if (companion && companion.size > 8192 + 100000 * 11) throw new Error("Quality report exceeds the recorder limit.");
     if (file.size > 24 * 1024 * 1024 || file.size < 128)
       throw new Error("Choose a battle .bin between 128 bytes and 24 MiB");
     status("Importing and validating local battle log…");

@@ -207,10 +207,12 @@
         >
         <p class="help">
           Unchecked files are preserved. Selected files replace whole files
-          after plugin verification, with backups. These options do not apply to
+          after plugin verification, with optional host-side backups. These options do not apply to
           Build only or Verify installed.
         </p>
       </fieldset>
+      <label class="check"><input id="createBackup" type="checkbox" checked />Create source / configuration recovery backups</label>
+      <p class="help">Builds keep one source ZIP outside the project. Uncheck to skip source and upload recovery backups; existing backups remain untouched. Configuration writes are still rechecked and verified.</p>
       <div class="actions ship-actions">
         <button class="primary" data-run onclick="run('ship')">
           Build + Upload</button
@@ -220,7 +222,7 @@
           Verify installed
         </button>
       </div>
-      <p class="help">Uploads verify the plugin, then back up and replace selected configuration files. The build uses the current Cargo version.</p>
+      <p class="help">Uploads verify the plugin, then replace selected configuration files with optional recovery backups. The build uses the current Cargo version.</p>
       <div id="shippedMini" style="margin-top: 14px"></div>
       <div class="build-cache">
         <div class="field">

@@ -42,22 +42,6 @@ fn job() -> Job {
 }
 
 #[test]
-fn retired_library_maintenance_does_not_wait_for_the_save_worker() {
-    let _serial = WORKER_TEST.lock().unwrap();
-    let libraries = RETIRED_LIBRARIES.lock().unwrap();
-    let (done, completion) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        reap_retired_libraries();
-        done.send(()).unwrap();
-    });
-    let completed = completion.recv_timeout(std::time::Duration::from_secs(2));
-    drop(libraries);
-    worker.join().unwrap();
-    assert!(completed.is_ok(), "maintenance waited for the catalog lock");
-    reap_retired_libraries();
-}
-
-#[test]
 fn save_request_and_completion_defer_contended_worker_slots() {
     let _serial = WORKER_TEST.lock().unwrap();
     let worker_slot = WORKER.lock().unwrap();
@@ -130,7 +114,7 @@ fn recipe_and_tuning_saves_create_missing_parent_directories() {
         } else {
             write_recipe_paths(&j, &path, &temp, &backup).unwrap();
         }
-        validate_file(&path).unwrap();
+        validate_file(&path, &path).unwrap();
         assert!(!temp.exists());
         assert!(!backup.exists());
     }
@@ -659,7 +643,7 @@ fn invalid_file_is_preserved_and_orphan_temp_allows_a_verified_save() {
     fs::write(&path, SOURCE).unwrap();
     fs::write(&temp, "leftover").unwrap();
     write_paths(&job(), &path, &temp, &backup).unwrap();
-    validate_file(&path).unwrap();
+    validate_file(&path, &path).unwrap();
     assert!(!temp.exists());
     assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
 }
@@ -711,17 +695,14 @@ fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() 
     // Apply any legacy mode migration before exercising an unchanged save.
     write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap();
     fs::write(&backup, "previous backup").unwrap();
-    let saved = Mutex::new(
-        kirby_assist_core::sequence_config::SequenceLibrary::from_catalog(Catalog::default()),
-    );
+    let other = Catalog::parse_toml(&SOURCE.replace("yoshi", "kirby")).unwrap();
+    let mut saved = kirby_assist_core::sequence_config::SequenceLibrary::from_catalog(other.clone());
     let (catalog, changed) = write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap();
     assert!(!changed);
-    drop(publish_catalog(&saved, catalog));
-    let after = saved.lock().unwrap();
-    assert_eq!(after.tuning[&5], tuning);
-    let mut entries = after.for_fighter(5).entries().to_vec();
-    entries.extend_from_slice(after.for_fighter(6).entries());
-    assert_eq!(entries, Catalog::parse_toml(SOURCE).unwrap().entries());
+    saved.replace_fighter(5, catalog);
+    assert_eq!(saved.tuning[&5], tuning);
+    assert_eq!(saved.for_fighter(5).entries(), Catalog::parse_toml(SOURCE).unwrap().entries());
+    assert_eq!(saved.for_fighter(6).entries(), other.entries());
     assert_eq!(fs::read_to_string(&backup).unwrap(), "previous backup");
     assert!(!temp.exists());
 }
@@ -1042,4 +1023,22 @@ fn direct_save_preserves_toml_extensions_and_literal_names_on_disk() {
     assert!(saved.contains("values = [1, 2]"));
     assert_eq!(fs::read_to_string(&backup).unwrap(), source);
     assert_eq!(Catalog::parse_toml(&saved).unwrap(), catalog);
+}
+
+#[test]
+fn recovery_checks_the_destination_fighter_before_promoting_or_removing_files() {
+    let directory = Directory::new();
+    let path = directory.0.join("kirby.toml");
+    let temp = directory.0.join("temp");
+    let rollback = recovery_path(&path);
+    fs::write(&temp, SOURCE).unwrap();
+    assert!(recover_paths(&path, &temp).is_err());
+    assert!(!path.exists());
+    assert_eq!(fs::read_to_string(&temp).unwrap(), SOURCE);
+    fs::rename(&temp, &rollback).unwrap();
+    assert!(recover_paths(&path, &temp).is_err());
+    assert!(!path.exists());
+    fs::write(&path, SOURCE).unwrap();
+    assert!(recover_paths(&path, &temp).is_err());
+    assert_eq!(fs::read_to_string(&rollback).unwrap(), SOURCE);
 }

@@ -3,7 +3,7 @@ use super::{
     admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask,
     cached, cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
     collecting_recording, copied_attack_geometry, effective_button_on, effective_stick_x,
-    effective_stick_y, is_flag, joint_position, kinetic_type, motion_end_frame, native,
+    effective_stick_y, effective_command_flags, is_flag, joint_position, kinetic_type, motion_end_frame, native,
     normal_hit_frame, observe_query, param_float, passable_ground, pos_z, ray_check, scale,
     transition_enabled, unavailable_observation, work_float, work_int, Key, Query, CACHE,
     OBSERVATIONS,
@@ -27,6 +27,11 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
     if battle_sample.roster(Instant::now()).is_none() || !battle_capture::current(battle_sample) {
         unavailable_observation();
         return;
+    }
+    // The base capture already ran the bounded object scan, even if no
+    // tracked objects remained active. This describes scope, not completeness.
+    if capture_profile::BATTLE_LOG.objects {
+        OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
     }
     let observation = battle_sample.update.saturating_sub(1);
     capture_battle_context(battle_sample);
@@ -87,6 +92,11 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         // Game-consumed controls, independent of local controller delivery.
         for button in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
             effective_button_on(object, button);
+        }
+        // Categories 1–4 use zero-based selectors. The enclosing mapper or
+        // command callback guard prevents nested recorder acquisition.
+        for category in 0..4 {
+            effective_command_flags(object, category);
         }
         super::readiness(object);
         if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {

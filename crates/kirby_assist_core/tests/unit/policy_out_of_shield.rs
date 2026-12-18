@@ -59,6 +59,11 @@ fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
     assert!(super::simple::target_valid(c, lc, e, reach));
     assert!(!super::simple::target_valid(c, lc, e, super::simple::Reach { startup: Some(-1.), ..reach }));
     assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: Some(9.), ..e }, reach));
+    let hit = GameplayContext { shield_hit: true, ..lc };
+    let fast = Opponent { actionable_in: Some(0.), ..e };
+    assert!(super::simple::target_valid(c, hit, fast, reach));
+    assert!(!super::simple::target_valid(c, hit, Opponent { position: [-5., 0.], ..fast }, reach));
+    assert!(!super::simple::target_valid(c, hit, Opponent { position: [15., 0.], ..fast }, reach));
     assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: Some(f32::NAN), ..e }, reach));
     assert!(!super::simple::target_valid(c, lc, Opponent { vulnerable_in: Some(10.), ..e }, reach));
     assert!(!super::simple::target_valid(c, lc, Opponent { vulnerable_in: None, ..e }, reach));

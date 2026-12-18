@@ -29,8 +29,16 @@ fn wall_out_attacks_approaches_without_owning_movement_or_guard() {
 }
 
 #[test]
-fn idle_distant_shielded_and_unknown_targets_do_not_move_or_attack() {
-    for target in [None, Some(Opponent { velocity: [0.; 2], ..enemy() }),
+fn stationary_tip_is_in_range_but_close_neutral_needs_room() {
+    let tip = Opponent { velocity: [0.; 2], ..enemy() };
+    assert!(Spacing::default().sample(1, true, config(), context(), Some(tip)).attack);
+    let close = Opponent { position: [8., 0.], ..tip };
+    assert!(!Spacing::default().sample(1, true, config(), context(), Some(close)).attack);
+}
+
+#[test]
+fn distant_shielded_and_unknown_targets_do_not_move_or_attack() {
+    for target in [None,
         Some(Opponent { position: [100., 0.], ..enemy() }),
         Some(Opponent { status: status::GUARD, ..enemy() }),
         Some(Opponent { attack_active: None, ..enemy() }),
@@ -125,4 +133,56 @@ fn known_recovery_window_can_be_punished_without_approaching() {
     let output = Spacing::default().sample(1, true, config(), context(), Some(target));
     assert!(output.attack);
     assert_eq!(output.controller.stick, None);
+}
+
+#[test]
+fn retreat_uses_the_native_walk_axis_without_a_dash_flick() {
+    use crate::manual_controls::ManualOverlay;
+    use crate::shared::controller::action_owner::Owner;
+    use crate::shared::native_input::{sequence_flick_consumption, MAPPER_LEFT_STICK_HORIZONTAL};
+    for side in [-1., 1.] {
+        let c = GameplayContext { walk_stick: Some(0.7), safe_ground: [true; 2], ..context() };
+        let target = Opponent { position: [side * 8., 0.], velocity: [0.; 2], ..enemy() };
+        let out = Spacing::default().sample(1, true, config(), c, Some(target)).controller;
+        let raw = ManualOverlay::default().apply_for_owner(
+            Some(Owner::Spacing), Default::default(), [0.; 2],
+            sequence_flick_consumption(out.owned, true), out,
+        );
+        assert_eq!(raw.stick, [-side * 0.7, 0.]);
+        assert_eq!((raw.buttons.held | raw.buttons.pressed) & MAPPER_LEFT_STICK_HORIZONTAL, 0);
+        assert_eq!(out.owned, MAPPER_LEFT_STICK_HORIZONTAL);
+    }
+}
+
+#[test]
+fn spacing_has_no_idle_gap_between_retreat_and_poke_range() {
+    let c = GameplayContext { spacing_reach: Some(10.), walk_stick: Some(0.7),
+        safe_ground: [true; 2], ..context() };
+    let stationary = Opponent { position: [14., 0.], velocity: [0.; 2], ..enemy() };
+    let out = Spacing::default().sample(1, true, config(), c, Some(stationary));
+    assert_eq!(out.controller.stick, Some([-0.7, 0.]));
+    let corner = GameplayContext { safe_ground: [false, true], ..c };
+    assert!(Spacing::default().sample(1, true, config(), corner, Some(stationary)).attack);
+    let blocked = Opponent { attack_active: Some(true), ..stationary };
+    assert_eq!(Spacing::default().sample(1, true, config(), corner, Some(blocked)), Output::default());
+}
+
+#[test]
+fn pressure_during_ground_movement_can_steer_away_and_release_attack() {
+    let target = Opponent { attack_active: Some(true), ..enemy() };
+    let mut policy = Spacing::default();
+    assert!(policy.sample(1, true, config(), context(), Some(enemy())).attack);
+    policy.mapped(1);
+    for (tick, status) in [status::WALK, status::DASH, status::RUN, status::RUN_BRAKE,
+        status::TURN_RUN, status::SQUAT].into_iter().enumerate() {
+        let c = GameplayContext { status, walk_stick: Some(0.7), safe_ground: [true; 2],
+            motion_frame: tick as f32 + 2., ..context() };
+        let out = policy.sample(tick as i64 + 2, true, config(), c, Some(target));
+        assert!(!out.attack);
+        assert_eq!(out.controller.stick, Some([-0.7, 0.]), "status {status}");
+        if tick == 0 {
+            assert_ne!(out.controller.owned & MAPPER_A, 0);
+            policy.mapped(2);
+        }
+    }
 }

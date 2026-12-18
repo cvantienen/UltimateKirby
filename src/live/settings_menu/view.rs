@@ -456,8 +456,6 @@ fn row_value(
         MenuRow::HeldLedge => !selection.held_ledge_disabled,
         MenuRow::AutoSpacing => !selection.spacing_disabled,
         MenuRow::AutoCounter => !selection.counter_disabled,
-        MenuRow::AutoGrab => !selection.auto_grab_disabled,
-        MenuRow::ShieldBackup => selection.shield_backup,
         MenuRow::ComboAssist => selection.combo_assist,
         MenuRow::ManualAssist => selection.manual_assist,
         MenuRow::OutOfShield => selection.out_of_shield,
@@ -792,7 +790,7 @@ pub(super) fn build(
         use MenuRow::*;
         match selection.row {
             RollRules => "Reaction rules",
-            OutOfShield | AutoGrab | ShieldBackup => "Shield punishes",
+            OutOfShield => "Shield punishes",
             GrabDodge | AutoShield | AutoCounter | AutoReflect => "Defense",
             HeldLedge | AutoSpacing => "Ledge and spacing",
             AutoTech | AutoDi | AutoSdi | AutoMash => "Survival",

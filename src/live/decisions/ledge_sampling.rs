@@ -2,9 +2,8 @@
 use super::*;
 
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
-///
 pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let Some((mut context, opponent, edge, _spot)) = c.ledge.observation else {
+    let Some((mut context, opponent, edge)) = c.ledge.observation else {
         reset_ledge_outputs(state);
         return;
     };
@@ -20,11 +19,15 @@ pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collecte
     context.can_act = state.combat.turbo_ready;
     sample_trump(state, p, context, edge, tick);
     sample_ledge_response(state, p, &mut context, opponent, previewing, tick);
-
 }
 
-/// Without a ledge observation the ledge/trump/guard policies release their history.
+/// Discard stale movement and trump input while preserving ledge visit history.
 pub(super) fn reset_ledge_outputs(state: &mut State) {
+    state.delivery.action_owner.release(Owner::Trump);
+    if !state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending) {
+        state.delivery.action_owner.release(Owner::Ledge);
+    }
+    state.combat.ledge_walk_motion = None;
     state.combat.ledge.clear_output();
     state.combat.trump_output = ControllerOutput::default();
     state.combat.trump = None; // Clear released Down history without native reads.
@@ -62,9 +65,12 @@ pub(super) fn sample_trump(
             },
             edge,
         );
+    if state.combat.trump_output.owned == 0 {
+        state.delivery.action_owner.release(Owner::Trump);
+    }
 }
 
-/// Samples the ledge-trap policy and returns whether it holds the ledge input.
+/// Samples ledge responses after checking outstanding delivery receipts.
 pub(super) fn sample_ledge_response(
     state: &mut State,
     p: &DecisionSnapshot,
@@ -72,10 +78,9 @@ pub(super) fn sample_ledge_response(
     opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     previewing: bool,
     tick: i64,
-) -> bool {
+) {
     let DecisionSnapshot {
         config,
-        needs: ObservationNeeds { .. },
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
@@ -94,7 +99,7 @@ pub(super) fn sample_ledge_response(
         ));
     if receipt_pending && !state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending) {
         state.combat.ledge.clear_output();
-        return false;
+        return;
     }
     if pending {
         if let Some(owner) = state.delivery.action_owner.current_owner()
@@ -105,7 +110,7 @@ pub(super) fn sample_ledge_response(
     }
     if state.combat.ledge_active && !state.delivery.action_owner.allows(Owner::Ledge) {
         state.combat.ledge.clear_output();
-        return false;
+        return;
     }
     let held = state.combat.ledge_active;
     // Preparation stays grounded. Continue only a policy-started hop and
@@ -159,7 +164,6 @@ pub(super) fn sample_ledge_response(
             menu.finish_preview();
         }
     }
-    held
 }
 
 /// Advances defensive guard state using admitted threat and action facts.

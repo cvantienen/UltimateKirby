@@ -220,6 +220,29 @@ impl SurvivalState {
 
 impl State {
 
+    /// Track a queued player jump through the mapper release and native startup.
+    pub(super) fn observe_manual_jump(&mut self, submitted: bool, mapped: u32) {
+        use kirby_assist_core::shared::native_input::{MAPPED_JUMP, MAPPED_JUMP_MINI};
+        use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+        let held = submitted && mapped & (MAPPED_JUMP | MAPPED_JUMP_MINI) != 0;
+        let (Some(object), Some(kind), Some(c)) = (
+            self.session_route.associated_object, self.session_route.fighter_kind, self.combat.manual_context,
+        ) else {
+            self.combat.manual_jump_fence = Default::default();
+            return;
+        };
+        self.combat.manual_jump_fence.sample(object, kind, held, GameplayContext {
+            gameplay: true,
+            status: c.status,
+            situation: c.situation,
+            motion_kind: c.motion,
+            motion_frame: c.frame,
+            motion_rate: c.rate,
+            stopped: c.stopped,
+            ..Default::default()
+        });
+    }
+
     fn lifecycle_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
@@ -236,13 +259,8 @@ impl State {
         if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {
             self.combat.counter.cancel();
         }
-        if !modes.spacing_reaction(self.delivery.action_owner.current_owner()) {
-            self.combat.reactions.suspend();
-        }
-        if !modes.retain_suspended_out_of_shield() {
-            self.survival.oos.suspend_automatic();
-        }
-        self.survival.spot_dodge.suspend_automatic(modes.retain_suspended_dodge());
+        // Shield hits, grab startup and reaction edges are still sampled.
+        // Only the selected winner can cancel an active response.
         self.combat.cancel_trip();
         self.combat.cancel_fair();
     }
@@ -278,7 +296,9 @@ impl State {
         if keep != Some(Owner::Reflect) {
             self.combat.reflector.cancel();
         }
-        if !plan.keep_counter {
+        if keep.is_none() {
+            self.combat.counter.idle_poll(modes.counter_held);
+        } else if !plan.keep_counter {
             self.combat.counter.cancel();
         } else if keep != Some(Owner::Counter) {
             self.combat.counter.clear_output();
@@ -295,8 +315,7 @@ impl State {
         if keep != Some(Owner::Fair) && self.combat.fair_output.owned != 0 {
             self.combat.cancel_fair();
         }
-        if keep != Some(Owner::RollRead)
-            && !(plan.keep_spacing && modes.spacing_reaction(self.delivery.action_owner.current_owner())) {
+        if keep != Some(Owner::RollRead) {
             self.combat.reactions.suspend();
         }
         if !plan.keep_ledge_defense {
@@ -341,7 +360,9 @@ impl State {
                 self.combat.spacing.reset();
             }
         }
-        if keep != Some(Owner::Trump) {
+        // A viable trump pauses without a packet during native stop.
+        // A competing winner still cancels it immediately.
+        if keep != Some(Owner::Trump) && (keep.is_some() || self.combat.trump_output.owned != 0) {
             self.combat.cancel_trump();
         }
     }
@@ -546,7 +567,6 @@ impl State {
         self.session_route.observation_setup.clear();
         self.delivery.policy = None;
         self.delivery.animation_clock = None;
-        self.survival.floor_history = Default::default();
         self.survival.tech_input = None;
         self.delivery.last_mapped_guard = false;
         self.delivery.last_mapped_stick = None;
@@ -566,6 +586,7 @@ impl State {
         self.combat.ledge_walk_ready = false;
         self.combat.ledge_walk_motion = None;
         self.combat.ledge_active = false;
+        self.combat.ledge_visits = Default::default();
     }
 }
 

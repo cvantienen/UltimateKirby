@@ -71,14 +71,23 @@ pub(in crate::live) unsafe fn prepare_standalone_menu(
     index: i32,
 ) -> Option<ControllerRestore> {
     let config = CONFIG.get().map(Box::as_ref)?;
+    let (_, menu_enabled, master_enabled, _, _) = super::startup_systems(config);
+    if !menu_enabled && !master_enabled {
+        return None;
+    }
     let controller = selected_controller(wrapper, index, config.player_index)?;
     if controller::connected(controller) == 0 {
         return None;
     }
+    // After match exit there may be no more fighter callbacks. The master
+    // switch still needs scene updates when the menu or assistance is off.
     let menu_ready_go = observations::battle_menu_ready_go();
+    refresh_master_match_lock(menu_ready_go);
+    if !menu_enabled {
+        return None;
+    }
     let training = game::is_training_mode();
     settings_menu::observe_scene(menu_ready_go, training);
-    refresh_master_match_lock(menu_ready_go);
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return None;
     }

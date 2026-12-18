@@ -1,6 +1,6 @@
 //! Existing regression cases for `tech_prediction`. Kept outside the runtime code.
 use super::*;
-use crate::fighters::ganondorf::CATCHED_GANON;
+use crate::fighters::native_states::status::CATCHED_GANON;
 
 #[test]
 fn finite_inputs_cannot_emit_overflowed_native_rays() {
@@ -221,7 +221,7 @@ fn native_air_escape_availability_blocks_tech_guard_even_during_tumble() {
         crate::fighters::native_states::status::FALL,
         false
     ));
-    assert!(tech_press_allowed(CATCHED_GANON, false));
+    assert!(!tech_press_allowed(CATCHED_GANON, false));
 }
 
 #[test]
@@ -519,4 +519,15 @@ fn acceleration_advances_floor_deadline_without_moving_wall_probes() {
         rays
     };
     assert_eq!(probes(0.), probes(-0.2));
+}
+
+#[test]
+fn late_damage_stop_has_bounded_lead_and_rejects_unknown_timers() {
+    for remaining in 1..=5 {
+        assert!(late_damage_stop_prediction(remaining, 0.0));
+    }
+    for remaining in [0, 6, 120, u64::MAX] {
+        assert!(!late_damage_stop_prediction(remaining, 0.0));
+    }
+    assert!(!late_damage_stop_prediction(2, f32::NAN));
 }

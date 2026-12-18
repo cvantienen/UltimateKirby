@@ -25,7 +25,11 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
         assert!(!apply.contains(reset), "held mode erased safety: {reset}");
     }
     let lifecycle = include_str!("../../../src/live/session/state.rs");
-    assert!(lifecycle.contains("if !modes.retain_suspended_out_of_shield()"));
+    let suspend = lifecycle.split("fn suspend_automatic_punishes(").nth(1).unwrap()
+        .split("fn cancel_rejected_sequence(").next().unwrap();
+    for mode in ["survival.oos", "survival.spot_dodge", "combat.reactions"] {
+        assert!(!suspend.contains(mode), "held mode erased {mode}");
+    }
     let admission = include_str!("../../../src/live/mapper/admission.rs");
     assert!(admission.contains("menu_button_reservation("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
@@ -63,10 +67,12 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     assert!(!lease.contains("controller_from_wrapper"));
     assert!(!lease.contains("trace("));
     let mapper = include_str!("../../../src/live/mapper.rs");
-    let restore = mapper.split("pub(super) unsafe fn restore_passthrough(").nth(1).unwrap()
-        .split("unsafe fn compose_overlay").next().unwrap();
-    assert!(restore.find("queries::controller").unwrap() < restore.find("saved.restore()").unwrap());
-    assert!(!restore.contains("trace("));
+    assert!(mapper.contains("Self::Menu(saved) => saved.restore()"));
+    for source in [mapper, include_str!("../../../src/live/mapper/physical_menu.rs"),
+        include_str!("../../../src/live/mapper/delivery.rs")] {
+        assert!(!source.contains("queries::controller("));
+    }
+    assert!(active.find("poll.finish").unwrap() < active.find("drop(capture)").unwrap());
 }
 
 #[test]
@@ -124,8 +130,10 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
     let standalone = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
-    assert!(standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap()
-        < standalone.find("!RUNTIME_ENABLED.load").unwrap());
+    let refresh = standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap();
+    assert!(standalone.contains("if !menu_enabled && !master_enabled"));
+    assert!(refresh < standalone.find("if !menu_enabled {").unwrap());
+    assert!(refresh < standalone.find("!RUNTIME_ENABLED.load").unwrap());
     assert!(standalone.find("!RUNTIME_ENABLED.load").unwrap()
         < standalone.find("STATE.try_lock()").unwrap());
     let live = include_str!("../../../src/live.rs");

@@ -157,7 +157,7 @@ fn shieldstun_does_not_queue_an_old_attacker_and_grabs_on_first_ready_sample() {
     assert!(grab.target().is_none());
 }
 #[test]
-fn suspension_blocks_new_automatic_work_but_committed_owners_require_cancellation() {
+fn suspension_blocks_ordinary_followups_but_committed_owners_require_cancellation() {
     let automatic = [
         Owner::OutOfShield,
         Owner::RollRead,
@@ -187,7 +187,7 @@ fn suspension_blocks_new_automatic_work_but_committed_owners_require_cancellatio
             "suspension does not need an acquired ledge"
         );
         for candidate in automatic {
-            assert!(!owner.allows(candidate));
+            assert_eq!(owner.allows(candidate), !matches!(candidate, Owner::Trip | Owner::Fair));
         }
         for candidate in [
             Owner::Ledge,
@@ -203,14 +203,14 @@ fn suspension_blocks_new_automatic_work_but_committed_owners_require_cancellatio
     }
 }
 #[test]
-fn a_committed_grab_and_roll_reaction_cannot_take_over_each_other() {
+fn shield_hit_outranks_roll_regardless_of_which_acquired_first() {
     for (first, next) in [
         (Owner::OutOfShield, Owner::RollRead),
         (Owner::RollRead, Owner::OutOfShield),
     ] {
         let mut owner = ActionOwnership::new();
         owner.select(true, &[Intent::input_sequence(first, SEQUENCE_BUTTONS)]);
-        assert!(!owner.allows(next));
+        assert_eq!(owner.allows(next), next == Owner::OutOfShield);
         assert_eq!(
             owner.select(
                 true,
@@ -219,7 +219,7 @@ fn a_committed_grab_and_roll_reaction_cannot_take_over_each_other() {
                     Intent::input_sequence(next, SEQUENCE_BUTTONS)
                 ]
             ),
-            Some(first)
+            Some(Owner::OutOfShield)
         );
     }
 }
@@ -882,256 +882,58 @@ fn automatic_roll_rules(actions: &str) -> kirby_assist_core::policies::reaction_
 }
 
 #[test]
-fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
+fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
     use kirby_assist_core::policies::reaction_rules::Engine;
     use kirby_assist_core::config::settings::AssistSettings;
+    use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
     let rules = automatic_roll_rules("up_b:4,drift:opponent:1:30");
-    for shielded in [true] {
-        for other_target in [false, true] {
-            let own = if shielded { 0x1c } else { 0 };
-            let context = GameplayContext {
-                can_act: true,
-                safe_ground: [true; 2],
-                ..lc(0., own)
-            };
-            let mut grab = OutOfShield::new();
-            let started = grab.sample_automatic(
-                true,
-                c(0., own),
-                context,
-                targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
-                None,
-                shielded,
-                22.,
-                Some(8.),
-            );
-            assert_ne!(started.owned, 0);
-            // Both are proposals; neither has acquired the controller yet.
-            let mut owner = ActionOwnership::new();
-            let mut ts = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10.);
-            if other_target {
-                ts[1] = ts[0].map(|t| Target {
-                    id: 3,
-                    position: [-20., 0.],
-                    ..t
-                });
-                ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::WAIT;
-            }
-            let mut engine = Engine::default();
-            assert!(engine
-                .preempt_automatic_grab(true, &rules, kirby_assist_core::fighters::fighter_kinds::BOWSER, context, [true; 3], &ts, None, &mut grab, &mut owner));
-            assert!(grab.target().is_none());
-            assert!(owner.allows(Owner::RollRead));
-            let out =
-                engine.sample_simple(true, &rules, AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, context, ts, None);
-            assert_ne!(
-                out.requested & MAPPER_B,
-                0,
-                "Up-B starts in the handoff observation"
-            );
-            assert_eq!(out.requested & MAPPER_R, 0);
-            assert_eq!(out.stick, Some([0., 1.]));
-            owner.select(true, &[Intent::input_sequence(Owner::RollRead, out.owned)]);
-            assert!(!owner.allows(Owner::OutOfShield));
-            assert_eq!(
-                grab.sample_automatic(
-                    false,
-                    c(0., own),
-                    context,
-                    ts,
-                    None,
-                    shielded,
-                    22.,
-                    Some(8.)
-                )
-                .owned,
-                0
-            );
-            let mut overlay = ManualOverlay::default();
-            overlay.apply_controls(
-                ButtonTrace::default(),
-                [0.; 2],
-                TurboOutput::default(),
-                0,
-                MAPPER_R,
-                SEQUENCE_BUTTONS,
-            );
-            let mapped = overlay.apply_controls(
-                ButtonTrace::default(),
-                [0.; 2],
-                TurboOutput {
-                    stick: out.stick,
-                    ..Default::default()
-                },
-                0,
-                out.requested,
-                out.owned,
-            );
-            assert_eq!(
-                mapped.buttons.held & MAPPER_R,
-                0,
-                "previous synthetic Grab is released"
-            );
-            assert_ne!(mapped.buttons.held & MAPPER_B, 0);
-        }
-    }
-}
-
-#[test]
-fn ready_up_b_replaces_only_an_undelivered_committed_shield_grab() {
-    use kirby_assist_core::policies::reaction_rules::Engine;
-    let rules = automatic_roll_rules("up_b:4");
     for delivered in [false, true] {
-        for gate in 0..3 {
+        for other_target in [false, true] {
             let context = GameplayContext {
-                can_act: true,
-                ..lc(0., kirby_assist_core::fighters::native_states::GUARD)
+                can_act: true, safe_ground: [true; 2], ..lc(0., status::GUARD)
             };
             let mut grab = OutOfShield::new();
-            let out = grab.sample_automatic(
-                true,
-                c(0., context.status),
-                context,
-                targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
-                None,
-                true,
-                22.,
-                Some(8.),
+            let mut report = grab.sample_automatic(
+                true, c(0., status::GUARD), context, targets(status::GUARD, 10.),
+                None, true, 22., Some(8.),
             );
-            assert_ne!(out.requested & MAPPER_R, 0);
+            assert_ne!(report.requested & MAPPER_R, 0);
             if delivered {
                 grab.mapped_grab(0, 2);
+                report = Default::default();
             }
-            let mut owner = ActionOwnership::new();
-            if gate == 1 {
-                owner.set_ledge_priority(true);
+            let mut ts = targets(status::ESCAPE_F, 10.);
+            if other_target {
+                ts[1] = ts[0].map(|t| Target { id: 3, position: [-20., 0.], ..t });
+                ts[0].as_mut().unwrap().status = status::WAIT;
             }
-            if gate == 2 {
-                owner.set_automatic_suspended(true);
-            }
-            let yielded = Engine::default().preempt_automatic_grab(
-                true,
-                &rules,
-                kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                context,
-                [true; 3],
-                &targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10.),
-                None,
-                &mut grab,
-                &mut owner,
-            );
-            assert_eq!(yielded, !delivered && gate == 0);
-            assert_eq!(grab.target().is_some(), !yielded);
+            let mut engine = Engine::default();
+            let settings = AssistSettings { fighter_kind: fighter_kinds::BOWSER, ..Default::default() };
+            let roll = engine.sample_simple(!grab.reserves_input(report), &rules, settings, context, ts, None);
+            assert_eq!(roll.owned, 0);
+            assert_eq!(grab.target(), Some(2));
             assert_eq!(grab.grab_delivery_pending(), delivered);
+            // The same roll remains usable after the competing request ends.
+            grab.cancel_pending();
+            assert!(!grab.reserves_input(Default::default()));
+            let roll = engine.sample_simple(true, &rules, settings, context, ts, None);
+            assert_eq!(roll.requested & (MAPPER_R | MAPPER_B), MAPPER_B);
+            assert_eq!(roll.stick, Some([0., 1.]));
         }
     }
 }
 
 #[test]
-fn priority_handoff_never_cancels_native_grabs_or_bypasses_other_modes_and_readiness() {
-    use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::config::settings::AssistSettings;
-    for case in 0..16 {
-        let rules = if case == 12 {
-            use kirby_assist_core::policies::reaction_rules::Candidate;
-            use kirby_assist_core::policies::reaction_rules::Resolved;
-            use kirby_assist_core::sequence_config::Catalog;
-            let cat = Catalog::parse(
-                "[bowser.roll.delayed]\nstart_delay=5\nreaction=auto_roll:40:12\nactions=up_b:4\n",
-            )
-            .unwrap();
-            let mut rules = Resolved::default();
-            rules
-                .add(Candidate {
-                    slot: 2,
-                    index: 0,
-                    sequence: cat.entries()[0].sequence,
-                })
-                .unwrap();
-            rules
-        } else {
-            automatic_roll_rules(if case == 8 { "grab" } else { "up_b:4" })
-        };
-        let mut engine = Engine::default();
-        let mut grab = OutOfShield::new();
+fn a_shield_grab_yields_to_safety_but_survives_held_modes() {
+    for (ledge, suspended, safety) in [(true, false, false), (false, true, false), (false, false, true)] {
         let mut owner = ActionOwnership::new();
-        let started = grab.sample_standing_grab(
-            true,
-            c(0., kirby_assist_core::fighters::native_states::GUARD),
-            lc(0., kirby_assist_core::fighters::native_states::GUARD),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
-            None,
-            22.);
-        assert_ne!(started.owned, 0);
-        let mut context = GameplayContext {
-            can_act: true,
-            ..lc(1., kirby_assist_core::fighters::native_states::GUARD)
-        };
-        let mut ts = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10.);
-        match case {
-            0 => context.stopped = true,
-            1 => context.can_act = false,
-            2 => context.status = kirby_assist_core::fighters::native_states::CATCH, // Native catch accepted: never replace it.
-            3 => ts[0].as_mut().unwrap().position[0] = 41.,
-            4 => {
-                engine.sample_simple(false, &rules, AssistSettings::default(), context, ts, None);
-            }
-            5 => {
-                owner.select(
-                    true,
-                    &[Intent::input_sequence(Owner::Safety, SEQUENCE_BUTTONS)],
-                );
-            }
-            6 => owner.set_ledge_priority(true),
-            7 => owner.set_automatic_suspended(true),
-            8 => {} // Ordinary configured attacks cannot preempt a pending grab.
-            9 => ts[0].as_mut().unwrap().frame = f32::NAN,
-            10 => context.gameplay = false,
-            13 => {
-                owner.select(
-                    true,
-                    &[Intent::input_sequence(Owner::OutOfShield, started.owned)],
-                );
-            }
-            14 => ts[0].as_mut().unwrap().actionable_in = Some(1.),
-            15 => context.shield_threat = true,
-            _ => {} // Disabled or delayed reaction mode.
-        }
-        let preempted = engine.preempt_automatic_grab(
-                case != 11,
-                &rules,
-                kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                context,
-                [true; 3],
-                &ts,
-                None,
-                &mut grab,
-                &mut owner
-            );
-        assert_eq!(preempted, case == 4, "case {case}");
-        assert_eq!(
-            grab.target().is_some(),
-            case != 4,
-            "only an admitted priority proposal may cancel the pending grab"
-        );
-        if case == 2 {
-            assert_eq!(
-                grab.sample_standing_grab(
-                    true,
-                    c(1., kirby_assist_core::fighters::native_states::CATCH),
-                    context,
-                    targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
-                    None,
-                    22.)
-                .owned,
-                0
-            );
-            assert!(
-                grab.target().is_none(),
-                "accepted native grab releases normally"
-            );
-        }
+        owner.set_ledge_priority(ledge);
+        owner.set_automatic_suspended(suspended);
+        let selected = owner.select(true, &[
+            Intent::input_sequence(Owner::OutOfShield, SEQUENCE_BUTTONS),
+            Intent::input_sequence(Owner::RollRead, SEQUENCE_BUTTONS),
+            Intent::input_sequence(Owner::Safety, if safety { SEQUENCE_BUTTONS } else { 0 }),
+        ]);
+        assert_eq!(selected, Some(if safety { Owner::Safety } else { Owner::OutOfShield }));
     }
 }
