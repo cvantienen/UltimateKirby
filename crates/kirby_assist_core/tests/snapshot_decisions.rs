@@ -544,7 +544,7 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     })));
     decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
     assert!(!state.combat.spacing.output().attack);
-    assert_eq!(state.combat.spacing.output().controller.stick, None);
+    assert_eq!(state.combat.spacing.output().controller.stick, Some([0.; 2]));
 }
 
 #[test]
@@ -1179,7 +1179,7 @@ fn missing_observations_release_inactive_owners() {
 }
 
 #[test]
-fn spacing_yields_only_to_confirmed_player_jump_until_takeoff() {
+fn held_spacing_ignores_manual_jump_fence_until_native_takeoff() {
     use kirby_assist_core::shared::native_input::{MAPPED_JUMP, MAPPED_JUMP_MINI};
     use kirby_assist_core::shared::observations::gameplay::Opponent;
     use kirby_assist_core::fighters::native_states::status;
@@ -1205,11 +1205,13 @@ fn spacing_yields_only_to_confirmed_player_jump_until_takeoff() {
         state.delivery.action_owner.observe_manual(0, [0.; 4]);
         decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
         assert_eq!(state.combat.manual_jump_fence.pending(), pending);
-        assert_eq!(state.combat.spacing.output().controller.stick,
-            if pending { None } else { Some([-0.6, 0.]) });
+        assert_eq!(state.combat.spacing.output().controller.stick, Some([-0.6, 0.]));
         state.combat.manual_context.as_mut().unwrap().status = status::JUMP_SQUAT;
         state.observe_manual_jump(false, 0);
         assert!(!state.combat.manual_jump_fence.pending());
+        captured.facts.spacing_observation.as_mut().unwrap().1.status = status::JUMP_SQUAT;
+        decisions::sample_spacing(&mut state, &captured.context, &captured.facts, 6);
+        assert_eq!(state.combat.spacing.output(), Default::default());
     }
 }
 
@@ -1337,6 +1339,102 @@ mod mapper_replay {
     mod overlay;
 
     #[test]
+    fn reaction_original_receipts_and_rollback_survive_a_busy_state_and_new_snapshot() {
+        use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
+        use kirby_assist_core::sequence_config::Catalog;
+        use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
+        let sequence = Catalog::parse("[mario.roll.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n")
+            .unwrap().entries()[0].sequence;
+        let mut rules = Resolved::default();
+        rules.add(Candidate { slot: 0, index: 0, sequence }).unwrap();
+        let context = GameplayContext { gameplay: true, can_act: true, held: true,
+            status: kirby_assist_core::fighters::native_states::status::WAIT,
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+            motion_kind: 1, motion_frame: 0., motion_rate: 1., facing: 1.,
+            safe_ground: [true; 2], ..Default::default() };
+        let target = ObservedOpponent { id: 8,
+            status: kirby_assist_core::fighters::native_states::ESCAPE_F,
+            motion: 2, frame: 0., rate: 1., position: [5., 0.],
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+            velocity: [0.; 2], air_physics: None,
+            vulnerable_in: Some(0.), actionable_in: Some(60.) };
+        let targets = [Some(target), None, None, None, None, None, None, None];
+        let settings = kirby_assist_core::config::settings::AssistSettings {
+            fighter_kind: 0, ..Default::default() };
+        for (rollback, delivered, invalid) in [
+            (false, true, 0), (false, false, 0), (true, false, 0),
+            (false, false, 1), (false, false, 2),
+        ] {
+            drop(delivery::flush_delivery().unwrap());
+            let (mut state, publication) = ready_state();
+            state.session_route.observed_object = Some(7);
+            state.delivery.evaluated_snapshot = Some(BASELINE);
+            state.combat.reactions.evaluate(|engine| {
+                kirby_assist_core::policies::reaction_rules::sample_optional_simple(
+                    engine, true, Some(&rules), settings, context, targets, None, [true; 3])
+            });
+            let selected = state.combat.reactions.output();
+            assert_ne!(selected.requested & MAPPER_A, 0);
+            let arbitration = proposals::Arbitration { winner: Some(Owner::RollRead),
+                target: Some(8), proposed: 0, rejection: None, blocked: 0,
+                selected, metadata: Default::default(), receipts: Default::default(),
+                situation: context.situation, grab_eligible: false, tech_press: false,
+                neutralize_right_stick: false };
+            let samples = manual_tools::ToolSamples { turbo_stick: None, pivot_stick: None,
+                manual_walk_stick: None, manual_context: None, posture: Default::default(),
+                damage: manual_tools::DamageStickSample { di_stick: None, sdi_stick: None,
+                    damage_stick: None } };
+            let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+            let saved = ControllerRestore { controller: &mut pad, physical: Default::default(),
+                stick: [0.; 2], right_stick: [0.; 2], triggers: [0.; 2] };
+            let mut prep = MapperPreparation { restore: Some(saved),
+                publication: Some((11, 5, 7)), snapshot: Some(BASELINE), ..Default::default() };
+            let manual = kirby_assist_core::manual_controls::ManualOverlay::default().apply_for_owner(
+                Some(Owner::RollRead), Default::default(), [0.; 2], 0, selected);
+            let modified = delivery::plan_delivery_feedback(&mut state, &arbitration,
+                &samples, &manual, &mut prep);
+            unsafe { assert!(prep.restore.as_ref().unwrap().apply(
+                modified, manual.stick, [0.; 2], manual.owned_buttons)); }
+            *STATE.lock().unwrap() = state;
+            let slot = delivery::flush_delivery().unwrap();
+            let mut locked = STATE.lock().unwrap();
+            locked.combat.reactions.suspend();
+            locked.session_route.observation_sequence += 1;
+            locked.delivery.evaluated_snapshot = None;
+            if rollback {
+                unsafe { prep.restore.take().unwrap().restore(); }
+                delivery::abandon_mapper_overlay(0, publication.session_ticket, &prep, slot);
+            } else {
+                let mapped = MappedInputs { buttons: if delivered { MAPPED_ATTACK } else { 0 },
+                    left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
+                let output = match invalid {
+                    1 => std::ptr::null(),
+                    2 => unsafe { (&mapped as *const MappedInputs).cast::<u8>().add(1).cast() },
+                    _ => (&mapped as *const MappedInputs).cast(),
+                };
+                unsafe { delivery::finish_mapper_overlay(output,
+                    0, publication.session_ticket, prep, slot); }
+            }
+            assert_eq!(pad.current_buttons, 0);
+            let engine = locked.combat.reactions.policy_mut().unwrap();
+            assert_eq!(engine.sample_simple_ready(true, &rules, settings,
+                GameplayContext { motion_frame: 1., ..context }, targets, None, [true; 3]).owned, 0);
+            drop(locked);
+            drop(delivery::flush_delivery().unwrap());
+            let mut locked = STATE.lock().unwrap();
+            assert_eq!(locked.delivery.last_mapped_stick, None);
+            let output = locked.combat.reactions.policy_mut().unwrap().sample_simple_ready(
+                true, &rules, settings, GameplayContext { motion_frame: 2., ..context },
+                targets, None, [true; 3]);
+            assert_eq!(output.requested & MAPPER_A != 0, !delivered && invalid == 0,
+                "rollback {rollback}, delivered {delivered}, invalid {invalid}");
+            if invalid != 0 {
+                assert!(locked.combat.reactions.policy_mut().unwrap().prepare_delivery(6).is_none());
+            }
+        }
+    }
+
+    #[test]
     fn post_map_restores_invalid_outputs_and_defers_a_read_only_copy() {
         let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
         let physical = ButtonTrace { held: MAPPER_A, previous: MAPPER_X,
@@ -1401,6 +1499,114 @@ mod mapper_replay {
             drop(state);
             drop(delivery::flush_delivery().unwrap());
             assert_eq!(STATE.lock().unwrap().delivery.last_mapped_stick, None);
+        }
+    }
+
+    #[test]
+    fn held_spacing_replaces_physical_reports_and_yields_to_native_safety() {
+        use kirby_assist_core::fighters::{fighter_kinds, native_states::{status, situation}};
+        use kirby_assist_core::shared::observations::gameplay::Opponent;
+        static CONFIG: OnceLock<Config> = OnceLock::new();
+        let config = CONFIG.get_or_init(Config::default);
+        let context = GameplayContext {
+            gameplay: true, status: status::WAIT, situation: situation::GROUND,
+            facing: 1., can_control: true, can_tilt: true, can_down_tilt: true,
+            walk_stick: Some(0.3), safe_ground: [true; 2], motion_kind: 1,
+            motion_frame: 1., motion_rate: 1., ..Default::default()
+        };
+        let foe = Opponent {
+            id: 8, status: status::WAIT, situation: situation::GROUND,
+            position: [18., 0.], velocity: [0.; 2], vulnerable: true,
+            vulnerable_in: Some(0.), actionable_in: Some(0.), attack_active: Some(false),
+            ..Default::default()
+        };
+        for (target, expected_stick, attack, busy, safety) in [
+            (None, [0.; 2], false, false, false),
+            (Some(foe), [0.; 2], true, false, false),
+            (Some(Opponent { position: [8., 0.], ..foe }), [-0.3, 0.], false, false, false),
+            (None, [0.; 2], false, true, false),
+            (None, [0.8, 0.], false, false, true),
+        ] {
+            let (mut state, _) = ready_state();
+            hold_spacing(&mut state, config);
+            let mut captured = snapshot(config);
+            captured.context.policy.spacing_held = true;
+            captured.context.policy.spacing_allowed = state.spacing_allowed();
+            let own = if busy {
+                GameplayContext { status: status::ATTACK, can_control: false, ..context }
+            } else { context };
+            captured.facts.spacing_observation = Some((
+                kirby_assist_core::policies::auto_spacing::Config {
+                    fighter_kind: fighter_kinds::LUCINA, ..Default::default()
+                }, own, target,
+            ));
+            let physical = MAPPER_L | MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR
+                | MAPPER_LEFT_STICK_RIGHT | MAPPER_LEFT_STICK_UP | MAPPER_RIGHT_STICK_DOWN;
+            state.delivery.action_owner.observe_manual(physical, [1., 1., 0., -1.]);
+            decisions::sample_spacing(&mut state, &captured.context, &captured.facts, 5);
+            let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+            pad.current_buttons = physical;
+            pad.left_stick_x = 1.;
+            pad.left_stick_y = 1.;
+            pad.right_stick_y = -1.;
+            pad.right_trigger = 1.;
+            let frame = OverlayFrame {
+                controller: &mut pad, index: 0, config,
+                physical: ButtonTrace { held: physical, pressed: physical, ..Default::default() },
+                physical_stick: [1., 1.], physical_right_stick: [0., -1.],
+                physical_triggers: [0., 1.],
+            };
+            let samples = ToolSamples {
+                turbo_stick: None, pivot_stick: None, manual_walk_stick: None,
+                manual_context: Some(ManualContext {
+                    status: own.status, situation: own.situation, motion: 1, frame: 1.,
+                    rate: 1., stopped: false, facing: 1.,
+                }),
+                posture: PostureSample::default(),
+                damage: DamageStickSample {
+                    di_stick: safety.then_some([0.8, 0.]), sdi_stick: None,
+                    damage_stick: safety.then_some([0.8, 0.]),
+                },
+            };
+            let gate = PollGate {
+                fresh: true, manual_scope: true, policy_buttons: physical,
+                native_grab: false, mash_stick: None,
+            };
+            let arbitration = proposals::arbitrate_owner(&mut state, &gate, &samples);
+            assert_eq!(arbitration.winner, if safety { Some(Owner::Safety) }
+                else if busy { None } else { Some(Owner::Spacing) });
+            let menu = state.presentation.settings_menu.as_ref().unwrap();
+            let mut prep = MapperPreparation {
+                menu_consumed: menu_button_reservation(true, menu.consumed, menu.builtin_consumed),
+                ..Default::default()
+            };
+            let request = overlay::compose_native_request(&gate, &samples, &arbitration, &prep);
+            let report = overlay::apply_manual_overlay(&mut state, &frame, &request);
+            unsafe {
+                overlay::commit_overlay(&frame, &request, &report, report.buttons, &mut prep);
+            }
+            if !busy && !safety {
+                assert!(fully_owned(arbitration.selected.owned));
+                assert_eq!([pad.left_stick_x, pad.left_stick_y], expected_stick);
+                assert_eq!([pad.right_stick_x, pad.right_stick_y],
+                    if attack { [1., 0.] } else { [0.; 2] });
+                assert_eq!(pad.current_buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR
+                    | MAPPER_LEFT_STICK_RIGHT | MAPPER_LEFT_STICK_UP | MAPPER_RIGHT_STICK_DOWN),
+                    if attack { MAPPER_A } else { 0 });
+                assert_eq!(pad.right_trigger, 0.);
+            } else if busy {
+                assert_eq!([pad.left_stick_x, pad.left_stick_y], frame.physical_stick);
+                assert_eq!([pad.right_stick_x, pad.right_stick_y], frame.physical_right_stick);
+                assert_eq!(pad.current_buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR),
+                    physical & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR));
+                assert_eq!(pad.right_trigger, 1.);
+            } else {
+                assert_eq!([pad.left_stick_x, pad.left_stick_y], expected_stick);
+                assert_eq!([pad.right_stick_x, pad.right_stick_y], frame.physical_right_stick);
+                assert!(!fully_owned(arbitration.selected.owned));
+            }
+            unsafe { prep.restore.unwrap().restore(); }
+            assert_eq!(pad.current_buttons, physical);
         }
     }
 

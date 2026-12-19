@@ -290,7 +290,7 @@ Restore Standard afterwards using the uploader without that flag.
 
 def copy_deployment(destination: Path) -> None:
     """Include only deployable TOMLs, never recordings or recovery files."""
-    from sequence_sources import validate_toml
+    from sequence_validation import validate_document
     source = ROOT / "deployment/ultimate/kirby_assist"
     fighters = source / "fighters"
     if (source.is_symlink() or fighters.is_symlink()
@@ -301,7 +301,7 @@ def copy_deployment(destination: Path) -> None:
         if path.is_symlink() or not path.is_file():
             raise RuntimeError(f"Deployment configuration must be a regular file: {path}")
         data = path.read_bytes()
-        validate_toml(data, None if path.name == "configs.toml" else path.stem)
+        validate_document(data, None if path.name == "configs.toml" else path.stem)
         target = destination / "ultimate/kirby_assist" / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

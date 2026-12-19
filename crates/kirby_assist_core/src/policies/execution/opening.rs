@@ -104,14 +104,19 @@ impl Contact {
                     let startup = if ready && setup == 0. && jump.count_ones() == 1
                         && buttons == (jump | MAPPER_A) && cstick == [0.; 2]
                     {
-                        let name = match stick {
-                            [0., 0.] => Some("Nair"),
-                            [0., 1.] => Some("Uair"),
-                            [0., -1.] => Some("Dair"),
+                        let aerial = match stick {
+                            [0., 0.] => Some(("Nair", "Neutral Air")),
+                            [0., 1.] => Some(("Uair", "Up Air")),
+                            [0., -1.] => Some(("Dair", "Down Air")),
                             _ => None,
                         };
-                        name.and_then(|name| crate::fighters::fighter_data::fighter(kind)?
-                            .out_of_shield_startup(name))
+                        // Ranked OOS lists include jump squat but cover only the
+                        // fastest moves. Otherwise use the first active frame.
+                        aerial.and_then(|(short, name)| {
+                            crate::fighters::fighter_data::fighter(kind)?
+                                .out_of_shield_startup(short)
+                                .or_else(|| Self::named_startup(kind, name).map(|first| first + 3.))
+                        })
                     } else { None };
                     return Self { setup, startup, ..Self::default() };
                 }
@@ -165,6 +170,22 @@ impl Contact {
                             facing
                         };
                         match left.zip(right).zip(facing) {
+                            Some(_) if !airborne && frames == 1 && buttons == MAPPER_A
+                                && cstick == [0.; 2] && (stick[0].abs() == 0.6 && stick[1] == 0.
+                                    || stick[1].abs() == 0.6 && stick[0] == 0.) => {
+                                // A one-frame tilt starts the first hit or light variant.
+                                // Never reuse this timing for a hold or a C-stick mixup.
+                                use crate::fighters::fighter_kinds::*;
+                                let (tilt, _) = Self::ground_moves(stick);
+                                Self::named_startup(kind, match (kind, tilt) {
+                                    (SNAKE | PIRANHA_PLANT, "Forward Tilt") => "Forward Tilt 1",
+                                    (SIMON | RICHTER, "Down Tilt") => "Down Tilt 1",
+                                    (KEN | RYU, "Down Tilt") => "Down Tilt (Light)",
+                                    (KEN | RYU, "Up Tilt") => "Up Tilt (Light)",
+                                    (KAZUYA, "Up Tilt") => "Up Tilt (Twin Pistons)",
+                                    _ => tilt,
+                                })
+                            }
                             Some(((left, right), facing)) => Self::startup(
                                 kind,
                                 buttons,

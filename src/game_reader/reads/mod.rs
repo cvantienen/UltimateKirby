@@ -96,9 +96,9 @@ pub(super) use threats::incoming_fighter_assessment;
 #[cfg(test)]
 pub(super) use threats::incoming_fighter_attack;
 mod roster;
-pub(crate) use roster::{
-    human_fighter, roster_diagnostics, roster_with_missing_entries, valid_local_route,
-};
+#[cfg(all(not(test), feature = "diagnostic"))]
+pub(crate) use roster::roster_diagnostics;
+pub(crate) use roster::{human_fighter, roster_with_missing_entries, valid_local_route};
 
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
 pub(super) fn within_observation_range(

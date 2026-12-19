@@ -33,13 +33,14 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
 
 mod reader;
 pub(crate) use reader::Reader;
+#[cfg(any(test, feature = "diagnostic"))]
 pub(crate) mod hurtboxes;
+#[cfg(any(test, feature = "diagnostic"))]
 pub(crate) mod grabs;
-#[cfg(not(test))]
+#[cfg(all(not(test), feature = "diagnostic"))]
 pub(crate) fn init_collision_readers() {
     hurtboxes::init();
     grabs::init();
-    #[cfg(feature = "diagnostic")]
     items::init();
 }
 pub(crate) mod scene;
@@ -84,6 +85,7 @@ pub(crate) fn configure_collisions(stride: u32) {
     COLLISION_STRIDE.store(u64::from(stride.max(1)), std::sync::atomic::Ordering::Release);
 }
 
+#[cfg(all(not(test), feature = "diagnostic"))]
 pub(crate) fn collision_stride() -> u64 {
     COLLISION_STRIDE.load(std::sync::atomic::Ordering::Acquire)
 }

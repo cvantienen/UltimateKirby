@@ -8,7 +8,7 @@ Use the physical local controller selected by `player_index`. Its default is `0`
 | **Hold L** during gameplay | Activate the selected Ledge or Spacing helper |
 | **R3** during gameplay | Swap L modes when the slot uses its fallback. A saved R3 assignment takes precedence |
 | **L + D-pad** with the menu open | Up/Down selects a row. Left/Right changes its value or opens a field picker |
-| **L + R3** | Open or close Actions. Use Up/Down to choose and Right to confirm while holding L |
+| **L + R3** | Press and release R3 while holding L to open Actions or confirm the selected action. Up/Down chooses; Left/Right closes Actions |
 | **L + ZL/ZR** | Previous/next menu page |
 | **X/Y, D-pad, L3/R3** without navigation | Use the saved fighter-specific button assignment |
 | **Plus + Minus** outside battle | Hold for about 0.35 seconds to toggle the runtime, then release for at least 0.15 seconds |

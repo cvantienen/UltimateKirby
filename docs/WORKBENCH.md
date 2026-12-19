@@ -30,7 +30,7 @@ Omit `--fighter` to select the configuration folder. To write to the Switch, sel
 3. Scrub measured time, step samples, or filter observed status, damage, stocks, and gaps.
 4. Export the original recording or decoded JSON when needed.
 
-Device reads are limited to completed `/ultimate/kirby_assist/battle_logs/*.bin` files. The decoder supports `KBRYREC` versions 1–8 with a 24 MiB import cap. Local files are deduplicated by SHA-256 in the workbench state's `battle-logs/` folder.
+Device reads are limited to completed `/ultimate/kirby_assist/battle_logs/*.bin` files. The decoder supports only `KBRYREC` v9 with a 24 MiB import cap. Local files are deduplicated by SHA-256 in the workbench state's `battle-logs/` folder.
 
 Import one v9 `.bin` file; recording quality is embedded, so old recordings and quality-sidecar imports are unsupported. Playback charts recorded observations. Unknown statuses retain numeric IDs, and incomplete recordings show coverage warnings. Damage and stock events are observations without automatic attacker attribution. [Recorder format and limits](TELEMETRY.md)
 

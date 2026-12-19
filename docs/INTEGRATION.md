@@ -3,7 +3,7 @@
 Use a compatible Atmosphere/Skyline setup, a matching Kirby Assist NRO, and the ImGui host/shim for the menu. Check your [controller mapping](CONTROLS.md#controller-layouts).
 
 1. Fully close Smash and back up your current plugin and configuration.
-2. Use a matching package or [build one locally](BUILD.md). Copy its `atmosphere/` and `ultimate/` directories to the SD root.
+2. Use a matching package or [build one locally](BUILD.md). If the package contains `atmosphere/`, merge that directory into the SD root. For a flat build, place the NRO in the plugin directory below. Copy `ultimate/` only when installing the supplied configuration.
 3. Keep one Kirby Assist NRO at `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro`.
 4. Keep `sd:/ultimate/kirby_assist/configs.toml` and your `fighters/<profile>.toml` files when replacing just the plugin.
 5. Start Smash and test one input at a time in an offline Training session.

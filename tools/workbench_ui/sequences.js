@@ -49,7 +49,7 @@ const SequenceEditor = (() => {
     if (value.startsWith('"')) return JSON.parse(value);
     return value === "true" || value === "false" ? value === "true" : Number(value.replaceAll("_", ""));
   }
-  function tables(text) {
+  function tables(text, includeBuiltins = false) {
     const headers = [...text.matchAll(/^[ \t]*\[([^\]\n]+)\][ \t]*(?:#.*)?$/gm)];
     return headers
       .map((h, i) => {
@@ -68,7 +68,8 @@ const SequenceEditor = (() => {
           actions: read(body, "actions", null),
         };
       })
-      .filter((t) => t.choice && typeof t.actions === "string");
+      .filter((t) => t.choice && (typeof t.actions === "string" ||
+        includeBuiltins && typeof read(t.body, "builtin", null) === "string"));
   }
   function patch(text, table, changes) {
     let body = table.body;
@@ -85,7 +86,7 @@ const SequenceEditor = (() => {
     return text.slice(0, table.start) + body + text.slice(table.end);
   }
   function setDefault(text, table, value) {
-    for (const other of tables(text).reverse()) {
+    for (const other of tables(text, true).reverse()) {
       if (other.id === table.id) text = patch(text, other, { default: value });
       else if (value && table.slot === other.slot && read(other.body, "default", false))
         text = patch(text, other, { default: false });

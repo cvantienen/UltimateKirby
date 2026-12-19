@@ -604,7 +604,11 @@ impl LiveConfig {
             || !finite_in(assist.auto_walk_spacing_percent, 0., 100.) {
             return Err("invalid ledge stop distance or Auto Walk percentage".into());
         }
-        if !finite_in(self.turbo.walk_strength, 0.05, 0.6) {
+        if !finite_in(
+            self.turbo.walk_strength,
+            TurboSettings::MIN_WALK_STRENGTH,
+            TurboSettings::MAX_WALK_STRENGTH,
+        ) {
             return Err("turbo_walk_strength must be 0.05..0.6".into());
         }
         if self.player_index > 7 || !finite_in(self.lookahead, 1.0, 5.0) {

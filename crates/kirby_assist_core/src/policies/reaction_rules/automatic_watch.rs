@@ -215,6 +215,8 @@ impl Engine {
                 .iter()
                 .flatten()
                 .any(|track| track.continues(&t) && track.used)
+                && !self.acquisition.is_some_and(|a| a.preempted && !a.delivered
+                    && a.pending.is_none() && a.event.continues(&t))
             {
                 continue;
             }
@@ -279,7 +281,7 @@ impl Engine {
                 && (self.up_b.receipt_pending()
                     || self.plan.as_ref().is_some_and(|plan| !plan.inputs_only()))
         }) {
-            self.cancel_output();
+            self.cancel();
             self.feedback = Feedback::MissingTarget;
             return ControllerOutput::default();
         }
@@ -292,8 +294,12 @@ impl Engine {
         if !c.stopped {
             self.observe_simple_events(&targets);
         }
+        self.observe_acquisition(&targets);
         if !allowed {
             return self.cancel_output();
+        }
+        if self.plan.is_none() && self.acquisition.is_some_and(|a| a.pending.is_some()) {
+            return ControllerOutput::default();
         }
         if self.plan.is_none() {
             self.feedback = Feedback::Watching;
@@ -339,6 +345,7 @@ impl Engine {
             self.up_b.disarm();
             self.plan = None;
             self.target = None;
+            self.acquisition = None;
         }
         output
     }
@@ -405,6 +412,14 @@ impl Engine {
         {
             track.used = true;
         }
+        self.generation = self.generation.wrapping_add(1);
+        self.acquisition = Some(Acquisition {
+            generation: self.generation,
+            event: Track { id: t.id, status: t.status, motion: t.motion, frame: t.frame, used: true },
+            delivered: false,
+            pending: None,
+            preempted: false,
+        });
         sequence.while_held = false;
         // Grounded is an admission condition, not a reason to release
         // ownership halfway through a special move.

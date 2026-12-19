@@ -128,6 +128,8 @@ Left and right stick horizontal references are independent. A zero-frame literal
 | `check:CONDITION[:WAIT]` | `actions = "check:enemy_in_front:0, press:r:4"` | Boolean condition; WAIT omitted = 0 |
 | `check:enemy_within:DISTANCE[:WAIT]` | `actions = "check:enemy_within:20:0, press:r:4"` | Horizontal separation at most DISTANCE, 0–100 |
 | `check:enemy_outside:DISTANCE[:WAIT]` | `actions = "check:enemy_outside:20:0, shield:4"` | Horizontal separation at least DISTANCE; 0–100 (inclusive) |
+| `enemy_y_within` / `enemy_y_outside` | `actions = "check:enemy_y_within:12:0, shield:4"` | Absolute vertical gap at most / at least the threshold |
+| `enemy_next_x_within` / `enemy_next_x_outside` | `actions = "check:enemy_next_x_outside:10:0, shield:4"` | Absolute horizontal gap after one frame of relative motion, including crossovers |
 | `require:CONDITION[:WAIT]` | `actions = "require:self_grounded:0, shield:4"` | Alias for check; distance conditions keep the distance argument |
 
 Boolean conditions are `self_grounded`, `self_airborne`, `enemy_grounded`, `enemy_airborne`, `enemy_shielding`, `enemy_not_shielding`, `enemy_in_front`, and `enemy_behind`. A failed immediate check cancels the remaining tape. A positive wait spends up to the specified native frames.
@@ -183,6 +185,115 @@ name = "Four-frame shield"
 start_delay = 0
 actions = "shield:4"
 ```
+
+## Parser aliases
+
+Directions toward the opponent include `enemy`, `toward`, `towards`, `toward_opponent`, `towards_opponent`, `toward_enemy` and `towards_enemy`. Use `away_from_enemy` for the opposite direction. The alias `back` uses your fighter’s facing. The pair `toward_saved_ledge` and `away_from_saved_ledge` uses the stored ledge position.
+
+Use `none` or `0` for a neutral button mask. A grab range of `no_range_check` or `unverified` skips verification. Both `range_verified` and `verified` select the fighter range. Prefix supported aerial shortcuts with `short_hop_`. The turn prefixes are `turnaround_` and `turn_around_`.
+
+The reaction tokens are `off`, `auto_roll`, `auto_spot_dodge`, `auto_air_dodge`, `auto_shield_grab`, `auto_grab_dodged`, `auto_shield_backup`. Omit `reaction` for a manual entry, or use `reaction = "off:30:12"`. Every explicit reaction value requires an event and horizontal and vertical limits, including `off`. See [reaction rules](ASSISTS.md#reaction-rules).
+
+## Shared keys
+
+Use these in `[settings]` in `configs.toml`. The installed values may override the fallback column.
+
+| Key | Fallback | Values or effect |
+| --- | --- | --- |
+| `enabled` | true | Startup hook enablement |
+| `player_index` | 0 | Local physical controller index, 0–7 |
+| `control_layout` | `default` | `default` or `brother` |
+| `decision_trace_enabled` | false | In-memory timing and mapped-input feedback |
+| `battle_log_enabled` | true | Binary recording |
+| `battle_log_stream_enabled` | false | Request recording streaming |
+| `battle_log_detail_stride` | 60 | Positive integer interval between detail samples |
+| `diagnostic_collision_stride` | 60 | Positive integer interval between diagnostic collision samples |
+| `battle_log_max_mib` | 18 | Recorder budget, 1–24 MiB |
+| `takeover` | false | Allows the relevant raw mash or tech helper to release owned physical inputs |
+| `sequence_input_delay_frames` | 0 | Known controller delay for acquisition and prediction, 0–120 frames |
+| `auto_mash`, `auto_tech`, `auto_di`, `auto_sdi` | false | Independent startup switches |
+| `tech_lookahead_frames` | 3 | Prediction horizon, 1–5 frames |
+| `tech_cooldown_frames` | 40 | Unsigned frame count, 0–65535 |
+| `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
+| `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
+| `auto_spot_dodge` | true | Grab avoidance startup preference |
+| `auto_turn_tilts_active` | false | Enables the shared tilt-direction override |
+| `auto_turn_tilts` | off | Directions such as `"down,forward,up"` or `"none"` |
+| `auto_turn_tilts_c_stick_tilt_mapping` | true | Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground |
+| `down_tilt_trip_smash`, `kirby_fair1_smash` | true | Enable the supported Kirby follow-ups |
+| `autopilot_shield`, `ledge_drop_defense`, `auto_walk` | true | Ledge shield/drop behavior and held-mode manual movement cap |
+| `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
+| `auto_walk_ledge_percent`, `auto_walk_spacing_percent` | 35, 49 | Ledge manual stick cap, 0–100%. The shared spacing percentage is accepted for compatibility and does not set automatic walk speed. |
+| `ledge_stand_distance` | 8 | Stance reference, 2–15 units |
+| `ledge_grab_button` | `R` | Legacy compatibility key: only `"R"` is accepted; it has no effect and Save appearance removes it |
+| `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
+
+The [Diagnostic build](BUILD.md#diagnostic-build) has five boolean gates. They default to false.
+
+| Key | Enables |
+| --- | --- |
+| `diagnostic_assistance_enabled` | Assistance |
+| `diagnostic_menu_enabled` | Menu |
+| `diagnostic_master_switch_enabled` | Master switch |
+| `diagnostic_recording_enabled` | Recording |
+| `diagnostic_attack_tracking_enabled` | Attack tracking |
+
+## Fighter setting bounds
+
+Use the matching profile’s settings section. Check [settings](SETTINGS_REFERENCE.md#fighter-overrides) for defaults and selector numbers.
+
+| Fighter key | Accepted range | Purpose |
+| --- | --- | --- |
+| `grab_range` | 1–60 | Grab reach estimate |
+| `stand_distance` | 1–150 | Auto Walk — ledge stop distance (units) |
+| `grab_dodge_default` | `true` / `false` | Grab avoidance at startup |
+| `out_of_shield_default` | `true` / `false` | Out of Shield at startup |
+| `grab_dodge_lookahead` | 1–8 | Grab dodge forecast frames |
+| `shield_warning_x` | 0–100 | Shield — horizontal warning gap (units) |
+| `shield_warning_y` | 0–100 | Shield — vertical warning gap (units) |
+| `shield_body_half_width` | 0–40 | Shield — body half-width |
+| `shield_body_height` | 0–60 | Shield — body height |
+| `shield_body_half_depth` | 0–40 | Shield — body half-depth |
+| `shield_forecast` | 0–10 | Shield — forecast frames |
+| `shield_hold` | 0–20 | Shield — release-tail frames |
+| `grab_dodge_padding` | 0–30 | Grab dodge — body padding |
+| `grab_dodge_height` | 0–60 | Grab dodge — height tolerance |
+| `tech_half_width` | 0–30 | Tech probes — half-width |
+| `tech_floor_origin` | 0–40 | Tech probes — floor origin Y |
+| `tech_wall_low` | 0–40 | Tech probes — low wall Y |
+| `tech_wall_mid` | 0–40 | Tech probes — middle wall Y |
+| `tech_wall_high` | 0–60 | Tech probes — high wall Y |
+| `tech_ceiling_origin` | 0–60 | Tech probes — ceiling origin Y |
+| `tech_floor_padding` | 0–15 | Tech probes — floor extra reach |
+| `tech_ceiling_padding` | 0–15 | Tech probes — ceiling extra reach |
+| `crouch_range` | 0–150 | Kirby crouch — horizontal opponent gap (units) |
+| `crouch_height` | 0–100 | Kirby crouch — vertical opponent gap (units) |
+| `shield_scan_y` | 1–300 | Shield — recovery depth below you (units) |
+| `auto_grab_close_range` | 0–150 | Shield grab — fallback range |
+| `reflect_default` | `true` / `false` | Auto-reflect at startup |
+| `reflect_startup` | 6–30 | Reflect — startup frames |
+| `reflect_margin` | 0–8 | Reflect — early margin |
+| `reflect_max_hold` | 6–120 | Reflect — maximum hold frames |
+| `reflect_half_width` | 1–30 | Reflect — body half-width |
+| `reflect_height` | 1–60 | Reflect — body height |
+| `reflect_half_depth` | 1–30 | Reflect — body half-depth |
+| `tilt_turn_down` | `true` / `false` | Tilt face — down |
+| `tilt_turn_forward` | `true` / `false` | Tilt face — forward |
+| `tilt_turn_up` | `true` / `false` | Tilt face — up |
+| `counter_startup` | 1–30 | Counter — startup frames |
+| `counter_margin` | 0–10 | Counter — early margin |
+| `counter_half_width` | 1–30 | Counter — body half-width |
+| `counter_height` | 1–60 | Counter — body height |
+| `counter_half_depth` | 1–30 | Counter — body half-depth |
+| `auto_di_default` | `true` / `false` | Auto DI (experimental) |
+| `auto_sdi_default` | `true` / `false` | Auto SDI (experimental) |
+| `auto_spacing_engagement_range` | 0–150 | Spacing — estimated attack reach (units) |
+| `counter_aim_after_activation` | `true` / `false` | Counter — aim after activation |
+| `auto_spacing_engagement_height` | 0–100 | Spacing — estimated cross-axis coverage (units) |
+| `auto_walk_default` | `true` / `false` | Auto Walk at startup |
+| `auto_walk_ledge_percent` | 0–100 | Auto Walk — ledge stick cap % |
+| `auto_spacing_poke` | 0–3 | Spacing — ground attack |
+| `auto_spacing_aerial` | 0–5 | Spacing — air attack |
 
 ## Validate a file
 

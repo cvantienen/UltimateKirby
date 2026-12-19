@@ -68,7 +68,7 @@ pub(super) fn readable(address: usize, length: usize) -> bool {
 
 /// # Safety
 /// Caller must exclude native mutation and teardown throughout the copy.
-#[cfg(not(test))]
+#[cfg(all(not(test), feature = "diagnostic"))]
 pub(super) unsafe fn copy(address: usize, out: &mut [u8]) -> bool {
     if !readable(address, out.len()) {
         return false;

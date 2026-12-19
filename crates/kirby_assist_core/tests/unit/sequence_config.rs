@@ -420,3 +420,47 @@ fn reaction_schema_rejects_retired_events_controls_and_spot_punish_mode() {
     assert!(crate::config::button_bindings::Mode::parse("spot_punish").is_none());
     assert!(Catalog::parse("[kirby.x.old]\nmode=spot_punish\nactivation=toggle\n").is_err());
 }
+
+#[test]
+fn shipped_fighter_reactions_have_known_startup() {
+    use crate::fighters::fighter_profiles::FighterProfiles;
+    use crate::policies::{opening::Contact, reaction_rules::Trigger};
+    use crate::shared::observations::gameplay::{GameplayContext, Opponent};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../deployment/ultimate/kirby_assist");
+    let shared = std::fs::read_to_string(root.join("configs.toml")).unwrap();
+    crate::central_config::parse(&shared).unwrap();
+    crate::central_config::appearance(&shared).unwrap();
+    let profiles = FighterProfiles::default();
+    let mut fighters = std::collections::BTreeSet::new();
+    let mut missing = Vec::new();
+    for item in std::fs::read_dir(root.join("fighters")).unwrap() {
+        let path = item.unwrap().path();
+        if !path.extension().is_some_and(|ext| ext == "toml") { continue; }
+        let text = std::fs::read_to_string(&path).unwrap();
+        toml_format::validate_owner(&text, path.file_stem().unwrap().to_str()).unwrap();
+        let catalog = Catalog::parse_toml(&text).unwrap();
+        catalog.validate(&profiles).unwrap();
+        let kind = catalog.entries()[0].fighter_kind;
+        assert!(fighters.insert(kind), "duplicate fighter in {path:?}");
+        let grab = profiles.profile(kind).unwrap().grab.grab.shield_startup;
+        for trigger in Trigger::ALL {
+            if trigger.token() == "off" { continue; }
+            let mut matches = catalog.entries().iter().filter(|e| e.sequence.reaction.trigger == trigger);
+            let entry = matches.next().unwrap_or_else(|| panic!("{path:?} lacks {}", trigger.token()));
+            assert!(matches.next().is_none(), "duplicate {} in {path:?}", trigger.token());
+            let context = GameplayContext { gameplay: true, can_jump: true, facing: 1.,
+                status: crate::fighters::native_states::status::WAIT, ..Default::default() };
+            let enemy = Opponent { position: [5., 0.], ..Default::default() };
+            let contact = Contact::reaction_recipe(&entry.sequence, kind,
+                (grab > 0).then_some(f32::from(grab)), context, enemy);
+            if contact.startup.is_none() {
+                missing.push(entry.table_name());
+            }
+        }
+    }
+    assert_eq!(fighters.len(), profiles.all_profiles().count());
+    missing.sort();
+    assert!(missing.is_empty(), "unknown automatic startup {missing:?}");
+}

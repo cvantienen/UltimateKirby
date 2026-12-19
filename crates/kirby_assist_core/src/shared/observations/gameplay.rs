@@ -364,7 +364,7 @@ pub struct GameplayContext {
     pub velocity: [f32; 2],
     /// Native ground deceleration; None avoids assuming a stopping distance.
     pub ground_brake: Option<f32>,
-    /// Largest mapped horizontal input below the observed native dash threshold.
+    /// Selected walk input within the observed native walk and dash thresholds.
     pub walk_stick: Option<f32>,
     /// Scaled reach of the selected spacing opponent.
     pub spacing_reach: Option<f32>,

@@ -78,7 +78,9 @@ fn react(
             kirby_assist_core::fighters::native_states::situation::GROUND
         },
         velocity: [0.; 2],
-        air_physics: None,
+        air_physics: matches!(status, kirby_assist_core::fighters::native_states::ESCAPE_AIR
+            | kirby_assist_core::fighters::native_states::ESCAPE_AIR_SLIDE)
+            .then(|| kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5)).flatten(),
         vulnerable_in: Some(0.),
         actionable_in: Some(120.),
     });

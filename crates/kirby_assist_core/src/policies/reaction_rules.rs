@@ -484,6 +484,16 @@ impl Runtime {
     }
 }
 
+/// One acquisition's delivery fence; preemption never resumes its old tape.
+#[derive(Clone, Copy)]
+struct Acquisition {
+    generation: u64,
+    event: Track,
+    delivered: bool,
+    pending: Option<i64>,
+    preempted: bool,
+}
+
 /// Runtime Smash data carried by `Engine`.
 #[derive(Default)]
 pub struct Engine {
@@ -493,11 +503,59 @@ pub struct Engine {
     target: Option<u32>,
     pub feedback: Feedback,
     up_b: crate::policies::move_input::UpBFlow,
+    acquisition: Option<Acquisition>,
+    generation: u64,
 }
 impl Engine {
+    /// Fence a selected report until the original mapper returns its result.
+    pub fn prepare_delivery(&mut self, tick: i64) -> Option<u64> {
+        let acquisition = self.acquisition.as_mut()?;
+        if acquisition.preempted || self.plan.is_none() {
+            return None;
+        }
+        acquisition.pending = Some(tick);
+        Some(acquisition.generation)
+    }
+
+    /// Delivery, including partial movement, permanently consumes this event.
+    pub fn acknowledge_delivery(&mut self, generation: u64, tick: i64, delivered: bool) {
+        if let Some(acquisition) = self.acquisition.as_mut().filter(|a| {
+            a.generation == generation && a.pending == Some(tick)
+        }) {
+            acquisition.pending = None;
+            acquisition.delivered |= delivered;
+        }
+    }
+
+    /// A restored report never reached the original mapper. Discard its tape,
+    /// but retain eligibility for a fresh response to this still-current event.
+    pub fn abandon_delivery(&mut self, generation: u64, tick: i64) {
+        if self.acquisition.is_some_and(|a| a.generation == generation && a.pending == Some(tick)) {
+            self.suspend();
+            self.acknowledge_delivery(generation, tick, false);
+        }
+    }
+
+    fn observe_acquisition(&mut self, targets: &[Option<Target>; 8]) {
+        let Some(mut acquisition) = self.acquisition else { return; };
+        let current = targets.iter().flatten().find(|t| acquisition.event.continues(t)
+            && t.rate.is_finite() && t.rate >= 0.
+            && t.position.iter().all(|v| v.is_finite()));
+        let Some(current) = current else {
+            // A roster gap or replacement cannot reopen the old consumed event.
+            self.acquisition = None;
+            return;
+        };
+        acquisition.event.frame = current.frame;
+        self.acquisition = Some(acquisition);
+    }
     /// Observes the statuses.
     pub fn observe_statuses<const N: usize>(&mut self, known: &[Option<(u32, i32)>; N]) {
         forget_ended(&mut self.tracks, known);
+        if self.acquisition.is_some_and(|a| known.iter().flatten()
+            .any(|(id, status)| *id == a.event.id && *status != a.event.status)) {
+            self.acquisition = None;
+        }
     }
     /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
@@ -552,12 +610,15 @@ impl Engine {
         self.plan = None;
         self.target = None;
         self.up_b.disarm();
+        self.acquisition = None;
         self.feedback = Feedback::Cancelled;
     }
-    /// Untouched events remain eligible only while fresh native observations
-    /// continue the same event; cancelled committed events stay consumed.
+    /// Preemption may reopen only the current, entirely undelivered event.
+    /// Keep pending original-mapper receipts fenced even after discarding playback.
     pub fn suspend(&mut self) {
+        let acquisition = self.acquisition;
         self.cancel();
+        self.acquisition = acquisition.map(|mut a| { a.preempted = true; a });
     }
     /// Rebuild the per-slot event memory from this poll. A consumed event whose
     /// actor is missing stays consumed until a different status is observed.

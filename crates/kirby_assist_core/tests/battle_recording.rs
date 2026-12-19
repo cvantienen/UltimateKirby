@@ -1198,7 +1198,7 @@ fn geometry_details_are_bounded_provenanced_and_atomically_encoded() {
         floats: [0.; 11], ints: [0; 4] };
     let before = buffer.as_bytes().to_vec();
     assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
-        &[detail; 17], GeometryCoverage::default()), Err(RecordingError::InvalidLimit)));
+        &[detail; recording::GEOMETRY_LIMIT + 1], GeometryCoverage::default()), Err(RecordingError::InvalidLimit)));
     detail.floats[0] = f32::NAN;
     assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
         &[detail], GeometryCoverage::default()), Err(RecordingError::InvalidObservation)));

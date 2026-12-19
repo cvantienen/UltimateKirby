@@ -200,7 +200,10 @@ impl FighterData {
             ("outofshield.3rdfastestmoves", "outofshield.3"),
         ].into_iter().filter_map(|(moves, frames)| {
             let listed = self.stat(moves)?.split(',').flat_map(|group| group.split(" or "))
-                .map(str::trim).any(|name| name.eq_ignore_ascii_case(action));
+                .map(str::trim).any(|name| {
+                    name.eq_ignore_ascii_case(action)
+                        || action == "UpB" && name.eq_ignore_ascii_case("Up B")
+                });
             if !listed { return None; }
             self.numeric_stat(frames).filter(|t| (1.0..=120.0).contains(t))
         }).min_by(f32::total_cmp)

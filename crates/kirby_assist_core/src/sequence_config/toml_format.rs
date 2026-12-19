@@ -22,6 +22,11 @@ pub(super) fn document(source: &str) -> Result<Value, String> {
     source.parse::<Value>().map_err(|error| error.to_string())
 }
 
+/// Compare all persisted TOML data, including inert keys and extensions.
+pub fn same_document(left: &str, right: &str) -> Result<bool, String> {
+    Ok(document(left)? == document(right)?)
+}
+
 fn sections(source: &str) -> Result<Vec<(String, toml::Table)>, String> {
     fn visit(
         table: &toml::Table,

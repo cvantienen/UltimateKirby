@@ -169,7 +169,7 @@ Charizard,charizard,38,stat,Fast fall,2.432,,,,
 Charizard,charizard,38,stat,Short-hop height,15.43,,,,
 Charizard,charizard,38,stat,Full-hop height,32,,,,
 Charizard,charizard,38,stat,Standing grab reach (world units),21.4,,,,
-Charizard,charizard,38,stat,Shield-grab startup,,,,,
+Charizard,charizard,38,stat,Shield-grab startup,12,,,,
 Charizard,charizard,38,move,Jab 1,,4,4-5,22,--
 Charizard,charizard,38,move,Neutral Air,,8,8-20,39,10
 Charizard,charizard,38,move,Forward Air,,8,8-9 / 10-12,45,19
@@ -773,7 +773,7 @@ Ivysaur,ivysaur,37,stat,Fast fall,2.208,,,,
 Ivysaur,ivysaur,37,stat,Short-hop height,15.58,,,,
 Ivysaur,ivysaur,37,stat,Full-hop height,32.25,,,,
 Ivysaur,ivysaur,37,stat,Standing grab reach (world units),23.0,,,,
-Ivysaur,ivysaur,37,stat,Shield-grab startup,,,,,
+Ivysaur,ivysaur,37,stat,Shield-grab startup,17,,,,
 Ivysaur,ivysaur,37,move,Jab 1,,7,7-8,27,--
 Ivysaur,ivysaur,37,move,Neutral Air,,7/10/13/16/19/22/25/28,7-26 / 28-29,41,16
 Ivysaur,ivysaur,37,move,Forward Air,,14,14-18,48,13
@@ -2116,7 +2116,7 @@ Squirtle,squirtle,36,stat,Fast fall,2.16,,,,
 Squirtle,squirtle,36,stat,Short-hop height,17.03,,,,
 Squirtle,squirtle,36,stat,Full-hop height,35.35,,,,
 Squirtle,squirtle,36,stat,Standing grab reach (world units),14.0,,,,
-Squirtle,squirtle,36,stat,Shield-grab startup,,,,,
+Squirtle,squirtle,36,stat,Shield-grab startup,10,,,,
 Squirtle,squirtle,36,move,Jab 1,,2,2-3,16,--
 Squirtle,squirtle,36,move,Neutral Air,,4,4-6 / 7-26,41,8
 Squirtle,squirtle,36,move,Forward Air,,5,5-6 / 7-14,35,6

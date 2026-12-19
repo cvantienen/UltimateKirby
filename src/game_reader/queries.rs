@@ -344,6 +344,24 @@ pub(crate) fn optional_feature<T>(collect: impl FnOnce() -> Option<T>) -> Option
     lease.complete().then_some(result).flatten()
 }
 
+/// A verified counter contact survives unrelated optional-budget exhaustion.
+/// An incomplete scan without a contact must not be published as clear.
+pub(crate) fn optional_counter(
+    collect: impl FnOnce() -> Option<(
+        kirby_assist_core::policies::counter::Config,
+        kirby_assist_core::policies::counter::Context,
+        Option<kirby_assist_core::policies::counter::Threat>,
+    )>,
+) -> Option<(
+    kirby_assist_core::policies::counter::Config,
+    kirby_assist_core::policies::counter::Context,
+    Option<kirby_assist_core::policies::counter::Threat>,
+)> {
+    let lease = OptionalProbeLease::acquire();
+    let result = collect()?;
+    (lease.complete() || result.2.is_some()).then_some(result)
+}
+
 /// Bounds optional acquisition while preserving required-query reserves.
 pub(crate) struct OptionalProbeLease(bool, usize);
 impl OptionalProbeLease {

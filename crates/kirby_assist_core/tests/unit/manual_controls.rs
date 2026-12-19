@@ -469,6 +469,38 @@ fn turbo_binding_creeps_in_facing_immediately_and_stops_on_release() {
     }
 }
 #[test]
+fn turbo_preserves_configured_strength_through_both_phases() {
+    for strength in [0.05, 0.45, 0.46, 0.5, 0.6] {
+        let config = crate::live_input::LiveConfig::parse(&format!(
+            "turbo_walk_strength = {strength}"
+        )).unwrap();
+        for facing in [-1.0, 1.0] {
+            let mut state = TurboState::default();
+            for (tick, y) in [(0, -1.0), (1, 0.0)] {
+                let output = state.sample_teabag(config.turbo, tick, true, facing, true, true);
+                assert_eq!(output.stick, Some([facing * strength, y]));
+                assert_eq!(
+                    state.sample_teabag(config.turbo, tick, true, facing, true, true),
+                    output,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn turbo_direct_callers_keep_bounded_finite_sticks() {
+    for (strength, expected) in [(-1.0, 0.05), (1.0, 0.6), (f32::NAN, 0.25),
+        (f32::INFINITY, 0.25)] {
+        let mut state = TurboState::default();
+        let output = state.sample_teabag(
+            TurboSettings { walk_strength: strength }, 0, true, 1.0, true, true,
+        );
+        assert_eq!(output.stick, Some([expected, -1.0]));
+    }
+}
+
+#[test]
 fn l_assist_and_turbo_binding_have_independent_consumed_bits() {
     use crate::policies::ledge_trap::LEDGE_TRIGGER;
     use crate::shared::native_input::MAPPER_L;

@@ -602,6 +602,8 @@ fn preempted_event_is_not_replayed_when_ledge_priority_ends() {
         .owned,
         kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
     );
+    let generation = e.prepare_delivery(0).unwrap();
+    e.acknowledge_delivery(generation, 0, true);
     for (n, allowed) in [(1., false), (2., true)] {
         let output = sample(
             &mut e,
@@ -617,6 +619,18 @@ fn preempted_event_is_not_replayed_when_ledge_priority_ends() {
         assert_eq!(output.stick, None);
         assert!(!e.committed());
     }
+    let mut undelivered = Engine::default();
+    assert_ne!(sample(&mut undelivered, &r, 0.,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        20., true, c(0.)).owned, 0);
+    let generation = undelivered.prepare_delivery(0).unwrap();
+    undelivered.acknowledge_delivery(generation, 0, false);
+    assert_eq!(sample(&mut undelivered, &r, 1.,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        20., false, c(1.)).owned, 0);
+    assert_ne!(sample(&mut undelivered, &r, 2.,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        20., true, c(2.)).requested & MAPPER_B, 0);
     let mut fresh = Engine::default();
     assert_eq!(
         sample(

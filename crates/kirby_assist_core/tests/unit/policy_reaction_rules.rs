@@ -266,9 +266,115 @@ fn reliability_suppressed_unattempted_event_can_start_but_cancelled_tape_cannot_
     assert!(!engine.tracks[0].unwrap().used);
     engine.suspend();
     assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(1.), targets, None, [true; 3]).requested & MAPPER_A, 0);
+    let generation = engine.prepare_delivery(1).unwrap();
+    engine.acknowledge_delivery(generation, 1, true);
     engine.suspend();
     assert_eq!(engine.sample_simple_ready(true, &rules, settings, context(2.), targets, None, [true; 3]).owned, 0);
     assert!(engine.tracks[0].unwrap().used);
+}
+
+#[test]
+fn preempted_undelivered_reaction_rechecks_fresh_readiness_and_range() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4"));
+    let mut engine = Engine::default();
+    let t = target(0., 5.);
+    let targets = [Some(t), None, None, None, None, None, None, None];
+    assert_ne!(sample(&mut engine, &rules, context(0.), t).requested & MAPPER_A, 0);
+    let generation = engine.prepare_delivery(10).unwrap();
+    engine.suspend();
+    assert_eq!(sample(&mut engine, &rules, context(1.), t).owned, 0);
+    engine.acknowledge_delivery(generation, 9, false);
+    assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
+    engine.acknowledge_delivery(generation, 10, false);
+    assert_eq!(engine.sample_simple_ready(true, &rules, settings(), context(3.),
+        targets, None, [false; 3]).owned, 0);
+    assert_eq!(sample(&mut engine, &rules, context(4.), Target { position: [80., 0.], ..t }).owned, 0);
+    assert_eq!(sample(&mut engine, &rules, context(5.), Target { actionable_in: Some(0.), ..t }).owned, 0);
+    assert_ne!(sample(&mut engine, &rules, context(6.), t).requested & MAPPER_A, 0);
+}
+
+#[test]
+fn rolled_back_reaction_submission_abandons_only_matching_pending_report() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4"));
+    let mut engine = Engine::default();
+    let t = target(0., 5.);
+    sample(&mut engine, &rules, context(0.), t);
+    let generation = engine.prepare_delivery(10).unwrap();
+    engine.abandon_delivery(generation, 9);
+    assert!(engine.committed());
+    assert_eq!(engine.acquisition.unwrap().pending, Some(10));
+    engine.abandon_delivery(generation, 10);
+    assert!(!engine.committed());
+    assert_eq!(engine.acquisition.unwrap().pending, None);
+    assert_ne!(sample(&mut engine, &rules, context(1.), t).requested & MAPPER_A, 0);
+    engine.abandon_delivery(generation, 10);
+    assert!(engine.committed());
+}
+
+#[test]
+fn preempted_neutral_wait_restarts_from_fresh_acquisition_not_old_tape() {
+    let rules = resolved(sequence("auto_roll:20:12", "wait:3,jab:4"));
+    let mut engine = Engine::default();
+    let t = target(0., 5.);
+    assert_eq!(sample(&mut engine, &rules, context(0.), t).requested, 0);
+    let generation = engine.prepare_delivery(10).unwrap();
+    engine.acknowledge_delivery(generation, 10, false);
+    engine.suspend();
+    let targets = [Some(t), None, None, None, None, None, None, None];
+    engine.sample_simple_ready(false, &rules, settings(), context(1.), targets, None, [true; 3]);
+    engine.sample_simple_ready(false, &rules, settings(), context(2.), targets, None, [true; 3]);
+    assert_eq!(sample(&mut engine, &rules, context(3.), t).requested, 0);
+    assert_ne!(engine.acquisition.unwrap().generation, generation);
+}
+
+#[test]
+fn preempted_delivered_reaction_never_replays_even_without_native_confirmation() {
+    for actions in ["jab:4", "up_b:4"] {
+        let rules = resolved(sequence("auto_roll:20:12", actions));
+        let mut engine = Engine::default();
+        let t = target(0., 5.);
+        sample(&mut engine, &rules, GameplayContext { can_act: true, ..context(0.) }, t);
+        let generation = engine.prepare_delivery(10).unwrap();
+        engine.suspend();
+        engine.acknowledge_delivery(generation, 10, true);
+        assert_eq!(sample(&mut engine, &rules, GameplayContext { can_act: true, ..context(1.) }, t).owned, 0);
+        assert!(engine.tracks.iter().flatten().any(|t| t.used));
+    }
+}
+
+#[test]
+fn preempted_reaction_roster_gap_or_event_replacement_cannot_reopen_old_event() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4"));
+    for missing in [None, Some(Target { motion: 999, ..target(1., 5.) })] {
+        let mut engine = Engine::default();
+        let t = target(0., 5.);
+        sample(&mut engine, &rules, context(0.), t);
+        engine.suspend();
+        engine.sample_simple_ready(false, &rules, settings(), context(1.),
+            [missing, None, None, None, None, None, None, None], None, [true; 3]);
+        if missing.is_none() {
+            assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
+        }
+        assert!(engine.acquisition.is_none());
+    }
+}
+
+#[test]
+fn completed_neutral_reaction_stays_consumed_and_native_cancel_is_not_preemption() {
+    for actions in ["wait:1", "jab:4"] {
+        let rules = resolved(sequence("auto_roll:20:12", actions));
+        let mut engine = Engine::default();
+        let t = target(0., 5.);
+        sample(&mut engine, &rules, context(0.), t);
+        if actions == "wait:1" {
+            sample(&mut engine, &rules, context(1.), t);
+            assert!(engine.plan.is_none());
+        } else {
+            engine.cancel();
+        }
+        engine.suspend();
+        assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
+    }
 }
 
 #[test]

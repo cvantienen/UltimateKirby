@@ -82,12 +82,7 @@ pub(super) fn evaluate(
 
 pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
     let held = p.policy.spacing_allowed && state.spacing_allowed();
-    let physical = state.delivery.action_owner.physical_inputs();
-    if let Some((config, context, target)) = c.spacing_observation.filter(|(_, context, _)| {
-        held && physical.spacing_attack_clear(context.status)
-            && !(context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-                && state.combat.manual_jump_fence.pending())
-    }) {
+    if let Some((config, context, target)) = c.spacing_observation.filter(|_| held) {
         state.combat.spacing.evaluate(tick, config, context, target);
     } else {
         state.suspend_spacing(p.policy.spacing_held);

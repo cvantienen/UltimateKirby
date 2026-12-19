@@ -18,7 +18,7 @@ The writer and decoder support only little-endian `KBRYREC` v9. Earlier recordin
 
 Scalar query IDs and argument types are defined once in `tools/workbench_app/recording_queries.tsv`, shared by the Rust writer and Python decoder. IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
 
-Header bytes 15 and 121 carry loss reason and domain masks. Bytes 122/124/126 hold saturated omission totals. Flag bit 5 identifies incomplete loss detail. Scope bits cover scalar lease, controller callback, and bounded objects. The extension caps scalar entries at 256, controllers at eight, and loss TLVs at 64. Controller flags distinguish detached packets and mapped timestamps.
+Header bytes 15 and 121 carry loss reason and domain masks. Bytes 122/124/126 hold saturated omission totals. Flag bit 6 identifies incomplete loss detail; bit 5 identifies saturated omission totals. Scope bits cover scalar lease, controller callback, and bounded objects. The extension caps scalar entries at 1024, controllers at eight, and loss TLVs at 64. Controller flags distinguish detached packets and mapped timestamps.
 
 ## Reading the data
 

@@ -40691,6 +40691,10 @@
       "name": "squirtle",
       "stats": [
         {
+          "key": "outofshield.grabpostshieldstun",
+          "value": "10"
+        },
+        {
           "key": "airacceleration.base",
           "value": "0.01"
         },
@@ -41660,6 +41664,10 @@
       "kind": 37,
       "name": "ivysaur",
       "stats": [
+        {
+          "key": "outofshield.grabpostshieldstun",
+          "value": "17"
+        },
         {
           "key": "airacceleration.base",
           "value": "0.01"
@@ -42679,6 +42687,10 @@
       "kind": 38,
       "name": "charizard",
       "stats": [
+        {
+          "key": "outofshield.grabpostshieldstun",
+          "value": "12"
+        },
         {
           "key": "airacceleration.base",
           "value": "0.01"

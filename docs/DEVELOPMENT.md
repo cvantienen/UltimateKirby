@@ -20,7 +20,7 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Proposal selection, physical overlay, and delivery receipts | `src/live/mapper/{proposals,overlay,delivery}.rs` |
 | Native controller layout and restoration | `src/game_reader/controller.rs` |
 | Native reads, copied observations, and recording | `src/game_reader/` |
-| Observation assembly and lazy shared spatial facts | `src/game_reader/live/observation/{collection,fighter_collection}.rs` |
+| Observation assembly and lazy shared spatial facts | `src/game_reader/acquisition/{snapshot,collection}.rs` |
 | Admission, shared state, reset, and Training handoff | `src/live/session/` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
@@ -37,7 +37,9 @@ The mapper lifecycle is admission → collect copied tool proposals → select o
 
 Match replacement and explicit runtime resets share the allocation-preserving reaction reset in `State::reset_reusing_reactions`. Their callers still choose which session, route, and menu fields to retain; reset and temporary preemption are not interchangeable.
 
-`shared/controller/action_owner.rs` chooses admissible work. A present committed owner usually retains its packet until completion or explicit cancellation. Native safety and reserved ledge work have dedicated precedence. Held Spacing can preserve already-admitted shield, grab, and guard responses. Counter-held admission and native-ready Grab Dodge have their own gates.
+`shared/controller.rs` chooses admissible work. A present committed owner usually retains its packet until completion or explicit cancellation. Native safety and reserved ledge work have dedicated precedence. Eligible held Spacing and Turbo own the gameplay report independently of physical attack, shield, jump, or stick intent; passive movement helpers outside a held mode remain partial. Held Spacing can preserve already-admitted shield, grab, and guard responses. Counter-held admission and native-ready Grab Dodge have their own gates.
+
+Reaction event acquisition and action delivery are separate. Preemption may release an acquired event only when its response delivered no action; reconsideration builds a new plan from current native facts, not a resumed old tape. Mapped action delivery or completed playback consumes the event, even if native move acceptance is not confirmed. Deferred delivery feedback must be reconciled before another policy update so contention cannot permit duplicate replay.
 
 Capture mash, tech, DI, and SDI share safety arbitration. Only the selected output gets delivery accounting. A delivered grab that awaits native Catch has special protection. Native Catch, hold, pummel, and throw return control to the player.
 
@@ -66,6 +68,8 @@ A callback need not equal a simulation frame. Keep deadlines and freshness disti
 ## Verification
 
 ```sh
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
+cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib shipped_fighter_reactions
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib settings_menu
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --test live_menu
 cargo skyline check

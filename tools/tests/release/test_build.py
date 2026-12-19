@@ -9,7 +9,10 @@ from unittest.mock import patch
 import zipfile
 
 import build as builder
+import sequence_validation
 from nro_fixture import nro_fixture
+
+RUNTIME_VALIDATOR = sequence_validation.validate_semantics
 
 
 class BuildTests(unittest.TestCase):
@@ -93,6 +96,24 @@ class BuildTests(unittest.TestCase):
                 (source / 'fighters/kirby.toml').symlink_to(source / 'configs.toml')
                 with self.assertRaisesRegex(RuntimeError, 'regular file'):
                     builder.copy_deployment(output)
+
+    def test_deployment_copy_requires_runtime_semantics_before_copying(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            root = Path(directory)
+            source = root / 'deployment/ultimate/kirby_assist'
+            (source / 'fighters').mkdir(parents=True)
+            invalid = b'[settings]\nnot_a_tuning_key=true\n'
+            (source / 'configs.toml').write_bytes(invalid)
+            output = root / 'output'
+            with patch.object(builder, 'ROOT', root), \
+                    patch.object(sequence_validation, 'validate_semantics', RUNTIME_VALIDATOR), \
+                    patch.object(sequence_validation.subprocess, 'run', return_value=SimpleNamespace(
+                        returncode=1, stderr=b'Unknown setting')) as runner:
+                with self.assertRaisesRegex(ValueError, 'Unknown setting'):
+                    builder.copy_deployment(output)
+                self.assertEqual(runner.call_args.kwargs['input'], invalid)
+                self.assertFalse(output.exists())
 
     def test_source_archive_prunes_junk_directories(self):
         import os

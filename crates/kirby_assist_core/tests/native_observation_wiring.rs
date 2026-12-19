@@ -2045,3 +2045,37 @@ fn unreadable_projectile_information_is_unknown_until_a_new_observation() {
     assert_eq!(unsafe { reads.projectile_information(key) }, None);
     assert!(unsafe { frame::FrameReads::default().projectile_information(key) }.is_some());
 }
+
+#[test]
+fn ledge_hanger_cannot_mask_a_ground_spacing_target() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let mut own = Actor::new(1);
+    let mut hanging = Box::new(Actor::new(2));
+    hanging.situation = situation::CLIFF;
+    hanging.status = status::CLIFF_WAIT;
+    hanging.position[0] = 2.;
+    let mut standing = Box::new(Actor::new(3));
+    standing.position[0] = 14.;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![hanging, standing]);
+    let reads = source_reads();
+    let selected = unsafe { observations::spacing_opponent(&reads, own.object(), 1) };
+    assert_eq!(selected.unwrap().id, 3);
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
+fn ordinary_grab_forecast_requires_grounded_attacker() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let mut own = Actor::new(1);
+    for situation in [situation::AIR, situation::CLIFF, -1] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.status = status::CATCH;
+        enemy.situation = situation;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let targets = unsafe { observations::grab_targets(&source_reads(), own.object(), 1) };
+        assert!(targets.iter().all(Option::is_none));
+    }
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}

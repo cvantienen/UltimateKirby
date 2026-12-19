@@ -1006,6 +1006,55 @@ fn optional_scalar_exhaustion_discards_feature_but_preserves_required_capture() 
 }
 
 #[test]
+fn optional_counter_keeps_verified_contact_but_not_clear_after_geometry_exhaustion() {
+    use kirby_assist_core::policies::counter::{Config, Context, Threat};
+    use kirby_assist_core::shared::timing::AnimationSample;
+
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.with(|enabled| enabled.set(false));
+    ATTACK_MODE.with(|mode| mode.set(1));
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { sample_mapper(
+        (&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    let config = Config::for_fighter(
+        kirby_assist_core::fighters::fighter_kinds::LUCINA, Default::default(),
+    ).unwrap();
+    let context = Context {
+        kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
+        situation: 0, recovery_input: false, can_special: true, stopped: false,
+        animation: AnimationSample { object: 1, status: 0, kind: 123, frame: 2., auxiliary: 0. },
+    };
+    let contact = Threat { id: 2, motion: 123, status: 0, frame: 2., in_frames: 0. };
+    for (verified, exhaust) in [(true, true), (false, true), (false, false)] {
+        let _sample = game_reader::reader::SampleLease::install(Some(sample));
+        let _budget = game_reader::queries::CaptureLease::acquire();
+        let result = game_reader::queries::optional_counter(|| {
+            assert!(unsafe {
+                game_reader::queries::copied_attack_geometry(object, 0, false)
+            }.is_some());
+            let threat = verified.then_some(contact);
+            if exhaust {
+                for slot in 1..=game_reader::queries::ATTACK_GEOMETRY_LIMIT as i32 {
+                    unsafe { game_reader::queries::copied_attack_geometry(object, slot, false); }
+                }
+            }
+            Some((config, context, threat))
+        });
+        assert_eq!(result.is_some(), verified || !exhaust);
+        if verified { assert_eq!(result.unwrap().2.unwrap().id, contact.id); }
+        let metrics = game_reader::queries::capture_metrics();
+        assert_eq!(metrics.geometry, if exhaust { 32 } else { 1 });
+        assert_eq!(metrics.exhausted, usize::from(exhaust));
+        assert!(game_reader::reader::complete());
+        assert!(unsafe { game_reader::queries::param_float(object, 88, 0) }.is_finite());
+        assert!(game_reader::reader::complete());
+    }
+    CAPTURE_ENABLED.with(|enabled| enabled.set(true));
+}
+
+#[test]
 fn optional_edge_probe_exhaustion_preserves_combat_and_reserves_required_probes() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();

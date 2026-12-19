@@ -184,7 +184,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     }
     let oos_context = collect_oos_context(p, oos_readiness, shield_threat);
     let reflect_observation = game::queries::optional_feature(|| collect_reflect(p));
-    let counter_observation = game::queries::optional_feature(|| collect_counter(p));
+    let counter_observation = game::queries::optional_counter(|| collect_counter(p));
     Collected {
         rule_observation,
         simple_readiness,
@@ -234,7 +234,8 @@ pub(super) unsafe fn collect_spacing(
     if !p.policy.spacing_allowed {
         return None;
     }
-    let spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;
+    let mut spacing_config = p.policy.analysis_settings.live_spacing(p.fighter_kind, p.reads.scale(p.object))?;
+    spacing_config.tilt_stick = p.config.auto_turn_tilts_c_stick_tilt_mapping;
     let ranked = observations::spacing_opponent_ranked(p.reads, p.object, p.object_id,
         4. + p.own.configured.sequence_input_delay,
         spacing_config.engagement_range, spacing_config.engagement_height);
@@ -329,8 +330,11 @@ pub(super) unsafe fn collect_spacing(
     if context.can_control && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND {
         if let Some((enemy, reach)) = ranked {
             context.spacing_reach = Some(reach);
-            if kirby_assist_core::policies::auto_spacing::in_retreat_range(spacing_config, context, enemy) {
-                context.walk_stick = p.reads.walk_limits(p.object).map(|(_, max)| max);
+            if let Some((_, short)) = kirby_assist_core::policies::auto_spacing::walk_adjustment(
+                spacing_config, context, enemy,
+            ) {
+                context.walk_stick = p.reads.walk_limits(p.object)
+                    .map(|(min, max)| if short { min } else { max });
                 context.safe_ground = p.reads.ground_support(p.object, position, context.velocity[0]);
             }
         }
@@ -544,14 +548,6 @@ pub(super) unsafe fn collect_oos_readiness(
         && (automatic_scope.acquire || shield_recovered)
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && kirby_assist_core::policies::out_of_shield::ground_grab_state(grab_status)
-        && (oos_target.is_some()
-            || rule_observation.as_ref().is_some_and(|(_, targets, follow)| {
-                follow.is_some_and(|enemy| enemy.vulnerable_in.is_some())
-                    || targets
-                        .iter()
-                        .flatten()
-                        .any(|t| t.vulnerable_in.is_some())
-            }))
     {
         let ready = kirby_assist_core::shared::reliability::Eligibility {
             current: true,
@@ -564,19 +560,24 @@ pub(super) unsafe fn collect_oos_readiness(
             ownership: true,
             ..Default::default()
         }.acquisition().is_ok();
+        // A shield hit expires on the first actionable safe frame even if
+        // its attacker left. Only transition queries need a current target.
+        let has_target = oos_target.is_some() || rule_observation.as_ref().is_some_and(
+            |(_, targets, follow)| {
+                follow.is_some_and(|enemy| enemy.vulnerable_in.is_some())
+                    || targets.iter().flatten().any(|t| t.vulnerable_in.is_some())
+            },
+        );
+        if !ready || !has_target {
+            return (ready, false, false, false);
+        }
         (
             ready,
-            ready
-                && kirby_assist_core::policies::out_of_shield::automatic_grab_ready_with_shield(
-                    grab_status,
-                    self_shielded,
-                    |term| game::transition_enabled(object, term),
-                ),
-            ready
-                && ordinary_backup
-                && self_shielded
-                && ground_jump_ready(object),
-            ready && self_shielded && want_up_special && game::transition_enabled(
+            kirby_assist_core::policies::out_of_shield::automatic_grab_ready_with_shield(
+                grab_status, self_shielded, |term| game::transition_enabled(object, term),
+            ),
+            ordinary_backup && self_shielded && ground_jump_ready(object),
+            self_shielded && want_up_special && game::transition_enabled(
                 object, kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_HI,
             ),
         )

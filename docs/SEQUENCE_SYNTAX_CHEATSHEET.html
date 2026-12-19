@@ -490,6 +490,16 @@ actions = &quot;short_hop:1, wait:5, nair:4&quot;
 <td>Horizontal separation at least DISTANCE; 0–100 (inclusive)</td>
 </tr>
 <tr>
+<td><code>enemy_y_within</code> / <code>enemy_y_outside</code></td>
+<td><code>actions = "check:enemy_y_within:12:0, shield:4"</code></td>
+<td>Absolute vertical gap at most / at least the threshold</td>
+</tr>
+<tr>
+<td><code>enemy_next_x_within</code> / <code>enemy_next_x_outside</code></td>
+<td><code>actions = "check:enemy_next_x_outside:10:0, shield:4"</code></td>
+<td>Absolute horizontal gap after one frame of relative motion, including crossovers</td>
+</tr>
+<tr>
 <td><code>require:CONDITION[:WAIT]</code></td>
 <td><code>actions = "require:self_grounded:0, shield:4"</code></td>
 <td>Alias for check; distance conditions keep the distance argument</td>
@@ -558,6 +568,452 @@ name = &quot;Four-frame shield&quot;
 start_delay = 0
 actions = &quot;shield:4&quot;
 </code></pre>
+<h2>Parser aliases</h2>
+<p>Directions toward the opponent include <code>enemy</code>, <code>toward</code>, <code>towards</code>, <code>toward_opponent</code>, <code>towards_opponent</code>, <code>toward_enemy</code> and <code>towards_enemy</code>. Use <code>away_from_enemy</code> for the opposite direction. The alias <code>back</code> uses your fighter’s facing. The pair <code>toward_saved_ledge</code> and <code>away_from_saved_ledge</code> uses the stored ledge position.</p>
+<p>Use <code>none</code> or <code>0</code> for a neutral button mask. A grab range of <code>no_range_check</code> or <code>unverified</code> skips verification. Both <code>range_verified</code> and <code>verified</code> select the fighter range. Prefix supported aerial shortcuts with <code>short_hop_</code>. The turn prefixes are <code>turnaround_</code> and <code>turn_around_</code>.</p>
+<p>The reaction tokens are <code>off</code>, <code>auto_roll</code>, <code>auto_spot_dodge</code>, <code>auto_air_dodge</code>, <code>auto_shield_grab</code>, <code>auto_grab_dodged</code>, <code>auto_shield_backup</code>. Omit <code>reaction</code> for a manual entry, or use <code>reaction = "off:30:12"</code>. Every explicit reaction value requires an event and horizontal and vertical limits, including <code>off</code>. See <a href="ASSISTS/#reaction-rules" data-source-href="ASSISTS.md#reaction-rules">reaction rules</a>.</p>
+<h2>Shared keys</h2>
+<p>Use these in <code>[settings]</code> in <code>configs.toml</code>. The installed values may override the fallback column.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Fallback</th>
+<th>Values or effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td>true</td>
+<td>Startup hook enablement</td>
+</tr>
+<tr>
+<td><code>player_index</code></td>
+<td>0</td>
+<td>Local physical controller index, 0–7</td>
+</tr>
+<tr>
+<td><code>control_layout</code></td>
+<td><code>default</code></td>
+<td><code>default</code> or <code>brother</code></td>
+</tr>
+<tr>
+<td><code>decision_trace_enabled</code></td>
+<td>false</td>
+<td>In-memory timing and mapped-input feedback</td>
+</tr>
+<tr>
+<td><code>battle_log_enabled</code></td>
+<td>true</td>
+<td>Binary recording</td>
+</tr>
+<tr>
+<td><code>battle_log_stream_enabled</code></td>
+<td>false</td>
+<td>Request recording streaming</td>
+</tr>
+<tr>
+<td><code>battle_log_detail_stride</code></td>
+<td>60</td>
+<td>Positive integer interval between detail samples</td>
+</tr>
+<tr>
+<td><code>diagnostic_collision_stride</code></td>
+<td>60</td>
+<td>Positive integer interval between diagnostic collision samples</td>
+</tr>
+<tr>
+<td><code>battle_log_max_mib</code></td>
+<td>18</td>
+<td>Recorder budget, 1–24 MiB</td>
+</tr>
+<tr>
+<td><code>takeover</code></td>
+<td>false</td>
+<td>Allows the relevant raw mash or tech helper to release owned physical inputs</td>
+</tr>
+<tr>
+<td><code>sequence_input_delay_frames</code></td>
+<td>0</td>
+<td>Known controller delay for acquisition and prediction, 0–120 frames</td>
+</tr>
+<tr>
+<td><code>auto_mash</code>, <code>auto_tech</code>, <code>auto_di</code>, <code>auto_sdi</code></td>
+<td>false</td>
+<td>Independent startup switches</td>
+</tr>
+<tr>
+<td><code>tech_lookahead_frames</code></td>
+<td>3</td>
+<td>Prediction horizon, 1–5 frames</td>
+</tr>
+<tr>
+<td><code>tech_cooldown_frames</code></td>
+<td>40</td>
+<td>Unsigned frame count, 0–65535</td>
+</tr>
+<tr>
+<td><code>auto_di_mode</code></td>
+<td><code>survival</code></td>
+<td><code>survival</code>, <code>adaptive</code>, or <code>escape</code></td>
+</tr>
+<tr>
+<td><code>auto_di_survival_speed</code></td>
+<td>3</td>
+<td>Threshold, 0.1–30</td>
+</tr>
+<tr>
+<td><code>auto_spot_dodge</code></td>
+<td>true</td>
+<td>Grab avoidance startup preference</td>
+</tr>
+<tr>
+<td><code>auto_turn_tilts_active</code></td>
+<td>false</td>
+<td>Enables the shared tilt-direction override</td>
+</tr>
+<tr>
+<td><code>auto_turn_tilts</code></td>
+<td>off</td>
+<td>Directions such as <code>"down,forward,up"</code> or <code>"none"</code></td>
+</tr>
+<tr>
+<td><code>auto_turn_tilts_c_stick_tilt_mapping</code></td>
+<td>true</td>
+<td>Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground</td>
+</tr>
+<tr>
+<td><code>down_tilt_trip_smash</code>, <code>kirby_fair1_smash</code></td>
+<td>true</td>
+<td>Enable the supported Kirby follow-ups</td>
+</tr>
+<tr>
+<td><code>autopilot_shield</code>, <code>ledge_drop_defense</code>, <code>auto_walk</code></td>
+<td>true</td>
+<td>Ledge shield/drop behavior and held-mode manual movement cap</td>
+</tr>
+<tr>
+<td><code>ledge_trap</code></td>
+<td>false</td>
+<td>Base ledge setting. The in-match Ledge helper uses held L</td>
+</tr>
+<tr>
+<td><code>auto_walk_ledge_percent</code>, <code>auto_walk_spacing_percent</code></td>
+<td>35, 49</td>
+<td>Ledge manual stick cap, 0–100%. The shared spacing percentage is accepted for compatibility and does not set automatic walk speed.</td>
+</tr>
+<tr>
+<td><code>ledge_stand_distance</code></td>
+<td>8</td>
+<td>Stance reference, 2–15 units</td>
+</tr>
+<tr>
+<td><code>ledge_grab_button</code></td>
+<td><code>R</code></td>
+<td>Legacy compatibility key: only <code>"R"</code> is accepted; it has no effect and Save appearance removes it</td>
+</tr>
+<tr>
+<td><code>turbo_walk_strength</code></td>
+<td>0.45</td>
+<td>Turbo creep stick strength, 0.05–0.6</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="BUILD/#diagnostic-build" data-source-href="BUILD.md#diagnostic-build">Diagnostic build</a> has five boolean gates. They default to false.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Enables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>diagnostic_assistance_enabled</code></td>
+<td>Assistance</td>
+</tr>
+<tr>
+<td><code>diagnostic_menu_enabled</code></td>
+<td>Menu</td>
+</tr>
+<tr>
+<td><code>diagnostic_master_switch_enabled</code></td>
+<td>Master switch</td>
+</tr>
+<tr>
+<td><code>diagnostic_recording_enabled</code></td>
+<td>Recording</td>
+</tr>
+<tr>
+<td><code>diagnostic_attack_tracking_enabled</code></td>
+<td>Attack tracking</td>
+</tr>
+</tbody>
+</table>
+<h2>Fighter setting bounds</h2>
+<p>Use the matching profile’s settings section. Check <a href="SETTINGS_REFERENCE/#fighter-overrides" data-source-href="SETTINGS_REFERENCE.md#fighter-overrides">settings</a> for defaults and selector numbers.</p>
+<table>
+<thead>
+<tr>
+<th>Fighter key</th>
+<th>Accepted range</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>grab_range</code></td>
+<td>1–60</td>
+<td>Grab reach estimate</td>
+</tr>
+<tr>
+<td><code>stand_distance</code></td>
+<td>1–150</td>
+<td>Auto Walk — ledge stop distance (units)</td>
+</tr>
+<tr>
+<td><code>grab_dodge_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Grab avoidance at startup</td>
+</tr>
+<tr>
+<td><code>out_of_shield_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Out of Shield at startup</td>
+</tr>
+<tr>
+<td><code>grab_dodge_lookahead</code></td>
+<td>1–8</td>
+<td>Grab dodge forecast frames</td>
+</tr>
+<tr>
+<td><code>shield_warning_x</code></td>
+<td>0–100</td>
+<td>Shield — horizontal warning gap (units)</td>
+</tr>
+<tr>
+<td><code>shield_warning_y</code></td>
+<td>0–100</td>
+<td>Shield — vertical warning gap (units)</td>
+</tr>
+<tr>
+<td><code>shield_body_half_width</code></td>
+<td>0–40</td>
+<td>Shield — body half-width</td>
+</tr>
+<tr>
+<td><code>shield_body_height</code></td>
+<td>0–60</td>
+<td>Shield — body height</td>
+</tr>
+<tr>
+<td><code>shield_body_half_depth</code></td>
+<td>0–40</td>
+<td>Shield — body half-depth</td>
+</tr>
+<tr>
+<td><code>shield_forecast</code></td>
+<td>0–10</td>
+<td>Shield — forecast frames</td>
+</tr>
+<tr>
+<td><code>shield_hold</code></td>
+<td>0–20</td>
+<td>Shield — release-tail frames</td>
+</tr>
+<tr>
+<td><code>grab_dodge_padding</code></td>
+<td>0–30</td>
+<td>Grab dodge — body padding</td>
+</tr>
+<tr>
+<td><code>grab_dodge_height</code></td>
+<td>0–60</td>
+<td>Grab dodge — height tolerance</td>
+</tr>
+<tr>
+<td><code>tech_half_width</code></td>
+<td>0–30</td>
+<td>Tech probes — half-width</td>
+</tr>
+<tr>
+<td><code>tech_floor_origin</code></td>
+<td>0–40</td>
+<td>Tech probes — floor origin Y</td>
+</tr>
+<tr>
+<td><code>tech_wall_low</code></td>
+<td>0–40</td>
+<td>Tech probes — low wall Y</td>
+</tr>
+<tr>
+<td><code>tech_wall_mid</code></td>
+<td>0–40</td>
+<td>Tech probes — middle wall Y</td>
+</tr>
+<tr>
+<td><code>tech_wall_high</code></td>
+<td>0–60</td>
+<td>Tech probes — high wall Y</td>
+</tr>
+<tr>
+<td><code>tech_ceiling_origin</code></td>
+<td>0–60</td>
+<td>Tech probes — ceiling origin Y</td>
+</tr>
+<tr>
+<td><code>tech_floor_padding</code></td>
+<td>0–15</td>
+<td>Tech probes — floor extra reach</td>
+</tr>
+<tr>
+<td><code>tech_ceiling_padding</code></td>
+<td>0–15</td>
+<td>Tech probes — ceiling extra reach</td>
+</tr>
+<tr>
+<td><code>crouch_range</code></td>
+<td>0–150</td>
+<td>Kirby crouch — horizontal opponent gap (units)</td>
+</tr>
+<tr>
+<td><code>crouch_height</code></td>
+<td>0–100</td>
+<td>Kirby crouch — vertical opponent gap (units)</td>
+</tr>
+<tr>
+<td><code>shield_scan_y</code></td>
+<td>1–300</td>
+<td>Shield — recovery depth below you (units)</td>
+</tr>
+<tr>
+<td><code>auto_grab_close_range</code></td>
+<td>0–150</td>
+<td>Shield grab — fallback range</td>
+</tr>
+<tr>
+<td><code>reflect_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto-reflect at startup</td>
+</tr>
+<tr>
+<td><code>reflect_startup</code></td>
+<td>6–30</td>
+<td>Reflect — startup frames</td>
+</tr>
+<tr>
+<td><code>reflect_margin</code></td>
+<td>0–8</td>
+<td>Reflect — early margin</td>
+</tr>
+<tr>
+<td><code>reflect_max_hold</code></td>
+<td>6–120</td>
+<td>Reflect — maximum hold frames</td>
+</tr>
+<tr>
+<td><code>reflect_half_width</code></td>
+<td>1–30</td>
+<td>Reflect — body half-width</td>
+</tr>
+<tr>
+<td><code>reflect_height</code></td>
+<td>1–60</td>
+<td>Reflect — body height</td>
+</tr>
+<tr>
+<td><code>reflect_half_depth</code></td>
+<td>1–30</td>
+<td>Reflect — body half-depth</td>
+</tr>
+<tr>
+<td><code>tilt_turn_down</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Tilt face — down</td>
+</tr>
+<tr>
+<td><code>tilt_turn_forward</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Tilt face — forward</td>
+</tr>
+<tr>
+<td><code>tilt_turn_up</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Tilt face — up</td>
+</tr>
+<tr>
+<td><code>counter_startup</code></td>
+<td>1–30</td>
+<td>Counter — startup frames</td>
+</tr>
+<tr>
+<td><code>counter_margin</code></td>
+<td>0–10</td>
+<td>Counter — early margin</td>
+</tr>
+<tr>
+<td><code>counter_half_width</code></td>
+<td>1–30</td>
+<td>Counter — body half-width</td>
+</tr>
+<tr>
+<td><code>counter_height</code></td>
+<td>1–60</td>
+<td>Counter — body height</td>
+</tr>
+<tr>
+<td><code>counter_half_depth</code></td>
+<td>1–30</td>
+<td>Counter — body half-depth</td>
+</tr>
+<tr>
+<td><code>auto_di_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto DI (experimental)</td>
+</tr>
+<tr>
+<td><code>auto_sdi_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto SDI (experimental)</td>
+</tr>
+<tr>
+<td><code>auto_spacing_engagement_range</code></td>
+<td>0–150</td>
+<td>Spacing — estimated attack reach (units)</td>
+</tr>
+<tr>
+<td><code>counter_aim_after_activation</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Counter — aim after activation</td>
+</tr>
+<tr>
+<td><code>auto_spacing_engagement_height</code></td>
+<td>0–100</td>
+<td>Spacing — estimated cross-axis coverage (units)</td>
+</tr>
+<tr>
+<td><code>auto_walk_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto Walk at startup</td>
+</tr>
+<tr>
+<td><code>auto_walk_ledge_percent</code></td>
+<td>0–100</td>
+<td>Auto Walk — ledge stick cap %</td>
+</tr>
+<tr>
+<td><code>auto_spacing_poke</code></td>
+<td>0–3</td>
+<td>Spacing — ground attack</td>
+</tr>
+<tr>
+<td><code>auto_spacing_aerial</code></td>
+<td>0–5</td>
+<td>Spacing — air attack</td>
+</tr>
+</tbody>
+</table>
 <h2>Validate a file</h2>
 <pre><code class="language-sh">python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.toml
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist

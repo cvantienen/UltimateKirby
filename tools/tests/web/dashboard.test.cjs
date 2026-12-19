@@ -9,6 +9,9 @@ function dashboard({ fetch, offlineSmoke = false } = {}) {
     version: "1.2.3",
     target: "all",
     helpers: [],
+    fighters: ["kirby", "bowser"],
+    editor_file: "/repo/fighters/kirby.toml",
+    scope: "all",
     lan_editor: { connected: false },
     source: "local",
     destination: "local",
@@ -52,6 +55,10 @@ function dashboard({ fetch, offlineSmoke = false } = {}) {
     [...window.document.scripts].find((script) =>
       /const TOKEN\s*=/.test(script.textContent),
     ).textContent,
+    dom.getInternalVMContext(),
+  );
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, "../../workbench_ui/sequences.js"), "utf8"),
     dom.getInternalVMContext(),
   );
   vm.runInContext(
@@ -128,14 +135,8 @@ test("grouped editing, transfer and release controls preserve preview and confir
       bytes: 12,
       source: "local",
       sha256: "abc",
+      draft: '[kirby.x.custom]\nstart_delay=0\nactions="a:1"\n',
     },
-  });
-  w.editorOpenFighter();
-  assert.equal(calls.at(-1).action, "editor-fighter");
-  w.applyResult({
-    result_id: "fighter",
-    action: "editor-fighter",
-    result: { fighter: "kirby", text: "original" },
   });
   d.getElementById("editorText").value = "updated";
   w.editorPreviewEdit();
@@ -145,6 +146,7 @@ test("grouped editing, transfer and release controls preserve preview and confir
     action: "editor-preview",
     result: {
       plan_id: "p",
+      load_id: "l",
       fighter: "kirby",
       destination: "local",
       requires_ready: false,
@@ -195,46 +197,34 @@ test("grouped editing, transfer and release controls preserve preview and confir
   assert.equal(d.querySelector(".tab.active").id, "ship");
   w.close();
 });
-test("fighter selection and source changes discard stale editor state through refresh", async () => {
-  const w = dashboard(),
-    d = w.document,
-    calls = [];
-  w.run = (action, extra) => calls.push({ action, extra });
-  w.applyResult({
-    result_id: "load",
-    action: "editor-load",
-    result: {
-      load_id: "l",
-      fighters: ["kirby", "bowser"],
-      bytes: 12,
-      source: "local",
-      sha256: "abc",
-    },
-  });
-  w.applyResult({
-    result_id: "fighter",
-    action: "editor-fighter",
-    result: { fighter: "kirby", text: "kirby settings" },
-  });
-  d.getElementById("editorFighter").value = "bowser";
-  d.getElementById("editorFighter").dispatchEvent(new w.Event("input"));
+test("changing the fighter file invalidates loaded editor state", () => {
+  const w = dashboard(), d = w.document, calls = [];
+  w.run = (action, extra) => calls.push({action, extra});
+  w.applyResult({result_id:"load",action:"editor-load",result:{
+    load_id:"l",fighters:["kirby"],source:"local",
+    draft:'[kirby.x.custom]\nstart_delay=0\nactions="a:1"\n',
+  }});
+  d.getElementById("editorFile").value = "/repo/fighters/bowser.toml";
+  d.getElementById("editorFile").dispatchEvent(new w.Event("input"));
   w.editorPreviewEdit();
   assert.equal(calls.length, 0);
-  assert.equal(d.getElementById("editorText").value, "");
-  w.editorOpenFighter();
-  assert.equal(calls.at(-1).extra.fighter, "bowser");
-  w.applyResult({
-    result_id: "bowser",
-    action: "editor-fighter",
-    result: { fighter: "bowser", text: "bowser settings" },
-  });
-  d.getElementById("editorEndpoint").value = "diagnostic";
-  d.getElementById("editorEndpoint").dispatchEvent(new w.Event("input"));
-  w.operationControls();
-  w.editorPreviewEdit();
-  assert.equal(calls.length, 1);
   assert.equal(d.getElementById("editorText").disabled, true);
-  assert.equal(d.getElementById("editorFighter").disabled, true);
+  assert.match(d.getElementById("editorLoaded").textContent, /Source changed/);
+  w.editorLoad();
+  assert.equal(calls.at(-1).extra.editor_file, "/repo/fighters/bowser.toml");
+  w.close();
+});
+test("recipe defaults clear built-in defaults only in the selected slot", () => {
+  const w = dashboard();
+  const text = '[kirby.x.normal]\nbuiltin="normal"\ndefault=true\n' +
+    '[kirby.x.custom]\nstart_delay=0\nactions="a:1"\n' +
+    '[kirby.y.normal]\nbuiltin="normal"\ndefault=true\n';
+  const editor = w.eval("SequenceEditor");
+  const updated = editor.setDefault(text, editor.tables(text)[0], true);
+  assert.match(updated, /\[kirby.x.normal\]\nbuiltin="normal"\ndefault=false/);
+  assert.match(updated, /\[kirby.x.custom\][\s\S]*default = true/);
+  assert.ok(updated.endsWith('[kirby.y.normal]\nbuiltin="normal"\ndefault=true\n'));
+  assert.equal(editor.tables(updated).length, 1);
   w.close();
 });
 test("build/upload lock immediately and start a new visible log after explicit readiness", async () => {

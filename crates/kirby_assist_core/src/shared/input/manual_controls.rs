@@ -229,8 +229,12 @@ pub fn stop_walk_at_ledge(
 /// Runtime Smash data carried by `TurboSettings`.
 #[derive(Clone, Copy, Debug)]
 pub struct TurboSettings {
-    /// Normalized horizontal stick magnitude during crouch and creep phases.
+    /// Normalized horizontal stick magnitude (0.05..=0.6) during crouch and creep phases.
     pub walk_strength: f32,
+}
+impl TurboSettings {
+    pub(crate) const MIN_WALK_STRENGTH: f32 = 0.05;
+    pub(crate) const MAX_WALK_STRENGTH: f32 = 0.6;
 }
 impl Default for TurboSettings {
     /// Returns the default value for this type.
@@ -418,7 +422,10 @@ impl TurboState {
         // Never propagate NaN into native controller memory if a direct caller
         // bypasses the validated text parser.
         let strength = if settings.walk_strength.is_finite() {
-            settings.walk_strength.clamp(0.05, 0.45)
+            settings.walk_strength.clamp(
+                TurboSettings::MIN_WALK_STRENGTH,
+                TurboSettings::MAX_WALK_STRENGTH,
+            )
         } else {
             0.25
         };

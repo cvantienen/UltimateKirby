@@ -595,6 +595,7 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     if live || recording {
         game::init_counter();
         game::scene::init();
+        #[cfg(feature = "diagnostic")]
         game::init_collision_readers();
     }
     if battle_ready {

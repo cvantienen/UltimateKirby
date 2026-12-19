@@ -118,11 +118,13 @@ pub(super) unsafe fn prepare_poll(
     };
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         prep.restore_physical();
+        delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
         return Poll::Pass;
     }
     if prep.restore.is_none() || !feature_activity_allowed() || !game::complete() {
         prep.restore_physical();
         let reserved = prep.menu_consumed;
+        delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
         return controller::consume_menu_input(admission.controller, reserved)
             .map_or(Poll::Pass, Poll::Menu);
     }

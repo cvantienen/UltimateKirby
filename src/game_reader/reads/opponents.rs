@@ -197,13 +197,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
             situation,
             kirby_assist_core::fighters::native_states::situation::GROUND
                 | kirby_assist_core::fighters::native_states::situation::AIR
-                | kirby_assist_core::fighters::native_states::situation::CLIFF
-        ) || (!kirby_assist_core::policies::reaction_rules::automatic_target_available(status)
-            && !matches!(
-                status,
-                kirby_assist_core::fighters::native_states::status::CLIFF_CATCH_MOVE
-                    ..=kirby_assist_core::fighters::native_states::status::CLIFF_JUMP3
-            ))
+        ) || !kirby_assist_core::policies::reaction_rules::automatic_target_available(status)
             || kirby_assist_core::fighters::native_states::fighter_noncombat(
                 reads.fighter_kind(enemy),
                 status,
@@ -426,7 +420,8 @@ pub(in super::super) unsafe fn rule_targets(
         } else {
             situation == situations::GROUND
         };
-        let watch_punish = grab && !from_ledge;
+        let watch_punish = grab && !from_ledge
+            && matches!(situation, situations::GROUND | situations::AIR);
         if !eligible_event && !watch_punish && follow != Some(id) {
             continue;
         }
@@ -771,7 +766,8 @@ pub(in super::super) unsafe fn grab_targets(
             kirby_assist_core::fighters::native_states::CATCH
                 | kirby_assist_core::fighters::native_states::CATCH_DASH
                 | kirby_assist_core::fighters::native_states::CATCH_TURN
-        ) || reads.capture_link(enemy)
+        ) || reads.situation_kind(enemy) != kirby_assist_core::fighters::native_states::situation::GROUND
+            || reads.capture_link(enemy)
         {
             continue;
         }

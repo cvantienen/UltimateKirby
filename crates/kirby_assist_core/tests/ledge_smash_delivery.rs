@@ -352,6 +352,11 @@ fn cached_progress_clock_reads_only_existing_facts_and_ignores_own_or_static_gua
             });
         }
     }
+    // The clock is usable only after an explicit, unfrozen native sample.
+    assert_eq!(facts.known_progress_clock(1), None);
+    for id in 1..=3 {
+        facts.read(id, Field::Stop, || Fact::Bool(false));
+    }
     assert_eq!(facts.known_progress_clock(1), Some((3, 0x27, 42, 3., 1.)));
     assert_eq!(calls, 12);
     let empty = ObservationSnapshot::default();

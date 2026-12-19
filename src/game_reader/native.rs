@@ -301,12 +301,16 @@ extern "C" {
     // Pinned skyline-smash cpp.rs:1272,16058; no native pointers retained.
     #[link_name = "\u{1}_ZN3app5stage12get_stage_idEv"]
     pub fn stage_id() -> i32;
+    #[cfg(all(not(test), feature = "diagnostic"))]
     #[link_name = "\u{1}_ZN3app14sv_information15get_delta_frameEv"]
     pub fn frame_delta() -> f32;
+    #[cfg(all(not(test), feature = "diagnostic"))]
     #[link_name = "\u{1}_ZN3app14sv_information27get_remaining_time_as_frameEv"]
     pub fn remaining_match_frames() -> u32;
+    #[cfg(all(not(test), feature = "diagnostic"))]
     #[link_name = "\u{1}_ZN3app8ai_stage10is_gimmickEv"]
     pub fn stage_gimmick() -> bool;
+    #[cfg(all(not(test), feature = "diagnostic"))]
     #[link_name = "\u{1}_ZN3app8ai_stage8scroll_xEv"]
     pub fn stage_scroll_x() -> f32;
     #[link_name = "\u{1}_ZN3app8lua_bind36FighterInformation__stock_count_implEPNS_18FighterInformationE"]

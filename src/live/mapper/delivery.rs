@@ -12,6 +12,32 @@ struct GrabDelivery {
     eligible: bool,
 }
 
+#[derive(Clone, Copy)]
+struct ReactionDelivery {
+    generation: u64,
+    buttons: u32,
+    left: Option<[f32; 2]>,
+    right: Option<[f32; 2]>,
+}
+
+impl ReactionDelivery {
+    fn delivered(self, mapped: &MappedInputs) -> bool {
+        use kirby_assist_core::shared::native_input::*;
+        let gameplay = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_CATCH
+            | MAPPED_JUMP | MAPPED_JUMP_MINI | MAPPED_GUARD | MAPPED_GUARD_HOLD
+            | MAPPED_TAUNT_UP | MAPPED_TAUNT_DOWN | MAPPED_TAUNT_SIDES;
+        let moved = |requested: Option<[f32; 2]>, actual: [i8; 2]| {
+            requested.is_some_and(|r| r.into_iter().zip(actual).any(|(wanted, got)| {
+                wanted.is_finite() && wanted != 0. && got != 0
+                    && wanted.signum() == (got as f32).signum()
+            }))
+        };
+        self.buttons != 0 && mapped.buttons & gameplay != 0
+            || moved(self.left, [mapped.left_x, mapped.left_y])
+            || moved(self.right, [mapped.right_x, mapped.right_y])
+    }
+}
+
 /// Describes what the final controller report can acknowledge after mapping.
 #[derive(Clone, Copy, Default)]
 pub(super) struct MapperDeliveryFeedback {
@@ -22,6 +48,7 @@ pub(super) struct MapperDeliveryFeedback {
     /// Reflector attempts are polled even when their raw Special was suppressed.
     reflector_tick: Option<i64>,
     grab_handoff: Option<GrabDelivery>,
+    reaction: Option<ReactionDelivery>,
     /// Whether the native mapper applied a tech action.
     pub(super) tech_applied: bool,
 }
@@ -88,6 +115,11 @@ fn record_mapped_delivery(
     mapped: &MappedInputs,
     feedback: MapperDeliveryFeedback,
 ) -> Option<(ExpectedAction, bool)> {
+    if let Some(reaction) = feedback.reaction {
+        if let Some(engine) = state.combat.reactions.policy_mut() {
+            engine.acknowledge_delivery(reaction.generation, feedback.tick, reaction.delivered(mapped));
+        }
+    }
     let guard = mapped.buttons
         & (kirby_assist_core::shared::native_input::MAPPED_GUARD
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
@@ -201,6 +233,18 @@ pub(super) fn plan_delivery_feedback(
     feedback.reflector_tick = receipts.reflect.then_some(tick);
     feedback.tick = tick;
     feedback.receipts = receipts.with_raw_delivery(grab_delivered, b_delivered);
+    feedback.reaction = if winner == Some(Owner::RollRead) {
+        state.combat.reactions.policy_mut().and_then(|engine| {
+            let right = engine.right_stick();
+            let generation = engine.prepare_delivery(tick)?;
+            Some(ReactionDelivery {
+                generation,
+                buttons: submitted & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS,
+                left: selected.stick.map(|_| manual.stick),
+                right,
+            })
+        })
+    } else { None };
     modified
 }
 pub(in crate::live) struct DeliveryReceipt {
@@ -211,6 +255,8 @@ pub(in crate::live) struct DeliveryReceipt {
     mapped: MappedInputs,
     feedback: MapperDeliveryFeedback,
     decision: Option<kirby_assist_core::shared::reliability::DecisionRecord>,
+    abandoned: bool,
+    unknown_output: bool,
 }
 
 // Only the serialized mapper callback produces and drains receipts.
@@ -219,7 +265,30 @@ static PENDING: std::sync::Mutex<Option<DeliveryReceipt>> = std::sync::Mutex::ne
 pub(super) type DeliverySlot = std::sync::MutexGuard<'static, Option<DeliveryReceipt>>;
 
 pub(super) fn flush_delivery() -> Option<DeliverySlot> {
-    runtime::drain_delivery(&PENDING, &STATE, |state, receipt| {
+    runtime::drain_delivery(&PENDING, &STATE, |state, mut receipt| {
+        // A frame callback can publish a newer snapshot while this receipt waits
+        // for STATE. Its original report still consumed the matching acquisition.
+        if receipt.publication.is_some_and(|(_, tick, object)| {
+            tick == receipt.feedback.tick
+                && state.session_route.session.accepts(receipt.ticket)
+                && state.session_route.mapping_index == Some(receipt.index)
+                && state.session_route.associated_object == Some(object)
+                && state.session_route.observed_object == Some(object)
+        }) {
+            if let Some(reaction) = receipt.feedback.reaction.take() {
+                if let Some(engine) = state.combat.reactions.policy_mut() {
+                    if receipt.abandoned {
+                        engine.abandon_delivery(reaction.generation, receipt.feedback.tick);
+                    } else {
+                        engine.acknowledge_delivery(reaction.generation, receipt.feedback.tick,
+                            receipt.unknown_output || reaction.delivered(&receipt.mapped));
+                    }
+                }
+            }
+        }
+        if receipt.abandoned || receipt.unknown_output {
+            return;
+        }
         if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
             || state.delivery.evaluated_snapshot != receipt.snapshot
         {
@@ -242,6 +311,31 @@ pub(super) fn flush_delivery() -> Option<DeliverySlot> {
     })
 }
 
+/// Queue a never-submitted reaction report using the already reserved slot.
+/// The next mapper poll drains it before evaluating any more proposals.
+pub(super) fn abandon_mapper_overlay(
+    index: i32,
+    ticket: SessionTicket,
+    preparation: &MapperPreparation,
+    mut slot: DeliverySlot,
+) {
+    if preparation.feedback.reaction.is_some() {
+        *slot = Some(DeliveryReceipt {
+            index,
+            ticket,
+            publication: preparation.publication,
+            snapshot: preparation.snapshot,
+            mapped: MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 },
+            feedback: preparation.feedback,
+            decision: None,
+            abandoned: true,
+            unknown_output: false,
+        });
+    }
+    drop(slot);
+    drop(flush_delivery());
+}
+
 /// Restore physical memory before submitting a read-only copy for acknowledgment.
 pub(super) unsafe fn finish_mapper_overlay(
     output: *const c_void,
@@ -254,17 +348,26 @@ pub(super) unsafe fn finish_mapper_overlay(
         return;
     };
     saved.restore();
-    if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
+    let unknown_output = output.is_null() || !output.cast::<MappedInputs>().is_aligned();
+    if unknown_output && preparation.feedback.reaction.is_none() {
         return;
     }
+    // The original mapper ran: missing output is not proof of non-delivery.
+    // Resolve the receipt conservatively instead of retaining a pending fence.
     *slot = Some(DeliveryReceipt {
         index,
         ticket: session_ticket,
         publication: preparation.publication,
         snapshot: preparation.snapshot,
-        mapped: controller::mapped_inputs(output),
+        mapped: if unknown_output {
+            MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 }
+        } else {
+            controller::mapped_inputs(output)
+        },
         feedback: preparation.feedback,
         decision: preparation.decision,
+        abandoned: false,
+        unknown_output,
     });
     drop(slot);
     drop(flush_delivery());
@@ -274,6 +377,26 @@ pub(super) unsafe fn finish_mapper_overlay(
 mod tests {
     use super::*;
     use kirby_assist_core::shared::native_input::*;
+
+    #[test]
+    fn reaction_delivery_counts_partial_movement_and_remapped_buttons_not_neutral_ownership() {
+        let mut mapped = MappedInputs { buttons: 0, left_x: 0, left_y: 0,
+            right_x: 0, right_y: 0 };
+        let neutral = ReactionDelivery { generation: 1, buttons: 0,
+            left: Some([0.; 2]), right: Some([0.; 2]) };
+        assert!(!neutral.delivered(&mapped));
+        mapped.buttons = MAPPED_GUARD;
+        assert!(!neutral.delivered(&mapped));
+        assert!(ReactionDelivery { buttons: MAPPER_A, ..neutral }.delivered(&mapped));
+        mapped.buttons = 0;
+        mapped.left_x = 1;
+        let walk = ReactionDelivery { left: Some([0.8, 0.]), ..neutral };
+        assert!(walk.delivered(&mapped));
+        mapped.left_x = -1;
+        assert!(!walk.delivered(&mapped));
+        mapped.right_y = -1;
+        assert!(ReactionDelivery { right: Some([0., -0.8]), ..neutral }.delivered(&mapped));
+    }
 
     #[test]
     fn held_mapped_guard_does_not_restart_the_human_tech_lockout() {

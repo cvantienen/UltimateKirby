@@ -165,6 +165,12 @@ fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() 
 #[test]
 fn duplicate_delivery_poll_preserves_guard_until_native_progress() {
     use kirby_assist_core::policies::spot_dodge::{delivery_lookahead, Runtime};
+    for invalid in [f32::NAN, f32::INFINITY, -1., 9.] {
+        let horizon = delivery_lookahead(invalid, 6);
+        assert_eq!(SpotDodge::default().sample_with_lookahead(
+            true, context(0.), roster(target()), horizon,
+        ).owned, 0);
+    }
     assert_eq!(delivery_lookahead(5., 2), 7.);
     assert_eq!(delivery_lookahead(6., 12), 8.);
     let mut runtime = Runtime::new();

@@ -1,4 +1,4 @@
-//! Intercept predicted approaches and walk away from pressure on supported ground.
+//! Intercept approaches and maintain tip range with supported walk inputs.
 use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status;
@@ -9,6 +9,7 @@ use crate::shared::observations::gameplay::Opponent;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {
+    pub tilt_stick: bool,
     pub poke: u8,
     pub aerial: u8,
     pub fighter_kind: i32,
@@ -17,7 +18,7 @@ pub struct Config {
 }
 impl Config {
     pub(crate) const BASE: Self = Self {
-        poke: 0, aerial: 0, fighter_kind: -1,
+        tilt_stick: true, poke: 0, aerial: 0, fighter_kind: -1,
         engagement_range: 20., engagement_height: 12.,
     };
 }
@@ -56,8 +57,22 @@ impl Runtime {
     }
     pub fn output(&self) -> Output { self.output }
     pub fn evaluate(&mut self, tick: i64, config: Config, context: GameplayContext, target: Option<Opponent>) {
+        // Held spacing reserves neutral too, but never buffers inputs through
+        // native recovery, hitstop, capture or unavailable air transitions.
+        let eligible = valid_context(config, context)
+            && config.engagement_range > 0.
+            && !context.stopped
+            && input_available(config.fighter_kind, context.status, context.situation, None)
+            && (context.can_control && crate::manual_controls::turbo_movement_allowed(
+                context.status, context.situation, context.stopped,
+            ) || context.situation == situation::AIR && context.can_air_attack);
         self.output = self.policy.get_or_insert_with(Default::default)
             .sample(tick, true, config, context, target);
+        if eligible {
+            self.output.controller.stick.get_or_insert([0.; 2]);
+        } else {
+            self.suspend_for_manual();
+        }
     }
     /// Discard proposals without forgetting a mapped attack's release obligation.
     pub fn suspend_for_manual(&mut self) {
@@ -156,22 +171,27 @@ impl Spacing {
                 self.press_clock = Some((tick, clock));
             }
             self.aim = target.map(|enemy| (enemy.id, c.situation, direction));
+            // Use the same tilt axis as the sequence timing resolver when
+            // the C-stick is mapped to smash. Keep aerial direction independent.
+            let left_tilt = c.situation == situation::GROUND && !config.tilt_stick;
+            let mut controller = release_output().controller;
+            controller.requested = MAPPER_A;
+            if left_tilt {
+                controller.owned |= crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
+                controller.stick = Some(direction.map(|axis| axis * 0.6));
+            } else if c.situation == situation::GROUND && c.walk_stick.is_some() {
+                controller.stick = Some([0.; 2]);
+            }
             Output {
-                controller: ControllerOutput {
-                    requested: MAPPER_A,
-                    owned: MAPPER_A | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS,
-                    stick: (c.situation == situation::GROUND && c.walk_stick.is_some()).then_some([0.; 2]),
-                    ..ControllerOutput::NONE
-                },
-                right_stick: direction,
+                controller,
+                right_stick: if left_tilt { [0.; 2] } else { direction },
                 attack: true,
-                ..Output::default()
             }
         } else {
             let mut output = if releasing { release_output() } else { Output::default() };
             // Releasing A or waiting for the attack receipt blocks another
             // poke, but the left stick can still retreat on supported ground.
-            if let Some(stick) = target.and_then(|enemy| retreat(config, c, enemy)) {
+            if let Some(stick) = target.and_then(|enemy| adjust_spacing(config, c, enemy)) {
                 output.controller.stick = Some(stick);
                 output.controller.owned |= crate::shared::native_input::MAPPER_LEFT_STICK_HORIZONTAL;
             }
@@ -181,6 +201,15 @@ impl Spacing {
     }
 }
 
+// Stay outside estimated enemy reach when possible. Against longer weapons
+// keep a narrow tip window instead of making every neutral poke impossible.
+fn tip(config: Config, c: GameplayContext) -> f32 {
+    let minimum = config.engagement_range * 0.8;
+    c.spacing_reach.map_or(minimum, |reach| {
+        minimum.max((reach + 1.).min(config.engagement_range * 0.95))
+    })
+}
+
 pub fn in_retreat_range(config: Config, c: GameplayContext, enemy: Opponent) -> bool {
     let reach = c.spacing_reach.unwrap_or(config.engagement_range);
     c.situation == situation::GROUND && c.can_control && !c.stopped
@@ -188,22 +217,70 @@ pub fn in_retreat_range(config: Config, c: GameplayContext, enemy: Opponent) -> 
         && valid_target(&enemy)
         && prediction_known(c, enemy) && reach.is_finite() && reach > 0.
         && proximity_entry(c, enemy, c.input_delay + 4.,
-            [(reach + 1.).max(poke_distance(config)), config.engagement_height]).is_some()
+            [(reach + 1.).max(tip(config, c)), config.engagement_height]).is_some()
 }
 
-// Never stop retreating short of the distance where neutral pokes become eligible.
-fn poke_distance(config: Config) -> f32 {
-    config.engagement_range * 0.8
+fn open_neutral(enemy: Opponent) -> bool {
+    (crate::policies::reaction_rules::automatic_start_status(enemy.status)
+        || crate::fighters::native_states::jump_or_fall(enemy.status))
+        && enemy.vulnerable && enemy.vulnerable_in == Some(0.)
+        && enemy.attack_active == Some(false) && enemy.actionable_in == Some(0.)
 }
 
-fn retreat(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
-    let walk = c.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)?;
-    let away = -side(c, enemy);
-    if !in_retreat_range(config, c, enemy) || !c.safe_ground[usize::from(away > 0.)]
-        || !away.is_finite() || away.abs() != 1. {
+fn quiet_ground(c: GameplayContext, enemy: Opponent) -> bool {
+    enemy.situation == situation::GROUND && open_neutral(enemy) && !c.shield_threat
+        && !matches!(enemy.status, status::GUARD_ON..=status::GUARD_DAMAGE)
+}
+
+// Return signed direction and whether a short, minimum-speed step is enough.
+// The reader uses this same decision to gate native ground and walk queries.
+pub fn walk_adjustment(config: Config, c: GameplayContext, enemy: Opponent) -> Option<(f32, bool)> {
+    let toward = side(c, enemy);
+    if toward.abs() != 1. { return None; }
+    let gap = (enemy.position[0] - c.position[0]).abs();
+    let range = config.engagement_range;
+    let step = range * 0.1;
+    if in_retreat_range(config, c, enemy) {
+        if quiet_ground(c, enemy) && (enemy.velocity[0] - c.velocity[0]) * toward >= 0. {
+            let distance = tip(config, c);
+            let future = projected_offset(c, enemy, c.input_delay + 1.)?[0] * toward;
+            if future >= distance { return None; }
+            return Some((-toward, distance - gap <= step));
+        }
+        return Some((-toward, false));
+    }
+    // Correct a small overshoot, never chase a retreating or armed opponent.
+    let reach = c.spacing_reach?;
+    let forward = ready(c, [toward, 0.]);
+    let low = toward * c.facing > 0. && ready(c, [0., -1.]);
+    let can_poke = match config.poke {
+        0 => forward || low,
+        1 => forward,
+        2 => low,
+        _ => false,
+    };
+    if !can_poke || c.situation != situation::GROUND || !c.can_control || c.stopped
+        || !matches!(c.status, status::WAIT | status::WALK | status::WALK_BRAKE | status::TURN)
+        || !valid_target(&enemy) || !prediction_known(c, enemy) || !quiet_ground(c, enemy)
+        || !(reach > 0. && reach + 1. < range)
+        || !(gap > range && gap <= range + step * 2.)
+        || enemy.velocity[0] * toward > 0.
+    {
         return None;
     }
-    Some([away * walk, 0.])
+    let [x, y] = projected_offset(c, enemy, c.input_delay + 2.)?;
+    let height = if config.poke == 2 || !forward {
+        config.engagement_height.min(4.)
+    } else {
+        config.engagement_height
+    };
+    (x * toward > range && y.abs() <= height).then_some((toward, true))
+}
+
+fn adjust_spacing(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
+    let walk = c.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)?;
+    let (direction, _) = walk_adjustment(config, c, enemy)?;
+    c.safe_ground[usize::from(direction > 0.)].then_some([direction * walk, 0.])
 }
 
 fn release_output() -> Output {
@@ -352,26 +429,22 @@ fn attack_contact(
     {
         return None;
     }
-    let neutral = crate::policies::reaction_rules::automatic_start_status(enemy.status)
-        || crate::fighters::native_states::jump_or_fall(enemy.status);
-    let wall_out = neutral && enemy.vulnerable_in == Some(0.)
-        && enemy.attack_active == Some(false)
-        && enemy.actionable_in == Some(0.);
+    let wall_out = open_neutral(enemy);
     // Intercept a closing opponent or poke at the edge of our range.
     // Walk out of close neutral instead of repeatedly trading at point blank.
     if wall_out && c.situation == situation::GROUND && enemy.situation == situation::GROUND {
         let closing = (enemy.velocity[0] - c.velocity[0]) * side(c, enemy) < 0.;
-        let at_tip = (enemy.position[0] - c.position[0]).abs() >= poke_distance(config);
+        let at_tip = (enemy.position[0] - c.position[0]).abs() >= tip(config, c);
         // A checked retreat path can end at a ledge. Prefer a reachable
         // poke there, still requiring vulnerability, timing and native readiness.
         let cornered = c.walk_stick.is_some_and(|walk| walk > 0. && walk < 1.)
             && !c.safe_ground[usize::from(side(c, enemy) < 0.)];
-        if !closing && ((!at_tip && !cornered) || enemy.velocity[0] * side(c, enemy) > 0.) {
+        if !cornered && !at_tip && (!closing || c.walk_stick.is_some()) {
             return None;
         }
     }
     let mut bounds = attack_bounds(config, c.situation, direction);
-    if c.situation == situation::GROUND && config.poke == 2 {
+    if c.situation == situation::GROUND && direction[1] < 0. {
         // A down tilt cannot turn behind us or cover an overhead target.
         if side(c, enemy) * c.facing < 0. { return None; }
         bounds[0][usize::from(c.facing < 0.)] = 0.;

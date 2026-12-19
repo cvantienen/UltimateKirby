@@ -12,9 +12,17 @@ pub const LOOKAHEAD: f32 = 6.0;
 /// The configured forecast includes the player's startup allowance.
 /// Shift it only for the known controller delay, within the trusted horizon.
 pub fn delivery_lookahead(frames: f32, delay: u8) -> f32 {
+    // Never turn NaN into the maximum horizon via f32::min, or let
+    // controller delay make an invalid configuration look valid.
+    if !valid_lookahead(frames) { return frames; }
     (frames + f32::from(delay)).min(fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES)
 }
-/// `ESCAPE` is a configuration value used by the Smash runtime.
+
+fn valid_lookahead(frames: f32) -> bool {
+    (fighter_tuning::MIN_GRAB_DODGE_LOOKAHEAD_FRAMES
+        ..=fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES).contains(&frames)
+}
+
 pub const ESCAPE: i32 = crate::fighters::native_states::ESCAPE;
 /// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy)]
@@ -248,11 +256,7 @@ pub fn contact_with_shape(
     {
         return None;
     }
-    if !lookahead.is_finite()
-        || !(fighter_tuning::MIN_GRAB_DODGE_LOOKAHEAD_FRAMES
-            ..=fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES)
-            .contains(&lookahead)
-    {
+    if !valid_lookahead(lookahead) {
         return None;
     }
     if !is_grab_target(t)

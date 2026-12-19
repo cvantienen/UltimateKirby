@@ -683,6 +683,51 @@ fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
 }
 
 #[test]
+fn cleanup_only_tuning_save_commits_retired_key_removal_once() {
+    let directory = Directory::new();
+    let path = directory.0.join("yoshi.toml");
+    let temp = directory.0.join("temp");
+    let backup = directory.0.join("backup");
+    let source = format!("{SOURCE}\n[yoshi.settings]\nauto_spacing_bait_interval=10\nauto_walk_spacing_percent=49\nauto_spacing_poke=2\nfuture={{value=7}}\n");
+    let original = Catalog::parse_toml(&source).unwrap();
+    let tuning = original.tuning[&5];
+    fs::write(&path, &source).unwrap();
+
+    let (catalog, changed) = write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap();
+    assert!(changed);
+    assert_eq!(catalog, original);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), source);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("auto_spacing_bait_interval"));
+    assert!(!saved.contains("auto_walk_spacing_percent"));
+    let document: toml::Value = saved.parse().unwrap();
+    assert_eq!(document["yoshi"]["settings"]["future"]["value"].as_integer(), Some(7));
+    assert!(!temp.exists());
+    assert!(!recovery_path(&path).exists());
+
+    assert!(!write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap().1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), source);
+    assert!(!temp.exists());
+}
+
+#[test]
+fn formatting_only_commit_preserves_original_and_backup() {
+    let directory = Directory::new();
+    let path = directory.0.join("yoshi.toml");
+    let temp = directory.0.join("temp");
+    let backup = directory.0.join("backup");
+    fs::write(&path, SOURCE).unwrap();
+    fs::write(&backup, "previous backup").unwrap();
+    let updated = toml::to_string(&SOURCE.parse::<toml::Value>().unwrap()).unwrap();
+    assert_ne!(updated, SOURCE);
+    assert!(!commit_paths(&path, &temp, &backup, SOURCE, &updated).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "previous backup");
+    assert!(!temp.exists());
+}
+
+#[test]
 fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() {
     let directory = Directory::new();
     let path = directory.0.join("yoshi.toml");

@@ -85,7 +85,7 @@ fn mapped_attack_requires_a_release_and_native_progress_before_rearming() {
     runtime.evaluate(2, config(), context(), None);
     assert!(!runtime.output().attack);
     assert_ne!(runtime.output().controller.owned & MAPPER_A, 0);
-    assert_eq!(runtime.output().controller.stick, None);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
     runtime.acknowledge(2, 0);
     runtime.evaluate(3, config(), context(), Some(enemy()));
     assert!(!runtime.output().attack);
@@ -101,7 +101,73 @@ fn manual_suspension_retains_only_delivered_release_work() {
     runtime.suspend_for_manual();
     runtime.evaluate(2, config(), context(), None);
     assert_ne!(runtime.output().controller.owned & MAPPER_A, 0);
-    assert_eq!(runtime.output().controller.stick, None);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+}
+
+#[test]
+fn held_runtime_neutral_and_walk_packets_replace_manual_actions() {
+    use crate::manual_controls::ManualOverlay;
+    use crate::shared::controller::action_owner::Owner;
+    use crate::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_X,
+        MAPPER_LEFT_STICK_RIGHT, MAPPER_RIGHT_STICK_UP};
+    let mut runtime = Runtime::new();
+    let c = GameplayContext { walk_stick: Some(0.3), safe_ground: [true; 2], ..context() };
+    for (tick, target, stick) in [(1, None, [0.; 2]),
+        (2, Some(Opponent { position: [8., 0.], velocity: [0.; 2], ..enemy() }), [-0.3, 0.])] {
+        runtime.evaluate(tick, config(), c, target);
+        let mut selected = runtime.output().controller;
+        assert_eq!(selected.stick, Some(stick));
+        selected.owned |= crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+        let physical = MAPPER_A | MAPPER_B | MAPPER_R | MAPPER_X
+            | MAPPER_LEFT_STICK_RIGHT | MAPPER_RIGHT_STICK_UP;
+        let report = ManualOverlay::default().apply_for_owner(
+            Some(Owner::Spacing), ButtonTrace { held: physical, ..Default::default() },
+            [1., 1.], crate::shared::native_input::sequence_flick_consumption(selected.owned, true), selected,
+        );
+        assert_eq!(report.stick, stick);
+        assert_eq!(report.buttons.held & physical, 0);
+    }
+}
+
+#[test]
+fn held_runtime_reserves_neutral_only_while_native_inputs_are_available() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(1, config(), context(), None);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+    for (tick, c) in [
+        GameplayContext { stopped: true, ..context() },
+        GameplayContext { status: status::ATTACK, can_control: false, ..context() },
+        GameplayContext { status: status::JUMP_SQUAT, ..context() },
+        GameplayContext { status: status::CAPTURE_WAIT, ..context() },
+        GameplayContext { situation: situation::AIR, status: status::FALL, can_air_attack: false, ..context() },
+        GameplayContext { gameplay: false, ..context() },
+    ].into_iter().enumerate() {
+        runtime.evaluate(tick as i64 + 2, config(), c, None);
+        assert_eq!(runtime.output(), Output::default());
+    }
+    runtime.evaluate(10, config(), context(), None);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+    runtime.evaluate(11, Config { engagement_range: 0., ..config() }, context(), None);
+    assert_eq!(runtime.output(), Output::default());
+}
+
+#[test]
+fn native_attack_recovery_relinquishes_takeover_without_forgetting_mapped_release() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(1, config(), context(), Some(enemy()));
+    assert!(runtime.output().attack);
+    runtime.acknowledge(1, MAPPED_ATTACK);
+    runtime.evaluate(2, config(), GameplayContext {
+        status: status::ATTACK, can_control: false, ..context()
+    }, Some(enemy()));
+    assert_eq!(runtime.output(), Output::default());
+    runtime.evaluate(3, config(), context(), Some(enemy()));
+    assert!(!runtime.output().attack);
+    assert_ne!(runtime.output().controller.owned & MAPPER_A, 0);
+    assert_eq!(runtime.output().controller.requested & MAPPER_A, 0);
+    runtime.acknowledge(3, 0);
+    runtime.evaluate(4, config(), GameplayContext { motion_frame: 2., ..context() }, Some(enemy()));
+    assert!(runtime.output().attack);
 }
 
 #[test]
@@ -135,7 +201,7 @@ fn selected_attack_never_falls_back_when_its_transition_is_unavailable() {
 }
 
 #[test]
-fn attack_and_release_reports_preserve_the_players_left_stick() {
+fn held_runtime_attack_and_release_reports_neutralize_the_players_left_stick() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
     use crate::shared::native_input::ButtonTrace;
     let mut runtime = Runtime::new();
@@ -150,8 +216,8 @@ fn attack_and_release_reports_preserve_the_players_left_stick() {
         let output = runtime.output().controller;
         let report = overlay.apply_controls(ButtonTrace::default(), physical,
             TurboOutput { stick: output.stick }, 0, output.requested, output.owned);
-        assert_eq!(report.stick, physical);
-        assert_eq!(report.owned_buttons & MAPPER_LEFT_STICK_DIRECTIONS, 0);
+        assert_eq!(report.stick, [0.; 2]);
+        assert_eq!(report.owned_buttons & MAPPER_LEFT_STICK_DIRECTIONS, MAPPER_LEFT_STICK_DIRECTIONS);
     }
 }
 
@@ -213,5 +279,78 @@ fn pressure_during_ground_movement_can_steer_away_and_release_attack() {
             assert_ne!(out.controller.owned & MAPPER_A, 0);
             policy.mapped(2);
         }
+    }
+}
+
+#[test]
+fn spacing_corrects_small_overshoots_only_with_safe_reach_and_ground() {
+    for sign in [-1., 1.] {
+        let c = GameplayContext { spacing_reach: Some(15.), walk_stick: Some(0.3),
+            safe_ground: [true; 2], ..context() };
+        let target = Opponent { position: [sign * 21., 0.], velocity: [0.; 2], ..enemy() };
+        let sample = |c, enemy| Spacing::default().sample(1, true, config(), c, Some(enemy));
+        assert_eq!(sample(c, target).controller.stick, Some([sign * 0.3, 0.]));
+        for blocked in [
+            GameplayContext { safe_ground: [false; 2], ..c },
+            GameplayContext { spacing_reach: Some(22.), ..c },
+            GameplayContext { shield_threat: true, ..c },
+            GameplayContext { velocity: [sign, 0.], ..c },
+        ] {
+            assert_ne!(sample(blocked, target).controller.stick, Some([sign * 0.3, 0.]));
+        }
+        for unsafe_target in [
+            Opponent { attack_active: Some(true), ..target },
+            Opponent { actionable_in: None, ..target },
+            Opponent { position: [sign * 30., 0.], ..target },
+            Opponent { velocity: [sign, 0.], ..target },
+        ] {
+            assert_eq!(sample(c, unsafe_target), Output::default());
+        }
+    }
+}
+
+#[test]
+fn spacing_steps_out_then_repeats_tip_attacks_on_fresh_native_frames() {
+    let c = GameplayContext { spacing_reach: Some(17.), walk_stick: Some(0.3),
+        safe_ground: [true; 2], ..context() };
+    let near = Opponent { position: [17., 0.], velocity: [0.; 2], ..enemy() };
+    assert_eq!(walk_adjustment(config(), c, near), Some((-1., true)));
+    let mut spacing = Spacing::default();
+    assert_eq!(spacing.sample(1, true, config(), c, Some(near)).controller.stick, Some([-0.3, 0.]));
+    let tip = Opponent { position: [18., 0.], ..near };
+    for tick in 2..10 {
+        let frame = GameplayContext { motion_frame: tick as f32, ..c };
+        let out = spacing.sample(tick, true, config(), frame, Some(tip));
+        assert_eq!(out.attack, tick % 2 == 0);
+        assert_ne!(out.controller.owned & MAPPER_A, 0);
+        assert_ne!(out.controller.stick, Some([-0.3, 0.]));
+        spacing.mapped(tick);
+    }
+}
+
+#[test]
+fn automatic_down_tilt_rejects_rear_and_high_recovery_targets() {
+    for position in [[-5., 0.], [5., 6.]] {
+        let target = Opponent { position, status: status::ATTACK_LW3, velocity: [0.; 2],
+            actionable_in: Some(40.), ..enemy() };
+        assert!(attack_contact(config(), context(), target, [0., -1.]).is_none());
+    }
+}
+
+#[test]
+fn non_tilt_c_stick_uses_analog_attack_then_releases() {
+    for (poke, axis) in [(1, [0.6, 0.]), (2, [0., -0.6]), (3, [0., 0.6])] {
+        let mut spacing = Spacing::default();
+        let cfg = Config { tilt_stick: false, poke, ..config() };
+        let target = Opponent { status: status::ATTACK_LW3, position: [6., 0.],
+            velocity: [0.; 2], actionable_in: Some(40.), ..enemy() };
+        let out = spacing.sample(1, true, cfg, context(), Some(target));
+        assert_eq!(out.controller.requested, MAPPER_A);
+        assert_eq!(out.controller.stick, Some(axis));
+        assert_eq!(out.right_stick, [0.; 2]);
+        spacing.mapped(1);
+        let release = spacing.sample(2, true, cfg, context(), None);
+        assert_eq!(release.controller.requested, 0);
+        assert_eq!(release.controller.stick, None);
     }
 }

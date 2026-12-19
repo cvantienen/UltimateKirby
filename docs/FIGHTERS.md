@@ -2,6 +2,12 @@
 
 Use the exact profile key in the roster when naming a fighter TOML file or section. For example, `fighters/kirby.toml` can contain `[kirby.settings]` and `[kirby.neutral.practice]`. A registered profile can use shared assistance and supplied recipes. Character-specific adapters have their own eligibility. [Configure a fighter](SETTINGS_REFERENCE.md#fighter-overrides)
 
+## Automatic response timing
+
+The supplied files have one recipe for each of six automatic events. The startup test exercises a ready grounded fighter facing a target. A missing timing entry blocks admission even if the recipe parses. Check [development commands](DEVELOPMENT.md#verification) after editing.
+
+Post-shieldstun grab startup uses the fighter chart. The Trainer entries use [Squirtle](https://ultimateframedata.com/pt_squirtle) at 10 frames, [Ivysaur](https://ultimateframedata.com/ivysaur) at 17 and [Charizard](https://ultimateframedata.com/pt_charizard) at 12. For simultaneous neutral or vertical jump attacks missing from the ranked out-of-shield list, the estimator adds the [three-frame jump squat](https://ultimateframedata.com/pt_charizard) to the first known active frame. This estimate does not apply to split jump inputs.
+
 ## Downloads
 
 | Reference | Contents |

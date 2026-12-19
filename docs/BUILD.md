@@ -10,9 +10,11 @@ Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static
 | Build and package Standard | `python3 tools/release/build.py` |
 | Build and package Diagnostic | `python3 tools/release/build.py --diagnostic` |
 
-The release NRO is `target/aarch64-skyline-switch/release/libkirby_assist.nro`. The packager also emits the corresponding release ZIP and build directory. Keep the root Cargo version and matching package metadata together. Packaging validates the NRO and bundles documentation. Config validation and transfer are separate steps.
+The Standard release NRO is `target/aarch64-skyline-switch/release/libkirby_assist.nro`; Diagnostic uses `target/diagnostic/aarch64-skyline-switch/release/libkirby_assist.nro`. The packager publishes the selected mode under `Latestbuild-<version>/Standard/` or `Diagnostic/` beside the project, with a flat NRO, installation instructions, release summary, validation metadata, and semantically validated local configuration. It does not create a release ZIP or bundle the documentation. By default, it also replaces one external source ZIP; `--no-backup` skips that backup. Source backups omit private configuration and canonical data, so restoring one alone does not provide a self-contained rebuild. Keep the root Cargo version and matching package metadata together. Configuration transfer remains an explicit separate operation.
 
 ## Diagnostic build
+
+Guarded hurtbox/grab readers and additional collision diagnostics are compiled only with the `diagnostic` feature; Standard retains baseline battle recording without those optional native reads.
 
 Standard enables all five system gates and follows the normal feature settings. Diagnostic defaults the gates below to `false`. Enable one at a time and fully restart Smash between trials. Test ATTACK tracking last.
 

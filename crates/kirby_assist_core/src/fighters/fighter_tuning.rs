@@ -180,6 +180,7 @@ impl Tuning {
     pub fn auto_spacing(&self, kind: i32) -> crate::policies::auto_spacing::Config {
         use crate::policies::auto_spacing::Config;
         Config {
+            tilt_stick: Config::BASE.tilt_stick,
             poke: self.get(AUTO_SPACING_POKE) as u8,
             aerial: self.get(AUTO_SPACING_AERIAL) as u8,
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),

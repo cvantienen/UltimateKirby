@@ -145,7 +145,11 @@ fn shield_grab_acquisition_checks_copied_native_opponent_situation() {
             let sequence = recipe("auto_shield_grab", 20., 24., &format!("check:{predicate}:0,input:r:0:0:4"));
             let c = own(kind, status::GUARD, 0.);
             let mut target = targets(native_status, 8., 0.);
-            target[0].as_mut().unwrap().situation = native_situation;
+            let enemy = target[0].as_mut().unwrap();
+            enemy.situation = native_situation;
+            if native_situation == situation::AIR {
+                enemy.air_physics = kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5);
+            }
             let output = OutOfShield::new().sample_automatic_configured(
                 true, c, lc(c), target, None, true, 20., Some(12.), settings(kind),
                 AutomaticConfig { shield_grab: Some(&sequence), backup: None },

@@ -126,6 +126,7 @@ fn timing_resolver_aerials_use_current_situation_and_facing() {
         target[0].as_mut().unwrap().vulnerable_in = Some(0.);
         target[0].as_mut().unwrap().actionable_in = Some(startup + 1.);
         let c = GameplayContext { can_air_attack: true, facing,
+            air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5),
             situation: kirby_assist_core::fighters::native_states::situation::AIR,
             status: kirby_assist_core::fighters::native_states::status::FALL, ..context() };
         let output = Engine::default().sample_simple_ready(true, &rules,
@@ -187,6 +188,7 @@ fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
             target[0].as_mut().unwrap().vulnerable_in = Some(0.);
             target[0].as_mut().unwrap().actionable_in = Some(deadline);
             let c = GameplayContext { can_air_attack: true, facing,
+                air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5),
                 situation: kirby_assist_core::fighters::native_states::situation::AIR,
                 status: kirby_assist_core::fighters::native_states::status::FALL, ..context() };
             let out = Engine::default().sample_simple_ready(true, &rules,
