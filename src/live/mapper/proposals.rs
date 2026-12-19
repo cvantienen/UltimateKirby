@@ -316,7 +316,10 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         state.delivery.evaluated_tick,
         state.delivery.raw_tick,
     ) && state.delivery.evaluated_snapshot.is_some_and(|id| {
-        game::with_current(|sample, _| sample.identity()) == Some(id)
+        game::with_current(|sample, now| {
+            sample.identity() == id && sample.fighter(sample.local, now)
+                .is_some_and(|fighter| fighter.additional.readiness.stable())
+        }) == Some(true)
     }) && state
         .delivery
         .request_seen

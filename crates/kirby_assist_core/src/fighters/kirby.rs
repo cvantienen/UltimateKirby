@@ -2,11 +2,25 @@
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::observations::gameplay::ControllerOutput;
 
+/// Kirby prefers a contacting down tilt over a forward tilt in grounded spacing.
+pub fn prefers_low_spacing(kind: i32) -> bool {
+    kind == crate::fighters::fighter_kinds::KIRBY
+}
+
 pub fn supports_fair_followup(kind: i32) -> bool {
     crate::shared::controller::fighter_capabilities::supports(
         kind,
         crate::shared::controller::fighter_capabilities::Capability::FairFollowup,
     )
+}
+
+/// Victim-side attacker attribution corroborates a fresh hit, not its exact recipient.
+pub fn trip_hit_confirmed(
+    hit_now: bool,
+    own_entry: i32,
+    attacker_entry: impl FnOnce() -> i32,
+) -> bool {
+    hit_now && (0..8).contains(&own_entry) && attacker_entry() == own_entry
 }
 
 pub fn supports_trip_followup(kind: i32) -> bool {

@@ -6,6 +6,7 @@
 //! expanding the selected fighter's runtime menu.
 //! Plain English: This module displays saved choices while keeping unused fighter
 //! data compact.
+use super::save;
 use imgui_api::bindings::*;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
 use kirby_assist_core::runtime::session::MenuPresence;
@@ -240,7 +241,10 @@ pub(super) fn clear() {
     finish_deferred_clear();
 }
 
-include!("publish.rs");
+#[path = "publish.rs"]
+mod publication;
+pub(super) use publication::{finish_deferred_clear, publish, publish_hud};
+use publication::{reclaim_retired_views, render_snapshot};
 
 
 /// Constructs an ImGui color from normalized RGBA components.
@@ -368,7 +372,9 @@ unsafe extern "C" fn draw() {
     draw_card(&view, display, menu_scale);
 }
 
-include!("presentation.rs");
+#[path = "presentation.rs"]
+mod presentation;
+use presentation::{draw_card, draw_master_toast, icon_label, section, MenuIcon};
 
 /// Registers the ImGui setup and draw callbacks when the feature is enabled.
 pub(super) fn install() {

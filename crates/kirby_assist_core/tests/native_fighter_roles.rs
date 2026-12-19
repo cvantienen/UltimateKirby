@@ -81,6 +81,7 @@ mod game {
             w.borrow_mut()
                 .entries
                 .get_mut(entry as usize)
+                .filter(|entry| entry.tag != u64::MAX)
                 .map_or(0, |e| (&mut **e as *mut Object) as u64)
         })
     }
@@ -142,7 +143,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
             .map_or(-1, |a| a.entry)
     })
 }
-#[path = "../../../src/game_reader/live/game_reads/fighter_roster.rs"]
+#[path = "../../../src/game_reader/reads/roster.rs"]
 mod roster;
 use roster as local_fighter;
 fn reset() {
@@ -238,13 +239,13 @@ fn missing_manager_entry_cannot_turn_three_fighters_into_a_duel() {
             let entry = w.entry(id, id != 1);
             w.actor(id, 6, entry, u32::MAX);
         }
-        w.actors[2].active = false;
+        w.entries[2].tag = u64::MAX;
     });
     let (survivors, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
     assert_eq!(survivors[..3], [Some(1), Some(2), None]);
     assert_eq!(missing, 1);
     assert!(unsafe { roster::fighter_ids() }.is_none());
-    WORLD.with(|w| w.borrow_mut().actors[2].active = true);
+    WORLD.with(|w| w.borrow_mut().entries[2].tag = 2);
     assert_eq!(unsafe { roster::fighter_ids().unwrap() }[..3], [Some(1), Some(2), Some(3)]);
 
     reset();

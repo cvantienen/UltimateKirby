@@ -35,7 +35,7 @@ fn shared_settings_templates_and_menu_use_structured_sections() {
     assert!(parse("[menu]\nscale='large'").is_err());
     assert!(with_appearance("[menu]\nscale='large'", Appearance::default()).is_ok());
     assert!(appearance("[menu]\nscale='large'").is_err());
-    assert!(appearance("[menu]\nshow_help='true'").is_err());
+    assert_eq!(appearance("[menu]\nshow_help='true'").unwrap(), Appearance::default());
 }
 
 #[test]
@@ -57,9 +57,8 @@ fn appearance_replacement_repairs_invalid_fields_and_preserves_other_sections() 
     let source = "[settings]\nauto_tech=true\n[menu]\nscale='large'\nshow_help='true'\nfuture={notes='keep',values=[1,2]}\n[template.defend]\nstart_delay=0\nactions='shield:4'\nfuture={nested=[3,4]}\n";
     assert!(parse(source).is_err());
     let (_, _, warnings) = parse_for_startup(source).unwrap();
-    assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].contains("safe appearance defaults"));
-    let replacement = Appearance { theme: 4, show_help: false, ..Appearance::default() };
+    assert!(warnings.iter().any(|warning| warning.contains("safe appearance defaults")));
+    let replacement = Appearance { theme: 4, ..Appearance::default() };
     let saved = with_appearance(source, replacement).unwrap();
     parse(&saved).unwrap();
     assert_eq!(appearance(&saved).unwrap(), replacement);
@@ -89,4 +88,32 @@ fn central_configuration_loads_settings_appearance_and_templates_together() {
     let source = "[settings]\nauto_tech=true\n[menu]\ntheme=2\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
     parse(source).unwrap();
     appearance(source).unwrap();
+}
+
+#[test]
+fn appearance_migrates_deprecated_help_and_repairs_unknown_scalar_preferences() {
+    let source = "[settings]\nauto_tech=true\n[menu]\nshow_help=false\nobsolete=true\nfuture={value=7}\n";
+    assert!(appearance(source).is_err());
+    let saved = with_appearance(source, Appearance::default()).unwrap();
+    assert_eq!(appearance(&saved).unwrap(), Appearance::default());
+    let document: Value = saved.parse().unwrap();
+    assert!(document["menu"].get("show_help").is_none());
+    assert!(document["menu"].get("obsolete").is_none());
+    assert_eq!(document["menu"]["future"]["value"].as_integer(), Some(7));
+    assert!(parse(&saved).unwrap().0.controls.auto_tech);
+    assert_eq!(appearance("[menu]\nshow_help=false\n").unwrap(), Appearance::default());
+}
+
+#[test]
+fn legacy_grab_button_is_validated_but_removed_by_explicit_preference_save() {
+    let source = "[settings]\nledge_grab_button='R'\nauto_tech=true\n";
+    let (config, _, warnings) = parse_for_startup(source).unwrap();
+    assert!(config.controls.auto_tech);
+    assert!(warnings.is_empty());
+    assert!(parse_for_startup("[menu]\nshow_help=false\n").unwrap().2.is_empty());
+    let saved = with_appearance(source, Appearance::default()).unwrap();
+    let value: Value = saved.parse().unwrap();
+    assert!(value["settings"].get("ledge_grab_button").is_none());
+    assert!(parse(&saved).unwrap().0.controls.auto_tech);
+    assert!(with_appearance("[settings]\nledge_grab_button='ZR'\n", Appearance::default()).is_err());
 }

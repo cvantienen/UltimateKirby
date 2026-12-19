@@ -222,6 +222,30 @@ mod publisher {
     }
 
     #[test]
+    fn full_retirement_queue_defers_publication_before_allocating() {
+        let _test = TEST.lock().unwrap();
+        reset_publication();
+        let profiles = profiles();
+        let p = profiles.profile(15).unwrap();
+        let mut menu = MenuSelection::new(&p.menu_options);
+        menu.menu_hidden = false;
+        assert!(publish(p, &menu, false));
+        let snapshot = VIEW.lock().unwrap().as_ref().unwrap().clone();
+        for slot in RETIRED_VIEWS.lock().unwrap().iter_mut() {
+            *slot = Some(snapshot.clone());
+        }
+        RENDER_HEAP_OPS.with(|count| count.set(0));
+        PUBLICATION_THREAD.with(|role| role.set(1));
+        let published = publish(p, &menu, false);
+        PUBLICATION_THREAD.with(|role| role.set(0));
+        assert!(!published);
+        assert_eq!(RENDER_HEAP_OPS.with(|count| count.get()), 0);
+        *RETIRED_VIEWS.lock().unwrap() = [const { None }; RETIRED_VIEW_CAPACITY];
+        drop(snapshot);
+        reset_publication();
+    }
+
+    #[test]
     fn hidden_mode_publication_does_not_wait_for_cached_menu_or_depend_on_l_hold() {
         let _test = TEST.lock().unwrap();
         use kirby_assist_core::config::button_bindings::Builtin;

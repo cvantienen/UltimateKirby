@@ -16,7 +16,7 @@ mod assist_handoff {
     //! Release-to-rearm for physical shield suppressed by an automatic punish.
     //! No timers, allocations, native queries or changes to requested assist inputs.
     use crate::fighters::native_states::{situation, status};
-    use crate::policies::ledge_trap::NativeAttempt;
+    use crate::shared::timing::NativeAttempt;
     use crate::shared::native_input::ButtonTrace;
     use crate::shared::observations::gameplay::GameplayContext;
 

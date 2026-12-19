@@ -62,8 +62,23 @@ pub struct BattleContext {
     pub dead_area: i32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NativeReadiness {
+    pub status_changing: Option<bool>,
+    pub next_status: Option<i32>,
+    pub previous_situation: Option<i32>,
+    pub motion_ended: Option<bool>,
+}
+
+impl NativeReadiness {
+    pub fn stable(self) -> bool {
+        self.status_changing == Some(false)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AdditionalFighterFacts {
+    pub readiness: NativeReadiness,
     pub shield: Option<ShieldHealth>,
     pub jumps: Option<JumpCounts>,
     /// Native down, left, right, and up contact flags; not predicted contacts.

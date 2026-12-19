@@ -534,7 +534,7 @@ fn recorder_diagnostics_distinguish_no_samples_recording_and_waiting_idle() {
 
 #[test]
 fn go_false_is_observed_before_empty_roster_rejects_phase() {
-    let source = include_str!("../../../src/game_reader/live/game_reads/observations/identity.rs");
+    let source = include_str!("../../../src/game_reader/reads/identity.rs");
     let phase = source.split("unsafe fn recording_active()").nth(1).unwrap()
         .split("unsafe fn fighter_stock_count").next().unwrap();
     assert!(phase.find("if !ready_go").unwrap() < phase.find("game::entry_count(manager)").unwrap());

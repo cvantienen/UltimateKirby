@@ -86,7 +86,7 @@ mod live {
             }
         }
     }
-    #[path = "../../../src/game_reader/live/survival/damage.rs"]
+    #[path = "../../../src/game_reader/adapters/damage.rs"]
     mod damage;
     use crate::game_reader::{Object, QUERIES};
     fn object() -> Object {

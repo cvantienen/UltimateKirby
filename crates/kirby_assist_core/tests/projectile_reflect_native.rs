@@ -299,10 +299,10 @@ mod attack_sources {
         })
     }
 }
-#[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
+#[path = "../../../src/game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
 
-#[path = "../../../src/game_reader/live/defense.rs"]
+#[path = "../../../src/game_reader/adapters/defense.rs"]
 mod defense;
 use defense::{counter, reflect};
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
@@ -561,7 +561,7 @@ fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
 }
 
 #[test]
-fn counter_accepts_live_geometry_or_verified_catalog_startup_but_rejects_unknown_facts() {
+fn counter_requires_live_geometry_and_rejects_root_startup_or_unknown_facts() {
     for scenario in 0..9 {
         let mut own = reset();
         counter_enemy(|e| match scenario {
@@ -597,7 +597,7 @@ fn counter_accepts_live_geometry_or_verified_catalog_startup_but_rejects_unknown
         .unwrap();
         assert_eq!(
             threat.is_some(),
-            matches!(scenario, 0 | 1 | 3),
+            matches!(scenario, 0 | 3),
             "scenario {scenario}: {threat:?}"
         );
     }

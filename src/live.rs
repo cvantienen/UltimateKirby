@@ -3,11 +3,11 @@
 //!
 //! Separate callbacks, with an explicit gameplay/loading fence:
 //! 1. The mapper records physical input for the selected local controller.
-//! 2. A live fighter command callback validates identity/readiness, reads native
-//!    observations and publishes copied input requests with a session ticket.
-//! 3. The mapper binds the selected physical controller to its actual slot,
-//!    refreshes a callback-discovered fighter, maps the overlay, then restores
-//!    physical inputs. Discovery never enumerates fighters from the mapper.
+//! 2. Fighter command callbacks publish scene presence and independent recorder
+//!    observations without changing the game's command flags.
+//! 3. The mapper captures a validated native snapshot, binds the selected local
+//!    controller, evaluates copied facts, maps the overlay, then restores physical
+//!    inputs. Status-changing or unavailable local observations authorize no assist.
 //!
 //! Extension points: add game observations in `observation::observe_fighter`,
 //! logical tools in the core, and verified button translations in

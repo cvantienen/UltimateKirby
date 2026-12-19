@@ -3,8 +3,8 @@ use super::{attack_sources, frame, hitboxes};
 
 pub(super) mod counter {
     //! Read-only bounded live-hit scans for held defense and configured counters.
-    //! Melee uses estimated contact geometry, not fighter-root distance. Projectile
-    //! contact admits universal defense; configured counters also use validated
+    //! Melee counter admission requires observed attack geometry, never a future
+    //! fighter-root startup estimate. Configured counters also use validated
     //! incoming projectile contact. Counter fighter admission remains separate from
     //! the shared contact solver: universal defense is not Lucina-only.
     use crate::game_reader as game;
@@ -16,7 +16,6 @@ pub(super) mod counter {
 
     #[derive(Default)]
     struct AttackScan {
-        active: bool,
         contact: Option<f32>,
     }
 
@@ -40,7 +39,6 @@ pub(super) mod counter {
         };
         let mut attacks = super::hitboxes::AttackScan::new(enemy);
         while let Some(attack) = attacks.next(budget) {
-            scan.active = true;
             let data = match attack {
                 super::hitboxes::ActiveAttack::Copied(data) => data,
                 super::hitboxes::ActiveAttack::Unavailable => continue,
@@ -162,7 +160,6 @@ pub(super) mod counter {
             .flatten();
         let team = reads.team(own);
         let mut best: Option<Threat> = None;
-        let mut estimated: Option<Threat> = None;
         // Bound expensive transforms/contact solves even in crowded multihit scenes.
         let mut geometry_budget = 64;
         let roster = reads
@@ -228,14 +225,6 @@ pub(super) mod counter {
             if let Some(in_frames) = scan.contact {
                 let attack = Threat { id, motion: enemy_motion, status: enemy_status, frame: enemy_frame, in_frames };
                 best = policy::prefer_incoming(config, best, attack);
-            } else if !stopped && !scan.active {
-                // Keep startup estimates available only if no live capsule threatens.
-                if let Some(attack) = policy::predicted_attack_with_air(geometry_config, origin, own_velocity,
-                    [reads.pos_x(enemy), reads.pos_y(enemy), game::pos_z(enemy)], velocity,
-                    reads.fighter_kind(enemy), id, enemy_motion, enemy_status, enemy_frame,
-                    reads.motion_rate(enemy), [air, enemy_air]) {
-                    estimated = policy::prefer_incoming(config, estimated, attack);
-                }
             }
         }
         // Counter admission depends on incoming hostile geometry, not owner distance.
@@ -274,7 +263,7 @@ pub(super) mod counter {
             }
         }
         // An unreadable unrelated source must not veto a known incoming contact.
-        Some((config, context, best.or(estimated)))
+        Some((config, context, best))
     }
 }
 

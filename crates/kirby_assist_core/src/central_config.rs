@@ -76,11 +76,19 @@ pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, S
     let mut value = document(source)?;
     settings(&value)?;
     templates(&value)?;
+    if let Some(settings) = value.get_mut("settings").and_then(Value::as_table_mut) {
+        settings.remove("ledge_grab_button");
+    }
     let menu = value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
     let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;
-    for (key, field) in appearance.to_toml_value()?.as_table().unwrap() {
+    // Unknown scalar preferences cannot be interpreted by this version. Preserve
+    // structured extensions, but do not leave a repaired menu invalid on restart.
+    let replacement = appearance.to_toml_value()?;
+    table.retain(|key, value| replacement.get(key).is_some() || value.is_table() || value.is_array());
+    for (key, field) in replacement.as_table().unwrap() {
         table.insert(key.clone(), field.clone());
     }
+    Appearance::from_toml_value(Value::Table(table.clone()))?;
     let text = toml::to_string_pretty(&value).map_err(|e| e.to_string())?;
     if text.len() as u64 > crate::sequence_config::MAX_FILE_BYTES {
         return Err("Configuration exceeds 512 KiB".into());

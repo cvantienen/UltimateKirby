@@ -317,7 +317,7 @@ pub struct OutOfShield {
     configured_grab_wait: bool,
     configured_settling: bool,
     configured_contact: Option<Contact>,
-    configured_clock: crate::policies::ledge_trap::NativeAttempt,
+    configured_clock: crate::shared::timing::NativeAttempt,
     guard_hold: crate::policies::autopilot_guard::GuardHold,
     guard_tail_armed: bool,
 }
@@ -338,7 +338,7 @@ impl OutOfShield {
             configured_grab_wait: false,
             configured_settling: false,
             configured_contact: None,
-            configured_clock: crate::policies::ledge_trap::NativeAttempt::new(),
+            configured_clock: crate::shared::timing::NativeAttempt::new(),
             guard_hold: crate::policies::autopilot_guard::GuardHold::new(),
             guard_tail_armed: false,
         }
@@ -370,7 +370,7 @@ impl OutOfShield {
         self.configured_grab_wait = false;
         self.configured_settling = false;
         self.configured_contact = None;
-        self.configured_clock = crate::policies::ledge_trap::NativeAttempt::new();
+        self.configured_clock = crate::shared::timing::NativeAttempt::new();
         self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.simple.cancel();
         self.shield_up_b.cancel();

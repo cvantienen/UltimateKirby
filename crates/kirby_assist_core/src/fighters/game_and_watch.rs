@@ -2,7 +2,7 @@
 //! No native writes or queued attacks.
 use crate::fighters::fighter_tuning as tuning;
 use crate::fighters::fighter_tuning::Tuning;
-use crate::policies::autopilot_guard::Hitbox;
+use crate::shared::observations::projectile_geometry::Hitbox;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::MAPPER_B;
 use crate::shared::observations::gameplay::ControllerOutput;

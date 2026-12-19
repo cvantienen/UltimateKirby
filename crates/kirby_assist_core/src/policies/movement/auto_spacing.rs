@@ -38,7 +38,7 @@ pub struct Spacing {
     output: Output,
     delivered_tick: Option<i64>,
     release_tick: Option<i64>,
-    press_clock: Option<(i64, crate::policies::ledge_trap::NativeAttempt)>,
+    press_clock: Option<(i64, crate::shared::timing::NativeAttempt)>,
     aim: Option<(u32, i32, [f32; 2])>,
     stopped: bool,
 }
@@ -151,7 +151,7 @@ impl Spacing {
         }
         self.output = if let Some(direction) = attack {
             if !repeated_poll && crate::shared::timing::clock_known(c.motion_kind, c.motion_frame, c.motion_rate) {
-                let mut clock = crate::policies::ledge_trap::NativeAttempt::new();
+                let mut clock = crate::shared::timing::NativeAttempt::new();
                 clock.advance_pause(c, None, 120);
                 self.press_clock = Some((tick, clock));
             }
@@ -284,7 +284,7 @@ fn select_attack(
         && y.abs() <= 1. && x * c.facing > 0.
     {
         let down = [0., -1.];
-        let prefer_low = config.fighter_kind == crate::fighters::fighter_kinds::KIRBY;
+        let prefer_low = crate::fighters::kirby::prefers_low_spacing(config.fighter_kind);
         let timed = enemy.actionable_in.is_some_and(|frames| frames > 0.);
         if prefer_low || timed {
             if let Some(low) = attack_contact(config, c, enemy, down) {
@@ -466,11 +466,7 @@ fn ready(c: GameplayContext, direction: [f32; 2]) -> bool {
 }
 
 fn prediction_known(c: GameplayContext, enemy: Opponent) -> bool {
-    let known = |air: Option<crate::shared::observations::gameplay::AirPhysics>| {
-        air.is_some_and(|air| crate::shared::observations::gameplay::AirPhysics::new(air.gravity, air.terminal_speed).is_some())
-    };
-    (c.situation != situation::AIR || known(c.air_physics))
-        && (enemy.situation != situation::AIR || known(enemy.air_physics))
+    Motion::timed_player(&c).is_some() && Motion::timed_target(&enemy).is_some()
 }
 
 fn valid_context(config: Config, c: GameplayContext) -> bool {

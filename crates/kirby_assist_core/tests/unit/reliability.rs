@@ -123,3 +123,25 @@ fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_ident
     trace.observe_startup(next, 6, native::status::SPECIAL_HI);
     assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Cancelled);
 }
+
+#[test]
+fn delayed_unrelated_startup_cannot_confirm_an_old_request() {
+    let snapshot = SnapshotId { generation: 1, update: 10, local: 1 };
+    let record = DecisionRecord {
+        snapshot, input_tick: 1, owner: Some(Owner::GrabDodge), target: Some(2),
+        phase: ActionPhase::Mapped, clock: ClockDomain::DeliveryPoll,
+        requested: 1, observed: 1, rejection: None, proposed: 1, blocked: 0,
+        tech_reason: Default::default(), tech_cooldown: 0,
+    };
+    let mut trace = DecisionTrace::<4>::new();
+    trace.set_enabled(true);
+    trace.expect(record, ExpectedAction::SpotDodge, true);
+    trace.observe_startup(SnapshotId { update: 35, ..snapshot }, 6,
+        crate::fighters::native_states::ESCAPE);
+    let outcome = trace.records().next_back().unwrap();
+    assert_eq!(outcome.phase, ActionPhase::Rejected);
+    assert_eq!(outcome.rejection, Some(Rejection::Unknown));
+    trace.observe_startup(SnapshotId { update: 36, ..snapshot }, 6,
+        crate::fighters::native_states::ESCAPE);
+    assert_eq!(trace.records().count(), 1);
+}

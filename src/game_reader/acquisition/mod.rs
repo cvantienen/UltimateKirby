@@ -7,12 +7,10 @@ mod admission;
 mod collection;
 #[path = "../../live/decisions.rs"]
 mod decisions;
-mod fighter_collection;
 mod snapshot;
 
 use self::admission::*;
 use self::collection::*;
-use self::fighter_collection::*;
 use self::snapshot::*;
 /// Read-only inputs of one accepted observation, shared by every stage.
 /// Borrows frame-local facts and groups copied state for read-only observation stages.
@@ -87,6 +85,11 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     let Some(baseline) = game::current().filter(|sample| sample.local == object_id) else {
         return;
     };
+    if !baseline.fighter(object_id, Instant::now())
+        .is_some_and(|fighter| fighter.additional.readiness.stable())
+    {
+        return;
+    }
     let identity = baseline.identity();
     // Only an accepted local observation needs profile/menu resolution and
     // policy setup. Duplicate command hooks still refresh human routing and

@@ -16,7 +16,6 @@ pub struct Appearance {
     pub position_x: u16,
     pub position_y: u16,
     pub rounding: u16,
-    pub show_help: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -48,7 +47,6 @@ impl Default for Appearance {
             position_x: 8,
             position_y: 8,
             rounding: 6,
-            show_help: true,
         }
     }
 }
@@ -77,9 +75,10 @@ impl Appearance {
     pub fn from_toml_value(value: toml::Value) -> Result<Self, String> {
         let mut fields = value.as_table().ok_or("menu: expected a TOML table")?.clone();
         // Structured extensions remain data, never appearance controls.
+        fields.remove("show_help");
         fields.retain(|key, value| matches!(key, "theme" | "scale" | "text_size" | "anchor"
             | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y"
-            | "rounding" | "show_help") || (!value.is_table() && !value.is_array()));
+            | "rounding") || (!value.is_table() && !value.is_array()));
         let appearance: Self = toml::Value::Table(fields).try_into().map_err(|e: toml::de::Error| e.to_string())?;
         Ok(appearance.validated())
     }

@@ -2,7 +2,7 @@
 //! Simple inputs never query action readiness, hitboxes, or acceptance. Only
 //! explicitly spatial steps use already-copied opponent/ground observations.
 use super::{
-    attempt::NativeAttempt, finite2, AssistSettings, ControllerOutput, GameplayContext, Opponent,
+    NativeAttempt, finite2, AssistSettings, ControllerOutput, GameplayContext, Opponent,
     SEQUENCE_BUTTONS,
 };
 use crate::fighters::native_states::situation;

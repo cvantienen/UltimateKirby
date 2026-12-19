@@ -514,7 +514,7 @@ pub struct SpotDodge {
     mapped: u8,
     last_mapped: Option<i64>,
     dodge_delivered: bool,
-    punish_clock: crate::policies::ledge_trap::NativeAttempt,
+    punish_clock: crate::shared::timing::NativeAttempt,
 }
 impl SpotDodge {
     pub fn suspend_response(&mut self) {

@@ -34,7 +34,6 @@ fn compact_status_is_cached_without_help() {
     let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
-    selection.appearance.show_help = false;
     selection.save_status = Some("Save failed: disk unavailable".into());
     selection.set_training_category(0);
     let snapshot = build(profile, &selection, false, 0).unwrap();
@@ -77,7 +76,6 @@ fn settings_snapshot_keeps_appearance_focus_and_rejects_stale_requests() {
     selection.menu_hidden = false;
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.appearance_row = 4;
-    selection.appearance.show_help = false;
     let snapshot = build(profile, &selection, false, 7).unwrap();
     assert_eq!(snapshot.focus, Some(4));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
@@ -93,7 +91,6 @@ fn labels_and_values_remain_separate_and_help_can_be_hidden() {
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
     selection.set_training_category(2);
-    selection.appearance.show_help = true;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot
         .values
@@ -105,7 +102,6 @@ fn labels_and_values_remain_separate_and_help_can_be_hidden() {
         .any(|v| v.enabled.is_some() && !v.value.to_bytes().is_empty()));
     assert!(snapshot.body.is_empty());
     assert!(snapshot.contextual_help.is_none());
-    selection.appearance.show_help = false;
     assert!(build(profile, &selection, false, 0)
         .unwrap()
         .body
@@ -120,7 +116,6 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     selection.menu_hidden = false;
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.appearance.scale = 200;
-    selection.appearance.show_help = true;
     let revision = selection.revision;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(
@@ -134,7 +129,6 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
     assert_eq!(selection.revision, revision);
     selection.set_training_category(selection.current_page());
-    selection.appearance.show_help = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(
         !snapshot.body.is_empty(),

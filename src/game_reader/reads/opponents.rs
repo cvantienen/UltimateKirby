@@ -339,8 +339,10 @@ pub(in super::super) unsafe fn combat_targets(
                     grounded: reads.situation_kind(enemy) == kirby_assist_core::fighters::native_states::situation::GROUND,
                     // Victim-side last-attacker evidence corroborates HIT, but is not
                     // an exact collision recipient. Core also requires a fresh trip.
-                    hit_confirmed: trip_hit && (0..8).contains(&own_entry) && game::work_int(enemy,
-                        kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID) == own_entry,
+                    hit_confirmed: kirby_assist_core::fighters::kirby::trip_hit_confirmed(
+                        trip_hit, own_entry, || game::work_int(enemy,
+                            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID),
+                    ),
                 });
             }
         }

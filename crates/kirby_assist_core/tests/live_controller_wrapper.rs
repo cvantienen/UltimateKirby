@@ -48,9 +48,9 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     let lifecycle = include_str!("../../../src/live/session/state.rs");
     let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
-    let snapshot = include_str!("../../../src/game_reader/live/observation/snapshot.rs");
+    let snapshot = include_str!("../../../src/game_reader/acquisition/snapshot.rs");
     let sampling = include_str!("../../../src/live/decisions.rs");
-    let collection = include_str!("../../../src/game_reader/live/observation/collection.rs");
+    let collection = include_str!("../../../src/game_reader/acquisition/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
     assert!(lifecycle.contains("counter_held: self.held_modes().counter_watch"));
     assert!(mapper.contains("let modes = state.held_modes();"));
@@ -122,7 +122,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
         < commands.find("observe_master_presence(").unwrap());
     assert!(commands.find("game::module_accessor(id) != object").unwrap()
         < commands.find("observe_master_presence(").unwrap());
-    let observe = include_str!("../../../src/game_reader/live/observation.rs");
+    let observe = include_str!("../../../src/game_reader/acquisition/mod.rs");
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
     assert!(entry.find("FighterObservationGuard::acquire()").unwrap()
         < entry.find("admit_fighter_observation(").unwrap());
@@ -132,7 +132,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
 fn master_toast_waits_for_a_usable_native_display_before_starting_expiry() {
     let menu = include_str!("../../../src/live/settings_menu/menu.rs");
     let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap()
-        .split("include!(\"presentation.rs\")").next().unwrap();
+        .split("#[path = \"presentation.rs\"]").next().unwrap();
     assert!(draw.find("display_size()").unwrap()
         < draw.find("current_master_status(now)").unwrap());
     assert!(draw.contains("toast_display.and_then(|_| current_master_status(now))"));
@@ -554,7 +554,7 @@ fn report_writes_stay_in_bounds_and_invalid_sticks_preserve_all_bytes() {
 fn idle_render_returns_before_clock_locks_or_imgui() {
     let menu = include_str!("../../../src/live/settings_menu/menu.rs");
     let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap()
-        .split("include!(\"presentation.rs\")").next().unwrap();
+        .split("#[path = \"presentation.rs\"]").next().unwrap();
     let idle = draw.find("if !toast_requested && hud.is_none() && !menu_visible").unwrap();
     let early = draw[idle..].find("return;").unwrap() + idle;
     for marker in ["Instant::now()", ".try_lock()", "display_size()"] {

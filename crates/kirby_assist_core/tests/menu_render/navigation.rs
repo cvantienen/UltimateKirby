@@ -497,7 +497,6 @@ fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.appearance.show_help = false;
     menu.set_training_category(2);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
     snapshot
@@ -862,23 +861,6 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
     }
 }
 
-#[test]
-fn legacy_help_preference_never_adds_tooltips() {
-    let profiles = profiles();
-    let profile = profiles.profile(6).unwrap();
-    let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(2);
-    menu.row = MenuRow::AutoShield;
-    menu.menu_hidden = false;
-    let heights = [false, true].map(|help| {
-        menu.appearance.show_help = help;
-        let snapshot = view::build(profile, &menu, false, 0).unwrap();
-        let text = draw(&snapshot, false);
-        assert!(!text.iter().any(|s| s.contains("Ledge defense has its own setting")));
-        TRACE.with(|t| t.borrow().window_size[1])
-    });
-    assert_eq!(heights[0], heights[1]);
-}
 
 #[test]
 fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
@@ -917,7 +899,6 @@ fn rule_list_is_interactive_content_even_with_help_hidden() {
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
-    menu.appearance.show_help = false;
     menu.set_training_category(2);
     direct_command(&mut menu, p, "Open rule list", true);
     let snapshot = view::build(p, &menu, false, 0).unwrap();

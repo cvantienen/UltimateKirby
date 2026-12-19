@@ -156,7 +156,6 @@ fn training_help_is_present_once_without_losing_controls() {
     m.quick_menu = false;
     m.modes_menu = false;
     m.row = MenuRow::AutoMash;
-    m.appearance.show_help = true;
     let snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot.body.is_empty());
     assert!(snapshot.contextual_help.is_none());

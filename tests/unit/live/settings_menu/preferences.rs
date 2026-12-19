@@ -152,7 +152,7 @@ fn appearance_save_repairs_invalid_fields_and_preserves_extensions() {
         .join(format!("kirby-appearance-repair-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("configs.toml");
-    std::fs::write(&path, "[settings]\nauto_tech=true\n[menu]\nscale='large'\nfuture={value=7}\n").unwrap();
+    std::fs::write(&path, "[settings]\nauto_tech=true\n[menu]\nscale='large'\nobsolete=true\nshow_help=false\nfuture={value=7}\n").unwrap();
     save_value(path.to_str().unwrap(), Appearance::default()).unwrap();
     let saved = std::fs::read_to_string(&path).unwrap();
     assert_eq!(kirby_assist_core::central_config::appearance(&saved).unwrap(), Appearance::default());
@@ -253,7 +253,7 @@ fn appearance_recovery_accepts_only_repairable_menu_errors() {
     let path = directory.join("configs.toml");
     let rollback = directory.join("configs.toml.menu.rollback");
     let name = path.to_str().unwrap();
-    let original = "[settings]\nauto_tech=true\n[menu]\nscale='large'\nfuture={value=7}\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
+    let original = "[settings]\nauto_tech=true\n[menu]\nscale='large'\nobsolete=true\nshow_help=false\nfuture={value=7}\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
     std::fs::write(&rollback, original).unwrap();
     recover(name).unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
@@ -289,6 +289,8 @@ fn interrupted_appearance_write_preserves_gameplay_and_external_changes() {
     std::fs::write(&rollback, "invalid [").unwrap();
     recover(name).unwrap();
     assert_eq!(read_bounded(name).unwrap(), original);
+    assert!(!rollback.exists());
+    std::fs::write(&rollback, "invalid [").unwrap();
     std::fs::remove_file(&path).unwrap();
     assert!(save_value(name, Appearance::default()).is_err());
     assert_eq!(std::fs::read_to_string(&rollback).unwrap(), "invalid [");
@@ -296,5 +298,26 @@ fn interrupted_appearance_write_preserves_gameplay_and_external_changes() {
     std::fs::write(&path, "").unwrap();
     assert!(write_atomic(name, original, None).is_err());
     assert_eq!(read_bounded(name).unwrap(), "");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn appearance_first_save_recovers_verified_temporary_and_cleans_stale_rollback() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("kirby-appearance-interrupted-first-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("configs.toml");
+    let temporary = directory.join("configs.toml.tmp");
+    let rollback = directory.join("configs.toml.menu.rollback");
+    let source = "[settings]\nauto_tech=true\n[menu]\ntheme=3\n";
+    std::fs::write(&temporary, source).unwrap();
+    recover(path.to_str().unwrap()).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    assert!(!temporary.exists());
+    std::fs::write(&rollback, source).unwrap();
+    recover(path.to_str().unwrap()).unwrap();
+    assert!(!rollback.exists());
+    save_value(path.to_str().unwrap(), Appearance::default()).unwrap();
+    assert!(kirby_assist_core::central_config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap().0.controls.auto_tech);
     std::fs::remove_dir_all(directory).unwrap();
 }

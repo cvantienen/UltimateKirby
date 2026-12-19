@@ -56,21 +56,13 @@ static SAVE: Mutex<SaveState> = Mutex::new(SaveState {
 
 /// Restore the shared file before either gameplay or appearance is read.
 pub(super) fn recover(path: &str) -> Result<(), String> {
-    match std::fs::metadata(path) {
-        Ok(_) => return Ok(()),
-        Err(error) if super::save::is_not_found(&error) => {}
-        Err(error) => return Err(error.to_string()),
-    }
-    let rollback = format!("{path}.menu.rollback");
-    let source = match read_bounded(&rollback) {
-        Ok(source) => source,
-        Err(error) if super::save::is_not_found(&error) => return Ok(()),
-        Err(error) => return Err(error.to_string()),
-    };
-    // Validate the same repairable source accepted by appearance saves, but
-    // restore its original bytes rather than silently replacing preferences.
-    kirby_assist_core::central_config::with_appearance(&source, Appearance::default())?;
-    std::fs::rename(&rollback, path).map_err(|error| error.to_string())
+    let path = std::path::Path::new(path);
+    let temporary = path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()));
+    super::save::recover_with(path, &temporary, |candidate| {
+        let source = read_bounded(candidate.to_str().ok_or("Invalid configuration path")?)
+            .map_err(|e| e.to_string())?;
+        kirby_assist_core::central_config::with_appearance(&source, Appearance::default()).map(|_| ())
+    })
 }
 
 pub(super) fn load() -> (Appearance, Option<String>) {
@@ -187,44 +179,7 @@ fn write_atomic(path: &str, text: &str, expected_source: Option<&str>) -> Result
     if text.len() > MAX_BYTES {
         return Err("Configuration file too large".into());
     }
-    super::save::ensure_parent_directory(std::path::Path::new(path))?;
-    let temporary = format!("{path}.tmp");
-    let result = (|| {
-        let file = std::fs::File::create(&temporary)
-            .map_err(|e| format!("Cannot create {temporary}: {e}"))?;
-        super::save::write_verified(
-            file,
-            std::path::Path::new(&temporary),
-            text.as_bytes(),
-            "Appearance verification failed",
-        )?;
-        let original = match read_bounded(path) {
-            Ok(source) => Some(source),
-            Err(error) if super::save::is_not_found(&error) => None,
-            Err(error) => return Err(error.to_string()),
-        };
-        if original.as_deref() != expected_source {
-            return Err("Shared configuration changed during save; retry".into());
-        }
-        let rollback = format!("{path}.menu.rollback");
-        if original.is_some() && std::path::Path::new(&rollback).exists() {
-            std::fs::remove_file(&rollback).map_err(|e| e.to_string())?;
-        }
-        if let Some(original) = original {
-            super::save::replace_file(
-                std::path::Path::new(path),
-                std::path::Path::new(&temporary),
-                &original,
-                |from, to| std::fs::rename(from, to),
-            )
-        } else {
-            std::fs::rename(&temporary, path).map_err(|e| e.to_string())
-        }
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result
+    super::save::commit_preferences(std::path::Path::new(path), text, expected_source)
 }
 
 #[cfg(test)]

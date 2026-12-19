@@ -356,8 +356,8 @@ impl Contact {
             return false;
         }
         use crate::shared::observations::trajectory::Motion;
-        let own = Motion::player(context);
-        let target = Motion::target(&enemy);
+        let Some(own) = Motion::timed_player(context) else { return false; };
+        let Some(target) = Motion::timed_target(&enemy) else { return false; };
         let Some(offset) = own.offset_to(target, frames) else { return false; };
         let earliest = self.earliest_startup.unwrap_or(startup);
         let first = self.setup + earliest + delay;

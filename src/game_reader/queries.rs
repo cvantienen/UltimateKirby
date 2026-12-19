@@ -661,18 +661,21 @@ macro_rules! signed_query {
 signed_query!(status_kind, StatusKind);
 signed_query!(situation_kind, SituationKind);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NativeReadiness {
-    pub status_changing: Option<bool>,
-    pub next_status: Option<i32>,
-    pub previous_situation: Option<i32>,
-    pub motion_ended: Option<bool>,
-}
+pub use super::sampling::NativeReadiness;
 
 /// Copies readiness facts without interpreting them as action permissions.
 /// # Safety
 /// `object` must be a live fighter accessor in the current callback lease.
 pub unsafe fn readiness(object: *mut native::Object) -> NativeReadiness {
+    if !collecting_recording() {
+        let Some(id) = admitted_object(object) else {
+            reader::unavailable();
+            return NativeReadiness::default();
+        };
+        if let Some(fighter) = reader::current_fighter(id) {
+            return fighter.additional.readiness;
+        }
+    }
     let status_changing = optional_read(object, Query::StatusChanging,
         || Some(u64::from(native::status_changing(object)))).map(|v| v != 0);
     let next_status = if status_changing == Some(true) {

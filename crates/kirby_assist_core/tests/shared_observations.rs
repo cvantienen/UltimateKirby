@@ -471,3 +471,20 @@ fn shared_projectile_tracker_is_bounded_and_keeps_generation_after_clear() {
     sources.remember(key.id);
     assert_ne!(sources.snapshot()[0].unwrap().generation, renewed.generation);
 }
+
+#[test]
+fn progressing_opponent_clock_requires_observed_nonstop() {
+    let snapshot = ObservationSnapshot::default();
+    for (field, value) in [
+        (Field::Status, Fact::Int(1)),
+        (Field::Motion, Fact::Motion(1)),
+        (Field::Frame, Fact::Float(2.)),
+        (Field::Rate, Fact::Float(1.)),
+    ] {
+        snapshot.read(2, field, || value);
+    }
+    assert_eq!(snapshot.known_progress_clock_for(1, Some(2)), None);
+    snapshot.read(2, Field::Stop, || Fact::Bool(false));
+    assert!(snapshot.known_progress_clock_for(1, Some(2)).is_some());
+    assert_eq!(snapshot.known_progress_clock_for(1, Some(3)), None);
+}

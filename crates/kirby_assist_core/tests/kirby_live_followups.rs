@@ -9,7 +9,7 @@ use kirby_assist_core::fighters::kirby::FairContext;
 
 use kirby_assist_core::fighters::kirby::TripContext;
 
-use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::fighters::kirby::{TripTarget, trip_hit_confirmed};
 
 use kirby_assist_core::fighters::native_states::situation;
 
@@ -18,6 +18,16 @@ use kirby_assist_core::fighters::native_states::status;
 use kirby_assist_core::shared::timing::motion_hash;
 
 use kirby_assist_core::shared::timing::MOTION_ATTACK_AIR_F;
+
+#[test]
+fn trip_hit_corroboration_requires_a_fresh_hit_and_valid_matching_entry() {
+    assert!(trip_hit_confirmed(true, 0, || 0));
+    assert!(trip_hit_confirmed(true, 7, || 7));
+    assert!(!trip_hit_confirmed(true, 2, || 3));
+    for (hit, own) in [(false, 0), (true, -1), (true, 8)] {
+        assert!(!trip_hit_confirmed(hit, own, || panic!("unneeded attacker read")));
+    }
+}
 
 #[test]
 fn contexts_preserve_fighter_gates_and_only_query_hits_in_the_fair_window() {

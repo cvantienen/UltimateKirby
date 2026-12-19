@@ -8,7 +8,7 @@ mod tests {
             motion_kind: 123,
             motion_frame: 10.,
             motion_rate: 1.,
-            ..super::super::tests::context()
+            ..GameplayContext { gameplay: true, held: true, can_act: true, can_control: true, facing: 1., safe_ground: [true; 2], ..Default::default() }
         };
         clock.advance_pause(ctx, None, 60);
         ctx.motion_frame = 11.;
@@ -42,7 +42,7 @@ mod tests {
                 motion_kind: 123,
                 motion_frame: 20.0,
                 motion_rate: 1.0,
-                ..super::super::tests::context()
+                ..GameplayContext { gameplay: true, held: true, can_act: true, can_control: true, facing: 1., safe_ground: [true; 2], ..Default::default() }
             };
             let opponent = |frame| {
                 Some(Opponent {
@@ -52,7 +52,7 @@ mod tests {
                         rate: 1.0,
                         remaining: None,
                     }),
-                    ..super::super::tests::enemy(super::super::CLIFF_CLIMB, false)
+                    ..Opponent { id: 2, status: crate::fighters::native_states::status::CLIFF_CLIMB, position: [5., 0.], ..Default::default() }
                 })
             };
             clock.advance_pause(ctx, opponent(0.0), 60);
@@ -92,5 +92,26 @@ mod tests {
             crate::fighters::native_states::status::FALL,
             1.0
         ));
+    }
+}
+
+#[cfg(test)]
+mod relocation_regressions {
+    use super::*;
+
+    #[test]
+    fn native_attempt_preserves_one_frame_rewind_and_transition_semantics() {
+        let mut clock = NativeAttempt::new();
+        let mut c = GameplayContext { status: 1, motion_kind: 123,
+            motion_frame: 10., motion_rate: 1., ..Default::default() };
+        clock.advance_pause(c, None, 60);
+        c.motion_frame = 2.;
+        clock.advance_pause(c, None, 60);
+        assert_eq!(clock.elapsed(), 1.);
+        c.motion_kind = 456;
+        clock.advance_pause(c, None, 60);
+        assert_eq!(clock.elapsed(), 2.);
+        clock.advance_pause(c, None, 60);
+        assert_eq!(clock.elapsed(), 2.);
     }
 }

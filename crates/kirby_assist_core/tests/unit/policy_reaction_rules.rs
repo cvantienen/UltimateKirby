@@ -190,6 +190,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
             status: status::DAMAGE_FALL,
             situation: situation::AIR,
             can_air_attack: true,
+            air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.08, 2.),
             ..context(0.)
         };
         let targets = [
@@ -473,4 +474,23 @@ fn replay_frozen_roll_cannot_extrapolate_stale_travel() {
     t.rate = 1.;
     t.velocity[0] = 50.;
     assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
+}
+
+#[test]
+fn timed_reaction_range_requires_air_kinetics_for_either_actor() {
+    use crate::fighters::native_states::situation;
+    let contact = crate::policies::opening::Contact {
+        startup: Some(7.), ..Default::default()
+    };
+    let c = context(1.);
+    let enemy = Opponent { situation: situation::AIR, position: [5., 0.],
+        ..Default::default() };
+    assert!(!contact.projected_range(&c, enemy, 20., 20., 0.));
+    let physics = crate::shared::observations::gameplay::AirPhysics::new(0.08, 2.).unwrap();
+    let enemy = Opponent { air_physics: Some(physics), ..enemy };
+    assert!(contact.projected_range(&c, enemy, 20., 20., 0.));
+    let air = GameplayContext { situation: situation::AIR, ..c };
+    assert!(!contact.projected_range(&air, enemy, 20., 20., 0.));
+    assert!(contact.projected_range(&GameplayContext { air_physics: Some(physics), ..air },
+        enemy, 20., 20., 0.));
 }

@@ -668,16 +668,24 @@ pub(super) fn recover() {
 }
 /// Reconciles a rollback marker with the live file and removes stale temporary data.
 fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
+    recover_with(path, temp, |candidate| validate_file(candidate, path))
+}
+
+pub(super) fn recover_with(
+    path: &Path,
+    temp: &Path,
+    validate: impl Fn(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     let rollback = recovery_path(path);
     if !exists(&rollback)? {
         if exists(temp)? {
             if !exists(path)? {
-                validate_file(temp, path)?;
+                validate(temp)?;
                 fs::rename(temp, path)
                     .map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
             } else {
                 // An existing valid canonical file wins over an unfinished draft.
-                validate_file(path, path)?;
+                validate(path)?;
                 fs::remove_file(temp)
                     .map_err(|e| format!("Cannot remove interrupted save temporary file: {e}"))?;
             }
@@ -685,7 +693,7 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
         return Ok(());
     }
     if exists(path)? {
-        validate_file(path, path).map_err(|e| {
+        validate(path).map_err(|e| {
             format!(
                 "Interrupted menu save: live file invalid; original retained at {}: {e}",
                 rollback.display()
@@ -695,7 +703,7 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
         // A later save retries cleanup before moving the live file again.
         let _ = fs::remove_file(&rollback);
     } else {
-        validate_file(&rollback, path)?;
+        validate(&rollback)?;
         fs::rename(&rollback, path)
             .map_err(|e| format!("Cannot restore interrupted menu save: {e}"))?;
     }
@@ -749,4 +757,24 @@ owned_menu_tests! { save;
     /// Filesystem-independent host regressions for save and recovery invariants.
     #[path = "../../../tests/unit/live/settings_menu/save.rs"]
     mod tests;
+}
+
+/// Shared verified replacement for appearance preferences. Fighter commits add
+/// semantic no-op detection and a durable user backup before replacement.
+pub(super) fn commit_preferences(path: &Path, updated: &str, original: Option<&str>) -> Result<(), String> {
+    ensure_parent_directory(path)?;
+    let temp = path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()));
+    let file = OpenOptions::new().write(true).create(true).create_new(true).open(&temp)
+        .map_err(|e| format!("Cannot create save temporary file: {e}"))?;
+    let result = (|| {
+        write_verified(file, &temp, updated.as_bytes(), "Appearance verification failed")?;
+        ensure_source_unchanged(path, original)?;
+        if let Some(original) = original {
+            replace_file(path, &temp, original, |from, to| fs::rename(from, to))
+        } else {
+            fs::rename(&temp, path).map_err(|e| e.to_string())
+        }
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result
 }

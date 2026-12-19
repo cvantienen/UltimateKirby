@@ -33,6 +33,23 @@ impl Motion {
         }
     }
 
+    /// Timed offensive contact cannot assume linear travel for unknown air kinetics.
+    pub(crate) fn timed_player(c: &GameplayContext) -> Option<Self> {
+        Self::timed(Self::player(c), c.situation)
+    }
+
+    pub(crate) fn timed_target(e: &Opponent) -> Option<Self> {
+        Self::timed(Self::target(e), e.situation)
+    }
+
+    fn timed(motion: Self, situation: i32) -> Option<Self> {
+        if situation == AIR {
+            let air = motion.air?;
+            AirPhysics::new(air.gravity, air.terminal_speed)?;
+        }
+        Some(motion)
+    }
+
     fn rise(self, frames: f32) -> Option<f32> {
         Some(match self.air {
             Some(a) => AirPhysics::new(a.gravity, a.terminal_speed)?

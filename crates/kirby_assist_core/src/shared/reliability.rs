@@ -239,6 +239,15 @@ impl<const N: usize> DecisionTrace<N> {
         let delta = id.update.wrapping_sub(self.last_checked_update);
         if delta == 0 || delta > i64::MAX as u64 { return; }
         self.last_checked_update = id.update;
+        // Observation updates bound attribution, not simulation or delivery time.
+        // An unrelated startup long after the request cannot confirm that input.
+        if id.update.wrapping_sub(record.snapshot.update) > 24 {
+            self.pending = None;
+            record.phase = ActionPhase::Rejected;
+            record.rejection = Some(Rejection::Unknown);
+            self.push(record);
+            return;
+        }
         let confirmed = match action {
             ExpectedAction::Grab => matches!(status, native::CATCH | native::CATCH_DASH | native::CATCH_TURN),
             ExpectedAction::SpotDodge => status == native::ESCAPE,

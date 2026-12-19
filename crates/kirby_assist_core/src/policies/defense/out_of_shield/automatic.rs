@@ -538,7 +538,7 @@ impl OutOfShield {
             self.shield_up_b.cancel();
         }
         self.configured_contact = Some(contact);
-        self.configured_clock = crate::policies::ledge_trap::NativeAttempt::new();
+        self.configured_clock = crate::shared::timing::NativeAttempt::new();
         self.configured_clock.advance_pause(context, Some(enemy), sequence.timeout);
         self.configured_response = true;
         self.configured_backup = backup;

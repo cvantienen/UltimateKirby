@@ -66,18 +66,7 @@ impl IncomingAssessment {
     }
 }
 
-/// World-space hitbox geometry shared by attack and projectile threat checks.
-#[derive(Clone, Copy, Debug)]
-pub struct Hitbox {
-    /// First endpoint of the world-space hitbox segment.
-    pub start: [f32; 3],
-    /// Second endpoint of the world-space hitbox segment.
-    pub end: [f32; 3],
-    /// Hitbox radius in world units.
-    pub radius: f32,
-    /// Source world velocity in units/game frame; the sweep subtracts defender velocity.
-    pub velocity: [f32; 2],
-}
+pub use crate::shared::observations::projectile_geometry::Hitbox;
 /// How many frames to look ahead to shield against incoming attacks.
 pub const LOOKAHEAD_FRAMES: f32 = 10.0;
 /// How many frames to hold before letting go of the shield.

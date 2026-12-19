@@ -766,3 +766,27 @@ fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
     assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(),
         3. + OutOfShield::up_b_startup(kind).unwrap());
 }
+
+#[test]
+fn timed_shield_response_requires_air_kinetics_for_either_actor() {
+    use crate::fighters::native_states::situation;
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, situation: situation::GROUND,
+        shield_hit: true, ..Default::default() };
+    let e = Opponent { id: 2, situation: situation::AIR, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK_AIR,
+        vulnerable: true, vulnerable_in: Some(0.), actionable_in: Some(30.),
+        ..Default::default() };
+    assert!(!super::simple::projected_within_range(c, lc, e, 20., 20., 7.));
+    let physics = crate::shared::observations::gameplay::AirPhysics::new(0.08, 2.).unwrap();
+    let e = Opponent { air_physics: Some(physics), ..e };
+    assert!(super::simple::projected_within_range(c, lc, e, 20., 20., 7.));
+    let air = GameplayContext { situation: situation::AIR, ..lc };
+    assert!(!super::simple::projected_within_range(c, air, e, 20., 20., 7.));
+    assert!(super::simple::projected_within_range(c,
+        GameplayContext { air_physics: Some(physics), ..air }, e, 20., 20., 7.));
+}

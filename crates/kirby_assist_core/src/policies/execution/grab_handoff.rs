@@ -7,7 +7,7 @@ use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
 use crate::policies::ledge_trap::sequence_interrupted;
-use crate::policies::ledge_trap::NativeAttempt;
+use crate::shared::timing::NativeAttempt;
 use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
 use crate::shared::native_input::MAPPER_ZR;
 /// Runtime Smash data carried by `GrabHandoff`.

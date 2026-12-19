@@ -1,6 +1,19 @@
 //! Translating capsules against explicit estimated body envelopes, not native hurtboxes.
-use crate::policies::autopilot_guard::Hitbox;
 use super::gameplay::AirPhysics;
+
+/// World-space hitbox geometry shared by attack and projectile threat checks.
+#[derive(Clone, Copy, Debug)]
+pub struct Hitbox {
+    /// First endpoint of the world-space hitbox segment.
+    pub start: [f32; 3],
+    /// Second endpoint of the world-space hitbox segment.
+    pub end: [f32; 3],
+    /// Hitbox radius in world units.
+    pub radius: f32,
+    /// Source world velocity in units/game frame; the sweep subtracts defender velocity.
+    pub velocity: [f32; 2],
+}
+
 
 /// World coordinates supplied by native joint transforms; radius remains unscaled.
 #[derive(Clone, Copy, Debug)]

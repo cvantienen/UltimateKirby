@@ -173,7 +173,16 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     let jumps_maximum = read!(work_int, object, JUMPS_MAXIMUM);
     let hit_status = read!(whole_hit_status, object, 0);
     let ground_contact = CONTACT_MASKS.map(|mask| read!(ground_touch, object, mask));
+    let status_changing = read!(status_changing, object);
+    let next_status = status_changing.then(|| read!(next_status_kind, object));
+    let previous_situation = read!(previous_situation_kind, object);
     let mut additional = AdditionalFighterFacts {
+        readiness: super::sampling::NativeReadiness {
+            status_changing: Some(status_changing),
+            next_status: next_status.filter(|value| *value >= 0),
+            previous_situation: (0..=2).contains(&previous_situation).then_some(previous_situation),
+            motion_ended: Some(read!(motion_ended, object)),
+        },
         shield: (shield_current.is_finite() && shield_maximum.is_finite()
             && shield_current >= 0. && shield_maximum > 0.)
             .then_some(ShieldHealth { current: shield_current, maximum: shield_maximum }),
@@ -257,7 +266,10 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             )
         }),
     };
-    if !same_object() || read!(status_kind, object) != status {
+    if !same_object() || read!(status_kind, object) != status
+        || read!(status_changing, object) != status_changing
+        || next_status.is_some_and(|next| read!(next_status_kind, object) != next)
+    {
         return None;
     }
     if !f
@@ -308,6 +320,9 @@ pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
         && game::is_stop(object) == f.stopped
         && (!f.stopped || game::is_damage_stop(object) == f.damage_stop)
         && f.hitstop.is_none_or(|remaining| game::hitstop_remaining(object) == remaining)
+        && f.additional.readiness.status_changing
+            == Some(game::status_changing(object))
+        && f.additional.readiness.next_status.is_none_or(|next| game::next_status_kind(object) == next)
 }
 
 #[cfg(test)]

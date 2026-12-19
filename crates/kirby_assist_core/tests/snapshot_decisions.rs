@@ -68,7 +68,7 @@ mod tech {
         pub(crate) reason: &'static str,
     }
 }
-#[path = "../../../src/game_reader/live/observation/snapshot.rs"]
+#[path = "../../../src/game_reader/acquisition/snapshot.rs"]
 mod captured_policy;
 use captured_policy::{
     AutoGrabLimits, AutomaticFlags, ObservationNeeds, ObservationPolicySnapshot,
@@ -1264,9 +1264,16 @@ mod mapper_replay {
     const REQUEST_LIFETIME: Duration = CONTROLLER_SAMPLE_LIFETIME;
 
     mod game {
-        pub struct Sample;
+        pub struct Sample { pub local: u32 }
         impl Sample {
             pub fn identity(&self) -> super::SnapshotId { unreachable!() }
+            pub fn fighter(&self, _: u32, _: ()) -> Option<Fighter> { unreachable!() }
+        }
+        pub struct Fighter { pub additional: Additional }
+        pub struct Additional { pub readiness: Readiness }
+        pub struct Readiness;
+        impl Readiness {
+            pub fn stable(&self) -> bool { unreachable!() }
         }
         pub fn with_current<T>(_: impl FnOnce(&Sample, ()) -> T) -> Option<T> { unreachable!() }
     }

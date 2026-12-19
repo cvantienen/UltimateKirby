@@ -1,3 +1,6 @@
+#[cfg_attr(test, allow(unused_imports))]
+use super::*;
+
 // Every published snapshot stays in VIEW or RETIRED_VIEWS until the worker is
 // its sole owner, including while draw holds a local Arc after clearing.
 // A stalled/unavailable worker fills this bound and defers updates, never frees
@@ -6,7 +9,7 @@ const RETIRED_VIEW_CAPACITY: usize = 16;
 static RETIRED_VIEWS: Mutex<[Option<Arc<Snapshot>>; RETIRED_VIEW_CAPACITY]> =
     Mutex::new([const { None }; RETIRED_VIEW_CAPACITY]);
 
-fn reclaim_retired_views() {
+pub(super) fn reclaim_retired_views() {
     let Ok(mut retired) = RETIRED_VIEWS.try_lock() else {
         return;
     };
@@ -18,7 +21,7 @@ fn reclaim_retired_views() {
 }
 
 /// Clears cached owners only when the published owner can be safely retired.
-pub(super) fn finish_deferred_clear() {
+pub(crate) fn finish_deferred_clear() {
     if !DEFERRED_CLEAR.load(Ordering::Acquire) {
         return;
     }
@@ -46,7 +49,7 @@ pub(super) fn finish_deferred_clear() {
     DEFERRED_CLEAR.store(false, Ordering::Release);
 }
 
-fn render_snapshot(
+pub(super) fn render_snapshot(
     published: &Mutex<Option<Arc<Snapshot>>>,
     retained: &mut Option<Arc<Snapshot>>,
 ) -> Option<Arc<Snapshot>> {
@@ -56,16 +59,14 @@ fn render_snapshot(
     retained.clone()
 }
 
-// Included in the native menu and host tests so both compile this exact publication path.
-// Technical: Publishes menu changes into the runtime settings and sequence state.
-// Plain English: This included source applies what the player selected in the settings menu.
+// Native rendering and host tests compile the same publication module.
 /// Publishes fixed battle text independently of menu visibility, revisions and save locks.
-pub(super) fn publish_hud(selection: &MenuSelection, player_index: u32) {
+pub(crate) fn publish_hud(selection: &MenuSelection, player_index: u32) {
     BATTLE_HUD.publish(selection, player_index);
 }
 
 /// Publishes a complete cached view or defers/retries when an edit/save lock is busy.
-pub(super) fn publish(
+pub(crate) fn publish(
     profile: &FighterProfile,
     selection: &MenuSelection,
     auto_mash: bool,
@@ -82,6 +83,19 @@ pub(super) fn publish(
         finish_deferred_clear();
         return !DEFERRED_CLEAR.load(Ordering::Acquire);
     }
+    // Do not rebuild owned text when no publication slot can accept it.
+    let Ok(current) = VIEW.try_lock() else {
+        return false;
+    };
+    if current.is_some() {
+        let Ok(retired) = RETIRED_VIEWS.try_lock() else {
+            return false;
+        };
+        if retired.iter().all(Option::is_some) {
+            return false;
+        }
+    }
+    drop(current);
     let generation = VIEW_GENERATION.load(Ordering::Acquire);
     let Some(_save_gate) = super::save::try_ui_edit() else {
         return false;

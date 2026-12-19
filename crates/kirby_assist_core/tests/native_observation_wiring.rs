@@ -104,17 +104,17 @@ mod game_reader {
 }
 use game_reader as game;
 observation_adapter_state!();
-#[path = "../../../src/game_reader/live/defense.rs"]
+#[path = "../../../src/game_reader/adapters/defense.rs"]
 mod defense;
 use defense::{counter, reflect};
-#[path = "../../../src/game_reader/live/game_reads/frame.rs"]
+#[path = "../../../src/game_reader/reads/frame.rs"]
 mod frame;
-#[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
+#[path = "../../../src/game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/game_reader/live/game_reads/observations.rs"]
+#[path = "../../../src/game_reader/reads/mod.rs"]
 mod observations;
 
-#[path = "../../../src/game_reader/live/survival/tech.rs"]
+#[path = "../../../src/game_reader/adapters/tech.rs"]
 mod tech;
 
 
@@ -323,6 +323,13 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
     let mut enemy = Box::new(Actor::new(2));
     enemy.status = status::ATTACK_LW3;
     enemy.active = false;
+    enemy.active = true;
+    enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
+    enemy.position[0] = 11.;
+    enemy.velocity[0] = -1.;
+    enemy.id = 0x1000_0002;
+    enemy.motion = 0;
+    enemy.frame = 0.;
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
         own.status = state;
@@ -375,6 +382,13 @@ fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_pre
     let mut enemy = Box::new(Actor::new(2));
     enemy.status = status::ATTACK_LW3;
     enemy.active = false;
+    enemy.active = true;
+    enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
+    enemy.position[0] = 11.;
+    enemy.velocity[0] = -1.;
+    enemy.id = 0x1000_0002;
+    enemy.motion = 0;
+    enemy.frame = 0.;
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     let config = Config::for_fighter(LUCINA, Default::default()).unwrap();
     for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
@@ -426,7 +440,7 @@ fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_pre
                 own.stopped = true;
                 let (config, context, threat) = observe(&mut own).unwrap();
                 assert_eq!(policy.sample(true, Some(config), context, threat), ControllerOutput::NONE);
-                assert_eq!(policy.confirmed_target(), Some(2));
+                assert_eq!(policy.confirmed_target(), Some(0x1000_0002));
             }
             own.status = state;
             own.stopped = true;
@@ -446,7 +460,7 @@ fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_pre
 }
 
 #[test]
-fn counter_observer_sees_close_startup_but_not_frozen_animation() {
+fn counter_observer_does_not_turn_close_root_startup_into_contact() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
     own.special_enabled = true;
@@ -454,7 +468,7 @@ fn counter_observer_sees_close_startup_but_not_frozen_animation() {
     enemy.status = kirby_assist_core::fighters::native_states::status::ATTACK_LW3;
     enemy.active = false;
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
-    assert!(counter_scan(&mut own).is_some());
+    assert!(counter_scan(&mut own).is_none());
     SOURCES.with(|s| s.borrow_mut()[0].stopped = true);
     assert!(counter_scan(&mut own).is_none());
     SOURCES.with(|s| s.borrow_mut().clear());
@@ -472,8 +486,7 @@ fn counter_prefers_observed_projectile_contact_to_a_close_startup_guess() {
         .unwrap().move_for_motion(enemy.motion).unwrap().active[0];
     enemy.frame = f32::from(active.first) - 1.;
     SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
-    let estimated = counter_scan(&mut own).unwrap();
-    assert_eq!(estimated.id, 2);
+    assert!(counter_scan(&mut own).is_none());
 
     let mut shot = Box::new(Actor::new(0x1000_0003));
     shot.geometry.power = 5.;
@@ -482,11 +495,11 @@ fn counter_prefers_observed_projectile_contact_to_a_close_startup_guess() {
     SOURCES.with(|sources| sources.borrow_mut().push(shot));
     let measured = counter_scan(&mut own).unwrap();
     assert_eq!(measured.id, 0x1000_0003);
-    assert!(measured.in_frames > estimated.in_frames);
+    assert!(measured.in_frames > 0.);
 }
 
 #[test]
-fn counter_observer_waits_until_slow_close_startup_enters_contact_horizon() {
+fn counter_observer_waits_for_native_geometry_even_inside_startup_horizon() {
     let _fixture = observation_test();
     use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::fighters::native_states::status;
@@ -523,7 +536,7 @@ fn counter_observer_waits_until_slow_close_startup_enters_contact_horizon() {
     for (frame, expected) in [
         (0., false),
         (f32::from(first_active) - config.horizon() - 1., false),
-        (f32::from(first_active) - config.horizon(), true),
+        (f32::from(first_active) - config.horizon(), false),
     ] {
         SOURCES.with(|s| s.borrow_mut()[0].frame = frame);
         let reads = source_reads();

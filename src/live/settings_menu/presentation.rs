@@ -1,3 +1,6 @@
+#[cfg_attr(test, allow(unused_imports))]
+use super::*;
+
 /// Window flags shared by every overlay: never focused, clickable or persisted.
 const OVERLAY_FLAGS: i32 = (ImGuiWindowFlags_NoDecoration
     | ImGuiWindowFlags_NoScrollbar
@@ -202,7 +205,7 @@ pub(super) unsafe fn icon_label(label: &CStr, icon: MenuIcon, scale: f32, tint: 
     igUnindent(inset);
 }
 
-unsafe fn section(label: &CStr, tint: ImVec4_c) {
+pub(super) unsafe fn section(label: &CStr, tint: ImVec4_c) {
     igPushStyleColor_Vec4(ImGuiCol_Text as _, tint);
     card_text(label);
     igPopStyleColor(1);
@@ -239,7 +242,7 @@ unsafe fn page_strip(view: &Snapshot, scale: f32) -> ImVec2_c {
 }
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
-unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
+pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     // Keep padding and controls proportional to the selected font, not just the display.
     let _palette = palette::apply(view.appearance);
     let text_size = view.appearance.font_size(display.y);
@@ -902,7 +905,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
 }
 
 /// Draws and expires a pending master-switch toast within the current display.
-unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
+pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
     igSetNextWindowPos(
         ImVec2_c {
             x: display.x - 8.0 * scale,

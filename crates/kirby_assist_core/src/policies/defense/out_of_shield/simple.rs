@@ -2,7 +2,7 @@
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
-use crate::policies::ledge_trap::NativeAttempt;
+use crate::shared::timing::NativeAttempt;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 use crate::policies::move_input::DeliveryBudget;
@@ -107,8 +107,11 @@ pub(super) fn projected_within_range(
 
 pub(super) fn projected_offset(c: super::Context, lc: GameplayContext, e: Opponent, frames: f32) -> [f32; 2] {
     use crate::shared::observations::trajectory::Motion;
-    let player = Motion { position: c.position, ..Motion::player(&lc) };
-    player.offset_to(Motion::target(&e), frames).unwrap_or([f32::NAN; 2])
+    let offset = || {
+        let player = Motion { position: c.position, ..Motion::timed_player(&lc)? };
+        player.offset_to(Motion::timed_target(&e)?, frames)
+    };
+    offset().unwrap_or([f32::NAN; 2])
 }
 
 /// Runtime Smash data carried by `Grab`.

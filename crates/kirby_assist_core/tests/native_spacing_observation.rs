@@ -91,11 +91,11 @@ mod game_reader {
 }
 use game_reader as game;
 observation_adapter_state!();
-#[path = "../../../src/game_reader/live/game_reads/frame.rs"]
+#[path = "../../../src/game_reader/reads/frame.rs"]
 mod frame;
-#[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
+#[path = "../../../src/game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/game_reader/live/game_reads/observations.rs"]
+#[path = "../../../src/game_reader/reads/mod.rs"]
 mod observations;
 
 #[test]

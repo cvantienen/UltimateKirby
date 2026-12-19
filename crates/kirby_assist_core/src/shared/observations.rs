@@ -372,7 +372,7 @@ pub mod observation {
                         | crate::fighters::native_states::status::CLIFF_WAIT
                         | crate::fighters::native_states::status::OTTOTTO
                         | crate::fighters::native_states::status::OTTOTTO_WAIT
-                ) || fact(Field::Stop) == Some(Fact::Bool(true))
+                ) || fact(Field::Stop) != Some(Fact::Bool(false))
                 {
                     return None;
                 }
@@ -460,5 +460,5 @@ pub mod observation {
         }
     }
 }
-pub(crate) mod projectile_geometry;
+pub mod projectile_geometry;
 pub use projectile_geometry::NativeAttackWorldFacts;

@@ -266,7 +266,6 @@ fn studio_and_property_tables_prioritize_content_and_values() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.set_training_category(0);
     menu.menu_action_cursor = None;
-    menu.appearance.show_help = true;
     menu.appearance.scale = 200;
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
     snapshot.details.push(view::Detail {
@@ -551,8 +550,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
     menu.menu_hidden = false;
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
         menu.set_training_category(category as u8);
-        for help in [false, true] {
-            menu.appearance.show_help = help;
+        {
             for (width, height) in [(640.0, 360.0), (1280.0, 720.0), (1920.0, 1080.0)] {
                 for scale in [50, 200] {
                     for text in [12, 24] {
@@ -639,7 +637,6 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     ] {
         input(&mut menu, p, 0, true);
         input(&mut menu, p, button, true);
-        menu.appearance.show_help = true;
         let mut snapshot = view::build(p, &menu, false, 0).unwrap();
         modes.push(snapshot.mode);
         let before = (

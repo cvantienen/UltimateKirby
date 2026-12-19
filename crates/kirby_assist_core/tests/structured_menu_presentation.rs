@@ -248,22 +248,6 @@ fn button_picker_state_is_explicit_not_inferred_from_its_label() {
     assert!(matches!(widgets[1], PanelWidget::Toggle { enabled: false, .. }));
 }
 
-#[test]
-fn legacy_help_setting_cannot_hide_actions_or_add_hints() {
-    let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
-    let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(0);
-    menu.menu_action_cursor = Some(0);
-    let bodies = [true, false].map(|help| {
-        menu.appearance.show_help = help;
-        let snapshot = view::build(profile, &menu, false, 0).unwrap();
-        assert!(snapshot.contextual_help.is_none());
-        assert!(!snapshot.commands.is_empty());
-        snapshot.commands
-    });
-    assert_eq!(bodies[0], bodies[1]);
-}
 
 #[test]
 fn every_page_has_aligned_rows_without_changing_selection() {

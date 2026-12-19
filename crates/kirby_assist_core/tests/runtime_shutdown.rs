@@ -647,7 +647,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
         -1
     }
 }
-#[path = "../../../src/game_reader/live/game_reads/fighter_roster.rs"]
+#[path = "../../../src/game_reader/reads/roster.rs"]
 mod local_fighter;
 mod observations {
     pub(super) use super::local_fighter::valid_local_route;
