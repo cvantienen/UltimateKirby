@@ -281,8 +281,7 @@ impl State {
     pub(super) fn cancel_rejected_sequence(&mut self, owner: Owner) {
         match owner {
             Owner::Ledge => {
-                self.combat.ledge.discard_policy();
-                self.combat.ledge.clear_output();
+                self.combat.ledge.reset();
                 if let Some(menu) = self.presentation.settings_menu.as_mut() {
                     menu.finish_preview();
                 }
@@ -303,30 +302,30 @@ impl State {
     }
 
     /// Cancels pending actions except those owned by the selected priority owner.
-    pub(super) fn cancel_non_owner(&mut self, keep: Option<Owner>) {
+    pub(super) fn cancel_non_owner(&mut self, winning_owner: Option<Owner>) {
         let modes = self.lifecycle_modes();
-        let plan = modes.preemption(keep);
-        if keep != Some(Owner::Reflect) {
+        let cleanup_plan = modes.preemption(winning_owner);
+        if winning_owner != Some(Owner::Reflect) {
             self.combat.reflector.cancel();
         }
-        if keep.is_none() {
-            self.combat.counter.idle_poll(modes.counter_held);
-        } else if !plan.keep_counter {
+        if cleanup_plan.keep_counter_aim {
+            self.combat.counter.idle_poll(true);
+        } else if !cleanup_plan.keep_counter {
             self.combat.counter.cancel();
-        } else if keep != Some(Owner::Counter) {
+        } else if winning_owner != Some(Owner::Counter) {
             self.combat.counter.clear_output();
         }
-        if keep.is_some_and(|owner| owner != Owner::Turbo) {
+        if winning_owner.is_some_and(|owner| owner != Owner::Turbo) {
             self.combat.turbo = None;
             if let Some(tool) = self.combat.dash_pivot.as_mut() {
                 tool.cancel_pending();
             }
         }
-        self.combat.kirby.cancel_non_owner(keep);
-        if keep != Some(Owner::RollRead) {
+        self.combat.kirby.cancel_non_owner(winning_owner);
+        if winning_owner != Some(Owner::RollRead) {
             self.combat.reactions.suspend();
         }
-        if !plan.keep_ledge_defense {
+        if !cleanup_plan.keep_ledge_defense {
             let preview = self.presentation.settings_menu.as_mut()
                 .filter(|menu| menu.preview_slot().is_some());
             if preview.is_some() || self.combat.ledge.output().owned != 0
@@ -339,34 +338,34 @@ impl State {
             }
             self.survival.guard_hold = None;
         }
-        if !plan.keep_out_of_shield
+        if !cleanup_plan.keep_out_of_shield
             && (self.survival.oos.output().owned != 0 || self.survival.oos.policy().target().is_some())
         {
             self.survival.oos.cancel_pending();
         }
         // A compatible watch can retain timing, never a losing controller packet.
-        if keep != Some(Owner::OutOfShield) {
+        if winning_owner != Some(Owner::OutOfShield) {
             self.survival.oos.clear_output();
         }
-        if keep != Some(Owner::Ledge) {
+        if winning_owner != Some(Owner::Ledge) {
             self.combat.ledge.clear_output();
         }
-        if keep != Some(Owner::Defense) {
+        if winning_owner != Some(Owner::Defense) {
             self.survival.autopilot_guarding = false;
             self.survival.guard_output = ControllerOutput::NONE;
         }
-        if !plan.keep_dodge_response {
-            self.survival.spot_dodge.preempt(plan.keep_dodge_defense);
-            if keep != Some(Owner::GrabDodge) {
+        if !cleanup_plan.keep_dodge_response {
+            self.survival.spot_dodge.preempt(cleanup_plan.keep_dodge_defense);
+            if winning_owner != Some(Owner::GrabDodge) {
                 self.survival.spot_dodge.clear_output();
             }
         }
-        if !plan.keep_spacing {
+        if !cleanup_plan.keep_spacing {
             self.suspend_spacing(modes.spacing_held);
         }
         // A viable trump pauses without a packet during native stop.
         // A competing winner still cancels it immediately.
-        if keep != Some(Owner::Trump) && (keep.is_some() || self.combat.trump_output.owned != 0) {
+        if winning_owner != Some(Owner::Trump) && (winning_owner.is_some() || self.combat.trump_output.owned != 0) {
             self.combat.cancel_trump();
         }
     }
@@ -457,12 +456,11 @@ impl State {
             },
         }
     }
-    /// Drop every queued tool proposal and its output. Callers add the resets
-    /// that differ: menu changes keep reflector/tech edge history, a full
-    /// cancellation does not.
+    /// Shared cleanup for menu changes and full cancellation. Preserve reflector
+    /// history and prepared reaction storage; callers handle additional resets.
     fn clear_tool_proposals(&mut self) {
         self.delivery.trace.cancel_pending();
-        self.combat.reflector.clear_output();
+        self.combat.reflector.cancel();
         self.combat.counter.cancel();
         // Native facts/settings already being read are no longer current, so the
         // old observation must not publish after the new state takes effect.
@@ -481,8 +479,7 @@ impl State {
         self.survival.spot_dodge.reset();
         self.combat.reactions.reset();
         self.survival.clear_guard();
-        self.combat.ledge.discard_policy();
-        self.combat.ledge.clear_output();
+        self.combat.ledge.reset();
         self.combat.trump = None;
         self.combat.trump_output = ControllerOutput::default();
         self.combat.spacing.reset();
@@ -494,7 +491,6 @@ impl State {
     // an old punish/movement proposal queued. Navigation alone never calls this.
     /// Clears manual-control overlays and their pending ownership/outputs.
     pub(super) fn cancel_manual_tools(&mut self) {
-        self.combat.reflector.cancel();
         self.clear_tool_proposals();
         // Clear the current pulse; the next observation reapplies native state.
         if let Some(tech) = self.survival.tech_input.as_mut() {
@@ -503,10 +499,7 @@ impl State {
     }
     /// Reset callback state while reusing the prepared reaction engine allocation.
     pub(super) fn reset_reusing_reactions(&mut self) {
-        let mut reactions = std::mem::replace(
-            &mut self.combat.reactions,
-            kirby_assist_core::policies::reaction_rules::Runtime::new(),
-        );
+        let mut reactions = std::mem::take(&mut self.combat.reactions);
         reactions.reset();
         *self = Self::new();
         self.combat.reactions = reactions;
@@ -566,9 +559,9 @@ impl State {
     // session; its next native observation decides whether pulsing continues.
     /// Cancels all pending tool proposals and resets transient assistance state.
     pub(super) fn cancel(&mut self) {
+        self.clear_tool_proposals();
         self.combat.reflector.reset();
         self.combat.counter.reset();
-        self.clear_tool_proposals();
 
         if let Some(menu) = self.presentation.settings_menu.as_mut() {
             menu.invalidate();

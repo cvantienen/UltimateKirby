@@ -24,7 +24,7 @@ use kirby_assist_core::shared::observations::observation::Field;
 use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
 #[test]
 fn native_survival_production_paths_remain_available_during_counter_hold() {
-    let sampling = include_str!("../../../src/live/decisions.rs");
+    let sampling = include_str!("../../../src/game_reader/acquisition/decisions.rs");
     assert!(!sampling.contains("counter_held()"));
     assert!(sampling.contains("sample_with_native_delivery("));
     assert!(sampling.contains("if policy_tick.is_none()"));

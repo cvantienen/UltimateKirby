@@ -48,7 +48,7 @@ pub(super) fn validate_details(
         if !(1..=7).contains(&g.kind)
             || !(1..=4).contains(&g.availability)
             || g.floats.iter().any(|v| !v.is_finite())
-            || (g.kind == 7 && (g.args[0] >= 16 || g.args[1] != 0 || g.floats[6] <= 0.
+            || (g.kind == 7 && (g.args[0] >= 16 || g.args[1] != 0 || (g.availability == 1 && g.floats[6] <= 0.)
                 || g.floats[7..].iter().any(|v| *v != 0.) || !(0..=65535).contains(&g.ints[0])
                 || !(0..=255).contains(&g.ints[1]) || g.ints[2..] != [0; 2]))
             || (g.kind == 6 && (g.args[0] != 0 || g.args[1] >= 64

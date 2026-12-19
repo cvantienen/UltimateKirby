@@ -165,7 +165,7 @@ pub(crate) struct DamageFacts {
     pub(crate) trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
 }
 #[derive(Clone, Copy)]
-pub(crate) struct Collected {
+pub(crate) struct CapturedFacts {
     pub(crate) rule_observation: Option<RuleObservation>,
     pub(crate) simple_readiness: [bool; 3],
     pub(crate) ledge: LedgeFacts,
@@ -234,7 +234,7 @@ impl ObservationPublication {
             && RUNTIME_ENABLED.load(Ordering::Acquire)
     }
 }
-#[path = "../../../src/live/decisions.rs"]
+#[path = "../../../src/game_reader/acquisition/decisions.rs"]
 mod decisions;
 
 fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
@@ -256,7 +256,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             baseline_captured: Instant::now(), completed: Instant::now(),
             input_tick: 5, observation_sequence: 11,
         },
-        context: decisions::DecisionSnapshot {
+        context: decisions::EvaluationContext {
             config,
             object_id,
             fighter_kind: 6,
@@ -304,7 +304,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             grab_clock_opponent: None,
             guard_clock: None,
         },
-        facts: Collected {
+        facts: CapturedFacts {
             rule_observation: None,
             simple_readiness: [false; 3],
             ledge: LedgeFacts {

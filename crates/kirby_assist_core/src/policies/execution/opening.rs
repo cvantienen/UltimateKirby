@@ -58,35 +58,7 @@ impl Contact {
                 crate::policies::ledge_trap::satisfied_setup(*action, c, e)) {
                 continue;
             }
-            let literal = match *action {
-                Action::Input {
-                    buttons,
-                    stick,
-                    frames,
-                    ..
-                }
-                | Action::OpponentInput {
-                    buttons,
-                    stick,
-                    frames,
-                } => Some((buttons, stick, [0.; 2], u16::from(frames))),
-                Action::Controller {
-                    buttons,
-                    stick,
-                    cstick,
-                    frames,
-                    ..
-                } => Some((buttons, stick, cstick, u16::from(frames))),
-                Action::Tap {
-                    buttons,
-                    stick,
-                    frames,
-                    ..
-                } => Some((buttons, stick, [0.; 2], frames)),
-                Action::CStick { stick, frames } => Some((0, [0.; 2], stick, u16::from(frames))),
-                _ => None,
-            };
-            if let Some((buttons, stick, cstick, frames)) = literal {
+            if let Some((buttons, stick, cstick, frames)) = action.literal_input() {
                 if frames == 0 {
                     return Self {
                         setup,

@@ -138,7 +138,7 @@ impl UpBFlow {
         self.armed && (self.seen || self.receipt.sent())
     }
     pub fn receipt_pending(&self) -> bool {
-        self.armed && crate::shared::controller::up_b_receipt::pending(self.seen, self.receipt.sent())
+        self.armed && up_b_receipt::pending(self.seen, self.receipt.sent())
     }
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
@@ -170,7 +170,7 @@ impl UpBFlow {
         use crate::fighters::native_states::GUARD_DAMAGE;
         let native =
             crate::policies::reaction_rules::automatic_up_b_status(kind, c.status, c.previous_status);
-        let confirm = match crate::shared::controller::up_b_receipt::evaluate(
+        let confirm = match up_b_receipt::evaluate(
             self.seen,
             native,
             self.waiting,
@@ -179,13 +179,13 @@ impl UpBFlow {
             &self.receipt,
             &self.delivery,
         ) {
-            crate::shared::controller::up_b_receipt::ReceiptAction::Confirm => self.defense || self.receipt.sent(),
-            crate::shared::controller::up_b_receipt::ReceiptAction::Cancel => return UpBVerdict::Cancel,
-            crate::shared::controller::up_b_receipt::ReceiptAction::Wait => {
+            UpBVerdict::Confirm => self.defense || self.receipt.sent(),
+            UpBVerdict::Cancel => return UpBVerdict::Cancel,
+            UpBVerdict::Wait => {
                 self.waiting = true;
                 return UpBVerdict::Wait;
             }
-            crate::shared::controller::up_b_receipt::ReceiptAction::Continue => false,
+            UpBVerdict::Continue => false,
         };
         self.seen |= native;
         // A native roll/jump/wrong special is not successful Up-B delivery.
@@ -226,7 +226,7 @@ impl UpBFlow {
         {
             return UpBVerdict::Continue;
         }
-        if crate::shared::controller::up_b_receipt::pending(self.seen, self.receipt.sent()) {
+        if up_b_receipt::pending(self.seen, self.receipt.sent()) {
             self.waiting = true;
             UpBVerdict::Wait
         } else {
@@ -234,6 +234,54 @@ impl UpBFlow {
         }
     }
 }
+pub(crate) mod up_b_receipt {
+    //! Bounded input-free wait for a direct automatic Up-B startup.
+    use super::{DeliveryBudget, UpBReceipt, UpBVerdict as ReceiptAction};
+    use crate::shared::observations::gameplay::GameplayContext;
+
+    /// Checks whether a pending operation is stored.
+    pub(crate) fn pending(seen: bool, sent: bool) -> bool {
+        !seen && sent
+    }
+
+    pub(crate) fn evaluate(
+        seen: bool,
+        native: bool,
+        waiting: bool,
+        from_dodge: bool,
+        context: GameplayContext,
+        receipt: &UpBReceipt,
+        delivery: &DeliveryBudget,
+    ) -> ReceiptAction {
+        if native && !seen {
+            return ReceiptAction::Confirm;
+        }
+        if !pending(seen, receipt.sent()) {
+            return ReceiptAction::Continue;
+        }
+
+        if !crate::policies::reaction_rules::automatic_up_b_receipt_status(
+            context.status,
+            context.situation,
+            from_dodge,
+        ) || receipt.expired()
+        {
+            return ReceiptAction::Cancel;
+        }
+        if waiting || context.stopped || !context.can_act || delivery.exhausted() {
+            ReceiptAction::Wait
+        } else {
+            ReceiptAction::Continue
+        }
+    }
+
+    #[cfg(test)]
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/unit/controller_up_b_receipt.rs"
+    ));
+}
+
 /// Less mechanical retry cadence for smash attacks. The caller still sends the
 /// first legal smash immediately; this only controls retries when native startup
 /// has not appeared. Age advances from native fighter/opponent clocks, so extra

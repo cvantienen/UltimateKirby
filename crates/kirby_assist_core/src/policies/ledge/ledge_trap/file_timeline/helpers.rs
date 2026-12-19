@@ -148,33 +148,10 @@ pub(super) struct Literal {
 }
 /// Gets literal if it is available.
 pub(super) fn literal(action: Action) -> Option<Literal> {
-    let (buttons, stick, cstick, hold) = match action {
-        Action::Input {
-            buttons,
-            stick,
-            frames,
-            ..
-        }
-        | Action::OpponentInput {
-            buttons,
-            stick,
-            frames,
-        } => (buttons, stick, [0.; 2], u16::from(frames)),
-        Action::Tap {
-            buttons,
-            stick,
-            hold,
-            ..
-        } => (buttons, stick, [0.; 2], u16::from(hold)),
-        Action::Controller {
-            buttons,
-            stick,
-            cstick,
-            frames,
-            ..
-        } => (buttons, stick, cstick, u16::from(frames)),
-        Action::CStick { stick, frames } => (0, [0.; 2], stick, u16::from(frames)),
-        _ => return None,
+    let (buttons, stick, cstick, frames) = action.literal_input()?;
+    let hold = match action {
+        Action::Tap { hold, .. } => u16::from(hold),
+        _ => frames,
     };
     Some(Literal {
         buttons,

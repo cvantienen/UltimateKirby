@@ -148,7 +148,7 @@ impl State {
             }
         }
         self.last_sample = Some(now);
-        self.rotate_chunk(&sample);
+        self.rotate_chunk(&sample, STREAM.load(Ordering::Acquire));
         // A rematch can start before the idle grace expires. Keep the sealed
         // match first in the writer queue and use the preallocated spare.
         if self.pending && self.queued.is_none() && self.skipped_generation != Some(sample.generation) {
@@ -272,8 +272,8 @@ impl State {
         }
     }
 
-    fn rotate_chunk(&mut self, sample: &MatchSample) {
-        if !STREAM.load(Ordering::Acquire) || self.queued.is_some() || self.spare.is_none()
+    fn rotate_chunk(&mut self, sample: &MatchSample, streaming: bool) {
+        if !streaming || self.queued.is_some() || self.spare.is_none()
             || self.generation != Some(sample.generation) {
             return;
         }
@@ -290,14 +290,12 @@ impl State {
         }
         let mut sealed = self.buffer.replace(next).expect("checked buffer");
         let _ = sealed.finish(EndReason::Interrupted);
-        self.queued = Some((sealed, MatchQuality {
-            end_reason: Some(EndReason::Interrupted), ..quality
-        }));
+        let quality = MatchQuality { end_reason: sealed.finish_reason(), ..quality };
+        self.queued = Some((sealed, quality));
         self.quality = Some(MatchQuality { generation: sample.generation, ..Default::default() });
         self.last_capture = None;
         self.capture_error = None;
-        self.last_observed_update = Some(sample.update.saturating_sub(1));
-        self.counted_contention = [None; 8];
+        // Update continuity and already-counted contention span chunk boundaries.
     }
 
     fn record_tick(&mut self, tick: Option<u32>) {

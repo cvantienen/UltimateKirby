@@ -1,6 +1,6 @@
 //! Derived settings and reaction caches, refreshed only on selection changes.
 use super::{
-    bump_revision, AssistSettings, FighterProfile, MenuPresets, MenuSelection, PresetSlot,
+    AssistSettings, FighterProfile, MenuPresets, MenuSelection, PresetSlot,
 };
 
 /// Settings last resolved for the active fighter. They are rebuilt only when
@@ -91,7 +91,7 @@ impl RuleCache {
                 Ok(_) => None,
                 Err(e) => {
                     selection.save_status = Some(e);
-                    bump_revision(selection);
+                    selection.view_changed();
                     None
                 }
             };

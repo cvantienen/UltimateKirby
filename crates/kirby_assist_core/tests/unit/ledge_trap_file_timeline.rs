@@ -14,6 +14,17 @@ fn sequence(actions: &str) -> Sequence {
     .entries()[0]
         .sequence
 }
+#[test]
+fn literal_metadata_keeps_tap_pulse_width_and_controller_axes() {
+    let seq = sequence("tap:a:0:-0.6:2:3:300,controller_input:b:0:1:1:0:4:opponent:facing,wait:1");
+    let tap = helpers::literal(seq.actions()[0]).unwrap();
+    assert_eq!((tap.buttons, tap.stick, tap.cstick, tap.hold), (MAPPER_A, [0., -0.6], [0.; 2], 2));
+    let controller = helpers::literal(seq.actions()[1]).unwrap();
+    assert_eq!((controller.buttons, controller.stick, controller.cstick, controller.hold),
+        (MAPPER_B, [0., 1.], [1., 0.], 4));
+    assert!(helpers::literal(seq.actions()[2]).is_none());
+}
+
 fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
         motion_kind: crate::shared::timing::motion_hash("wait"),

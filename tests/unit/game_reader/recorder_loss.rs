@@ -425,6 +425,66 @@ fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
     assert!(state.spare.is_some());
 }
 
+#[test]
+fn rotation_preserves_missing_updates_across_chunks() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    for update in 1..=4 { state.observe(sample(now, 1, update), now); }
+    state.spare = Some(Recording::new(512).unwrap());
+    let next = sample(now, 1, 9);
+    state.rotate_chunk(&next, true);
+    assert_eq!(state.queued.as_ref().unwrap().1.end_reason, Some(EndReason::Interrupted));
+    state.observe(next, now);
+    let buffer = state.buffer.as_ref().unwrap();
+    assert_eq!(buffer.metrics().omitted_callbacks, 4);
+    let packet = &buffer.bytes()[super::super::recording::HEADER_LEN..];
+    assert_eq!(packet[51], LossReason::UpdateDiscontinuity as u8);
+    assert_eq!(u64::from_le_bytes(packet[75..83].try_into().unwrap()), 5);
+    assert_eq!(u64::from_le_bytes(packet[83..91].try_into().unwrap()), 8);
+}
+
+#[test]
+fn rotation_preserves_truncated_quality() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    for update in 1..=7 { state.observe(sample(now, 1, update), now); }
+    assert!(state.buffer.as_ref().unwrap().truncated());
+    state.spare = Some(Recording::new(512).unwrap());
+    state.rotate_chunk(&sample(now, 1, 8), true);
+    let (buffer, quality) = state.queued.as_ref().unwrap();
+    assert_eq!(quality.end_reason, buffer.finish_reason());
+    assert_eq!(quality.end_reason, Some(EndReason::Truncated));
+}
+
+#[test]
+fn unavailable_kind_seven_geometry_retains_the_detail_batch() {
+    let now = Instant::now();
+    for availability in 2..=4 {
+        let mut state = State::new(Recording::new(4096).unwrap(), now);
+        state.observe(sample(now, 1, 1), now);
+        let mut unavailable = geometry(now, 1);
+        unavailable.kind = 7;
+        unavailable.availability = availability;
+        enrich_state(&mut state, sample(now, 1, 1), &[query(now, 1)], &[],
+            Default::default(), &[unavailable], Default::default());
+        let buffer = state.buffer.as_ref().unwrap();
+        assert!(buffer.details_attached(1, 1));
+        assert_eq!(buffer.metrics().omitted_queries, 0);
+        assert_eq!(buffer.metrics().omitted_callbacks, 0);
+    }
+    let mut invalid = geometry(now, 1);
+    invalid.kind = 7;
+    let mut buffer = Recording::new(4096).unwrap();
+    buffer.begin(&sample(now, 1, 1)).unwrap();
+    buffer.append(&sample(now, 1, 1)).unwrap();
+    assert!(matches!(buffer.attach_details(1, 1, &[], &[], Default::default(), &[invalid],
+        Default::default()), Err(RecordingError::InvalidObservation)));
+    invalid.availability = 2;
+    invalid.floats[6] = 1.;
+    assert!(matches!(buffer.attach_details(1, 1, &[], &[], Default::default(), &[invalid],
+        Default::default()), Err(RecordingError::InvalidObservation)));
+}
+
 fn tick_values(bytes: &[u8]) -> Vec<Option<u32>> {
     let mut remaining = &bytes[super::super::recording::HEADER_LEN..];
     let mut ticks = Vec::new();

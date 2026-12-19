@@ -150,8 +150,16 @@ impl RecipeEditor {
             .unwrap_or_else(|| Recipe::new(fallback));
         if self.insert_source {
             let Some(slot) = self.selected_slot(destination) else { return false; };
-            let steps: Vec<_> = next.sequence.actions().iter().enumerate()
-                .map(|(i, &action)| (action, next.before[i])).collect();
+            let mut steps = Vec::new();
+            let mut delay = next.sequence.start_delay;
+            while delay > 0 {
+                let frames = delay.min(u16::from(u8::MAX)) as u8;
+                steps.push((Action::Wait(frames), 0));
+                delay -= u16::from(frames);
+            }
+            steps.extend(next.sequence.actions().iter().enumerate()
+                .filter(|(i, action)| **action != Action::Empty || next.before[*i] != 0)
+                .map(|(i, &action)| (action, next.before[i])));
             let changed = self.insert_steps(destination, slot + 1, &steps);
             if changed { self.dismiss(); self.clear_copy(); }
             return changed;

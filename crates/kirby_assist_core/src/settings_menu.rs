@@ -715,12 +715,12 @@ impl MenuSelection {
         }
     }
 
-    /// Cursor/page moved; displayed values did not.
-    fn view_changed(&mut self) {
+    /// Invalidates the view without changing content, recipes, or playback state.
+    pub fn view_changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
     }
-    /// Displayed values or the page changed.
-    fn content_changed(&mut self) {
+    /// Invalidates content and the view without changing recipes or playback state.
+    pub fn content_changed(&mut self) {
         self.content_revision = self.content_revision.wrapping_add(1);
         self.view_changed();
     }

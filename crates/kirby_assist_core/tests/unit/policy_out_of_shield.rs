@@ -727,6 +727,10 @@ fn configured_relative_setup_is_conservative_and_unknown_long_wait_abstains() {
     let kind = crate::fighters::fighter_kinds::LUCINA;
     let sequence = configured_recipe("input:ZR:0:0:2,opponent_input:0:0.5:0:3,input:R:0:0:4", 0);
     assert_eq!(super::Contact::recipe(&sequence, kind, Some(7.), 0.).horizon(), 12.);
+    for frames in [4, 300] {
+        let sequence = configured_recipe(&format!("tap:ZR:0:0:1:2:{frames},input:R:0:0:4"), 0);
+        assert_eq!(super::Contact::recipe(&sequence, kind, Some(7.), 0.).horizon(), frames as f32 + 7.);
+    }
     let sequence = configured_recipe("wait:150,cstick:1:0:4", 0);
     let contact = super::Contact::recipe(&sequence, kind, None, 0.);
     let c = Context { object: 1, kind, grounded: true,

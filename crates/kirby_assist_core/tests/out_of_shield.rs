@@ -355,6 +355,39 @@ fn one_shield_hit_admits_one_ready_response_and_does_not_rearm_on_held_guard() {
 }
 
 #[test]
+fn shield_hit_survives_temporary_ownership_blocking_until_the_ready_frame() {
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let mut runtime = Runtime::new();
+    let stun = native(context(GUARD_DAMAGE, 0.), false);
+    let ready = native(context(GUARD, 1.), true);
+    assert!(!runtime.admit_hit(false, GUARD_DAMAGE, stun));
+    assert!(runtime.admit_hit(true, GUARD, ready));
+    assert!(!runtime.admit_hit(true, GUARD, ready));
+    let mut blocked = Runtime::new();
+    assert!(!blocked.admit_hit(false, GUARD_DAMAGE, stun));
+    assert!(!blocked.admit_hit(false, GUARD, ready));
+    assert!(!blocked.admit_hit(true, GUARD, ready));
+}
+
+#[test]
+fn losing_output_cleanup_preserves_shield_contact_but_session_reset_discards_it() {
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let stun = native(context(GUARD_DAMAGE, 0.), false);
+    let ready = native(context(GUARD, 1.), true);
+    for (suspend, reset) in [(false, false), (true, false), (false, true)] {
+        let mut runtime = Runtime::new();
+        assert!(runtime.admit_hit(true, GUARD_DAMAGE, stun));
+        if suspend { runtime.suspend_automatic(); } else { runtime.cancel_pending(); }
+        assert_eq!(runtime.output().owned, 0);
+        if reset { runtime.reset(); }
+        assert_eq!(runtime.admit_hit(true, GUARD, ready), !reset);
+        assert!(!runtime.admit_hit(true, GUARD, ready));
+    }
+}
+
+#[test]
 fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
     use kirby_assist_core::policies::out_of_shield::Runtime;

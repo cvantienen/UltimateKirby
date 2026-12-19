@@ -1,4 +1,6 @@
-//! Mapped-output finalization, delivery receipts, and physical controller restoration.
+//! Physical controller restoration and a shared receipt queue for mapped,
+//! unknown-output, and abandoned reports. Reaction receipts settle against their
+//! original route; other feedback additionally requires the current snapshot.
 use super::*;
 use kirby_assist_core::shared::reliability::ExpectedAction;
 
@@ -115,11 +117,6 @@ fn record_mapped_delivery(
     mapped: &MappedInputs,
     feedback: MapperDeliveryFeedback,
 ) -> Option<(ExpectedAction, bool)> {
-    if let Some(reaction) = feedback.reaction {
-        if let Some(engine) = state.combat.reactions.policy_mut() {
-            engine.acknowledge_delivery(reaction.generation, feedback.tick, reaction.delivered(mapped));
-        }
-    }
     let guard = mapped.buttons
         & (kirby_assist_core::shared::native_input::MAPPED_GUARD
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
@@ -247,16 +244,20 @@ pub(super) fn plan_delivery_feedback(
     } else { None };
     modified
 }
+enum DeliveryOutcome {
+    Abandoned,
+    Unknown,
+    Mapped(MappedInputs),
+}
+
 pub(in crate::live) struct DeliveryReceipt {
     index: i32,
     ticket: SessionTicket,
     publication: Option<(u64, i64, u32)>,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
-    mapped: MappedInputs,
+    outcome: DeliveryOutcome,
     feedback: MapperDeliveryFeedback,
     decision: Option<kirby_assist_core::shared::reliability::DecisionRecord>,
-    abandoned: bool,
-    unknown_output: bool,
 }
 
 // Only the serialized mapper callback produces and drains receipts.
@@ -265,7 +266,7 @@ static PENDING: std::sync::Mutex<Option<DeliveryReceipt>> = std::sync::Mutex::ne
 pub(super) type DeliverySlot = std::sync::MutexGuard<'static, Option<DeliveryReceipt>>;
 
 pub(super) fn flush_delivery() -> Option<DeliverySlot> {
-    runtime::drain_delivery(&PENDING, &STATE, |state, mut receipt| {
+    runtime::drain_delivery(&PENDING, &STATE, |state, receipt| {
         // A frame callback can publish a newer snapshot while this receipt waits
         // for STATE. Its original report still consumed the matching acquisition.
         if receipt.publication.is_some_and(|(_, tick, object)| {
@@ -275,34 +276,38 @@ pub(super) fn flush_delivery() -> Option<DeliverySlot> {
                 && state.session_route.associated_object == Some(object)
                 && state.session_route.observed_object == Some(object)
         }) {
-            if let Some(reaction) = receipt.feedback.reaction.take() {
+            if let Some(reaction) = receipt.feedback.reaction {
                 if let Some(engine) = state.combat.reactions.policy_mut() {
-                    if receipt.abandoned {
-                        engine.abandon_delivery(reaction.generation, receipt.feedback.tick);
+                    let delivered = match &receipt.outcome {
+                        DeliveryOutcome::Abandoned => None,
+                        DeliveryOutcome::Unknown => Some(true),
+                        DeliveryOutcome::Mapped(mapped) => Some(reaction.delivered(mapped)),
+                    };
+                    if let Some(delivered) = delivered {
+                        engine.acknowledge_delivery(reaction.generation, receipt.feedback.tick, delivered);
                     } else {
-                        engine.acknowledge_delivery(reaction.generation, receipt.feedback.tick,
-                            receipt.unknown_output || reaction.delivered(&receipt.mapped));
+                        engine.abandon_delivery(reaction.generation, receipt.feedback.tick);
                     }
                 }
             }
         }
-        if receipt.abandoned || receipt.unknown_output {
+        let DeliveryOutcome::Mapped(mapped) = receipt.outcome else {
             return;
-        }
+        };
         if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
             || state.delivery.evaluated_snapshot != receipt.snapshot
         {
             state.delivery.trace.skip(Rejection::SessionChanged);
             return;
         }
-        let expectation = record_mapped_delivery(state, &receipt.mapped, receipt.feedback);
+        let expectation = record_mapped_delivery(state, &mapped, receipt.feedback);
         if let Some(mut record) = receipt.decision.filter(|r| {
             r.phase == ActionPhase::Submitted
                 && state.delivery.trace.enabled()
         }) {
             state.delivery.trace.push(record);
             record.phase = ActionPhase::Mapped;
-            record.observed = receipt.mapped.buttons;
+            record.observed = mapped.buttons;
             state.delivery.trace.push(record);
             if let Some((action, delivered)) = expectation {
                 state.delivery.trace.expect(record, action, delivered);
@@ -317,19 +322,27 @@ pub(super) fn abandon_mapper_overlay(
     index: i32,
     ticket: SessionTicket,
     preparation: &MapperPreparation,
+    slot: DeliverySlot,
+) {
+    queue_delivery(index, ticket, preparation, DeliveryOutcome::Abandoned, slot);
+}
+
+fn queue_delivery(
+    index: i32,
+    ticket: SessionTicket,
+    preparation: &MapperPreparation,
+    outcome: DeliveryOutcome,
     mut slot: DeliverySlot,
 ) {
-    if preparation.feedback.reaction.is_some() {
+    if matches!(&outcome, DeliveryOutcome::Mapped(_)) || preparation.feedback.reaction.is_some() {
         *slot = Some(DeliveryReceipt {
             index,
             ticket,
             publication: preparation.publication,
             snapshot: preparation.snapshot,
-            mapped: MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 },
+            outcome,
             feedback: preparation.feedback,
-            decision: None,
-            abandoned: true,
-            unknown_output: false,
+            decision: preparation.decision,
         });
     }
     drop(slot);
@@ -341,36 +354,21 @@ pub(super) unsafe fn finish_mapper_overlay(
     output: *const c_void,
     index: i32,
     session_ticket: SessionTicket,
-    preparation: MapperPreparation,
-    mut slot: DeliverySlot,
+    mut preparation: MapperPreparation,
+    slot: DeliverySlot,
 ) {
-    let Some(saved) = preparation.restore else {
+    let Some(saved) = preparation.restore.take() else {
         return;
     };
     saved.restore();
-    let unknown_output = output.is_null() || !output.cast::<MappedInputs>().is_aligned();
-    if unknown_output && preparation.feedback.reaction.is_none() {
-        return;
-    }
     // The original mapper ran: missing output is not proof of non-delivery.
     // Resolve the receipt conservatively instead of retaining a pending fence.
-    *slot = Some(DeliveryReceipt {
-        index,
-        ticket: session_ticket,
-        publication: preparation.publication,
-        snapshot: preparation.snapshot,
-        mapped: if unknown_output {
-            MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 }
-        } else {
-            controller::mapped_inputs(output)
-        },
-        feedback: preparation.feedback,
-        decision: preparation.decision,
-        abandoned: false,
-        unknown_output,
-    });
-    drop(slot);
-    drop(flush_delivery());
+    let outcome = if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
+        DeliveryOutcome::Unknown
+    } else {
+        DeliveryOutcome::Mapped(controller::mapped_inputs(output))
+    };
+    queue_delivery(index, session_ticket, &preparation, outcome, slot);
 }
 
 #[cfg(test)]

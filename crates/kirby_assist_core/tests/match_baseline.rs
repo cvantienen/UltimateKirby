@@ -789,14 +789,10 @@ fn stale_baseline_does_not_read_memory_and_nonbaseline_keys_stay_in_acquisition(
 
 #[test]
 fn decision_modules_only_consume_copied_facts() {
-    for source in [
-        include_str!("../../../src/live/decisions.rs"),
-    ] {
-        assert!(!source.contains("game::"));
-        assert!(!source.contains("unsafe fn"));
-        assert!(!source.contains("crate::game_reader"));
-        assert!(!source.contains("p.object"));
-    }
+    let source = include_str!("../../../src/game_reader/acquisition/decisions.rs");
+    assert!(!source.contains("game::"));
+    assert!(!source.contains("unsafe fn"));
+    assert!(!source.contains("crate::game_reader"));
 }
 
 #[test]

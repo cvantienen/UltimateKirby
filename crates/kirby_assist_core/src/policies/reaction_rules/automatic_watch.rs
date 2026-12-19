@@ -128,7 +128,10 @@ pub fn sample_optional_simple(
     readiness: [bool; 3],
 ) -> ControllerOutput {
     let Some(rules) = rules.filter(|rules| rules.has_simple_events()) else {
-        *engine = None;
+        // Missing configuration clears policy state, not its startup allocation.
+        if let Some(engine) = engine.as_mut() {
+            **engine = Engine::default();
+        }
         return ControllerOutput::default();
     };
     if engine.is_none() && (!allowed || !readiness.into_iter().any(|ready| ready)) {

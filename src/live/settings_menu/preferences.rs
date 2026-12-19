@@ -1,4 +1,4 @@
-use super::{bump_content, MenuSelection};
+use super::MenuSelection;
 use kirby_assist_core::settings_menu::Appearance;
 use std::{
     io::Read,
@@ -26,13 +26,13 @@ pub(super) fn update_appearance(
     if let Some(message) = poll(*appearance) {
         *status = Some(message.clone());
         selection.appearance_status = Some(message);
-        bump_content(selection);
+        selection.content_changed();
     }
     if std::mem::take(&mut selection.appearance_save_requested) {
         let message = request(*appearance);
         *status = Some(message.clone());
         selection.appearance_status = Some(message);
-        bump_content(selection);
+        selection.content_changed();
     }
 }
 

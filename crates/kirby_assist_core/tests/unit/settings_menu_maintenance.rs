@@ -585,6 +585,41 @@ fn editor_test_rejects_builtins_and_missing_recipes_without_reserving_input() {
     }
 }
 #[test]
+fn revision_notifications_wrap_without_cancelling_playback_or_invalidating_recipes() {
+    let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
+    menu.revision = u64::MAX;
+    menu.content_revision = u64::MAX;
+    menu.recipe_revision = u64::MAX;
+    menu.preview_slot = Some(PresetSlot::Neutral);
+    menu.held_binding = Some(PresetSlot::Neutral);
+    menu.menu_preview_active = true;
+    menu.test_result = Some((PresetSlot::Neutral, 0, 1, "Finished"));
+    let result = menu.test_result;
+
+    menu.view_changed();
+    assert_eq!((menu.revision, menu.content_revision, menu.recipe_revision), (0, u64::MAX, u64::MAX));
+    menu.revision = u64::MAX;
+    menu.content_changed();
+    assert_eq!((menu.revision, menu.content_revision, menu.recipe_revision), (0, 0, u64::MAX));
+    assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
+    assert_eq!(menu.held_binding, Some(PresetSlot::Neutral));
+    assert!(menu.menu_preview_active);
+    assert!(!menu.cancel_pending);
+    assert_eq!(menu.test_result, result);
+
+    menu.changed();
+    assert_eq!((menu.revision, menu.content_revision, menu.recipe_revision), (1, 1, u64::MAX));
+    assert!(menu.preview_slot.is_none() && menu.held_binding.is_none());
+    assert!(!menu.menu_preview_active);
+    assert!(menu.cancel_pending);
+    assert_eq!(menu.test_result, result);
+
+    menu.bump_recipes();
+    assert_eq!((menu.revision, menu.content_revision, menu.recipe_revision), (1, 1, 0));
+    assert!(menu.test_result.is_none());
+}
+
+#[test]
 fn editor_idle_and_ignored_diagonals_do_not_rebuild_text_or_change_recipes() {
     let p = configured();
     let mut m = audit_editor(&p);

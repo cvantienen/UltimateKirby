@@ -49,7 +49,7 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
     let snapshot = include_str!("../../../src/game_reader/acquisition/snapshot.rs");
-    let sampling = include_str!("../../../src/live/decisions.rs");
+    let sampling = include_str!("../../../src/game_reader/acquisition/decisions.rs");
     let collection = include_str!("../../../src/game_reader/acquisition/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
     assert!(lifecycle.contains("counter_held: self.held_modes().counter_watch"));
@@ -58,12 +58,12 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     assert!(snapshot.contains("counter_held = current && modes.counter_watch"));
     assert!(snapshot.contains("observe_spacing: state.spacing_allowed()"));
     assert!(snapshot.contains("spacing_allowed: current && state.spacing_allowed()"));
-    assert!(collection.contains("if !p.policy.spacing_allowed"));
-    assert!(sampling.contains("let held = p.policy.spacing_allowed"));
+    assert!(collection.contains("if !capture.policy.spacing_allowed"));
+    assert!(sampling.contains("let held = context_snapshot.policy.spacing_allowed"));
     assert!(sampling.contains("state.spacing_allowed()"));
     assert!(lifecycle.contains("action_owner.allows(Owner::Spacing)"));
     assert!(lifecycle.contains("!self.combat.grab_handoff.pending()"));
-    assert!(sampling.contains("let allowed = p.policy.counter_held"));
+    assert!(sampling.contains("let allowed = context_snapshot.policy.counter_held"));
     let counter_sampling = sampling.split("fn sample_counter(").nth(1).unwrap()
         .split("fn ").next().unwrap();
     assert!(!counter_sampling.contains(".settings_menu"));

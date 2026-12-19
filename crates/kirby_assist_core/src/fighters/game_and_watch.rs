@@ -92,16 +92,10 @@ impl Config {
 
     /// Keep startup timing unchanged while adapting the estimated body to native size.
     pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
-        let body = crate::policies::autopilot_guard::Envelope {
-            half_width: self.half_width,
-            height: self.height,
-            half_depth: self.half_depth,
-            ..Default::default()
-        }
-        .scaled_body(scale)?;
-        self.half_width = body.half_width;
-        self.height = body.height;
-        self.half_depth = body.half_depth;
+        [self.half_width, self.height, self.half_depth] =
+            crate::shared::observations::projectile_geometry::scaled_body_dimensions(
+                [self.half_width, self.height, self.half_depth], scale,
+            )?;
         Some(self)
     }
 

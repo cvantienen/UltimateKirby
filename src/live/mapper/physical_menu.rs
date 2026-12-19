@@ -251,8 +251,7 @@ fn apply_menu_modes(state: &mut State) {
         state.combat.ledge_active = ledge_held;
         state.combat.ledge_walk_motion = None;
         state.survival.clear_guard();
-        state.combat.ledge.discard_policy();
-        state.combat.ledge.clear_output();
+        state.combat.ledge.reset();
     }
     if state.combat.ledge_active && state.combat.ledge.policy().is_none() {
         if let Some(slot) = state

@@ -665,6 +665,31 @@ fn neutral_air_backup_needs_jump_permission_and_an_opening_through_contact() {
 }
 
 #[test]
+fn blocked_shieldstun_observation_still_delivers_grab_or_up_b_on_release() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4");
+    for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B)] {
+        let mut runtime = Runtime::new();
+        let c = own(status::GUARD, 1.);
+        let stun = kirby_assist_core::policies::out_of_shield::Context {
+            status: status::GUARD_DAMAGE, shield_ready: false, stopped: true, ..c
+        };
+        assert!(!runtime.admit_hit(false, status::GUARD_DAMAGE, stun));
+        let hit = runtime.admit_hit(true, status::GUARD, c);
+        let mut targets = target(status::WAIT, x, 0.);
+        targets[0].as_mut().unwrap().actionable_in = Some(0.);
+        runtime.evaluate(|policy| policy.sample_automatic_configured(
+            hit, c, GameplayContext { shield_hit: hit, ..lc(c) }, targets, None,
+            true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
+            AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
+        ));
+        assert_eq!(runtime.output().requested & (MAPPER_R | MAPPER_B), expected);
+    }
+}
+
+#[test]
 fn confirmed_hit_chooses_front_grab_or_configured_backup_once() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::out_of_shield::Runtime;

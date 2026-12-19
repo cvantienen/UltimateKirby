@@ -27,6 +27,13 @@ fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
     cache.refresh(kind, &mut selection, &presets);
     let rules = cache.get(kind, selection.recipe_revision).unwrap();
     assert!(rules.automatic_sequence(AutomaticEvent::Roll).is_some());
+    let rules_ptr = rules as *const _;
+    let recipe_revision = selection.recipe_revision;
+    selection.view_changed();
+    selection.content_changed();
+    cache.refresh(kind, &mut selection, &presets);
+    assert_eq!(selection.recipe_revision, recipe_revision);
+    assert_eq!(cache.get(kind, recipe_revision).unwrap() as *const _, rules_ptr);
 }
 
 #[test]

@@ -40,8 +40,9 @@ impl Runtime {
         self.output
     }
 
-    /// Arm on native shield damage, even if the policy already sees zero stun.
-    /// Spend the hit once, on the first actionable observation after shieldstun.
+    /// Observe native shield damage independently of competing owners.
+    /// Spend the hit once on the first safe, actionable observation, even when
+    /// another owner blocks its response; never defer it into a later opening.
     pub fn admit_hit(&mut self, allowed: bool, status: i32, c: Context) -> bool {
         use crate::fighters::native_states::{GUARD_DAMAGE, GUARD, GUARD_ON};
         if self.actor != Some((c.object, c.kind)) {
@@ -49,7 +50,7 @@ impl Runtime {
             self.actor = Some((c.object, c.kind));
         }
         let damage = status == GUARD_DAMAGE;
-        if !allowed || !c.grounded || !matches!(status, GUARD_DAMAGE | GUARD | GUARD_ON) {
+        if !c.grounded || !matches!(status, GUARD_DAMAGE | GUARD | GUARD_ON) {
             self.hit_actor = None;
         } else if damage && !self.in_damage {
             self.hit_actor = Some(c.object);
@@ -81,14 +82,13 @@ impl Runtime {
         self.output = ControllerOutput::NONE;
     }
 
+    /// Cancel losing input, not the independently observed shield contact.
     pub fn cancel_pending(&mut self) {
-        self.hit_actor = None;
         self.policy.cancel_pending();
         self.clear_output();
     }
 
     pub fn suspend_automatic(&mut self) {
-        self.hit_actor = None;
         self.policy.suspend_automatic();
         self.clear_output();
     }

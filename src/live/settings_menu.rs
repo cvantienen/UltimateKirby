@@ -190,15 +190,6 @@ pub(super) fn poll_maintenance() {
     }
 }
 
-/// Advances the general selection revision with wrapping arithmetic.
-fn bump_revision(selection: &mut MenuSelection) {
-    selection.revision = selection.revision.wrapping_add(1);
-}
-/// Advances both general and visible-content revisions.
-fn bump_content(selection: &mut MenuSelection) {
-    bump_revision(selection);
-    selection.content_revision = selection.content_revision.wrapping_add(1);
-}
 #[derive(Default)]
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
@@ -345,7 +336,7 @@ impl SettingsMenu {
             self.appearance_status = Some(message.clone());
             if let Some(selection) = self.current_mut() {
                 selection.appearance_status = Some(message);
-                bump_content(selection);
+                selection.content_changed();
             }
         }
     }
@@ -751,7 +742,7 @@ impl SettingsMenu {
         selection.tuning_values[kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT] =
             f32::from(damage_defaults[1]);
         if selection.damage_sticks() != damage_before {
-            bump_content(selection);
+            selection.content_changed();
         }
         // Apply after new-profile/reset_inputs, which deliberately disarms L.
         if let Some((buttons, layout)) = self.passthrough_buttons.take() {

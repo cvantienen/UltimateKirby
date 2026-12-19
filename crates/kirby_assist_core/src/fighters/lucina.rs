@@ -217,7 +217,8 @@ impl Runtime {
         *self = Self::new();
     }
 
-    /// Hitstop or a centered target may leave a confirmed counter with no aim input.
+    /// Preserve confirmed aiming during idle or spacing polls, but discard
+    /// unconfirmed counter input that did not win ownership.
     pub fn idle_poll(&mut self, held: bool) {
         if held && self.policy.confirmed_target().is_some() {
             self.clear_output();

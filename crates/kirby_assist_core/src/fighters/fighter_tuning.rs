@@ -1,6 +1,6 @@
 //! Input-policy overrides only. Never writes native fighter parameters.
-//! `schema` owns the stable menu/file fields; `Tuning` converts them into
-//! policy values with the shared `DEFAULTS` fallbacks.
+//! Stable menu/file fields and their policy conversion share this module.
+//! `Tuning` applies overrides with the shared `DEFAULTS` fallbacks.
 use crate::config::settings::AssistSettings;
 
 /// Whether this fighter should turn down tilt toward the opponent by default.
@@ -13,7 +13,130 @@ fn tilt_turn_down_default(kind: i32) -> bool {
     )
 }
 
-mod schema;
+mod schema {
+    //! Stable menu and file schema for per-fighter input-policy overrides.
+    //!
+    //! Each field declares its runtime index, saved key, and menu text together.
+    macro_rules! fields {
+        ($($field:ident: $key:literal => ($label:literal, $hint:literal)),* $(,)?) => {
+            #[allow(non_camel_case_types)]
+            enum FieldIndex { $($field),* }
+            $(pub const $field: usize = FieldIndex::$field as usize;)*
+
+            pub const COUNT: usize = [$($key),*].len();
+            pub const KEYS: [&str; COUNT] = [$($key),*];
+            pub const LABELS: [&str; COUNT] = [$($label),*];
+            pub const HINTS: [&str; COUNT] = [$($hint),*];
+        };
+    }
+    fields! {
+        GRAB_RANGE: "grab_range" => ("Grab reach estimate",
+            "Overrides the fighter's reference reach for recipes and grab warnings. Incoming grabs and the inherited shield-grab range use the fighter's current scale."),
+        STAND_DISTANCE: "stand_distance" => ("Auto Walk: ledge stop distance (units)",
+            "Minimum clearance from the observed ledge for manual Auto Walk movement. This does not position you automatically or change recipe inputs."),
+        GRAB_DODGE_DEFAULT: "grab_dodge_default" => ("Grab avoidance at startup",
+            "Sets Grab Dodge at startup. Spacing allows the configured follow-up after a confirmed dodge. Holding Counter suppresses the follow-up."),
+        OUT_OF_SHIELD_DEFAULT: "out_of_shield_default" => ("Out of Shield at startup",
+            "Sets the initial Out of Shield switch for shield grabs and configured backup responses."),
+        GRAB_DODGE_LOOKAHEAD: "grab_dodge_lookahead" => ("Grab dodge forecast frames",
+            "Forecast ordinary grab contact this many frames ahead. Controller delay is added up to a total of 8 frames."),
+        SHIELD_WARNING_X: "shield_warning_x" => ("Shield: horizontal warning gap (units)",
+            "Horizontal opponent-gap warning limit in game units for verified incoming attacks. Increase to consider farther threats; decrease for close threats only. Does not define your attack reach."),
+        SHIELD_WARNING_Y: "shield_warning_y" => ("Shield: vertical warning gap (units)",
+            "Vertical opponent-gap warning limit in game units. Increase to consider attacks across larger height differences; decrease for similar heights only."),
+        SHIELD_BODY_HALF_WIDTH: "shield_body_half_width" => ("Shield: body half-width",
+            "Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox."),
+        SHIELD_BODY_HEIGHT: "shield_body_height" => ("Shield: body height",
+            "Estimated standing body height above your root in game units. Increase to consider higher incoming hits; decrease for a shorter estimate. Does not change your hurtbox."),
+        SHIELD_BODY_HALF_DEPTH: "shield_body_half_depth" => ("Shield: body half-depth",
+            "Estimated body half-depth in game units for shield prediction. Increase to include more off-plane threats; decrease to reject them sooner. Does not change native geometry."),
+        SHIELD_FORECAST: "shield_forecast" => ("Shield: forecast frames",
+            "Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate."),
+        SHIELD_HOLD: "shield_hold" => ("Shield: release-tail frames",
+            "Extra game frames Auto-Shield holds guard after the threat clears."),
+        GRAB_DODGE_PADDING: "grab_dodge_padding" => ("Grab dodge: body padding",
+            "Horizontal allowance at normal size. Your current scale adjusts this padding. Enemy scale adjusts the grab reach separately."),
+        GRAB_DODGE_HEIGHT: "grab_dodge_height" => ("Grab dodge: height tolerance",
+            "Vertical gap at normal size. Your current scale adjusts this tolerance. Smaller values reject more grabs from other heights."),
+        TECH_HALF_WIDTH: "tech_half_width" => ("Tech probes: half-width",
+            "Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility."),
+        TECH_FLOOR_ORIGIN: "tech_floor_origin" => ("Tech probes: floor origin Y",
+            "Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows."),
+        TECH_WALL_LOW: "tech_wall_low" => ("Tech probes: low wall Y",
+            "Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact."),
+        TECH_WALL_MID: "tech_wall_mid" => ("Tech probes: middle wall Y",
+            "Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down."),
+        TECH_WALL_HIGH: "tech_wall_high" => ("Tech probes: high wall Y",
+            "Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact."),
+        TECH_CEILING_ORIGIN: "tech_ceiling_origin" => ("Tech probes: ceiling origin Y",
+            "Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower."),
+        TECH_FLOOR_PADDING: "tech_floor_padding" => ("Tech probes: floor extra reach",
+            "Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility."),
+        TECH_CEILING_PADDING: "tech_ceiling_padding" => ("Tech probes: ceiling extra reach",
+            "Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows."),
+        CROUCH_RANGE: "crouch_range" => ("Kirby crouch: horizontal opponent gap (units)",
+            "Horizontal opponent-gap limit in game units for Kirby automatic crouch. Increase to crouch around farther opponents; decrease for closer opponents only."),
+        CROUCH_HEIGHT: "crouch_height" => ("Kirby crouch: vertical opponent gap (units)",
+            "Vertical opponent-gap limit in game units for Kirby automatic crouch. Increase to include larger height differences; decrease for similar heights."),
+        SHIELD_SCAN_Y: "shield_scan_y" => ("Shield: recovery depth below you (units)",
+            "Downward warning gap for recognized Up-B recovery states. Other startup and approach checks use the regular vertical warning gap."),
+        AUTO_GRAB_CLOSE: "auto_grab_close_range" => ("Shield grab: fallback range",
+            "Spacing and fallback shield grabs inherit scaled standing reach. An explicit value sets a fixed range. Shield-grab recipes keep their own limits."),
+        REFLECT_DEFAULT: "reflect_default" => ("Auto-reflect at startup",
+            "ON enables this fighter's supported projectile reflection/absorption helper; OFF disables it. Unsupported fighters do not receive a reflector. Suppressed while auto spacing runs."),
+        REFLECT_STARTUP: "reflect_startup" => ("Reflect: startup frames",
+            "Game frames until the reflector/absorber becomes active. Increase to request earlier before projectile contact; decrease only if real startup is faster. Game & Watch remains at least six native frames."),
+        REFLECT_MARGIN: "reflect_margin" => ("Reflect: early margin",
+            "Extra game frames of early warning beyond predicted contact and native startup. Increase to begin reflection earlier; decrease to react later. No extra waiting action is inserted."),
+        REFLECT_MAX_HOLD: "reflect_max_hold" => ("Reflect: maximum hold frames",
+            "Maximum game frames to hold one confirmed reflector. Increase for a longer hold; decrease to release sooner. Missing threats, capture and interruptions can release earlier."),
+        REFLECT_HALF_WIDTH: "reflect_half_width" => ("Reflect: body half-width",
+            "Estimated body half-width in game units for projectile prediction. Increase for more cautious defense; decrease for tighter collision estimates. Does not change your hurtbox."),
+        REFLECT_HEIGHT: "reflect_height" => ("Reflect: body height",
+            "Estimated body height above your root in game units for projectile prediction. Increase to include higher projectiles; decrease for a shorter estimate."),
+        REFLECT_HALF_DEPTH: "reflect_half_depth" => ("Reflect: body half-depth",
+            "Estimated body half-depth in game units for projectile prediction. Increase to include more off-plane projectiles; decrease to reject them sooner. Does not change native geometry."),
+        TILT_TURN_DOWN: "tilt_turn_down" => ("Tilt face: down",
+            "ON aims recognized manual down tilts toward the tracked opponent; OFF keeps your direction. C-stick correction requires auto_turn_tilts_c_stick_tilt_mapping. Full A-stick flicks remain physical until a tilt is confirmed. No startup or physics changes."),
+        TILT_TURN_FORWARD: "tilt_turn_forward" => ("Tilt face: forward",
+            "ON aims recognized manual forward tilts toward the tracked opponent; OFF keeps your direction. C-stick correction requires auto_turn_tilts_c_stick_tilt_mapping. Ambiguous A-stick smash flicks remain physical. No reach or startup changes."),
+        TILT_TURN_UP: "tilt_turn_up" => ("Tilt face: up",
+            "ON aims recognized manual up tilts toward the tracked opponent; OFF keeps your direction. C-stick correction requires auto_turn_tilts_c_stick_tilt_mapping. Ambiguous A-stick smash flicks remain physical. No reach or startup changes."),
+        COUNTER_STARTUP: "counter_startup" => ("Counter: startup frames",
+            "Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup."),
+        COUNTER_MARGIN: "counter_margin" => ("Counter: early margin",
+            "Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat."),
+        COUNTER_HALF_WIDTH: "counter_half_width" => ("Counter: body half-width",
+            "Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox."),
+        COUNTER_HEIGHT: "counter_height" => ("Counter: body height",
+            "Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate."),
+        COUNTER_HALF_DEPTH: "counter_half_depth" => ("Counter: body half-depth",
+            "Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry."),
+        AUTO_DI_DEFAULT: "auto_di_default" => ("Auto DI (experimental)",
+            "Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF."),
+        AUTO_SDI_DEFAULT: "auto_sdi_default" => ("Auto SDI (experimental)",
+            "Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF."),
+        AUTO_SPACING_ENGAGEMENT_RANGE: "auto_spacing_engagement_range" => ("Spacing: estimated attack reach (units)",
+            "Estimated reach at normal size. Fighter scale adjusts reach at runtime. Zero disables spacing attacks. The mod checks move timing, readiness and cross-axis coverage."),
+        COUNTER_AIM_AFTER_ACTIVATION: "counter_aim_after_activation" => ("Counter: aim after activation",
+            "Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed."),
+        AUTO_SPACING_ENGAGEMENT_HEIGHT: "auto_spacing_engagement_height" => ("Spacing: estimated cross-axis coverage (units)",
+            "Estimated coverage across the attack axis at normal size. Fighter scale adjusts coverage at runtime. Missing aerial physics blocks predictive attacks."),
+        AUTO_WALK_DEFAULT: "auto_walk_default" => ("Auto Walk at startup",
+            "Enable the movement-only manual stick cap in held ledge mode. Attack and recipe inputs are untouched."),
+        AUTO_WALK_LEDGE_PERCENT: "auto_walk_ledge_percent" => ("Auto Walk: ledge stick cap %",
+            "Maximum manual horizontal stick magnitude in held ledge mode. 0 is neutral; 100 preserves full physical movement."),
+        AUTO_SPACING_POKE: "auto_spacing_poke" => ("Spacing: ground attack",
+            "Automatic picks a tilt by timing and position. A selected tilt is used exclusively, including during punishes."),
+        AUTO_SPACING_AERIAL: "auto_spacing_aerial" => ("Spacing: air attack",
+            "Fair / Bair attacks toward the opponent using current facing. A single selected aerial never falls back to another attack."),
+    }
+
+    // Accept obsolete saved keys without activating them; saves remove these fields.
+    pub(crate) const RETIRED_KEYS: [&str; 11] = ["shield_scan_x", "auto_spacing_ground_retreat_stick",
+        "auto_spacing_minimum_distance", "auto_spacing_retreat_forecast", "auto_spacing_air_retreat_stick", "auto_spacing_margin", "auto_spacing_aggression", "auto_spacing_bait_interval", "auto_spacing_adaptive", "auto_spacing_corner_pressure", "auto_walk_spacing_percent"];
+
+}
 
 /// Minimum gamewatch reflect startup frames accepted by the input policy.
 pub const MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES: f32 = 6.0;

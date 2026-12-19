@@ -1,6 +1,7 @@
-//! Assistance evaluation consumes copied capture facts, never native accessors.
+//! Snapshot-only evaluation for the acquisition transaction. Capture completes
+//! before this module runs; it consumes copied facts, never native accessors.
 use super::{
-    AutoGrabLimits, AutomaticFlags, Collected, DamageFacts, DerivedTechFacts,
+    AutoGrabLimits, AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts,
     LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts,
     ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechConfig, TechObservation,
 };
@@ -17,7 +18,7 @@ use kirby_assist_core::shared::timing::{AnimationClock, AnimationSample};
 use std::time::Instant;
 
 #[derive(Clone, Copy)]
-pub(super) struct DecisionSnapshot<'a> {
+pub(super) struct EvaluationContext<'a> {
     pub(super) config: &'a Config,
     pub(super) object_id: u32,
     pub(super) fighter_kind: i32,
@@ -47,8 +48,8 @@ pub(super) struct SnapshotProvenance {
 #[derive(Clone, Copy)]
 pub(super) struct BattleSnapshot<'a> {
     pub(super) provenance: SnapshotProvenance,
-    pub(super) context: DecisionSnapshot<'a>,
-    pub(super) facts: Collected,
+    pub(super) context: EvaluationContext<'a>,
+    pub(super) facts: CapturedFacts,
 }
 
 pub(super) fn evaluate(
@@ -80,40 +81,40 @@ pub(super) fn evaluate(
 }
 
 
-pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let held = p.policy.spacing_allowed && state.spacing_allowed();
-    if let Some((config, context, target)) = c.spacing_observation.filter(|_| held) {
+pub(super) fn sample_spacing(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
+    let held = context_snapshot.policy.spacing_allowed && state.spacing_allowed();
+    if let Some((config, context, target)) = observations.spacing_observation.filter(|_| held) {
         state.combat.spacing.evaluate(tick, config, context, target);
     } else {
-        state.suspend_spacing(p.policy.spacing_held);
+        state.suspend_spacing(context_snapshot.policy.spacing_held);
     }
 }
 
-pub(super) fn sample_counter(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    if p.policy.counter_held
+pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    if context_snapshot.policy.counter_held
         && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge)
     {
         state.combat.counter.clear_output();
         return;
     }
-    for pose in c.counter_attacker_poses.into_iter().flatten() {
+    for pose in observations.counter_attacker_poses.into_iter().flatten() {
         state
             .combat
             .counter
             .policy_mut()
             .observe_attacker_pose(pose);
     }
-    let allowed = p.policy.counter_held
+    let allowed = context_snapshot.policy.counter_held
         && state.delivery.action_owner.allows(Owner::Counter)
-        && !p.tech_obs.derived.clatter;
-    if let Some((config, context, threat)) = c.counter_observation {
+        && !context_snapshot.tech_obs.derived.clatter;
+    if let Some((config, context, threat)) = observations.counter_observation {
         state.combat.counter.evaluate(|counter| {
             let output = counter.sample(allowed, Some(config), context, threat);
-            let aim = c
+            let aim = observations
                 .counter_aim_direction
                 .map_or(ControllerOutput::NONE, |direction| {
                     kirby_assist_core::fighters::lucina::aim_confirmed(
-                        p.fighter_kind,
+                        context_snapshot.fighter_kind,
                         context.animation.status,
                         context.animation.kind,
                         counter.confirmed_target().is_some(),
@@ -129,17 +130,17 @@ pub(super) fn sample_counter(state: &mut State, p: &DecisionSnapshot, c: &Collec
     } else {
         state.combat.counter.cancel();
     }
-    state.delivery.action_owner.set_counter_hold(p.policy.counter_held
+    state.delivery.action_owner.set_counter_hold(context_snapshot.policy.counter_held
         && (state.combat.counter.policy().active() || state.combat.counter.output().owned != 0));
 }
 
 /// Other new proposals compete with reflection at the shared selector.
-pub(super) fn sample_reflect(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
+pub(super) fn sample_reflect(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    let EvaluationContext {
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
-    } = *p;
-    let reflect_observation = c.reflect_observation;
+    } = *context_snapshot;
+    let reflect_observation = observations.reflect_observation;
     if let Some((configured, context, threat)) = reflect_observation {
         let allowed = state.delivery.action_owner.allows(Owner::Reflect)
             && !clatter && !state.combat.grab_handoff.pending();
@@ -158,8 +159,8 @@ pub(super) fn sample_reflect(state: &mut State, p: &DecisionSnapshot, c: &Collec
 
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
-pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> Option<i64> {
-    let DecisionSnapshot {
+pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &EvaluationContext) -> Option<i64> {
+    let EvaluationContext {
         config,
         object_id,
         own:
@@ -167,7 +168,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
         tech_obs:
             TechObservation { native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining, .. }, configured: TechConfig { auto_tech_enabled, .. }, derived: DerivedTechFacts { clatter, assessment, tech, .. }, .. },
         ..
-    } = *p;
+    } = *context_snapshot;
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
     let policy_tick = state
@@ -216,7 +217,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
                 clatter,
             )
     }
-    state.survival.floor_history = p.policy.floor_history;
+    state.survival.floor_history = context_snapshot.policy.floor_history;
     let guard_held = state.delivery.last_mapped_guard;
     let prepare_guard = !clatter && tech;
     state.survival.tech_output = state
@@ -232,7 +233,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
                 status: assessment.status,
                 motion: own_motion_kind,
                 frame: ledge_motion_frame,
-                rate: p.own.native.motion_rate,
+                rate: context_snapshot.own.native.motion_rate,
                 stopped,
                 remaining_stop: assessment.remaining_stop,
                 contact_in: if prepare_guard {
@@ -240,7 +241,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
                 } else {
                     None
                 },
-                input_delay: p.own.configured.sequence_input_delay
+                input_delay: context_snapshot.own.configured.sequence_input_delay
                     .max(crate::live::tech::TECH_INPUT_DELAY_FRAMES),
                 previous_guard: guard_held,
                 prepare_guard,
@@ -262,13 +263,13 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
 /// Publishes collected facts only after validating session and observation fences.
 pub(super) fn publish_observation(
     state: &mut State,
-    p: &DecisionSnapshot,
-    c: &Collected,
+    context_snapshot: &EvaluationContext,
+    observations: &CapturedFacts,
     publication: &ObservationPublication,
     observation_sequence: u64,
     now: Instant,
 ) {
-    let DecisionSnapshot { object_id, .. } = *p;
+    let EvaluationContext { object_id, .. } = *context_snapshot;
     let tick = publication.tick;
     // Queries belong to the controller sample captured before observation.
     // Never relabel a late result as a newer sample: buttons/ledge priority
@@ -304,8 +305,8 @@ pub(super) fn publish_observation(
         state.cancel();
         return;
     }
-    state.delivery.trace.observe_startup(publication.snapshot, p.fighter_kind, p.own.native.status);
-    observe_known_statuses(state, p);
+    state.delivery.trace.observe_startup(publication.snapshot, context_snapshot.fighter_kind, context_snapshot.own.native.status);
+    observe_known_statuses(state, context_snapshot);
     // Only new, current observations can expire a stalled shield tail.
     if let Some(guard) = state.survival.guard_hold.as_mut() {
         guard.begin_update();
@@ -313,33 +314,33 @@ pub(super) fn publish_observation(
     state.survival.oos.begin_guard_update();
     // Expire interrupted grabs before admitting any new policy. The mapper
     // must see the same reservation that the policy sampler saw.
-    let mut context = p.own.gameplay_context();
-    context.stopped |= p.tech_obs.derived.clatter;
+    let mut context = context_snapshot.own.gameplay_context();
+    context.stopped |= context_snapshot.tech_obs.derived.clatter;
     let handoff = &mut state.combat.grab_handoff;
     handoff.observe_native(true, Some(context));
-    handoff.observe_enemy_progress(context, p.grab_clock_opponent);
-    release_completed_owners(state, p);
+    handoff.observe_enemy_progress(context, context_snapshot.grab_clock_opponent);
+    release_completed_owners(state, context_snapshot);
     state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
-    publish_damage_contexts(state, p, c, tick);
-    let policy_tick = sample_tech_and_mash(state, p);
-    publish_manual_context(state, p, c);
-    sample_ledge(state, p, c, tick);
-    admit_automatic(state, p);
-    sample_reactions(state, p, c);
+    publish_damage_contexts(state, context_snapshot, observations, tick);
+    let policy_tick = sample_tech_and_mash(state, context_snapshot);
+    publish_manual_context(state, context_snapshot, observations);
+    sample_ledge(state, context_snapshot, observations, tick);
+    admit_automatic(state, context_snapshot);
+    sample_reactions(state, context_snapshot, observations);
     let combo_enabled = state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist());
-    let clatter = p.tech_obs.derived.clatter;
+    let clatter = context_snapshot.tech_obs.derived.clatter;
     state.combat.kirby.sample(
-        p.fighter_kind,
+        context_snapshot.fighter_kind,
         combo_enabled,
-        p.config.kirby_fair1_smash,
-        p.flags.trip_kirby,
+        context_snapshot.config.kirby_fair1_smash,
+        context_snapshot.flags.trip_kirby,
         [
             !clatter && state.delivery.action_owner.allows(Owner::Fair),
             !clatter && state.delivery.action_owner.allows(Owner::Trip),
         ],
-        c.combat.fair_context,
-        c.combo_velocity_y,
-        c.combat.trip_context,
+        observations.combat.fair_context,
+        observations.combo_velocity_y,
+        observations.combat.trip_context,
     );
     if state.combat.kirby.fair_output.owned == 0 {
         state.delivery.action_owner.release(Owner::Fair);
@@ -347,16 +348,16 @@ pub(super) fn publish_observation(
     if state.combat.kirby.trip_output.owned == 0 {
         state.delivery.action_owner.release(Owner::Trip);
     }
-    if let Some(context) = c.ledge.guard_context {
+    if let Some(context) = observations.ledge.guard_context {
         let ledge_active = state.combat.ledge_active;
-        sample_defensive_guard(state, p, c, &context, ledge_active);
+        sample_defensive_guard(state, context_snapshot, observations, &context, ledge_active);
     } else {
         state.delivery.action_owner.set_guard_threat(false);
         state.survival.clear_guard();
     }
-    sample_spacing(state, p, c, tick);
-    sample_reflect(state, p, c);
-    sample_counter(state, p, c);
+    sample_spacing(state, context_snapshot, observations, tick);
+    sample_reflect(state, context_snapshot, observations);
+    sample_counter(state, context_snapshot, observations);
     state.delivery.mash_stick = if policy_tick.is_none() {
         None
     } else {
@@ -372,7 +373,7 @@ pub(super) fn publish_observation(
 
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
-pub(super) fn release_completed_owners(state: &mut State, p: &DecisionSnapshot) {
+pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &EvaluationContext) {
     if !state
         .combat
         .reactions
@@ -388,7 +389,7 @@ pub(super) fn release_completed_owners(state: &mut State, p: &DecisionSnapshot) 
         .combat
         .counter
         .policy_mut()
-        .finished(p.tech_obs.derived.assessment.status, p.own.native.motion_frame)
+        .finished(context_snapshot.tech_obs.derived.assessment.status, context_snapshot.own.native.motion_frame)
     {
         state.combat.counter.clear_output();
         state.delivery.action_owner.release(Owner::Counter);
@@ -399,32 +400,26 @@ pub(super) fn release_completed_owners(state: &mut State, p: &DecisionSnapshot) 
 // evidence of a new event; a known native status change is. This adds
 // no roster pass or native queries and prevents duplicate/stale reads.
 /// Feeds cached status transitions into policies without repeating native reads.
-pub(super) fn observe_known_statuses(state: &mut State, p: &DecisionSnapshot) {
-    let DecisionSnapshot {
-        known_statuses,
-        policy: ObservationPolicySnapshot { oos_enabled, .. },
-        ..
-    } = *p;
-    if state.survival.spot_dodge.policy().is_some() || state.combat.reactions.policy().is_some() || oos_enabled {
-        if let Some(spot) = state.survival.spot_dodge.policy_mut() {
-            spot.observe_statuses(&known_statuses);
-        }
-        if let Some(engine) = state.combat.reactions.policy_mut() {
-            engine.observe_statuses(&known_statuses);
-        }
+pub(super) fn observe_known_statuses(state: &mut State, context_snapshot: &EvaluationContext) {
+    let known_statuses = &context_snapshot.known_statuses;
+    if let Some(spot) = state.survival.spot_dodge.policy_mut() {
+        spot.observe_statuses(known_statuses);
+    }
+    if let Some(engine) = state.combat.reactions.policy_mut() {
+        engine.observe_statuses(known_statuses);
     }
 }
 
 /// Publishes the hitstop SDI/DI contexts and marks this input update as evaluated.
-pub(super) fn publish_damage_contexts(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let DecisionSnapshot { object_id, .. } = *p;
+pub(super) fn publish_damage_contexts(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
+    let EvaluationContext { object_id, .. } = *context_snapshot;
     let DamageFacts {
         sdi_context,
         di_context,
         geometry: damage_geometry,
         safety: damage_safety,
         trajectory: damage_trajectory,
-    } = c.damage;
+    } = observations.damage;
     state.survival.sdi_context = Some(sdi_context);
     state.survival.di_context = di_context;
     state.survival.damage_geometry = damage_geometry;
@@ -435,14 +430,14 @@ pub(super) fn publish_damage_contexts(state: &mut State, p: &DecisionSnapshot, c
 }
 
 /// Publishes the current manual-control context and input epoch.
-pub(super) fn publish_manual_context(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
+pub(super) fn publish_manual_context(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    let EvaluationContext {
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
-    } = *p;
-    let Collected {
+    } = *context_snapshot;
+    let CapturedFacts {
         manual_context,
         posture:
             PostureFacts {
@@ -450,7 +445,7 @@ pub(super) fn publish_manual_context(state: &mut State, p: &DecisionSnapshot, c:
                 floor_safe: posture_floor_safe,
             },
         ..
-    } = *c;
+    } = *observations;
     // Cap grounded physical inputs during recovery too, preventing a held
     // full stick from buffering a dash as the attack finishes. Damage/air
     // movement and higher-priority mash/tech keep their physical inputs.
@@ -467,8 +462,8 @@ pub(super) fn publish_manual_context(state: &mut State, p: &DecisionSnapshot, c:
 
 
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
-pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let Some((mut context, opponent, edge)) = c.ledge.observation else {
+pub(super) fn sample_ledge(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
+    let Some((mut context, opponent, edge)) = observations.ledge.observation else {
         reset_ledge_outputs(state);
         return;
     };
@@ -482,8 +477,8 @@ pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collecte
         .as_ref()
         .is_some_and(|m| m.preview_slot().is_some());
     context.can_act = state.combat.turbo_ready;
-    sample_trump(state, p, context, edge, tick);
-    sample_ledge_response(state, p, &mut context, opponent, previewing, tick);
+    sample_trump(state, context_snapshot, context, edge, tick);
+    sample_ledge_response(state, context_snapshot, &mut context, opponent, previewing, tick);
 }
 
 /// Discard stale movement and trump input while preserving ledge visit history.
@@ -501,15 +496,15 @@ pub(super) fn reset_ledge_outputs(state: &mut State) {
 /// Updates ledge-trump timing from the current ledge and edge observations.
 pub(super) fn sample_trump(
     state: &mut State,
-    p: &DecisionSnapshot,
+    context_snapshot: &EvaluationContext,
     context: GameplayContext,
     edge: Option<[f32; 2]>,
     tick: i64,
 ) {
-    let DecisionSnapshot {
+    let EvaluationContext {
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
-    } = *p;
+    } = *context_snapshot;
     let trump_held = state
         .presentation
         .settings_menu
@@ -538,19 +533,19 @@ pub(super) fn sample_trump(
 /// Samples ledge responses after checking outstanding delivery receipts.
 pub(super) fn sample_ledge_response(
     state: &mut State,
-    p: &DecisionSnapshot,
+    context_snapshot: &EvaluationContext,
     context: &mut GameplayContext,
     opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     previewing: bool,
     tick: i64,
 ) {
-    let DecisionSnapshot {
+    let EvaluationContext {
         config,
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
-    } = *p;
+    } = *context_snapshot;
     let receipt_pending = state.combat.grab_handoff.pending()
         || state.survival.oos.policy().grab_delivery_pending()
         || state.survival.oos.policy().up_b_receipt_pending()
@@ -630,12 +625,12 @@ pub(super) fn sample_ledge_response(
 /// Advances defensive guard state using admitted threat and action facts.
 pub(super) fn sample_defensive_guard(
     state: &mut State,
-    p: &DecisionSnapshot,
-    c: &Collected,
+    context_snapshot: &EvaluationContext,
+    observations: &CapturedFacts,
     context: &GameplayContext,
     held: bool,
 ) {
-    let DecisionSnapshot {
+    let EvaluationContext {
         guard_clock,
         config,
         policy: ObservationPolicySnapshot {
@@ -644,12 +639,12 @@ pub(super) fn sample_defensive_guard(
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
-    } = *p;
+    } = *context_snapshot;
     let LedgeFacts {
         guard_ready,
         guard_threat,
         ..
-    } = c.ledge;
+    } = observations.ledge;
     // Guard all incoming options while watching/after a response.
     // Committed authored timelines keep their literal controls.
     // Never replace a requested punish input, committed move, capture
@@ -730,11 +725,11 @@ pub(super) fn sample_defensive_guard(
 
 /// Refresh reservations once per native snapshot. A final ledge release
 /// still owns its packet. Idle watches alone never reserve an action.
-pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot) {
+pub(super) fn admit_automatic(state: &mut State, context_snapshot: &EvaluationContext) {
     let ledge = &state.combat.ledge;
     let reserved = state.combat.ledge_active && (ledge.output().owned != 0
         || ledge.policy().is_some_and(LedgeTrap::committed_input_pending));
-    let finished = state.combat.ledge_active && !reserved && !p.policy.counter_held
+    let finished = state.combat.ledge_active && !reserved && !context_snapshot.policy.counter_held
         && ledge.policy().is_some_and(LedgeTrap::manual_after_response)
         && ledge.output().requested == 0
         && ledge.output().stick.is_none_or(|stick| stick == [0.; 2]);
@@ -742,26 +737,26 @@ pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot) {
         .is_some_and(|menu| menu.reserves_automatic_modes());
     let owner = &mut state.delivery.action_owner;
     owner.set_ledge_priority(reserved);
-    owner.set_automatic_suspended(reserved || !finished && (p.policy.automatic_suspended || preview));
+    owner.set_automatic_suspended(reserved || !finished && (context_snapshot.policy.automatic_suspended || preview));
 }
 
 /// Each policy samples once. A confirmed dodge can start its follow-up,
 /// and a failed shield fallback may produce a new, unsubmitted grab.
-pub(super) fn sample_reactions(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    sample_spot_dodge(state, p, c);
-    sample_grab_dodge_followup(state, p, c);
+pub(super) fn sample_reactions(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    sample_spot_dodge(state, context_snapshot, observations);
+    sample_grab_dodge_followup(state, context_snapshot, observations);
     let fallback = state.survival.oos.policy().shield_up_b_pending();
-    sample_grab(state, p, c);
+    sample_grab(state, context_snapshot, observations);
     if fallback && state.survival.oos.policy().automatic_grab_pending() {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
-    sample_roll_read(state, p, c);
+    sample_roll_read(state, context_snapshot, observations);
 }
 
 /// An incoming-grab defense is sampled once before new offensive
 /// choices. Existing committed owners remain protected by allows().
-pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
+pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    let EvaluationContext {
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
@@ -774,8 +769,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
         },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, tech, .. }, .. },
         ..
-    } = *p;
-    let spot_observation = c.spot_observation;
+    } = *context_snapshot;
+    let spot_observation = observations.spot_observation;
     if let Some(([padding, height], context, targets)) = spot_observation {
         let allowed = grab_dodge_enabled
             && !clatter
@@ -814,8 +809,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
 }
 
 /// Advances the spot-dodge punish policy from current target and action facts.
-pub(super) fn sample_grab_dodge_followup(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
+pub(super) fn sample_grab_dodge_followup(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    let EvaluationContext {
         config,
         policy:
             ObservationPolicySnapshot {
@@ -829,12 +824,12 @@ pub(super) fn sample_grab_dodge_followup(state: &mut State, p: &DecisionSnapshot
         },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
-    } = *p;
-    let Collected {
+    } = *context_snapshot;
+    let CapturedFacts {
         rule_observation,
         dodge_response_ready,
         ..
-    } = *c;
+    } = *observations;
     // A confirmed own dodge releases Down/Guard before a single Up-B plan.
     // Native-confirmed dodge recovery retains the chained response owner;
     // its neutral wait cannot expose manual inputs or a competing punish.
@@ -873,8 +868,8 @@ pub(super) fn sample_grab_dodge_followup(state: &mut State, p: &DecisionSnapshot
 }
 
 /// Samples grab eligibility and handoff state using the current admitted facts.
-pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
+pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    let EvaluationContext {
         config,
         policy:
             ObservationPolicySnapshot {
@@ -894,12 +889,12 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
             },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
-    } = *p;
-    let Collected {
+    } = *context_snapshot;
+    let CapturedFacts {
         rule_observation,
         oos_context,
         ..
-    } = *c;
+    } = *observations;
     let oos_allowed = oos_enabled
         && !own_capture_link
         && (automatic_scope.acquire
@@ -907,7 +902,7 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
             || state.survival.oos.policy().configured_committed()
             || self_shielded
                 && matches!(
-                    p.tech_obs.derived.assessment.status,
+                    context_snapshot.tech_obs.derived.assessment.status,
                     kirby_assist_core::fighters::native_states::GUARD_ON
                         | kirby_assist_core::fighters::native_states::GUARD
                         | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
@@ -915,20 +910,20 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
         && !clatter
         && state.delivery.action_owner.allows(Owner::OutOfShield);
     if let Some(context) = oos_context {
-        let (lc, targets, oos_follow) =
+        let (gameplay_context, targets, oos_follow) =
             rule_observation.unwrap_or((GameplayContext::default(), [None; 8], None));
         // Only a real shield hit arms this response. Movement or a manual
         // button on the first actionable frame must not spend that hit.
         let settings_menu = &state.presentation.settings_menu;
         let oos_allowed = state.survival.oos.admit_hit(
-            oos_allowed, p.own.native.status, context,
+            oos_allowed, context_snapshot.own.native.status, context,
         );
         let sequences = settings_menu.as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());
         state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
             oos_allowed,
             context,
-            GameplayContext { shield_hit: oos_allowed, ..lc },
+            GameplayContext { shield_hit: oos_allowed, ..gameplay_context },
             targets,
             oos_follow,
             self_shielded,
@@ -946,8 +941,8 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
 }
 
 /// Advances the roll-read policy from target escape and follow-up observations.
-pub(super) fn sample_roll_read(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
-    let DecisionSnapshot {
+pub(super) fn sample_roll_read(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
+    let EvaluationContext {
         config,
         policy: ObservationPolicySnapshot { rules_on, .. },
         flags: AutomaticFlags {
@@ -956,12 +951,12 @@ pub(super) fn sample_roll_read(state: &mut State, p: &DecisionSnapshot, c: &Coll
         },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
-    } = *p;
-    let Collected {
+    } = *context_snapshot;
+    let CapturedFacts {
         rule_observation,
         simple_readiness,
         ..
-    } = *c;
+    } = *observations;
     if !rules_on {
         state.combat.reactions.reset();
         state.delivery.action_owner.release(Owner::RollRead);

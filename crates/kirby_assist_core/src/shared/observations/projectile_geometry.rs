@@ -1,6 +1,15 @@
 //! Translating capsules against explicit estimated body envelopes, not native hurtboxes.
 use super::gameplay::AirPhysics;
 
+/// Scale root-relative body dimensions, leaving world-space limits unchanged.
+pub(crate) fn scaled_body_dimensions(dimensions: [f32; 3], scale: f32) -> Option<[f32; 3]> {
+    if !(0.01..=10.).contains(&scale) {
+        return None;
+    }
+    let scaled = dimensions.map(|value| value * scale);
+    scaled.into_iter().all(|value| value.is_finite() && value > 0.).then_some(scaled)
+}
+
 /// World-space hitbox geometry shared by attack and projectile threat checks.
 #[derive(Clone, Copy, Debug)]
 pub struct Hitbox {

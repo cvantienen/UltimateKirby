@@ -47,16 +47,11 @@ pub fn scaled_body(
     mut body: crate::policies::counter::Config,
     scale: f32,
 ) -> Option<crate::policies::counter::Config> {
-    if !(0.01..=10.0).contains(&scale) {
-        return None;
-    }
-    body.half_width *= scale;
-    body.height *= scale;
-    body.half_depth *= scale;
-    [body.half_width, body.height, body.half_depth]
-        .into_iter()
-        .all(|value| value.is_finite() && value > 0.0)
-        .then_some(body)
+    [body.half_width, body.height, body.half_depth] =
+        crate::shared::observations::projectile_geometry::scaled_body_dimensions(
+            [body.half_width, body.height, body.half_depth], scale,
+        )?;
+    Some(body)
 }
 
 #[cfg(test)]

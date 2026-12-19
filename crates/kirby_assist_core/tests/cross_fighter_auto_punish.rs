@@ -502,7 +502,7 @@ fn enabled_families_request_only_their_own_backup_and_dodge_observations() {
 }
 
 #[test]
-fn unconfigured_fighters_do_not_construct_or_retain_a_roll_engine_during_grab_observations() {
+fn unconfigured_fighters_do_not_allocate_but_reuse_prepared_roll_storage() {
     let grabs = rules(&[
         ("auto_shield_grab", "input:r:0:0:4"),
         ("auto_shield_backup", "input:r:0:0:4"),
@@ -526,6 +526,7 @@ fn unconfigured_fighters_do_not_construct_or_retain_a_roll_engine_during_grab_ob
         assert!(engine.is_none());
     }
     engine = Some(Box::<Engine>::default());
+    let prepared = engine.as_deref().unwrap() as *const Engine;
     sample_optional_simple(
         &mut engine,
         false,
@@ -536,10 +537,10 @@ fn unconfigured_fighters_do_not_construct_or_retain_a_roll_engine_during_grab_ob
         None,
         [false; 3],
     );
-    assert!(
-        engine.is_none(),
-        "removing a fighter's configuration drops its reaction engine"
-    );
+    let engine = engine.as_deref().unwrap();
+    assert_eq!(engine as *const Engine, prepared);
+    assert!(!engine.committed());
+    assert_eq!(engine.target(), None);
 }
 
 #[test]

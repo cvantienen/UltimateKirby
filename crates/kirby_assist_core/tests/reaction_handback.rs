@@ -316,6 +316,20 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
 }
 
 #[test]
+fn absent_rules_preserve_prepared_reaction_storage_without_outputs() {
+    use kirby_assist_core::policies::reaction_rules::{Runtime, sample_optional_simple};
+    let mut runtime = Runtime::new();
+    runtime.prepare();
+    let before = runtime.policy().unwrap() as *const _;
+    for _ in 0..3 {
+        runtime.evaluate(|engine| sample_optional_simple(engine, true, None,
+            AssistSettings::default(), ctx(0.), [None; 8], None, [true; 3]));
+        assert_eq!(runtime.output().owned, 0);
+        assert_eq!(runtime.policy().unwrap() as *const _, before);
+    }
+}
+
+#[test]
 fn reaction_runtime_reset_preserves_prepared_storage_but_clears_actions() {
     use kirby_assist_core::policies::reaction_rules::Runtime;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;

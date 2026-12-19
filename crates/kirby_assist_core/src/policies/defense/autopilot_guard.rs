@@ -91,16 +91,11 @@ pub struct Envelope {
 impl Envelope {
     /// Scale only the estimated body; scan distances and forecast stay in world units.
     pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
-        if !scale.is_finite() || !(0.01..=10.).contains(&scale) {
-            return None;
-        }
-        self.half_width *= scale;
-        self.height *= scale;
-        self.half_depth *= scale;
-        [self.half_width, self.height, self.half_depth]
-            .into_iter()
-            .all(|value| value.is_finite() && value > 0.)
-            .then_some(self)
+        [self.half_width, self.height, self.half_depth] =
+            crate::shared::observations::projectile_geometry::scaled_body_dimensions(
+                [self.half_width, self.height, self.half_depth], scale,
+            )?;
+        Some(self)
     }
 }
 

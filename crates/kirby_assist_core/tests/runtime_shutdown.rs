@@ -50,7 +50,7 @@ struct Menu {
 impl Menu {
     fn reserves_automatic_modes(&self) -> bool { false }
     fn counter_held(&self) -> bool {
-        false
+        self.selection_state == usize::MAX - 1
     }
     fn auto_spacing_held(&self) -> bool {
         self.selection_state == usize::MAX
@@ -471,9 +471,14 @@ fn post_map_feedback_only_reads_game_output_and_restores_before_contention() {
     let finish = source.split("unsafe fn finish_mapper_overlay(").nth(1).unwrap();
     assert!(finish.contains("output: *const c_void"));
     let restore = finish.find("saved.restore();").unwrap();
-    let queue = finish.find("*slot = Some(DeliveryReceipt").unwrap();
-    let drain = finish.find("flush_delivery()").unwrap();
-    assert!(restore < queue && queue < drain);
+    let queue = finish.find("queue_delivery(").unwrap();
+    assert!(restore < queue);
+    let enqueue = source.split("fn queue_delivery(").nth(1).unwrap()
+        .split("pub(super) unsafe fn finish_mapper_overlay(").next().unwrap();
+    let store = enqueue.find("*slot = Some(DeliveryReceipt").unwrap();
+    let release = enqueue.find("drop(slot)").unwrap();
+    let drain = enqueue.find("flush_delivery()").unwrap();
+    assert!(store < release && release < drain);
     let flush = source.split("fn flush_delivery(").nth(1).unwrap();
     assert!(flush.find("runtime::mapper_output_current").unwrap()
         < flush.find("record_mapped_delivery(").unwrap());
@@ -492,6 +497,34 @@ fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() 
     assert_eq!(STATE.lock().unwrap().requested, u32::MAX);
     assert_eq!(CLEANUPS.load(Ordering::Relaxed), 0);
     MASTER_IN_MATCH.store(false, Ordering::Release);
+}
+
+#[test]
+fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
+    use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
+    use kirby_assist_core::policies::counter::{Config, Context, Threat};
+    use kirby_assist_core::shared::timing::AnimationSample;
+    let mut state = callback_state::State::new();
+    let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
+    let context = Context {
+        kind: fighter_kinds::LUCINA, situation: 0, recovery_input: false,
+        can_special: true, stopped: false,
+        animation: AnimationSample { object: 7, status: status::WAIT, kind: 1,
+            frame: 0., auxiliary: 0. },
+    };
+    state.combat.counter.evaluate(|counter| counter.sample(true, Some(config), context,
+        Some(Threat { id: 8, motion: 2, status: status::ATTACK, frame: 1., in_frames: 1. })));
+    state.combat.counter.policy_mut().mapped();
+    assert!(state.combat.counter.policy_mut().finished(status::SPECIAL_LW, 0.));
+    state.combat.counter.evaluate(|_| ControllerOutput {
+        owned: 1, stick: Some([1., 0.]), ..ControllerOutput::NONE
+    });
+    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX - 1, ledge_held: false });
+    state.cancel_non_owner(Some(Owner::Spacing));
+    assert_eq!(state.combat.counter.output(), ControllerOutput::NONE);
+    assert_eq!(state.combat.counter.policy().confirmed_target(), Some(8));
+    state.cancel_non_owner(Some(Owner::Safety));
+    assert_eq!(state.combat.counter.policy().confirmed_target(), None);
 }
 
 #[test]

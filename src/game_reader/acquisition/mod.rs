@@ -5,7 +5,6 @@ use super::*;
 
 mod admission;
 mod collection;
-#[path = "../../live/decisions.rs"]
 mod decisions;
 mod snapshot;
 
@@ -14,14 +13,14 @@ use self::collection::*;
 use self::snapshot::*;
 /// Read-only inputs of one accepted observation, shared by every stage.
 /// Borrows frame-local facts and groups copied state for read-only observation stages.
-struct Pass<'a> {
+struct CaptureContext<'a> {
     /// Lazily copied spatial context shared only within this accepted observation.
     spatial: std::cell::Cell<Option<GameplayContext>>,
     /// Per-callback cache for native values and roster data.
     reads: &'a frame::FrameReads,
-    /// Current fighter accessor, used only during the synchronous pass.
+    /// Current fighter accessor, used only during the synchronous capture.
     object: *mut game::Object,
-    /// Immutable startup configuration borrowed for this pass.
+    /// Immutable startup configuration borrowed for this capture.
     config: &'a Config,
     /// Copied battle-object identifier.
     object_id: u32,
@@ -39,7 +38,7 @@ struct Pass<'a> {
     tech_obs: TechObservation,
 }
 
-impl Pass<'_> {
+impl CaptureContext<'_> {
     /// Common spatial facts remain lazy so inactive features do not widen capture.
     unsafe fn spatial_context(&self) -> GameplayContext {
         if let Some(context) = self.spatial.get() {
@@ -95,7 +94,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     // policy setup. Duplicate command hooks still refresh human routing and
     // presence above, including the existing roster-discovery exception.
     // Training settings are identical to gameplay settings; recording/menu
-    // passthrough was handled above. No extra scene query or config identity pass.
+    // passthrough was handled above. No extra scene query or config identity capture.
     let config = *config;
     let Some((config, setup_sequence, needs)) =
         resolve_observation_setup(index, session_ticket, fighter_kind, config)
@@ -144,7 +143,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         policy.auto_tech_enabled,
         &mut policy.floor_history,
     );
-    let pass = Pass {
+    let capture = CaptureContext {
         spatial: std::cell::Cell::new(None),
         reads: &reads,
         object,
@@ -157,7 +156,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         own,
         tech_obs,
     };
-    let collected = collect_observations(&pass);
+    let collected = collect_observations(&capture);
     if !game::complete() {
         if let Ok(mut state) = STATE.try_lock() {
             if publication.accepts_at(&state, observation_sequence) {
@@ -170,18 +169,18 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     let guard_clock_source = incoming.source()
         .filter(|id| incoming.requires_guard()
             && id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER)
-        .or(pass.policy.guard_clock_source);
-    let snapshot = decisions::DecisionSnapshot {
-        config: pass.config,
-        object_id: pass.object_id,
-        fighter_kind: pass.fighter_kind,
-        policy: pass.policy,
-        flags: pass.flags,
-        own: pass.own,
-        tech_obs: pass.tech_obs,
+        .or(capture.policy.guard_clock_source);
+    let snapshot = decisions::EvaluationContext {
+        config: capture.config,
+        object_id: capture.object_id,
+        fighter_kind: capture.fighter_kind,
+        policy: capture.policy,
+        flags: capture.flags,
+        own: capture.own,
+        tech_obs: capture.tech_obs,
         known_statuses: reads.known_statuses(),
-        grab_clock_opponent: if pass.policy.grab_handoff_pending {
-            baseline.opponent_clock(pass.policy.grab_handoff_target)
+        grab_clock_opponent: if capture.policy.grab_handoff_pending {
+            baseline.opponent_clock(capture.policy.grab_handoff_target)
         } else {
             None
         },

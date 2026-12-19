@@ -1,6 +1,6 @@
 //! Transfers explicit menu saves to the file worker and reconciles its results.
 use super::{
-    bump_content, bump_revision, save, FighterProfiles, MenuPresets, MenuSelection, PresetSlot,
+    save, FighterProfiles, MenuPresets, MenuSelection, PresetSlot,
     SettingsMenu,
 };
 
@@ -30,7 +30,7 @@ pub(super) fn request_single_save(
         selection.delete_requested = false;
         selection.default_requested = false;
         selection.save_status = Some("Menu controller unavailable; reopen the menu to save".into());
-        bump_content(selection);
+        selection.content_changed();
         return;
     }
     if tuning_save {
@@ -48,7 +48,7 @@ pub(super) fn request_single_save(
         };
         selection.save_status = Some(save::request(job, available));
         selection.default_requested = false;
-        bump_revision(selection);
+        selection.view_changed();
     }
     if !(selection.save_requested || selection.delete_requested) {
         return;
@@ -59,7 +59,7 @@ pub(super) fn request_single_save(
             Err(message) => message.into(),
         };
         selection.save_status = Some(message);
-        bump_revision(selection);
+        selection.view_changed();
     }
     selection.save_requested = false;
     selection.delete_requested = false;
@@ -132,7 +132,7 @@ pub(super) fn save_all(
         }
         Err(error) => error,
     });
-    bump_content(selection);
+    selection.content_changed();
 }
 
 impl SettingsMenu {
@@ -160,7 +160,7 @@ impl SettingsMenu {
                     } else {
                         "Fighter edits saved".into()
                     });
-                    bump_content(saved);
+                    saved.content_changed();
                 }
                 return;
             }
@@ -182,7 +182,7 @@ impl SettingsMenu {
             } else {
                 result.message
             });
-            bump_content(saved);
+            saved.content_changed();
             return;
         }
         let active_fighter = self.kind == Some(result_kind);
@@ -199,7 +199,7 @@ impl SettingsMenu {
                 });
             let Some(options) = options else {
                 saved.save_status = Some(result.message);
-                bump_content(saved);
+                saved.content_changed();
                 return;
             };
 
@@ -234,6 +234,6 @@ impl SettingsMenu {
         } else {
             format!("{:?}: {message}", result.slot)
         });
-        bump_content(saved);
+        saved.content_changed();
     }
 }

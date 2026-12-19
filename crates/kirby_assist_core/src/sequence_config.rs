@@ -565,6 +565,23 @@ pub enum Action {
 }
 
 impl Action {
+    /// Raw literal axes and total duration; references are resolved by the caller.
+    /// A Tap's duration is its frame budget, not its pulse width.
+    pub(crate) fn literal_input(self) -> Option<(u32, [f32; 2], [f32; 2], u16)> {
+        match self {
+            Self::Input { buttons, stick, frames, .. }
+            | Self::OpponentInput { buttons, stick, frames } =>
+                Some((buttons, stick, [0.; 2], u16::from(frames))),
+            Self::Controller { buttons, stick, cstick, frames, .. } =>
+                Some((buttons, stick, cstick, u16::from(frames))),
+            Self::Tap { buttons, stick, frames, .. } =>
+                Some((buttons, stick, [0.; 2], frames)),
+            Self::CStick { stick, frames } =>
+                Some((0, [0.; 2], stick, u16::from(frames))),
+            _ => None,
+        }
+    }
+
     /// Onstage reaction recipes have no saved ledge geometry.
     pub fn needs_ledge(self) -> bool {
         match self {
