@@ -70,6 +70,34 @@ pub(super) fn record_unavailable_indexed_collision_details(id: u32, update: u64)
     }
 }
 
+#[cfg(all(not(test), feature = "diagnostic"))]
+pub(super) fn record_hurtboxes(snapshot: &super::super::hurtboxes::HurtboxSnapshot, update: u64) {
+    for part in snapshot.parts[..snapshot.count].iter().flatten() {
+        let mut detail = geometry_detail(snapshot.object, update, 6, [0, u64::from(part.part)]);
+        detail.node = part.bone;
+        detail.floats[..3].copy_from_slice(&part.start);
+        detail.floats[3..6].copy_from_slice(&part.end);
+        detail.floats[6] = part.radius;
+        detail.ints = [part.raw_status, part.effective_status, 0, 0];
+        observe_geometry(detail);
+    }
+}
+
+#[cfg(all(not(test), feature = "diagnostic"))]
+pub(super) fn record_grabs(snapshot: &super::super::grabs::Snapshot, update: u64) {
+    for grab in snapshot.slots[..snapshot.count].iter().flatten() {
+        if let Some((start, end, radius)) = grab.geometry {
+            let mut detail = geometry_detail(snapshot.object, update, 7, [grab.slot as u64, 0]);
+            detail.node = grab.bone;
+            detail.floats[..3].copy_from_slice(&start);
+            detail.floats[3..6].copy_from_slice(&end);
+            detail.floats[6] = radius;
+            detail.ints = [i32::from(grab.target_status), i32::from(grab.situation_mask), 0, 0];
+            observe_geometry(detail);
+        }
+    }
+}
+
 fn invalid_vector() -> native::Vector3 {
     native::Vector3 {
         x: f32::NAN,

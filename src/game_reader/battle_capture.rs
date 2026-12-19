@@ -195,6 +195,10 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     if super::recording::detail_due(sample.update, super::detail_stride()) {
         super::queries::capture_recording_details(&sample);
     }
+    #[cfg(all(not(test), feature = "diagnostic"))]
+    if super::recording::detail_due(sample.update, super::collision_stride()) {
+        super::queries::capture_collision_details(&sample);
+    }
     if tick.is_some() && counter() != tick {
         // The base record was coherent. Never attach later-frame details to it.
         recorder::enrich(sample, &[], &[], super::recording::Coverage {

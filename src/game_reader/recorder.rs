@@ -1,4 +1,7 @@
-//! Bounded RAM-only combat recording; the writer saves after battle activity ends.
+//! Bounded combat recording. Opt-in streaming transfers sealed chunks to the
+//! background writer; default saving still waits for battle activity to end.
+//! Chunks share a generation and retain absolute update ranges, but each has
+//! its own time origin. Queue saturation remains explicit loss, never silence.
 //! The writer receives copied bytes, never game pointers.
 #[cfg(test)]
 use super::frame_clock;
@@ -13,6 +16,11 @@ const LOG_DIRECTORY: &str = "sd:/ultimate/kirby_assist/battle_logs";
 const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(250);
 const SAVE_GRACE: Duration = Duration::from_millis(500);
 static SERVICE: OnceLock<Service> = OnceLock::new();
+static STREAM: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn configure_stream(enabled: bool) {
+    STREAM.store(enabled, Ordering::Release);
+}
 // Unknown/silent observations never clear activity; only phase() authorizes saving.
 const ACTIVE: u64 = 1 << 8;
 const IDLE: u64 = 1 << 9;
@@ -140,6 +148,7 @@ impl State {
             }
         }
         self.last_sample = Some(now);
+        self.rotate_chunk(&sample);
         // A rematch can start before the idle grace expires. Keep the sealed
         // match first in the writer queue and use the preallocated spare.
         if self.pending && self.queued.is_none() && self.skipped_generation != Some(sample.generation) {
@@ -263,6 +272,34 @@ impl State {
         }
     }
 
+    fn rotate_chunk(&mut self, sample: &MatchSample) {
+        if !STREAM.load(Ordering::Acquire) || self.queued.is_some() || self.spare.is_none()
+            || self.generation != Some(sample.generation) {
+            return;
+        }
+        let Some(buffer) = self.buffer.as_ref() else { return; };
+        // Rotate before the next base/detail packet can exhaust the chunk.
+        if !buffer.truncated() && buffer.bytes().len() < buffer.payload_limit() * 3 / 4 {
+            return;
+        }
+        let Some(quality) = self.match_quality() else { return; };
+        let mut next = self.spare.take().expect("checked spare");
+        if next.begin(sample).is_err() {
+            self.spare = Some(next);
+            return;
+        }
+        let mut sealed = self.buffer.replace(next).expect("checked buffer");
+        let _ = sealed.finish(EndReason::Interrupted);
+        self.queued = Some((sealed, MatchQuality {
+            end_reason: Some(EndReason::Interrupted), ..quality
+        }));
+        self.quality = Some(MatchQuality { generation: sample.generation, ..Default::default() });
+        self.last_capture = None;
+        self.capture_error = None;
+        self.last_observed_update = Some(sample.update.saturating_sub(1));
+        self.counted_contention = [None; 8];
+    }
+
     fn record_tick(&mut self, tick: Option<u32>) {
         let (Some(buffer), Some(quality)) = (&mut self.buffer, &mut self.quality) else { return; };
         buffer.record_tick(tick);
@@ -333,8 +370,9 @@ impl State {
     }
 
     pub(super) fn take_job(&mut self, now: Instant, active: bool) -> Option<Recording> {
-        if active || self.phase_active
-            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE
+        let streaming_chunk = STREAM.load(Ordering::Acquire) && self.queued.is_some();
+        if (!streaming_chunk && (active || self.phase_active
+            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE))
             || self.writing || self.retry_after.is_some_and(|deadline| now < deadline) { return None; }
         if let Some((buffer, quality)) = self.queued.take() {
             self.writing = true;
@@ -641,7 +679,7 @@ impl State {
             return CaptureAction::Retry;
         };
         if buffer.truncated() {
-            CaptureAction::Suspended
+            if STREAM.load(Ordering::Acquire) { CaptureAction::Retry } else { CaptureAction::Suspended }
         } else if buffer.is_active() && self.last_observed_update == Some(sample.update)
             && self.capture_error.is_none()
         {
@@ -800,7 +838,7 @@ fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<
     // The callback publishes battle activity; the worker never reads native state.
     let bytes = buffer.bytes();
     save_files(LOG_DIRECTORY, bytes, quality, unfinished,
-        || SERVICE.get().is_some_and(Service::active),
+        || !STREAM.load(Ordering::Acquire) && SERVICE.get().is_some_and(Service::active),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }
 

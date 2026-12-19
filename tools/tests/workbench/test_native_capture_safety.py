@@ -25,8 +25,31 @@ def section(path, start, end):
 
 
 class NativeCaptureSafetyTests(unittest.TestCase):
+    def test_failed_roster_acquisition_is_not_an_empty_complete_match(self):
+        body = section('src/game_reader/reader.rs',
+                       '        let Some((ids, missing)) = observations::roster_with_missing_entries()',
+                       '        let local =')
+        harness = r'''
+struct Reader;
+static CLEARED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+impl Reader{fn clear(){CLEARED.store(true,std::sync::atomic::Ordering::Relaxed);}
+unsafe fn acquire()->Option<usize>{
+BODY
+Some(ids.len()+missing as usize)
+}}
+mod observations{pub unsafe fn roster_with_missing_entries()->Option<([Option<u32>;16],u64)>{None}}
+#[test]fn rejects_unknown(){unsafe{assert_eq!(Reader::acquire(),None);}
+assert!(CLEARED.load(std::sync::atomic::Ordering::Relaxed));}
+'''.replace('BODY', body)
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-roster-failure-') as directory:
+            source = Path(directory) / 'roster.rs'
+            binary = Path(directory) / 'roster-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_shared_spatial_context_preserves_raw_facts_without_geometry_queries(self):
-        body = section('src/game_reader/live/observation.rs',
+        body = section('src/game_reader/acquisition/mod.rs',
                        "impl Pass<'_> {", '/// Captures one accepted fighter observation')
         harness = r'''
 use std::cell::Cell;
@@ -80,7 +103,7 @@ BODY
             subprocess.run([str(binary)], check=True)
 
     def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
-        body = section('src/game_reader/live/observation/collection.rs',
+        body = section('src/game_reader/acquisition/collection.rs',
                        '    let grab_status = kirby_assist_core::policies::out_of_shield::shield_action_status(',
                        '\n}\n')
         harness = r'''
@@ -153,7 +176,7 @@ fn consume(battle_active: bool, menu_consumed: u32) -> u32 {
             subprocess.run([str(binary)], check=True)
 
     def test_hp_and_world_seed_capture_validate_identity_and_scene(self):
-        hp = section('src/game_reader/live/game_reads/observations/identity.rs',
+        hp = section('src/game_reader/reads/identity.rs',
                      'pub(crate) unsafe fn fighter_hit_points',
                      'pub(crate) unsafe fn fighter_is_cpu')
         context = section('src/game_reader/queries/battle_details.rs',
@@ -183,9 +206,9 @@ unsafe fn read_fighter_information<T>(_:u32,read:impl FnOnce(*mut game::Object)-
 }
 struct MatchSample{update:u64}
 mod battle_capture{pub fn current(_: &crate::MatchSample)->bool{crate::VALID.with(std::cell::Cell::get)}}
-mod observations{pub fn recording_entry_count()->Option<i32>{Some(2)}}
+mod observations{pub fn recording_entry_count()->Option<i32>{Some(4)} pub fn recording_total_fighter_count()->Option<i32>{Some(2)}}
 mod recording{pub const NO_LOCAL_FIGHTER:u32=u32::MAX;}
-#[derive(Clone,Copy,Debug,PartialEq)]enum Query{SlowRate,TrainingMode,WorldMoveSeed,ManagerEntryCount}
+#[derive(Clone,Copy,Debug,PartialEq)]enum Query{SlowRate,TrainingMode,WorldMoveSeed,ManagerEntryCount,ManagerTotalFighterCount}
 struct Key{id:u32,query:Query,args:[u64;5]}
 fn observe_query(key:Key,value:u64,update:u64){assert_eq!(key.id,u32::MAX);assert_eq!(key.args,[0;5]);assert_eq!(update,7);QUERIES.with(|q|q.borrow_mut().push((key.query,value)));}
 fn unavailable_observation(){MISSING.with(|v|v.set(v.get()+1));}
@@ -201,6 +224,8 @@ CONTEXT
 #[test]fn seed_is_raw_and_revoked_scene_publishes_nothing(){unsafe{
  capture_battle_context(&MatchSample{update:7});
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::WorldMoveSeed,u64::MAX))));
+ assert!(QUERIES.with(|q|q.borrow().contains(&(Query::ManagerEntryCount,4))));
+ assert!(QUERIES.with(|q|q.borrow().contains(&(Query::ManagerTotalFighterCount,2))));
  QUERIES.with(|q|q.borrow_mut().clear());VALID.with(|v|v.set(false));capture_battle_context(&MatchSample{update:7});
  assert!(QUERIES.with(|q|q.borrow().is_empty()));assert_eq!(MISSING.with(Cell::get),1);
 }}
@@ -319,7 +344,7 @@ BODY
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
-        block = section('src/game_reader/live/observation.rs', '    let collected = collect_observations(&pass);', '    let incoming = collected.ledge.guard_assessment;')
+        block = section('src/game_reader/acquisition/mod.rs', '    let collected = collect_observations(&pass);', '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
 use std::sync::Mutex;
 struct State { sequence:u64, cancelled:bool }
@@ -339,7 +364,7 @@ fn observe(observation_sequence:u64){let pass=();let publication=Publication; BL
             subprocess.run([str(binary)],check=True)
 
     def test_attack_hook_resolves_lua_object_once_and_skips_disabled_sources(self):
-        body = section('src/game_reader/live/defense/attack_sources.rs', '    let record =', '    if !game::object_pointer_aligned(object)')
+        body = section('src/game_reader/adapters/attack_sources.rs', '    let record =', '    if !game::object_pointer_aligned(object)')
         body = body.replace('super::observations', 'observations').replace('super::feature_activity_allowed', 'feature_activity_allowed')
         harness = r'''
 use std::sync::atomic::{AtomicBool,Ordering};
@@ -627,19 +652,21 @@ fn main() {
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 static DIAGNOSTIC_LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
 static HOOKS: AtomicUsize = AtomicUsize::new(0);
+static MAPPERS: AtomicUsize = AtomicUsize::new(0);
+unsafe fn install_mapper_if_ready(){MAPPERS.fetch_add(1,Ordering::Relaxed);}
 static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static MENU: AtomicUsize = AtomicUsize::new(0);
 static MASTER: AtomicUsize = AtomicUsize::new(0);
 static RECORD: AtomicUsize = AtomicUsize::new(0);
 static ATTACK: AtomicUsize = AtomicUsize::new(0);
 struct Controls { enabled: bool }
-struct Config { controls: Controls, diagnostic_assistance_enabled:bool, diagnostic_menu_enabled:bool, diagnostic_master_switch_enabled:bool, diagnostic_recording_enabled:bool, diagnostic_attack_tracking_enabled:bool, battle_log_enabled:bool, battle_log_max_mib:u32 }
+struct Config { controls: Controls, diagnostic_assistance_enabled:bool, diagnostic_menu_enabled:bool, diagnostic_master_switch_enabled:bool, diagnostic_recording_enabled:bool, diagnostic_attack_tracking_enabled:bool, battle_log_enabled:bool, battle_log_max_mib:u32, battle_log_detail_stride:u32, diagnostic_collision_stride:u32, battle_log_stream_enabled:bool }
 static CONFIG:std::sync::OnceLock<Config>=std::sync::OnceLock::new();
 mod skyline {pub mod nro {pub struct NroInfo<'a>{pub name:&'a str}}}
 mod settings_menu {pub fn install(){super::MENU.fetch_add(1,super::Ordering::Relaxed);}}
 mod master_switch {pub fn install(){super::MASTER.fetch_add(1,super::Ordering::Relaxed);}}
 mod attack_sources {pub unsafe fn install(_:bool){super::ATTACK.fetch_add(1,super::Ordering::Relaxed);}}
-mod game {pub fn init_counter(){} pub fn install_recorder(enabled:bool,max:u32){assert!(enabled);assert_eq!(max,7);super::RECORD.fetch_add(1,super::Ordering::Relaxed);}}
+mod game {pub fn configure_collisions(stride:u32){assert_eq!(stride,1);} pub fn init_collision_readers(){} pub mod hurtboxes {pub fn init(){}} pub mod scene {pub fn init(){}} pub fn init_counter(){} pub fn configure_recording(stride:u32,stream:bool){assert_eq!(stride,60);assert!(!stream);} pub fn install_recorder(enabled:bool,max:u32){assert!(enabled);assert_eq!(max,7);super::RECORD.fetch_add(1,super::Ordering::Relaxed);}}
 GATE
 SYSTEMS
 INSTALLERS
@@ -651,11 +678,12 @@ fn main(){
  let enabled=|n:usize|!cfg!(feature="diagnostic") || flag(n);
  let battle_ready = enabled(0) || enabled(3);
  MAPPING_OFFSET.store(usize::from(battle_ready) * 4, Ordering::Release);
- CONFIG.set(Config{controls: Controls { enabled: true }, diagnostic_assistance_enabled:flag(0),diagnostic_menu_enabled:flag(1),diagnostic_master_switch_enabled:flag(2),diagnostic_recording_enabled:flag(3),diagnostic_attack_tracking_enabled:flag(4),battle_log_enabled:true,battle_log_max_mib:7}).ok();
+ CONFIG.set(Config{controls: Controls { enabled: true }, diagnostic_assistance_enabled:flag(0),diagnostic_menu_enabled:flag(1),diagnostic_master_switch_enabled:flag(2),diagnostic_recording_enabled:flag(3),diagnostic_attack_tracking_enabled:flag(4),battle_log_enabled:true,battle_log_max_mib:7,battle_log_detail_stride:60,diagnostic_collision_stride:1,battle_log_stream_enabled:false}).ok();
  assert!(passive_execution());
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"item"});assert_eq!(HOOKS.load(Ordering::Relaxed),0);
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(passive_execution(),!enabled(0));
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(HOOKS.load(Ordering::Relaxed),usize::from(battle_ready));
+ assert_eq!(MAPPERS.load(Ordering::Relaxed),usize::from(battle_ready));
  assert_eq!(ATTACK.load(Ordering::Relaxed),usize::from(!battle_ready && enabled(4)));
  for (i,counter) in [(1,&MENU),(2,&MASTER),(3,&RECORD)]{assert_eq!(counter.load(Ordering::Relaxed),usize::from(enabled(i)));}
 }
@@ -672,7 +700,7 @@ fn main(){
                 subprocess.run([str(binary), str(bits)], check=True, capture_output=True)
 
     def test_spacing_guard_retains_threat_while_spacing_is_held(self):
-        assignment = section('src/game_reader/live/observation/collection.rs',
+        assignment = section('src/game_reader/acquisition/collection.rs',
                              '    if let Some((_, context, _)) = spacing_observation.as_mut()', '    let oos_context =')
         selection = section('src/live/decisions/ledge_sampling.rs',
                             '    let guard_eligible = defense_eligible', '    state.survival.autopilot_guarding =')
@@ -712,9 +740,9 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool 
             subprocess.run([str(binary)], check=True)
 
     def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
-        armed = section('src/game_reader/live/observation/fighter_collection.rs',
+        armed = section('src/game_reader/acquisition/fighter_collection.rs',
                         '        let guard_armed =', '        if guard_armed {')
-        ready = section('src/game_reader/live/observation/fighter_collection.rs',
+        ready = section('src/game_reader/acquisition/fighter_collection.rs',
                         '            guard_ready =', '            guard_assessment =')
         for original, local in [('p.needs.', ''), ('p.tech_obs.derived.assessment', 'assessment'),
                                 ('p.tech_obs.derived.clatter', 'clatter'), ('p.own.native.stopped', 'stopped'),
@@ -756,12 +784,12 @@ fn collect(observe_spacing: bool, observe_guard: bool) -> (bool, bool) {
             subprocess.run([str(binary)], check=True)
 
     def test_inactive_defense_skips_counter_pose_and_di_geometry_reads(self):
-        collection = (ROOT / 'src/game_reader/live/observation/collection.rs').read_text()
+        collection = (ROOT / 'src/game_reader/acquisition/collection.rs').read_text()
         start = collection.index('counter_attacker_poses: if ')
         end = collection.index('        spacing_observation,', start)
         poses = collection[start:end].replace('counter_attacker_poses: ', 'let poses = ', 1)
         poses = poses.rstrip().removesuffix(',') + ';'
-        damage = section('src/game_reader/live/observation/fighter_collection.rs',
+        damage = section('src/game_reader/acquisition/fighter_collection.rs',
                          '    let sdi_enabled =', '    DamageFacts {')
         damage = damage.replace('p.config', 'config').replace('p.own.derived.damage_stop', 'damage_stop').replace('p.reads', 'reads').replace('p.object_id', 'object_id').replace('p.object', 'object')
         harness = r'''
@@ -862,7 +890,7 @@ BODY
         for path in ['reader.rs', 'objects.rs']:
             source = (ROOT / 'src/game_reader' / path).read_text()
             self.assertIn('0..super::sampling::ATTACK_CAPACITY', source)
-        hitboxes = (ROOT / 'src/game_reader/live/defense/hitboxes.rs').read_text()
+        hitboxes = (ROOT / 'src/game_reader/adapters/hitboxes.rs').read_text()
         self.assertIn('while self.slot < 8', hitboxes)
         self.assertIn('game::copied_attack_geometry(', hitboxes)
         capture = section('src/game_reader/controller_capture.rs', 'pub(crate) unsafe fn begin(', 'pub(crate) fn mapped_state(')
@@ -870,7 +898,7 @@ BODY
         self.assertLess(mapper.index('recording_pulse(true'), mapper.index('controller_capture::begin('))
         self.assertLess(capture.index('recording_packet_fence()'), capture.index('local_controller('))
         self.assertLess(capture.index('connected('), capture.index('trace(controller)'))
-        reflection = section('src/game_reader/live/defense.rs',
+        reflection = section('src/game_reader/adapters/defense.rs',
                              'let speed = information.velocity;', 'let candidate = policy::predict_with_air(')
         self.assertIn('game::attack_capabilities(&data)', reflection)
         self.assertIn('scan_incomplete = true;', reflection)
@@ -879,13 +907,13 @@ BODY
 
     def test_observation_hooks_do_not_block_or_rescan_shared_roster(self):
         import re
-        paths = ['observation.rs', 'observation/admission.rs', 'observation/snapshot.rs',
-                 'observation/fighter_collection.rs',
-                 'game_reads/observations/opponents.rs']
+        paths = ['mod.rs', 'admission.rs', 'snapshot.rs',
+                 'fighter_collection.rs',
+                 '../reads/opponents.rs']
         for path in paths:
-            text = (ROOT / 'src/game_reader/live' / path).read_text()
+            text = (ROOT / 'src/game_reader/acquisition' / path).read_text()
             self.assertIsNone(re.search(r'STATE\s*\.lock\(\)', text), path)
-        admission = section('src/game_reader/live/observation/admission.rs',
+        admission = section('src/game_reader/acquisition/admission.rs',
                             '    let needs_roster =', '/// Begins a full observation')
         self.assertNotIn('fighter_ids()', admission)
         self.assertIn('game::with_current(|sample, now| sample.combat_roster(now)).flatten()', admission)
@@ -955,6 +983,301 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         fields = section('src/game_reader/reader.rs', 'pub(crate) unsafe fn recording_fields(', '/// Equal motion frames')
         self.assertLess(fields.index('!fighter.has_combat_state()'), fields.index('fighter_stock_count('))
 
+    def test_collision_pacing_is_independent_of_scalar_capture(self):
+        module = (ROOT / 'src/game_reader/mod.rs').read_text()
+        config = section('src/game_reader/mod.rs', 'static DETAIL_STRIDE:', 'pub(crate) use battle_capture::')
+        schedule = section('src/game_reader/recording.rs', 'pub(crate) fn detail_due(', '\n}') + '\n}'
+        harness = 'mod recorder {pub fn configure_stream(_:bool){}}\n' + config + schedule + r'''
+#[test]fn independent(){
+ configure_recording(60,false);configure_collisions(1);
+ assert!(detail_due(2,collision_stride()));assert!(!detail_due(2,detail_stride()));
+ configure_collisions(0);assert_eq!(collision_stride(),1);
+}
+'''
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-pacing-test-') as directory:
+            source = Path(directory) / 'pacing.rs'
+            binary = Path(directory) / 'pacing-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_active_item_enumeration_rejects_partial_and_duplicate_results(self):
+        source = (ROOT / 'src/game_reader/items.rs').read_text()
+        api = source[source.index('const CAPACITY:'):source.index('unsafe fn symbol(')]
+        body = source[source.index('#[derive(Clone, Copy, Debug, PartialEq, Eq)]'):]
+        harness = r'''
+use std::sync::OnceLock;
+mod native {pub struct Object;pub fn object_pointer_aligned(p:*mut Object)->bool{!p.is_null()&&(p as usize)%8==0}
+ pub unsafe fn battle_object_id(p:*mut Object)->u32{if crate::DUP.load(std::sync::atomic::Ordering::Relaxed){0x40000000}else{0x40000000+(p as u32-0x20000)/8}}
+ pub unsafe fn is_active(_:u32)->bool{!crate::DESPAWN.load(std::sync::atomic::Ordering::Relaxed)}
+ pub unsafe fn module_accessor(id:u32)->*mut Object{(0x20000+(id-0x40000000)as usize*8)as *mut Object}}
+mod memory {pub fn readable(_:usize,_:usize)->bool{true}pub unsafe fn copy(_:usize,out:&mut[u8])->bool{out.copy_from_slice(&0x10000usize.to_le_bytes());true}}
+static COUNT:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(2);
+static DUP:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+static DESPAWN:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+static TRIGGER:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+static ACCESS:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
+unsafe extern "C" fn count(_: *const native::Object)->usize{COUNT.load(std::sync::atomic::Ordering::Relaxed)}
+unsafe extern "C" fn item(_: *const native::Object,index:u64)->*const native::Object{(0x20000+index as usize*8)as *const native::Object}
+unsafe extern "C" fn accessor(item:*const native::Object)->u64{
+ if TRIGGER.load(std::sync::atomic::Ordering::Relaxed)&&ACCESS.fetch_add(1,std::sync::atomic::Ordering::Relaxed)==1{
+ DESPAWN.store(true,std::sync::atomic::Ordering::Relaxed);}item as u64}
+''' + api + body + r'''
+#[test]fn enumeration(){
+ API.set(Api{slot:0x10000,count,item,accessor}).ok();
+ unsafe {let ids=collect().unwrap();assert_eq!(ids[..2],[Some(0x40000000),Some(0x40000001)]);
+ DUP.store(true,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect().err(),Some(ReadError::InvalidIdentity));
+ COUNT.store(33,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect().err(),Some(ReadError::Capacity));
+ COUNT.store(2,std::sync::atomic::Ordering::Relaxed);DUP.store(false,std::sync::atomic::Ordering::Relaxed);
+ TRIGGER.store(true,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect().err(),Some(ReadError::Changed));}
+}
+'''
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-items-test-') as directory:
+            path = Path(directory) / 'items.rs'
+            binary = Path(directory) / 'items-tests'
+            path.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(path), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_query_memory_declares_kernel_cleared_registers(self):
+        code = (ROOT / 'src/game_reader/memory.rs').read_text()
+        asm = code[code.index('core::arch::asm!("svc 0x6"'):]
+        asm = asm[:asm.index('options(nostack)')]
+        self.assertIn('inlateout("x2")', asm)
+        for register in range(3, 19):
+            self.assertIn(f'lateout("x{register}") _', asm)
+
+    def test_grab_reader_preserves_inactive_slots_and_checks_active_geometry(self):
+        code = (ROOT / 'src/game_reader/grabs.rs').read_text().replace('//!', '//')
+        harness = code + r'''
+fn fixture(active:bool)->Vec<u8>{
+ let mut m=vec![0;0x80000];
+ for (a,v) in [(0x10158,0x20000usize),(0x20018,0x30000),(0x20070,0x40000),(0x40030,0x50000)]{
+  m[a..a+8].copy_from_slice(&v.to_le_bytes());}
+ m[0x20010..0x20018].copy_from_slice(&1u64.to_le_bytes());
+ m[0x30040..0x30044].copy_from_slice(&u32::from(active).to_le_bytes());
+ m[0x30030..0x30032].copy_from_slice(&123u16.to_le_bytes());m[0x30034]=3;
+ for (o,v) in [(0x10,1f32),(0x14,2.),(0x18,3.),(0xa0,2.5),(0xb0,4.),(0xb4,5.),(0xb8,6.)]{
+ m[0x50000+o..0x50004+o].copy_from_slice(&v.to_le_bytes());}m
+}
+fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.copy_from_slice(s);true}else{false}}
+#[test]fn active_and_inactive(){
+ for active in [false,true]{let m=fixture(active);let s=collect(0,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
+ let g=s.slots[0].unwrap();assert_eq!(g.active,active);assert_eq!(g.target_status,123);assert_eq!(g.situation_mask,3);
+ assert_eq!(g.geometry,active.then_some(([1.,2.,3.],[5.,7.,9.],2.5)));}
+}
+#[test]fn empty_snapshot_rechecks_suppression(){
+ let mut m=fixture(false);m[0x20010..0x20018].copy_from_slice(&0u64.to_le_bytes());
+ let mut seen=false;
+ assert_eq!(collect(0,0x10000,&mut|a,o|{let ok=read(&m,a,o);if a==0x2036f {
+ if seen{o[0]=1;}seen=true;}ok}).err(),Some(ReadError::Changed));
+}
+#[test]fn suppressed_and_changed_slots_fail_conservatively(){
+ let mut m=fixture(true);m[0x2036f]=1;
+ let s=collect(0,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
+ assert!(s.slots[0].unwrap().suppressed);assert_eq!(s.slots[0].unwrap().geometry,None);
+ let m=fixture(true);let mut seen=false;
+ assert_eq!(collect(0,0x10000,&mut|a,o|{let ok=read(&m,a,o);if a==0x30000 {
+ if seen{o[0x40]=0;}seen=true;}ok}).err(),Some(ReadError::Changed));
+}
+#[test]fn rejects_bad_geometry_and_overflow(){
+ let mut m=fixture(true);m[0x500a0..0x500a4].copy_from_slice(&f32::NAN.to_le_bytes());
+ assert_eq!(collect(0,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidGeometry));
+ let mut m=fixture(false);m[0x20010..0x20018].copy_from_slice(&17u64.to_le_bytes());
+ assert_eq!(collect(0,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
+}
+'''
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-grab-test-') as directory:
+            source = Path(directory) / 'grabs.rs'
+            binary = Path(directory) / 'grab-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_memory_mapping_rejects_overflow_and_cross_mapping_copies(self):
+        code = (ROOT / 'src/game_reader/memory.rs').read_text().replace('//!', '//').replace('pub(super)', 'pub(crate)')
+        harness = code + r'''
+#[test]fn bounds(){
+ let m=Mapping{base:0x10000,size:16,permissions:1};
+ assert!(m.contains(0x10000,16));assert!(!m.contains(0xffff,1));
+ assert!(!m.contains(0x10008,9));assert!(!m.contains(usize::MAX,2));
+ assert!(!Mapping{base:u64::MAX,size:1,permissions:1}.contains(usize::MAX,0));
+ assert_eq!(module_base(TRAINING_PREDICATE_OFFSET+0x10000),Some(0x10000));
+ assert_eq!(module_base(0),None);
+ assert_eq!(module_base(TRAINING_PREDICATE_OFFSET),None);
+ assert_eq!(module_base(TRAINING_PREDICATE_OFFSET+1),None);
+}
+'''
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-memory-test-') as directory:
+            source = Path(directory) / 'memory.rs'
+            binary = Path(directory) / 'memory-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_guarded_hurtbox_reader_checks_capsules_bounds_and_readability(self):
+        source_code = (ROOT / 'src/game_reader/hurtboxes.rs').read_text().replace('//!', '//')
+        harness = source_code + r'''
+fn fixture()->Vec<u8>{
+ let mut m=vec![0;0x60000];
+ m[0x100b0..0x100b8].copy_from_slice(&0x20000usize.to_le_bytes());
+ m[0x20060..0x20068].copy_from_slice(&0x30000usize.to_le_bytes());
+ m[0x20070..0x20078].copy_from_slice(&0x40000usize.to_le_bytes());
+ m[0x20078..0x2007c].copy_from_slice(&1i32.to_le_bytes());
+ m[0x30006..0x30008].copy_from_slice(&1i16.to_le_bytes());
+ m[0x30020..0x30024].copy_from_slice(&2i32.to_le_bytes());
+ for (o,v) in [(8,1f32),(12,2.),(16,3.),(20,4.),(24,5.),(28,6.),(32,2.5)]{
+ m[0x40000+o..0x40004+o].copy_from_slice(&v.to_le_bytes());}
+ m[0x40028..0x40030].copy_from_slice(&123u64.to_le_bytes());m
+}
+fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.copy_from_slice(s);true}else{false}}
+#[test]fn reads_complete_local_capsule_and_combined_status(){
+ let m=fixture();let s=collect(7,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
+ assert_eq!(s.object,7);assert_eq!(s.count,1);let h=s.parts[0].unwrap();
+ assert_eq!(h.start,[1.,2.,3.]);assert_eq!(h.end,[4.,5.,6.]);assert_eq!(h.radius,2.5);
+ assert_eq!(h.bone,123);assert_eq!(h.effective_status,2);
+}
+#[test]fn preserves_every_vulnerability_combination_and_disabled_parts(){
+ for part in 0i32..=3 { for whole in -1i32..=3 { for global in 0i32..=3 {
+  let mut m=fixture();
+  m[0x40000..0x40004].copy_from_slice(&part.to_le_bytes());
+  m[0x3001c..0x30020].copy_from_slice(&whole.to_le_bytes());
+  m[0x30020..0x30024].copy_from_slice(&global.to_le_bytes());
+  let s=collect(7,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
+  assert_eq!(s.count,1);let h=s.parts[0].unwrap();
+  assert_eq!(h.raw_status,part);assert_eq!(h.effective_status,part.max(whole.max(0)).max(global));
+ }}}
+}
+#[test]fn detects_vulnerability_transition_during_snapshot(){
+ let m=fixture();let mut reads=0;
+ assert_eq!(collect(7,0x10000,&mut|a,o|{
+  let ok=read(&m,a,o);if a==0x30000 {reads+=1;if reads==2{o[0x20]=3;}}ok
+ }).err(),Some(ReadError::Changed));
+}
+#[test]fn rejects_unmapped_counts_nonfinite_and_changed_records(){
+ let mut m=fixture();assert_eq!(collect(7,0x10000,&mut|_,_|false).err(),Some(ReadError::Unreadable));
+ m[0x30006..0x30008].copy_from_slice(&65i16.to_le_bytes());
+ assert_eq!(collect(7,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
+ let mut m=fixture();m[0x40020..0x40024].copy_from_slice(&f32::NAN.to_le_bytes());
+ assert_eq!(collect(7,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidGeometry));
+ let m=fixture();let mut seen=false;
+ assert_eq!(collect(7,0x10000,&mut|a,o|{let ok=read(&m,a,o);if a==0x40000 {if seen{o[0]=1;}seen=true;}ok}).err(),Some(ReadError::Changed));
+}
+#[test]fn instruction_guard_requires_every_expected_word(){
+ let base=0x10000;let mut m=vec![0;base+GUARDS.iter().map(|g|g.0).max().unwrap()+4];
+ for (offset,word) in GUARDS{m[base+offset..base+offset+4].copy_from_slice(&word.to_le_bytes());}
+ assert!(verify(base,&mut|a,o|read(&m,a,o)));m[base+GUARDS[3].0]=0;
+ assert!(!verify(base,&mut|a,o|read(&m,a,o)));
+}
+'''
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-hurtbox-test-') as directory:
+            source = Path(directory) / 'hurtbox.rs'
+            binary = Path(directory) / 'hurtbox-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary), '--test-threads=1'], check=True)
+
+    def test_roster_distinguishes_inactive_allocations_from_failed_entries(self):
+        body = section('src/game_reader/reads/roster.rs',
+                       'pub(crate) unsafe fn roster_with_missing_entries()', '/// appends fighters')
+        harness = r'''
+use std::cell::Cell;
+thread_local!{static BROKEN:Cell<bool>=const{Cell::new(false)};}
+type FightersInGame=[Option<u32>;16];const FIGHTER_CAPACITY:usize=16;const BITSHIFT_CATEGORY:u32=28;
+mod kirby_assist_core {pub mod shared {pub mod observations {pub mod battle_objects {pub const OBJECT_CATEGORY_FIGHTER:u32=0;}}}}
+mod game{
+ pub type Object=u64;pub fn entry_count(_: *mut Object)->i32{4}
+ pub fn entry_id(_: *mut Object,n:i32)->i32{n}
+ pub fn fighter_entry(_: *mut Object,id:i32)->u64{if id==3&&crate::BROKEN.with(std::cell::Cell::get){0}else{8*(id as u64+1)}}
+ pub fn object_pointer_aligned(p:*mut Object)->bool{!p.is_null()&&(p as usize)%8==0}
+ pub fn current_fighter_id(p:*mut Object)->u64{match p as usize{8=>0,16=>65536,24=>0x50000000,_=>131072}}
+ pub fn is_active(id:u32)->bool{id==0||id==65536}
+ pub fn module_accessor(id:u32)->*mut Object{(8+id as usize)as *mut Object}
+ pub fn battle_object_id(p:*mut Object)->u32{(p as usize-8)as u32}
+}
+unsafe fn active_fighter_manager()->Option<*mut game::Object>{Some(8 as *mut game::Object)}
+fn game_entry_id(id:u32)->i32{(id/65536)as i32}
+fn append_fighter(ids:&mut FightersInGame,id:u32){*ids.iter_mut().find(|x|x.is_none()).unwrap()=Some(id);}
+unsafe fn append_partner(_: &mut FightersInGame,_:u32,_:*mut game::Object,_:i32){}
+BODY
+#[test]fn inactive_allocated_entries_are_known_but_null_entries_remain_missing(){unsafe{
+ let (ids,missing)=roster_with_missing_entries().unwrap();assert_eq!(missing,0);
+ assert_eq!(ids.iter().flatten().copied().collect::<Vec<_>>(),vec![0,65536]);
+ BROKEN.with(|x|x.set(true));let (_,missing)=roster_with_missing_entries().unwrap();assert_eq!(missing,1);
+}}
+'''.replace('BODY', body)
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-roster-test-') as directory:
+            source = Path(directory) / 'roster.rs'
+            binary = Path(directory) / 'roster-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary), '--test-threads=1'], check=True)
+
+    def test_native_mode_reader_is_unavailable_until_guarded_and_preserves_raw_words(self):
+        scene = (ROOT / 'src/game_reader/scene.rs').read_text()
+        harness = scene.replace('//!', '//') + r'''
+#[test]fn unavailable_then_reads_native_fields(){
+ assert_eq!(current(),None);
+ let mut bytes=vec![0u8;INITIALIZED+8];let base=bytes.as_mut_ptr() as usize;
+ bytes[INITIALIZED]=1;bytes[MELEE]=0x20;
+ bytes[MODE..MODE+4].copy_from_slice(&0x04040000u32.to_le_bytes());
+ BASE.store(base,Ordering::Release);
+ assert_eq!(current(),Some(ModeObservation{initialized:true,melee:0x20,mode:0x04040000}));
+ bytes[MODE..MODE+4].copy_from_slice(&18u32.to_le_bytes());
+ assert_eq!(current().unwrap().mode,18);
+ BASE.store(0,Ordering::Release);assert_eq!(current(),None);
+}
+'''
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-mode-test-') as directory:
+            source = Path(directory) / 'mode.rs'
+            binary = Path(directory) / 'mode-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary), '--test-threads=1'], check=True)
+
+    def test_streaming_rotation_preserves_updates_and_respects_fixed_queue(self):
+        rotate = section('src/game_reader/recorder.rs', '    fn rotate_chunk(', '    fn record_tick(')
+        harness = r'''
+use std::{time::Instant,sync::atomic::{AtomicBool,Ordering}};
+static STREAM:AtomicBool=AtomicBool::new(true);
+#[derive(Clone,Copy,Debug,PartialEq)]enum EndReason{Interrupted}
+#[derive(Clone,Copy,Default)]struct MatchQuality{generation:u64,end_reason:Option<EndReason>}
+#[derive(Clone,Copy)]struct MatchSample{generation:u64,update:u64}
+struct Recording{bytes:Vec<u8>,limit:usize,generation:Option<u64>,finished:bool}
+impl Recording{
+ fn bytes(&self)->&[u8]{&self.bytes} fn payload_limit(&self)->usize{self.limit}
+ fn truncated(&self)->bool{self.finished}
+ fn begin(&mut self,s:&MatchSample)->Result<(),()>{self.generation=Some(s.generation);Ok(())}
+ fn finish(&mut self,_:EndReason)->Result<(),()>{self.finished=true;Ok(())}
+}
+struct State{queued:Option<(Recording,MatchQuality)>,spare:Option<Recording>,generation:Option<u64>,
+ buffer:Option<Recording>,quality:Option<MatchQuality>,last_capture:Option<Instant>,
+ capture_error:Option<&'static str>,last_observed_update:Option<u64>,counted_contention:[Option<u64>;8]}
+impl State{fn match_quality(&self)->Option<MatchQuality>{self.quality} ROTATE}
+fn state()->State{State{queued:None,spare:Some(Recording{bytes:vec![],limit:100,generation:None,finished:false}),
+ generation:Some(7),buffer:Some(Recording{bytes:vec![0;75],limit:100,generation:Some(7),finished:false}),
+ quality:Some(MatchQuality{generation:7,end_reason:None}),last_capture:Some(Instant::now()),capture_error:None,
+ last_observed_update:Some(40),counted_contention:[None;8]}}
+#[test]fn rotation_keeps_generation_and_next_update_without_losing_base(){
+ let mut s=state();s.rotate_chunk(&MatchSample{generation:7,update:41});
+ let (old,q)=s.queued.as_ref().unwrap();assert!(old.finished);assert_eq!(old.bytes.len(),75);
+ assert_eq!(q.end_reason,Some(EndReason::Interrupted));assert_eq!(q.generation,7);
+ assert_eq!(s.buffer.as_ref().unwrap().generation,Some(7));assert_eq!(s.last_observed_update,Some(40));
+ assert!(s.spare.is_none());assert!(s.last_capture.is_none());
+ s.rotate_chunk(&MatchSample{generation:7,update:42});assert_eq!(s.last_observed_update,Some(40));
+}
+#[test]fn rotation_rejects_other_generation_and_under_budget(){
+ let mut s=state();s.rotate_chunk(&MatchSample{generation:8,update:41});assert!(s.queued.is_none());
+ s.buffer.as_mut().unwrap().bytes.truncate(74);s.rotate_chunk(&MatchSample{generation:7,update:41});assert!(s.queued.is_none());
+}
+'''.replace('ROTATE', rotate)
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-stream-test-') as directory:
+            source = Path(directory) / 'stream.rs'
+            binary = Path(directory) / 'stream-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary), '--test-threads=1'], check=True)
+
     def test_idle_finalizes_and_drains_packets_before_next_match(self):
         end = section('src/game_reader/recorder.rs', '    pub(super) fn end(',
                       '    pub(super) fn result(')
@@ -981,6 +1304,7 @@ fn seal_quality(_: &mut Recording,_:()){}
 enum LossReason{Contention}
 struct LossObservation{reason:LossReason,domain:u8,count:u64,generation:Option<u64>,
  updates:Option<(u64,u64)>,captured:Option<(Instant,Instant)>,queries:u32,controllers:u32,lower_bound:bool}
+static STREAM:AtomicBool=AtomicBool::new(false);
 const SAVE_GRACE:Duration=Duration::from_millis(100);
 #[derive(Clone,Copy,Debug,PartialEq)]enum EndReason{Interrupted,Ended}
 #[derive(Default)]struct Recording{active:bool,reason:Option<EndReason>,dropped:u64}
@@ -1002,6 +1326,13 @@ impl State { fn match_quality(&self)->Option<()>{self.quality} END PHASE JOB }
  assert!(LOCAL_PACKETS.lock().unwrap().drain(Some((2,0)),now).0.iter().all(Option::is_none));
  assert!(s.take_job(now,false).is_none());assert!(s.take_job(now+SAVE_GRACE,true).is_none());
  s.phase(false,now+SAVE_GRACE);assert!(s.take_job(now+SAVE_GRACE,false).is_some());
+}
+#[test]fn streaming_only_saves_sealed_queued_chunks_during_battle(){
+ let now=Instant::now();let mut s=State{quality:None,spare:None,queued:Some((Recording::default(),())),writing_quality:None,capture_error:None,phase_active:true,inactive_since:now,last_sample:None,
+ generation:Some(1),buffer:Some(Recording{active:true,..Default::default()}),pending:false,writing:false,retry_after:None};
+ assert!(s.take_job(now,true).is_none());STREAM.store(true,Ordering::Release);
+ assert!(s.take_job(now,true).is_some());assert!(s.buffer.as_ref().unwrap().active);
+ assert!(s.take_job(now,true).is_none());STREAM.store(false,Ordering::Release);
 }
 #[test]fn pre_go_idle_has_no_recording_or_save_job(){
  let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,capture_error:None,phase_active:true,inactive_since:now,last_sample:None,

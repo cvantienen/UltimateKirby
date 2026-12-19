@@ -167,6 +167,11 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
 #[path = "queries/battle_details.rs"]
 mod battle_details;
 pub(crate) use battle_details::capture_recording_details;
+#[cfg(all(not(test), feature = "diagnostic"))]
+#[path = "queries/collisions.rs"]
+mod collisions;
+#[cfg(all(not(test), feature = "diagnostic"))]
+pub(crate) use collisions::capture_collision_details;
 
 unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: Option<i32>,
     fighter: Option<&super::sampling::FighterSample>, expected_object: Option<*mut native::Object>) -> bool {

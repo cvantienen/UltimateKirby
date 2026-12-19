@@ -1,16 +1,17 @@
 //! Supplemental native observations for every live roster member on each
 //! accepted capture. Traversal uses verified selectors; storage remains bounded.
-//! Hurtbox/grab enumeration is unavailable, not inferred from scalar status.
+//! Diagnostic group-zero hurtboxes and grab slots are bounded native capsules.
+//! Active grab geometry is separate from allocated/inactive slot metadata.
 //! Shield/reflector/absorber group metadata and search counts are raw scalars;
 //! they neither enumerate active volumes nor establish valid indexed selectors.
 use super::{
     admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask,
-    reader, cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
-    collecting_recording, copied_attack_geometry, effective_button_on, effective_stick_x,
-    effective_stick_y, effective_command_flags, is_flag, joint_position, kinetic_type, motion_end_frame, native,
-    normal_hit_frame, observe_query, param_float, passable_ground, pos_z, ray_check, scale,
-    transition_enabled, unavailable_observation, work_float, work_int, Key, Query, CACHE,
-    OBSERVATIONS,
+    cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
+    collecting_recording, copied_attack_geometry, effective_button_on, effective_command_flags,
+    effective_stick_x, effective_stick_y, is_flag, joint_position, kinetic_type, motion_end_frame,
+    native, normal_hit_frame, observe_query, param_float, passable_ground, pos_z, ray_check,
+    reader, scale, transition_enabled, unavailable_observation, work_float, work_int, Key, Query,
+    CACHE, OBSERVATIONS,
 };
 use crate::{
     game_reader::{
@@ -83,7 +84,9 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
             let o = o.borrow();
             (o.len, o.geometry_len, o.geometry_coverage)
         });
-        for term in terms { transition_enabled(object, term); }
+        for term in terms {
+            transition_enabled(object, term);
+        }
         effective_stick_x(object);
         effective_stick_y(object);
         // Game-consumed controls, independent of local controller delivery.
@@ -104,10 +107,19 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         super::absorber_group_count(object);
         super::search_active_part_count(object);
         if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {
-            for (query, value) in [(Query::FighterHitPoint, current),
-                (Query::FighterHitPointMax, maximum)] {
-                observe_query(Key { id: fighter.id, query, args: [0; 5] },
-                    u64::from(value.to_bits()), sample.update);
+            for (query, value) in [
+                (Query::FighterHitPoint, current),
+                (Query::FighterHitPointMax, maximum),
+            ] {
+                observe_query(
+                    Key {
+                        id: fighter.id,
+                        query,
+                        args: [0; 5],
+                    },
+                    u64::from(value.to_bits()),
+                    sample.update,
+                );
             }
         } else {
             unavailable_observation();
@@ -155,12 +167,149 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
     // One exposed seed, not the complete RNG state or its call progression.
     let world_move_seed = native::world_move_seed();
     let entry_count = observations::recording_entry_count();
+    let total_fighter_count = observations::recording_total_fighter_count();
+    #[cfg(all(not(test), feature = "diagnostic"))]
+    {
+        if !battle_capture::current(sample) {
+            unavailable_observation();
+            return;
+        }
+        let start = OBSERVATIONS.with(|o| o.borrow().len);
+        for (query, value) in [
+            (Query::NativeFrameDelta, native::frame_delta()),
+            (Query::StageScrollX, native::stage_scroll_x()),
+        ] {
+            if value.is_finite() {
+                observe_query(
+                    Key {
+                        id: u32::MAX,
+                        query,
+                        args: [0; 5],
+                    },
+                    u64::from(value.to_bits()),
+                    sample.update,
+                );
+            } else {
+                unavailable_observation();
+            }
+        }
+        observe_query(
+            Key {
+                id: u32::MAX,
+                query: Query::RemainingMatchFrames,
+                args: [0; 5],
+            },
+            u64::from(native::remaining_match_frames()),
+            sample.update,
+        );
+        match crate::game_reader::items::collect() {
+            Ok(ids) => {
+                observe_query(
+                    Key {
+                        id: u32::MAX,
+                        query: Query::ActiveItemCount,
+                        args: [0; 5],
+                    },
+                    ids.iter().flatten().count() as u64,
+                    sample.update,
+                );
+                for (index, id) in ids
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, id)| id.map(|id| (i, id)))
+                {
+                    observe_query(
+                        Key {
+                            id,
+                            query: Query::ActiveItemIdentity,
+                            args: [index as u64, 0, 0, 0, 0],
+                        },
+                        u64::from(id),
+                        sample.update,
+                    );
+                    crate::game_reader::remember_battle_object(native::module_accessor(id));
+                }
+            }
+            Err(error) => {
+                use crate::game_reader::items::ReadError;
+                let code = match error {
+                    ReadError::Unsupported => 1,
+                    ReadError::Unreadable => 2,
+                    ReadError::Capacity => 3,
+                    ReadError::InvalidIdentity => 4,
+                    ReadError::Changed => 5,
+                };
+                observe_query(
+                    Key {
+                        id: u32::MAX,
+                        query: Query::ActiveItemReadError,
+                        args: [0; 5],
+                    },
+                    code,
+                    sample.update,
+                );
+                unavailable_observation();
+            }
+        }
+        observe_query(
+            Key {
+                id: u32::MAX,
+                query: Query::StageGimmick,
+                args: [0; 5],
+            },
+            u64::from(native::stage_gimmick()),
+            sample.update,
+        );
+        if !battle_capture::current(sample) {
+            OBSERVATIONS.with(|o| o.borrow_mut().len = start);
+            unavailable_observation();
+            return;
+        }
+    }
+    #[cfg(all(not(test), feature = "diagnostic"))]
+    if let Some(entries) = observations::roster_diagnostics() {
+        for (ordinal, (entry, body, reason)) in entries
+            .into_iter()
+            .enumerate()
+            .filter(|(_, row)| row.2 != 0)
+        {
+            observe_query(
+                Key {
+                    id: u32::MAX,
+                    query: Query::RosterEntryDiagnostic,
+                    args: [ordinal as u64, entry as i64 as u64, body, 0, 0],
+                },
+                u64::from(reason),
+                sample.update,
+            );
+        }
+    }
     if !battle_capture::current(sample) {
         unavailable_observation();
         return;
     }
 
     let id = recording::NO_LOCAL_FIGHTER;
+    #[cfg(not(test))]
+    if let Some(mode) = crate::game_reader::scene::current() {
+        for (query, value) in [
+            (Query::NativeModeInitialized, u64::from(mode.initialized)),
+            (Query::NativeMeleeFlag, u64::from(mode.melee)),
+            (Query::NativeModeWord, u64::from(mode.mode)),
+        ] {
+            observe_query(
+                Key {
+                    id,
+                    query,
+                    args: [0; 5],
+                },
+                value,
+                sample.update,
+            );
+        }
+    } else {
+        unavailable_observation();
+    }
     for (query, value) in [
         (Query::SlowRate, u64::from(slow_rate.to_bits())),
         (Query::TrainingMode, u64::from(training_mode)),
@@ -176,25 +325,27 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
             sample.update,
         );
     }
-    if let Some(count) = entry_count {
-        observe_query(
-            Key {
-                id,
-                query: Query::ManagerEntryCount,
-                args: [0; 5],
-            },
-            count as u64,
-            sample.update,
-        );
-    } else {
-        unavailable_observation();
+    for (query, count) in [
+        (Query::ManagerEntryCount, entry_count),
+        (Query::ManagerTotalFighterCount, total_fighter_count),
+    ] {
+        if let Some(count) = count {
+            observe_query(
+                Key {
+                    id,
+                    query,
+                    args: [0; 5],
+                },
+                count as u64,
+                sample.update,
+            );
+        } else {
+            unavailable_observation();
+        }
     }
 }
 
-unsafe fn capture_movement_details(
-    object: *mut native::Object,
-    fighter: &FighterSample,
-) {
+unsafe fn capture_movement_details(object: *mut native::Object, fighter: &FighterSample) {
     use crate::live::native_params::{
         PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE, PARAM_GROUND_BRAKE,
     };
@@ -226,7 +377,10 @@ unsafe fn capture_movement_details(
         let distance = (fighter.velocity[0].abs() * 4. + 4.).clamp(4., 16.);
         for passable in [false, true] {
             for dx in [-distance, distance] {
-                let origin = native::Vector2 { x: x + dx, y: y + 2. };
+                let origin = native::Vector2 {
+                    x: x + dx,
+                    y: y + 2.,
+                };
                 ray_check(object, &origin, &dy, passable);
             }
         }
@@ -248,7 +402,9 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
         0x1000009A, // DISABLE_SHIELD_RECOVERY_FRAME
         0x10000079, // ESCAPE_PENALTY_FRAME
     ];
-    for timer in TIMERS { work_int(object, timer); }
+    for timer in TIMERS {
+        work_int(object, timer);
+    }
     match fighter.status {
         status::DAMAGE..=status::DAMAGE_FALL => {
             work_float(
@@ -419,3 +575,4 @@ unsafe fn capture_attack_slot(
         joint_position(object, data.node, &end, &mut world, true);
     }
 }
+

@@ -44,9 +44,16 @@ pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u6
         let Ok(id) = u32::try_from(game::current_fighter_id(entry)) else {
             continue;
         };
-        if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            || !game::is_active(id)
+        // BATTLE_OBJECT_ID_INVALID is returned by entries with no current fighter.
+        // A null entry remains an unresolved read, never a sentinel observation.
+        if matches!(id, u32::MAX | 0x50000000) || (id >> BITSHIFT_CATEGORY
+            == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+            && !game::is_active(id))
         {
+            observed_entries |= 1 << entry_id;
+            continue;
+        }
+        if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER {
             continue;
         }
         let object = game::module_accessor(id);
@@ -63,6 +70,42 @@ pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u6
         return None;
     }
     Some((ids, count as u64 - u64::from(observed_entries.count_ones())))
+}
+
+pub(crate) unsafe fn roster_diagnostics() -> Option<[(i32, u64, u8); 8]> {
+    let manager = active_fighter_manager()?;
+    let count = game::entry_count(manager);
+    if !(0..=8).contains(&count) { return None; }
+    let mut rows = [(-1, 0, 0); 8];
+    let mut seen = 0u8;
+    for ordinal in 0..count {
+        let entry_id = game::entry_id(manager, ordinal);
+        let row = &mut rows[ordinal as usize];
+        row.0 = entry_id;
+        row.2 = 1;
+        if !(0..8).contains(&entry_id) { continue; }
+        row.2 = 2;
+        if seen & (1 << entry_id) != 0 { continue; }
+        seen |= 1 << entry_id;
+        let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
+        row.2 = 3;
+        if !game::object_pointer_aligned(entry) { continue; }
+        row.1 = game::current_fighter_id(entry);
+        row.2 = 4;
+        let Ok(id) = u32::try_from(row.1) else { continue; };
+        row.2 = 5;
+        if matches!(id, u32::MAX | 0x50000000) || (id >> BITSHIFT_CATEGORY == 0 && !game::is_active(id)) {
+            row.2 = 6;
+            continue;
+        }
+        if id >> BITSHIFT_CATEGORY != 0 { continue; }
+        let object = game::module_accessor(id);
+        row.2 = 7;
+        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id
+            || game_entry_id(id) != entry_id { continue; }
+        row.2 = 8;
+    }
+    (active_fighter_manager() == Some(manager) && game::entry_count(manager) == count).then_some(rows)
 }
 
 /// appends fighters and their Ice Climber partners to the list of fighters in the game.

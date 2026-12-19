@@ -3,15 +3,11 @@
 //! Native accessors and lazy readers never cross the decision boundary.
 use super::*;
 
-#[path = "observation/admission.rs"]
 mod admission;
-#[path = "observation/collection.rs"]
 mod collection;
-#[path = "observation/fighter_collection.rs"]
-mod fighter_collection;
 #[path = "../../live/decisions.rs"]
 mod decisions;
-#[path = "observation/snapshot.rs"]
+mod fighter_collection;
 mod snapshot;
 
 use self::admission::*;
@@ -53,7 +49,10 @@ impl Pass<'_> {
         }
         let context = GameplayContext {
             position: [self.reads.pos_x(self.object), self.reads.pos_y(self.object)],
-            velocity: [self.reads.speed_x(self.object), self.reads.speed_y(self.object)],
+            velocity: [
+                self.reads.speed_x(self.object),
+                self.reads.speed_y(self.object),
+            ],
             facing: self.reads.facing(self.object),
             ..self.own.gameplay_context()
         };
@@ -212,7 +211,6 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     }
 }
 
-
 /// Values returned by native clatter/control/work queries, before policy interpretation.
 #[derive(Clone, Copy)]
 pub(super) struct NativeTechFacts {
@@ -263,7 +261,8 @@ pub(super) struct NativeObservationBasics {
 
 impl NativeObservationBasics {
     pub(super) fn gameplay_context(&self) -> GameplayContext {
-        self.native.gameplay_context(self.configured.sequence_input_delay)
+        self.native
+            .gameplay_context(self.configured.sequence_input_delay)
     }
 }
 
@@ -319,8 +318,9 @@ pub(super) unsafe fn observe_tech_state(
         reads,
         object,
         auto_tech_enabled,
-        (config.lookahead + f32::from(config.sequence_input_delay_frames)
-            .max(tech::TECH_INPUT_DELAY_FRAMES)).min(120.0),
+        (config.lookahead
+            + f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES))
+        .min(120.0),
         f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES),
         stopped,
         tuning.tech_body(),
@@ -329,8 +329,16 @@ pub(super) unsafe fn observe_tech_state(
     let tech = !clatter && assessment.contact_in.is_some();
     let (native_guard, reaction_remaining) = tech::input_feedback(object, assessment.status);
     TechObservation {
-        native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining },
+        native: NativeTechFacts {
+            clatter_remaining,
+            native_guard,
+            reaction_remaining,
+        },
         configured: TechConfig { auto_tech_enabled },
-        derived: DerivedTechFacts { assessment, clatter, tech },
+        derived: DerivedTechFacts {
+            assessment,
+            clatter,
+            tech,
+        },
     }
 }

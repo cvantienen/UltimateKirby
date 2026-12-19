@@ -11,17 +11,16 @@ use super::{MANAGER_SLOT, STATE};
 use crate::game_reader::{self as game};
 /// Maximum number of attack-geometry entries scanned in one frame.
 const ATTACK_GEOMETRY_SCAN_BUDGET: usize = 32;
-use kirby_assist_core::shared::observations::gameplay::frames_until;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::kirby::{TripTarget, TripTargets};
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
 use kirby_assist_core::policies::ledge_trap::CLIFF_JUMP3;
-use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::observations::gameplay::frames_until;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
 use std::sync::atomic::Ordering;
 
-#[path = "observations/threats.rs"]
 mod threats;
 mod stage {
     //! Native stage and movement parameter queries.
@@ -57,7 +56,8 @@ mod stage {
         direction: f32,
         distance: f32,
     ) -> bool {
-        if !position.iter().all(|v| v.is_finite()) || direction.abs() != 1.
+        if !position.iter().all(|v| v.is_finite())
+            || direction.abs() != 1.
             || !(4. ..=16.).contains(&distance)
         {
             return false;
@@ -74,26 +74,31 @@ mod stage {
         })
     }
 }
-#[path = "observations/opponents.rs"]
-mod opponents;
-#[path = "observations/identity.rs"]
 mod identity;
+mod opponents;
 
+use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
+pub(crate) use identity::{
+    battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count,
+    recording_active, recording_entry_count, recording_match_result, recording_result,
+    recording_total_fighter_count,
+};
 #[cfg(test)]
 pub(super) use opponents::spacing_opponent;
-#[cfg(test)]
-pub(super) use threats::incoming_fighter_attack;
+pub(super) use opponents::{
+    combat_targets, grab_targets, nearest_ledge_opponent, posture_opponent, rule_targets,
+    spacing_opponent_ranked, tracked_ledge_clock, RuleTargetQuery,
+};
+pub(super) use stage::ground_support;
 #[cfg(test)]
 pub(super) use stage::supported_path;
 pub(super) use threats::incoming_fighter_assessment;
-pub(super) use stage::ground_support;
-pub(super) use opponents::{posture_opponent, spacing_opponent_ranked, combat_targets, rule_targets,
-    RuleTargetQuery, tracked_ledge_clock, nearest_ledge_opponent, grab_targets};
-pub(crate) use identity::{battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count, recording_active, recording_entry_count, recording_result, recording_match_result};
-use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
-#[path = "fighter_roster.rs"]
-mod fighter_roster;
-pub(crate) use fighter_roster::{human_fighter, roster_with_missing_entries, valid_local_route};
+#[cfg(test)]
+pub(super) use threats::incoming_fighter_attack;
+mod roster;
+pub(crate) use roster::{
+    human_fighter, roster_diagnostics, roster_with_missing_entries, valid_local_route,
+};
 
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
 pub(super) fn within_observation_range(
@@ -103,4 +108,3 @@ pub(super) fn within_observation_range(
 ) -> bool {
     (target[0] - origin[0]).abs() <= limits[0] && (target[1] - origin[1]).abs() <= limits[1]
 }
-

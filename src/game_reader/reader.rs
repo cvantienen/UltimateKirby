@@ -70,7 +70,10 @@ impl Reader {
         let now = Instant::now();
         let stage = game::stage_id();
         let stage_id = (stage >= 0).then_some(stage);
-        let (ids, missing) = observations::roster_with_missing_entries().unwrap_or(([None; CAPACITY], 0));
+        let Some((ids, missing)) = observations::roster_with_missing_entries() else {
+            Self::clear();
+            return None;
+        };
         let local = if let Some(index) = index {
             let mut matches = ids.iter().flatten().copied().filter(|id| observations::valid_local_route(*id, index));
             let id = matches.next()?;

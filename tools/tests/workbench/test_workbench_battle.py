@@ -77,6 +77,56 @@ def test_captured_state_checksums_ignore_labels_but_preserve_values_and_availabi
     assert 'not' in result['summary']['warnings'][0]
 
 
+def test_native_state_inventory_distinguishes_observed_from_verified():
+    report = decode(recording())['summary']['native_state_validation']
+    capabilities = {entry['id']: entry for entry in report['capabilities']}
+    assert capabilities['fighter.damage']['observations'] == 3
+    assert capabilities['fighter.damage']['validation'] == 'untested'
+    assert capabilities['query.training_mode']['status'] == 'not_observed'
+    assert capabilities['hurtbox_geometry']['status'] == 'unsupported'
+    scenarios = {entry['id']: entry for entry in report['scenarios']}
+    assert scenarios['damage_change']['transitions'] == 2
+    assert scenarios['damage_change']['validation'] == 'requires_controlled_live_evidence'
+    assert report['native_correctness'] == 'unverified'
+    assert 'incomplete_capture_coverage' in report['blockers']
+
+
+def test_native_state_inventory_does_not_infer_transitions_across_gaps():
+    report = decode(recording(gap=True))['summary']['native_state_validation']
+    assert all(entry['transitions'] == 0 for entry in report['scenarios'])
+
+
+def test_excluded_scope_does_not_hide_observed_state_transitions():
+    from workbench_battle import native_state_report
+    records = decode(recording())['records']
+    records[1]['losses'] = [{'reason': 6}]
+    report = native_state_report(records, {}, {})
+    assert next(entry for entry in report['scenarios']
+                if entry['id'] == 'damage_change')['transitions'] == 2
+    records[1]['losses'] = [{'reason': 4}]
+    report = native_state_report(records, {}, {})
+    assert next(entry for entry in report['scenarios']
+                if entry['id'] == 'damage_change')['transitions'] == 1
+
+
+def test_native_state_consistency_rejects_semantically_invalid_jump_counts():
+    data = bytearray(recording(samples=1))
+    fighter_start = 256 + 49
+    struct.pack_into('<i', data, fighter_start + 98, 3)
+    report = decode(bytes(data))['summary']['native_state_validation']
+    assert report['consistency']['status'] == 'failed'
+    assert report['consistency']['failures'] == [
+        {'check': 'invalid_jumps', 'object': 42, 'update': '10'}]
+
+
+def test_old_deployed_capture_reports_required_matching_build():
+    header = bytearray(128)
+    header[:8] = b'KBRYREC\0'
+    struct.pack_into('<HH', header, 8, 8, 128)
+    with pytest.raises(ValueError, match='received v8/128.*requires v9/256'):
+        decode(bytes(header))
+
+
 def test_gap_prevents_false_damage_and_stock_attribution():
     result = decode(recording(gap=True, inputs=False))
     assert [event['type'] for event in result['events']] == ['gap', 'gap']
@@ -665,6 +715,68 @@ def test_v7_participant_effective_input_coverage_distinguishes_partial_from_comp
         assert participant['object'] == 42
         assert participant['effective_input_samples'] == 1
         assert participant['effective_input_complete_samples'] == complete
+
+
+@pytest.mark.parametrize('radius,status,effective,valid', [(2.5, 0, 2, True), (-1., 0, 0, False), (2., 3, 0, False)])
+def test_hurtbox_capsules_preserve_local_geometry_and_reject_invalid_state(radius, status, effective, valid):
+    detail = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 6, 1, 1, 0,
+                               0, 7, 123, 1., 2., 3., 4., 5., 6., radius, 0., 0., 0., 0.,
+                               status, effective, 0, 0, 0))
+    data = recording_v4(coverage_tlv() + detail + tlv(6, bytes(12)))
+    if not valid:
+        with pytest.raises(ValueError, match='geometry'):
+            decode(data)
+        return
+    result = decode(data)['records'][0]['geometry'][0]
+    assert result['kind'] == 'hurtbox'
+    assert result['coordinate_space'] == 'local'
+    assert result['values'] == {'start': [1., 2., 3.], 'end': [4., 5., 6.], 'radius': 2.5,
+                                'bone': '0x7b', 'raw_status': 0, 'effective_status': 2, 'group': 0, 'part': 7}
+
+
+@pytest.mark.parametrize('query,kind,value,name', [
+    (82, 4, 60.0, 'native_frame_delta'), (83, 3, 0, 'remaining_match_frames'),
+    (84, 1, 1, 'stage_gimmick'), (85, 4, 0.0, 'stage_scroll_x'),
+    (88, 3, 0, 'active_item_count'),
+])
+def test_stage_timing_and_item_queries_preserve_raw_values(query, kind, value, name):
+    raw = struct.unpack('<I', struct.pack('<f', value))[0] if kind == 4 else value
+    result = decode(recording_v4(query_tlv(query, kind, raw) + coverage_tlv()))['records'][0]['queries'][0]
+    assert result['name'] == name
+    assert result['value'] == (value if kind in (1, 4) else str(value))
+
+
+def test_hurtbox_report_tracks_fighter_and_consecutive_vulnerability_changes():
+    from workbench_battle import native_state_report
+    rows = []
+    for update, status in [(1, 0), (2, 2), (4, 3)]:
+        rows.append({'update': str(update), 'time_us': update * 16000, 'fighters': [{'id': 42, 'kind': 7, 'combat_state_available': False}],
+                     'queries': [], 'geometry': [{'kind': 'hurtbox', 'availability': 'available',
+                     'object': 42, 'values': {'group': 0, 'part': 3, 'raw_status': status,
+                                             'effective_status': status}}], 'losses': []})
+    report = native_state_report(rows, {}, {})
+    assert report['hurtbox_validation_complete'] is False
+    fighter = report['hurtbox_fighters'][0]
+    assert fighter['fighter_kind'] == 7
+    assert fighter['parts'] == [3]
+    assert fighter['effective_statuses'] == [0, 2, 3]
+    assert fighter['consecutive_status_changes'] == 1
+
+
+def test_grab_capsule_preserves_world_geometry_and_target_restrictions():
+    detail = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 7, 1, 1, 0,
+                               0, 0, 123, 1., 2., 3., 4., 5., 6., 5., 0., 0., 0., 0.,
+                               230, 3, 0, 0, 0))
+    result = decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12))))['records'][0]['geometry'][0]
+    assert result['kind'] == 'grab'
+    assert result['coordinate_space'] == 'world'
+    assert result['values']['end'] == [4., 5., 6.]
+    assert result['values']['target_status'] == 230
+    assert result['values']['situation_mask'] == 3
+    report = decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12))))['summary']['native_state_validation']
+    capability = next(c for c in report['capabilities'] if c['id'] == 'grab_geometry_and_target_filters')
+    assert capability['status'] == 'observed'
+    assert capability['validation'] == 'untested'
 
 
 def geometry_tlv(kind=1, availability=1, source=1, values=None, elapsed=100):

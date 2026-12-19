@@ -3,6 +3,7 @@
 pub(crate) mod controller;
 mod hid;
 mod native;
+mod memory;
 pub(crate) mod queries;
 
 pub(crate) use hid::selected_hid_buttons;
@@ -32,9 +33,21 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
 
 mod reader;
 pub(crate) use reader::Reader;
+pub(crate) mod hurtboxes;
+pub(crate) mod grabs;
+#[cfg(not(test))]
+pub(crate) fn init_collision_readers() {
+    hurtboxes::init();
+    grabs::init();
+    #[cfg(feature = "diagnostic")]
+    items::init();
+}
+pub(crate) mod scene;
 mod frame_clock;
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
+#[cfg(all(not(test), feature = "diagnostic"))]
+pub(crate) mod items;
 mod objects;
 pub(crate) use objects::remember as remember_battle_object;
 pub mod recording;
@@ -58,10 +71,26 @@ pub(crate) use recorder::{enabled as recording_enabled, local_packet, local_pack
 pub(crate) use local_packets::Packet as LocalPacket;
 pub(crate) use recorder::install as install_recorder;
 
-/// Supplemental capture runs on every accepted observation. The legacy
-/// configuration stride no longer reduces native recorder coverage.
+static DETAIL_STRIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(60);
+
+pub(crate) fn configure_recording(detail_stride: u32, stream: bool) {
+    DETAIL_STRIDE.store(u64::from(detail_stride.max(1)), std::sync::atomic::Ordering::Release);
+    recorder::configure_stream(stream);
+}
+
+static COLLISION_STRIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(60);
+
+pub(crate) fn configure_collisions(stride: u32) {
+    COLLISION_STRIDE.store(u64::from(stride.max(1)), std::sync::atomic::Ordering::Release);
+}
+
+pub(crate) fn collision_stride() -> u64 {
+    COLLISION_STRIDE.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Paces optional diagnostic reads without reducing baseline fighter capture.
 pub(crate) fn detail_stride() -> u64 {
-    1
+    DETAIL_STRIDE.load(std::sync::atomic::Ordering::Acquire)
 }
 
 pub(crate) use battle_capture::{packet_fence as recording_packet_fence, pulse as recording_pulse};

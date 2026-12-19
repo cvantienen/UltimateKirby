@@ -303,15 +303,20 @@ pub struct LiveConfig {
     pub diagnostic_recording_enabled: bool,
     /// Diagnostic-only attack tracking switch; defaults off.
     pub diagnostic_attack_tracking_enabled: bool,
-    /// Startup switch for bounded battle capture; disk writes wait until gameplay ends.
+    /// Startup switch for bounded battle capture.
     pub battle_log_enabled: bool,
+    /// Opt-in background saving of sealed chunks while battle continues.
+    pub battle_log_stream_enabled: bool,
     /// Opt-in fixed-capacity decision diagnostics and callback timing.
     pub decision_trace_enabled: bool,
     /// Preallocated capture-size limit in MiB (1..=24), including the header.
-    /// Stop and mark truncated when full, never wrap.
+    /// Shared by two buffers; streaming rotates sealed chunks, otherwise stops
+    /// and marks truncation when full. Never overwrites retained observations.
     pub battle_log_max_mib: u32,
     /// Collect supplemental battle details every N recorded observations.
     pub battle_log_detail_stride: u32,
+    /// Diagnostic collision snapshots every N observations, independent of scalar details.
+    pub diagnostic_collision_stride: u32,
     /// L-held approximate defense against nearby active fighter attacks.
     pub autopilot_shield: bool,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
@@ -365,9 +370,11 @@ impl Default for LiveConfig {
             diagnostic_recording_enabled: false,
             diagnostic_attack_tracking_enabled: false,
             battle_log_enabled: true,
+            battle_log_stream_enabled: false,
             decision_trace_enabled: false,
             battle_log_max_mib: 18,
             battle_log_detail_stride: DEFAULT_RECORDING_DETAIL_STRIDE,
+            diagnostic_collision_stride: DEFAULT_RECORDING_DETAIL_STRIDE,
             autopilot_shield: true,
             sequence_input_delay_frames: 0,
             down_tilt_trip_smash: true,
@@ -450,7 +457,7 @@ impl LiveConfig {
         for (key, value) in table {
             let valid = match key.as_str() {
                 "control_layout" | "auto_di_mode" | "ledge_grab_button" | "auto_turn_tilts" => value.is_str(),
-                "battle_log_max_mib" | "battle_log_detail_stride" | "sequence_input_delay_frames" | "tech_cooldown_frames" | "player_index" => value.is_integer(),
+                "battle_log_max_mib" | "battle_log_detail_stride" | "diagnostic_collision_stride" | "sequence_input_delay_frames" | "tech_cooldown_frames" | "player_index" => value.is_integer(),
                 "auto_di_survival_speed" | "auto_walk_ledge_percent" | "auto_walk_spacing_percent" | "ledge_stand_distance" | "turbo_walk_strength" | "tech_lookahead_frames" => value.is_integer() || value.as_float().is_some_and(f64::is_finite),
                 _ => value.is_bool(),
             };
@@ -519,8 +526,10 @@ impl LiveConfig {
             "diagnostic_live_execution" => return Err("diagnostic_live_execution was removed; use diagnostic_assistance_enabled".into()),
             "diagnostic_additional_systems" => return Err("diagnostic_additional_systems was removed; use diagnostic_menu_enabled, diagnostic_master_switch_enabled and diagnostic_recording_enabled".into()),
             "battle_log_enabled" => setting.set(&mut self.battle_log_enabled)?,
+            "battle_log_stream_enabled" => setting.set(&mut self.battle_log_stream_enabled)?,
             "decision_trace_enabled" => setting.set(&mut self.decision_trace_enabled)?,
             "battle_log_detail_stride" => setting.set(&mut self.battle_log_detail_stride)?,
+            "diagnostic_collision_stride" => setting.set(&mut self.diagnostic_collision_stride)?,
             "battle_log_max_mib" => setting.set(&mut self.battle_log_max_mib)?,
             "autopilot_shield" => setting.set(&mut self.autopilot_shield)?,
             "sequence_input_delay_frames" => setting.set(&mut self.sequence_input_delay_frames)?,
@@ -579,6 +588,9 @@ impl LiveConfig {
     fn validate(&self) -> Result<(), String> {
         if self.battle_log_detail_stride == 0 {
             return Err("battle_log_detail_stride must be positive".into());
+        }
+        if self.diagnostic_collision_stride == 0 {
+            return Err("diagnostic_collision_stride must be positive".into());
         }
         if !(1..=24).contains(&self.battle_log_max_mib) {
             return Err("battle_log_max_mib must be 1..24".into());

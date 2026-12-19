@@ -15,16 +15,9 @@ pub(crate) fn init_counter() {
     let Some(addr) = address(&version.name[..end], text) else { return; };
     // Horizon QueryMemory (libnx svc.h MemoryInfo, svc.s svcQueryMemory).
     // Startup only. Require a readable, writable, non-executable data mapping.
-    let mut info = [0u64; 5];
-    let result: usize;
-    unsafe {
-        core::arch::asm!("svc 0x6", inlateout("x0") info.as_mut_ptr() => result,
-            lateout("x1") _, in("x2") addr, options(nostack));
-    }
-    if result as u32 == 0 && info[3] as u32 == 3 && info[0] > text as u64
-        && info[0] <= addr as u64
-        && info[0].checked_add(info[1]).is_some_and(|end| end.saturating_sub(addr as u64) >= 4)
-    {
+    if super::memory::query(addr).is_some_and(|mapping| {
+        mapping.permissions == 3 && mapping.base > text as u64 && mapping.contains(addr, 4)
+    }) {
         COUNTER.store(addr as u64, Ordering::Release);
     }
 }

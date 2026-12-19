@@ -23,7 +23,7 @@
 // Keep these child declarations together so the integration's file layout is
 // visible before its imports and runtime implementation.
 /// Tracks bounded copied IDs for attacks that may be projectiles.
-#[path = "game_reader/live/defense/attack_sources.rs"]
+#[path = "game_reader/adapters/attack_sources.rs"]
 mod attack_sources;
 /// Loads and validates startup configuration before hook installation.
 #[path = "live/session/config.rs"]
@@ -31,17 +31,17 @@ mod config;
 /// Defines the native controller layout and mapper restoration helpers.
 pub(crate) use crate::game_reader::controller;
 /// Cohesive read-only counter and reflection adapters over shared attack geometry.
-#[path = "game_reader/live/defense.rs"]
+#[path = "game_reader/adapters/defense.rs"]
 mod defense;
 use defense::{counter, reflect};
 /// Builds cached blast-zone and trajectory observations during damage stop.
-#[path = "game_reader/live/survival/damage.rs"]
+#[path = "game_reader/adapters/damage.rs"]
 mod damage;
 /// Caches copied native facts for one synchronous observation.
-#[path = "game_reader/live/game_reads/frame.rs"]
+#[path = "game_reader/reads/frame.rs"]
 mod frame;
 /// Converts copied native attack geometry for shared defense observations.
-#[path = "game_reader/live/defense/hitboxes.rs"]
+#[path = "game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
 /// Adapts Kirby observations to trip and forward-air follow-up policies.
 #[path = "live/fighters/kirby_followups.rs"]
@@ -64,7 +64,7 @@ mod mapper;
 #[path = "live/session/master_switch.rs"]
 mod master_switch;
 /// Coordinates full fighter observation and policy publication.
-#[path = "game_reader/live/observation.rs"]
+#[path = "game_reader/acquisition/mod.rs"]
 mod observation;
 mod reader_refresh {
     use super::*;
@@ -106,7 +106,7 @@ mod reader_refresh {
 }
 pub(crate) use reader_refresh::refresh_selected_fighter;
 /// Implements bounded read-only native queries for fighters and stage geometry.
-#[path = "game_reader/live/game_reads/observations.rs"]
+#[path = "game_reader/reads/mod.rs"]
 pub(crate) mod observations;
 /// Owns runtime gates and local-session teardown.
 #[path = "live/session/runtime.rs"]
@@ -117,7 +117,7 @@ pub(crate) mod settings_menu;
 #[path = "live/session/state.rs"]
 mod state;
 /// Reads native passive-transition eligibility for frame-by-frame auto-tech.
-#[path = "game_reader/live/survival/tech.rs"]
+#[path = "game_reader/adapters/tech.rs"]
 mod tech;
 /// Coordinates Training Modpack input handoff and passthrough state.
 #[path = "live/session/training.rs"]
@@ -428,7 +428,6 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if first_fighter {
         println!("[kirby_assist] boot: presence observation returned");
     }
-    install_mapper_if_ready();
     if first_fighter {
         println!("[kirby_assist] boot: command callback completed");
     }
@@ -593,11 +592,16 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     let recording = recording && battle_ready && config.battle_log_enabled;
     DIAGNOSTIC_LIVE_EXECUTION.store(live, Ordering::Release);
     #[cfg(not(test))]
-    if live || recording { game::init_counter(); }
+    if live || recording {
+        game::init_counter();
+        game::scene::init();
+        game::init_collision_readers();
+    }
     if battle_ready {
         println!("[kirby_assist] startup: common loaded; command hook installation begin");
         skyline::install_hook!(observe_commands);
         println!("[kirby_assist] startup: command hook installation returned");
+        unsafe { install_mapper_if_ready(); }
     }
     let attack_tracking = attack_tracking && (live || cfg!(feature = "diagnostic"));
     if attack_tracking && !battle_ready {
@@ -627,6 +631,8 @@ fn install_selected_systems(menu: bool, master_switch: bool, recording: bool) {
     if recording {
         if let Some(config) = CONFIG.get() {
             println!("[kirby_assist] startup: recorder installation enabled={} max_mib={}", config.battle_log_enabled, config.battle_log_max_mib);
+            game::configure_recording(config.battle_log_detail_stride, config.battle_log_stream_enabled);
+            game::configure_collisions(config.diagnostic_collision_stride);
             game::install_recorder(config.battle_log_enabled, config.battle_log_max_mib);
         }
     }

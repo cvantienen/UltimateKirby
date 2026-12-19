@@ -19,8 +19,8 @@ pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
 pub const MAX_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 
-// Preserve the base sample and controller packets on every capture. Full detail
-// capture uses stride one; larger records can exhaust the bounded buffer sooner.
+// Preserve the base sample and controller packets on every capture. Optional
+// diagnostic details use the configured stride without changing reader capability.
 pub(crate) fn detail_due(update: u64, stride: u64) -> bool {
     update > 0 && stride > 0 && (update - 1) % stride == 0
 }

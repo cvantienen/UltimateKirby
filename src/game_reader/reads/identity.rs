@@ -81,6 +81,14 @@ pub(crate) unsafe fn recording_active() -> Option<bool> {
 }
 
 /// Native entry count can include reserved entries without active fighters.
+pub(crate) unsafe fn recording_total_fighter_count() -> Option<i32> {
+    let manager = active_fighter_manager()?;
+    let count = game::total_fighter_num(manager);
+    ((0..=16).contains(&count) && fighter_manager_instance() == Some(manager)
+        && game::is_ready_go(manager) && !game::is_result(manager))
+        .then_some(count)
+}
+
 pub(crate) unsafe fn recording_entry_count() -> Option<i32> {
     let manager = active_fighter_manager()?;
     let count = game::entry_count(manager);

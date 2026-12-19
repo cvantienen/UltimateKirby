@@ -23,8 +23,6 @@ impl Drop for FighterObservationGuard {
         OBSERVING_FIGHTER.store(false, Ordering::Release);
     }
 }
-/// Refreshes the master state for the specified controller, returning the readiness status if available.
-/// Represents an observation of a fighter, including its object ID, index, session ticket, fighter kind, and tick timestamp.
 /// Immutable identity and callback context captured before native observation begins.
 pub(super) struct FighterObservation {
     /// Native battle-object identifier.
@@ -39,7 +37,6 @@ pub(super) struct FighterObservation {
     pub(super) tick: i64,
 }
 
-/// Represents a publication of an observation, including the session ticket, index, tick timestamp, and setup sequence.
 /// Freshness fence carried from observation setup through state publication.
 pub(super) struct ObservationPublication {
     pub(super) snapshot: kirby_assist_core::shared::observations::observation::SnapshotId,
@@ -52,7 +49,6 @@ pub(super) struct ObservationPublication {
     /// Sequence number captured before native reads.
     pub(super) setup_sequence: u64,
 }
-/// Provides methods for working with observation publications, including checking if they are current.
 impl ObservationPublication {
     /// Checks whether this pass still matches the active session and object.
     pub(super) fn is_current(&self, state: &State) -> bool {
@@ -173,7 +169,8 @@ pub(super) unsafe fn admit_fighter_observation(
     // The callback owns a live accessor. Reject inactive/recycled identities
     // before dereferencing any ControlModule or other fighter module pointers.
     let object_id = game::battle_object_id(object);
-    if object_id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+    if object_id >> 28
+        != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(object_id)
         || game::module_accessor(object_id) != object
     {

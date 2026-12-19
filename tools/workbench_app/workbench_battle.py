@@ -1,4 +1,9 @@
-"""Read-only Switch battle recording retrieval and single-format local analysis."""
+"""Read-only v9 capture analysis, including native-state evidence and scenario coverage.
+
+summary.native_state_validation inventories recorded capabilities and checks consistency.
+Observed transitions require controlled live corroboration; they are not ABI certification.
+Older captures require their matching decoder and are never reinterpreted as v9.
+"""
 from __future__ import annotations
 
 import base64
@@ -33,7 +38,7 @@ def _query_schema():
                 tuple(arg.split(':')) for arg in row['arguments'].split(','))
             query = int(row['id'])
             kind, version = int(row['type']), int(row['since'])
-            if (query != len(schema) + 1 or kind not in range(1, 5) or version not in range(4, 9)
+            if (query != len(schema) + 1 or kind not in range(1, 5) or version not in range(4, 10)
                     or len(args) > 5 or any(len(arg) != 2 or arg[1] not in
                     ('bool', 'i32', 'u32', 'u64', 'f32') for arg in args)):
                 raise ValueError('Invalid recording query schema')
@@ -168,7 +173,13 @@ def capture_extension(reader, row, recording_generation):
             object_id, update, elapsed, detail_kind, availability, source, reserved = payload.take('IQQ4B')
             args, node = payload.take('2Q'), payload.take('Q')
             values, integers, tail = payload.take('11f'), payload.take('4i'), payload.take('I')
-            if (detail_kind not in (1, 2, 3, 4, 5) or availability not in (1, 2, 3, 4)
+            if (detail_kind not in (1, 2, 3, 4, 5, 6, 7) or availability not in (1, 2, 3, 4)
+                    or (detail_kind == 7 and (args[0] >= 16 or args[1] or values[6] <= 0
+                        or any(values[7:]) or integers[0] not in range(65536)
+                        or integers[1] not in range(256) or any(integers[2:])))
+                    or (detail_kind == 6 and (args[0] or args[1] >= 64 or values[6] < 0
+                        or any(values[7:]) or integers[0] not in range(4)
+                        or integers[1] not in range(integers[0], 4) or any(integers[2:])))
                     or source != 1 or reserved or tail or any(not math.isfinite(v) for v in values)
                     or (detail_kind in (4, 5) and (any(args) or any(values) or any(integers[1:])
                         or (detail_kind == 4 and (integers[0] not in (0, 1) or (not integers[0] and node)))
@@ -176,10 +187,10 @@ def capture_extension(reader, row, recording_generation):
                     or (availability != 1 and (any(values) or any(integers) or node))):
                 raise ValueError('Invalid geometry availability, source, or values')
             detail = {'object': object_id, 'update': str(update), 'time_us': str(elapsed),
-                      'kind': {1: 'attack', 2: 'joint', 3: 'cliff', 4: 'grab_slot', 5: 'indexed_hurt_status'}[detail_kind],
+                      'kind': {1: 'attack', 2: 'joint', 3: 'cliff', 4: 'grab_slot', 5: 'indexed_hurt_status', 6: 'hurtbox', 7: 'grab'}[detail_kind],
                       'availability': {1: 'available', 2: 'absent', 3: 'nonfinite', 4: 'invalid_lease'}[availability],
-                      'source': 'bounded_indexed_native' if detail_kind in (4, 5) else 'already_read_native', 'args': [str(arg) for arg in args],
-                      'coordinate_space': 'not_geometry' if detail_kind in (4, 5) else 'local' if detail_kind == 1 else 'world',
+                      'source': 'bounded_indexed_native' if detail_kind in (4, 5, 6, 7) else 'already_read_native', 'args': [str(arg) for arg in args],
+                      'coordinate_space': 'not_geometry' if detail_kind in (4, 5) else 'local' if detail_kind in (1, 6) else 'world',
                       'values': None}
             if availability == 1:
                 if detail_kind == 1:
@@ -191,6 +202,14 @@ def capture_extension(reader, row, recording_generation):
                     detail['values'] = {'offset': values[:3], 'position': values[3:6], 'node': hex(node)}
                 elif detail_kind == 3:
                     detail['values'] = {'position': values[:3]}
+                elif detail_kind == 7:
+                    detail['values'] = {'start': values[:3], 'end': values[3:6], 'radius': values[6],
+                                        'bone': hex(node), 'target_status': integers[0],
+                                        'situation_mask': integers[1], 'slot': args[0]}
+                elif detail_kind == 6:
+                    detail['values'] = {'start': values[:3], 'end': values[3:6], 'radius': values[6],
+                                        'bone': hex(node), 'raw_status': integers[0],
+                                        'effective_status': integers[1], 'group': args[0], 'part': args[1]}
                 elif detail_kind == 4:
                     detail['values'] = {'active': bool(integers[0]), 'node': hex(node),
                                         'scope': 'Grab slot zero only; no radius or endpoints'}
@@ -203,7 +222,7 @@ def capture_extension(reader, row, recording_generation):
                 raise ValueError('Invalid or duplicate geometry coverage')
             dropped, deduplicated, unavailable = payload.take('3I')
             row['geometry_coverage'] = {'dropped': dropped, 'deduplicated': deduplicated, 'unavailable': unavailable,
-                                        'scope': 'At most 16 unique details per lease; existing geometry reads plus grab slot 0 and hurt selectors 0/0; no full scans or collision event stream'}
+                                        'scope': 'At most 256 unique details per lease; diagnostic local hurtboxes and world-space grabs plus existing geometry reads; independent collision cadence; no complete collision event stream'}
         else:
             raise ValueError('Unknown capture TLV kind')
         if kind in (1, 2, 5) and not (kind == 2 and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
@@ -288,11 +307,176 @@ def captured_state_checksum(row):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def native_state_report(records, quality, coverage):
+    """Inventory recorded evidence; presence and consistency are not native ABI proof."""
+    baseline = {
+        'identity': ('kind', 'team'),
+        'status': ('status', 'previous_status', 'situation'),
+        'motion': ('motion', 'frame', 'rate'),
+        'position': ('x', 'y', 'facing'),
+        'velocity': ('vx', 'vy'),
+        'damage': ('damage',),
+        'stop': ('stopped', 'damage_stop'),
+        'capture': ('captured', 'capture_links'),
+        'transitions': ('transitions',),
+        'ground_contact': ('ground_contact',),
+        'shield': ('shield',),
+        'jumps': ('jumps',),
+        'hit_status': ('hit_status',),
+        'hitstop': ('hitstop',),
+        'reaction': ('reaction',),
+        'shield_stun': ('shield_stun',),
+        'stocks': ('stocks',),
+        'battle_context': ('battle',),
+    }
+    capabilities = []
+    fighters = [fighter for row in records for fighter in row['fighters']
+                if fighter['combat_state_available']]
+    for name, fields in baseline.items():
+        observed = [fighter for fighter in fighters if all(field in fighter for field in fields)]
+        capabilities.append({'id': 'fighter.' + name, 'status': 'observed' if observed else 'not_observed',
+                             'observations': len(observed),
+                             'objects': sorted({fighter['id'] for fighter in observed}),
+                             'validation': 'untested'})
+    queries = {}
+    geometry = {}
+    for row in records:
+        for query in row['queries']:
+            entry = queries.setdefault(query['query'], {'observations': 0, 'objects': set()})
+            entry['observations'] += 1
+            entry['objects'].add(query['object'])
+        for detail in row['geometry']:
+            entry = geometry.setdefault(detail['kind'], {'observations': 0, 'unavailable': 0})
+            entry['observations'] += int(detail['availability'] == 'available')
+            entry['unavailable'] += int(detail['availability'] != 'available')
+    for query, metadata in QUERY_SCHEMA.items():
+        entry = queries.get(query, {'observations': 0, 'objects': set()})
+        capabilities.append({'id': 'query.' + metadata[0], 'query': query,
+                             'status': 'observed' if entry['observations'] else 'not_observed',
+                             'observations': entry['observations'], 'objects': sorted(entry['objects']),
+                             'validation': 'untested'})
+    for kind in ('attack', 'joint', 'cliff', 'grab_slot', 'indexed_hurt_status', 'hurtbox', 'grab'):
+        entry = geometry.get(kind, {'observations': 0, 'unavailable': 0})
+        capabilities.append({'id': 'geometry.' + kind, **entry,
+                             'status': 'observed' if entry['observations'] else
+                                       'unavailable' if entry['unavailable'] else 'not_observed',
+                             'validation': 'untested'})
+    for name in ('hurtbox_geometry', 'grab_geometry_and_target_filters', 'shield_volumes',
+                 'reflector_volumes', 'absorber_volumes', 'projectile_capability_flags',
+                 'complete_object_enumeration', 'fighter_resource_catalog', 'stage_mesh', 'menu_state'):
+        geometry_kind = {'hurtbox_geometry': 'hurtbox', 'grab_geometry_and_target_filters': 'grab'}.get(name)
+        observed = geometry.get(geometry_kind, {}).get('observations', 0)
+        capabilities.append({'id': name, 'status': 'observed' if observed else 'unsupported',
+                             'observations': observed, 'validation': 'untested'})
+
+    failures = []
+    checks = {'damage_change': 0, 'status_change': 0, 'ground_air_change': 0,
+              'shield_change': 0, 'jump_count_change': 0, 'attack_mask_change': 0,
+              'capture_change': 0}
+    comparisons = {'damage_change': 'damage', 'status_change': 'status',
+                   'ground_air_change': 'situation', 'shield_change': 'shield',
+                   'jump_count_change': 'jumps', 'capture_change': 'captured'}
+    previous = {}
+    for row in records:
+        current = {}
+        for fighter in row['fighters']:
+            identity = fighter['id']
+            if not fighter['combat_state_available']:
+                continue
+            current[identity] = fighter
+            problems = []
+            if fighter['damage'] < 0:
+                problems.append('negative_damage')
+            if 'shield' in fighter:
+                health, maximum = fighter['shield']
+                if health < 0 or maximum <= 0:
+                    problems.append('invalid_shield')
+            if 'jumps' in fighter:
+                used, maximum = fighter['jumps']
+                if not 0 <= used <= maximum or maximum <= 0:
+                    problems.append('invalid_jumps')
+            if 'hit_status' in fighter and fighter['hit_status'] not in range(4):
+                problems.append('invalid_hit_status')
+            if fighter['damage_stop'] and not fighter['stopped']:
+                problems.append('damage_stop_without_stop')
+            if fighter['captured'] != any(fighter['capture_links']):
+                problems.append('capture_link_mismatch')
+            for problem in problems:
+                if len(failures) < 100:
+                    failures.append({'check': problem, 'object': identity, 'update': row['update']})
+            before = previous.get(identity)
+            # No transition claim across missing actors, gaps, or explicit losses.
+            if (before is not None and not int(row['update_gap'])
+                    and not any(loss['reason'] != 6 for loss in row['losses'])
+                    and 0 < row['interval_us'] < 250_000):
+                for check, field in comparisons.items():
+                    if field in before and field in fighter and before[field] != fighter[field]:
+                        checks[check] += 1
+                if 'battle' in before and 'battle' in fighter:
+                    checks['attack_mask_change'] += int(before['battle']['active_attacks'] !=
+                                                       fighter['battle']['active_attacks'])
+        previous = current
+    blockers = []
+    if quality.get('observation_coverage_complete') != 'true':
+        blockers.append('incomplete_capture_coverage')
+    for field in ('unresolved_roster_entries', 'missing_fighter_observations', 'unavailable_queries',
+                  'geometry_unavailable', 'query_dropped', 'geometry_dropped'):
+        if int(quality.get(field, coverage.get(field, 0))):
+            blockers.append(field)
+    hurtbox_fighters = {}
+    previous_hurtboxes = {}
+    for row in records:
+        kinds = {fighter['id']: fighter['kind'] for fighter in row['fighters']}
+        for detail in row['geometry']:
+            if detail['kind'] != 'hurtbox' or detail['availability'] != 'available':
+                continue
+            kind = kinds.get(detail['object'])
+            if kind is None:
+                continue
+            entry = hurtbox_fighters.setdefault(kind, {'fighter_kind': kind, 'capsules': 0,
+                'parts': set(), 'raw_statuses': set(), 'effective_statuses': set(),
+                'consecutive_status_changes': 0, 'validation': 'observed_not_certified'})
+            value = detail['values']
+            entry['capsules'] += 1
+            entry['parts'].add(value['part'])
+            entry['raw_statuses'].add(value['raw_status'])
+            entry['effective_statuses'].add(value['effective_status'])
+            key = (detail['object'], value['group'], value['part'])
+            current = (int(row['update']), value['raw_status'], value['effective_status'])
+            previous = previous_hurtboxes.get(key)
+            if previous and current[0] == previous[0] + 1 and current[1:] != previous[1:]:
+                entry['consecutive_status_changes'] += 1
+            previous_hurtboxes[key] = current
+    hurtbox_validation = []
+    for kind in sorted(hurtbox_fighters):
+        entry = hurtbox_fighters[kind]
+        for field in ('parts', 'raw_statuses', 'effective_statuses'):
+            entry[field] = sorted(entry[field])
+        hurtbox_validation.append(entry)
+    return {'schema_version': 1, 'scope': 'recorded native battle observations',
+            'hurtbox_fighters': hurtbox_validation,
+            'hurtbox_validation_complete': False,
+            'native_correctness': 'unverified', 'capabilities': capabilities,
+            'consistency': {'status': 'failed' if failures else 'passed' if fighters else 'not_observed',
+                            'failures': failures, 'failure_limit': 100},
+            'scenarios': [{'id': name, 'status': 'observed_transition' if count else 'not_exercised',
+                           'transitions': count, 'validation': 'requires_controlled_live_evidence'}
+                          for name, count in checks.items()],
+            'blockers': blockers,
+            'limitations': ['Recorded presence does not verify native layout or semantics.',
+                            'Conditional fields may be absent because their state was never exercised.',
+                            'Scenario transitions are sampled evidence, not automated test passes.',
+                            'Unsupported capabilities require verified native readers before testing.']}
+
+
 def decode(data, vocabulary=None):
-    if not 256 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
+    if not 12 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
         raise ValueError('Expected a KBRYREC battle log (256 bytes to 24 MiB)')
     version, header_size = struct.unpack_from('<HH', data, 8)
-    if version != 9 or header_size != 256 or data[12] != 1:
+    if version != 9 or header_size != 256:
+        raise ValueError(f'Unsupported battle log version/header: received v{version}/{header_size}; '
+                         'this decoder requires v9/256. Use a matching mod build; do not reinterpret older captures.')
+    if len(data) < 256 or data[12] != 1:
         raise ValueError('Unsupported battle log version, header, or time unit')
     flags, reason = data[13:15]
     result_present = bool(flags & 16)
@@ -560,7 +744,8 @@ def decode(data, vocabulary=None):
                         'recording_sha256': hashlib.sha256(data).hexdigest(),
                         'checksum_scope': 'captured-state-v1; stage/local/roster/fighters/objects including availability; excludes clocks, inputs and geometry',
                         'participants': participant_coverage, 'stage': stage,
-                        'quality': quality, 'version': version, 'finish': REASONS[reason], 'warnings': warnings,
+                        'quality': quality, 'native_state_validation': native_state_report(records, quality, coverage),
+                        'version': version, 'finish': REASONS[reason], 'warnings': warnings,
                         'event_count': len(events), 'input_recorded': bool(flags & 1), 'coverage': coverage,
                         'winner_entries': [entry for entry in range(8) if data[120] & (1 << entry)] if result_present else None},
             'records': records, 'events': events}
