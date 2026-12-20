@@ -32,7 +32,7 @@ fn defaults_preserve_geometry_and_per_fighter_references() {
     }
     assert_eq!(rays[0].unwrap().origin, [-2.5, 1.]);
     assert_eq!(rays[4].unwrap().origin, [0., 3.5]);
-    let e = t.shield();
+    let e = t.defense_envelope(6);
     assert_eq!(
         [
             e.warning_x,
@@ -47,7 +47,7 @@ fn defaults_preserve_geometry_and_per_fighter_references() {
     );
 }
 #[test]
-fn body_and_warning_overrides_change_predictions_without_altering_attack_geometry() {
+fn shared_body_changes_contact_and_retired_warning_settings_are_inert() {
     let mut t = Tuning::default();
     t.set("shield_body_half_width", "10").unwrap();
     t.set("shield_warning_x", "12").unwrap();
@@ -64,7 +64,7 @@ fn body_and_warning_overrides_change_predictions_without_altering_attack_geometr
         [0.; 3],
         [0.; 2],
         hit,
-        t.shield()
+        t.defense_envelope(6)
     ));
     assert!(autopilot_guard::approaching_active_attack(
         [0.; 2],
@@ -72,12 +72,12 @@ fn body_and_warning_overrides_change_predictions_without_altering_attack_geometr
         [20., 0.],
         [0.; 2]
     ));
-    assert!(!autopilot_guard::approaching_active_attack_with(
+    assert!(autopilot_guard::approaching_active_attack_with(
         [0.; 2],
         [0.; 2],
         [20., 0.],
         [0.; 2],
-        t.shield()
+        t.defense_envelope(6)
     ));
     assert_eq!(hit.radius, 1.);
     assert_eq!(hit.start, [8., 5., 0.]);
@@ -145,6 +145,7 @@ fn enemy() -> Target {
         position: [9., 0.],
         velocity: [0.; 2],
         facing: -1.,
+        forecast: Default::default(),
         first: 1,
         last: 8,
         reach: 6.,
@@ -239,7 +240,7 @@ fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filte
     assert!(Tuning::visible(6, CROUCH_RANGE));
     assert!(!Tuning::visible(15, CROUCH_RANGE));
     assert!(!KEYS.contains(&"shield_scan_x"));
-    assert!(Tuning::visible(15, SHIELD_SCAN_Y));
+    assert!(Tuning::visible(15, SHIELD_FORECAST));
     for key in ["shield_body_half_width", "tech_floor_origin"] {
         assert!(Tuning::default().set(key, "NaN").is_err());
     }
@@ -260,17 +261,17 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
         fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     });
-    let shield_section = MenuSelection::tuning_section_index(SHIELD_SCAN_Y);
+    let shield_section = MenuSelection::tuning_section_index(SHIELD_FORECAST);
     m.tuning_row = COUNT + shield_section;
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     m.input(kirby_assist_core::shared::native_input::MAPPER_L
         | kirby_assist_core::settings_menu::MENU_STICK_CLICK, &p);
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert!(m.tuning_section_expanded(shield_section));
-    m.tuning_row = SHIELD_SCAN_Y;
+    m.tuning_row = SHIELD_FORECAST;
     let panel = m.recipe_panel(&p);
     assert!(
-        panel.body[panel.focus.unwrap()].contains(LABELS[SHIELD_SCAN_Y]),
+        panel.body[panel.focus.unwrap()].contains(LABELS[SHIELD_FORECAST]),
         "{:?} / {:?}",
         panel.body,
         panel.focus
@@ -368,4 +369,29 @@ fn automatic_grab_scales_fighter_reach_and_keeps_explicit_world_limit() {
     assert_eq!(tuning.live_auto_grab_range(BOWSER, 12., 0.5), 5.);
     tuning.set("auto_grab_close_range", "7").unwrap();
     assert_eq!(tuning.live_auto_grab_range(BOWSER, 12., 2.), 7.);
+}
+
+#[test]
+fn legacy_defense_settings_migrate_once_with_shared_values_taking_priority() {
+    use kirby_assist_core::fighters::{fighter_kinds::*, lucina, game_and_watch};
+    use kirby_assist_core::sequence_config::toml_format;
+    for (kind, name, prefix) in [(LUCINA, "lucina", "counter"), (MR_GAME_AND_WATCH, "mr_game_and_watch", "reflect")] {
+        let source = format!("[{name}.settings]\n{prefix}_half_width = 12\nshield_body_half_width = 8\n{prefix}_height = 17\n{prefix}_half_depth = 4\nshield_scan_y = 50\nshield_warning_x = 20\nshield_warning_y = 10\nreflect_default = false\n");
+        let tuning = Catalog::parse_toml(&source).unwrap().tuning[&kind];
+        assert_eq!(Catalog::parse(&source).unwrap().tuning[&kind], tuning);
+        let body = tuning.defense_envelope(kind);
+        let dimensions = [body.half_width, body.height, body.half_depth];
+        assert_eq!(dimensions, [8., 17., 4.]);
+        if kind == LUCINA {
+            let cfg = lucina::Config::for_fighter(kind, tuning).unwrap();
+            assert_eq!([cfg.half_width, cfg.height, cfg.half_depth], dimensions);
+        } else {
+            let cfg = game_and_watch::Config::for_fighter(kind, tuning).unwrap();
+            assert_eq!([cfg.half_width, cfg.height, cfg.half_depth], dimensions);
+        }
+        let saved = toml_format::persist::update_tuning(&source, kind, tuning).unwrap();
+        assert!(!saved.contains("shield_warning") && !saved.contains("shield_scan_y"));
+        assert!(!saved.contains(&format!("{prefix}_half_width")));
+        assert_eq!(Catalog::parse_toml(&saved).unwrap().tuning[&kind], tuning);
+    }
 }

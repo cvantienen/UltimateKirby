@@ -1,6 +1,6 @@
 //! Short-horizon fighter movement from one observation, in simulation frames.
 use super::gameplay::{AirPhysics, GameplayContext, Opponent};
-use crate::fighters::native_states::situation::AIR;
+use crate::fighters::native_states::situation::{AIR, GROUND};
 
 #[derive(Clone, Copy)]
 pub struct Motion {
@@ -42,7 +42,23 @@ impl Motion {
         Self::timed(Self::target(e), e.situation)
     }
 
+    /// A timed action must have valid air kinetics on both sides. Roll
+    /// velocity is only meaningful up to the observed end of recovery.
+    pub(crate) fn contact_offset(c: &GameplayContext, enemy: &Opponent, frames: f32) -> Option<[f32; 2]> {
+        use crate::fighters::native_states::{ESCAPE_B, ESCAPE_F};
+        if !(0.0..=120.).contains(&frames)
+            || matches!(enemy.status, ESCAPE_F | ESCAPE_B)
+                && enemy.actionable_in.is_some_and(|end| !end.is_finite() || end <= frames)
+        {
+            return None;
+        }
+        Self::timed_player(c)?.offset_to(Self::timed_target(enemy)?, frames)
+    }
+
     fn timed(motion: Self, situation: i32) -> Option<Self> {
+        if !matches!(situation, GROUND | AIR) {
+            return None;
+        }
         if situation == AIR {
             let air = motion.air?;
             AirPhysics::new(air.gravity, air.terminal_speed)?;
@@ -244,6 +260,19 @@ fn valid_window(bounds: [[f32; 2]; 2], start: f32, stop: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timed_predictions_require_a_known_movement_model() {
+        let player = GameplayContext { situation: GROUND, ..Default::default() };
+        for situation in [AIR, crate::fighters::native_states::situation::CLIFF, -1] {
+            let target = Opponent { situation, ..Default::default() };
+            assert_eq!(Motion::contact_offset(&player, &target, 1.), None);
+            assert_eq!(
+                crate::policies::auto_spacing::proximity_entry(player, target, 1., [5., 5.]),
+                None
+            );
+        }
+    }
 
     #[test]
     fn contact_tracks_both_terminal_speeds_and_measured_fast_fall() {

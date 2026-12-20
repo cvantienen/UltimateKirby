@@ -411,7 +411,6 @@ impl MenuSelection {
         self.menu_preview_disabled = !allow_preview;
         let cancel_preview = !allow_preview && std::mem::take(&mut self.menu_preview_active)
             && self.preview_slot.take().is_some();
-        self.appearance_save_requested = false;
         let was_navigation_modifier =
             self.binding_physical & MAPPER_L != 0
                 && (!self.menu_hidden || self.pad_quarantine & MAPPER_DPAD_BUTTONS != 0);
@@ -444,10 +443,7 @@ impl MenuSelection {
         if permission_changed {
             // Training adds/removes actions. An old cursor or held click can
             // otherwise select a different command at the same index.
-            self.dropdown = None;
-            self.menu_action_cursor = None;
-            self.select_pending = false;
-            self.hold.reset();
+            self.close_toolbar();
             self.content_changed();
         }
         let mut s = self.begin_sample(buttons, allow_editing, cancel_editor || cancel_preview);
@@ -622,6 +618,7 @@ impl MenuSelection {
             }
             self.menu_hidden = false;
         } else {
+            self.close_toolbar();
             self.menu_hidden = true;
         }
         self.view_changed();
@@ -654,7 +651,9 @@ impl MenuSelection {
     pub(super) fn adjust_tuning(&mut self, increase: bool) {
         let i = self.tuning_row;
         if !self.tuning_visible(i) { return; }
-        let (lo, hi, step) = crate::fighters::fighter_tuning::Tuning::bounds(i);
+        use crate::fighters::fighter_tuning::Tuning;
+        let (lo, hi, step) = Tuning::bounds(i);
+        let lo = if Tuning::body_dimension(i) { step } else { lo };
         let value = self.resolved_tuning_value(i);
         self.tuning.0[i] = Some((value + if increase { step } else { -step }).clamp(lo, hi));
         self.recipes_edited("Unsaved fighter settings");

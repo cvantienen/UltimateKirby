@@ -11,12 +11,12 @@ use std::{
 struct LogMetric {
     label: &'static CStr,
     value: CString,
-    tint: ImVec4_c,
+    flagged: bool,
 }
 
 pub(super) struct LogReport {
     headline: CString,
-    tint: ImVec4_c,
+    tint: fn() -> ImVec4_c,
     metrics: Vec<LogMetric>,
     note: &'static CStr,
     filename: Option<CString>,
@@ -29,17 +29,9 @@ impl LogReport {
 }
 
 pub(super) unsafe fn draw_log_report(report: &LogReport, scale: f32) {
-    icon_label(&report.headline, MenuIcon::Save, scale, report.tint);
+    icon_label(&report.headline, MenuIcon::Save, scale, (report.tint)());
     for metric in &report.metrics {
-        style::choice(
-            metric.label,
-            &metric.value,
-            None,
-            false,
-            false,
-            scale,
-            metric.tint,
-        );
+        style::choice(metric.label, &metric.value, None, metric.flagged, false, scale, palette::action());
     }
     if !report.note.to_bytes().is_empty() {
         section(report.note, palette::muted());
@@ -135,57 +127,49 @@ fn build_report(section: usize) -> LogReport {
     let assist = section == 4;
     let report = assist.then(crate::live::assist_report).flatten();
     let status = crate::game_reader::recording_status();
-    let (headline, tint) = if assist {
+    let (headline, tint): (String, fn() -> ImVec4_c) = if assist {
         match report {
-            None => ("Reading assist status".to_owned(), palette::muted()),
-            Some(r) if !r.enabled && r.latency.samples == 0 => ("Decision tracing inactive".to_owned(), palette::muted()),
-            Some(r) if r.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted()),
-            Some(_) => ("Assist decisions".to_owned(), palette::action()),
+            None => ("Reading assist status".to_owned(), palette::muted),
+            Some(r) if !r.enabled && r.latency.samples == 0 => ("Decision tracing inactive".to_owned(), palette::muted),
+            Some(r) if r.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted),
+            Some(_) => ("Assist decisions".to_owned(), palette::action),
         }
     } else if let Some(error) = status.startup_error {
-        (error.to_owned(), palette::error())
+        (error.to_owned(), palette::error)
     } else if status.busy {
-        ("Reading recorder status".to_owned(), palette::muted())
+        ("Reading recorder status".to_owned(), palette::muted)
     } else if !status.enabled {
-        ("Recording disabled".to_owned(), palette::muted())
+        ("Recording disabled".to_owned(), palette::muted)
     } else if let Some(error) = status.last_error {
         (
             format!("SD error {error:?} · Retry pending"),
-            palette::error(),
+            palette::error,
         )
     } else if let Some(error) = status.capture_error {
-        (error.to_owned(), palette::warning())
+        (error.to_owned(), palette::warning)
     } else if status.recording && status.pending {
-        ("Recording match · Save queued".to_owned(), palette::action())
+        ("Recording match · Save queued".to_owned(), palette::action)
     } else if status.waiting_for_idle {
-        ("Waiting for idle to save".to_owned(), palette::warning())
+        ("Waiting for idle to save".to_owned(), palette::warning)
     } else if status.pending {
-        ("Saving recording".to_owned(), palette::action())
+        ("Saving recording".to_owned(), palette::action)
     } else if status.recording {
-        ("Recording match".to_owned(), palette::success())
+        ("Recording match".to_owned(), palette::success)
     } else if let Some(quality) = status.quality {
         match quality.end_reason {
-            Some(EndReason::Ended) => ("Match ended".to_owned(), palette::success()),
-            Some(EndReason::Truncated) => ("Last match · Buffer full".to_owned(), palette::warning()),
-            Some(_) => ("Recording interrupted".to_owned(), palette::warning()),
-            None => ("Recorder ready".to_owned(), palette::success()),
+            Some(EndReason::Ended) => ("Match ended".to_owned(), palette::success),
+            Some(EndReason::Truncated) => ("Last match · Buffer full".to_owned(), palette::warning),
+            Some(_) => ("Recording interrupted".to_owned(), palette::warning),
+            None => ("Recorder ready".to_owned(), palette::success),
         }
     } else {
-        ("Recorder ready".to_owned(), palette::success())
+        ("Recorder ready".to_owned(), palette::success)
     };
 
     let mut metrics = Vec::with_capacity(if assist { 10 } else { 6 });
     let mut add = |label, value: String, flagged| {
         if let Ok(value) = CString::new(value) {
-            metrics.push(LogMetric {
-                label,
-                value,
-                tint: if flagged {
-                    palette::warning()
-                } else {
-                    palette::text()
-                },
-            });
+            metrics.push(LogMetric { label, value, flagged });
         }
     };
     let note = match section {

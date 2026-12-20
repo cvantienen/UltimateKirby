@@ -47,6 +47,7 @@ fn context() -> GameplayContext {
         shield_threat: false,
         shield_hit: false,
         shield_attacker: None,
+        reaction_remaining: None,
         hit_confirmed: false,
         safe_ground: [true, true],
     }
@@ -364,4 +365,16 @@ fn nearby_edge_behind_fighter_is_found_before_scanning_a_long_floor() {
     }).unwrap();
     assert!((edge[0] + 3.25).abs() < 0.02);
     assert!(probes <= 16);
+}
+
+#[test]
+fn new_grounded_trump_hold_during_hitstop_uses_first_live_edge_probe() {
+    let mut trump = LedgeTrump::default();
+    let stopped = GameplayContext { stopped: true, can_act: false, ..context() };
+    for tick in 0..3 {
+        assert_eq!(trump.sample(true, tick, true, stopped, None).owned, 0);
+    }
+    assert!(trump.needs_edge(true));
+    assert_ne!(trump.sample(true, 3, true, context(), Some(edge())).owned, 0);
+    assert!(!trump.needs_edge(true));
 }

@@ -70,7 +70,7 @@ pub(super) fn record_unavailable_indexed_collision_details(id: u32, update: u64)
     }
 }
 
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(super) fn record_hurtboxes(snapshot: &super::super::hurtboxes::HurtboxSnapshot, update: u64) {
     for part in snapshot.parts[..snapshot.count].iter().flatten() {
         let mut detail = geometry_detail(snapshot.object, update, 6, [0, u64::from(part.part)]);
@@ -83,7 +83,7 @@ pub(super) fn record_hurtboxes(snapshot: &super::super::hurtboxes::HurtboxSnapsh
     }
 }
 
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(super) fn record_grabs(snapshot: &super::super::grabs::Snapshot, update: u64) {
     for grab in snapshot.slots[..snapshot.count].iter().flatten() {
         if let Some((start, end, radius)) = grab.geometry {
@@ -210,6 +210,17 @@ pub unsafe fn joint_position(
     world_position: *mut native::Vector3,
     apply_transform: bool,
 ) {
+    transform_joint(object, joint_hash, local_offset, world_position, apply_transform, false);
+}
+
+unsafe fn transform_joint(
+    object: *mut native::Object,
+    joint_hash: u64,
+    local_offset: *const native::Vector3,
+    world_position: *mut native::Vector3,
+    apply_transform: bool,
+    hurtbox: bool,
+) {
     if world_position.is_null() || !world_position.is_aligned() {
         reader::unavailable();
         return;
@@ -260,7 +271,9 @@ pub unsafe fn joint_position(
         world_position.write(native::Vector3 { x, y, z });
         return;
     }
-    if !acquire_geometry(true) {
+    // Body transforms have their own per-fighter cap. Preserve attack slots.
+    let admitted = if hurtbox { super::acquire_read(None) } else { acquire_geometry(true) };
+    if !admitted {
         if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
             reader::unavailable();
         }
@@ -272,9 +285,11 @@ pub unsafe fn joint_position(
     if admitted_object(object) != id
         || permit() != before
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
-        || ![result.x, result.y, result.z].iter().all(|v| v.is_finite())
     {
         reader::unavailable();
+        result = invalid_vector();
+    } else if ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
+        if !hurtbox { reader::unavailable(); }
         result = invalid_vector();
     }
     if let (Some(id), Some((_, update, _, _))) = (id, before) {
@@ -283,7 +298,7 @@ pub unsafe fn joint_position(
         detail.floats[..6]
             .copy_from_slice(&[offset.x, offset.y, offset.z, result.x, result.y, result.z]);
         observe_geometry(detail);
-        if permit() == before && CACHE.with(|cache| cache.borrow().epoch) == epoch {
+        if result.x.is_finite() && permit() == before && CACHE.with(|cache| cache.borrow().epoch) == epoch {
             JOINTS.with(|entries| {
                 if let Some(entry) = entries
                     .borrow_mut()
@@ -405,4 +420,58 @@ pub unsafe fn check_dead_area(point: *const native::Vector3) -> i32 {
     spatial_or_scalar(None, Query::CheckDeadArea, args, (-1_i32) as u64, || {
         native::check_dead_area(&point) as u64
     }) as i32
+}
+
+/// Recording uses the same joint queries, which also emit local/world point pairs.
+#[cfg(not(test))]
+pub(super) unsafe fn transform_body(
+    object: *mut native::Object,
+    snapshot: &crate::game_reader::hurtboxes::HurtboxSnapshot,
+    scale: f32,
+) -> kirby_assist_core::shared::observations::projectile_geometry::Body {
+    let mut remaining = 40;
+    snapshot.body(scale, |bone, [x, y, z]| {
+        if remaining == 0 { return [f32::NAN; 3]; }
+        remaining -= 1;
+        let mut result = invalid_vector();
+        transform_joint(object, bone, &native::Vector3 { x, y, z }, &mut result, true, true);
+        [result.x, result.y, result.z]
+    })
+}
+
+/// Do not mix a new pose with the captured motion clock or publish a partial read.
+#[cfg(not(test))]
+unsafe fn collision_sample<T>(object: *mut native::Object, read: impl FnOnce(u32) -> T) -> Option<T> {
+    super::optional_feature(|| {
+        let before = permit()?;
+        let epoch = CACHE.with(|cache| cache.borrow().epoch);
+        let id = admitted_object(object)?;
+        let fighter = reader::current_fighter(id)?;
+        if !fighter.has_combat_state() || !super::acquire_read(None) { return None; }
+        let result = read(id);
+        (reader::timing_matches(&fighter) && admitted_object(object) == Some(id)
+            && permit() == Some(before) && CACHE.with(|cache| cache.borrow().epoch) == epoch)
+            .then_some(result)
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) unsafe fn fighter_body(object: *mut native::Object, scale: f32)
+    -> kirby_assist_core::shared::observations::projectile_geometry::Body
+{
+    use crate::game_reader::hurtboxes;
+    use kirby_assist_core::shared::observations::projectile_geometry::Body;
+    collision_sample(object, |id| match hurtboxes::read(id) {
+        Ok(snapshot) => transform_body(object, &snapshot, scale),
+        Err(hurtboxes::ReadError::UnsupportedLayout) => Body::Unsupported,
+        Err(_) => Body::Unknown,
+    }).unwrap_or(Body::Unknown)
+}
+
+#[cfg(not(test))]
+pub(crate) unsafe fn fighter_grabs(object: *mut native::Object)
+    -> Result<crate::game_reader::grabs::Snapshot, crate::game_reader::grabs::ReadError>
+{
+    use crate::game_reader::grabs;
+    collision_sample(object, |id| grabs::read(id)).unwrap_or(Err(grabs::ReadError::Changed))
 }

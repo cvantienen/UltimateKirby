@@ -11,8 +11,7 @@ mod snapshot;
 use self::admission::*;
 use self::collection::*;
 use self::snapshot::*;
-/// Read-only inputs of one accepted observation, shared by every stage.
-/// Borrows frame-local facts and groups copied state for read-only observation stages.
+/// Read-only inputs shared by the stages of one accepted observation.
 struct CaptureContext<'a> {
     /// Lazily copied spatial context shared only within this accepted observation.
     spatial: std::cell::Cell<Option<GameplayContext>>,
@@ -81,36 +80,37 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     else {
         return;
     };
-    let Some(baseline) = game::current().filter(|sample| sample.local == object_id) else {
+    // Keep only the local status and sample stamp across native reads.
+    let Some((baseline, local_status)) = game::with_current(|sample, now| {
+        let fighter = sample.fighter(object_id, now)?;
+        (sample.local == object_id
+            && fighter.kind == fighter_kind
+            && fighter.additional.readiness.stable())
+            .then_some((sample.stamp(), fighter.status))
+    }).flatten() else {
         return;
     };
-    if !baseline.fighter(object_id, Instant::now())
-        .is_some_and(|fighter| fighter.additional.readiness.stable())
-    {
-        return;
-    }
-    let identity = baseline.identity();
     // Only an accepted local observation needs profile/menu resolution and
     // policy setup. Duplicate command hooks still refresh human routing and
     // presence above, including the existing roster-discovery exception.
     // Training settings are identical to gameplay settings; recording/menu
     // passthrough was handled above. No extra scene query or config identity capture.
     let config = *config;
-    let Some((config, setup_sequence, needs)) =
-        resolve_observation_setup(index, session_ticket, fighter_kind, config)
+    let Some((config, setup_sequence, needs, mut policy)) =
+        resolve_observation_setup(index, session_ticket, fighter_kind, local_status, config)
     else {
         return;
     };
     let reads = frame::FrameReads::default();
     let own = observe_native_basics(&reads, object, &config);
-    // Copy saved-mode flags once; no native queries happen while holding this
-    // lock. All readers in this observation use the same configuration snapshot.
-    let mut policy = snapshot_observation_policy(fighter_kind, own.native.status, &config);
+    if own.native.status != local_status {
+        return;
+    }
     let flags = derive_automatic_flags(&reads, object, &config, fighter_kind, &own, &policy);
     // A first Down input can need facing before any other assist discovered
     // opponents. Seed once here; ordinary refreshes stay on the existing path.
     let publication = ObservationPublication {
-        snapshot: identity,
+        snapshot: baseline.id,
         session_ticket,
         index,
         tick,
@@ -167,9 +167,24 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     }
     let incoming = collected.ledge.guard_assessment;
     let guard_clock_source = incoming.source()
-        .filter(|id| incoming.requires_guard()
+        .filter(|id| incoming.imminent(capture.own.configured.sequence_input_delay)
             && id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER)
         .or(capture.policy.guard_clock_source);
+    let known_statuses = reads.known_statuses();
+    let guard_clock = reads.known_guard_clock(object_id, guard_clock_source);
+    let Some((current, grab_clock_opponent)) = game::with_current(|sample, _| {
+        let opponent = if capture.policy.grab_handoff_pending {
+            sample.opponent_clock(capture.policy.grab_handoff_target)
+        } else {
+            None
+        };
+        (sample.stamp(), opponent)
+    }) else {
+        return;
+    };
+    if current != baseline {
+        return;
+    }
     let snapshot = decisions::EvaluationContext {
         config: capture.config,
         object_id: capture.object_id,
@@ -178,21 +193,14 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         flags: capture.flags,
         own: capture.own,
         tech_obs: capture.tech_obs,
-        known_statuses: reads.known_statuses(),
-        grab_clock_opponent: if capture.policy.grab_handoff_pending {
-            baseline.opponent_clock(capture.policy.grab_handoff_target)
-        } else {
-            None
-        },
-        guard_clock: reads.known_guard_clock(object_id, guard_clock_source),
+        known_statuses,
+        grab_clock_opponent,
+        guard_clock,
     };
-    if game::with_current(|sample, _| sample.identity()) != Some(identity) {
-        return;
-    }
     let completed = Instant::now();
     let snapshot = decisions::BattleSnapshot {
         provenance: decisions::SnapshotProvenance {
-            id: identity,
+            id: baseline.id,
             baseline_captured: baseline.captured,
             completed,
             input_tick: tick,

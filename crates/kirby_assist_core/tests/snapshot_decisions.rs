@@ -616,7 +616,7 @@ fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hi
         targets[0] = Some(Target {
             id: 2, status: kirby_assist_core::fighters::native_states::CATCH,
             motion: 2, frame: 2., rate: 1., position: [10., 0.], velocity: [0.; 2],
-            facing: -1., first: 6, last: 7, reach: 12.,
+            facing: -1., forecast: Default::default(), first: 6, last: 7, reach: 12.,
         });
         captured.facts.spot_observation = Some(([2., 8.], own, targets));
         if blocked == 3 {
@@ -1161,6 +1161,41 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
 }
 
 #[test]
+fn bucket_confirmation_releases_reflection_even_when_the_projectile_scan_is_missing() {
+    use kirby_assist_core::fighters::{game_and_watch as gw, native_states::{fighter_status, status}};
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::timing::AnimationSample;
+    let config = Config::default();
+    let mut captured = snapshot(&config);
+    captured.context.fighter_kind = gw::GAMEWATCH;
+    for phase in [fighter_status::GAMEWATCH_SPECIAL_LW_CATCH, fighter_status::GAMEWATCH_SPECIAL_LW_END] {
+        let (mut state, _) = ready_state();
+        let context = gw::Context {
+            kind: gw::GAMEWATCH,
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+            facing: 1.,
+            can_special: true,
+            gauge: 2.,
+            stopped: false,
+            animation: AnimationSample { object: 1, status: status::WAIT, kind: 1, frame: 1., auxiliary: 0. },
+        };
+        let shot = gw::Threat { id: 2, generation: 1, in_frames: 4., direction: 1. };
+        let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
+        tuning.set("reflect_default", "true").unwrap();
+        let settings = gw::Config::for_fighter(gw::GAMEWATCH, tuning);
+        state.combat.reflector.evaluate(|policy| policy.sample(true, settings, context, Some(shot)));
+        state.combat.reflector.acknowledge(1, true, Some(1));
+        assert!(state.combat.reflector.policy().awaiting_receipt());
+        state.delivery.action_owner.select(true, &[Intent { owner: Owner::Reflect, present: true, committed: true }]);
+        captured.context.own.native.status = phase;
+        captured.context.own.native.stopped = true;
+        decisions::release_completed_owners(&mut state, &captured.context);
+        assert!(!state.combat.reflector.policy().active());
+        assert_eq!(state.delivery.action_owner.current_owner(), None);
+    }
+}
+
+#[test]
 fn missing_observations_release_inactive_owners() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
     let config = Config::default();
@@ -1521,9 +1556,10 @@ mod mapper_replay {
             ..Default::default()
         };
         for (target, expected_stick, attack, busy, safety) in [
-            (None, [0.; 2], false, false, false),
+            (None, [0.3, 0.], false, false, false),
             (Some(foe), [0.; 2], true, false, false),
-            (Some(Opponent { position: [8., 0.], ..foe }), [-0.3, 0.], false, false, false),
+            (Some(Opponent { position: [8., 0.], ..foe }), [0.; 2], true, false, false),
+            (Some(Opponent { position: [8., 0.], attack_active: Some(true), ..foe }), [-0.3, 0.], false, false, false),
             (None, [0.; 2], false, true, false),
             (None, [0.8, 0.], false, false, true),
         ] {
@@ -1556,22 +1592,15 @@ mod mapper_replay {
                 physical_stick: [1., 1.], physical_right_stick: [0., -1.],
                 physical_triggers: [0., 1.],
             };
-            let samples = ToolSamples {
-                turbo_stick: None, pivot_stick: None, manual_walk_stick: None,
-                manual_context: Some(ManualContext {
-                    status: own.status, situation: own.situation, motion: 1, frame: 1.,
-                    rate: 1., stopped: false, facing: 1.,
-                }),
-                posture: PostureSample::default(),
-                damage: DamageStickSample {
-                    di_stick: safety.then_some([0.8, 0.]), sdi_stick: None,
-                    damage_stick: safety.then_some([0.8, 0.]),
-                },
-            };
             let gate = PollGate {
                 fresh: true, manual_scope: true, policy_buttons: physical,
                 native_grab: false, mash_stick: None,
             };
+            let mut samples = manual_tools::sample_tools(&mut state, &frame, &gate);
+            if safety {
+                samples.damage.di_stick = Some([0.8, 0.]);
+                samples.damage.damage_stick = samples.damage.di_stick;
+            }
             let arbitration = proposals::arbitrate_owner(&mut state, &gate, &samples);
             assert_eq!(arbitration.winner, if safety { Some(Owner::Safety) }
                 else if busy { None } else { Some(Owner::Spacing) });
@@ -1602,8 +1631,10 @@ mod mapper_replay {
                 assert_eq!(pad.right_trigger, 1.);
             } else {
                 assert_eq!([pad.left_stick_x, pad.left_stick_y], expected_stick);
-                assert_eq!([pad.right_stick_x, pad.right_stick_y], frame.physical_right_stick);
-                assert!(!fully_owned(arbitration.selected.owned));
+                assert_eq!([pad.right_stick_x, pad.right_stick_y], [0.; 2]);
+                assert_eq!(pad.current_buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR), 0);
+                assert_eq!(pad.right_trigger, 0.);
+                assert!(fully_owned(arbitration.selected.owned));
             }
             unsafe { prep.restore.unwrap().restore(); }
             assert_eq!(pad.current_buttons, physical);
@@ -1712,4 +1743,50 @@ mod mapper_replay {
     }
 }
 
+}
+
+#[test]
+fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
+    let config = Config { autopilot_shield: true, ..Config::default() };
+    let (mut state, _) = guard_state(&config);
+    let mut step = snapshot(&config);
+    for (frame, ready) in [(1., false), (2., false), (3., true)] {
+        let own = GameplayContext {
+            status: if ready { status::WAIT } else { status::LANDING },
+            situation: GROUND, motion_kind: 1, motion_frame: frame, motion_rate: 1.,
+            ..Default::default()
+        };
+        step.facts.ledge.guard_ready = ready;
+        step.facts.ledge.guard_threat = frame == 1.;
+        decisions::sample_defensive_guard(&mut state, &step.context, &step.facts, &own, true);
+        assert_eq!(state.survival.guard_output.requested == MAPPER_ZR, ready);
+        if !ready {
+            state.cancel_non_owner(None);
+        }
+    }
+}
+
+#[test]
+fn shieldstun_preserves_guard_without_a_target_scan() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
+    let config = Config::default();
+    let (mut state, _) = guard_state(&config);
+    let mut step = snapshot(&config);
+    step.context.policy.oos_enabled = true;
+    step.context.policy.self_shielded = true;
+    step.context.own.native.status = status::GUARD_DAMAGE;
+    step.context.own.native.situation = GROUND;
+    step.context.own.native.shield_stun_frames = Some(2);
+    step.facts.rule_observation = None;
+    step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
+        object: 7, kind: 6, status: status::GUARD_DAMAGE, motion: 1, frame: 4., rate: 1.,
+        grounded: true, stopped: false, position: [0.; 2], facing: 1., shield_ready: false,
+        can_grab: false, can_jump: false, can_up_special: false, threatened: false,
+    });
+    decisions::sample_grab(&mut state, &step.context, &step.facts);
+    assert_eq!(state.survival.oos.output().requested, MAPPER_ZR);
+    assert!(state.survival.oos.passive_guard());
 }

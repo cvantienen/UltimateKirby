@@ -89,6 +89,10 @@ mod live {
     #[path = "../../../src/game_reader/adapters/damage.rs"]
     mod damage;
     use crate::game_reader::{Object, QUERIES};
+    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+    fn hit(object: u32, remaining: u64) -> SdiContext {
+        SdiContext { object, remaining, damage_stop: true, damage_percent: 0., input_delay: 0., outward: 1. }
+    }
     fn object() -> Object {
         Object {
             position: [0.; 2],
@@ -103,28 +107,28 @@ mod live {
     fn hit_bounds_are_reused_for_polls_and_refreshed_after_sdi_before_final_di() {
         let mut o = object();
         let (mut cache, _, t) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 12, None, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 12), None, true) };
         let first_queries = count();
         assert!(first_queries > 0 && first_queries <= 90);
         assert!(t.unwrap().valid());
         for remaining in [12, 12, 11, 10, 8, 4] {
             let result = unsafe {
-                damage::observe(&frame::FrameReads, &mut o, 1, true, remaining, cache, true)
+                damage::observe(&frame::FrameReads, &mut o, hit(1, remaining), cache, true)
             };
             cache = result.0;
             assert_eq!(count(), first_queries);
         }
         o.position = [10., 5.];
         let (cache, _, t) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, cache, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 3), cache, true) };
         assert_eq!(t.unwrap().position, [10., 5.]);
         assert!(count() > first_queries);
         let final_queries = count();
         let (cache, _, _) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 0, cache, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 0), cache, true) };
         assert_eq!(count(), final_queries);
         assert_eq!(
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, false, 0, cache, true) },
+            unsafe { damage::observe(&frame::FrameReads, &mut o, SdiContext { damage_stop: false, ..hit(1, 0) }, cache, true) },
             (None, None, None)
         );
     }
@@ -134,7 +138,7 @@ mod live {
         o.hitstun = f32::NAN;
         o.launch = [f32::NAN; 2];
         let (cache, safety, trajectory) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 12, None, false) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 12), None, false) };
         assert!(trajectory.is_none());
         assert!(safety.is_some());
         let mut sdi = kirby_assist_core::shared::survival::combat_assist::SdiState::default();
@@ -163,7 +167,7 @@ mod live {
         let queries = count();
         o.position = [10., 5.];
         let (_, safety, trajectory) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 11, cache, false) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 11), cache, false) };
         assert_eq!(safety.unwrap().0, o.position);
         assert!(trajectory.is_none());
         assert_eq!(count(), queries);
@@ -175,7 +179,7 @@ mod live {
         for hitstun in [f32::NAN, f32::INFINITY, 0., -1., 241.] {
             o.hitstun = hitstun;
             let (_, _, trajectory) =
-                unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) };
+                unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 3), None, true) };
             assert!(trajectory.is_none());
         }
     }
@@ -183,13 +187,13 @@ mod live {
     fn new_victims_and_increased_hitstop_cannot_inherit_an_earlier_hits_geometry() {
         let mut o = object();
         let (cache, _, _) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 8, None, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 8), None, true) };
         let initial = count();
         let (cache, _, _) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 2, true, 8, cache, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(2, 8), cache, true) };
         assert!(count() > initial);
         let next = count();
-        unsafe { damage::observe(&frame::FrameReads, &mut o, 2, true, 12, cache, true) };
+        unsafe { damage::observe(&frame::FrameReads, &mut o, hit(2, 12), cache, true) };
         assert!(count() > next);
     }
     #[test]
@@ -197,19 +201,19 @@ mod live {
         let mut o = object();
         o.launch = [0., 5.];
         let (_, _, t) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 3), None, true) };
         let t = t.unwrap();
         assert_eq!(t.gravity, 0.06);
         assert_eq!(t.fall_speed, 1.2);
         o.launch = [4., 1.];
         let (_, _, t) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) };
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 3), None, true) };
         let t = t.unwrap();
         assert_eq!(t.gravity, 0.08);
         assert_eq!(t.fall_speed, 1.6);
         o.position = [f32::NAN, 0.];
         assert!(
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) }
+            unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 3), None, true) }
                 .2
                 .is_none()
         );

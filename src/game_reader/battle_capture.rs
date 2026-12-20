@@ -195,7 +195,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     if super::recording::detail_due(sample.update, super::detail_stride()) {
         super::queries::capture_recording_details(&sample);
     }
-    #[cfg(all(not(test), feature = "diagnostic"))]
+    #[cfg(not(test))]
     if super::recording::detail_due(sample.update, super::collision_stride()) {
         super::queries::capture_collision_details(&sample);
     }

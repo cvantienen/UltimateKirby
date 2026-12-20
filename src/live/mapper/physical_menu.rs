@@ -4,7 +4,6 @@ use super::*;
 macro_rules! native_physical_menu {
     () => {
 // Physical input history, menu bookkeeping, and selected-fighter refresh.
-use super::*;
 /// The selected controller's physical input, read before any assist is applied,
 /// plus the static settings every overlay stage consults.
 #[derive(Clone, Copy)]
@@ -168,10 +167,16 @@ pub(super) fn run_settings_menu(
         state.presentation.menu_battle_active && has_fighter && physical.held & MAPPER_PLUS == 0;
     // Raw button/menu observations still run, but a committed
     // input owner cannot be replaced by a queued button tape.
-    let damage_recovery = state
-        .combat
-        .manual_context
-        .is_some_and(|c| kirby_assist_core::policies::ledge_trap::sequence_interrupted(c.status));
+    // Policy evaluation runs after menu input. Use this poll's fighter, so a
+    // damage transition cannot steal the first jump edge or block recovery.
+    let current_status = game::with_current(|sample, now| {
+        sample.fighter(sample.local, now)
+            .filter(|fighter| Some(fighter.id) == state.session_route.associated_object
+                && fighter.additional.readiness.stable())
+            .map(|fighter| fighter.status)
+    }).flatten();
+    let damage_recovery = current_status
+        .is_some_and(kirby_assist_core::policies::ledge_trap::sequence_interrupted);
     let committed_inputs = state
         .delivery
         .action_owner
@@ -180,7 +185,7 @@ pub(super) fn run_settings_menu(
         || state.survival.tech_output.press
         || state.survival.tech_output.owns_guard
         || state.delivery.mash_stick.is_some();
-    let bindings_blocked = committed_inputs || damage_recovery;
+    let bindings_blocked = current_status.is_none() || committed_inputs || damage_recovery;
     let safety_jump = !committed_inputs && damage_recovery;
     let menu_input = settings_menu::MenuInput {
         gameplay,

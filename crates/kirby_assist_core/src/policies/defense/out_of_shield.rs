@@ -44,13 +44,13 @@ impl Runtime {
     /// Spend the hit once on the first safe, actionable observation, even when
     /// another owner blocks its response; never defer it into a later opening.
     pub fn admit_hit(&mut self, allowed: bool, status: i32, c: Context) -> bool {
-        use crate::fighters::native_states::{GUARD_DAMAGE, GUARD, GUARD_ON};
+        use crate::fighters::native_states::GUARD_DAMAGE;
         if self.actor != Some((c.object, c.kind)) {
             *self = Self::new();
             self.actor = Some((c.object, c.kind));
         }
         let damage = status == GUARD_DAMAGE;
-        if !c.grounded || !matches!(status, GUARD_DAMAGE | GUARD | GUARD_ON) {
+        if !c.grounded || !shielding(status) {
             self.hit_actor = None;
         } else if damage && !self.in_damage {
             self.hit_actor = Some(c.object);
@@ -61,6 +61,21 @@ impl Runtime {
             self.hit_actor = None;
         }
         allowed && (armed || self.policy.target().is_some() || self.policy.configured_committed())
+    }
+
+    /// A release never spends the shield hit or the first frame of a recipe.
+    /// Recheck all targets and transitions on the next observation.
+    pub fn defer_initial_press(&mut self) -> bool {
+        if self.policy.grab_delivery_pending() || self.policy.up_b_delivery_started()
+            || self.policy.target().is_none()
+        {
+            return false;
+        }
+        let Some((object, _)) = self.actor else { return false };
+        self.hit_actor = Some(object);
+        self.policy.cancel_pending();
+        self.output = self.output.release_press();
+        true
     }
 
     pub fn begin_guard_update(&mut self) {
@@ -191,11 +206,34 @@ pub fn ground_grab_state(status: i32) -> bool {
     )
 }
 
+/// GUARD_OFF lies between GUARD and GUARD_DAMAGE in the native enum.
+pub fn shielding(status: i32) -> bool {
+    ground_grab_state(status) || status == crate::fighters::native_states::GUARD_DAMAGE
+}
+
 /// A verified zero-stun guard observation can admit an out-of-shield input
 /// before the status transitions away from GUARD_DAMAGE.
 pub fn shield_action_status(status: i32, stun: Option<i32>) -> i32 {
     use crate::fighters::native_states::{GUARD, GUARD_DAMAGE};
     if status == GUARD_DAMAGE && stun == Some(0) { GUARD } else { status }
+}
+
+/// Only populate these facts after confirming grounded guard and zero stun.
+/// The default leaves the shield hit pending if observation was unavailable.
+#[derive(Default)]
+pub struct ShieldReadiness {
+    pub no_target: bool,
+    pub can_grab: bool,
+    pub can_jump: bool,
+    pub can_up_special: bool,
+}
+
+impl ShieldReadiness {
+    /// Guard can return before any transition opens. Spend the hit once an
+    /// action is legal, or discard it if the attacker has already left.
+    pub fn ready(&self) -> bool {
+        self.no_target || self.can_grab || self.can_jump || self.can_up_special
+    }
 }
 
 fn can_be_vulnerable(enemy: Opponent) -> bool {
@@ -451,10 +489,7 @@ impl OutOfShield {
                 range,
                 height: 24.,
                 startup,
-                shielded: matches!(
-                    c.status,
-                    crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
-                ),
+                shielded: shielding(c.status),
             },
         )
     }
@@ -546,26 +581,23 @@ impl Contact {
 
     pub(super) fn valid(self, c: Context, context: crate::shared::observations::gameplay::GameplayContext,
         enemy: Opponent, range: f32, height: f32, elapsed: f32, emitting: bool) -> bool {
-        let delay = context.input_delay;
-        if !delay.is_finite() || !(0.0..=120.0).contains(&delay) { return false; }
-        let setup = if emitting { 0. } else { (self.setup - elapsed).max(0.) };
-        let Some(startup) = self.startup.filter(|s| s.is_finite() && *s > 0.) else {
+        let Some([first, last]) = self.contact_times(context.input_delay, elapsed, emitting) else {
             return false;
         };
-        let frames = setup + startup + delay;
-        let earliest = setup + self.earliest_startup.unwrap_or(startup) + delay;
-        let feasible = if context.shield_hit {
+        if !can_be_vulnerable(enemy) || !automatic_shield_target_status(enemy.status)
+            || self.grab && (!automatic_grab_target_status_with_shield(enemy.status, true)
+                || !c.facing.is_finite() || c.facing.abs() < 0.5
+                || (enemy.position[0] - c.position[0]) * c.facing <= 0.)
+        {
+            return false;
+        }
+        let reachable = |frames| {
             simple::response_timing(context, enemy, Some(frames))
-                && simple::response_timing(context, enemy, Some(earliest))
-        } else {
-            self.within_opening(enemy, delay, elapsed, emitting)
+                && simple::projected_offset(c, context, enemy, frames).is_some_and(|offset| {
+                    target_within_range([0.; 2], offset, range, height)
+                        && (!self.grab || offset[0] * c.facing > 0.)
+                })
         };
-        feasible && can_be_vulnerable(enemy)
-            && automatic_shield_target_status(enemy.status)
-            && (!self.grab || automatic_grab_target_status_with_shield(enemy.status, true))
-            && simple::projected_within_range(c, context, enemy, range, height, frames)
-            && (!self.grab || c.facing.is_finite() && c.facing.abs() >= 0.5
-                && (enemy.position[0] - c.position[0]) * c.facing > 0.
-                && simple::projected_offset(c, context, enemy, frames)[0] * c.facing > 0.)
+        reachable(last) && (first == last || reachable(first))
     }
 }

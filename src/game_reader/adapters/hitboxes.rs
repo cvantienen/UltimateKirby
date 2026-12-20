@@ -20,6 +20,13 @@ pub(super) enum ActiveAttack {
     Exhausted,
 }
 
+/// Keep misses distinct from unreadable slots so guard can retain a warning.
+pub(super) enum DamageSlot {
+    Hitbox(Hitbox),
+    Miss,
+    Unknown,
+}
+
 /// Bounded synchronous acquisition for one validated source; retains no native data.
 pub(super) struct AttackScan {
     object: *mut game::Object,
@@ -54,6 +61,30 @@ impl AttackScan {
             });
         }
         None
+    }
+
+    /// Guard and counter use the same damaging slots. Reflectors also require
+    /// projectile capability flags and inspect the copied slot directly.
+    /// # Safety
+    /// The source accessor must still match its validated identity.
+    pub(super) unsafe fn next_damage(
+        &mut self,
+        reads: &super::frame::FrameReads,
+        situation: i32,
+        velocity: [f32; 2],
+        budget: &mut usize,
+    ) -> Option<DamageSlot> {
+        let ActiveAttack::Copied(data) = self.next(budget)? else {
+            return Some(DamageSlot::Unknown);
+        };
+        let Some(mask) = situation_mask(situation) else { return Some(DamageSlot::Unknown); };
+        Some(if !data.power.is_finite() {
+            DamageSlot::Unknown
+        } else if data.power <= 0. || data.situation & mask == 0 {
+            DamageSlot::Miss
+        } else {
+            self.geometry(reads, data, velocity).map_or(DamageSlot::Unknown, DamageSlot::Hitbox)
+        })
     }
 
     /// Lazily caches source scale after policy-specific admission of copied geometry.

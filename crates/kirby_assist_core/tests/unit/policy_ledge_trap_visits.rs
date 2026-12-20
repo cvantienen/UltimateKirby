@@ -406,3 +406,15 @@ fn committed_drop_finishes_on_landing_regrab_or_unrelated_target() {
         assert_eq!(trap.action_name(), "file_complete");
     }
 }
+
+#[test]
+fn claimed_options_survive_a_full_roster_rotation() {
+    let mut visits = LedgeVisits::default();
+    for id in 1..FIGHTER_CAPACITY as u32 {
+        let option = Opponent { id, ..enemy(CLIFF_CLIMB, true) };
+        assert!(visits.observe(option, [0.; 2]).allowed);
+        visits.claim(id);
+    }
+    let first = Opponent { id: 1, ..enemy(CLIFF_CLIMB, true) };
+    assert!(!visits.observe(first, [0.; 2]).allowed);
+}

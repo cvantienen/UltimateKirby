@@ -1,4 +1,4 @@
-//! Checked diagnostic memory copies. Mapping checks do not protect against native teardown.
+//! Checked native memory copies. Mapping checks do not protect against native teardown.
 
 #[derive(Clone, Copy)]
 pub(super) struct Mapping {
@@ -68,11 +68,30 @@ pub(super) fn readable(address: usize, length: usize) -> bool {
 
 /// # Safety
 /// Caller must exclude native mutation and teardown throughout the copy.
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(super) unsafe fn copy(address: usize, out: &mut [u8]) -> bool {
     if !readable(address, out.len()) {
         return false;
     }
     std::ptr::copy_nonoverlapping(address as *const u8, out.as_mut_ptr(), out.len());
     true
+}
+
+/// Reuse readable ranges only for the duration of a single stable snapshot.
+/// The caller must exclude teardown and remapping until the snapshot is complete.
+#[cfg(not(test))]
+pub(super) unsafe fn snapshot_reader() -> impl FnMut(usize, &mut [u8]) -> bool {
+    let mut ranges = [None::<Mapping>; 4];
+    move |address, out| {
+        if !ranges.iter().flatten().any(|m| m.contains(address, out.len())) {
+            let Some(mapping) = query(address) else { return false };
+            if mapping.permissions & 1 == 0 || !mapping.contains(address, out.len()) {
+                return false;
+            }
+            ranges.rotate_right(1);
+            ranges[0] = Some(mapping);
+        }
+        std::ptr::copy_nonoverlapping(address as *const u8, out.as_mut_ptr(), out.len());
+        true
+    }
 }

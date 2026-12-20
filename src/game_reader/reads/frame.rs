@@ -4,6 +4,7 @@
 //! hit/contact flags and transitions remain live queries. Identical floor probes
 //! share results only within this synchronous observation, never between frames.
 use crate::game_reader as game;
+use kirby_assist_core::shared::observations::projectile_geometry::Body;
 use kirby_assist_core::shared::observations::observation::Fact;
 use kirby_assist_core::shared::observations::observation::Field;
 use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;
@@ -49,9 +50,43 @@ pub(super) struct FrameReads {
     damage_launch: std::cell::Cell<Option<(u32, [f32; 2])>>,
     /// Lazily cached validated ground-brake parameter for one object.
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
+    // Reserve the first slot for defense, even when targeting runs first.
+    bodies: [std::cell::Cell<Option<(u32, Body)>>; 3],
     guard_threat: std::cell::Cell<Option<([u32; 12], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
+    #[cfg(test)]
+    pub fn set_defender(&self, id: u32, body: Body) {
+        self.bodies[0].set(Some((id, body)));
+    }
+
+    pub unsafe fn body(&self, object: *mut game::Object, local: bool) -> Body {
+        let id = game::battle_object_id(object);
+        let slots = if local { &self.bodies[..1] } else { &self.bodies[1..] };
+        for slot in slots {
+            if let Some((cached, body)) = slot.get() {
+                if cached == id { return body; }
+            } else {
+                #[cfg(not(test))]
+                let body = game::queries::fighter_body(object, self.scale(object));
+                #[cfg(test)]
+                let body = Body::Unsupported;
+                slot.set(Some((id, body)));
+                return body;
+            }
+        }
+        Body::Unknown
+    }
+
+    pub unsafe fn target_position(&self, object: *mut game::Object) -> [f32; 2] {
+        // Reach charts use floor-relative heights. Preserve the movement anchor on Y.
+        let x = match self.body(object, false) {
+            Body::Measured(bounds) => bounds.origin[0],
+            _ => self.pos_x(object),
+        };
+        [x, self.pos_y(object)]
+    }
+
     pub fn projectile_sources(&self) -> [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>; 32] {
         self.projectiles.sources(super::attack_sources::projectiles)
     }
@@ -171,8 +206,8 @@ impl FrameReads {
     }
     /// Copy lifecycle statuses directly; do not duplicate the baseline in the lazy cache.
     pub fn known_statuses(&self) -> [Option<(u32, i32)>; 16] {
-        game::with_current(|sample, _| sample.fighters.map(|fighter| {
-            fighter.map(|fighter| (fighter.id, fighter.status))
+        game::with_current(|sample, _| std::array::from_fn(|index| {
+            sample.fighters[index].as_ref().map(|fighter| (fighter.id, fighter.status))
         })).unwrap_or_else(|| self.facts.known_statuses())
     }
 

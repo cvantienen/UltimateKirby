@@ -47,11 +47,12 @@ pub struct Spacing {
 #[derive(Default)]
 pub struct Runtime {
     policy: Option<Spacing>,
+    walk_caps: [f32; 2],
     output: Output,
 }
 impl Runtime {
     pub const fn new() -> Self {
-        Self { policy: None, output: Output {
+        Self { policy: None, walk_caps: [0.; 2], output: Output {
             controller: ControllerOutput::NONE, right_stick: [0.; 2], attack: false,
         } }
     }
@@ -62,20 +63,51 @@ impl Runtime {
         let eligible = valid_context(config, context)
             && config.engagement_range > 0.
             && !context.stopped
-            && input_available(config.fighter_kind, context.status, context.situation, None)
+            && input_available(config.fighter_kind, context.status, context.situation, context.reaction_remaining)
             && (context.can_control && crate::manual_controls::turbo_movement_allowed(
                 context.status, context.situation, context.stopped,
             ) || context.situation == situation::AIR && context.can_air_attack);
         self.output = self.policy.get_or_insert_with(Default::default)
             .sample(tick, true, config, context, target);
-        if eligible {
-            self.output.controller.stick.get_or_insert([0.; 2]);
-        } else {
+        if !eligible {
             self.suspend_for_manual();
+            return;
+        }
+        self.output.controller.stick.get_or_insert([0.; 2]);
+        self.walk_caps = [0.; 2];
+        if context.situation != situation::GROUND || context.shield_threat
+            || self.output.controller.owned & MAPPER_A != 0 { return; }
+        let Some(limit) = walk_limit(context) else { return; };
+        self.walk_caps = context.safe_ground.map(|safe| if safe { limit } else { 0. });
+        if let Some(enemy) = target {
+            let toward = side(context, enemy);
+            if !valid_target(&enemy) || !prediction_known(context, enemy) || toward.abs() != 1. {
+                self.walk_caps = [0.; 2];
+            } else if in_retreat_range(config, context, enemy)
+                || proximity_entry(context, enemy, context.input_delay + 1.,
+                    [config.engagement_range, config.engagement_height]).is_some()
+            {
+                self.walk_caps[usize::from(toward > 0.)] = 0.;
+            }
         }
     }
+
+    /// Reapply the current physical axis on each poll, preserving automatic retreats.
+    pub fn steer(&mut self, x: f32) {
+        if self.walk_caps == [0.; 2] { return; }
+        let planned = self.policy.as_ref().and_then(|p| p.output.controller.stick).unwrap_or_default();
+        let limit = self.walk_caps[usize::from(x > 0.)];
+        let axis = if x.is_finite() && x.abs() >= 0.2 && limit > 0. {
+            x.clamp(-limit, limit)
+        } else {
+            planned[0]
+        };
+        self.output.controller.stick = Some([axis, 0.]);
+    }
+
     /// Discard proposals without forgetting a mapped attack's release obligation.
     pub fn suspend_for_manual(&mut self) {
+        self.walk_caps = [0.; 2];
         self.output = Output::default();
         if let Some(policy) = self.policy.as_mut() {
             policy.aim = None;
@@ -129,6 +161,7 @@ impl Spacing {
         let repeated_poll = self.tick == Some(tick);
         self.tick = Some(tick);
         self.stopped = c.stopped;
+        let target = target.filter(valid_target);
         let previous_attack = self.output.attack.then_some(self.aim).flatten();
         self.aim = None;
         self.output = Output::default();
@@ -138,7 +171,7 @@ impl Spacing {
         let mut waiting = false;
         if let Some((press, clock)) = self.press_clock.as_mut() {
             if self.delivered_tick == Some(*press) {
-                clock.advance_pause(c, None, 120);
+                clock.advance_pause(c, target, 120);
                 waiting = !clock.expired && clock.elapsed() < c.input_delay + 1.;
             }
             if !waiting && *press != tick {
@@ -148,7 +181,6 @@ impl Spacing {
         if c.stopped {
             return self.output;
         }
-        let target = target.filter(valid_target);
         let releasing = self.delivered_tick.is_some_and(|press| {
             self.release_tick.is_none_or(|release| release <= press || tick <= release)
         });
@@ -165,9 +197,9 @@ impl Spacing {
             return self.output;
         }
         self.output = if let Some(direction) = attack {
-            if !repeated_poll && crate::shared::timing::clock_known(c.motion_kind, c.motion_frame, c.motion_rate) {
+            if !repeated_poll {
                 let mut clock = crate::shared::timing::NativeAttempt::new();
-                clock.advance_pause(c, None, 120);
+                clock.advance_pause(c, target, 120);
                 self.press_clock = Some((tick, clock));
             }
             self.aim = target.map(|enemy| (enemy.id, c.situation, direction));
@@ -212,10 +244,13 @@ fn tip(config: Config, c: GameplayContext) -> f32 {
 
 pub fn in_retreat_range(config: Config, c: GameplayContext, enemy: Opponent) -> bool {
     let reach = c.spacing_reach.unwrap_or(config.engagement_range);
-    c.situation == situation::GROUND && c.can_control && !c.stopped
-        && matches!(c.status, status::WAIT..=status::TURN_RUN_BRAKE | status::SQUAT..=status::SQUAT_RV)
-        && valid_target(&enemy)
-        && prediction_known(c, enemy) && reach.is_finite() && reach > 0.
+    if !c.can_control || !crate::manual_controls::turbo_movement_allowed(c.status, c.situation, c.stopped)
+        || !valid_target(&enemy)
+    {
+        return false;
+    }
+    // Measured contact from the selected fighter outranks estimated reach.
+    c.shield_threat || prediction_known(c, enemy) && reach.is_finite() && reach > 0.
         && proximity_entry(c, enemy, c.input_delay + 4.,
             [(reach + 1.).max(tip(config, c)), config.engagement_height]).is_some()
 }
@@ -277,8 +312,12 @@ pub fn walk_adjustment(config: Config, c: GameplayContext, enemy: Opponent) -> O
     (x * toward > range && y.abs() <= height).then_some((toward, true))
 }
 
+fn walk_limit(c: GameplayContext) -> Option<f32> {
+    c.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)
+}
+
 fn adjust_spacing(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
-    let walk = c.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)?;
+    let walk = walk_limit(c)?;
     let (direction, _) = walk_adjustment(config, c, enemy)?;
     c.safe_ground[usize::from(direction > 0.)].then_some([direction * walk, 0.])
 }
@@ -430,19 +469,6 @@ fn attack_contact(
         return None;
     }
     let wall_out = open_neutral(enemy);
-    // Intercept a closing opponent or poke at the edge of our range.
-    // Walk out of close neutral instead of repeatedly trading at point blank.
-    if wall_out && c.situation == situation::GROUND && enemy.situation == situation::GROUND {
-        let closing = (enemy.velocity[0] - c.velocity[0]) * side(c, enemy) < 0.;
-        let at_tip = (enemy.position[0] - c.position[0]).abs() >= tip(config, c);
-        // A checked retreat path can end at a ledge. Prefer a reachable
-        // poke there, still requiring vulnerability, timing and native readiness.
-        let cornered = c.walk_stick.is_some_and(|walk| walk > 0. && walk < 1.)
-            && !c.safe_ground[usize::from(side(c, enemy) < 0.)];
-        if !cornered && !at_tip && (!closing || c.walk_stick.is_some()) {
-            return None;
-        }
-    }
     let mut bounds = attack_bounds(config, c.situation, direction);
     if c.situation == situation::GROUND && direction[1] < 0. {
         // A down tilt cannot turn behind us or cover an overhead target.
@@ -502,12 +528,12 @@ pub fn proximity_entry(c: GameplayContext, enemy: Opponent, horizon: f32, reach:
     }
     let bounds = reach.map(|axis| [-axis, axis]);
     if !c.input_delay.is_finite() || c.input_delay < 0. { return None; }
-    Motion::player(&c).entry(Motion::target(&enemy), bounds, 0., horizon.min(120.))
+    Motion::timed_player(&c)?.entry(Motion::timed_target(&enemy)?, bounds, 0., horizon.min(120.))
 }
 
 fn projected_offset(c: GameplayContext, enemy: Opponent, horizon: f32) -> Option<[f32; 2]> {
     if !c.input_delay.is_finite() || c.input_delay < 0. { return None; }
-    Motion::player(&c).offset_to(Motion::target(&enemy), horizon)
+    Motion::contact_offset(&c, &enemy, horizon)
 }
 
 /// Late ordinary airborne damage may accept fresh inputs, not resume an old tape.

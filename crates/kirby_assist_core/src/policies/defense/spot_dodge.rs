@@ -1,5 +1,4 @@
-//! Constant, input-only ordinary-grab defense. Root-space geometry is an
-//! approximation, not proof of collision or a guaranteed dodge online.
+//! Ordinary grab defense uses live contact when available and forecasts startup from move data.
 use crate::fighters::fighter_tuning;
 use crate::shared::native_input::MAPPER_ZR;
 use crate::shared::observations::gameplay::ControllerOutput;
@@ -59,9 +58,7 @@ pub fn native_ready(status: i32, escape: bool) -> bool {
     ground_status(status) && escape
 }
 
-// Held shields may have a stationary animation. Only these guard states may
-// use a zero motion rate; native escape readiness still gates every new request.
-/// Checks whether stationary guard.
+/// Outside hitstop only a held shield can use a stationary animation.
 fn stationary_guard(c: Context) -> bool {
     crate::policies::out_of_shield::ground_grab_state(c.status) && c.rate == 0.0
 }
@@ -72,7 +69,7 @@ fn valid_ground_context(c: Context) -> bool {
         && c.frame.is_finite()
         && c.frame >= 0.0
         && c.rate.is_finite()
-        && (c.rate > 0.0 || stationary_guard(c))
+        && (c.rate > 0.0 || stationary_guard(c) || c.stopped && c.rate == 0.)
 }
 
 fn dodge_output(delivered: bool) -> ControllerOutput {
@@ -84,7 +81,14 @@ fn dodge_output(delivered: bool) -> ControllerOutput {
     output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
     output
 }
-/// Runtime Smash data carried by `Target`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum GrabForecast {
+    #[default]
+    Estimate,
+    NoContact,
+    Contact(f32),
+}
+
 #[derive(Clone, Copy)]
 pub struct Target {
     /// battle-object ID.
@@ -106,9 +110,42 @@ pub struct Target {
     pub first: u8,
     pub last: u8,
     pub reach: f32,
+    pub forecast: GrabForecast,
 }
 
 pub type GrabTargets = [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
+
+/// Startup charts use floor-relative heights. Use the measured body center on X
+/// and keep live capsule contacts independent of the fallback tuning.
+pub fn startup_geometry(
+    targets: &mut GrabTargets,
+    position: &mut [f32; 2],
+    body: impl FnOnce() -> crate::shared::observations::projectile_geometry::Body,
+    shape: impl FnOnce() -> Option<[f32; 2]>,
+) -> [f32; 2] {
+    use crate::shared::observations::projectile_geometry::Body;
+    if !targets.iter().flatten().any(|t| t.forecast == GrabForecast::Estimate) {
+        return [0.; 2];
+    }
+    let center = match body() {
+        Body::Measured(bounds) => Some(bounds.origin[0]),
+        Body::Unsupported => Some(position[0]),
+        Body::Inactive | Body::Unknown => None,
+    };
+    if let Some(x) = center.filter(|x| x.is_finite()) {
+        if let Some(shape) = shape() {
+            position[0] = x;
+            return shape;
+        }
+    }
+    for target in targets.iter_mut().flatten() {
+        if target.forecast == GrabForecast::Estimate {
+            target.forecast = GrabForecast::NoContact;
+        }
+    }
+    [0.; 2]
+}
+
 /// Runtime Smash data carried by `Track`.
 #[derive(Clone, Copy)]
 struct Track {
@@ -123,6 +160,15 @@ struct Track {
     /// native animation playback rate.
     rate: f32,
     used: bool,
+}
+
+impl Track {
+    fn follows(&self, target: &Target) -> bool {
+        crate::shared::timing::same_motion_event(
+            (self.id, self.status, self.motion, self.frame),
+            (target.id, target.status, target.motion, target.frame),
+        )
+    }
 }
 
 impl crate::policies::reaction_rules::Tracked for Track {
@@ -175,13 +221,7 @@ fn track_grabs(
         if !is_grab_target(target) {
             continue;
         }
-        let used = old.iter().flatten().any(|previous| {
-            previous.id == target.id
-                && previous.status == target.status
-                && previous.motion == target.motion
-                && previous.frame <= target.frame
-                && previous.used
-        });
+        let used = old.iter().flatten().any(|previous| previous.used && previous.follows(&target));
         tracks[slot] = Some(Track {
             id: target.id,
             status: target.status,
@@ -215,8 +255,7 @@ fn track_grabs(
     (tracks, threat)
 }
 
-/// Checks whether the observed interaction includes contact.
-/// Checks whether contact was observed.
+/// Earliest projected contact inside the default grab window.
 pub fn contact(c: Context, t: Target) -> Option<f32> {
     contact_with_lookahead(c, t, LOOKAHEAD)
 }
@@ -238,6 +277,19 @@ pub fn contact_with_shape(
     padding: f32,
     height: f32,
 ) -> Option<f32> {
+    if !valid_lookahead(lookahead) || !is_grab_target(t) || !t.rate.is_finite() || t.rate <= 0.
+        || t.first == 0 || t.last < t.first || t.last > 120 {
+        return None;
+    }
+    // A live overlapping capsule is stronger evidence than catalog expiry.
+    // Future contacts still need a valid remaining active window.
+    if t.forecast == GrabForecast::Contact(0.) { return Some(0.); }
+    let last = (f32::from(t.last) + 1.0 - t.frame) / t.rate;
+    match t.forecast {
+        GrabForecast::Contact(time) => return ((0.0..=lookahead).contains(&time) && time < last).then_some(time),
+        GrabForecast::NoContact => return None,
+        GrabForecast::Estimate => {}
+    }
     if !padding.is_finite()
         || !(0.0..=fighter_tuning::MAX_GRAB_DODGE_PADDING).contains(&padding)
         || !height.is_finite()
@@ -245,17 +297,7 @@ pub fn contact_with_shape(
     {
         return None;
     }
-    if !valid_lookahead(lookahead) {
-        return None;
-    }
-    if !is_grab_target(t)
-        || !t.rate.is_finite()
-        || t.rate <= 0.0
-        || !t.facing.is_finite()
-        || t.facing.abs() < 0.5
-        || t.first == 0
-        || t.last < t.first
-        || t.last > 120
+    if !t.facing.is_finite() || t.facing.abs() < 0.5
         || !t.reach.is_finite()
         // Authored grab estimates are bounded in fighter units before native scale.
         || !(0.01..=600.0).contains(&t.reach)
@@ -270,9 +312,6 @@ pub fn contact_with_shape(
         return None;
     }
     let first = ((f32::from(t.first) - t.frame) / t.rate).max(0.0);
-    // Chart active frames are inclusive. Frame 7 remains active at 7.5;
-    // its exclusive end is 8.0. Do not discard the last active frame early.
-    let last = (f32::from(t.last) + 1.0 - t.frame) / t.rate;
     if first > lookahead || last <= 0.0 {
         return None;
     }
@@ -425,6 +464,20 @@ impl Runtime {
         *self = Self::new();
     }
 
+    /// Preserve the confirmed dodge and its original deadline, then recheck range.
+    pub fn defer_initial_press(&mut self) -> bool {
+        let Some(policy) = self.policy.as_mut() else { return false };
+        if policy.grab_delivery_pending() || policy.up_b_delivery_started()
+            || !policy.punish_committed()
+        {
+            return false;
+        }
+        policy.punish_target = policy.response.target();
+        policy.response.cancel();
+        self.output = self.output.release_press();
+        true
+    }
+
     pub fn suspend_automatic(&mut self, retain_defense: bool) {
         if let Some(policy) = self.policy.as_mut() {
             if !retain_defense {
@@ -523,7 +576,6 @@ impl SpotDodge {
                 known.iter().flatten().any(|&(object, status)| object == id && status != track.status)
             }) {
                 self.cancel_pending();
-                self.previous = None;
             }
         }
         crate::policies::reaction_rules::forget_ended(&mut self.tracks, known);
@@ -691,7 +743,7 @@ impl SpotDodge {
     pub fn target(&self) -> Option<u32> {
         self.target
     }
-    /// Cancels the pending.
+    /// Release the dodge while retaining the history of delivered grabs.
     pub fn cancel_pending(&mut self) {
         // A submitted edge may still be buffered. Never retry it after
         // cancellation, even if native success could not be observed.
@@ -699,6 +751,8 @@ impl SpotDodge {
             self.mark_used(id);
         }
         self.target = None;
+        self.previous = None;
+        self.age = 0.;
         self.mapped = 0;
         self.last_mapped = None;
         self.dodge_delivered = false;
@@ -738,7 +792,7 @@ impl SpotDodge {
             fighter_tuning::DEFAULT_GRAB_DODGE_HEIGHT,
         )
     }
-    /// Samples the with shape.
+    /// Rank current grab contacts and advance only the selected attempt.
     pub fn sample_with_shape<const N: usize>(
         &mut self,
         enabled: bool,
@@ -757,13 +811,9 @@ impl SpotDodge {
                 self.tracks.iter().flatten().find(|track| track.id == id),
                 targets.iter().flatten().find(|target| target.id == id),
             ) {
-                if previous.status != current.status
-                    || previous.motion != current.motion
-                    || current.frame < previous.frame
-                {
+                if !previous.follows(current) {
                     // A receipt belongs to one observed grab, not the fighter ID.
                     self.cancel_pending();
-                    self.previous = None;
                 }
             }
         }
@@ -777,8 +827,10 @@ impl SpotDodge {
             return self.output;
         }
         if enabled && c.stopped && valid_ground_context(c) {
-            // Keep the target through hitstop without reissuing Down + Guard.
-            return if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
+            // Pause both clocks. A delivered dodge must stay released after stop.
+            self.previous = None;
+            self.output = if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
+            return self.output;
         }
         let old = self.tracks;
         // Still observe identity/progress for existing releases, but avoid
@@ -811,7 +863,6 @@ impl SpotDodge {
                 self.mark_used(id);
             }
             self.cancel_pending();
-            self.previous = None;
             return self.output;
         }
         if !enabled || !valid_ground_context(c) {
@@ -819,7 +870,6 @@ impl SpotDodge {
             // temporary uninterruptible state must not suppress a later legal
             // request for the same still-threatening grab.
             self.cancel_pending();
-            self.previous = None;
             return self.output;
         }
         // Internal clock metadata only, not a native animation-rate write.
@@ -828,7 +878,7 @@ impl SpotDodge {
         let rate = if stationary_guard(c) { 1.0 } else { c.rate };
         let stamp = (c.status, c.motion, c.frame, rate);
         let mut elapsed = motion_elapsed(self.previous, stamp, 0.0);
-        if elapsed == 0.0 {
+        if self.previous.is_some() && elapsed == 0.0 {
             if let Some(t) = targets.iter().flatten().find(|t| {
                 Some(t.id) == self.target && t.rate.is_finite() && t.rate > 0.
             }) {
@@ -848,43 +898,33 @@ impl SpotDodge {
                 }
             }
         }
-        self.previous = Some(stamp);
-        if !elapsed.is_finite() || !(0.0..=8.0).contains(&elapsed) {
-            self.cancel_pending();
-            return self.output;
-        }
         if !c.can_spot_dodge && !self.dodge_delivered {
             // Readiness applies to retries too. Keep this grab eligible when
             // native recovery temporarily prevents the unaccepted request.
             self.cancel_pending();
-            self.previous = None;
             return self.output;
         }
+        // A forecast can change before delivery. Use this poll's earliest
+        // valid contact immediately. A mapped dodge keeps its original target.
+        if !self.dodge_delivered && self.target != threat.map(|(id, _)| id) {
+            self.cancel_pending();
+        }
         if let Some(id) = self.target {
+            if !(0.0..=8.0).contains(&elapsed) {
+                self.cancel_pending();
+                return self.output;
+            }
+            self.previous = Some(stamp);
             self.age += elapsed;
-            let exhausted =
-                self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24;
-            if exhausted
-                // A delivered packet awaits native confirmation, not another
-                // forecast. Target loss must not discard its bounded receipt.
-                || !self.dodge_delivered
-                    && !targets.iter().flatten().any(|t| {
-                        t.id == id && contact_with_shape(c, *t, lookahead, padding, height).is_some()
-                    })
-            {
-                // Only exhaust an attempt after its bounded delivery budget.
-                // A changed forecast may become threatening again before the
-                // grab ends; native ESCAPE is the actual acceptance signal.
-                if exhausted {
-                    self.mark_used(id);
-                }
+            if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
+                self.mark_used(id);
                 self.cancel_pending();
             } else {
                 // One continuous Down+Guard request. Re-flicking Down every
                 // two frames can queue a second dodge behind the first online.
                 // Native ESCAPE confirmation releases both sources immediately.
                 let release = self.dodge_delivered
-                    && (self.age >= 1. || self.mapped > 1 || !c.can_spot_dodge
+                    && (self.output.requested == 0 || self.age >= 1. || self.mapped > 1 || !c.can_spot_dodge
                         || !targets.iter().flatten().any(|t| t.id == id && t.rate > 0.));
                 self.output = dodge_output(release);
             }
@@ -898,6 +938,7 @@ impl SpotDodge {
                 self.cancel_response();
             }
             self.target = Some(id);
+            self.previous = Some(stamp);
             self.age = 0.0;
             self.mapped = 0;
             self.last_mapped = None;

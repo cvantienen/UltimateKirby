@@ -430,6 +430,7 @@ fn grab(frame: f32) -> [Option<GrabTarget>; 8] {
         position: [10., 0.],
         velocity: [0.; 2],
         facing: -1.,
+        forecast: Default::default(),
         first: 6,
         last: 7,
         reach: 12.,

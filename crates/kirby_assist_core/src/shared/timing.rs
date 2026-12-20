@@ -35,6 +35,7 @@ pub(crate) fn same_motion_event(
     previous.0 == current.0
         && previous.1 == current.1
         && previous.2 == current.2
+        && previous.3.is_finite() && current.3.is_finite()
         && current.3 >= previous.3
 }
 
@@ -240,15 +241,14 @@ pub fn needs_opponent_clock(status: i32, motion_rate: f32) -> bool {
 mod attempt {
     //! Read-only native-progress clock; no fighter timing, retries or wall-clock input scheduling.
     use crate::shared::observations::gameplay::{GameplayContext, Opponent};
-    use super::needs_opponent_clock;
-    /// Type alias for the `Stamp` data used by this policy.
-    type Stamp = (i32, u64, f32, f32);
-    /// Runtime Smash data carried by `NativeAttempt`.
+    use super::{clock_known, needs_opponent_clock, MotionStamp};
+
+    /// Tracks one action using only consecutive observations of the same actor.
     #[derive(Default)]
     pub(crate) struct NativeAttempt {
-        previous: Option<Stamp>,
-        previous_enemy: Option<(u32, Stamp)>,
-        enemy_was_fresh: bool,
+        previous: Option<MotionStamp>,
+        previous_enemy: Option<(u32, MotionStamp)>,
+        stable_rate: bool,
         age: f32,
         pub expired: bool,
     }
@@ -258,7 +258,7 @@ mod attempt {
             Self {
                 previous: None,
                 previous_enemy: None,
-                enemy_was_fresh: false,
+                stable_rate: false,
                 age: 0.,
                 expired: false,
             }
@@ -271,68 +271,53 @@ mod attempt {
         pub fn elapsed(&self) -> f32 {
             self.age
         }
-        /// Advances the pause.
+        /// Rate continuity belongs to the actor that advanced the last interval.
+        pub fn stable_rate(&self) -> bool {
+            self.stable_rate
+        }
+
         pub fn advance_pause(
             &mut self,
             ctx: GameplayContext,
             enemy: Option<Opponent>,
             timeout: u16,
         ) {
-            if ctx.stopped {
-                self.previous = Some((ctx.status, ctx.motion_kind, ctx.motion_frame, ctx.motion_rate));
+            let current = MotionStamp::new(ctx.status, ctx.motion_kind, ctx.motion_frame, ctx.motion_rate);
+            let valid = current.motion != super::NO_MOTION_KIND
+                && current.frame.is_finite() && current.frame >= 0.
+                && current.rate.is_finite() && current.rate >= 0.;
+            if ctx.stopped || !valid {
+                // Hitstop can temporarily hide a pose. An invalid stopped
+                // sample cannot be the start of a measured interval.
+                self.previous = valid.then_some(current);
                 self.previous_enemy = None;
-                self.enemy_was_fresh = false;
+                self.stable_rate = false;
+                self.expired |= !ctx.stopped;
                 return;
             }
-            if ctx.motion_kind == crate::shared::timing::NO_MOTION_KIND
-                || !ctx.motion_frame.is_finite()
-                || ctx.motion_frame < 0.0
-                || !ctx.motion_rate.is_finite()
-                || ctx.motion_rate < 0.0
-            {
-                self.expired = true;
-                return;
+
+            let previous = self.previous.replace(current);
+            let mut delta = progress(previous, current);
+            self.stable_rate = previous.is_some_and(|last| last.rate == current.rate);
+
+            // Either use our own progress or a continuous opponent clock for
+            // a stationary pose. A missing sample breaks clock continuity.
+            let opponent = enemy.and_then(|actor| {
+                let motion = actor.motion?;
+                clock_known(motion.kind, motion.frame, motion.rate).then_some((
+                    actor.id,
+                    MotionStamp::new(actor.status, motion.kind, motion.frame, motion.rate),
+                ))
+            });
+            let previous_enemy = std::mem::replace(&mut self.previous_enemy, opponent);
+            if delta == 0. && needs_opponent_clock(current.status, current.rate) {
+                if let Some(((old_id, last), (id, now))) = previous_enemy.zip(opponent) {
+                    if old_id == id {
+                        delta = progress(Some(last), now);
+                        self.stable_rate = last.rate == now.rate;
+                    }
+                }
             }
-            let current = (
-                ctx.status,
-                ctx.motion_kind,
-                ctx.motion_frame,
-                ctx.motion_rate,
-            );
-            let own = progress(self.previous, current);
-            let fresh = enemy
-                .and_then(|e| {
-                    e.motion
-                        .map(|m| (e.id, (e.status, m.kind, m.frame, m.rate)))
-                })
-                .filter(|(_, m)| {
-                    m.1 != 0 && m.2.is_finite() && m.2 >= 0.0 && m.3.is_finite() && m.3 > 0.0
-                });
-            let other = fresh
-                .and_then(|(id, m)| {
-                    self.previous_enemy
-                        .filter(|(before, _)| *before == id)
-                        .map(|(_, before)| progress(Some(before), m))
-                })
-                .unwrap_or(0.0);
-            // Prefer our clock; never add the two actors' elapsed times. After a
-            // missing opponent sample or hitstop, rebase instead of charging a gap.
-            // Idle wait/shield/edge balancing may hold a pose at a positive rate;
-            // only these known static states opt into opponent-clock fallback.
-            let delta = if own > 0.0 {
-                own
-            } else if needs_opponent_clock(ctx.status, ctx.motion_rate)
-                && self.enemy_was_fresh
-            {
-                other
-            } else {
-                0.0
-            };
-            self.previous = Some(current);
-            if let Some(stamp) = fresh {
-                self.previous_enemy = Some(stamp);
-            }
-            self.enemy_was_fresh = fresh.is_some();
             if !delta.is_finite() || !(0.0..=8.0).contains(&delta) {
                 self.expired = true;
                 return;
@@ -353,44 +338,42 @@ mod attempt {
             self.expired |= self.age > f32::from(timeout);
         }
     }
-    fn progress(previous: Option<Stamp>, current: Stamp) -> f32 {
-        let Some(p) = previous else {
+    fn progress(previous: Option<MotionStamp>, current: MotionStamp) -> f32 {
+        let Some(last) = previous else {
             return 0.0;
         };
-        if p.3 == 0.0 && current.3 == 0.0 {
+        if last.rate == 0.0 && current.rate == 0.0 {
             return 0.0;
         }
-        if p.0 != current.0 || p.1 != current.1 {
+        // A transition or observed loop accounts for one update.
+        if last.status != current.status || last.motion != current.motion || current.frame < last.frame {
             return 1.0;
         }
-        if current.2 < p.2 {
-            return 1.0;
-        } // One observed animation wrap.
-        if current.2 == p.2 {
+        if current.frame == last.frame {
             return 0.0;
         }
         // Locomotion and special phases can change rate within one motion.
         // Dividing a new-rate update by the old rate can invent a missed frame.
         // Normalize only an exact single update; real gaps still abort.
-        let advance = current.2 - p.2;
-        if ((1..=8).contains(&current.0)
-            || current.0 >= crate::fighters::native_states::status::SPECIAL_N)
-            && !crate::fighters::native_states::sequence_interrupted(current.0)
-            && p.3 > 0.0
-            && current.3 > 0.0
-            && (p.3 - current.3).abs() > 0.0001
-            && (advance - current.3).abs() <= 0.001 * current.3.max(1.0)
+        let advance = current.frame - last.frame;
+        if ((1..=8).contains(&current.status)
+            || current.status >= crate::fighters::native_states::status::SPECIAL_N)
+            && !crate::fighters::native_states::sequence_interrupted(current.status)
+            && last.rate > 0.0
+            && current.rate > 0.0
+            && (last.rate - current.rate).abs() > 0.0001
+            && (advance - current.rate).abs() <= 0.001 * current.rate.max(1.0)
         {
             return 1.0;
         }
-        let rate = if p.3 > 0.0 {
-            p.3
-        } else if current.3 > 0.0 {
-            current.3
+        let rate = if last.rate > 0.0 {
+            last.rate
+        } else if current.rate > 0.0 {
+            current.rate
         } else {
             return 0.0;
         };
-        (current.2 - p.2) / rate
+        advance / rate
     }
 
     #[cfg(test)]

@@ -43,6 +43,8 @@ pub struct Config {
     pub startup: f32,
     /// Extra prediction margin before projectile contact.
     pub margin: f32,
+    /// Controller queue length, separate from the authored prediction margin.
+    pub input_delay: u8,
     /// Maximum frames to hold one confirmed Oil Panic request.
     pub max_hold: f32,
     /// Estimated horizontal half-width of Game & Watch's body.
@@ -59,15 +61,17 @@ impl Config {
         if !supports(kind) || values.0[tuning::REFLECT_DEFAULT].is_none() {
             return None;
         }
+        let body = values.defense_envelope(kind);
         Some(Self {
             startup: values
                 .get(tuning::REFLECT_STARTUP)
                 .max(tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES),
             margin: values.get(tuning::REFLECT_MARGIN),
+            input_delay: 0,
             max_hold: values.get(tuning::REFLECT_MAX_HOLD),
-            half_width: values.get(tuning::REFLECT_HALF_WIDTH),
-            height: values.get(tuning::REFLECT_HEIGHT),
-            half_depth: values.get(tuning::REFLECT_HALF_DEPTH),
+            half_width: body.half_width,
+            height: body.height,
+            half_depth: body.half_depth,
         })
     }
     fn valid(self) -> bool {
@@ -83,11 +87,18 @@ impl Config {
         .all(f32::is_finite)
             && self.startup >= tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES
             && self.margin >= 0.
-            && self.horizon() <= MAX_REFLECTOR_HORIZON_FRAMES
+            && self.base_horizon() <= MAX_REFLECTOR_HORIZON_FRAMES
             && self.max_hold > 0.
             && self.half_width > 0.
             && self.height > 0.
             && self.half_depth > 0.
+    }
+
+    /// Apply controller latency once to the live forecast, leaving saved tuning unchanged.
+    pub fn with_input_delay(mut self, frames: u8) -> Option<Self> {
+        if !self.valid() { return None; }
+        self.input_delay = frames;
+        Some(self)
     }
 
     /// Keep startup timing unchanged while adapting the estimated body to native size.
@@ -99,9 +110,19 @@ impl Config {
         Some(self)
     }
 
+    fn base_horizon(self) -> f32 {
+        self.startup + self.margin + REFLECT_CONTACT_SAFETY_MARGIN_FRAMES
+    }
+
+    /// A shot from behind first needs a turn request to reach the fighter.
+    /// Down+B can only be queued once the new facing is observed.
+    fn turn_horizon(self) -> f32 {
+        (self.horizon() + f32::from(self.input_delay)).min(MAX_REFLECTOR_HORIZON_FRAMES)
+    }
+
     /// Frames of lead time needed to start Oil Panic before projectile contact.
     pub fn horizon(self) -> f32 {
-        self.startup + self.margin + REFLECT_CONTACT_SAFETY_MARGIN_FRAMES
+        (self.base_horizon() + f32::from(self.input_delay)).min(MAX_REFLECTOR_HORIZON_FRAMES)
     }
 }
 
@@ -121,19 +142,14 @@ pub fn movable(status: i32, situation: i32) -> bool {
 /// Fresh recovery input eligibility supplied by the native damage countdown.
 pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
     movable(status, situation)
-        || recovery_input
-            && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
+        || recovery_input && crate::fighters::native_states::airborne_damage(status, situation)
 }
-/// Whether Game & Watch is in an Oil Panic hold/absorb status.
+/// Any observed Oil Panic phase ends the wait for native startup.
 pub fn bucket(status: i32) -> bool {
-    matches!(
-        status,
-        crate::fighters::native_states::status::SPECIAL_LW
-            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START
-            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT
-            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH
-            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT
-    )
+    use crate::fighters::native_states::{fighter_status, status as native};
+    status == native::SPECIAL_LW
+        || (fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START..=fighter_status::GAMEWATCH_SPECIAL_LW_END)
+            .contains(&status)
 }
 
 /// Predicted incoming projectile contact used to time Oil Panic.
@@ -192,22 +208,9 @@ pub fn predict_with_air(
     {
         return None;
     }
-    let body_lo = [
-        origin[0] - config.half_width,
-        origin[1],
-        origin[2] - config.half_depth,
-    ];
-    let body_hi = [
-        origin[0] + config.half_width,
-        origin[1] + config.height,
-        origin[2] + config.half_depth,
-    ];
-    let enter = crate::shared::observations::projectile_geometry::swept_capsule_with_air(
-        hit,
-        body_lo,
-        body_hi,
-        velocity,
-        config.horizon(),
+    let enter = crate::shared::observations::projectile_geometry::body_contact(
+        hit, origin, velocity, [config.half_width, config.height, config.half_depth],
+        config.turn_horizon(),
         [air, None],
     )?;
     let center = (hit.start[0] + hit.end[0]) * 0.5 - origin[0]
@@ -215,15 +218,15 @@ pub fn predict_with_air(
     if !center.is_finite() {
         return None;
     }
+    let direction = if center.abs() < 0.1 { facing.signum() } else { center.signum() };
+    if direction * facing > 0. && enter > config.horizon() {
+        return None;
+    }
     Some(Threat {
         id,
         generation: 0, // The native source adapter supplies the attack generation.
         in_frames: enter,
-        direction: if center.abs() < 0.1 {
-            facing.signum()
-        } else {
-            center.signum()
-        },
+        direction,
     })
 }
 
@@ -245,6 +248,25 @@ pub struct Context {
     /// Current status, motion, frame, and playback-rate sample.
     pub animation: AnimationSample,
 }
+/// Filter before spending the hitbox budget or ranking competing projectiles.
+#[derive(Clone, Copy, Default)]
+pub struct ReflectionTargets {
+    pub tracked: Option<ProjectileKey>,
+    attempted: [Option<ProjectileKey>; ATTEMPT_MEMORY],
+    recovering: bool,
+}
+
+impl ReflectionTargets {
+    pub fn accepts(&self, source: ProjectileKey, recovery_input: bool) -> bool {
+        // The first actionable damage observation starts a fresh defense.
+        if recovery_input && !self.recovering { return true; }
+        match self.tracked {
+            Some(key) => key == source,
+            None => !self.attempted.contains(&Some(source)),
+        }
+    }
+}
+
 /// One current input owner. Delivered/expired attempts remember their native
 /// attack generation. Losing arbitration does not consume an unseen attack;
 /// a fresh shot on the same object can rearm on the first legal observation.
@@ -319,6 +341,10 @@ impl Runtime {
         self.clear_output();
     }
 
+    pub fn end_recovery(&mut self) {
+        self.policy.recovery_input = false;
+    }
+
     /// Returns whether a polled reflection reservation has completed.
     pub fn acknowledge(&mut self, tick: i64, delivered: bool, receipt_tick: Option<i64>) -> bool {
         if delivered {
@@ -366,9 +392,12 @@ impl Reflector {
     pub fn target(&self) -> Option<u32> {
         self.target.map(|key| key.id)
     }
-    /// Exact projectile attack generation currently reserved.
-    pub fn target_key(&self) -> Option<ProjectileKey> {
-        self.target
+    pub fn targets(&self) -> ReflectionTargets {
+        ReflectionTargets {
+            tracked: self.target,
+            attempted: self.attempted,
+            recovering: self.recovery_input,
+        }
     }
     /// Remembers the current projectile generation so it is not retried.
     fn remember_target(&mut self) {
@@ -380,7 +409,7 @@ impl Reflector {
             self.next = self.next.wrapping_add(1);
         }
     }
-    /// Releases Oil Panic ownership while preserving the recent-attempt memory.
+    /// Release Oil Panic while preserving recent attempts and the current recovery window.
     pub fn cancel(&mut self) {
         self.target = None;
         self.turning = false;
@@ -388,7 +417,6 @@ impl Reflector {
         self.delivery = crate::policies::move_input::DeliveryBudget::new();
         self.receipt_polls = 0;
         self.last_poll = None;
-        self.recovery_input = false;
     }
     /// Aborts the active sequence and resets its progress.
     fn abort(&mut self) -> ControllerOutput {
@@ -446,16 +474,16 @@ impl Reflector {
         }) else {
             return self.abort();
         };
+        let status = c.animation.status;
+        if bucket(status) {
+            self.recovery_input = false;
+            return self.abort();
+        }
         if c.stopped {
             return Default::default();
         }
-        let status = c.animation.status;
         let recovery_input = c.can_special
-            && crate::fighters::native_states::airborne_damage_input(
-                status,
-                c.situation,
-                Some(0.0),
-            );
+            && crate::fighters::native_states::airborne_damage(status, c.situation);
         if recovery_input && !self.recovery_input {
             // A new damage episode needs a fresh defense, even against the
             // same lingering projectile generation attempted before the hit.
@@ -469,8 +497,7 @@ impl Reflector {
         };
         let elapsed = now.saturating_sub(self.began) as f32;
         if self.sent {
-            if bucket(status)
-                || !input_ready(status, c.situation, recovery_input)
+            if !input_ready(status, c.situation, recovery_input)
                 || elapsed >= MAX_UNCONFIRMED_REFLECT_FRAMES
                 || self.delivery.exhausted()
             {
@@ -481,8 +508,12 @@ impl Reflector {
             return Default::default();
         }
         let Some(threat) = threat.filter(|t| {
-            t.in_frames.is_finite()
-                && (0. ..=config.horizon()).contains(&t.in_frames)
+            let lead = if t.direction * c.facing < 0. {
+                config.turn_horizon()
+            } else {
+                config.horizon()
+            };
+            (0. ..=lead).contains(&t.in_frames)
                 && t.direction.is_finite()
                 && t.direction.abs() == 1.
         }) else {
@@ -500,27 +531,25 @@ impl Reflector {
             self.began = now;
             self.turning = !facing;
         }
+        // Turning and sending Down+B are separate inputs. Start the delivery
+        // budget on the first observed facing confirmation, including after a gap.
+        if self.turning && facing {
+            self.turning = false;
+            self.began = now;
+            self.receipt_polls = 0;
+        }
         let elapsed = now.saturating_sub(self.began) as f32;
-        if elapsed > config.max_hold
-            || matches!(
-                status,
-                crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH
-                    ..=crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_END
-            )
-        {
+        if elapsed > config.max_hold {
             return self.abort();
         }
         if self.turning {
             if !movable(status, c.situation)
                 || c.situation != crate::fighters::native_states::situation::GROUND
-                || elapsed >= MAX_TURNING_FRAMES
+                || elapsed >= MAX_TURNING_FRAMES + f32::from(config.input_delay)
             {
                 return self.abort_polled();
             }
-            if !facing {
-                return crate::policies::move_input::output([threat.direction * 0.6, 0.], 0);
-            }
-            self.turning = false;
+            return crate::policies::move_input::output([threat.direction * 0.6, 0.], 0);
         }
         if !facing
             || !input_ready(status, c.situation, recovery_input)

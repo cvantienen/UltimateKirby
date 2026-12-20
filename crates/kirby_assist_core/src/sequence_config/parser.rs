@@ -195,6 +195,7 @@ struct Parser {
     universal: Option<String>,
     universal_keys: std::collections::BTreeSet<String>,
     tuning: BTreeMap<i32, Tuning>,
+    legacy_body: Tuning,
     /// Built on first use: most fighters resolve through `fighter_data`.
     identities: Option<FighterProfiles>,
 }
@@ -218,6 +219,7 @@ impl Parser {
             universal: None,
             universal_keys: std::collections::BTreeSet::new(),
             tuning: BTreeMap::new(),
+            legacy_body: Tuning::default(),
             identities: None,
         })
     }
@@ -228,13 +230,23 @@ impl Parser {
         self.current = Some((entry, line_number));
     }
 
+    fn finish_section(&mut self) -> Result<(), String> {
+        if let Body::Tuning(kind) = self.body {
+            let settings = self.tuning.get_mut(&kind).expect("registered fighter settings");
+            for (value, fallback) in settings.0.iter_mut().zip(std::mem::take(&mut self.legacy_body).0) {
+                *value = value.or(fallback);
+            }
+        }
+        finish_entry(&mut self.current, &mut self.entries)
+    }
+
     fn open_section(
         &mut self,
         header: SectionHeader<'_>,
         line: &str,
         line_number: usize,
     ) -> Result<(), String> {
-        finish_entry(&mut self.current, &mut self.entries)?;
+        self.finish_section()?;
         self.body = match header {
             SectionHeader::UniversalSettings => {
                 if self.universal.is_some() {
@@ -354,12 +366,15 @@ impl Parser {
                     .push_str(&format!("{key} = {}\n", value.trim()));
                 Ok(())
             }
-            Body::Tuning(kind) => self
-                .tuning
-                .get_mut(&kind)
-                .expect("settings section registered by its header")
-                .set(key.trim(), value.trim())
-                .map_err(|e| format!("line {line_number}: {e}")),
+            Body::Tuning(kind) => {
+                let result = if let Some(field) = Tuning::legacy_body_key(kind, key.trim()) {
+                    self.legacy_body.set(field, value.trim())
+                } else {
+                    self.tuning.get_mut(&kind).expect("registered fighter settings")
+                        .set(key.trim(), value.trim())
+                };
+                result.map_err(|e| format!("line {line_number}: {e}"))
+            }
             Body::Recipe => {
                 let Some((entry, _)) = self.current.as_mut() else {
                     return Err(format!(
@@ -390,7 +405,7 @@ impl Parser {
 
     /// Completes the active operation and records its final state.
     fn finish(mut self) -> Result<Catalog, String> {
-        finish_entry(&mut self.current, &mut self.entries)?;
+        self.finish_section()?;
         self.identities = None;
         if let Some(settings) = self.universal.as_deref() {
             validate_universal_settings(settings)?;

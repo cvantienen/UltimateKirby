@@ -33,11 +33,9 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
 
 mod reader;
 pub(crate) use reader::Reader;
-#[cfg(any(test, feature = "diagnostic"))]
 pub(crate) mod hurtboxes;
-#[cfg(any(test, feature = "diagnostic"))]
 pub(crate) mod grabs;
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(crate) fn init_collision_readers() {
     hurtboxes::init();
     grabs::init();
@@ -47,7 +45,7 @@ pub(crate) mod scene;
 mod frame_clock;
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(crate) mod items;
 mod objects;
 pub(crate) use objects::remember as remember_battle_object;
@@ -61,7 +59,7 @@ pub mod sampling;
 pub use reader::counts;
 pub use reader::latest;
 pub use recorder::{status as recording_status, Status as RecordingStatus};
-pub(crate) use reader::{complete, current, current_fighter, with_current, SampleLease};
+pub(crate) use reader::{complete, current_fighter, with_current, SampleLease};
 pub(crate) use reader::{
     damage_percent, facing, hitstop_remaining, is_damage_stop, is_stop, motion_frame, motion_kind,
     motion_rate, motion_end_frame, pos_x, pos_y, pos_z, scale, previous_status, situation_kind, speed_x, speed_y, status_kind,
@@ -85,7 +83,7 @@ pub(crate) fn configure_collisions(stride: u32) {
     COLLISION_STRIDE.store(u64::from(stride.max(1)), std::sync::atomic::Ordering::Release);
 }
 
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(crate) fn collision_stride() -> u64 {
     COLLISION_STRIDE.load(std::sync::atomic::Ordering::Acquire)
 }

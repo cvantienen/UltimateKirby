@@ -86,15 +86,30 @@ impl Reader {
                 (frame.callback == self.callback || self.tick.is_some() && frame.tick == self.tick)
                     && stage_id.is_some() && frame.sample.stage_id == stage_id
                     && frame.missing == missing && frame.sample.roster(now) == Some(ids)
-            }).map(|frame| frame.sample)
+            }).copied()
         });
-        let mut sample = match previous {
-            Some(mut sample) => {
-                for fighter in &mut sample.fighters {
-                    if fighter.as_ref().is_some_and(|f| !timing_matches(f)) { *fighter = None; }
+        let mut cacheable = local.is_none() || missing == 0;
+        let reusable = previous.and_then(|mut frame| {
+            for (id, fighter) in ids.iter().zip(&mut frame.sample.fighters) {
+                if id.is_none() { continue; }
+                if fighter.as_ref().is_none_or(|f| {
+                    !timing_matches(f) || frame.callback != self.callback
+                        && !f.has_combat_state() && !is_lifecycle_status(f.status)
+                }) {
+                    Self::clear();
+                    // A later poll can read a fresh, coherent roster on this tick.
+                    // Within a callback, never mix two observation times.
+                    if frame.callback != self.callback {
+                        return None;
+                    }
+                    cacheable = false;
+                    *fighter = None;
                 }
-                sample
             }
+            Some(frame.sample)
+        });
+        let mut sample = match reusable {
+            Some(sample) => sample,
             None => {
                 let mut sample = MatchSample::empty(now);
                 sample.stage_id = stage_id;
@@ -120,7 +135,7 @@ impl Reader {
             return None;
         }
         // A partial local-only view cannot supply a later whole-roster request.
-        if local.is_none() || missing == 0 {
+        if cacheable {
             RECENT.with(|slot| *slot.borrow_mut() = Some(Frame {
                 callback: self.callback, tick: self.tick, sample, missing,
             }));
@@ -282,7 +297,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         return Some(FighterSample::identity_only(f.id, f.kind, f.status));
     }
     Some(FighterSample {
-        reaction: f.reaction.filter(|v| v.is_finite() && *v >= 0.0),
+        reaction: f.reaction.filter(|&frames| native_states::valid_damage_reaction(frames)),
         ..f
     })
 }
@@ -316,10 +331,18 @@ pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
     if !f.has_combat_state() { return true; }
     game::motion_kind(object) == f.motion
         && game::motion_frame(object) == f.frame
+        && game::motion_rate(object) == f.rate
         && game::situation_kind(object) == f.situation
         && game::is_stop(object) == f.stopped
         && (!f.stopped || game::is_damage_stop(object) == f.damage_stop)
         && f.hitstop.is_none_or(|remaining| game::hitstop_remaining(object) == remaining)
+        && f.reaction.is_none_or(|remaining| {
+            game::work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)
+                == remaining
+        })
+        && f.shield_stun.is_none_or(|remaining| {
+            game::work_int(object, work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME) == remaining
+        })
         && f.additional.readiness.status_changing
             == Some(game::status_changing(object))
         && f.additional.readiness.next_status.is_none_or(|next| game::next_status_kind(object) == next)

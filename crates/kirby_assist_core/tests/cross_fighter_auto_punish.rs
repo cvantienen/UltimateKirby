@@ -408,6 +408,20 @@ fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured
 }
 
 #[test]
+fn up_special_availability_cannot_unlock_a_different_shield_response() {
+    use kirby_assist_core::fighters::native_states::{ESCAPE, ESCAPE_F, GUARD};
+    let rules = rules(&[("auto_roll", "up_b:1"), ("auto_spot_dodge", "jab:1")]);
+    let mut events = targets(ESCAPE_F, 5., 0.);
+    events[1] = targets(ESCAPE, 5., 0.)[0];
+    let shield = GameplayContext { status: GUARD, can_act: true, ..context() };
+    assert_eq!(simple_readiness(rules.simple_starts(), shield, &events, || false),
+        [true, false, false]);
+    let ordinary = GameplayContext { can_act: false, ..shield };
+    assert_eq!(simple_readiness(rules.simple_starts(), ordinary, &events, || true),
+        [false, true, false]);
+}
+
+#[test]
 fn moving_grounded_roll_reaction_starts_without_waiting_for_idle() {
     let rules = rules(&[("auto_roll", "down_smash:1")]);
     for status in [

@@ -13,6 +13,7 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(true) };
     static RECORDED_SAMPLES: Cell<u32> = const { Cell::new(0) };
     static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static REACTION_FRAMES: Cell<f32> = const { Cell::new(12.) };
     static INVALID_RESOURCES: Cell<bool> = const { Cell::new(false) };
     static POSITION_OVERRIDE: Cell<Option<[f32; 2]>> = const { Cell::new(None) };
     static OWNER_DRIFT: Cell<bool> = const { Cell::new(false) };
@@ -259,7 +260,12 @@ mod native {
         if INVALID_RESOURCES.with(|invalid| invalid.get()) && matches!(key, 0x6 | 0x8) {
             return f32::NAN;
         }
-        match key { 0x6 => 40., 0x8 => 50., _ => 12. }
+        match key {
+            0x6 => 40.,
+            0x8 => 50.,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME => REACTION_FRAMES.with(Cell::get),
+            _ => 12.,
+        }
     }
     pub unsafe fn work_int(_: *mut Object, key: i32) -> i32 {
         READS.with(|r| r.borrow_mut().push("work_int"));
@@ -405,6 +411,7 @@ fn reset() {
     });
     READS.with(|r| r.borrow_mut().clear());
     READY.with(|r| r.set(true));
+    REACTION_FRAMES.with(|frames| frames.set(12.));
     INVALID_RESOURCES.with(|invalid| invalid.set(false));
     POSITION_OVERRIDE.with(|position| position.set(None));
     ATTACK_MODE.with(|mode| mode.set(0));
@@ -1710,6 +1717,21 @@ fn recording_only_disconnect_and_post_delivery_details() {
 }
 
 #[test]
+fn reader_preserves_expired_recovery_and_rejects_countdown_drift_on_a_frozen_pose() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let frozen = read_fighter(2);
+    assert_eq!(frozen.reaction, Some(12.));
+    REACTION_FRAMES.with(|frames| frames.set(9.));
+    assert!(!unsafe { game_reader::reader::timing_matches(&frozen) });
+    for (remaining, expected) in [(9., Some(9.)), (-1., Some(-1.)), (-20., None), (f32::NAN, None)] {
+        REACTION_FRAMES.with(|frames| frames.set(remaining));
+        let sample = read_fighter(2);
+        assert_eq!(sample.reaction, expected);
+    }
+}
+
+#[test]
 fn recorder_rejects_motion_and_hitstop_drift_independently() {
     use game_reader::reader::timing_matches;
     let _guard = TEST_LOCK.lock().unwrap();
@@ -1719,6 +1741,9 @@ fn recorder_rejects_motion_and_hitstop_drift_independently() {
     unsafe {
         assert!(timing_matches(&moving));
         assert!(timing_matches(&frozen));
+        moving.rate = 0.5;
+        assert!(!timing_matches(&moving));
+        moving.rate = 1.;
         moving.frame += 1.;
         assert!(!timing_matches(&moving));
         assert!(timing_matches(&frozen));
@@ -1750,6 +1775,10 @@ fn recorder_and_assist_share_fighter_reads_with_and_without_a_verified_tick() {
         WORLD.with(|w| w.borrow_mut()[1].stopped = !base.fighters[1].unwrap().stopped);
         let (changed, _) = unsafe { reader.read(Some(0)) }.unwrap();
         assert!(changed.fighters[1].is_none());
+        let mut retry = game_reader::reader::Reader::new();
+        retry.tick = tick;
+        let (fresh, _) = unsafe { retry.read(Some(0)) }.unwrap();
+        assert_ne!(fresh.fighters[1].unwrap().stopped, base.fighters[1].unwrap().stopped);
     }
 }
 
@@ -1770,6 +1799,10 @@ fn later_callbacks_reuse_only_a_verified_current_tick() {
     let (recorded, repeated) = read(Some(77), None);
     assert_eq!(repeated, 0);
     assert_eq!(recorded.unwrap().0.local, game_reader::recording::NO_LOCAL_FIGHTER);
+    WORLD.with(|world| world.borrow_mut()[0].stopped = true);
+    let (changed, refreshed) = read(Some(77), Some(0));
+    assert_eq!(refreshed, 2);
+    assert!(changed.unwrap().0.fighters[0].unwrap().stopped);
     assert!(read(Some(78), None).0.is_none()); // Native counter remained at 77.
     assert_eq!(read(None, Some(0)).1, 2);
     assert_eq!(read(None, None).1, 2);

@@ -1,7 +1,7 @@
 //! Diagnostic collision capture, separate from scalar battle enrichment.
 use super::{
     capture_admitted, collecting_recording, native, observe_query, reader, unavailable_observation,
-    Key, Query, CACHE, OBSERVATIONS,
+    DetailCheckpoint, Key, Query,
 };
 use crate::game_reader::{battle_capture, recording, sampling::MatchSample};
 
@@ -35,11 +35,7 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
         if !capture_admitted(&sample, None, Some(fighter), Some(object)) {
             return;
         }
-        let epoch = CACHE.with(|cache| cache.borrow().epoch);
-        let (start, geometry_start, geometry_coverage) = OBSERVATIONS.with(|o| {
-            let o = o.borrow();
-            (o.len, o.geometry_len, o.geometry_coverage)
-        });
+        let checkpoint = DetailCheckpoint::begin();
         if recording::detail_due(sample.update, crate::game_reader::detail_stride()) {
             observe_query(
                 Key {
@@ -68,6 +64,14 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
         match crate::game_reader::hurtboxes::read(fighter.id) {
             Ok(snapshot) => {
                 super::geometry::record_hurtboxes(&snapshot, sample.update);
+                if let Some(battle) = fighter.additional.battle {
+                    let body = super::geometry::transform_body(object, &snapshot, battle.scale);
+                    if body == kirby_assist_core::shared::observations::projectile_geometry::Body::Unknown {
+                        unavailable_observation();
+                    }
+                } else {
+                    unavailable_observation();
+                }
                 if recording::detail_due(sample.update, crate::game_reader::detail_stride()) {
                     observe_query(
                         Key {
@@ -171,19 +175,9 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
                 unavailable_observation();
             }
         }
-        if !capture_admitted(&sample, None, Some(fighter), Some(object))
-            || !crate::game_reader::reader::timing_matches(fighter)
-            || CACHE.with(|cache| cache.borrow().epoch) != epoch
-        {
-            if CACHE.with(|cache| cache.borrow().epoch) == epoch {
-                OBSERVATIONS.with(|o| {
-                    let mut o = o.borrow_mut();
-                    o.len = start;
-                    o.geometry_len = geometry_start;
-                    o.geometry_coverage = geometry_coverage;
-                });
-                unavailable_observation();
-            }
+        let valid = capture_admitted(&sample, None, Some(fighter), Some(object))
+            && reader::timing_matches(fighter);
+        if !checkpoint.finish(valid) {
             return;
         }
     }

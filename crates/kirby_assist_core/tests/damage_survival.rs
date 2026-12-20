@@ -500,6 +500,24 @@ fn replay_escape_di_falls_back_to_survival_near_the_side_boundary() {
 }
 
 #[test]
+fn sdi_cannot_rearm_early_when_source_or_stage_data_disappears() {
+    let geometry = Some(([0.; 2], bounds()));
+    for missing_stage in [true, false] {
+        let mut sdi = SdiState::default();
+        let mut poll = |remaining, outward, stage| {
+            let hit = SdiContext { outward, ..sdi_context(remaining) };
+            sdi.sample_exclusive_with_previous(true, hit, stage, [0.; 2])
+        };
+        assert_eq!(poll(12, 1., geometry), Some([1., 0.]));
+        let lost = if missing_stage { poll(11, 1., None) } else { poll(11, 0., geometry) };
+        assert_eq!(lost, None);
+        assert_eq!(poll(10, 1., geometry), Some([0.; 2]));
+        assert_eq!(poll(9, 1., geometry), Some([0.; 2]));
+        assert_eq!(poll(8, 1., geometry), Some([1., 0.]));
+    }
+}
+
+#[test]
 fn replay_sdi_waits_for_a_mapped_neutral_even_after_skipped_hitstop() {
     let mut sdi = SdiState::default();
     let geometry = Some(([0., 0.], bounds()));
@@ -508,5 +526,80 @@ fn replay_sdi_waits_for_a_mapped_neutral_even_after_skipped_hitstop() {
     ] {
         let stick = sdi.sample_exclusive_with_previous(true, sdi_context(remaining), geometry, [previous, 0.]);
         assert_eq!(stick, Some([expected, 0.]));
+    }
+}
+
+#[test]
+fn delayed_sdi_hands_off_to_launch_di_without_an_empty_poll() {
+    let mut di = AutoDi::default();
+    let mut sdi = SdiState::default();
+    let flight = trajectory([0.; 2]);
+    for remaining in [8, 7, 6, 6, 5, 4, 3, 2, 1, 0] {
+        let hit = context([4., 1.], remaining);
+        let early = sdi.sample_exclusive(true, SdiContext {
+            input_delay: 5., ..sdi_context(remaining)
+        });
+        let launch = di.sample_launch(Settings::default(), hit, Some(flight), 5.);
+        assert_eq!(early.is_some(), remaining > 6);
+        assert_eq!(launch.is_some(), remaining <= 6);
+    }
+    for delay in [f32::NAN, -1., 13.] {
+        assert_eq!(di.sample_launch(Settings::default(), context([4., 1.], 1), Some(flight), delay), None);
+    }
+}
+
+#[path = "support/delay.rs"]
+mod delay;
+
+#[test]
+fn delayed_hitstop_hands_off_sdi_to_di_and_consumes_only_one_tech_edge() {
+    for link in delay::links() {
+        let delay = f32::from(link.delay);
+        let mut sdi = SdiState::default();
+        let mut di = AutoDi::default();
+        let mut tech = TechInput::default();
+        for (_, frame) in link.polls() {
+            let left = u64::from((link.delay + 8).saturating_sub(frame));
+            let early = sdi.sample_exclusive(
+                true,
+                SdiContext {
+                    input_delay: delay,
+                    ..sdi_context(left)
+                },
+            );
+            let launch = di.sample_launch(
+                Settings::default(),
+                context([4., 1.], left),
+                Some(trajectory([0.; 2])),
+                delay,
+            );
+            assert_eq!(early.is_some(), left > u64::from(link.arrival().max(3)));
+            assert_eq!(launch.is_some(), early.is_none());
+            let consumed = frame >= link.arrival();
+            let ctx = TechContext {
+                input_delay: delay,
+                frame: frame.into(),
+                contact_in: Some((delay + 1. - f32::from(frame)).max(0.)),
+                ..tech_context()
+            };
+            let out = tech.sample_with_native_delivery(
+                true,
+                true,
+                28,
+                ctx,
+                Some(40. - f32::from(frame)),
+                12,
+                consumed,
+            );
+            if frame == 0 {
+                assert!(out.press, "{link:?}");
+            }
+            if consumed {
+                assert!(!out.press, "{link:?} frame {frame}");
+            }
+            if out.press {
+                tech.mapped_press();
+            }
+        }
     }
 }

@@ -45,6 +45,7 @@ pub(super) fn context() -> GameplayContext {
         shield_threat: false,
         shield_hit: false,
         shield_attacker: None,
+        reaction_remaining: None,
         hit_confirmed: false,
         safe_ground: [true, true],
     }
@@ -559,9 +560,25 @@ fn ness_can_execute_first_neutral_recipe_without_other_ledge_entries() {
 #[test]
 fn replay_sticky_ledge_option_cannot_follow_damage_or_respawn() {
     use crate::fighters::native_states::status;
-    for status in [status::DAMAGE_FLY, status::DEAD, status::REBIRTH] {
+    for status in [
+        status::DAMAGE_FLY, status::DEAD, status::REBIRTH, status::CAPTURE_PULLED,
+        status::THROWN, status::CLIFF_ROBBED, -1,
+    ] {
         let mut e = enemy(status, false);
         e.previous_status = CLIFF_ESCAPE;
         assert_eq!(response_slot(e, true), None);
     }
+}
+
+#[test]
+fn an_observation_gap_cannot_transfer_an_anchor_to_another_fighter() {
+    let mut trap = LedgeTrap::default();
+    let hanging = Opponent { cliff_position: Some([20., 0.]), ..enemy(CLIFF_WAIT, false) };
+    trap.sample(input_settings(), 0, frame(0.), Some(hanging));
+    assert!(trap.anchor.is_some());
+    trap.sample(input_settings(), 1, frame(1.), None);
+    let other = Opponent { id: 3, cliff_position: None, ..hanging };
+    trap.sample(input_settings(), 2, frame(2.), Some(other));
+    assert_eq!(trap.anchor, None);
+    assert_eq!(trap.inward, 0.);
 }

@@ -84,9 +84,12 @@ pub(super) fn apply_manual_overlay(
     // Damage bindings may share a stick-only DI/SDI report. Never add a
     // button to a tech, mash, or another owner's controller packet.
     let mut output = request.output;
-    let jump = matches!(request.owner, None | Some(Owner::Safety))
-        && output.owned == 0 && output.requested == 0
-        && state.presentation.settings_menu.as_ref().is_some_and(|m| m.safety_jump_pressed());
+    let jump = match request.owner {
+        Some(Owner::Safety) => output.requested & MAPPER_X != 0,
+        None => output.owned == 0 && output.requested == 0
+            && state.presentation.settings_menu.as_ref().is_some_and(|m| m.safety_jump_pressed()),
+        _ => false,
+    };
     if jump {
         output.requested |= MAPPER_X;
         output.owned |= MAPPER_X;

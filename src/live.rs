@@ -148,7 +148,7 @@ use kirby_assist_core::live_input::{
     mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls,
 };
 use kirby_assist_core::manual_controls::{
-    turbo_movement_allowed, DashPivotAssist,
+    DashPivotAssist,
     ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
 };
 use crate::game_reader::controller_index;
@@ -594,7 +594,6 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     if live || recording {
         game::init_counter();
         game::scene::init();
-        #[cfg(feature = "diagnostic")]
         game::init_collision_readers();
     }
     if battle_ready {

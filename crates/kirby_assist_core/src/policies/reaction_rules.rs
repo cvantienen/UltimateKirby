@@ -421,6 +421,11 @@ impl Runtime {
         }
     }
 
+    /// A finished plan still owns its last output until the mapper sees it.
+    pub fn reserves_input(&self) -> bool {
+        self.output.owned != 0 || self.policy().is_some_and(Engine::committed)
+    }
+
     pub fn policy(&self) -> Option<&Engine> {
         self.engine.as_deref()
     }
@@ -433,6 +438,19 @@ impl Runtime {
 
     pub fn evaluate(&mut self, sample: impl FnOnce(&mut Option<Box<Engine>>) -> ControllerOutput) {
         self.output = sample(&mut self.engine);
+    }
+
+    /// Recheck the same observed event after a held physical button is released.
+    pub fn defer_initial_press(&mut self) -> bool {
+        let Some(engine) = self.engine.as_mut() else { return false };
+        if !engine.acquisition.is_some_and(|a| !a.delivered && a.pending.is_none())
+            || engine.up_b_delivery_started()
+        {
+            return false;
+        }
+        engine.suspend();
+        self.output = self.output.release_press();
+        true
     }
 
     /// Cross-feature grab preemption retains the engine's lazy allocation.

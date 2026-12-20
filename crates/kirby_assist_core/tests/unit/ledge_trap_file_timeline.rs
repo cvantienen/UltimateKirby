@@ -1481,6 +1481,42 @@ fn timeline_clock_gaps_invalid_data_damage_and_release_cancel_without_bursting()
     }
 }
 #[test]
+fn stationary_wait_checks_the_rate_of_the_opponent_clock() {
+    for (rate, expected) in [(0.25, MAPPER_B), (2., 0)] {
+        let mut tape = timeline("wait:8,b:1");
+        let mut target = moving_enemy(0.);
+        target.motion.as_mut().unwrap().rate = 0.25;
+        tape.sample(AssistSettings::default(), ctx(0.), Some(target), None, 1.);
+        let motion = target.motion.as_mut().unwrap();
+        motion.frame = 2.;
+        motion.rate = rate;
+        let out = tape.sample(AssistSettings::default(), ctx(0.), Some(target), None, 1.);
+        assert_eq!(out.requested, expected);
+        if expected == 0 {
+            assert_eq!(tape.completion_reason(), Some("native_clock_gap"));
+        }
+    }
+}
+
+#[test]
+fn skipped_polls_before_an_edge_keep_the_original_deadline() {
+    let mut seq = sequence("a:2,wait:4,b:1");
+    seq.start_delay = 6;
+    let mut tape = Timeline::new(seq, moving_enemy(0.));
+    for (frame, expected) in [(0., 0), (2., 0), (4., MAPPER_A), (4., MAPPER_A),
+        (6., 0), (8., 0), (10., MAPPER_B), (11., 0)] {
+        let c = GameplayContext { sequence_input_delay: 2., ..ctx(frame) };
+        assert_eq!(sample(&mut tape, c).requested, expected, "frame {frame}");
+    }
+    assert_eq!(tape.completion_reason(), Some("completed"));
+
+    let mut late = Timeline::new(seq, moving_enemy(0.));
+    sample(&mut late, ctx(0.));
+    assert_eq!(sample(&mut late, ctx(7.)).requested, 0);
+    assert_eq!(late.completion_reason(), Some("native_clock_gap"));
+}
+
+#[test]
 fn sequence_queue_compensation_preserves_holds_and_release_gaps() {
     for delay in [0.0, 2.0, 20.0] {
         let mut s = sequence("side_special:2,wait:2,side_special:2");
@@ -1776,4 +1812,23 @@ fn explicit_saved_ledge_directions_do_not_fall_back_to_opponent() {
             .stick,
         Some([0.25, 0.0])
     );
+}
+
+#[test]
+fn confirmed_up_b_drift_keeps_the_original_deadline_and_rejects_late_inputs() {
+    for (frame, expected) in [(3., 0), (4., MAPPER_A), (5., 0)] {
+        let mut tape = timeline("up_b:1,drift:opponent:1:4,a:1");
+        let enemy = moving_enemy(0.);
+        let poll = |tape: &mut Timeline, frame| {
+            tape.sample(AssistSettings::default(), ctx(frame), Some(enemy), None, 0.)
+        };
+        tape.confirm_initial_up_b(ctx(0.), enemy);
+        assert_eq!(poll(&mut tape, 0.).stick, Some([1., 0.]));
+        assert_eq!(poll(&mut tape, frame).requested, expected);
+        if frame == 3. {
+            assert_eq!(poll(&mut tape, 4.).requested, MAPPER_A);
+        } else if frame == 5. {
+            assert_eq!(tape.completion_reason(), Some("native_clock_gap"));
+        }
+    }
 }

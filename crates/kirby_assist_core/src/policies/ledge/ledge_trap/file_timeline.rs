@@ -57,6 +57,7 @@ pub struct Timeline {
     manual_epoch: u64,
     shield_handoff: bool,
     continuous_progress: bool,
+    up_b_confirmed: bool,
     airborne_recovery: bool,
     grounded_automatic_actions: bool,
     automatic_ground_steps: u32,
@@ -155,9 +156,8 @@ impl Timeline {
         self.grounded_automatic_actions = false;
         self.automatic_ground_steps = 0;
     }
-    /// Auto react retains delivered holds across a short observation gap. At
-    /// a crossed boundary, start the next input now with its full frame budget.
-    /// Never burst unseen actions to catch up; ordinary ledge tapes stay strict.
+    /// Ledge responses can finish a delivered hold after a short gap.
+    /// Start the next input on this poll with its full frame budget.
     pub fn allow_continuous_progress(&mut self) {
         self.continuous_progress = true;
     }
@@ -167,6 +167,7 @@ impl Timeline {
         self.clock
             .advance_pause(ctx, Some(enemy), self.sequence.timeout);
         self.goto(1, self.clock.elapsed());
+        self.up_b_confirmed = true;
         self.timing_initialized = true;
         self.done = false;
         self.output = ControllerOutput::default();
@@ -188,6 +189,7 @@ impl Timeline {
             manual_epoch: 0,
             shield_handoff: false,
             continuous_progress: false,
+            up_b_confirmed: false,
             airborne_recovery: false,
             grounded_automatic_actions: false,
             automatic_ground_steps: 0,
@@ -418,24 +420,14 @@ impl Timeline {
             return Some(self.release("native_grab_handoff"));
         }
         // Damage/capture already ended this tape. Return control now.
-        let recovery = self.airborne_recovery
-            && ctx.can_air_attack
+        self.airborne_recovery &= ctx.can_air_attack
             && crate::fighters::native_states::airborne_damage_input(
-                ctx.status,
-                ctx.situation,
-                Some(0.),
+                ctx.status, ctx.situation, ctx.reaction_remaining,
             );
         if crate::fighters::native_states::fighter_sequence_interrupted(fighter_kind, ctx.status)
-            && !recovery
+            && !self.airborne_recovery
         {
             return Some(self.release("scope_end_or_damage"));
-        }
-        if !crate::fighters::native_states::airborne_damage_input(
-            ctx.status,
-            ctx.situation,
-            Some(0.),
-        ) {
-            self.airborne_recovery = false;
         }
         if !ctx.gameplay || !ctx.held {
             return Some(self.release("scope_end_or_damage"));
@@ -476,17 +468,29 @@ impl Timeline {
     /// Whether the current step can absorb a native-clock jump of more than one
     /// frame between observations.
     fn gap_tolerated(&mut self, before: f32, now: f32) -> bool {
+        let stable_rate = self.clock.stable_rate();
+        // No scheduled edge was missed while waiting for the first input.
+        // Landing exactly on its deadline must emit it on this poll.
+        let start = f32::from(self.sequence.start_delay);
+        if stable_rate && before < start && now <= start {
+            return true;
+        }
         let current = self.current();
         let hold_end = |frames: u8, start: f32| start + f32::from(frames);
-        // A gap entirely inside an already-held input needs no new edge: the
-        // game-visible button stays down. Never catch up across its release,
-        // start delay, or another action; missed taps still abort, never burst.
-        let inside_hold = self.entered
+        // Constant reports, including neutral waits, have no internal edges.
+        // A strict tape must still abort if the next edge is already past.
+        let inside_hold = stable_rate && self.entered
             && matches!(
                 current,
-                Some(Action::Input { buttons, frames, .. } | Action::OpponentInput { buttons, frames, .. } | Action::Controller { buttons, frames, .. })
-                    if buttons != 0 && now < hold_end(frames, self.step_start)
+                Some(Action::Input { frames, .. } | Action::OpponentInput { frames, .. }
+                    | Action::Controller { frames, .. } | Action::Wait(frames))
+                    if now <= hold_end(frames, self.step_start)
             );
+        // Native startup ended the B press. A gap wholly inside the
+        // following drift has no button boundary to replay or reschedule.
+        let inside_confirmed_drift = self.up_b_confirmed && stable_rate && self.entered
+            && matches!(current, Some(Action::Drift { frames, .. })
+                if now <= hold_end(frames, self.step_start));
         let inside_continuous = self.continuous_progress
             && self.entered
             && matches!(
@@ -523,7 +527,8 @@ impl Timeline {
         // current native facts after a short gap; a successful check starts the
         // next action NOW, with its entire configured duration intact.
         let waiting_predicate = self.entered && current.is_some_and(is_waiting_predicate);
-        inside_hold || inside_continuous || resume_boundary || waiting_handoff || waiting_predicate
+        inside_hold || inside_confirmed_drift || inside_continuous
+            || resume_boundary || waiting_handoff || waiting_predicate
     }
     // A hit confirmed by the deadline stays valid through hitstop and shield stun.
     fn observe_block(&mut self, status: i32, elapsed: f32, limit: u8) {

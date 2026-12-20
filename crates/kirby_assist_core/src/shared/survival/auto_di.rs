@@ -449,13 +449,30 @@ impl AutoDi {
         c: Context,
         trajectory: Option<Trajectory>,
     ) -> Option<[f32; 2]> {
-        self.sample_exclusive(settings, c);
-        if !settings.enabled
-            || !c.damage_stop
-            || c.remaining > LAUNCH_DI_FRAMES
+        self.sample_launch(settings, c, trajectory, 0.)
+    }
+
+    /// Use the same hitstop boundary as SDI. Skip the fallback direction
+    /// search when the live response requires a validated trajectory.
+    pub fn sample_launch(
+        &mut self,
+        settings: Settings,
+        c: Context,
+        trajectory: Option<Trajectory>,
+        input_delay: f32,
+    ) -> Option<[f32; 2]> {
+        if !settings.enabled || !c.damage_stop
+            || super::launch_di_window(input_delay).is_none_or(|window| c.remaining > window)
         {
+            *self = Self::default();
             return None;
         }
+        if is_new_hit(self.last, c.object, c.remaining) {
+            *self = Self::default();
+        }
+        self.last = Some((c.object, c.remaining));
+        self.manual = false;
+        self.key = None;
         let Some(trajectory) = trajectory.filter(|t| t.valid()) else {
             *self = Self::default();
             return None;

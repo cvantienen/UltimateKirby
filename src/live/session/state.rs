@@ -240,7 +240,6 @@ impl State {
     pub(super) fn spacing_allowed(&self) -> bool {
         let modes = self.held_modes();
         modes.spacing_active && !modes.automatic_suspended
-            && !self.survival.autopilot_guarding
             && !self.combat.grab_handoff.pending()
             && !self.survival.oos.policy().grab_delivery_pending()
             && self.delivery.action_owner.allows(Owner::Spacing)
@@ -336,7 +335,11 @@ impl State {
             if let Some(menu) = preview {
                 menu.finish_preview();
             }
-            self.survival.guard_hold = None;
+            // An idle poll can be waiting for CONT_GUARD_ON. Keep its
+            // bounded threat history until a competing action takes over.
+            if winning_owner.is_some() {
+                self.survival.guard_hold = None;
+            }
         }
         if !cleanup_plan.keep_out_of_shield
             && (self.survival.oos.output().owned != 0 || self.survival.oos.policy().target().is_some())

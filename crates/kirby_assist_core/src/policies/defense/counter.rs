@@ -368,11 +368,8 @@ pub fn incoming_contact_with_air(
     if !config.valid() || !remaining.is_finite() || remaining < 0. {
         return None;
     }
-    crate::shared::observations::projectile_geometry::swept_capsule_with_air(
-        hitbox,
-        [origin[0] - config.half_width, origin[1], origin[2] - config.half_depth],
-        [origin[0] + config.half_width, origin[1] + config.height, origin[2] + config.half_depth],
-        velocity,
+    crate::shared::observations::projectile_geometry::body_contact(
+        hitbox, origin, velocity, [config.half_width, config.height, config.half_depth],
         remaining.min(config.horizon()),
         air,
     )

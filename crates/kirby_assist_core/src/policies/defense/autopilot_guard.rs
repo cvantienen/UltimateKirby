@@ -1,46 +1,56 @@
-//! Small geometric warning envelope, not native hitbox/hurtbox collision data.
-//! Only use this for a fighter with an active or verified imminent attack.
+//! Live hitbox sweeps and bounded startup estimates for defensive inputs.
 
 use crate::shared::observations::trajectory::Motion;
 
-/// Incoming evidence is not proof of native collision. Observed hitboxes still
-/// use an estimated defender body; warnings never supply contact timing.
+/// Contact predictions are estimates. Proximity warnings alone never start guard.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum IncomingAssessment {
     Clear,
     ObservedGeometry { source: Option<u32>, time: Option<f32>, hit: bool },
+    PredictedStrike { source: u32, time: f32 },
     CatalogEstimate { source: Option<u32>, time: Option<f32> },
     WarningOnly { source: Option<u32>, requires_guard: bool },
 }
 
 impl IncomingAssessment {
-    /// Measured contacts outrank warnings; among contacts retain the earliest.
+    /// Prefer the earliest credible contact, breaking ties with measured geometry.
     pub fn merge(self, candidate: Self) -> Self {
         let rank = |value: Self| match value {
             Self::ObservedGeometry { time: Some(time), hit: true, .. }
-                if time.is_finite() && time >= 0. => (4, -time),
+                if time.is_finite() && time >= 0. => (4, -time, true),
+            Self::PredictedStrike { time, .. }
+                if time.is_finite() && time >= 0. => (4, -time, false),
             Self::CatalogEstimate { time: Some(time), .. }
-                if time.is_finite() && time >= 0. => (3, -time),
-            value if value.requires_guard() => (2, 0.),
-            Self::ObservedGeometry { .. } => (1, 0.),
-            _ => (0, 0.),
+                if time.is_finite() && time >= 0. => (3, -time, false),
+            value if value.requires_guard() => (2, 0., false),
+            Self::ObservedGeometry { .. } => (1, 0., false),
+            _ => (0, 0., false),
         };
         if rank(candidate) > rank(self) { candidate } else { self }
     }
 
-    /// A catalog window only places two fighter roots near each other.
-    /// Require a measured hitbox sweep before pressing or renewing shield.
+    /// Allow one extra poll for delivery. Root proximity alone never starts guard.
     pub fn imminent(self, delay: f32) -> bool {
-        (0.0..=12.).contains(&delay)
+        let time = match self {
+            Self::ObservedGeometry { hit: true, time: Some(time), .. }
+            | Self::PredictedStrike { time, .. } => time,
+            _ => return false,
+        };
+        (0.0..=12.).contains(&delay) && (0.0..=delay + 4.).contains(&time)
+    }
+
+    /// Only measured contacts can trigger a timed response.
+    pub fn contact_within(self, delay: f32, lead: f32) -> bool {
+        (0.0..=12.).contains(&delay) && (0.0..=120.).contains(&lead)
             && matches!(self, Self::ObservedGeometry { hit: true, time: Some(t), .. }
-                if (0.0..=delay + 3.).contains(&t))
+                if (0.0..=delay + lead).contains(&t))
     }
 
     pub const fn requires_guard(self) -> bool {
         match self {
             Self::Clear => false,
             Self::ObservedGeometry { hit, .. } => hit,
-            Self::CatalogEstimate { .. } => true,
+            Self::PredictedStrike { .. } | Self::CatalogEstimate { .. } => true,
             Self::WarningOnly { requires_guard, .. } => requires_guard,
         }
     }
@@ -48,6 +58,7 @@ impl IncomingAssessment {
     pub const fn source(self) -> Option<u32> {
         match self {
             Self::Clear => None,
+            Self::PredictedStrike { source, .. } => Some(source),
             Self::ObservedGeometry { source, .. }
             | Self::CatalogEstimate { source, .. }
             | Self::WarningOnly { source, .. } => source,
@@ -59,7 +70,7 @@ impl IncomingAssessment {
         match self {
             Self::ObservedGeometry { time: Some(time), hit: true, .. } =>
                 ContactEstimate::new(time, ContactConfidence::ObservedGeometry),
-            Self::CatalogEstimate { time: Some(time), .. } =>
+            Self::PredictedStrike { time, .. } | Self::CatalogEstimate { time: Some(time), .. } =>
                 ContactEstimate::new(time, ContactConfidence::Estimated),
             _ => None,
         }
@@ -89,6 +100,16 @@ pub struct Envelope {
     pub forecast: f32,
 }
 impl Envelope {
+    pub fn fallback_bounds(self, origin: [f32; 3], scale: f32)
+        -> Option<crate::shared::observations::projectile_geometry::BodyBounds>
+    {
+        if !origin.iter().all(|v| v.is_finite()) { return None; }
+        let size = self.scaled_body(scale)?;
+        Some(crate::shared::observations::projectile_geometry::BodyBounds {
+            origin, dimensions: [size.half_width, size.height, size.half_depth],
+        })
+    }
+
     /// Scale only the estimated body; scan distances and forecast stay in world units.
     pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
         [self.half_width, self.height, self.half_depth] =
@@ -156,6 +177,57 @@ fn warning_bounds(e: Envelope) -> [[f32; 2]; 2] {
     [[-e.warning_x, e.warning_x], [-e.warning_y, e.warning_y]]
 }
 
+/// Catalog timing is actionable only before startup ends and within plausible reach.
+#[derive(Clone, Copy)]
+pub struct Strike {
+    pub kind: i32,
+    pub status: i32,
+    pub motion: u64,
+    pub frame: f32,
+    pub rate: f32,
+    pub facing: f32,
+    pub scale: f32,
+    pub z: f32,
+    pub movement: Motion,
+}
+
+impl Strike {
+    /// Sweep across the active interval. A moving strike can enter reach after
+    /// its first active frame or pass the defender before it starts.
+    pub fn contact(
+        self, player: Motion, body: crate::shared::observations::projectile_geometry::BodyBounds,
+        forecast: f32,
+    ) -> Option<f32> {
+        use crate::fighters::{fighter_data, native_states::status};
+        use crate::shared::timing::motion_hash;
+        let Self { kind, status, motion, frame, rate, facing, scale, z, movement } = self;
+        if !matches!(status, status::ATTACK..=status::ATTACK_LW3 | status::ATTACK_S4
+            | status::ATTACK_HI4 | status::ATTACK_LW4 | status::ATTACK_AIR)
+            || !(0.01..=10.).contains(&scale) || !crate::fighters::valid_facing(facing)
+            || !body.dimensions.iter().all(|n| n.is_finite() && *n > 0.)
+        {
+            return None;
+        }
+        let [width, height, depth] = body.dimensions;
+        if !((z - body.origin[2]).abs() <= depth + width) { return None; }
+        let reach = fighter_data::spacing_reach(kind, status, false) * scale;
+        let direction = match status {
+            status::ATTACK_HI3 | status::ATTACK_HI4 | status::ATTACK_LW4 => 0.,
+            status::ATTACK_AIR if motion == motion_hash("attack_air_b") => -facing,
+            status::ATTACK_AIR if motion != motion_hash("attack_air_f") => 0.,
+            _ => facing,
+        };
+        let horizontal = if direction > 0. { [-width, reach] }
+            else if direction < 0. { [-reach, width] }
+            else { [-reach, reach] };
+        let defender = Motion { position: [body.origin[0], body.origin[1]], ..player };
+        let bounds = [horizontal, [-height - 4. * scale, 4. * scale]];
+        let attack = fighter_data::fighter(kind)?.move_for_motion(motion)?;
+        if !attack.active.iter().all(|span| frame < f32::from(span.first)) { return None; }
+        window_contact(movement, defender, attack, frame, rate, forecast, bounds)
+    }
+}
+
 /// Root-space startup evidence must overlap proximity and an active window at
 /// the same time; proximity during startup alone is not incoming contact.
 pub fn referenced_attack_approaches(
@@ -181,15 +253,20 @@ pub fn startup_contact(
     own: Motion, enemy: Motion, kind: i32, motion: u64,
     frame: f32, rate: f32, e: Envelope,
 ) -> Option<f32> {
+    let attack = crate::fighters::fighter_data::fighter(kind)?.move_for_motion(motion)?;
+    window_contact(own, enemy, attack, frame, rate, e.forecast, warning_bounds(e))
+}
+
+fn window_contact(
+    own: Motion, enemy: Motion, attack: &crate::fighters::fighter_data::MoveData,
+    frame: f32, rate: f32, forecast: f32, bounds: [[f32; 2]; 2],
+) -> Option<f32> {
     if !frame.is_finite() || frame < 0. || !rate.is_finite() || rate <= 0.
-        || !e.forecast.is_finite() { return None; }
-    let attack = crate::fighters::fighter_data::fighter(kind)?
-        .move_for_motion(motion)?;
-    if !attack.has_damage_data() { return None; }
+        || !forecast.is_finite() || !attack.has_damage_data() { return None; }
     attack.active.iter().filter_map(|active| {
         let start = ((f32::from(active.first) - frame) / rate).max(0.);
         let end = (f32::from(active.last) + 1. - frame) / rate;
-        own.entry(enemy, warning_bounds(e), start, end.min(e.forecast))
+        own.entry(enemy, bounds, start, end.min(forecast))
             .filter(|time| *time < end)
     }).min_by(f32::total_cmp)
 }
@@ -284,40 +361,8 @@ pub fn active_hitbox_contact_with_air(
     e: Envelope,
     air: [Option<crate::shared::observations::gameplay::AirPhysics>; 2],
 ) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
-    if !position
-        .iter()
-        .chain(velocity.iter())
-        .chain(h.start.iter())
-        .chain(h.end.iter())
-        .chain(h.velocity.iter())
-        .chain([&h.radius])
-        .all(|x| x.is_finite())
-        || !(0.0..=100.0).contains(&h.radius)
-        || h.radius == 0.0
-    {
-        return None;
-    }
-    if ![e.half_width, e.height, e.half_depth]
-        .iter()
-        .all(|v| v.is_finite() && *v > 0.)
-    {
-        return None;
-    }
-    crate::shared::observations::projectile_geometry::swept_capsule_with_air(
-        h,
-        [
-            position[0] - e.half_width,
-            position[1],
-            position[2] - e.half_depth,
-        ],
-        [
-            position[0] + e.half_width,
-            position[1] + e.height,
-            position[2] + e.half_depth,
-        ],
-        velocity,
-        e.forecast,
-        air,
+    crate::shared::observations::projectile_geometry::body_contact(
+        h, position, velocity, [e.half_width, e.height, e.half_depth], e.forecast, air,
     ).and_then(|time| crate::shared::observations::gameplay::ContactEstimate::new(
         time, crate::shared::observations::gameplay::ContactConfidence::ObservedGeometry,
     ))

@@ -1,4 +1,4 @@
-//! Diagnostic active-item indexing through native ItemManager exports.
+//! Guarded active-item indexing through native ItemManager exports.
 //! This enumerates items only, not every weapon or stage object.
 use super::{memory, native};
 use std::sync::OnceLock;

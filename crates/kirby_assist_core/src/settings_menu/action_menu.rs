@@ -185,7 +185,8 @@ impl MenuSelection {
         }
     }
 
-    fn close_toolbar(&mut self) {
+    pub(in crate::settings_menu) fn close_toolbar(&mut self) {
+        self.select_pending = false;
         self.dropdown = None;
         self.menu_action_cursor = None;
         self.hold.reset();
@@ -199,8 +200,7 @@ impl MenuSelection {
         }
         if shoulders != 0 {
             if shoulders.count_ones() == 1 && s.pressed & shoulders != 0 {
-                let index = cycle(Self::page_position(self.current_page()), Self::PAGE_ORDER.len(), shoulders == MAPPER_ZR);
-                self.open_category(Self::PAGE_ORDER[index]);
+                self.open_category(Self::adjacent_page(self.current_page(), shoulders == MAPPER_ZR));
             }
             return Some(s.consume(MAPPER_L | MAPPER_ZL | MAPPER_ZR));
         }
@@ -211,7 +211,6 @@ impl MenuSelection {
             }
             return Some(s.consume(MAPPER_L));
         }
-        let forward = matches!(s.pad, DPAD_RIGHT | DPAD_DOWN);
         if let Some(cursor) = self.menu_action_cursor {
             let vertical = matches!(s.pad, DPAD_UP | DPAD_DOWN);
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
@@ -226,8 +225,8 @@ impl MenuSelection {
                     Some(name) => self.activate_menu_action(presets, s, name),
                 }
             } else if vertical && (s.pad_pressed() || repeat) {
-                self.menu_action_cursor = Some(cycle(cursor, self.action_count(), forward));
-            } else if s.pad_pressed() && s.pad & DPAD_SIDES != 0 {
+                self.menu_action_cursor = Some(cycle(cursor, self.action_count(), s.pad == DPAD_DOWN));
+            } else if s.pad_pressed() && matches!(s.pad, DPAD_LEFT | DPAD_RIGHT) {
                 self.close_toolbar();
             } else {
                 return Some(s.consume(MAPPER_L));
@@ -336,19 +335,10 @@ impl MenuSelection {
             return;
         }
         if self.recipe_editing && !self.managing() && !self.editor.as_ref().is_some_and(|e| e.command_active()) {
-            if action == "Steps" {
-                if let Some(slot) = self.row.slot() {
-                    if let Some(editor) = self.editor.as_mut() {
-                        editor.focus_steps((slot as usize, self.choices[slot as usize]));
-                    }
-                }
-                return;
-            }
-            if action == "Sequence settings" {
-                if let Some(slot) = self.row.slot() {
-                    if let Some(editor) = self.editor.as_mut() {
-                        editor.focus_settings((slot as usize, self.choices[slot as usize]));
-                    }
+            if matches!(action, "Steps" | "Sequence settings") {
+                if let (Some(slot), Some(editor)) = (self.row.slot(), self.editor.as_mut()) {
+                    let key = (slot as usize, self.choices[slot as usize]);
+                    if action == "Steps" { editor.focus_steps(key); } else { editor.focus_settings(key); }
                 }
                 return;
             }

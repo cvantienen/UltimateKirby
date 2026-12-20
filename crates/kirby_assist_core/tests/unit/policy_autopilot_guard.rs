@@ -100,3 +100,35 @@ fn shield_startup_tracks_both_fall_curves_and_prefers_observed_hits() {
     assert_eq!(later.merge(sooner), sooner);
     assert_eq!(sooner.merge(observed), observed);
 }
+
+#[test]
+fn guard_uses_earliest_credible_source_and_prefers_geometry_on_ties() {
+    use IncomingAssessment::*;
+    let startup = PredictedStrike { source: 2, time: 5. };
+    let measured = |time| ObservedGeometry { source: Some(3), time: Some(time), hit: true };
+    assert_eq!(measured(8.).merge(startup), startup);
+    assert_eq!(startup.merge(measured(5.)), measured(5.));
+    assert!(!startup.imminent(0.));
+    assert!(startup.imminent(1.));
+    assert!(measured(5.).imminent(1.));
+    assert!(!measured(5.1).imminent(1.));
+}
+
+#[test]
+fn moving_strike_can_enter_reach_midway_through_its_active_window() {
+    use crate::fighters::{fighter_data, native_states::status};
+    use crate::shared::observations::projectile_geometry::BodyBounds;
+    let kind = 6;
+    let reach = fighter_data::spacing_reach(kind, status::ATTACK_LW3, false);
+    let player = Motion { position: [0.; 2], velocity: [0.; 2], air: None };
+    let body = BodyBounds { origin: [0.; 3], dimensions: [3., 12., 3.] };
+    let strike = Strike {
+        kind, status: status::ATTACK_LW3, motion: crate::shared::timing::motion_hash("attack_lw3"),
+        frame: 1., rate: 1., facing: 1., scale: 1., z: 0.,
+        movement: Motion { position: [-reach - 3.5, 0.], velocity: [1., 0.], ..player },
+    };
+    assert!((strike.contact(player, body, 5.).unwrap() - 3.5).abs() < 0.001);
+    assert_eq!(strike.contact(player, body, 3.), None);
+    assert_eq!(Strike { facing: -1., ..strike }.contact(player, body, 5.), None);
+    assert_eq!(Strike { frame: 4., ..strike }.contact(player, body, 5.), None);
+}

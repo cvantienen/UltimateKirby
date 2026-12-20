@@ -184,12 +184,12 @@ fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_ava
         for index in [CROUCH_RANGE, CROUCH_HEIGHT] {
             assert_eq!(Tuning::visible(kind, index), Mode::IdleCrouch.supports(kind));
         }
-        for index in COUNTER_STARTUP..=COUNTER_HALF_DEPTH {
+        for index in COUNTER_STARTUP..=COUNTER_MARGIN {
             assert_eq!(Tuning::visible(kind, index), crate::fighters::lucina::supports(kind));
         }
         assert_eq!(Tuning::visible(kind, COUNTER_AIM_AFTER_ACTIVATION),
             crate::fighters::lucina::supports(kind));
-        for index in REFLECT_DEFAULT..=REFLECT_HALF_DEPTH {
+        for index in REFLECT_DEFAULT..=REFLECT_MAX_HOLD {
             assert_eq!(Tuning::visible(kind, index), crate::fighters::game_and_watch::supports(kind));
         }
         for index in [GRAB_RANGE, SHIELD_FORECAST, TECH_HALF_WIDTH,

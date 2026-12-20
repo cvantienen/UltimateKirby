@@ -200,11 +200,13 @@ fn reaction_shield_retention_requires_a_grounded_observation() {
 fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit() {
     use crate::fighters::native_states::situation;
     use crate::fighters::native_states::status;
-    for (actions, ground_only, accepted) in [
-        ("nair:3", false, true),
-        ("up_b:3", false, false),
-        ("grab:1", false, false),
-        ("nair:3", true, false),
+    for (actions, ground_only, reaction_remaining, accepted) in [
+        ("nair:3", false, Some(9.), true),
+        ("nair:3", false, Some(10.), false),
+        ("nair:3", false, None, false),
+        ("up_b:3", false, Some(0.), false),
+        ("grab:1", false, Some(0.), false),
+        ("nair:3", true, Some(0.), false),
     ] {
         let mut seq = sequence("auto_roll:20:12", actions);
         seq.ground_only = ground_only;
@@ -214,6 +216,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
             status: status::DAMAGE_FALL,
             situation: situation::AIR,
             can_air_attack: true,
+            reaction_remaining,
             air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.08, 2.),
             ..context(0.)
         };
@@ -240,7 +243,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
         assert_eq!(
             out.requested & (MAPPER_A | MAPPER_B) != 0,
             accepted,
-            "{actions}, ground_only {ground_only}"
+            "{actions}, ground_only {ground_only}, recovery {reaction_remaining:?}"
         );
         let stunned = GameplayContext {
             can_air_attack: false,
@@ -623,4 +626,28 @@ fn timed_reaction_range_requires_air_kinetics_for_either_actor() {
     assert!(!contact.projected_range(&air, enemy, 20., 20., 0.));
     assert!(contact.projected_range(&GameplayContext { air_physics: Some(physics), ..air },
         enemy, 20., 20., 0.));
+}
+
+#[test]
+fn held_attack_releases_before_an_undelivered_one_frame_roll_read() {
+    for (action, button) in [("jab:1", MAPPER_A), ("up_b:1,jab:4", MAPPER_B)] {
+        let rules = resolved(sequence("auto_roll:20:12", action));
+        let mut runtime = super::Runtime::new();
+        let observe = |runtime: &mut super::Runtime, frame| {
+            let c = GameplayContext { can_act: true, ..context(frame) };
+            runtime.evaluate(|engine| sample(engine.get_or_insert_with(Box::default),
+                &rules, c, target(frame, 5.)));
+        };
+        observe(&mut runtime, 0.);
+        assert_ne!(runtime.output().requested & button, 0);
+        assert!(runtime.defer_initial_press());
+        assert_eq!(runtime.output().requested, 0);
+        assert!(runtime.policy_mut().unwrap().prepare_delivery(0).is_none());
+        observe(&mut runtime, 1.);
+        assert_ne!(runtime.output().requested & button, 0);
+        let engine = runtime.policy_mut().unwrap();
+        let generation = engine.prepare_delivery(1).unwrap();
+        engine.acknowledge_delivery(generation, 1, true);
+        assert!(!runtime.defer_initial_press());
+    }
 }

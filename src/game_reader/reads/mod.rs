@@ -96,7 +96,7 @@ pub(super) use threats::incoming_fighter_assessment;
 #[cfg(test)]
 pub(super) use threats::incoming_fighter_attack;
 mod roster;
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(crate) use roster::roster_diagnostics;
 pub(crate) use roster::{human_fighter, roster_with_missing_entries, valid_local_route};
 

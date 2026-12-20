@@ -52,11 +52,26 @@ pub mod action_owner {
     pub fn exclusive_output(
         owner: Option<Owner>,
         committed: bool,
+        output: ControllerOutput,
+    ) -> ControllerOutput {
+        winning_output(owner.filter(|o| committed && o.exclusive()), false, output)
+    }
+
+    /// Ownership of a single delivered report is independent of whether the
+    /// policy reserves later polls. Never mask the system or pause buttons.
+    pub fn winning_output(
+        winner: Option<Owner>,
+        held_turbo: bool,
         mut output: ControllerOutput,
     ) -> ControllerOutput {
-        if committed && owner.is_some_and(Owner::exclusive) {
+        let takeover = match winner {
+            None | Some(Owner::Posture) => false,
+            Some(Owner::Turbo) => held_turbo,
+            Some(_) => true,
+        };
+        if takeover {
             output.owned |= crate::policies::ledge_trap::SEQUENCE_BUTTONS;
-            output.stick = Some(output.stick.unwrap_or([0.; 2]));
+            output.stick.get_or_insert([0.; 2]);
         }
         output
     }
@@ -144,6 +159,16 @@ pub mod action_owner {
         pub committed: bool,
     }
     impl Intent {
+        // Once the threat clears, a passive shield tail yields to a new
+        // response. Keep its real owner for packet selection and feedback.
+        fn priority_owner(&self, incoming: bool) -> Owner {
+            if self.owner == Owner::OutOfShield && !self.committed && !incoming {
+                Owner::Defense
+            } else {
+                self.owner
+            }
+        }
+
         /// The final neutral release still belongs to the sequence, even after its
         /// interpreter has finished. Repeated mapper polls must deliver that release
         /// before a competing owner can take over on the next observation.
@@ -377,9 +402,17 @@ pub mod action_owner {
             let mut eligible = 0u16;
             let winning_intent = intents
                 .iter()
-                .filter(|intent| intent.present && self.allows(intent.owner))
-                .inspect(|intent| eligible |= 1 << intent.owner as u8)
-                .max_by_key(|intent| self.modes.selection_priority(intent.owner));
+                .filter(|intent| intent.present)
+                .filter_map(|intent| {
+                    let priority = intent.priority_owner(self.modes.guard_threat);
+                    if !self.allows(intent.owner) || (priority != intent.owner && !self.allows(priority)) {
+                        return None;
+                    }
+                    eligible |= 1 << intent.owner as u8;
+                    Some((intent, self.modes.selection_priority(priority)))
+                })
+                .max_by_key(|(intent, priority)| (*priority, intent.owner == Owner::Defense))
+                .map(|(intent, _)| intent);
             let committed_owner = winning_intent
                 .filter(|intent| intent.committed)
                 .map(|intent| intent.owner);

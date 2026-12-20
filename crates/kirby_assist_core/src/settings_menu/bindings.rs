@@ -8,7 +8,6 @@ use crate::shared::native_input::ControlLayout;
 use crate::shared::native_input::MAPPER_STICK_CLICKS;
 use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
 
-/// `BUTTON_MASK` is a configuration value used by the Smash runtime.
 pub const BUTTON_MASK: u32 = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | MAPPER_STICK_CLICKS;
 
 /// A literal one-frame jump input. Damage/tech safety routes it as input

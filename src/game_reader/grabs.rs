@@ -1,10 +1,12 @@
-//! Diagnostic grab capsules. Local entry metadata and collision-object geometry
+//! Guarded grab capsules. Local entry metadata and collision-object geometry
 //! are copied separately; unavailable or changing geometry is never an empty grab.
 //! Layout candidate: SSBUArena/ssbu-arena 4940d0ca68c19d0310c8b1bb75d75b5387e58454,
 //! fighter_sdk/replay_state.c:321–355; getter instructions checked on live 13.0.5.
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CAPACITY: usize = 16;
+#[cfg(not(test))]
 static VERIFIED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,9 +188,7 @@ pub unsafe fn read(object: u32) -> Result<Snapshot, ReadError> {
         return Err(ReadError::Changed);
     }
     let status = super::native::status_kind(accessor);
-    let result = collect(object, accessor as usize, &mut |a, out| {
-        super::memory::copy(a, out)
-    })?;
+    let result = collect(object, accessor as usize, &mut super::memory::snapshot_reader())?;
     if !super::native::is_active(object)
         || super::native::module_accessor(object) != accessor
         || super::native::battle_object_id(accessor) != object
@@ -197,4 +197,35 @@ pub unsafe fn read(object: u32) -> Result<Snapshot, ReadError> {
         return Err(ReadError::Changed);
     }
     Ok(result)
+}
+
+impl Snapshot {
+    /// Grab collision endpoints and radius are already in world units.
+    pub(crate) fn forecast(
+        &self,
+        startup: bool,
+        velocity: [f32; 2],
+        defender: impl FnOnce() -> Option<(
+            kirby_assist_core::shared::observations::projectile_geometry::BodyBounds, [f32; 2]
+        )>,
+    ) -> kirby_assist_core::policies::spot_dodge::GrabForecast {
+        use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+        use kirby_assist_core::shared::observations::projectile_geometry::{body_contact, Hitbox};
+        let slots = &self.slots[..self.count];
+        if slots.iter().flatten().any(|g| g.suppressed) { return NoContact; }
+        if !slots.iter().flatten().any(|g| g.active) {
+            return if startup { Estimate } else { NoContact };
+        }
+        let Some((body, own_velocity)) = defender() else { return NoContact };
+        let mut earliest: Option<f32> = None;
+        for grab in slots.iter().flatten().filter(|g| g.active && g.situation_mask & 1 != 0) {
+            let Some((start, end, radius)) = grab.geometry else { continue };
+            let hit = Hitbox { start, end, radius, velocity };
+            if let Some(time) = body_contact(hit, body.origin, own_velocity, body.dimensions,
+                kirby_assist_core::fighters::fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES, [None; 2]) {
+                earliest = Some(earliest.map_or(time, |old| old.min(time)));
+            }
+        }
+        earliest.map_or(NoContact, Contact)
+    }
 }

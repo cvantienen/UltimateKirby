@@ -327,6 +327,21 @@ impl Contact {
             .min_by(f32::total_cmp)
     }
 
+    /// Earliest and latest contact include delivery delay exactly once.
+    pub(crate) fn contact_times(self, delay: f32, elapsed: f32, emitting: bool) -> Option<[f32; 2]> {
+        let startup = self.startup?;
+        let first = self.earliest_startup.unwrap_or(startup);
+        if !(0.0..=120.).contains(&delay) || !elapsed.is_finite() || elapsed < 0.
+            || !self.setup.is_finite() || self.setup < 0.
+            || !(first > 0. && first <= startup)
+        {
+            return None;
+        }
+        let setup = if emitting { 0. } else { (self.setup - elapsed).max(0.) };
+        let latest = setup + startup + delay;
+        (latest <= 120.).then_some([setup + first + delay, latest])
+    }
+
     pub(crate) fn projected_range(
         self,
         context: &crate::shared::observations::gameplay::GameplayContext,
@@ -335,40 +350,14 @@ impl Contact {
         height: f32,
         delay: f32,
     ) -> bool {
-        let Some(startup) = self.startup else {
-            return false;
-        };
-        let frames = self.setup + startup + delay;
-        if !frames.is_finite()
-            || !(0.0..=120.0).contains(&frames)
-            || !range.is_finite()
-            || range < 0.
-            || !height.is_finite()
-            || height < 0.
-        {
-            return false;
-        }
-        // Roll motion ends at recovery. Never extrapolate that velocity
-        // past its observed deadline into an apparently punishable position.
-        if matches!(enemy.status, crate::fighters::native_states::ESCAPE_F
-            | crate::fighters::native_states::ESCAPE_B)
-            && enemy.actionable_in.is_some_and(|end| !end.is_finite() || end <= frames)
-        {
-            return false;
-        }
         use crate::shared::observations::trajectory::Motion;
-        let Some(own) = Motion::timed_player(context) else { return false; };
-        let Some(target) = Motion::timed_target(&enemy) else { return false; };
-        let Some(offset) = own.offset_to(target, frames) else { return false; };
-        let earliest = self.earliest_startup.unwrap_or(startup);
-        let first = self.setup + earliest + delay;
-        let Some(early_offset) = own.offset_to(target, first) else { return false; };
-        offset[0].abs() <= range
-            && offset[1].abs() <= height
-            && early_offset[0].abs() <= range
-            && early_offset[1].abs() <= height
+        let Some([first, last]) = self.contact_times(delay, 0., false) else { return false; };
+        let in_range = |frames| Motion::contact_offset(context, &enemy, frames)
+            .is_some_and(|[x, y]| x.abs() <= range && y.abs() <= height);
+        range.is_finite() && height.is_finite() && in_range(last) && (first == last || in_range(first))
     }
 
+    #[cfg(test)]
     pub(crate) fn within_opening(
         self,
         enemy: Opponent,
@@ -387,21 +376,13 @@ impl Contact {
         elapsed: f32,
         emitting: bool,
     ) -> Option<crate::shared::observations::gameplay::PunishOpportunity> {
-        if !delay.is_finite()
-            || !(0.0..=120.0).contains(&delay)
-            || !elapsed.is_finite()
-            || elapsed < 0.
-        {
-            return None;
-        }
-        let startup = self.startup.filter(|v| v.is_finite() && *v > 0.)?;
-        let setup = if emitting { 0. } else { (self.setup - elapsed).max(0.) };
-        let contact = ContactEstimate::new(setup + startup + delay, ContactConfidence::Estimated)?;
+        let [first, last] = self.contact_times(delay, elapsed, emitting)?;
+        let contact = ContactEstimate::new(last, ContactConfidence::Estimated)?;
         let mut opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
             enemy, contact, delay,
         );
         let earliest = ContactEstimate::new(
-            setup + self.earliest_startup.unwrap_or(startup) + delay,
+            first,
             ContactConfidence::Estimated,
         );
         opportunity.ready = earliest.is_some_and(|contact| {

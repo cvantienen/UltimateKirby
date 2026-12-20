@@ -88,21 +88,16 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
         spacing,
         ledge,
-        Intent::sequence_receipt(
-            Owner::RollRead,
-            state.combat.reactions.output().owned,
-            state
-                .combat
-                .reactions
-                .policy()
-                .is_some_and(|e| e.committed() || e.awaiting_up_b()),
-        ),
+        committed_intent(Owner::RollRead, state.combat.reactions.reserves_input()),
         committed_intent(
             Owner::GrabDodge,
             state.survival.spot_dodge.output().owned != 0
                 && samples.manual_context.is_some_and(|c| {
                     c.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-                        && kirby_assist_core::policies::spot_dodge::ground_status(c.status)
+                        // The dodge policy already required zero stun and CONT_ESCAPE
+                        // for a GUARD_DAMAGE proposal on this exact snapshot.
+                        && (kirby_assist_core::policies::spot_dodge::ground_status(c.status)
+                            || c.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE)
                         && (state.survival.spot_dodge.output().requested == 0 || !c.stopped)
                 })
                 && state
@@ -420,6 +415,24 @@ pub(super) fn arbitrate_owner(
         selected = ControllerOutput::default();
         proposal = OwnerProposal::default();
     }
+    // A held button needs a release before a fresh attack can reach the game.
+    // Discard the undelivered proposal so even one-frame actions start in full.
+    use kirby_assist_core::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
+    let overlay = state.delivery.manual_overlay.as_ref();
+    let retry = overlay.is_some_and(|o| o.needs_release(winner, selected.requested));
+    let pressed = selected.requested & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | SEQUENCE_JUMP_BUTTONS);
+    let defer = overlay.is_some_and(|o| o.previously_held(pressed))
+        && match winner {
+            Some(Owner::RollRead) => state.combat.reactions.defer_initial_press(),
+            Some(Owner::OutOfShield) => state.survival.oos.defer_initial_press(),
+            Some(Owner::OptionRead) => state.survival.spot_dodge.defer_initial_press(),
+            _ => false,
+        };
+    if retry || defer {
+        selected = selected.release_press();
+        proposal.metadata = Default::default();
+        proposal.receipts = Default::default();
+    }
     let mut selected_tech = None;
     if winner == Some(Owner::Safety) {
         (selected, selected_tech) =
@@ -435,31 +448,31 @@ pub(super) fn arbitrate_owner(
                     .is_some_and(TechInput::urgent_press),
             );
     }
-    selected = kirby_assist_core::shared::controller::action_owner::exclusive_output(
-        winner,
-        state.delivery.action_owner.current_owner() == winner && winner.is_some(),
-        selected,
-    );
-    if winner == Some(Owner::Spacing)
-        || winner == Some(Owner::Turbo) && samples.turbo_stick.is_some()
+    // A winning response owns this report even when it has no multi-poll
+    // reservation. Only posture and manual pivot deliberately blend inputs.
+    let held_turbo = winner == Some(Owner::Turbo) && samples.turbo_stick.is_some();
+    if winner == Some(Owner::Safety) && selected_tech.is_none() && mash_stick.is_none()
+        && state.presentation.settings_menu.as_ref().is_some_and(|m| m.safety_jump_pressed())
     {
-        selected.owned |= kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-        selected.stick = Some(if winner == Some(Owner::Turbo) {
-            samples.turbo_stick.unwrap_or([0.; 2])
-        } else {
-            selected.stick.unwrap_or([0.; 2])
-        });
-        proposal.metadata.right_stick.get_or_insert([0.; 2]);
-        if winner == Some(Owner::Turbo) {
-            proposal.metadata.walking = true;
-        }
+        selected.requested |= kirby_assist_core::shared::native_input::MAPPER_X;
     }
-    // Tech's partial guard ownership leaves the physical C-stick available.
-    let neutralize_right_stick = if winner == Some(Owner::Safety) {
-        mash_stick.is_some()
-    } else {
-        kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned)
-    };
+    if held_turbo || winner == Some(Owner::Spacing) {
+        proposal.metadata.right_stick.get_or_insert([0.; 2]);
+    }
+    if held_turbo {
+        selected.stick = samples.turbo_stick;
+        proposal.metadata.walking = true;
+    }
+    // Respect the explicit additive tech setting. The policy requests a
+    // shield press but has no permission to suppress the player's buttons.
+    let additive_tech = selected_tech.is_some_and(|tech| !tech.owns_guard);
+    if !additive_tech {
+        selected = kirby_assist_core::shared::controller::action_owner::winning_output(
+            winner, held_turbo, selected,
+        );
+    }
+    let neutralize_right_stick = !additive_tech
+        && kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned);
     let receipts = proposal.delivered_receipts(selected);
     Arbitration {
         winner,
@@ -692,11 +705,28 @@ mod tests {
         targets[0] = Some(ObservedOpponent { id: 8, status: status::GUARD, situation: situation::GROUND,
             motion: 2, frame: 1., rate: 1., position: [6., 0.], velocity: [0.; 2],
             air_physics: None, vulnerable_in: Some(0.), actionable_in: Some(120.) });
+        assert!(state.survival.oos.admit_hit(true, status::GUARD_DAMAGE, context));
+        state.survival.oos.evaluate(|shield| {
+            shield.sample_standing_grab_timed(true, context, own, targets, None, 20., Some(6.))
+        });
+        let human = ButtonTrace { held: MAPPER_R, previous: MAPPER_R, ..Default::default() };
+        state.delivery.manual_overlay.get_or_insert_with(Default::default)
+            .apply_for_owner(None, human, [1., 0.], 0, ControllerOutput::NONE);
+        let release = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(release.winner, Some(Owner::OutOfShield));
+        assert_eq!(release.selected.requested, MAPPER_ZR);
+        assert_eq!(release.receipts.grab_target, None);
+        state.delivery.manual_overlay.as_mut().unwrap()
+            .apply_for_owner(release.winner, human, [1., 0.], 0, release.selected);
+        let duplicate = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(duplicate.selected.requested, MAPPER_ZR);
+        assert!(state.survival.oos.admit_hit(true, status::GUARD, context));
         state.survival.oos.evaluate(|shield| {
             shield.sample_standing_grab_timed(true, context, own, targets, None, 20., Some(6.))
         });
         let first = arbitrate_owner(&mut state, &gate(), &samples());
         assert_eq!(first.winner, Some(Owner::OutOfShield));
+        assert_ne!(first.selected.requested & MAPPER_R, 0);
         assert_eq!(first.target, Some(8));
         assert_eq!(first.receipts.grab_target, Some(8));
         state.survival.oos.acknowledge_grab(1, 8);
@@ -716,6 +746,22 @@ mod tests {
     }
 
     #[test]
+    fn tech_masks_competing_controls_only_with_takeover_enabled() {
+        for takeover in [false, true] {
+            let mut state = State::new();
+            state.survival.tech_output = TechOutput { press: true, owns_guard: takeover };
+            let mut input = samples();
+            input.turbo_stick = Some([1., 0.]);
+            let poll = arbitrate_owner(&mut state, &gate(), &input);
+            assert_eq!(poll.winner, Some(Owner::Safety));
+            assert_eq!(poll.selected.requested, MAPPER_ZR);
+            assert_eq!(poll.neutralize_right_stick, takeover);
+            assert_eq!(kirby_assist_core::shared::native_input::fully_owned(poll.selected.owned), takeover);
+            assert_eq!(state.delivery.action_owner.current_owner(), None);
+        }
+    }
+
+    #[test]
     fn safety_preempts_a_committed_packet_without_inheriting_its_receipts() {
         let mut state = State::new();
         state.combat.kirby.trip_output = ControllerOutput {
@@ -728,7 +774,7 @@ mod tests {
         assert_eq!(safety.winner, Some(Owner::Safety));
         assert_eq!(safety.selected.requested, MAPPER_ZR);
         assert!(safety.tech_press);
-        assert!(!safety.neutralize_right_stick);
+        assert!(safety.neutralize_right_stick);
         assert_eq!(safety.receipts, ReceiptRequirements::default());
         assert_eq!(safety.target, None);
         assert!(state.combat.grab_handoff.pending());

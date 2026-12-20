@@ -1,4 +1,4 @@
-//! Translating capsules against explicit estimated body envelopes, not native hurtboxes.
+//! Translating capsules against measured hurtbox bounds or a scaled fallback.
 use super::gameplay::AirPhysics;
 
 /// Scale root-relative body dimensions, leaving world-space limits unchanged.
@@ -8,6 +8,31 @@ pub(crate) fn scaled_body_dimensions(dimensions: [f32; 3], scale: f32) -> Option
     }
     let scaled = dimensions.map(|value| value * scale);
     scaled.into_iter().all(|value| value.is_finite() && value > 0.).then_some(scaled)
+}
+
+/// Bottom center and [half width, height, half depth] in world units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyBounds {
+    pub origin: [f32; 3],
+    pub dimensions: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Body {
+    Measured(BodyBounds),
+    Unsupported,
+    Inactive,
+    Unknown,
+}
+
+impl Body {
+    pub fn resolve(self, origin: [f32; 3], dimensions: [f32; 3]) -> Option<BodyBounds> {
+        match self {
+            Self::Measured(bounds) => Some(bounds),
+            Self::Unsupported => Some(BodyBounds { origin, dimensions }),
+            Self::Inactive | Self::Unknown => None,
+        }
+    }
 }
 
 /// World-space hitbox geometry shared by attack and projectile threat checks.
@@ -49,7 +74,30 @@ impl NativeAttackWorldFacts {
 /// Forecasts the copied capsule against the defender's body estimate, using
 /// current air kinetics for either fighter when known. Each chord preserves a
 /// continuous sweep for fast hits between polls.
-pub(crate) fn swept_capsule_with_air(
+pub fn body_contact(
+    hit: Hitbox,
+    origin: [f32; 3],
+    velocity: [f32; 2],
+    [half_width, height, half_depth]: [f32; 3],
+    horizon: f32,
+    air: [Option<AirPhysics>; 2],
+) -> Option<f32> {
+    if ![half_width, height, half_depth].iter().all(|v| v.is_finite() && *v > 0.)
+        || !(0.0..=100.).contains(&hit.radius) || hit.radius == 0.
+        || !(0.0..=120.).contains(&horizon)
+    {
+        return None;
+    }
+    let [x, y, z] = origin;
+    swept_capsule_with_air(
+        hit,
+        [x - half_width, y, z - half_depth],
+        [x + half_width, y + height, z + half_depth],
+        velocity, horizon, air,
+    )
+}
+
+fn swept_capsule_with_air(
     mut hit: Hitbox,
     mut body_lo: [f32; 3],
     mut body_hi: [f32; 3],

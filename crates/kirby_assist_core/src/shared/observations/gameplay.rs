@@ -126,8 +126,10 @@ impl PunishOpportunity {
             self.cancellation = Some(PunishCancellation::ScopeEnded);
         } else if enemy.id != self.event.target || enemy.status != self.event.status
             || self.event.motion.is_some_and(|(kind, frame)| {
-                enemy.motion.is_none_or(|motion| motion.kind != kind
-                    || !motion.frame.is_finite() || motion.frame < frame)
+                enemy.motion.is_none_or(|motion| !crate::shared::timing::same_motion_event(
+                    (self.event.target, self.event.status, kind, frame),
+                    (enemy.id, enemy.status, motion.kind, motion.frame),
+                ))
             })
         {
             self.cancellation = Some(PunishCancellation::TargetChanged);
@@ -394,6 +396,8 @@ pub struct GameplayContext {
     pub sequence_input_delay: f32,
     /// Whether the controlled fighter can currently perform a jump.
     pub can_jump: bool,
+    /// Remaining native damage reaction time for a fresh airborne response.
+    pub reaction_remaining: Option<f32>,
     /// Whether the controlled fighter can currently perform an air attack.
     pub can_air_attack: bool,
     /// The controlled fighter's current air physics, if applicable.
@@ -431,6 +435,15 @@ pub struct ControllerOutput {
     pub native_short_hop: bool,
 }
 impl ControllerOutput {
+    /// Reserve the controller for a release without replaying a stale stick or attack.
+    pub fn release_press(self) -> Self {
+        Self {
+            requested: self.requested & crate::shared::native_input::MAPPER_ZR,
+            owned: self.owned,
+            ..Self::NONE
+        }
+    }
+
     /// No proposal; usable in `const` contexts where `Default` is not.
     pub const NONE: Self = Self {
         consume_trigger: false,

@@ -1,9 +1,9 @@
 //! Snapshot-only evaluation for the acquisition transaction. Capture completes
 //! before this module runs; it consumes copied facts, never native accessors.
 use super::{
-    AutoGrabLimits, AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts,
+    AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts,
     LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts,
-    ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechConfig, TechObservation,
+    ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechObservation,
 };
 use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
@@ -33,8 +33,6 @@ pub(super) struct EvaluationContext<'a> {
         kirby_assist_core::policies::autopilot_guard::GuardClock,
     )>,
 }
-
-
 
 #[derive(Clone, Copy)]
 pub(super) struct SnapshotProvenance {
@@ -80,9 +78,11 @@ pub(super) fn evaluate(
     );
 }
 
-
 pub(super) fn sample_spacing(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
-    let held = context_snapshot.policy.spacing_allowed && state.spacing_allowed();
+    // Only this snapshot's guard decision may suppress a spacing report.
+    let held = context_snapshot.policy.spacing_allowed
+        && state.spacing_allowed()
+        && !state.survival.autopilot_guarding;
     if let Some((config, context, target)) = observations.spacing_observation.filter(|_| held) {
         state.combat.spacing.evaluate(tick, config, context, target);
     } else {
@@ -105,8 +105,7 @@ pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationCon
             .observe_attacker_pose(pose);
     }
     let allowed = context_snapshot.policy.counter_held
-        && state.delivery.action_owner.allows(Owner::Counter)
-        && !context_snapshot.tech_obs.derived.clatter;
+        && context_snapshot.allows_response(state, Owner::Counter);
     if let Some((config, context, threat)) = observations.counter_observation {
         state.combat.counter.evaluate(|counter| {
             let output = counter.sample(allowed, Some(config), context, threat);
@@ -130,20 +129,19 @@ pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationCon
     } else {
         state.combat.counter.cancel();
     }
-    state.delivery.action_owner.set_counter_hold(context_snapshot.policy.counter_held
-        && (state.combat.counter.policy().active() || state.combat.counter.output().owned != 0));
+    let reserved = context_snapshot.policy.counter_held
+        && (state.combat.counter.policy().active() || state.combat.counter.output().owned != 0);
+    state.delivery.action_owner.set_counter_hold(reserved);
+    if !reserved {
+        state.delivery.action_owner.release(Owner::Counter);
+    }
 }
 
 /// Other new proposals compete with reflection at the shared selector.
 pub(super) fn sample_reflect(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let EvaluationContext {
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let reflect_observation = observations.reflect_observation;
-    if let Some((configured, context, threat)) = reflect_observation {
-        let allowed = state.delivery.action_owner.allows(Owner::Reflect)
-            && !clatter && !state.combat.grab_handoff.pending();
+    if let Some((configured, context, threat)) = observations.reflect_observation {
+        let allowed = context_snapshot.allows_response(state, Owner::Reflect)
+            && !state.combat.grab_handoff.pending();
         state
             .combat
             .reflector
@@ -156,19 +154,17 @@ pub(super) fn sample_reflect(state: &mut State, context_snapshot: &EvaluationCon
     }
 }
 
-
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
 pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &EvaluationContext) -> Option<i64> {
-    let EvaluationContext {
-        config,
-        object_id,
-        own:
-            NativeObservationBasics { native: NativeFighterPose { stopped, motion_frame: ledge_motion_frame, motion_kind: own_motion_kind, .. }, .. },
-        tech_obs:
-            TechObservation { native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining, .. }, configured: TechConfig { auto_tech_enabled, .. }, derived: DerivedTechFacts { clatter, assessment, tech, .. }, .. },
-        ..
-    } = *context_snapshot;
+    let config = context_snapshot.config;
+    let object_id = context_snapshot.object_id;
+    let pose = context_snapshot.own.native;
+    let stopped = pose.stopped;
+    let tech_observation = context_snapshot.tech_obs;
+    let DerivedTechFacts { clatter, assessment, tech, .. } = tech_observation.derived;
+    let NativeTechFacts { clatter_remaining, native_guard, reaction_remaining, .. } = tech_observation.native;
+    let auto_tech_enabled = tech_observation.configured.auto_tech_enabled;
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
     let policy_tick = state
@@ -179,8 +175,8 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
             AnimationSample {
                 object: object_id,
                 status: assessment.status,
-                kind: own_motion_kind,
-                frame: ledge_motion_frame,
+                kind: pose.motion_kind,
+                frame: pose.motion_frame,
                 auxiliary: if clatter { clatter_remaining } else { 0.0 },
             },
             stopped,
@@ -198,7 +194,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
         .map_or(config.controls.auto_mash, |menu| {
             menu.auto_mash(config.controls.auto_mash)
         });
-    if !auto_mash || !config.controls.enabled || !stopped && !clatter {
+    if !auto_mash || !config.controls.enabled || (!stopped && !clatter) {
         if let Some(policy) = state.delivery.policy.as_mut() {
             policy.reset();
         }
@@ -231,9 +227,9 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
             TechContext {
                 object: object_id,
                 status: assessment.status,
-                motion: own_motion_kind,
-                frame: ledge_motion_frame,
-                rate: context_snapshot.own.native.motion_rate,
+                motion: pose.motion_kind,
+                frame: pose.motion_frame,
+                rate: pose.motion_rate,
                 stopped,
                 remaining_stop: assessment.remaining_stop,
                 contact_in: if prepare_guard {
@@ -253,7 +249,6 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
 
     policy_tick
 }
-
 
 // Policy/publication stage: the native reads above are finished. Check the
 // session again before updating history, because those reads can re-enter
@@ -328,15 +323,14 @@ pub(super) fn publish_observation(
     admit_automatic(state, context_snapshot);
     sample_reactions(state, context_snapshot, observations);
     let combo_enabled = state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist());
-    let clatter = context_snapshot.tech_obs.derived.clatter;
     state.combat.kirby.sample(
         context_snapshot.fighter_kind,
         combo_enabled,
         context_snapshot.config.kirby_fair1_smash,
         context_snapshot.flags.trip_kirby,
         [
-            !clatter && state.delivery.action_owner.allows(Owner::Fair),
-            !clatter && state.delivery.action_owner.allows(Owner::Trip),
+            context_snapshot.allows_response(state, Owner::Fair),
+            context_snapshot.allows_response(state, Owner::Trip),
         ],
         observations.combat.fair_context,
         observations.combo_velocity_y,
@@ -354,6 +348,11 @@ pub(super) fn publish_observation(
     } else {
         state.delivery.action_owner.set_guard_threat(false);
         state.survival.clear_guard();
+    }
+    if state.survival.oos.passive_guard()
+        && observations.oos_context.is_some_and(|shield| shield.threatened || !shield.shield_ready)
+    {
+        state.delivery.action_owner.set_guard_threat(true);
     }
     sample_spacing(state, context_snapshot, observations, tick);
     sample_reflect(state, context_snapshot, observations);
@@ -374,12 +373,15 @@ pub(super) fn publish_observation(
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
 pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &EvaluationContext) {
-    if !state
-        .combat
-        .reactions
-        .policy()
-        .is_some_and(|e| e.committed())
+    // A full bucket can suppress the projectile scan on the same update
+    // that confirms Oil Panic. Release before other modes request ownership.
+    if state.combat.reflector.policy().active()
+        && kirby_assist_core::fighters::game_and_watch::bucket(context_snapshot.own.native.status)
     {
+        state.combat.reflector.cancel();
+        state.delivery.action_owner.release(Owner::Reflect);
+    }
+    if !state.combat.reactions.policy().is_some_and(|engine| engine.committed()) {
         state.delivery.action_owner.release(Owner::RollRead);
     }
     if state.survival.oos.policy().target().is_none() {
@@ -401,6 +403,18 @@ pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &Eva
 // no roster pass or native queries and prevents duplicate/stale reads.
 /// Feeds cached status transitions into policies without repeating native reads.
 pub(super) fn observe_known_statuses(state: &mut State, context_snapshot: &EvaluationContext) {
+    use kirby_assist_core::fighters::native_states::{airborne_damage, DAMAGE_INPUT_BUFFER_FRAMES};
+    // A missing threat or lost arbitration can cancel a proposal in the same
+    // recovery. Only observed fighter progress can rearm the next recovery.
+    let pose = context_snapshot.own.native;
+    if !airborne_damage(pose.status, pose.situation)
+        || context_snapshot.tech_obs.native.reaction_remaining.is_some_and(|frames| {
+            frames.is_finite() && frames > DAMAGE_INPUT_BUFFER_FRAMES
+        })
+    {
+        state.combat.reflector.end_recovery();
+        state.combat.counter.policy_mut().end_recovery();
+    }
     let known_statuses = &context_snapshot.known_statuses;
     if let Some(spot) = state.survival.spot_dodge.policy_mut() {
         spot.observe_statuses(known_statuses);
@@ -459,7 +473,6 @@ pub(super) fn publish_manual_context(state: &mut State, context_snapshot: &Evalu
     state.combat.turbo_ready =
         !clatter && turbo_movement_allowed(assessment.status, assessment.situation, stopped);
 }
-
 
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
 pub(super) fn sample_ledge(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
@@ -722,7 +735,6 @@ pub(super) fn sample_defensive_guard(
     };
 }
 
-
 /// Refresh reservations once per native snapshot. A final ledge release
 /// still owns its packet. Idle watches alone never reserve an action.
 pub(super) fn admit_automatic(state: &mut State, context_snapshot: &EvaluationContext) {
@@ -738,6 +750,15 @@ pub(super) fn admit_automatic(state: &mut State, context_snapshot: &EvaluationCo
     let owner = &mut state.delivery.action_owner;
     owner.set_ledge_priority(reserved);
     owner.set_automatic_suspended(reserved || !finished && (context_snapshot.policy.automatic_suspended || preview));
+}
+
+impl EvaluationContext<'_> {
+    /// Capture and mash take precedence over all automatic reactions.
+    fn allows_response(&self, state: &State, owner: Owner) -> bool {
+        !self.flags.capture_link
+            && !self.tech_obs.derived.clatter
+            && state.delivery.action_owner.allows(owner)
+    }
 }
 
 /// Each policy samples once. A confirmed dodge can start its follow-up,
@@ -756,34 +777,17 @@ pub(super) fn sample_reactions(state: &mut State, context_snapshot: &EvaluationC
 /// An incoming-grab defense is sampled once before new offensive
 /// choices. Existing committed owners remain protected by allows().
 pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let EvaluationContext {
-        policy:
-            ObservationPolicySnapshot {
-                grab_dodge_enabled,
-                dodge_lookahead,
-                ..
-            },
-        flags: AutomaticFlags {
-            capture_link: own_capture_link,
-            ..
-        },
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, tech, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let spot_observation = observations.spot_observation;
-    if let Some(([padding, height], context, targets)) = spot_observation {
-        let allowed = grab_dodge_enabled
-            && !clatter
-            && !tech
-            && !own_capture_link
-            && state.delivery.action_owner.allows(Owner::GrabDodge);
+    let enabled = context_snapshot.policy.grab_dodge_enabled;
+    let tech = context_snapshot.tech_obs.derived.tech;
+    if let Some(([padding, height], context, targets)) = observations.spot_observation {
+        let allowed = enabled && !tech && context_snapshot.allows_response(state, Owner::GrabDodge);
         let action_owner = &mut state.delivery.action_owner;
         state.survival.spot_dodge.evaluate(|spot| {
             let output = spot.sample_with_shape(
                 allowed,
                 context,
                 targets,
-                dodge_lookahead,
+                context_snapshot.policy.dodge_lookahead,
                 padding,
                 height,
             );
@@ -799,7 +803,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
     } else {
         if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.cancel_pending();
-            if !grab_dodge_enabled || clatter || tech {
+            if !enabled || context_snapshot.tech_obs.derived.clatter || tech {
                 spot.suspend_response();
             }
         }
@@ -810,50 +814,21 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
 
 /// Advances the spot-dodge punish policy from current target and action facts.
 pub(super) fn sample_grab_dodge_followup(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let EvaluationContext {
-        config,
-        policy:
-            ObservationPolicySnapshot {
-                grab_dodge_enabled,
-                dodge_direct_up_b,
-                ..
-            },
-        flags: AutomaticFlags {
-            capture_link: own_capture_link,
-            ..
-        },
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let CapturedFacts {
-        rule_observation,
-        dodge_response_ready,
-        ..
-    } = *observations;
-    // A confirmed own dodge releases Down/Guard before a single Up-B plan.
-    // Native-confirmed dodge recovery retains the chained response owner;
-    // its neutral wait cannot expose manual inputs or a competing punish.
-    let punish_allowed = grab_dodge_enabled
-        && !own_capture_link
-        && !clatter
-        && !state.survival.oos.policy().grab_delivery_pending()
-        && state.delivery.action_owner.allows(Owner::OptionRead);
-    if let Some((context, _, follow)) = rule_observation {
+    let punish_allowed = context_snapshot.policy.grab_dodge_enabled
+        && context_snapshot.allows_response(state, Owner::OptionRead)
+        && !state.survival.oos.policy().grab_delivery_pending();
+    if let Some((mut context, _, follow)) = observations.rule_observation {
+        if !context_snapshot.policy.dodge_direct_up_b {
+            context.can_act = observations.dodge_response_ready;
+        }
         let spot_dodge = &mut state.survival.spot_dodge;
         let settings_menu = &state.presentation.settings_menu;
         let action_owner = &mut state.delivery.action_owner;
         spot_dodge.evaluate_punish(|spot| {
             let sequence = settings_menu.as_ref().and_then(|m| m.grab_dodge_sequence());
-            let context = if dodge_direct_up_b {
-                context
-            } else {
-                GameplayContext {
-                    can_act: dodge_response_ready,
-                    ..context
-                }
-            };
-            let punish =
-                spot.punish_automatic(punish_allowed, sequence, config.assist, context, follow);
+            let punish = spot.punish_automatic(
+                punish_allowed, sequence, context_snapshot.config.assist, context, follow,
+            );
             if !spot.punish_pending() && punish.owned == 0 {
                 action_owner.release(Owner::OptionRead);
             }
@@ -869,55 +844,25 @@ pub(super) fn sample_grab_dodge_followup(state: &mut State, context_snapshot: &E
 
 /// Samples grab eligibility and handoff state using the current admitted facts.
 pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let EvaluationContext {
-        config,
-        policy:
-            ObservationPolicySnapshot {
-                oos_enabled,
-                self_shielded,
-                ..
-            },
-        flags:
-            AutomaticFlags {
-                capture_link: own_capture_link,
-                scope: automatic_scope,
-                limits:
-                    AutoGrabLimits {
-                        fallback_grab_range,
-                    },
-                ..
-            },
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let CapturedFacts {
-        rule_observation,
-        oos_context,
-        ..
-    } = *observations;
-    let oos_allowed = oos_enabled
-        && !own_capture_link
-        && (automatic_scope.acquire
-            || automatic_scope.follow
+    let policy = &context_snapshot.policy;
+    let status = context_snapshot.own.native.status;
+    let assist = context_snapshot.config.assist;
+    let watching_shield = policy.self_shielded
+        && kirby_assist_core::policies::out_of_shield::shielding(status);
+    let eligible = policy.oos_enabled
+        && context_snapshot.allows_response(state, Owner::OutOfShield)
+        && (context_snapshot.flags.scope.observe_targets()
             || state.survival.oos.policy().configured_committed()
-            || self_shielded
-                && matches!(
-                    context_snapshot.tech_obs.derived.assessment.status,
-                    kirby_assist_core::fighters::native_states::GUARD_ON
-                        | kirby_assist_core::fighters::native_states::GUARD
-                        | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
-                ))
-        && !clatter
-        && state.delivery.action_owner.allows(Owner::OutOfShield);
-    if let Some(context) = oos_context {
-        let (gameplay_context, targets, oos_follow) =
-            rule_observation.unwrap_or((GameplayContext::default(), [None; 8], None));
+            || watching_shield);
+    if let Some(context) = observations.oos_context {
+        // Target scans pause during shieldstun. The local pose still carries
+        // the hitstop and stun clocks needed to keep an existing shield up.
+        let (gameplay_context, targets, oos_follow) = observations.rule_observation
+            .unwrap_or_else(|| (context_snapshot.own.gameplay_context(), [None; 8], None));
         // Only a real shield hit arms this response. Movement or a manual
         // button on the first actionable frame must not spend that hit.
         let settings_menu = &state.presentation.settings_menu;
-        let oos_allowed = state.survival.oos.admit_hit(
-            oos_allowed, context_snapshot.own.native.status, context,
-        );
+        let oos_allowed = state.survival.oos.admit_hit(eligible, status, context);
         let sequences = settings_menu.as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());
         state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
@@ -926,10 +871,10 @@ pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContex
             GameplayContext { shield_hit: oos_allowed, ..gameplay_context },
             targets,
             oos_follow,
-            self_shielded,
-            fallback_grab_range,
-            Some(f32::from(config.assist.fighter.grab.shield_startup)),
-            config.assist,
+            policy.self_shielded,
+            context_snapshot.flags.limits.fallback_grab_range,
+            Some(f32::from(assist.fighter.grab.shield_startup)),
+            assist,
             sequences,
         ));
     } else {
@@ -942,45 +887,27 @@ pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContex
 
 /// Advances the roll-read policy from target escape and follow-up observations.
 pub(super) fn sample_roll_read(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let EvaluationContext {
-        config,
-        policy: ObservationPolicySnapshot { rules_on, .. },
-        flags: AutomaticFlags {
-            capture_link: own_capture_link,
-            ..
-        },
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let CapturedFacts {
-        rule_observation,
-        simple_readiness,
-        ..
-    } = *observations;
-    if !rules_on {
+    if !context_snapshot.policy.rules_on {
         state.combat.reactions.reset();
-        state.delivery.action_owner.release(Owner::RollRead);
-        return;
-    }
-    if let Some((context, targets, follow)) = rule_observation {
-        let allowed = !own_capture_link
-            && !clatter
-            && !state.survival.oos.policy().reserves_input(state.survival.oos.output())
-            && state.delivery.action_owner.allows(Owner::RollRead);
-        let state = &mut *state;
+    } else if let Some((context, targets, follow)) = observations.rule_observation {
+        let shield = &state.survival.oos;
+        let allowed = context_snapshot.allows_response(state, Owner::RollRead)
+            && (!shield.policy().reserves_input(shield.output()) || shield.passive_guard());
         let rules = state.presentation.settings_menu.as_ref().and_then(|m| m.rule_config());
         state.combat.reactions.evaluate(|engine| kirby_assist_core::policies::reaction_rules::sample_optional_simple(
             engine,
             allowed,
             rules,
-            config.assist,
+            context_snapshot.config.assist,
             context,
             targets,
             follow,
-            simple_readiness,
+            observations.simple_readiness,
         ));
     } else {
         state.combat.reactions.cancel();
+    }
+    if !state.combat.reactions.reserves_input() {
         state.delivery.action_owner.release(Owner::RollRead);
     }
 }

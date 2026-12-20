@@ -239,7 +239,11 @@ impl LedgeTrump {
         }
         self.last_tick = Some(tick);
         let pressed = down && !self.held;
-        self.held = down;
+        // No floor probe is available during hitstop. A still-held new press
+        // can use the first live probe, but only from a supported ground state.
+        let frozen_press = pressed && self.attempt.is_none() && ctx.stopped
+            && crate::manual_controls::turbo_movement_allowed(ctx.status, ctx.situation, false);
+        self.held = down && !frozen_press;
         self.output = ControllerOutput::default();
         if pressed && self.attempt.is_none() && ctx.can_act && !ctx.stopped {
             self.attempt = edge.and_then(|anchor| Attempt::start(anchor, ctx));

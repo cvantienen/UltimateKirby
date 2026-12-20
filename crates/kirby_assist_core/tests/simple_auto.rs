@@ -1136,3 +1136,69 @@ fn manual_intent_hands_back_confirmed_up_b_drift_without_cutting_its_b_pulse() {
         }
     }
 }
+
+#[path = "support/delay.rs"]
+mod delay;
+
+#[test]
+fn delayed_dodge_reactions_enter_drift_on_the_first_observed_up_special() {
+    use kirby_assist_core::fighters::native_states::{fighter_status, situation, status};
+    use kirby_assist_core::shared::observations::gameplay::AirPhysics;
+    let rules = rules();
+    for link in delay::links() {
+        for event in [
+            status::ESCAPE,
+            status::ESCAPE_F,
+            status::ESCAPE_B,
+            status::ESCAPE_AIR,
+            status::ESCAPE_AIR_SLIDE,
+        ] {
+            let mut engine = Engine::default();
+            for (tick, frame) in link.polls() {
+                let started = frame >= link.arrival();
+                let mut target = t(event, 10., frame.into());
+                if matches!(event, status::ESCAPE_AIR | status::ESCAPE_AIR_SLIDE) {
+                    target.situation = situation::AIR;
+                    target.air_physics = AirPhysics::new(0.02, 1.);
+                }
+                let own = GameplayContext {
+                    status: if started {
+                        fighter_status::KOOPA_SPECIAL_HI_G
+                    } else {
+                        status::WAIT
+                    },
+                    input_delay: link.delay.into(),
+                    sequence_input_delay: link.delay.into(),
+                    ..c(frame.into())
+                };
+                let mut targets = [None; 8];
+                targets[0] = Some(target);
+                let out = engine.sample_simple(
+                    true,
+                    &rules,
+                    AssistSettings {
+                        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                        ..Default::default()
+                    },
+                    own,
+                    targets,
+                    Some(target.opponent(target.situation, None)),
+                );
+                if tick == 0 {
+                    assert_eq!(out.requested, MAPPER_B, "{link:?} event {event}");
+                }
+                if started {
+                    assert_eq!(out.requested, 0);
+                    assert_eq!(
+                        out.stick,
+                        Some([1., 0.]),
+                        "{link:?} frame {frame} event {event}"
+                    );
+                } else if out.requested & MAPPER_B != 0 {
+                    engine.mapped_up_special(tick, 2);
+                }
+                engine.delivery_tick(tick);
+            }
+        }
+    }
+}

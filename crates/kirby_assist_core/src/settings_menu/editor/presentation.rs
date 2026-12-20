@@ -3,7 +3,6 @@ use super::super::RecipePanel;
 use super::*;
 use std::borrow::Cow;
 
-/// Available `Field` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Reaction(u8),
@@ -372,19 +371,16 @@ struct Row {
     focused: &'static str,
     bracket: bool,
 }
-/// `FIELD_ROW` is a configuration value used by the Smash runtime.
 const FIELD_ROW: Row = Row {
     plain: "",
     focused: "> ",
     bracket: true,
 };
-/// `TITLE_ROW` is a configuration value used by the Smash runtime.
 const TITLE_ROW: Row = Row {
     plain: "",
     focused: "> ",
     bracket: false,
 };
-/// `SETTING_ROW` is a configuration value used by the Smash runtime.
 const SETTING_ROW: Row = Row {
     plain: "    ",
     focused: ">   ",

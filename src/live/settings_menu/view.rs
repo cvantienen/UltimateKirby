@@ -70,7 +70,9 @@ pub(super) struct Snapshot {
     pub(super) actions_open: bool,
     pub(super) commands: Vec<CString>,
     pub(super) command_cursor: Option<usize>,
+    #[cfg(test)]
     pub(super) dropdown: Option<CString>,
+    pub(super) command_heading: Option<CString>,
     pub(super) summary: Option<CString>,
     pub(super) controls_strip: &'static CStr,
     pub(super) popup_scroll: u8,
@@ -192,7 +194,7 @@ pub(super) fn panel_widgets(
                 label: text(label)?,
                 value: text(value)?,
             },
-            Some(Widget::Choice { label, value }) => PanelWidget::Choice {
+            Some(Widget::Choice { label, value } | Widget::Meter { label, value, .. }) => PanelWidget::Choice {
                 label: text(label)?,
                 value: text(value)?,
             },
@@ -202,10 +204,6 @@ pub(super) fn panel_widgets(
             },
             Some(Widget::Action { label }) => PanelWidget::Action {
                 label: text(label)?,
-            },
-            Some(Widget::Meter { label, value, .. }) => PanelWidget::Choice {
-                label: text(label)?,
-                value: text(value)?,
             },
             _ => PanelWidget::Text,
         });
@@ -232,6 +230,7 @@ pub(super) struct SavedChoice {
     pub(super) selected_option: usize,
 }
 impl Snapshot {
+    #[cfg(test)]
     pub(super) fn row_window(&self) -> (usize, usize, usize) {
         let focus = self
             .values
@@ -334,20 +333,8 @@ fn slot_value(
     let (index, count) = selection.choice_position(&profile.menu_options, slot);
     let name = selection
         .choice(&profile.menu_options, slot, raw_index)
-        .map_or_else(
-            || "Unavailable".into(),
-            |v| {
-                format!(
-                    "{}{}",
-                    v.name,
-                    if selection.recipe_modified(slot) {
-                        " *"
-                    } else {
-                        ""
-                    }
-                )
-            },
-        );
+        .map_or("Unavailable", |choice| choice.name);
+    let name = if selection.recipe_modified(slot) { format!("{name} *") } else { name.to_owned() };
     (name, index, count)
 }
 
@@ -762,9 +749,14 @@ pub(super) fn build(
         location,
         #[cfg(test)]
         actions_open,
-        commands,
         command_cursor: selection.menu_action_cursor,
+        command_heading: selection.menu_action_cursor.map(|cursor| {
+            let title = selection.dropdown_title().unwrap_or("Actions");
+            CString::new(format!("{title}    {} / {}", cursor + 1, commands.len())).unwrap()
+        }),
+        #[cfg(test)]
         dropdown: selection.dropdown_title().map(|s| CString::new(s).unwrap()),
+        commands,
         popup_scroll: selection.popup_scroll,
         editor_workspace,
         editor_note: selection.editor_note().map(text_cache::copy_text).transpose()?.flatten(),

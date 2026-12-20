@@ -12,6 +12,27 @@ mod tests {
         assert!(tool.queued);
     }
 
+    #[test]
+    fn frozen_first_hit_survives_until_playback_resumes() {
+        let mut tool = FairFollowup::default();
+        let frozen = FairContext { stopped: true, rate: 0., ..fair(10.) };
+        for _ in 0..4 {
+            assert_eq!(tool.sample(true, frozen).requested, 0);
+            assert!(tool.active());
+        }
+        tool.sample(true, FairContext { hit_now: false, ..fair(11.) });
+        assert_eq!(tool.age, 1.);
+        let landing = FairContext {
+            grounded: true,
+            status: status::LANDING_ATTACK_AIR,
+            motion: 2,
+            hit_now: false,
+            ..fair(0.)
+        };
+        assert_eq!(tool.sample(true, landing).requested, MAPPER_A);
+        assert!(!FairContext { stopped: false, ..frozen }.usable());
+    }
+
     /// Regression test for `later_contact_cancels_first_hit_followup_even_during_hitstop`.
     #[test]
     fn later_contact_cancels_first_hit_followup_even_during_hitstop() {

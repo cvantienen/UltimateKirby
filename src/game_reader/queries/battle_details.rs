@@ -10,8 +10,8 @@ use super::{
     collecting_recording, copied_attack_geometry, effective_button_on, effective_command_flags,
     effective_stick_x, effective_stick_y, is_flag, joint_position, kinetic_type, motion_end_frame,
     native, normal_hit_frame, observe_query, param_float, passable_ground, pos_z, ray_check,
-    reader, scale, transition_enabled, unavailable_observation, work_float, work_int, Key, Query,
-    CACHE, OBSERVATIONS,
+    reader, scale, transition_enabled, unavailable_observation, work_float, work_int,
+    DetailCheckpoint, Key, Query, OBSERVATIONS,
 };
 use crate::{
     game_reader::{
@@ -36,7 +36,10 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
     // The base capture already ran the bounded object scan, even if no
     // tracked objects remained active. This describes scope, not completeness.
     OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
-    capture_battle_context(battle_sample);
+    let checkpoint = DetailCheckpoint::begin();
+    if !checkpoint.finish(capture_battle_context(battle_sample)) {
+        return;
+    }
 
     let Some(sample) = reader::current().filter(|_| reader::complete()) else {
         // The scene can be valid during a transition where every roster
@@ -53,10 +56,6 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         .iter()
         .flatten()
         .filter(|fighter| fighter.has_combat_state());
-    let count = live.clone().count();
-    if count == 0 {
-        return;
-    }
 
     let terms = [
         t::CONT_ATTACK,
@@ -79,11 +78,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
             unavailable_observation();
             return;
         }
-        let epoch = CACHE.with(|cache| cache.borrow().epoch);
-        let (start, geometry_start, geometry_coverage) = OBSERVATIONS.with(|o| {
-            let o = o.borrow();
-            (o.len, o.geometry_len, o.geometry_coverage)
-        });
+        let checkpoint = DetailCheckpoint::begin();
         for term in terms {
             transition_enabled(object, term);
         }
@@ -140,26 +135,16 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         super::record_unavailable_indexed_collision_details(fighter.id, sample.update);
         capture_attack_details(&sample, object, fighter);
 
-        if !capture_admitted(&sample, None, Some(fighter), Some(object))
-            || !crate::game_reader::reader::timing_matches(fighter)
-            || CACHE.with(|cache| cache.borrow().epoch) != epoch
-        {
-            if CACHE.with(|cache| cache.borrow().epoch) == epoch {
-                OBSERVATIONS.with(|o| {
-                    let mut o = o.borrow_mut();
-                    o.len = start;
-                    o.geometry_len = geometry_start;
-                    o.geometry_coverage = geometry_coverage;
-                });
-                unavailable_observation();
-            }
+        let valid = capture_admitted(&sample, None, Some(fighter), Some(object))
+            && reader::timing_matches(fighter);
+        if !checkpoint.finish(valid) {
             return;
         }
     }
 }
 
 /// Battle-wide reads use scene admission even when there is no fighter cache anchor.
-unsafe fn capture_battle_context(sample: &MatchSample) {
+unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
     // Training's display speed and this raw scalar differ in Smash 13.0.5.
     // Keep the native value without treating it as a simulation frame clock.
     let slow_rate = native::slow_rate();
@@ -168,13 +153,11 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
     let world_move_seed = native::world_move_seed();
     let entry_count = observations::recording_entry_count();
     let total_fighter_count = observations::recording_total_fighter_count();
-    #[cfg(all(not(test), feature = "diagnostic"))]
+    #[cfg(not(test))]
     {
         if !battle_capture::current(sample) {
-            unavailable_observation();
-            return;
+            return false;
         }
-        let start = OBSERVATIONS.with(|o| o.borrow().len);
         for (query, value) in [
             (Query::NativeFrameDelta, native::frame_delta()),
             (Query::StageScrollX, native::stage_scroll_x()),
@@ -261,12 +244,10 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
             sample.update,
         );
         if !battle_capture::current(sample) {
-            OBSERVATIONS.with(|o| o.borrow_mut().len = start);
-            unavailable_observation();
-            return;
+            return false;
         }
     }
-    #[cfg(all(not(test), feature = "diagnostic"))]
+    #[cfg(not(test))]
     if let Some(entries) = observations::roster_diagnostics() {
         for (ordinal, (entry, body, reason)) in entries
             .into_iter()
@@ -285,8 +266,7 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
         }
     }
     if !battle_capture::current(sample) {
-        unavailable_observation();
-        return;
+        return false;
     }
 
     let id = recording::NO_LOCAL_FIGHTER;
@@ -343,6 +323,7 @@ unsafe fn capture_battle_context(sample: &MatchSample) {
             unavailable_observation();
         }
     }
+    battle_capture::current(sample)
 }
 
 unsafe fn capture_movement_details(object: *mut native::Object, fighter: &FighterSample) {

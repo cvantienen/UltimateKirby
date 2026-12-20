@@ -7,7 +7,7 @@ use std::cell::Cell;
 pub struct ProjectileKey {
     /// Native projectile battle-object ID.
     pub id: u32,
-    /// Attack generation for this projectile object.
+    /// ATTACK generation, or zero for an item seen only in the current native index.
     pub generation: u32,
 }
 

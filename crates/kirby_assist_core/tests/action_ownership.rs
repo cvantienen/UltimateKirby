@@ -929,3 +929,19 @@ fn grab_wait_blocks_new_inputs_and_walk_requires_free_axes() {
         output.owned = 0;
     }
 }
+
+#[test]
+fn passive_shield_tail_yields_but_a_real_shield_response_wins() {
+    let tail = intent(Owner::OutOfShield, false);
+    for owner in [Owner::RollRead, Owner::OptionRead, Owner::Counter] {
+        let response = intent(owner, true);
+        for pair in [[tail, response], [response, tail]] {
+            let mut control = ActionOwnership::new();
+            control.set_counter_watch(true);
+            assert_eq!(control.select(true, &pair), Some(owner));
+            assert_eq!(control.select(true, &pair), Some(owner));
+            let grab = intent(Owner::OutOfShield, true);
+            assert_eq!(control.select(true, &[response, grab]), Some(Owner::OutOfShield));
+        }
+    }
+}

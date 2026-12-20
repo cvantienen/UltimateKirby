@@ -5,7 +5,7 @@ pub mod combat_assist {
     //! Input-only damage-hitstop SDI. No status/physics writes.
     //! Native detection and tool priority live in the Switch adapter.
 
-    use super::{is_new_hit, stick_engaged, LAUNCH_DI_FRAMES, MAX_DAMAGE_STOP_DI_FRAMES};
+    use super::{is_new_hit, launch_di_window, stick_engaged, MAX_DAMAGE_STOP_DI_FRAMES};
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct SdiContext {
@@ -26,6 +26,23 @@ pub mod combat_assist {
         manual_control: bool,
     }
     impl SdiState {
+        fn eligible(enabled: bool, ctx: SdiContext) -> bool {
+            enabled && ctx.damage_stop && (0.0..=60.0).contains(&ctx.damage_percent)
+                && ctx.remaining <= MAX_DAMAGE_STOP_DI_FRAMES
+                && launch_di_window(ctx.input_delay).is_some_and(|window| ctx.remaining > window)
+        }
+
+        /// Missing geometry or attribution ends stick ownership without
+        /// refunding a flick already spent during this hit.
+        fn unavailable(&mut self, enabled: bool, ctx: SdiContext) {
+            if !Self::eligible(enabled, ctx) || is_new_hit(self.last, ctx.object, ctx.remaining) {
+                *self = Self::default();
+                return;
+            }
+            self.last = Some((ctx.object, ctx.remaining));
+            self.output = None;
+        }
+
         /// Re-arm a real controller flick when the previous game-visible stick was
         /// already held. Repeated mapper polls retain that neutral release until
         /// native hitstop advances; a same-side held sample is never a fresh SDI.
@@ -39,13 +56,13 @@ pub mod combat_assist {
             if !previous.iter().all(|v| v.is_finite())
                 || !geometry.is_some_and(|(p, b)| b.contains(p))
             {
-                *self = Self::default();
+                self.unavailable(enabled, ctx);
                 return None;
             }
             let new_hit = is_new_hit(self.last, ctx.object, ctx.remaining);
             let advancing = self.last != Some((ctx.object, ctx.remaining));
             if advancing && stick_engaged(previous)
-                && (new_hit || self.output == Some([0.; 2]))
+                && (new_hit || self.output.is_none() || self.output == Some([0.; 2]))
             {
                 let last_delivered = self.last_flick;
                 self.sample_exclusive(enabled, ctx)?;
@@ -68,7 +85,7 @@ pub mod combat_assist {
             geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
         ) -> Option<[f32; 2]> {
             let Some((position, blast)) = geometry.filter(|(p, b)| b.contains(*p)) else {
-                *self = Self::default();
+                self.unavailable(enabled, ctx);
                 return None;
             };
             let output = self.sample_exclusive(enabled, ctx)?;
@@ -86,7 +103,7 @@ pub mod combat_assist {
                 if clearance <= 0. {
                     continue;
                 }
-                let candidate = x * ctx.outward.signum() + clearance.min(8.) * 0.25;
+                let candidate = x * output[0] + clearance.min(8.) * 0.25;
                 if candidate > score {
                     score = candidate;
                     best = [x, y];
@@ -95,7 +112,7 @@ pub mod combat_assist {
             if score.is_finite() {
                 Some(best)
             } else {
-                *self = Self::default();
+                self.unavailable(enabled, ctx);
                 None
             }
         }
@@ -108,16 +125,7 @@ pub mod combat_assist {
         ) -> Option<[f32; 2]> {
             // None means leave the player's stick alone. Some([0, 0]) deliberately
             // owns a neutral sample between flicks; those outputs are different.
-            if !enabled
-                || !(0.0..=60.0).contains(&ctx.damage_percent)
-                || !ctx.damage_stop
-                || ctx.remaining <= LAUNCH_DI_FRAMES
-                || ctx.remaining > MAX_DAMAGE_STOP_DI_FRAMES
-                || !(0.0..=crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES)
-                    .contains(&ctx.input_delay)
-                || ctx.remaining as f32 <= ctx.input_delay.ceil()
-                || !physical.iter().all(|axis| axis.is_finite())
-            {
+            if !Self::eligible(enabled, ctx) || !physical.iter().all(|axis| axis.is_finite()) {
                 *self = Self::default();
                 return None;
             }
@@ -130,7 +138,6 @@ pub mod combat_assist {
             let key = (ctx.object, ctx.remaining);
             if !ctx.outward.is_finite() || ctx.outward.abs() <= 0.5 {
                 self.last = Some(key);
-                self.last_flick = None;
                 self.output = None;
                 return None;
             }
@@ -173,6 +180,14 @@ pub mod tech_prediction;
 /// Last hitstop frames, counted down to the native release, in which launch DI
 /// owns the stick; earlier frames belong to SDI.
 pub(crate) const LAUNCH_DI_FRAMES: u64 = 3;
+/// Leave at least one delivery frame before launch, preserving the usual
+/// three-frame handoff when the configured delay is short.
+pub fn launch_di_window(input_delay: f32) -> Option<u64> {
+    (0.0..=tech_input::MAX_INPUT_DELAY_FRAMES)
+        .contains(&input_delay)
+        .then(|| LAUNCH_DI_FRAMES.max(input_delay.ceil() as u64 + 1))
+}
+
 /// Longest damage hitstop either DI response will track.
 pub(crate) const MAX_DAMAGE_STOP_DI_FRAMES: u64 = 120;
 /// Physical stick magnitude at which the player's own DI input takes priority.

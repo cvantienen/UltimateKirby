@@ -486,3 +486,85 @@ fn exclusive_damage_control_does_not_inherit_a_previous_manual_veto() {
     assert!(sdi.sample(true, c, [1., 0.]).is_none());
     assert!(sdi.sample_exclusive(true, c).is_some());
 }
+
+#[test]
+fn winning_report_suppresses_held_inputs_without_reserving_the_next_poll() {
+    use kirby_assist_core::shared::controller::action_owner::winning_output;
+    let human = ButtonTrace { held: GAMEPLAY_BUTTONS, ..Default::default() };
+    for owner in SEQUENCES.into_iter().chain([Owner::Counter, Owner::Defense, Owner::Spacing, Owner::Turbo]) {
+        let mut overlay = ManualOverlay::default();
+        for requested in [MAPPER_B, 0, 0] {
+            let output = winning_output(Some(owner), owner == Owner::Turbo, ControllerOutput {
+                requested, ..ControllerOutput::NONE
+            });
+            let report = overlay.apply_for_owner(Some(owner), human, [1., -1.], 0, output);
+            assert_eq!(report.buttons.held, requested, "{owner:?}");
+            assert_eq!(report.stick, [0.; 2]);
+            assert_eq!(native_input::owned_trigger_axes([1.; 2], report.owned_buttons), [0.; 2]);
+        }
+        let free = winning_output(None, false, ControllerOutput::NONE);
+        let restored = overlay.apply_for_owner(None, human, [1., -1.], 0, free);
+        assert_eq!(restored.stick, [1., -1.]);
+        assert_ne!(restored.buttons.held & MAPPER_A, 0);
+    }
+    for helper in [None, Some(Owner::Posture), Some(Owner::Turbo)] {
+        assert_eq!(winning_output(helper, false, ControllerOutput::NONE), ControllerOutput::NONE);
+    }
+}
+
+#[test]
+fn first_poll_recognizes_the_other_physical_source_of_a_held_action() {
+    use native_input::{MAPPER_X, MAPPER_Y, MAPPER_ZL};
+    for (previous, request) in [
+        (MAPPER_R, MAPPER_Y), (MAPPER_Y, MAPPER_R),
+        (MAPPER_X, MAPPER_ZL), (MAPPER_ZL, MAPPER_X),
+    ] {
+        let mut overlay = ManualOverlay::from_previous_buttons(previous);
+        assert!(overlay.previously_held(request));
+        assert!(!overlay.previously_held(MAPPER_A));
+        let trace = ButtonTrace { held: previous, previous, ..Default::default() };
+        let release = overlay.apply_controls(trace, [0.; 2], TurboOutput::default(), 0, 0, SEQUENCE_BUTTONS);
+        assert_eq!(release.buttons.released, previous);
+        assert!(!overlay.previously_held(request));
+        let press = overlay.apply_controls(trace, [0.; 2], TurboOutput::default(), 0, request, SEQUENCE_BUTTONS);
+        assert_eq!(press.buttons.pressed, request);
+    }
+}
+
+#[test]
+fn a_held_manual_button_gets_one_real_release_before_a_retryable_press() {
+    use kirby_assist_core::shared::controller::action_owner::winning_output;
+    for (owner, button) in [(Owner::Counter, MAPPER_B), (Owner::Reflect, MAPPER_B), (Owner::Spacing, MAPPER_A)] {
+        let mut overlay = ManualOverlay::default();
+        let human = ButtonTrace { held: button, previous: button, ..Default::default() };
+        overlay.apply_for_owner(None, human, [0.; 2], 0, ControllerOutput::NONE);
+        assert!(overlay.needs_release(Some(owner), button));
+        assert!(!overlay.needs_release(Some(Owner::RollRead), button));
+        for (requested, pressed, released) in [(0, 0, button), (button, button, 0), (button, 0, 0)] {
+            let output = winning_output(Some(owner), false, ControllerOutput {
+                requested, ..ControllerOutput::NONE
+            });
+            let report = overlay.apply_for_owner(Some(owner), human, [0.; 2], 0, output);
+            assert_eq!(report.buttons.pressed & button, pressed);
+            assert_eq!(report.buttons.released & button, released);
+            assert!(!overlay.needs_release(Some(owner), button));
+        }
+    }
+}
+
+#[test]
+fn movement_takeover_does_not_restore_a_suppressed_guard_as_a_roll() {
+    use kirby_assist_core::shared::controller::action_owner::winning_output;
+    for owner in [Owner::Ledge, Owner::Trump, Owner::Turbo, Owner::Spacing] {
+        let mut overlay = ManualOverlay::default();
+        let held = ButtonTrace { held: MAPPER_ZR, previous: MAPPER_ZR, ..Default::default() };
+        let output = winning_output(Some(owner), true, ControllerOutput::NONE);
+        overlay.apply_for_owner(Some(owner), held, [1., 0.], 0, output);
+        let handback = overlay.apply_for_owner(None, held, [1., 0.], 0, ControllerOutput::NONE);
+        assert_eq!(handback.buttons.held & MAPPER_ZR, 0);
+        overlay.apply_for_owner(None, ButtonTrace::default(), [0.; 2], 0, ControllerOutput::NONE);
+        let press = ButtonTrace { held: MAPPER_ZR, pressed: MAPPER_ZR, ..Default::default() };
+        let fresh = overlay.apply_for_owner(None, press, [0.; 2], 0, ControllerOutput::NONE);
+        assert_eq!(fresh.buttons.pressed & MAPPER_ZR, MAPPER_ZR);
+    }
+}

@@ -629,3 +629,86 @@ fn runtime_suspension_clears_output_but_preserves_delivered_grab_receipt() {
     runtime.reset();
     assert!(!runtime.policy().grab_delivery_pending());
 }
+
+#[test]
+fn releasing_a_held_button_keeps_one_frame_shield_responses_and_rechecks_range() {
+    use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    for (actions, x, button) in [
+        ("up_b:1", -8., MAPPER_B),
+        ("up_b:1,wait:2", -8., MAPPER_B),
+        ("input:r:0:0:1", 8., MAPPER_R),
+    ] {
+        let backup = button == MAPPER_B;
+        let name = if backup { "backup" } else { "grab" };
+        let config = Catalog::parse(&format!(
+            "[bowser.roll.{name}]\nstart_delay=0\nreaction=auto_shield_{name}:22:24\nactions={actions}\n"
+        )).unwrap();
+        let recipe = &config.entries()[0].sequence;
+        for next_x in [x, 100.] {
+            let mut runtime = Runtime::new();
+            for (frame, distance) in [(1., x), (2., next_x)] {
+                let own = c(frame);
+                let status = if frame == 1. { GUARD_DAMAGE } else { own.status };
+                assert!(runtime.admit_hit(true, status, own));
+                runtime.evaluate(|policy| policy.sample_automatic_configured(
+                    true, own, lc(frame), targets(distance), None, true, 22., Some(12.),
+                    AssistSettings { fighter_kind: own.kind, ..Default::default() },
+                    AutomaticConfig { shield_grab: (!backup).then_some(recipe), backup: backup.then_some(recipe) },
+                ));
+                assert_eq!(runtime.output().requested & button != 0, distance == x, "{actions} {frame}");
+                if frame == 1. {
+                    assert!(runtime.defer_initial_press());
+                    assert_eq!(runtime.output().requested, MAPPER_ZR);
+                    assert_eq!(runtime.output().stick, None);
+                }
+            }
+        }
+    }
+}
+
+#[path = "support/delay.rs"]
+mod delay;
+
+#[test]
+fn delayed_shield_replies_do_not_switch_moves_while_waiting_for_native_startup() {
+    use kirby_assist_core::fighters::native_states::{fighter_status, status};
+    for link in delay::links() {
+        for (x, button, startup) in [
+            (8., MAPPER_R, status::CATCH),
+            (-10., MAPPER_B, fighter_status::KOOPA_SPECIAL_HI_G),
+        ] {
+            let mut policy = OutOfShield::new();
+            for (tick, frame) in link.polls() {
+                let started = frame >= link.arrival();
+                let mut ctx = c(frame.into());
+                if started {
+                    ctx.status = startup;
+                }
+                let own = GameplayContext {
+                    status: ctx.status,
+                    input_delay: link.delay.into(),
+                    sequence_input_delay: link.delay.into(),
+                    ..lc(frame.into())
+                };
+                let out = sample(&mut policy, true, ctx, own, targets(x));
+                let action = out.requested & (MAPPER_R | MAPPER_B);
+                if tick == 0 {
+                    assert_eq!(action, button, "{link:?}");
+                }
+                if started {
+                    assert_eq!(action, 0, "{link:?} frame {frame}");
+                    break;
+                }
+                assert!(action == button || action == 0, "{link:?} frame {frame}");
+                if action == MAPPER_R {
+                    policy.mapped_grab(tick, 2);
+                }
+                if action == MAPPER_B {
+                    policy.mapped_up_special(tick, 2);
+                }
+                policy.delivery_tick(tick);
+            }
+        }
+    }
+}

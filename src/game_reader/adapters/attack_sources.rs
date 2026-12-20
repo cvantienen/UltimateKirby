@@ -24,7 +24,12 @@ pub(super) fn tracking(enabled: bool) {
 /// Returns copied IDs with software ATTACK observation generations. This is
 /// not an allocation token: unobserved reuse and ownership transfer remain unknown.
 pub(super) fn projectiles() -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
-    SOURCES.snapshot()
+    let mut sources = SOURCES.snapshot();
+    if TRACKING.load(Ordering::Relaxed) && ASSIST_TRACKING_ALLOWED.load(Ordering::Acquire) {
+        // Called only during the synchronous acquisition lease.
+        unsafe { game::queries::include_active_items(&mut sources); }
+    }
+    sources
 }
 
 /// Removes the matching projectile identity from the bounded tracker.

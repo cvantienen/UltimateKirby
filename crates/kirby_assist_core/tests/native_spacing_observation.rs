@@ -195,7 +195,7 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
 }
 
 #[test]
-fn live_spacing_retreats_inside_reach_and_intercepts_a_safe_approach() {
+fn live_spacing_attacks_inside_reach_and_intercepts_a_safe_approach() {
     let _fixture = observation_test();
     use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
@@ -205,7 +205,7 @@ fn live_spacing_retreats_inside_reach_and_intercepts_a_safe_approach() {
         can_down_tilt: true, can_control: true, safe_ground: [true; 2], ..Default::default() };
     let cfg = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
         ..Config::default() };
-    for (x, vx, intercept) in [(12., 0., false), (19., -0.2, true)] {
+    for (x, vx) in [(12., 0.), (19., -0.2)] {
         let mut target = Box::new(Actor::new(2));
         target.position = [x, 0., 0.];
         target.velocity = [vx, 0.];
@@ -215,12 +215,8 @@ fn live_spacing_retreats_inside_reach_and_intercepts_a_safe_approach() {
         assert_eq!(target.actionable_in, Some(0.));
         assert_eq!(target.attack_active, Some(false));
         let out = Spacing::default().sample(1, true, cfg, c, Some(target));
-        assert_eq!(out.attack, intercept);
-        if intercept {
-            assert_eq!(out.controller.stick, Some([0.; 2]));
-        } else {
-            assert!(out.controller.stick.unwrap()[0] < 0.);
-        }
+        assert!(out.attack);
+        assert_eq!(out.controller.stick, Some([0.; 2]));
     }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
@@ -241,7 +237,7 @@ fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
         SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
         let reads = source_reads();
         let (target, radius) = unsafe {
-            observations::spacing_opponent_ranked(&reads, own.object(), 1, 4., 15., 12.)
+            observations::spacing_opponent_ranked(&reads, own.object(), 1, 4., 15., 12., None)
         }.unwrap();
         assert_eq!(radius, reach * scale);
         assert_eq!(target.actionable_in.is_some(), opening);
@@ -264,8 +260,13 @@ fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
         incoming.velocity = [side * 5., 0.];
         SOURCES.with(|sources| *sources.borrow_mut() = vec![leaving, incoming]);
         let (target, _) = unsafe { observations::spacing_opponent_ranked(
-            &source_reads(), own.object(), 1, 4., 20., 12.) }.unwrap();
+            &source_reads(), own.object(), 1, 4., 20., 12., None) }.unwrap();
         assert_eq!(target.id, 3);
+        // A measured hit from the farther fighter wins over root proximity.
+        let mut ranked = |source| unsafe { observations::spacing_opponent_ranked(
+            &source_reads(), own.object(), 1, 4., 20., 12., Some(source)) };
+        assert_eq!(ranked(2).unwrap().0.id, 2);
+        assert!(ranked(0x10000002).is_none());
     }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }

@@ -36,16 +36,14 @@ pub(super) struct TechAssessment {
 /// # Safety
 /// `object` must be a live fighter with the pinned native control/work modules.
 pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (bool, Option<f32>) {
-    if !kirby_assist_core::shared::survival::tech_prediction::is_tech_status(status) {
-        return (false, None);
-    }
-    // CONTROL_PAD_BUTTON_GUARD / GUARD_HOLD in the pinned skyline-smash constants.
-    let guard = game::check_button_on(object, 0x3) || game::check_button_on(object, 0x10);
-    let reaction = kirby_assist_core::shared::survival::tech_prediction::is_tumble_status(status).then(|| {
-        game::work_float(
-            object,
-            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
-        )
+    use kirby_assist_core::fighters::native_states::{status as native, work_ids};
+    use kirby_assist_core::shared::survival::tech_prediction::{is_tech_status, is_tumble_status};
+
+    // Ordinary aerial damage has a recovery clock even when tech is unavailable.
+    let guard = is_tech_status(status)
+        && (game::check_button_on(object, 0x3) || game::check_button_on(object, 0x10));
+    let reaction = (status == native::DAMAGE_AIR || is_tumble_status(status)).then(|| {
+        game::work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)
     });
     (guard, reaction)
 }

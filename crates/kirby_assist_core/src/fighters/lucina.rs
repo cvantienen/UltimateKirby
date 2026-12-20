@@ -38,8 +38,7 @@ pub fn can_request(status: i32, situation: i32, transition_enabled: bool) -> boo
 /// permission to request specials from arbitrary interrupted states.
 pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
     ready(status, situation)
-        || recovery_input
-            && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
+        || recovery_input && crate::fighters::native_states::airborne_damage(status, situation)
 }
 
 pub fn aim_confirmed(
@@ -91,13 +90,14 @@ impl Config {
         if !supports(kind) {
             return None;
         }
+        let body = values.defense_envelope(kind);
         Some(Self {
             startup: values.get(tuning::COUNTER_STARTUP),
             input_delay: 0.0,
             margin: values.get(tuning::COUNTER_MARGIN),
-            half_width: values.get(tuning::COUNTER_HALF_WIDTH),
-            height: values.get(tuning::COUNTER_HEIGHT),
-            half_depth: values.get(tuning::COUNTER_HALF_DEPTH),
+            half_width: body.half_width,
+            height: body.height,
+            half_depth: body.half_depth,
         })
     }
     pub fn activation(self) -> f32 {
@@ -288,14 +288,17 @@ impl Counter {
     pub fn awaiting_receipt(&self) -> bool {
         self.receipt
     }
+    /// Losing input ownership cannot grant a second attempt in the same recovery window.
     pub fn cancel(&mut self) {
         self.target = None;
         self.receipt = false;
         self.release_pending = false;
         self.receipt_polls = 0;
         self.last_poll = None;
-        self.recovery_input = false;
         self.confirmed_target = None;
+    }
+    pub fn end_recovery(&mut self) {
+        self.recovery_input = false;
     }
     pub fn confirmed_target(&self) -> Option<u32> {
         self.confirmed_target
@@ -473,11 +476,7 @@ impl Counter {
         }
         self.confirmed_target = None;
         let recovery_input = c.recovery_input
-            && crate::fighters::native_states::airborne_damage_input(
-                c.animation.status,
-                c.situation,
-                Some(0.0),
-            );
+            && crate::fighters::native_states::airborne_damage(c.animation.status, c.situation);
         if !input_ready(c.animation.status, c.situation, recovery_input)
             || !recovery_input
                 && crate::fighters::native_states::fighter_sequence_interrupted(
@@ -561,23 +560,15 @@ impl Counter {
         if self.target.is_some() && self.target != Some(key) {
             self.cancel();
         }
-        self.recovery_input = recovery_input;
         if self.target.is_none() {
-            if !input_ready(c.animation.status, c.situation, recovery_input)
-                || !c.can_special
-                || (self.last == Some(key) && self.attempts == u8::MAX)
-                || threat.in_frames > config.horizon()
-            {
+            if !c.can_special || (self.last == Some(key) && self.attempts == u8::MAX) {
                 return ControllerOutput::default();
             }
             self.target = Some(key);
             self.began = now;
             self.poll_limit = 24 + config.input_delay.ceil() as u8;
         }
-        if now.saturating_sub(self.began) > 12
-            || !input_ready(c.animation.status, c.situation, recovery_input)
-            || !c.can_special
-        {
+        if now.saturating_sub(self.began) > 12 || !c.can_special {
             self.cancel();
             return ControllerOutput::default();
         }

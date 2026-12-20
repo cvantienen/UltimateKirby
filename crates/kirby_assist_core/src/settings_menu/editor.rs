@@ -45,7 +45,6 @@ const fn check(condition: Condition, value: f32) -> Action {
         wait: 0,
     }
 }
-/// `PRESETS` is a configuration value used by the Smash runtime.
 const PRESETS: &[(&str, Action)] = &[
     ("Empty", Action::Empty),
     ("Short hop", key(MAPPER_X, 0., 0., 1)),
@@ -207,7 +206,6 @@ const PRESETS: &[(&str, Action)] = &[
         },
     ),
 ];
-/// `TAP_BUTTONS` is a configuration value used by the Smash runtime.
 const TAP_BUTTONS: &[(u32, [f32; 2], &str)] = &[
     (MAPPER_A, [0., 0.], "A"),
     (MAPPER_B, [0., 0.], "B"),
@@ -218,7 +216,6 @@ const TAP_BUTTONS: &[(u32, [f32; 2], &str)] = &[
     (MAPPER_A, [0., 0.6], "Up tilt"),
     (MAPPER_A, [0., -0.6], "Down tilt"),
 ];
-/// `DIRECTIONS` is a configuration value used by the Smash runtime.
 const DIRECTIONS: [D; 8] = [
     D::Opponent,
     D::AwayFromOpponent,
@@ -308,7 +305,6 @@ fn same_preset_shape(action: Action, preset: Action) -> bool {
     }
 }
 
-/// Runtime Smash data carried by `Recipe`.
 #[derive(Clone)]
 struct Recipe {
     button_recipe: bool,
@@ -521,7 +517,6 @@ fn action_name(r: &Recipe, i: usize) -> String {
         _ => describe_action(action),
     }
 }
-/// `INPUT_BUTTONS` is a configuration value used by the Smash runtime.
 const INPUT_BUTTONS: &[(u32, &str)] = &[
     (MAPPER_A, "A"),
     (MAPPER_B, "B"),
@@ -707,7 +702,6 @@ fn describe_action(action: Action) -> String {
 fn focus(fields: &[Field], cursor: usize) -> Field {
     fields[cursor.min(fields.len() - 1)]
 }
-/// Runtime Smash data carried by `CopySource`.
 pub(super) struct CopySource {
     pub slot: super::PresetSlot,
     pub index: usize,
@@ -715,7 +709,6 @@ pub(super) struct CopySource {
     pub name: String,
 }
 
-/// Runtime Smash data carried by `RecipeEditor`.
 #[derive(Default)]
 pub(super) struct RecipeEditor {
     modal: Option<commands::Modal>,

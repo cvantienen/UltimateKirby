@@ -72,7 +72,7 @@ pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u6
     Some((ids, count as u64 - u64::from(observed_entries.count_ones())))
 }
 
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(crate) unsafe fn roster_diagnostics() -> Option<[(i32, u64, u8); 8]> {
     let manager = active_fighter_manager()?;
     let count = game::entry_count(manager);

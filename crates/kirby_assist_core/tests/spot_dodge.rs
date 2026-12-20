@@ -34,6 +34,7 @@ fn target() -> Target {
         position: [10.0, 0.0],
         velocity: [0.0; 2],
         facing: -1.0,
+        forecast: Default::default(),
         first: 6,
         last: 7,
         reach: 12.0,
@@ -228,6 +229,35 @@ fn jump_startup_never_buffers_down_guard() {
         }, roster(Target { frame: 5.0, ..target() }));
         assert_eq!(out, ControllerOutput::default());
     }
+}
+
+#[test]
+fn released_dodge_never_reflicks_when_a_frozen_pose_returns() {
+    for (stopped, rate) in [(false, 1.), (true, 1.), (true, 0.)] {
+        let mut dodge = SpotDodge::default();
+        let c = context(2.);
+        let t = target();
+        assert_eq!(dodge.sample(true, c, roster(t)).requested, MAPPER_ZR);
+        dodge.mapped_dodge(1, t.id);
+        let pause = Context { stopped, rate, can_spot_dodge: false, ..c };
+        assert_eq!(dodge.sample(true, pause, roster(t)).requested, 0);
+        assert_eq!(dodge.sample(true, c, roster(t)).requested, 0);
+        assert_eq!(dodge.target(), Some(t.id));
+    }
+}
+
+#[test]
+fn first_legal_dodge_uses_the_current_threat_after_idle_or_a_target_change() {
+    let mut dodge = SpotDodge::default();
+    dodge.sample(true, context(1.), [None; 8]);
+    let first = target();
+    assert_eq!(dodge.sample(true, context(21.), roster(first)).requested, MAPPER_ZR);
+    let second = Target { id: 3, ..first };
+    assert_eq!(dodge.sample(true, context(22.), roster(second)).requested, MAPPER_ZR);
+    assert_eq!(dodge.target(), Some(second.id));
+    dodge.mapped_dodge(2, second.id);
+    assert_eq!(dodge.sample(true, context(23.), roster(first)).requested, 0);
+    assert_eq!(dodge.target(), Some(second.id));
 }
 
 #[test]
@@ -1303,4 +1333,97 @@ fn replay_recent_dodge_retains_full_warning_for_new_grab() {
     assert_eq!(dodge.sample(true, context(1.), roster(t)).requested, MAPPER_ZR);
     t.frame = 5.;
     assert_ne!(dodge.sample(true, context(2.), roster(t)).requested & MAPPER_ZR, 0);
+}
+
+#[test]
+fn measured_grabs_override_estimates_and_expire_at_the_active_window_end() {
+    use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    let mut grab = Target { frame: 6., forecast: NoContact, ..target() };
+    assert_eq!(contact(context(1.), grab), None);
+    grab.position = [200., 0.];
+    grab.reach = 0.;
+    grab.forecast = Contact(1.5);
+    assert_eq!(contact(context(1.), grab), Some(1.5));
+    for time in [2., -1., f32::NAN] {
+        grab.forecast = Contact(time);
+        assert_eq!(contact(context(1.), grab), None);
+    }
+}
+
+#[test]
+fn observed_grab_overlap_overrides_catalog_expiry_only_for_current_contact() {
+    use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    let mut grab = Target { frame: 8., forecast: Contact(0.), ..target() };
+    let mut dodge = SpotDodge::default();
+    assert_eq!(dodge.sample(true, context(1.), roster(grab)).requested, MAPPER_ZR);
+    for forecast in [Contact(0.1), Estimate, NoContact] {
+        grab.forecast = forecast;
+        assert_eq!(contact(context(1.), grab), None);
+    }
+}
+
+#[test]
+fn grab_startup_uses_measured_center_and_never_masks_a_live_grab() {
+    use kirby_assist_core::policies::spot_dodge::{startup_geometry, GrabForecast, GrabTargets};
+    use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+    let mut targets = GrabTargets::default();
+    targets[0] = Some(target());
+    targets[1] = Some(Target { id: 3, forecast: GrabForecast::Contact(0.), ..target() });
+    let mut player = context(0.);
+    player.position[0] = -20.;
+    assert!(contact(player, target()).is_none());
+    let measured = Body::Measured(BodyBounds { origin: [0., 20., 0.], dimensions: [4., 12., 4.] });
+    let shape = startup_geometry(&mut targets, &mut player.position, || measured, || Some([2., 8.]));
+    assert_eq!(shape, [2., 8.]);
+    assert_eq!(player.position, [0., 0.]);
+    assert!(contact(player, targets[0].unwrap()).is_some());
+    for body in [Body::Inactive, Body::Unknown, Body::Unsupported, measured] {
+        let mut mixed = targets;
+        startup_geometry(&mut mixed, &mut player.position, || body, || None);
+        assert_eq!(mixed[0].unwrap().forecast, GrabForecast::NoContact);
+        assert_eq!(contact(player, mixed[1].unwrap()), Some(0.));
+        startup_geometry(&mut mixed, &mut player.position, || panic!(), || panic!());
+    }
+}
+
+#[path = "support/delay.rs"]
+mod delay;
+
+#[test]
+fn delayed_dodge_only_unlocks_the_punish_on_observed_escape() {
+    use kirby_assist_core::policies::spot_dodge::delivery_lookahead;
+    for link in delay::links() {
+        let mut dodge = SpotDodge::default();
+        let mut released = false;
+        for (tick, frame) in link.polls() {
+            let mut own = context(frame.into());
+            let confirmed = frame >= link.arrival();
+            if confirmed {
+                own.status = ESCAPE;
+            }
+            let grab = Target {
+                frame: 2. + f32::from(frame),
+                ..target()
+            };
+            let out = dodge.sample_with_lookahead(
+                true,
+                own,
+                roster(grab),
+                delivery_lookahead(6., link.delay),
+            );
+            assert_eq!(dodge.punish_pending(), confirmed, "{link:?} frame {frame}");
+            if tick == 0 {
+                assert_eq!(out.requested, MAPPER_ZR);
+            }
+            if out.requested != 0 {
+                assert!(!released && !confirmed, "{link:?} frame {frame}");
+                dodge.mapped_dodge(tick, grab.id);
+            } else {
+                released = true;
+            }
+            if confirmed {
+                break;
+            }
+        }
+    }
 }

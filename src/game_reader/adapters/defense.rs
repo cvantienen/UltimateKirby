@@ -1,12 +1,19 @@
 //! Read-only counter and reflection adapters over shared bounded attack geometry.
 use super::{attack_sources, frame, hitboxes};
 
+/// Both defenses require the same observed airborne damage countdown.
+unsafe fn recovery_input(own: *mut crate::game_reader::Object, status: i32, situation: i32) -> bool {
+    use kirby_assist_core::fighters::native_states::{airborne_damage, airborne_damage_input, work_ids};
+    let remaining = airborne_damage(status, situation).then(|| {
+        crate::game_reader::work_float(own, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)
+    });
+    airborne_damage_input(status, situation, remaining)
+}
+
 pub(super) mod counter {
     //! Read-only bounded live-hit scans for held defense and configured counters.
-    //! Melee counter admission requires observed attack geometry, never a future
-    //! fighter-root startup estimate. Configured counters also use validated
-    //! incoming projectile contact. Counter fighter admission remains separate from
-    //! the shared contact solver: universal defense is not Lucina-only.
+    //! Prefer live hitboxes. Startup predictions also require a measured defender,
+    //! a known attack window and projected directional reach.
     use crate::game_reader as game;
     use kirby_assist_core::policies::counter as policy;
     use kirby_assist_core::policies::counter::Config;
@@ -14,15 +21,11 @@ pub(super) mod counter {
     use kirby_assist_core::policies::counter::Threat;
     use kirby_assist_core::shared::timing::AnimationSample;
 
-    #[derive(Default)]
-    struct AttackScan {
-        contact: Option<f32>,
-    }
-
     /// # Safety
     /// `enemy` must be a live fighter, weapon or item with valid native attack geometry.
     unsafe fn active_threat(
         reads: &super::frame::FrameReads,
+        own: *mut game::Object,
         enemy: *mut game::Object,
         situation: i32,
         origin: [f32; 3],
@@ -32,61 +35,55 @@ pub(super) mod counter {
         remaining: f32,
         budget: &mut usize,
         air: [Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>; 2],
-    ) -> AttackScan {
-        let mut scan = AttackScan::default();
-        let Some(mask) = super::hitboxes::situation_mask(situation) else {
-            return scan;
-        };
+    ) -> Option<f32> {
+        let mut earliest: Option<f32> = None;
         let mut attacks = super::hitboxes::AttackScan::new(enemy);
-        while let Some(attack) = attacks.next(budget) {
-            let data = match attack {
-                super::hitboxes::ActiveAttack::Copied(data) => data,
-                super::hitboxes::ActiveAttack::Unavailable => continue,
-                super::hitboxes::ActiveAttack::Exhausted => break,
-            };
-            if !data.power.is_finite() {
-                continue;
-            }
-            if data.situation & mask == 0 || data.power <= 0.0 {
-                continue;
-            }
-            // Hostile source identity and damaging geometry establish an incoming
-            // attack. Do not gate specials on the unverified native `direct` byte.
-            let Some(hitbox) = attacks.geometry(reads, data, enemy_velocity)
-            else {
-                continue;
-            };
+        while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity, budget) {
+            let super::hitboxes::DamageSlot::Hitbox(hitbox) = slot else { continue; };
+            let bounds = reads.body(own, true).resolve(origin,
+                [config.half_width, config.height, config.half_depth])?;
+            let mut body = config;
+            [body.half_width, body.height, body.half_depth] = bounds.dimensions;
             if let Some(contact) =
-                policy::incoming_contact_with_air(config, origin, own_velocity, hitbox, remaining, air)
+                policy::incoming_contact_with_air(body, bounds.origin, own_velocity, hitbox, remaining, air)
             {
-                scan.contact = Some(scan.contact.map_or(contact, |old| old.min(contact)));
+                earliest = Some(earliest.map_or(contact, |old| old.min(contact)));
             }
         }
-        scan
+        earliest
     }
 
-    /// Copy opponent motion identities independently of hitboxes and our readiness.
+    pub(in super::super) type AttackerPoses = [Option<(u32, i32, u64, f32)>; 16];
+
+    unsafe fn attacker_pose(
+        reads: &super::frame::FrameReads, enemy: *mut game::Object, id: u32,
+    ) -> Option<(u32, i32, u64, f32)> {
+        let motion = reads.motion_kind(enemy);
+        let frame = reads.motion_frame(enemy);
+        (motion != 0 && frame.is_finite() && frame >= 0.)
+            .then(|| (id, reads.status_kind(enemy), motion, frame))
+    }
+
+    /// Keep tracking rewinds even when our special cannot start.
     /// # Safety
     /// Native accessors must remain valid during this observation.
     pub(in super::super) unsafe fn attacker_poses(
         reads: &super::frame::FrameReads,
         own: *mut game::Object,
         own_id: u32,
-    ) -> [Option<(u32, i32, u64, f32)>; 16] {
+    ) -> AttackerPoses {
         let mut poses = [None; 16];
         let team = reads.team(own);
         for (slot, id) in poses.iter_mut().zip(reads.roster().into_iter().flatten().flatten()) {
             let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
                 continue;
             };
-            let pose = (id, reads.status_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy));
-            if pose.2 != 0 && pose.3.is_finite() && pose.3 >= 0. {
-                *slot = Some(pose);
-            }
+            *slot = attacker_pose(reads, enemy, id);
         }
         poses
     }
 
+    #[cfg(test)]
     /// # Safety
     /// Native accessors must be valid for the duration of these synchronous reads.
     pub(in super::super) unsafe fn observe(
@@ -97,16 +94,24 @@ pub(super) mod counter {
         config: Option<Config>,
         allowed: bool,
     ) -> Option<(Config, Context, Option<Threat>)> {
+        observe_tracked(reads, own, own_id, kind, config, allowed, &mut [None; 16])
+    }
+
+    /// # Safety
+    /// Native accessors must be valid for the duration of these synchronous reads.
+    pub(in super::super) unsafe fn observe_tracked(
+        reads: &super::frame::FrameReads,
+        own: *mut game::Object,
+        own_id: u32,
+        kind: i32,
+        config: Option<Config>,
+        allowed: bool,
+        poses: &mut AttackerPoses,
+    ) -> Option<(Config, Context, Option<Threat>)> {
         let config = config.filter(|_| allowed && kirby_assist_core::fighters::lucina::supports(kind))?;
         let status = reads.status_kind(own);
         let situation = reads.situation_kind(own);
-        let recovery_input = kirby_assist_core::fighters::native_states::airborne_damage_input(
-            status, situation,
-            (situation == kirby_assist_core::fighters::native_states::situation::AIR
-                && (kirby_assist_core::fighters::native_states::status::DAMAGE_AIR
-                    ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL).contains(&status))
-            .then(|| game::work_float(own,
-                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)));
+        let recovery_input = super::recovery_input(own, status, situation);
         if !(kirby_assist_core::fighters::lucina::input_ready(status, situation, recovery_input)
             || status == kirby_assist_core::fighters::native_states::status::SPECIAL_LW)
             || !recovery_input
@@ -140,19 +145,17 @@ pub(super) mod counter {
                 auxiliary: 0.0,
             },
         };
-        if !can_special {
-            return Some((config, context, None));
-        }
-        let Some(geometry_config) = kirby_assist_core::policies::defense_response::scaled_body(config, reads.scale(own)) else {
+        let geometry = can_special.then(|| {
+            kirby_assist_core::policies::defense_response::scaled_body(config, reads.scale(own))
+        }).flatten();
+        let Some(geometry_config) = geometry else {
+            *poses = attacker_poses(reads, own, own_id);
             return Some((config, context, None));
         };
         let origin = [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)];
         let own_velocity = [reads.speed_x(own), reads.speed_y(own)];
-        if !origin
-            .iter()
-            .chain(own_velocity.iter())
-            .all(|v| v.is_finite())
-        {
+        if !origin.iter().chain(own_velocity.iter()).all(|v| v.is_finite()) {
+            *poses = attacker_poses(reads, own, own_id);
             return Some((config, context, None));
         }
         let air = (situation == kirby_assist_core::fighters::native_states::situation::AIR)
@@ -184,14 +187,17 @@ pub(super) mod counter {
                 a_distance.total_cmp(&b_distance).then_with(|| a_id.cmp(&b_id))
             });
         }
-        for (_, id) in ranked.into_iter().flatten() {
+        for (slot, (_, id)) in poses.iter_mut().zip(ranked.into_iter().flatten()) {
             let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
                 continue;
             };
-            let enemy_motion = reads.motion_kind(enemy);
-            let enemy_status = reads.status_kind(enemy);
-            let enemy_frame = reads.motion_frame(enemy);
+            *slot = attacker_pose(reads, enemy, id);
+            let Some((_, enemy_status, enemy_motion, enemy_frame)) = *slot else { continue; };
+            let active = game::fighter_attack_active(enemy);
             let stopped = reads.is_stop(enemy);
+            if active == Some(false) && (stopped || !policy::melee_status(enemy_status)) {
+                continue;
+            }
             let enemy_air = (!stopped && reads.situation_kind(enemy)
                 == kirby_assist_core::fighters::native_states::situation::AIR)
                 .then(|| reads.air_physics(enemy, false)).flatten();
@@ -200,6 +206,30 @@ pub(super) mod counter {
             } else {
                 [reads.speed_x(enemy), reads.speed_y(enemy)]
             };
+            if active == Some(false) {
+                use kirby_assist_core::policies::autopilot_guard::Strike;
+                use kirby_assist_core::shared::observations::{projectile_geometry::Body, trajectory::Motion};
+                let Body::Measured(body) = reads.body(own, true) else { continue; };
+                let player = Motion { position: [body.origin[0], body.origin[1]], velocity: own_velocity, air };
+                let x = match reads.body(enemy, false) {
+                    Body::Measured(bounds) => bounds.origin[0],
+                    Body::Unsupported => reads.pos_x(enemy),
+                    Body::Unknown | Body::Inactive => continue,
+                };
+                let movement = Motion { position: [x, reads.pos_y(enemy)], velocity, air: enemy_air };
+                let kind = reads.fighter_kind(enemy);
+                let strike = Strike {
+                    kind, status: enemy_status, motion: enemy_motion, frame: enemy_frame,
+                    rate: reads.motion_rate(enemy), facing: reads.facing(enemy),
+                    scale: reads.scale(enemy), z: game::pos_z(enemy), movement,
+                };
+                if let Some(time) = strike.contact(player, body, config.horizon()) {
+                    best = policy::prefer_incoming(config, best, Threat {
+                        id, motion: enemy_motion, status: enemy_status, frame: enemy_frame, in_frames: time,
+                    });
+                }
+                continue;
+            }
             let horizon = policy::observed_melee_horizon(
                 config,
                 reads.fighter_kind(enemy),
@@ -208,10 +238,9 @@ pub(super) mod counter {
                 reads.motion_rate(enemy),
                 stopped,
             );
-            let scan = if game::fighter_attack_active(enemy) == Some(false) {
-                AttackScan::default()
-            } else { active_threat(
+            let contact = active_threat(
                 reads,
+                own,
                 enemy,
                 situation,
                 origin,
@@ -221,8 +250,8 @@ pub(super) mod counter {
                 horizon,
                 &mut geometry_budget,
                 [air, enemy_air],
-            ) };
-            if let Some(in_frames) = scan.contact {
+            );
+            if let Some(in_frames) = contact {
                 let attack = Threat { id, motion: enemy_motion, status: enemy_status, frame: enemy_frame, in_frames };
                 best = policy::prefer_incoming(config, best, attack);
             }
@@ -249,6 +278,7 @@ pub(super) mod counter {
             let velocity = if information.stopped { [0.; 2] } else { information.velocity };
             if let Some(contact) = active_threat(
                 reads,
+                own,
                 projectile,
                 situation,
                 origin,
@@ -258,7 +288,7 @@ pub(super) mod counter {
                 config.horizon(),
                 &mut geometry_budget,
                 [air, None],
-            ).contact {
+            ) {
                 best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));
             }
         }
@@ -290,7 +320,7 @@ pub(super) mod reflect {
         own_id: u32,
         kind: i32,
         config: Option<Config>,
-        tracked: Option<policy::ProjectileKey>,
+        targets: Option<&policy::ReflectionTargets>,
         allowed: bool,
     ) -> Option<(Config, Context, Option<Threat>)> {
         let config = config.filter(|_| allowed && policy::supports(kind))?;
@@ -298,21 +328,13 @@ pub(super) mod reflect {
             return None;
         }
         let sources = reads.projectile_sources();
-        if tracked.is_none() && sources.iter().all(Option::is_none) {
+        let active = targets.is_some_and(|t| t.tracked.is_some());
+        if !active && sources.iter().all(Option::is_none) {
             return None;
         }
-        let active = tracked.is_some();
         let status = reads.status_kind(own);
         let situation = reads.situation_kind(own);
-        let recovery_input = kirby_assist_core::fighters::native_states::airborne_damage_input(
-            status,
-            situation,
-            (situation == kirby_assist_core::fighters::native_states::situation::AIR
-                && (kirby_assist_core::fighters::native_states::status::DAMAGE_AIR
-                    ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL).contains(&status))
-            .then(|| game::work_float(own,
-                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)),
-        );
+        let recovery_input = super::recovery_input(own, status, situation);
         if !(policy::input_ready(status, situation, recovery_input) || active && policy::bucket(status))
         {
             return None;
@@ -382,16 +404,14 @@ pub(super) mod reflect {
         let mut best: Option<Threat> = None;
         let mut geometry_budget = 16;
         let mut scan_incomplete = false;
-        let ordered = sources.into_iter().flatten().filter(|source| tracked == Some(*source))
-            .chain(sources.into_iter().flatten().filter(|source| tracked != Some(*source)));
-        'sources: for source in ordered {
+        'sources: for source in sources.into_iter().flatten() {
             let id = source.id;
             // `attack_sources` admits only weapon and item IDs, so each snapshot
             // already satisfies the tracker category invariant.
             if id == own_id {
                 continue;
             }
-            if tracked.is_some_and(|key| key != source) {
+            if targets.is_some_and(|t| !t.accepts(source, recovery_input)) {
                 continue;
             }
             if !game::is_active(id) {
@@ -438,9 +458,13 @@ pub(super) mod reflect {
                     scan_incomplete = true;
                     continue;
                 };
+                let mut body = geometry_config;
+                let bounds = reads.body(own, true).resolve(origin,
+                    [body.half_width, body.height, body.half_depth])?;
+                [body.half_width, body.height, body.half_depth] = bounds.dimensions;
                 let candidate = policy::predict_with_air(
-                    geometry_config,
-                    origin,
+                    body,
+                    bounds.origin,
                     velocity,
                     facing,
                     id,
@@ -451,9 +475,14 @@ pub(super) mod reflect {
                 );
                 if let Some(mut threat) = candidate {
                     threat.generation = source.generation;
-                    if tracked.is_none_or(|key| key == source)
-                        && best.is_none_or(|old| threat.in_frames < old.in_frames)
+                    // An airborne fighter cannot turn for a shot from behind.
+                    // Skip it before ranking so a reachable shot still wins.
+                    if situation == kirby_assist_core::fighters::native_states::situation::AIR
+                        && threat.direction * facing <= 0.
                     {
+                        continue;
+                    }
+                    if best.is_none_or(|old| threat.in_frames < old.in_frames) {
                         best = Some(threat);
                     }
                 }

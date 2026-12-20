@@ -2,7 +2,6 @@
 use super::*;
 
 impl MenuSelection {
-    /// `QUICK_ROWS` is a configuration value used by the Smash runtime.
     pub const QUICK_ROWS: [MenuRow; PresetSlot::COUNT] = [
         MenuRow::Neutral,
         MenuRow::Jump,
@@ -72,7 +71,6 @@ impl MenuSelection {
         Self::PAGE_ORDER.iter().position(|&page| page == category).unwrap_or(0)
     }
 
-    #[cfg(test)]
     pub(super) fn adjacent_page(category: u8, forward: bool) -> u8 {
         Self::PAGE_ORDER[cycle(Self::page_position(category), Self::PAGE_ORDER.len(), forward)]
     }
@@ -112,7 +110,7 @@ impl MenuSelection {
 
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     pub const TUNING_SECTIONS: [&'static str; 8] = [
-        "Grab and dodge", "Shield", "Tech", "Reflect", "Counter", "Tilts", "Spacing", "Movement",
+        "Grab and dodge", "Body and shield", "Tech", "Reflect", "Counter", "Tilts", "Spacing", "Movement",
     ];
 
     pub fn tuning_section_index(setting: usize) -> usize {
@@ -120,10 +118,10 @@ impl MenuSelection {
         match setting {
             GRAB_RANGE | GRAB_DODGE_LOOKAHEAD | GRAB_DODGE_PADDING | GRAB_DODGE_HEIGHT
             | AUTO_GRAB_CLOSE => 0,
-            SHIELD_WARNING_X..=SHIELD_HOLD | SHIELD_SCAN_Y => 1,
+            SHIELD_BODY_HALF_WIDTH..=SHIELD_HOLD => 1,
             TECH_HALF_WIDTH..=TECH_CEILING_PADDING => 2,
-            REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => 3,
-            COUNTER_STARTUP..=COUNTER_HALF_DEPTH | COUNTER_AIM_AFTER_ACTIVATION => 4,
+            REFLECT_DEFAULT..=REFLECT_MAX_HOLD => 3,
+            COUNTER_STARTUP..=COUNTER_MARGIN | COUNTER_AIM_AFTER_ACTIVATION => 4,
             TILT_TURN_DOWN..=TILT_TURN_UP => 5,
             AUTO_SPACING_ENGAGEMENT_RANGE | AUTO_SPACING_ENGAGEMENT_HEIGHT
             | AUTO_SPACING_POKE | AUTO_SPACING_AERIAL => 6,
@@ -232,10 +230,8 @@ impl MenuSelection {
             self.binding_roles_stamp = None;
         }
         self.close_tools();
-        self.select_pending = false;
-        self.dropdown = None;
+        self.close_toolbar();
         self.popup_scroll = 0;
-        self.menu_action_cursor = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.battle_log_section = 0;
@@ -247,7 +243,6 @@ impl MenuSelection {
         self.mode_rule_list = false;
         self.mode_rule_cursor = 0;
         self.tuning_page = self.training_category == 3;
-        self.hold.reset();
         self.row = match self.training_category {
             1 => MenuRow::XSequence,
             2 => MenuRow::RollRules,

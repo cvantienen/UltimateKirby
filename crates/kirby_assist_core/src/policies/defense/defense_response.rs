@@ -31,7 +31,7 @@ pub fn native_allowed_input(
         || allowed
             && !captured
             && recovery_input
-            && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
+            && crate::fighters::native_states::airborne_damage(status, situation)
 }
 
 /// Shared bounded lookahead for the native scan and held policy.

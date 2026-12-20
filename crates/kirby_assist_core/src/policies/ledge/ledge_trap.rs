@@ -11,6 +11,7 @@ pub(crate) use file_timeline::satisfied_setup;
 mod visits {
     //! Match-owned ledge memory, independent of temporary input owners and L releases.
     //! Only already-observed opponents are inspected; no roster/geometry queries.
+    use crate::shared::observations::battle_objects::FIGHTER_CAPACITY;
     use super::{
         finite2, finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
         GameplayContext, LedgeTrap, Opponent,
@@ -30,7 +31,7 @@ mod visits {
     #[derive(Clone, Default)]
     pub struct LedgeVisits {
         owner: Option<(u32, i32)>,
-        visits: [Option<Visit>; 8],
+        visits: [Option<Visit>; FIGHTER_CAPACITY],
         replace: usize,
         ledge: Option<LedgeSpot>,
         visit_epoch: u64,
@@ -46,7 +47,7 @@ mod visits {
         pub const fn new() -> Self {
             Self {
                 owner: None,
-                visits: [None; 8],
+                visits: [None; FIGHTER_CAPACITY],
                 replace: 0,
                 ledge: None,
                 visit_epoch: 0,
@@ -87,7 +88,7 @@ mod visits {
                 .or_else(|| self.visits.iter().position(Option::is_none))
                 .unwrap_or_else(|| {
                     let i = self.replace;
-                    self.replace = (i + 1) % 8;
+                    self.replace = (i + 1) % self.visits.len();
                     i
                 });
             let old = self.visits[index].filter(|v| v.id == e.id);
@@ -294,9 +295,10 @@ fn option_slot(status: i32) -> Option<PresetSlot> {
 fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
     // A fresh grab can still carry the previous visit's option status.
     use crate::fighters::native_states::status;
-    if is_hanging(enemy.status)
-        || matches!(enemy.status, status::DEAD | status::REBIRTH | status::CAPTURE_WAIT
-            | status::DAMAGE..=status::DAMAGE_FALL)
+    if enemy.status < 0
+        || is_hanging(enemy.status)
+        || sequence_interrupted(enemy.status)
+        || enemy.status == status::THROW
         || enemy.vulnerable_in.is_some_and(|t| !t.is_finite() || t < 0.)
     {
         return None;
@@ -304,17 +306,8 @@ fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
     option_slot(enemy.status)
         .or_else(|| option_slot(enemy.previous_status))
         .or_else(|| {
-            (enemy.situation == crate::fighters::native_states::situation::AIR
-                && from_hang
-                && !is_hanging(enemy.status)
-                && !matches!(
-                    enemy.status,
-                    crate::fighters::native_states::THROW
-                        ..=crate::fighters::native_states::status::DAMAGE_FALL
-                            | crate::fighters::native_states::status::DEAD
-                            | crate::fighters::native_states::status::REBIRTH
-                ))
-            .then_some(PresetSlot::Drop)
+            (from_hang && enemy.situation == crate::fighters::native_states::situation::AIR)
+                .then_some(PresetSlot::Drop)
         })
 }
 
@@ -495,12 +488,12 @@ impl LedgeTrap {
             self.target = None;
             return ControllerOutput::default();
         };
-        if self.target.is_some_and(|id| id != enemy.id) {
+        let hang = is_hanging(enemy.status);
+        if self.target != Some(enemy.id) || (hang && !is_hanging(self.last_status)) {
             self.anchor = None;
             self.inward = 0.;
             self.target = None;
         }
-        let hang = is_hanging(enemy.status);
         let from_hang = self.target == Some(enemy.id) && is_hanging(self.last_status)
             || is_hanging(enemy.previous_status);
         let slot = response_slot(enemy, from_hang);

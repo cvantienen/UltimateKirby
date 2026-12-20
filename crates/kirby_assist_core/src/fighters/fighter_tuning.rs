@@ -30,8 +30,8 @@ mod schema {
         };
     }
     fields! {
-        GRAB_RANGE: "grab_range" => ("Grab reach estimate",
-            "Overrides the fighter's reference reach for recipes and grab warnings. Incoming grabs and the inherited shield-grab range use the fighter's current scale."),
+        GRAB_RANGE: "grab_range" => ("Standing grab reach (units)",
+            "Grab reach at normal size for recipes, spacing and grab warnings. The observed grab type determines timing. Live fighter scale adjusts reach."),
         STAND_DISTANCE: "stand_distance" => ("Auto Walk: ledge stop distance (units)",
             "Minimum clearance from the observed ledge for manual Auto Walk movement. This does not position you automatically or change recipe inputs."),
         GRAB_DODGE_DEFAULT: "grab_dodge_default" => ("Grab avoidance at startup",
@@ -40,24 +40,20 @@ mod schema {
             "Sets the initial Out of Shield switch for shield grabs and configured backup responses."),
         GRAB_DODGE_LOOKAHEAD: "grab_dodge_lookahead" => ("Grab dodge forecast frames",
             "Forecast ordinary grab contact this many frames ahead. Controller delay is added up to a total of 8 frames."),
-        SHIELD_WARNING_X: "shield_warning_x" => ("Shield: horizontal warning gap (units)",
-            "Horizontal opponent-gap warning limit in game units for verified incoming attacks. Increase to consider farther threats; decrease for close threats only. Does not define your attack reach."),
-        SHIELD_WARNING_Y: "shield_warning_y" => ("Shield: vertical warning gap (units)",
-            "Vertical opponent-gap warning limit in game units. Increase to consider attacks across larger height differences; decrease for similar heights only."),
-        SHIELD_BODY_HALF_WIDTH: "shield_body_half_width" => ("Shield: body half-width",
-            "Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox."),
-        SHIELD_BODY_HEIGHT: "shield_body_height" => ("Shield: body height",
-            "Estimated standing body height above your root in game units. Increase to consider higher incoming hits; decrease for a shorter estimate. Does not change your hurtbox."),
-        SHIELD_BODY_HALF_DEPTH: "shield_body_half_depth" => ("Shield: body half-depth",
-            "Estimated body half-depth in game units for shield prediction. Increase to include more off-plane threats; decrease to reject them sooner. Does not change native geometry."),
-        SHIELD_FORECAST: "shield_forecast" => ("Shield: forecast frames",
-            "Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate."),
-        SHIELD_HOLD: "shield_hold" => ("Shield: release-tail frames",
-            "Extra game frames Auto-Shield holds guard after the threat clears."),
+        SHIELD_BODY_HALF_WIDTH: "shield_body_half_width" => ("Body half-width (units)",
+            "Fallback for shield, counter and reflect on unsupported layouts. Live fighter scale applies."),
+        SHIELD_BODY_HEIGHT: "shield_body_height" => ("Body height (units)",
+            "Fallback height at normal size when the native hurtbox layout is unsupported."),
+        SHIELD_BODY_HALF_DEPTH: "shield_body_half_depth" => ("Body half-depth (units)",
+            "Fallback depth at normal size when the native hurtbox layout is unsupported."),
+        SHIELD_FORECAST: "shield_forecast" => ("Shield forecast (frames)",
+            "Shield against incoming hitboxes and predicted strikes within four frames plus input delay, limited by this forecast."),
+        SHIELD_HOLD: "shield_hold" => ("Shield release delay (frames)",
+            "Extra frames to hold shield after the last incoming hitbox clears."),
         GRAB_DODGE_PADDING: "grab_dodge_padding" => ("Grab dodge: body padding",
-            "Horizontal allowance at normal size. Your current scale adjusts this padding. Enemy scale adjusts the grab reach separately."),
+            "Scaled horizontal allowance for startup estimates. Active grab capsules take priority."),
         GRAB_DODGE_HEIGHT: "grab_dodge_height" => ("Grab dodge: height tolerance",
-            "Vertical gap at normal size. Your current scale adjusts this tolerance. Smaller values reject more grabs from other heights."),
+            "Scaled vertical allowance for startup estimates. Active grab capsules take priority."),
         TECH_HALF_WIDTH: "tech_half_width" => ("Tech probes: half-width",
             "Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility."),
         TECH_FLOOR_ORIGIN: "tech_floor_origin" => ("Tech probes: floor origin Y",
@@ -78,10 +74,8 @@ mod schema {
             "Horizontal opponent-gap limit in game units for Kirby automatic crouch. Increase to crouch around farther opponents; decrease for closer opponents only."),
         CROUCH_HEIGHT: "crouch_height" => ("Kirby crouch: vertical opponent gap (units)",
             "Vertical opponent-gap limit in game units for Kirby automatic crouch. Increase to include larger height differences; decrease for similar heights."),
-        SHIELD_SCAN_Y: "shield_scan_y" => ("Shield: recovery depth below you (units)",
-            "Downward warning gap for recognized Up-B recovery states. Other startup and approach checks use the regular vertical warning gap."),
-        AUTO_GRAB_CLOSE: "auto_grab_close_range" => ("Shield grab: fallback range",
-            "Spacing and fallback shield grabs inherit scaled standing reach. An explicit value sets a fixed range. Shield-grab recipes keep their own limits."),
+        AUTO_GRAB_CLOSE: "auto_grab_close_range" => ("Shield grab range override (units)",
+            "Overrides the scaled standing grab range in world units. Reset to inherit the standing reach. Authored recipes retain their limits."),
         REFLECT_DEFAULT: "reflect_default" => ("Auto-reflect at startup",
             "ON enables this fighter's supported projectile reflection/absorption helper; OFF disables it. Unsupported fighters do not receive a reflector. Suppressed while auto spacing runs."),
         REFLECT_STARTUP: "reflect_startup" => ("Reflect: startup frames",
@@ -90,12 +84,6 @@ mod schema {
             "Extra game frames of early warning beyond predicted contact and native startup. Increase to begin reflection earlier; decrease to react later. No extra waiting action is inserted."),
         REFLECT_MAX_HOLD: "reflect_max_hold" => ("Reflect: maximum hold frames",
             "Maximum game frames to hold one confirmed reflector. Increase for a longer hold; decrease to release sooner. Missing threats, capture and interruptions can release earlier."),
-        REFLECT_HALF_WIDTH: "reflect_half_width" => ("Reflect: body half-width",
-            "Estimated body half-width in game units for projectile prediction. Increase for more cautious defense; decrease for tighter collision estimates. Does not change your hurtbox."),
-        REFLECT_HEIGHT: "reflect_height" => ("Reflect: body height",
-            "Estimated body height above your root in game units for projectile prediction. Increase to include higher projectiles; decrease for a shorter estimate."),
-        REFLECT_HALF_DEPTH: "reflect_half_depth" => ("Reflect: body half-depth",
-            "Estimated body half-depth in game units for projectile prediction. Increase to include more off-plane projectiles; decrease to reject them sooner. Does not change native geometry."),
         TILT_TURN_DOWN: "tilt_turn_down" => ("Tilt face: down",
             "ON aims recognized manual down tilts toward the tracked opponent; OFF keeps your direction. C-stick correction requires auto_turn_tilts_c_stick_tilt_mapping. Full A-stick flicks remain physical until a tilt is confirmed. No startup or physics changes."),
         TILT_TURN_FORWARD: "tilt_turn_forward" => ("Tilt face: forward",
@@ -106,12 +94,6 @@ mod schema {
             "Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup."),
         COUNTER_MARGIN: "counter_margin" => ("Counter: early margin",
             "Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat."),
-        COUNTER_HALF_WIDTH: "counter_half_width" => ("Counter: body half-width",
-            "Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox."),
-        COUNTER_HEIGHT: "counter_height" => ("Counter: body height",
-            "Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate."),
-        COUNTER_HALF_DEPTH: "counter_half_depth" => ("Counter: body half-depth",
-            "Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry."),
         AUTO_DI_DEFAULT: "auto_di_default" => ("Auto DI (experimental)",
             "Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF."),
         AUTO_SDI_DEFAULT: "auto_sdi_default" => ("Auto SDI (experimental)",
@@ -133,8 +115,15 @@ mod schema {
     }
 
     // Accept obsolete saved keys without activating them; saves remove these fields.
-    pub(crate) const RETIRED_KEYS: [&str; 11] = ["shield_scan_x", "auto_spacing_ground_retreat_stick",
-        "auto_spacing_minimum_distance", "auto_spacing_retreat_forecast", "auto_spacing_air_retreat_stick", "auto_spacing_margin", "auto_spacing_aggression", "auto_spacing_bait_interval", "auto_spacing_adaptive", "auto_spacing_corner_pressure", "auto_walk_spacing_percent"];
+    pub(crate) const RETIRED_KEYS: &[&str] = &[
+        "shield_scan_x", "shield_scan_y", "shield_warning_x", "shield_warning_y",
+        "counter_half_width", "counter_height", "counter_half_depth",
+        "reflect_half_width", "reflect_height", "reflect_half_depth",
+        "auto_spacing_ground_retreat_stick", "auto_spacing_minimum_distance",
+        "auto_spacing_retreat_forecast", "auto_spacing_air_retreat_stick",
+        "auto_spacing_margin", "auto_spacing_aggression", "auto_spacing_bait_interval",
+        "auto_spacing_adaptive", "auto_spacing_corner_pressure", "auto_walk_spacing_percent",
+    ];
 
 }
 
@@ -156,13 +145,6 @@ pub const MAX_GRAB_DODGE_HEIGHT: f32 = 60.0;
 const DEFAULT_REFLECT_MARGIN_FRAMES: f32 = 2.0;
 /// Default reflect max hold frames accepted by the input policy.
 const DEFAULT_REFLECT_MAX_HOLD_FRAMES: f32 = 45.0;
-/// Default reflect half width accepted by the input policy.
-const DEFAULT_REFLECT_HALF_WIDTH: f32 = 5.0;
-/// Default reflect height accepted by the input policy.
-const DEFAULT_REFLECT_HEIGHT: f32 = 16.0;
-/// Default reflect half depth accepted by the input policy.
-const DEFAULT_REFLECT_HALF_DEPTH: f32 = 5.0;
-
 pub use schema::*;
 
 /// Fixed fallback for every override that has one, shared by the runtime reads
@@ -176,8 +158,6 @@ const DEFAULTS: [f32; COUNT] = {
     d[GRAB_DODGE_DEFAULT] = 1.;
     d[OUT_OF_SHIELD_DEFAULT] = 1.;
     d[GRAB_DODGE_LOOKAHEAD] = crate::policies::spot_dodge::LOOKAHEAD;
-    d[SHIELD_WARNING_X] = shield.warning_x;
-    d[SHIELD_WARNING_Y] = shield.warning_y;
     d[SHIELD_BODY_HALF_WIDTH] = shield.half_width;
     d[SHIELD_BODY_HEIGHT] = shield.height;
     d[SHIELD_BODY_HALF_DEPTH] = shield.half_depth;
@@ -195,18 +175,11 @@ const DEFAULTS: [f32; COUNT] = {
     d[TECH_CEILING_PADDING] = tech.ceiling_padding;
     d[CROUCH_RANGE] = crate::policies::posture::AUTO_CROUCH_RANGE;
     d[CROUCH_HEIGHT] = crate::policies::posture::AUTO_CROUCH_HEIGHT;
-    d[SHIELD_SCAN_Y] = shield.recovery_depth;
     d[REFLECT_STARTUP] = MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES;
     d[REFLECT_MARGIN] = DEFAULT_REFLECT_MARGIN_FRAMES;
     d[REFLECT_MAX_HOLD] = DEFAULT_REFLECT_MAX_HOLD_FRAMES;
-    d[REFLECT_HALF_WIDTH] = DEFAULT_REFLECT_HALF_WIDTH;
-    d[REFLECT_HEIGHT] = DEFAULT_REFLECT_HEIGHT;
-    d[REFLECT_HALF_DEPTH] = DEFAULT_REFLECT_HALF_DEPTH;
     d[COUNTER_STARTUP] = 6.;
     d[COUNTER_MARGIN] = 2.;
-    d[COUNTER_HALF_WIDTH] = 5.;
-    d[COUNTER_HEIGHT] = 16.;
-    d[COUNTER_HALF_DEPTH] = 5.;
     d[AUTO_SPACING_ENGAGEMENT_HEIGHT] = spacing.engagement_height;
     d[AUTO_SPACING_ENGAGEMENT_RANGE] = spacing.engagement_range;
     d[AUTO_WALK_DEFAULT] = 1.;
@@ -269,8 +242,8 @@ impl Tuning {
     pub fn visible(kind: i32, i: usize) -> bool {
         match i {
             TILT_TURN_DOWN..=TILT_TURN_UP => false,
-            REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => crate::fighters::game_and_watch::supports(kind),
-            COUNTER_STARTUP..=COUNTER_HALF_DEPTH => crate::fighters::lucina::supports(kind),
+            REFLECT_DEFAULT..=REFLECT_MAX_HOLD => crate::fighters::game_and_watch::supports(kind),
+            COUNTER_STARTUP..=COUNTER_MARGIN => crate::fighters::lucina::supports(kind),
             COUNTER_AIM_AFTER_ACTIVATION => crate::fighters::lucina::supports(kind),
             CROUCH_RANGE..=CROUCH_HEIGHT => crate::config::button_bindings::Mode::IdleCrouch.supports(kind),
             _ => i < COUNT,
@@ -364,18 +337,25 @@ impl Tuning {
         };
         base * scale
     }
-    /// Returns the shield observation used by the response.
-    pub fn shield(&self) -> crate::policies::autopilot_guard::Envelope {
-        crate::policies::autopilot_guard::Envelope {
-            recovery_depth: self.get(SHIELD_SCAN_Y),
-            warning_x: self.get(SHIELD_WARNING_X),
-            warning_y: self.get(SHIELD_WARNING_Y),
-            half_width: self.get(SHIELD_BODY_HALF_WIDTH),
-            height: self.get(SHIELD_BODY_HEIGHT),
-            half_depth: self.get(SHIELD_BODY_HALF_DEPTH),
+    /// Use the existing specialist dimensions for all defenses on that
+    /// fighter. Scale is applied once when reading the live fighter.
+    pub fn defense_envelope(&self, kind: i32) -> crate::policies::autopilot_guard::Envelope {
+        use crate::policies::autopilot_guard::Envelope;
+        use crate::fighters::fighter_kinds::{LUCINA, MR_GAME_AND_WATCH};
+        let base = Envelope::BASE;
+        let [width, height, depth] = match kind {
+            LUCINA | MR_GAME_AND_WATCH => [5., 16., 5.],
+            _ => [base.half_width, base.height, base.half_depth],
+        };
+        Envelope {
+            half_width: self.value(SHIELD_BODY_HALF_WIDTH, width),
+            height: self.value(SHIELD_BODY_HEIGHT, height),
+            half_depth: self.value(SHIELD_BODY_HALF_DEPTH, depth),
             forecast: self.get(SHIELD_FORECAST),
+            ..base
         }
     }
+
     /// Returns the body area used for tech prediction.
     pub fn tech_body(&self) -> crate::shared::survival::tech_prediction::Body {
         crate::shared::survival::tech_prediction::Body {
@@ -391,31 +371,54 @@ impl Tuning {
             ceiling_padding: self.get(TECH_CEILING_PADDING),
         }
     }
-    /// Returns the geometric bounds for the observed object.
+    /// A zero dimension is a legacy reset value, never a usable probe.
+    pub fn body_dimension(i: usize) -> bool {
+        (SHIELD_BODY_HALF_WIDTH..=SHIELD_BODY_HALF_DEPTH).contains(&i)
+    }
+
+    /// Inclusive file limits and menu increment.
     pub fn bounds(i: usize) -> (f32, f32, f32) {
         if Self::is_bool(i) { return (0., 1., 1.); }
         match i {
-                        AUTO_SPACING_POKE => (0., 3., 1.),
+            AUTO_SPACING_POKE => (0., 3., 1.),
             AUTO_SPACING_AERIAL => (0., 5., 1.),
             AUTO_WALK_LEDGE_PERCENT => (0., 100., 1.),
             AUTO_SPACING_ENGAGEMENT_RANGE => (0., 150., 0.5),
             AUTO_SPACING_ENGAGEMENT_HEIGHT => (0., 100., 0.5),
             REFLECT_STARTUP => (6., 30., 1.), REFLECT_MARGIN => (0., 8., 1.),
             REFLECT_MAX_HOLD => (6., 120., 1.), COUNTER_STARTUP => (1., 30., 1.),
-            COUNTER_MARGIN => (0., 10., 1.), COUNTER_HALF_WIDTH | COUNTER_HALF_DEPTH => (1., 30., 0.5),
-            COUNTER_HEIGHT => (1., 60., 0.5),
+            COUNTER_MARGIN => (0., 10., 1.),
             GRAB_DODGE_LOOKAHEAD => (MIN_GRAB_DODGE_LOOKAHEAD_FRAMES, MAX_GRAB_DODGE_LOOKAHEAD_FRAMES, 0.5),
-            SHIELD_SCAN_Y => (1., 300., 1.), GRAB_RANGE => (1., 60., 0.5),
-            REFLECT_HALF_WIDTH | REFLECT_HALF_DEPTH => (1., 30., 0.5), REFLECT_HEIGHT => (1., 60., 0.5),
+            GRAB_RANGE => (1., 60., 0.5),
             SHIELD_FORECAST => (0., 10., 0.5),
             TECH_FLOOR_PADDING | TECH_CEILING_PADDING => (0., 15., 0.5),
             SHIELD_HOLD => (0., 20., 0.5), GRAB_DODGE_PADDING | TECH_HALF_WIDTH => (0., 30., 0.5),
-            SHIELD_BODY_HALF_WIDTH | SHIELD_BODY_HALF_DEPTH | TECH_FLOOR_ORIGIN | TECH_WALL_LOW | TECH_WALL_MID => (0., 40., 0.5),
-            SHIELD_BODY_HEIGHT | GRAB_DODGE_HEIGHT | TECH_WALL_HIGH | TECH_CEILING_ORIGIN => (0., 60., 0.5),
-            SHIELD_WARNING_X | SHIELD_WARNING_Y | CROUCH_HEIGHT => (0., 100., 0.5),
+            SHIELD_BODY_HALF_WIDTH | SHIELD_BODY_HALF_DEPTH => (0., 40., 0.5),
+            SHIELD_BODY_HEIGHT => (0., 60., 0.5),
+            TECH_FLOOR_ORIGIN | TECH_WALL_LOW | TECH_WALL_MID => (0., 40., 0.5),
+            GRAB_DODGE_HEIGHT | TECH_WALL_HIGH | TECH_CEILING_ORIGIN => (0., 60., 0.5),
+            CROUCH_HEIGHT => (0., 100., 0.5),
             AUTO_GRAB_CLOSE | CROUCH_RANGE => (0., 150., 0.5), _ => (1., 150., 0.5),
         }
     }
+    /// Older specialist settings supply missing body dimensions only on
+    /// the fighter that used them. Explicit shared dimensions take priority.
+    pub(crate) fn legacy_body_key(kind: i32, key: &str) -> Option<&'static str> {
+        let suffix = if crate::fighters::lucina::supports(kind) {
+            key.strip_prefix("counter_")?
+        } else if crate::fighters::game_and_watch::supports(kind) {
+            key.strip_prefix("reflect_")?
+        } else {
+            return None;
+        };
+        match suffix {
+            "half_width" => Some(KEYS[SHIELD_BODY_HALF_WIDTH]),
+            "height" => Some(KEYS[SHIELD_BODY_HEIGHT]),
+            "half_depth" => Some(KEYS[SHIELD_BODY_HALF_DEPTH]),
+            _ => None,
+        }
+    }
+
     /// Parses and saves one named per-fighter tuning override.
     pub fn set(&mut self, key: &str, text: &str) -> Result<(), String> {
         if RETIRED_KEYS.contains(&key) {
@@ -440,6 +443,11 @@ impl Tuning {
             text.parse::<f32>()
                 .map_err(|_| format!("{key}: expected a number"))?
         };
+        // Old menus permitted zero, which invalidates every body sweep.
+        // Loading that value now restores the default dimension.
+        if value == 0. && Self::body_dimension(i) {
+            return Ok(());
+        }
         let (lo, hi, _) = Self::bounds(i);
         if !value.is_finite() || !(lo..=hi).contains(&value)
             || matches!(i, AUTO_SPACING_POKE | AUTO_SPACING_AERIAL) && value.fract() != 0.
@@ -452,6 +460,10 @@ impl Tuning {
     /// Returns the resolved tuning values.
     pub fn values(s: AssistSettings) -> Values {
         let mut values = DEFAULTS;
+        let body = Self::default().defense_envelope(s.fighter_kind);
+        values[SHIELD_BODY_HALF_WIDTH] = body.half_width;
+        values[SHIELD_BODY_HEIGHT] = body.height;
+        values[SHIELD_BODY_HALF_DEPTH] = body.half_depth;
         values[GRAB_RANGE] = s.fighter.grab.standing_range;
         values[STAND_DISTANCE] = s.stand_distance;
         values[AUTO_GRAB_CLOSE] = s.fighter.grab.standing_range;

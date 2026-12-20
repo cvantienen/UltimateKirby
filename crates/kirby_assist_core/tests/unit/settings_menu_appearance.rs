@@ -49,11 +49,13 @@ fn theme_foreground_colors_remain_readable_on_their_surfaces() {
     }
     for theme in 0..THEMES.len() {
         let scheme = Appearance { theme: theme as u8, ..Default::default() }.scheme();
-        let background = luminance(scheme.surface);
-        for foreground in [scheme.text, scheme.muted, scheme.accent, scheme.value,
-            scheme.success, scheme.warning, scheme.error] {
-            let contrast = (luminance(foreground) + 0.05) / (background + 0.05);
-            assert!(contrast >= 4.5, "{} foreground contrast: {contrast}", THEMES[theme]);
+        for surface in [scheme.surface, scheme.row, scheme.selected] {
+            let background = luminance(surface);
+            for foreground in [scheme.text, scheme.muted, scheme.accent, scheme.value,
+                scheme.success, scheme.warning, scheme.error] {
+                let contrast = (luminance(foreground) + 0.05) / (background + 0.05);
+                assert!(contrast >= 4.5, "{} foreground contrast: {contrast}", THEMES[theme]);
+            }
         }
     }
 }
@@ -149,7 +151,7 @@ fn panel_size_remains_independent_of_font_and_inside_screen() {
                 assert!(size[0] >= previous[0] && size[1] >= previous[1]);
                 assert!(size[0] <= width && size[1] <= height);
                 assert_eq!(size, [(680.0 * width / 1280.0 * scale as f32 / 100.0).max(240.0_f32.min(width)).min(width), (560.0 * height / 720.0 * scale as f32 / 100.0).max(300.0_f32.min(height)).min(height)]);
-                assert_eq!(v.font_size(height), text_size as f32 * (height / 720.0).clamp(0.65, 3.0));
+                assert_eq!(v.font_size(height), (text_size as f32 * (height / 720.0).clamp(0.65, 3.0)).round().max(8.));
                 previous = size;
             }
         }
@@ -202,7 +204,8 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
         let before = m.appearance_panel();
         assert!(before.body[row].starts_with(label));
         m.input(0, &p);
-        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
+        let direction = if row == 11 { DPAD_LEFT } else { DPAD_RIGHT };
+        m.input(MAPPER_L | MENU_STICK_CLICK | direction, &p);
         let after = m.appearance_panel();
         assert_ne!(before.body[row], after.body[row]);
         for other in 0..MenuSelection::APPEARANCE_ROWS {
@@ -249,4 +252,31 @@ fn placement_respects_each_anchor_and_bounded_insets() {
         assert!(pos[0] >= 0.0 && pos[0] <= 1280.0 && pos[1] >= 0.0 && pos[1] <= 720.0);
         assert!(pivot.iter().all(|v| (0.0..=1.0).contains(v)));
     }
+}
+
+
+#[test]
+fn restoring_defaults_twice_keeps_the_last_real_appearance_change() {
+    let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
+    menu.appearance.theme = 3;
+    let customized = menu.appearance;
+    menu.appearance_row = 12;
+    menu.apply_appearance_action();
+    menu.apply_appearance_action();
+    assert_eq!(menu.appearance, Appearance::default());
+    assert_eq!(menu.previous_appearance, Some(customized));
+}
+
+#[test]
+fn closing_the_menu_discards_pending_confirm_and_one_shot_save_requests_reset() {
+    let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
+    menu.menu_hidden = false;
+    menu.menu_action_cursor = Some(1);
+    menu.select_pending = true;
+    menu.toggle_menu();
+    assert!(menu.menu_hidden && !menu.select_pending && menu.menu_action_cursor.is_none());
+    menu.save_all_requested = true;
+    menu.appearance_save_requested = true;
+    menu.reset_inputs();
+    assert!(!menu.save_all_requested && !menu.appearance_save_requested);
 }

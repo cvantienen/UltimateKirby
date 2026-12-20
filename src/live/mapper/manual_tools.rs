@@ -134,16 +134,17 @@ pub(super) fn manual_auto_walk(
         percent,
     )?;
     if let (Some((position, velocity)), Some(spot)) = (
-            state.combat.ledge_walk_motion,
-            state.combat.ledge_visits.walking_ledge(),
-        ) {
-            return Some(kirby_assist_core::manual_controls::stop_walk_at_ledge(
-                stick,
-                position,
-                velocity,
-                spot,
-                settings.stand_distance,
-            ));
+        state.combat.ledge_walk_motion,
+        state.combat.ledge_visits.walking_ledge(),
+    ) {
+        return Some(kirby_assist_core::manual_controls::stop_walk_at_ledge_with_delay(
+            stick,
+            position,
+            velocity,
+            spot,
+            settings.stand_distance,
+            frame.config.sequence_input_delay_frames,
+        ));
     }
     Some(stick)
 }
@@ -172,13 +173,14 @@ pub(super) fn sample_damage_sticks(
             .survival
             .di
             .get_or_insert_with(Default::default)
-            .sample_exclusive_with_trajectory(
+            .sample_launch(
                 kirby_assist_core::shared::survival::auto_di::Settings {
                     enabled: di_enabled && manual_scope && fresh,
                     ..config.auto_di
                 },
                 context,
                 damage_trajectory,
+                f32::from(config.sequence_input_delay_frames),
             )
     });
     if !di_enabled || di_context.is_none() || !manual_scope || !fresh {
@@ -320,6 +322,9 @@ pub(super) fn sample_tools(
         mash_stick,
         ..
     } = *gate;
+    if fresh && manual_scope {
+        state.combat.spacing.steer(physical_stick[0]);
+    }
     let mut movement_gate = *gate;
     movement_gate.manual_scope &= state.presentation.settings_menu.as_ref()
         .is_none_or(|menu| menu.manual_assist());

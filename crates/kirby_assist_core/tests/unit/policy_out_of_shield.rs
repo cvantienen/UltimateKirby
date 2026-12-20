@@ -89,27 +89,29 @@ fn recovered_guard_damage_can_start_an_up_special_without_grab_readiness() {
     use crate::fighters::native_states::{situation, status};
     use crate::fighters::fighter_kinds::BOWSER;
     use crate::shared::native_input::{MAPPER_B, MAPPER_ZR};
-    let backup = configured_recipe("up_b:4", 0);
     let settings = AssistSettings { fighter_kind: BOWSER, ..Default::default() };
     let enemy = Opponent { id: 2, status: status::ATTACK, position: [8., 0.],
         vulnerable: true, vulnerable_in: Some(0.), actionable_in: Some(30.),
         ..Default::default() };
-    for stun in [None, Some(-1), Some(1), Some(0)] {
-        let status = shield_action_status(status::GUARD_DAMAGE, stun);
-        let context = Context { object: 1, kind: BOWSER, status, motion: 1,
-            frame: 2., rate: 1., stopped: false, grounded: true, position: [0.; 2],
-            facing: 1., shield_ready: ground_grab_state(status), can_grab: false,
-            can_jump: false, can_up_special: true, threatened: false };
-        let gameplay = GameplayContext { gameplay: true, situation: situation::GROUND, status,
-            motion_kind: 1, motion_frame: 2., motion_rate: 1., facing: 1.,
-            shield_stun_frames: stun, can_act: true, ..Default::default() };
-        let output = OutOfShield::new().sample_automatic_configured(
-            true, context, gameplay, [None; 8], Some(enemy), true, 12., Some(10.),
-            settings, AutomaticConfig { shield_grab: None, backup: Some(&backup) },
-        );
-        assert_eq!(output.requested & MAPPER_B, if stun == Some(0) { MAPPER_B } else { 0 });
-        if stun == Some(0) {
-            assert_ne!(output.requested & MAPPER_ZR, 0);
+    for recipe in ["up_b:4", "up_b:4,wait:2"] {
+        let backup = configured_recipe(recipe, 0);
+        for stun in [None, Some(-1), Some(1), Some(0)] {
+            let status = shield_action_status(status::GUARD_DAMAGE, stun);
+            let context = Context { object: 1, kind: BOWSER, status, motion: 1,
+                frame: 2., rate: 1., stopped: false, grounded: true, position: [0.; 2],
+                facing: 1., shield_ready: ground_grab_state(status), can_grab: false,
+                can_jump: false, can_up_special: true, threatened: false };
+            let gameplay = GameplayContext { gameplay: true, situation: situation::GROUND, status,
+                motion_kind: 1, motion_frame: 2., motion_rate: 1., facing: 1.,
+                shield_stun_frames: stun, can_act: false, ..Default::default() };
+            let output = OutOfShield::new().sample_automatic_configured(
+                true, context, gameplay, [None; 8], Some(enemy), true, 12., Some(10.),
+                settings, AutomaticConfig { shield_grab: None, backup: Some(&backup) },
+            );
+            assert_eq!(output.requested & MAPPER_B, if stun == Some(0) { MAPPER_B } else { 0 });
+            if stun == Some(0) {
+                assert_ne!(output.requested & MAPPER_ZR, 0);
+            }
         }
     }
 }
@@ -714,6 +716,18 @@ fn configured_cstick_contact_requires_both_mapping_timings_to_fit() {
     assert!(contact.valid(c, lc, e, 10., 10., 0., false));
     assert!(!contact.valid(c, lc, Opponent { actionable_in: Some(3.), ..e }, 10., 10., 0., false));
     assert!(!contact.valid(c, lc, Opponent { velocity: [2., 0.], ..e }, 10., 10., 0., false));
+    // A moving target reaches us at the latest startup, but the earlier
+    // mapping would whiff. Shield responses must check both endpoints.
+    let variable = super::Contact { setup: 3., earliest_startup: Some(2.), startup: Some(8.), grab: false };
+    let moving = Opponent { position: [20., 0.], velocity: [-1., 0.], ..e };
+    assert_eq!(variable.contact_times(2., 1., false), Some([6., 12.]));
+    assert_eq!(variable.contact_times(2., 1., true), Some([4., 10.]));
+    assert_eq!(variable.contact_times(2., f32::NAN, false), None);
+    for shield_hit in [false, true] {
+        let context = GameplayContext { shield_hit, ..lc };
+        assert!(!variable.valid(c, context, moving, 10., 10., 0., false));
+        assert!(variable.valid(c, context, moving, 16., 10., 0., false));
+    }
     let mut oos = OutOfShield::new();
     let output = oos.sample_automatic_configured(true, c, lc, [None; 8], Some(e),
         true, 10., None, AssistSettings::default(),

@@ -292,8 +292,12 @@ impl State {
         let _ = sealed.finish(EndReason::Interrupted);
         let quality = MatchQuality { end_reason: sealed.finish_reason(), ..quality };
         self.queued = Some((sealed, quality));
-        self.quality = Some(MatchQuality { generation: sample.generation, ..Default::default() });
-        self.last_capture = None;
+        // Count the interval across the seam once, in the receiving chunk.
+        self.quality = Some(MatchQuality {
+            generation: sample.generation,
+            last_tick: quality.last_tick,
+            ..Default::default()
+        });
         self.capture_error = None;
         // Update continuity and already-counted contention span chunk boundaries.
     }
@@ -302,7 +306,10 @@ impl State {
         let (Some(buffer), Some(quality)) = (&mut self.buffer, &mut self.quality) else { return; };
         buffer.record_tick(tick);
         if let (Some(last), Some(current)) = (quality.last_tick, tick) {
-            quality.skipped_ticks = quality.skipped_ticks.saturating_add(u64::from(current.wrapping_sub(last).saturating_sub(1)));
+            let advance = current.wrapping_sub(last);
+            if advance <= i32::MAX as u32 {
+                quality.skipped_ticks = quality.skipped_ticks.saturating_add(u64::from(advance.saturating_sub(1)));
+            }
         }
         quality.last_tick = tick;
     }

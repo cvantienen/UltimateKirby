@@ -6,24 +6,18 @@ use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
 use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::settings_menu::RecipePanel;
 
-/// Available `Modal` choices for the Smash assistance menu.
 #[derive(Clone, Copy)]
 pub(super) enum Modal {
-    /// `Buttons` option in the `Modal` Smash policy state.
     Buttons { slot: usize, item: usize },
-    /// `Copy` option in the `Modal` Smash policy state.
     Copy { group: usize, item: usize },
-    /// `Tools` option in the `Modal` Smash policy state.
     Tools { slot: usize, item: usize },
     Delete { slot: usize },
-    /// `Picker` option in the `Modal` Smash policy state.
     Picker {
         slot: usize,
         group: usize,
         item: usize,
     },
 }
-/// `TOOLS` is a configuration value used by the Smash runtime.
 pub(in crate::settings_menu) const TOOLS: &[&str] = &[
     "Insert before",
     "Insert after",
@@ -48,9 +42,7 @@ const COPY_RECIPE: usize = 7;
 const COPY_STEP: usize = 8;
 const PASTE_BEFORE: usize = 9;
 const PASTE_AFTER: usize = 10;
-/// `NO_ROOM` is a configuration value used by the Smash runtime.
 const NO_ROOM: &str = "All 32 slots are occupied; remove a step first";
-/// `GROUPS` is a configuration value used by the Smash runtime.
 pub(super) const GROUPS: &[&str] = &[
     "Attacks",
     "Jumps",
@@ -64,11 +56,9 @@ pub(super) const GROUPS: &[&str] = &[
     "Favorites",
     "Recent actions",
 ];
-/// `SAVED_INPUTS_GROUP` is a configuration value used by the Smash runtime.
 const SAVED_INPUTS_GROUP: usize = 8;
 const FAVORITES: usize = 9;
 const RECENT: usize = 10;
-/// `COPY_GROUPS` is a configuration value used by the Smash runtime.
 const COPY_GROUPS: &[&str] = &[
     "Neutral getup",
     "Ledge jump",
@@ -85,9 +75,7 @@ const COPY_GROUPS: &[&str] = &[
     "R3 button",
     "Generic templates",
 ];
-/// `TEMPLATE_GROUP` is a configuration value used by the Smash runtime.
 const TEMPLATE_GROUP: usize = COPY_GROUPS.len() - 1;
-/// `DPAD` is a configuration value used by the Smash runtime.
 const DPAD: u32 = DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT;
 /// Picker category of a preset action.
 pub(super) fn group(action: Action) -> usize {

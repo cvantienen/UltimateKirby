@@ -56,7 +56,7 @@ fn grab_distance(c: super::Context, lc: GameplayContext, e: Opponent, reach: Rea
         return None;
     }
     let frames = frames + lc.input_delay;
-    let offset = projected_offset(c, lc, e, frames);
+    let offset = projected_offset(c, lc, e, frames)?;
     (super::can_be_vulnerable(e)
         && super::automatic_grab_target_status_with_shield(e.status, shielded)
         && c.facing.is_finite()
@@ -102,16 +102,13 @@ pub(super) fn projected_within_range(
     height: f32,
     frames: f32,
 ) -> bool {
-    super::target_within_range([0.; 2], projected_offset(c, lc, e, frames), range, height)
+    projected_offset(c, lc, e, frames)
+        .is_some_and(|offset| super::target_within_range([0.; 2], offset, range, height))
 }
 
-pub(super) fn projected_offset(c: super::Context, lc: GameplayContext, e: Opponent, frames: f32) -> [f32; 2] {
-    use crate::shared::observations::trajectory::Motion;
-    let offset = || {
-        let player = Motion { position: c.position, ..Motion::timed_player(&lc)? };
-        player.offset_to(Motion::timed_target(&e)?, frames)
-    };
-    offset().unwrap_or([f32::NAN; 2])
+pub(super) fn projected_offset(c: super::Context, mut lc: GameplayContext, e: Opponent, frames: f32) -> Option<[f32; 2]> {
+    lc.position = c.position;
+    crate::shared::observations::trajectory::Motion::contact_offset(&lc, &e, frames)
 }
 
 /// Runtime Smash data carried by `Grab`.

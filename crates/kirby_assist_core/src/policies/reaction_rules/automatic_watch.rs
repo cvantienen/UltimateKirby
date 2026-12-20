@@ -105,8 +105,7 @@ pub fn simple_readiness(
         }
         result[event] = if start.up_special {
             c.can_act || airborne_ready(c)
-        } else if crate::policies::out_of_shield::ground_grab_state(c.status) && !c.can_act
-        {
+        } else if crate::policies::out_of_shield::ground_grab_state(c.status) {
             *shield.get_or_insert_with(&mut shield_ready)
         } else {
             true
@@ -173,7 +172,7 @@ fn airborne_ready(c: GameplayContext) -> bool {
         && !c.stopped
         && c.situation == crate::fighters::native_states::situation::AIR
         && (crate::fighters::native_states::jump_or_fall(c.status)
-            || crate::fighters::native_states::airborne_damage_input(c.status, c.situation, Some(0.)))
+            || crate::fighters::native_states::airborne_damage_input(c.status, c.situation, c.reaction_remaining))
 }
 
 /// Whether a sequence begins with an immediate upward special input.

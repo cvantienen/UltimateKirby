@@ -445,6 +445,15 @@ pub struct MapperButtonOverlay {
     last_affected: u32,
 }
 impl MapperButtonOverlay {
+    pub(crate) fn from_previous_buttons(previous: u32) -> Self {
+        Self { last_output: Some(previous), last_affected: 0 }
+    }
+
+    /// Buttons held by the player on the last report visible to the game.
+    pub(crate) fn previous_manual_buttons(&self) -> u32 {
+        self.last_output.unwrap_or(0) & !self.last_affected
+    }
+
     /// Restores the state to its initial configuration.
     pub fn reset(&mut self) {
         *self = Self::default();

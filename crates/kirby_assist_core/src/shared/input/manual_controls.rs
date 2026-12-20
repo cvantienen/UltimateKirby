@@ -197,11 +197,23 @@ pub fn auto_walk_input(
 /// Release only outward manual walking input at a known ledge gap.
 /// This uses copied motion, not geometry searches or native position writes.
 pub fn stop_walk_at_ledge(
+    stick: [f32; 2],
+    position: [f32; 2],
+    velocity: [f32; 2],
+    spot: crate::policies::ledge_trap::LedgeSpot,
+    stand_distance: f32,
+) -> [f32; 2] {
+    stop_walk_at_ledge_with_delay(stick, position, velocity, spot, stand_distance, 0)
+}
+
+/// Outward movement already queued before the release still closes the gap.
+pub fn stop_walk_at_ledge_with_delay(
     mut stick: [f32; 2],
     position: [f32; 2],
     velocity: [f32; 2],
     spot: crate::policies::ledge_trap::LedgeSpot,
     stand_distance: f32,
+    delay_frames: u8,
 ) -> [f32; 2] {
     if !position
         .iter()
@@ -220,7 +232,8 @@ pub fn stop_walk_at_ledge(
     }
     let clearance = (position[0] - spot.edge[0]) * spot.inward;
     let closing_speed = (-velocity[0] * spot.inward).max(0.0);
-    if clearance - closing_speed * 3.0 <= stand_distance + 0.1 {
+    let stopping_frames = 3.0 + f32::from(delay_frames);
+    if clearance - closing_speed * stopping_frames <= stand_distance + 0.1 {
         stick[0] = 0.0;
     }
     stick
@@ -467,6 +480,35 @@ pub struct ManualOverlay {
     had_stick_override: bool,
 }
 impl ManualOverlay {
+    /// The first admitted poll may follow ordinary physical passthrough.
+    pub fn from_previous_buttons(previous: u32) -> Self {
+        Self {
+            buttons: MapperButtonOverlay::from_previous_buttons(previous),
+            ..Self::default()
+        }
+    }
+
+    pub fn previously_held(&self, buttons: u32) -> bool {
+        use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
+        let previous = self.buttons.previous_manual_buttons();
+        // Switching physical sources does not release the shared mapped action.
+        previous & buttons != 0 || [SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS]
+            .into_iter().any(|group| buttons & group != 0 && previous & group != 0)
+    }
+
+    /// A held human button cannot generate a new press without a release.
+    /// Only retryable policies may defer a pulse. Authored inputs stay literal.
+    pub fn needs_release(&self, owner: Option<crate::shared::controller::action_owner::Owner>, requested: u32) -> bool {
+        use crate::shared::controller::action_owner::Owner;
+        use crate::shared::native_input::{MAPPER_A, MAPPER_B};
+        let pulse = match owner {
+            Some(Owner::Counter | Owner::Reflect) => MAPPER_B,
+            Some(Owner::Spacing) => MAPPER_A,
+            _ => return false,
+        };
+        self.previously_held(requested & pulse)
+    }
+
     /// Do not turn an old held shield into a new dodge when automation releases it.
     pub fn apply_for_owner(
         &mut self,
@@ -477,10 +519,10 @@ impl ManualOverlay {
         output: crate::shared::observations::gameplay::ControllerOutput,
     ) -> ManualFrame {
         use crate::shared::controller::{action_owner::Owner, mode_rules::ModeRules};
-        use crate::shared::native_input::{SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
+        use crate::shared::native_input::{fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
         let tech = owner == Some(Owner::Safety);
         let blocked = self.guard_handoff.sample(
-            tech || owner.is_some_and(ModeRules::automatic),
+            tech || owner.is_some_and(ModeRules::automatic) || fully_owned(output.owned),
             human,
             SEQUENCE_GUARD_INPUTS,
             if tech { output.owned } else { output.owned & SEQUENCE_GUARD_BUTTONS },

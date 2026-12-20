@@ -3,15 +3,12 @@ use super::*;
 use crate::sequence_config::Sequence;
 use std::collections::BTreeMap;
 
-/// `UTF8_CONTINUATION_MASK` is a configuration value used by the Smash runtime.
 const UTF8_CONTINUATION_MASK: u8 = 0xc0;
-/// `UTF8_CONTINUATION_PREFIX` is a configuration value used by the Smash runtime.
 const UTF8_CONTINUATION_PREFIX: u8 = 0x80;
 
-/// Runtime Smash data carried by `Draft`.
 #[derive(Clone, Default)]
 pub(super) struct Draft {
-    /// battle-object ID.
+    /// Stable sequence identifier in the fighter file.
     pub id: String,
     /// player-facing move/fighter name.
     pub name: String,
@@ -26,25 +23,17 @@ impl Draft {
         !self.deleted && self.sequence.mode.is_none()
     }
 }
-/// Available `Mode` choices for the Smash assistance menu.
 #[derive(Default)]
 pub(super) enum Mode {
     #[default]
-    /// `Closed` option in the `Mode` Smash policy state.
     Closed,
-    /// `Actions` option in the `Mode` Smash policy state.
-    Actions(
-        /// Carries the number of actions in the selected mode in `Mode`.
-        usize,
-    ),
-    /// `Name` option in the `Mode` Smash policy state.
+    Actions(usize),
     Name {
         text: Vec<u8>,
         cursor: usize,
         /// Active rename picker.
         picker: NamePicker,
     },
-    /// `Delete` option in the `Mode` Smash policy state.
     Delete,
 }
 /// Rename picker available from the sequence list manager.
@@ -56,39 +45,22 @@ pub(super) enum NamePicker {
     /// Replace the name with a predefined move term.
     Terms,
 }
-/// Runtime Smash data carried by `Catalog`.
 #[derive(Default)]
 pub(super) struct Catalog {
     pub drafts: BTreeMap<(usize, usize), Draft>,
     pub mode: Mode,
     pub revision: u64,
     pub assist: bool,
-    /// Direction currently held while renaming, or zero when released.
-    held: u32,
-    /// Consecutive ticks the current rename direction has been held.
-    ticks: u16,
+    rename_hold: HoldRepeat,
 }
-/// Available `Event` choices for the Smash assistance menu.
 pub(super) enum Event {
-    /// `None` option in the `Event` Smash policy state.
     None,
-    /// `Rename` option in the `Event` Smash policy state.
-    Rename(
-        /// Carries the replacement name in `Event`.
-        String,
-    ),
-    /// `Add` option in the `Event` Smash policy state.
-    Add(
-        /// Carries whether to add the entry in `Event`.
-        bool,
-    ),
-    /// `Delete` option in the `Event` Smash policy state.
+    Rename(String),
+    Add(bool),
     Delete,
-    /// `MakeDefault` option in the `Event` Smash policy state.
     MakeDefault,
 }
 // Cursors are UTF-8 byte boundaries; saved recipe names allow 64 bytes.
-/// Returns the next the character.
 fn next_character(text: &[u8], cursor: usize) -> usize {
     let mut end = cursor + 1;
     while end < text.len() && text[end] & UTF8_CONTINUATION_MASK == UTF8_CONTINUATION_PREFIX {
@@ -96,7 +68,6 @@ fn next_character(text: &[u8], cursor: usize) -> usize {
     }
     end
 }
-/// Gets the previous character result.
 fn previous_character(text: &[u8], cursor: usize) -> usize {
     let mut start = if cursor == 0 { text.len() } else { cursor } - 1;
     while start > 0 && text[start] & UTF8_CONTINUATION_MASK == UTF8_CONTINUATION_PREFIX {
@@ -138,8 +109,7 @@ impl Catalog {
     pub fn close(&mut self) {
         self.mode = Mode::Closed;
         self.revision = self.revision.wrapping_add(1);
-        self.held = 0;
-        self.ticks = 0;
+        self.rename_hold.reset();
     }
     /// Processes input for the catalog, returning an event based on the current mode and input state.
     pub fn input(&mut self, buttons: u32, pressed: u32, name: &str) -> Event {
@@ -148,23 +118,8 @@ impl Catalog {
         use crate::shared::native_input::MAPPER_X as X;
         use crate::shared::native_input::MAPPER_Y as Y;
         let pad = buttons & (DPAD_SIDES | DPAD_UP | DPAD_DOWN);
-        let mut repeat = false;
-        if matches!(self.mode, Mode::Name { .. }) && pad.count_ones() == 1 {
-            if self.held == pad {
-                self.ticks = self.ticks.saturating_add(1);
-                // Renaming keeps the steady slow cadence; a fast mode would
-                // overshoot single characters and predefined terms.
-                repeat = self.ticks >= super::MENU_REPEAT_INITIAL_DELAY_TICKS
-                    && (self.ticks - super::MENU_REPEAT_INITIAL_DELAY_TICKS)
-                        .is_multiple_of(super::MENU_REPEAT_SLOW_INTERVAL_TICKS);
-            } else {
-                self.held = pad;
-                self.ticks = 0;
-            }
-        } else {
-            self.held = 0;
-            self.ticks = 0;
-        }
+        let renaming = matches!(self.mode, Mode::Name { .. }) && pad.count_ones() == 1;
+        let repeat = self.rename_hold.repeat(if renaming { pad } else { 0 }, false);
         if pressed & (A | B | X | Y | DPAD_SIDES | DPAD_UP | DPAD_DOWN) != 0
             || repeat
             || matches!(self.mode, Mode::Name { .. })
@@ -350,7 +305,6 @@ impl Catalog {
         panel
     }
 }
-/// `ALPHABET` is a configuration value used by the Smash runtime.
 const ALPHABET: &[u8] = b" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /// Predefined sequence-name terms offered by the rename term picker.
 const NAME_TERMS: &[&str] = &[

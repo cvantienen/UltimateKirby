@@ -2,6 +2,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unavailable_stopped_pose_does_not_invent_an_update_on_thaw() {
+        let mut clock = NativeAttempt::new();
+        let mut c = GameplayContext {
+            motion_kind: 123, motion_frame: 5., motion_rate: 1., ..Default::default()
+        };
+        clock.advance_pause(c, None, 60);
+        clock.advance_pause(GameplayContext { stopped: true, motion_kind: 0, ..c }, None, 60);
+        clock.advance_pause(c, None, 60);
+        assert_eq!(clock.elapsed(), 0.);
+        c.motion_frame += 1.;
+        clock.advance_pause(c, None, 60);
+        assert_eq!(clock.elapsed(), 1.);
+    }
+
+    #[test]
     fn moving_pose_rebases_after_hitstop_without_charging_the_observation_gap() {
         let mut clock = NativeAttempt::default();
         let mut ctx = GameplayContext {

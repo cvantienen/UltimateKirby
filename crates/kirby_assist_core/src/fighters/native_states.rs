@@ -579,12 +579,23 @@ pub fn captured_or_scripted(status: i32) -> bool {
         | status::FINAL)
 }
 
+pub const DAMAGE_INPUT_BUFFER_FRAMES: f32 = 9.;
+
+/// The last damage update can report an expired countdown down to -1.
+/// Preserve that observation for recovery and reject invalid work values.
+pub fn valid_damage_reaction(frames: f32) -> bool {
+    frames.is_finite() && frames >= -1.
+}
+
+pub fn airborne_damage(status: i32, situation: i32) -> bool {
+    situation == self::situation::AIR && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&status)
+}
+
 /// Ordinary airborne damage permits fresh recovery inputs only near its native
 /// countdown end. This does not resume interrupted input tapes or forced states.
 pub fn airborne_damage_input(status: i32, situation: i32, remaining: Option<f32>) -> bool {
-    situation == self::situation::AIR
-        && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&status)
-        && remaining.is_some_and(|frames| frames.is_finite() && frames <= 9.0)
+    airborne_damage(status, situation)
+        && remaining.is_some_and(|frames| valid_damage_reaction(frames) && frames <= DAMAGE_INPUT_BUFFER_FRAMES)
 }
 
 /// Abort existing input tapes on forced states, without disabling native

@@ -167,11 +167,81 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
 #[path = "queries/battle_details.rs"]
 mod battle_details;
 pub(crate) use battle_details::capture_recording_details;
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 #[path = "queries/collisions.rs"]
 mod collisions;
-#[cfg(all(not(test), feature = "diagnostic"))]
+#[cfg(not(test))]
 pub(crate) use collisions::capture_collision_details;
+
+/// A failed native read can invalidate a whole group of related observations.
+/// Never rewind a replacement lease installed during a callback.
+struct DetailCheckpoint {
+    epoch: u64,
+    queries: usize,
+    geometry: usize,
+    geometry_coverage: super::recording::GeometryCoverage,
+}
+
+impl DetailCheckpoint {
+    fn begin() -> Self {
+        let epoch = CACHE.with(|cache| cache.borrow().epoch);
+        OBSERVATIONS.with(|slot| {
+            let observations = slot.borrow();
+            Self {
+                epoch,
+                queries: observations.len,
+                geometry: observations.geometry_len,
+                geometry_coverage: observations.geometry_coverage,
+            }
+        })
+    }
+
+    fn finish(self, valid: bool) -> bool {
+        if CACHE.with(|cache| cache.borrow().epoch) != self.epoch {
+            return false;
+        }
+        if !valid {
+            OBSERVATIONS.with(|slot| {
+                let mut observations = slot.borrow_mut();
+                observations.len = self.queries;
+                observations.geometry_len = self.geometry;
+                observations.geometry_coverage = self.geometry_coverage;
+            });
+            unavailable_observation();
+        }
+        valid
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn failed_detail_reads_only_discard_their_own_batch() {
+    clear();
+    let checkpoint = DetailCheckpoint::begin();
+    OBSERVATIONS.with(|slot| {
+        let mut batch = slot.borrow_mut();
+        batch.len = 1;
+        batch.geometry_len = 1;
+        batch.geometry_coverage.dropped = 1;
+    });
+    assert!(!checkpoint.finish(false));
+    OBSERVATIONS.with(|slot| {
+        let batch = slot.borrow();
+        assert_eq!((batch.len, batch.geometry_len, batch.geometry_coverage.dropped), (0, 0, 0));
+        assert_eq!(batch.coverage.unavailable_queries, 1);
+    });
+
+    let stale = DetailCheckpoint::begin();
+    clear();
+    OBSERVATIONS.with(|slot| slot.borrow_mut().len = 1);
+    assert!(!stale.finish(false));
+    OBSERVATIONS.with(|slot| {
+        let batch = slot.borrow();
+        assert_eq!(batch.len, 1);
+        assert_eq!(batch.coverage.unavailable_queries, 0);
+    });
+    clear();
+}
 
 unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: Option<i32>,
     fighter: Option<&super::sampling::FighterSample>, expected_object: Option<*mut native::Object>) -> bool {
@@ -895,3 +965,41 @@ use geometry::record_unavailable_indexed_collision_details;
 #[cfg(test)]
 #[path = "../../tests/unit/game_reader/query_observations.rs"]
 mod observation_tests;
+
+#[cfg(not(test))]
+pub(crate) use geometry::{fighter_body, fighter_grabs};
+
+/// Supplement ATTACK callbacks with live items already attacking when tracking began.
+/// No item can evict a tracked source or impersonate a new ATTACK generation.
+#[cfg(not(test))]
+pub(crate) unsafe fn include_active_items(
+    sources: &mut [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>],
+) {
+    use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
+    if !sources.contains(&None) { return; }
+    let extra = optional_feature(|| {
+        let before = permit()?;
+        if !acquire_read(None) { return None; }
+        let ids = super::items::collect().ok()?;
+        let mut active = [None; 4];
+        for (slot, id) in active.iter_mut().zip(ids.into_iter().flatten()
+            .filter(|id| !sources.iter().flatten().any(|key| key.id == *id))) {
+            let object = native::module_accessor(id);
+            if admitted_object(object) != Some(id) { return None; }
+            for index in 0..8 {
+                if !acquire_read(None) { return None; }
+                if native::attack_active(object, index, false) {
+                    *slot = Some(ProjectileKey { id, generation: 0 });
+                    break;
+                }
+            }
+            if admitted_object(object) != Some(id) { return None; }
+        }
+        (permit() == Some(before)).then_some(active)
+    });
+    if let Some(extra) = extra {
+        for (slot, key) in sources.iter_mut().filter(|s| s.is_none()).zip(extra.into_iter().flatten()) {
+            *slot = Some(key);
+        }
+    }
+}

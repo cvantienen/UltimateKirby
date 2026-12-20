@@ -197,8 +197,7 @@ fn native_read(address: usize, out: &mut [u8]) -> bool {
     unsafe { super::memory::copy(address, out) }
 }
 
-/// Read on the synchronous game callback only. This optional diagnostic uses
-/// memory-map queries and must not be put on the steady-state combat hot path.
+/// Copy group zero once per requested fighter during a synchronous callback.
 /// # Safety
 /// Caller must exclude native teardown throughout the read, as for other game queries.
 #[cfg(not(test))]
@@ -216,7 +215,7 @@ pub unsafe fn read(object: u32) -> Result<HurtboxSnapshot, ReadError> {
         return Err(ReadError::Changed);
     }
     let status = super::native::status_kind(accessor);
-    let snapshot = collect(object, accessor as usize, &mut native_read)?;
+    let snapshot = collect(object, accessor as usize, &mut super::memory::snapshot_reader())?;
     if !super::native::is_active(object)
         || super::native::module_accessor(object) != accessor
         || super::native::battle_object_id(accessor) != object
@@ -225,4 +224,39 @@ pub unsafe fn read(object: u32) -> Result<HurtboxSnapshot, ReadError> {
         return Err(ReadError::Changed);
     }
     Ok(snapshot)
+}
+
+use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+
+impl HurtboxSnapshot {
+    /// A partially transformed group would underestimate the fighter's extent.
+    pub(crate) fn body(&self, scale: f32, mut world: impl FnMut(u64, [f32; 3]) -> [f32; 3]) -> Body {
+        if !(0.01..=10.).contains(&scale) || self.count == 0 || self.count > CAPACITY {
+            return Body::Unknown;
+        }
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for part in &self.parts[..self.count] {
+            let Some(part) = part else { return Body::Unknown };
+            if part.effective_status != 0 || part.radius == 0. { continue; }
+            let r = part.radius * scale;
+            if part.bone == 0 || part.bone >> 40 != 0 || !(0.0 < r && r <= 100.) {
+                return Body::Unknown;
+            }
+            let start = world(part.bone, part.start);
+            let end = if part.start == part.end { start } else { world(part.bone, part.end) };
+            for axis in 0..3 {
+                if !start[axis].is_finite() || !end[axis].is_finite() { return Body::Unknown; }
+                lo[axis] = lo[axis].min(start[axis].min(end[axis]) - r);
+                hi[axis] = hi[axis].max(start[axis].max(end[axis]) + r);
+            }
+        }
+        if lo[0] == f32::INFINITY { return Body::Inactive; }
+        let dimensions = [(hi[0]-lo[0])*0.5, hi[1]-lo[1], (hi[2]-lo[2])*0.5];
+        if !dimensions.iter().all(|&v| v > 0. && v <= 500.) { return Body::Unknown; }
+        Body::Measured(BodyBounds {
+            origin: [lo[0] + dimensions[0], lo[1], lo[2] + dimensions[2]],
+            dimensions,
+        })
+    }
 }

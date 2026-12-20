@@ -109,8 +109,8 @@ pub struct TechOutput {
     pub owns_guard: bool,
 }
 impl TechOutput {
-    /// Canonical Shield and Grab can both produce mapped Guard. Jump, attack,
-    /// special and movement remain manual; preparation never owns a whole tape.
+    /// Shield and Grab both produce mapped Guard. This is the policy mask
+    /// before the mapper selects the winning controller report.
     pub fn owned_buttons(self) -> u32 {
         if self.owns_guard {
             crate::shared::native_input::SEQUENCE_GUARD_INPUTS

@@ -160,3 +160,48 @@ fn smash_startup_releases_and_damage_does_not_arm() {
     damage.targets[0].as_mut().unwrap().status = 0x47;
     assert_eq!(TripFollowup::default().sample(true, damage).owned, 0);
 }
+
+#[path = "support/delay.rs"]
+mod delay;
+
+#[test]
+fn delayed_trip_repeats_only_on_distinct_poses_and_releases_at_smash_startup() {
+    use kirby_assist_core::fighters::native_states::status;
+    for link in delay::links() {
+        for tilt in [status::ATTACK_S3, status::ATTACK_LW3] {
+            let c = context(tilt);
+            let mut tool = TripFollowup::default();
+            arm(&mut tool, c);
+            let mut first = None;
+            let mut previous = None;
+            for (_, frame) in link.polls() {
+                let started = first.is_some_and(|sent| frame >= sent + link.arrival());
+                let pose = TripContext {
+                    status: if started {
+                        status::ATTACK_S4_START
+                    } else {
+                        tilt
+                    },
+                    frame: c.frame + f32::from(frame),
+                    ..c
+                };
+                let out = tool.sample(true, pose);
+                if started {
+                    assert_eq!(out.requested, 0);
+                    assert!(!tool.watching());
+                    break;
+                }
+                if let Some((last_frame, last)) = previous {
+                    if frame == last_frame {
+                        assert_eq!(out, last);
+                    }
+                }
+                if out.requested == MAPPER_A {
+                    first.get_or_insert(frame);
+                }
+                previous = Some((frame, out));
+            }
+            assert_eq!(first, link.polls().map(|(_, n)| n).find(|&n| n > 0));
+        }
+    }
+}

@@ -207,6 +207,11 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         object,
     ));
     prep.snapshot = state.delivery.evaluated_snapshot;
+    state.delivery.manual_overlay.get_or_insert_with(|| {
+        kirby_assist_core::manual_controls::ManualOverlay::from_previous_buttons(
+            frame.physical.previous & !prep.menu_consumed,
+        )
+    });
     let samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples);
     if let Some(snapshot) = prep.snapshot.filter(|_| {

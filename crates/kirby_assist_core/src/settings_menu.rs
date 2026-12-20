@@ -45,11 +45,8 @@ pub use appearance::{Appearance, ThemeScheme, THEMES};
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
 
-/// `MENU_STICK_CLICK` is a configuration value used by the Smash runtime.
 pub const MENU_STICK_CLICK: u32 = 1 << 17; // Physical right-stick click (R3).
-/// `MENU_L3` is a configuration value used by the Smash runtime.
 pub const MENU_L3: u32 = 1 << 16; // L3 is a menu control only while the menu is visible.
-/// `MENU_TOGGLE_CHORD` is a configuration value used by the Smash runtime.
 pub const MENU_TOGGLE_CHORD: u32 = MAPPER_MINUS;
 
 /// Ticks a direction must be held before auto-repeat begins.
@@ -63,8 +60,7 @@ const MENU_REPEAT_SLOW_INTERVAL_TICKS: u16 = 6;
 
 /// Auto-repeat of one held direction: a delay, then a slow and later a fast cadence.
 ///
-/// Shared by every menu surface so the editor, catalog and selector all repeat
-/// at the same cadence.
+/// Rename pickers use the same delay without acceleration.
 #[derive(Default)]
 pub(crate) struct HoldRepeat {
     /// Direction mask currently being held, or zero when released.
@@ -81,6 +77,10 @@ impl HoldRepeat {
     ///
     /// A zero or changed direction restarts the delay and never repeats.
     pub(crate) fn step(&mut self, direction: u32) -> bool {
+        self.repeat(direction, true)
+    }
+
+    fn repeat(&mut self, direction: u32, accelerate: bool) -> bool {
         if direction == 0 || self.direction != direction {
             *self = Self {
                 direction,
@@ -88,9 +88,13 @@ impl HoldRepeat {
             };
             return false;
         }
-        self.ticks = self.ticks.saturating_add(1);
+        // Once acceleration is settled, loop a whole slow interval to keep either cadence.
+        self.ticks += 1;
+        if self.ticks >= MENU_REPEAT_FAST_MODE_TICKS + MENU_REPEAT_SLOW_INTERVAL_TICKS {
+            self.ticks -= MENU_REPEAT_SLOW_INTERVAL_TICKS;
+        }
         let ticks = self.ticks;
-        let interval = if ticks >= MENU_REPEAT_FAST_MODE_TICKS {
+        let interval = if accelerate && ticks >= MENU_REPEAT_FAST_MODE_TICKS {
             MENU_REPEAT_FAST_INTERVAL_TICKS
         } else {
             MENU_REPEAT_SLOW_INTERVAL_TICKS
@@ -118,53 +122,30 @@ pub fn observation_buttons(physical: u32, consumed: u32) -> u32 {
     physical & !(consumed & !MAPPER_L)
 }
 
-/// Available `MenuRow` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuRow {
     #[default]
-    /// `Neutral` option in the `MenuRow` Smash policy state.
     Neutral,
-    /// `Jump` option in the `MenuRow` Smash policy state.
     Jump,
-    /// `Roll` option in the `MenuRow` Smash policy state.
     Roll,
-    /// `Attack` option in the `MenuRow` Smash policy state.
     Attack,
-    /// `Drop` option in the `MenuRow` Smash policy state.
     Drop,
-    /// `XSequence` option in the `MenuRow` Smash policy state.
     XSequence,
-    /// `YSequence` option in the `MenuRow` Smash policy state.
     YSequence,
-    /// `DpadUp` option in the `MenuRow` Smash policy state.
     DpadUp,
-    /// `DpadDown` option in the `MenuRow` Smash policy state.
     DpadDown,
-    /// `DpadLeft` option in the `MenuRow` Smash policy state.
     DpadLeft,
-    /// `DpadRight` option in the `MenuRow` Smash policy state.
     DpadRight,
-    /// `AutoMash` option in the `MenuRow` Smash policy state.
     AutoMash,
-    /// `IdleCrouch` option in the `MenuRow` Smash policy state.
     IdleCrouch,
-    /// `TiltTurn` option in the `MenuRow` Smash policy state.
     TiltTurn,
-    /// `GrabDodge` option in the `MenuRow` Smash policy state.
     GrabDodge,
-    /// `AutoTech` option in the `MenuRow` Smash policy state.
     AutoTech,
-    /// `OutOfShield` option in the `MenuRow` Smash policy state.
     OutOfShield = 20,
-    /// `RollRules` option in the `MenuRow` Smash policy state.
     RollRules = 30,
-    /// `FighterSettings` option in the `MenuRow` Smash policy state.
     FighterSettings,
-    /// `L3Sequence` option in the `MenuRow` Smash policy state.
     L3Sequence,
-    /// `R3Sequence` option in the `MenuRow` Smash policy state.
     R3Sequence,
-    /// `AutoReflect` option in the `MenuRow` Smash policy state.
     AutoReflect,
     /// Shared manual movement cap for held L modes.
     AutoWalk,
@@ -319,7 +300,6 @@ impl RecipePanel {
             .collect()
     }
 }
-/// Runtime Smash data carried by `MenuSelection`.
 #[derive(Default)]
 pub struct MenuSelection {
     pub appearance: Appearance,
@@ -595,10 +575,10 @@ impl MenuSelection {
         i < crate::fighters::fighter_tuning::COUNT && self.setting_available(i)
     }
     fn setting_available(&self, i: usize) -> bool {
-        use crate::fighters::fighter_tuning::{Tuning, REFLECT_DEFAULT, REFLECT_HALF_DEPTH};
+        use crate::fighters::fighter_tuning::{Tuning, REFLECT_DEFAULT, REFLECT_MAX_HOLD};
         Tuning::visible(self.y_fighter_kind, i)
             && !Tuning::is_bool(i)
-            && (!(REFLECT_DEFAULT..=REFLECT_HALF_DEPTH).contains(&i)
+            && (!(REFLECT_DEFAULT..=REFLECT_MAX_HOLD).contains(&i)
                 || !self.reflect_unavailable && self.tuning.0[REFLECT_DEFAULT].is_some())
     }
     /// Retain the focused row, or its header when a section is collapsed.
@@ -696,10 +676,7 @@ impl MenuSelection {
         self.browsing_without_fighter = browsing;
         self.roster = if browsing { roster } else { &[] };
         self.fighter_request = None;
-        self.dropdown = None;
-        self.menu_action_cursor = None;
-        self.select_pending = false;
-        self.hold.reset();
+        self.close_toolbar();
         self.content_changed();
     }
 
@@ -766,15 +743,15 @@ impl MenuSelection {
         self.delete_requested = false;
         self.default_requested = false;
         self.tuning_save_requested = false;
+        self.save_all_requested = false;
+        self.appearance_save_requested = false;
     }
 
     /// Resets the inputs.
     pub fn reset_inputs(&mut self) {
-        self.dropdown = None;
+        self.close_toolbar();
         self.fighter_request = None;
         self.popup_scroll = 0;
-        self.select_pending = false;
-        self.menu_action_cursor = None;
         self.navigation_blocked = 0;
         self.menu_preview_active = false;
         self.l_spacing_selected = false;
@@ -788,7 +765,6 @@ impl MenuSelection {
         self.held_binding = None;
         self.button_latch = 0;
         self.recipe_editing = false;
-        self.hold.reset();
         self.previous = None;
         self.binding_previous = None;
         self.binding_ready = 0;
@@ -847,6 +823,7 @@ impl MenuSelection {
             self.navigation_blocked |= physical & MAPPER_DPAD_BUTTONS;
         }
         if close {
+            self.close_toolbar();
             self.menu_hidden = true;
             self.view_changed();
         }

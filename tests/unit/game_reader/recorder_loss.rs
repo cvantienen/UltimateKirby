@@ -377,13 +377,16 @@ fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
     state.spare = Some(Recording::new(4096).unwrap());
-    for (i, tick) in [Some(u32::MAX), Some(2), None, Some(100)].into_iter().enumerate() {
+    // Wrap, lose the counter, then reset it backwards and resume normally.
+    let ticks = [Some(u32::MAX), Some(2), None, Some(100), Some(1), Some(2)];
+    for (i, tick) in ticks.into_iter().enumerate() {
         state.observe(sample(now, 1, i as u64 + 1), now);
         state.record_tick(tick);
     }
     assert!(state.queued.is_none());
     let last = state.buffer.as_ref().unwrap();
-    assert_eq!(tick_values(last.bytes()), [Some(u32::MAX), Some(2), None, Some(100)]);
+    assert_eq!(tick_values(last.bytes()), ticks);
+    assert_eq!(state.match_quality().unwrap().skipped_ticks, 2);
     let report = quality_report(last.bytes(), state.match_quality().unwrap());
     assert!(report.contains("global_counter_skipped=2"));
 }
@@ -428,13 +431,19 @@ fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
 #[test]
 fn rotation_preserves_missing_updates_across_chunks() {
     let now = Instant::now();
-    let mut state = State::new(Recording::new(512).unwrap(), now);
-    for update in 1..=4 { state.observe(sample(now, 1, update), now); }
+    let first = now - Duration::from_millis(5);
+    let mut state = State::new(Recording::new(512).unwrap(), first);
+    for update in 1..=4 { state.observe(sample(first, 1, update), first); }
     state.spare = Some(Recording::new(512).unwrap());
+    state.record_tick(Some(u32::MAX));
     let next = sample(now, 1, 9);
     state.rotate_chunk(&next, true);
     assert_eq!(state.queued.as_ref().unwrap().1.end_reason, Some(EndReason::Interrupted));
     state.observe(next, now);
+    state.record_tick(Some(2));
+    let quality = state.match_quality().unwrap();
+    assert_eq!(quality.skipped_ticks, 2);
+    assert_eq!(quality.longest_interval_us, 5_000);
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.metrics().omitted_callbacks, 4);
     let packet = &buffer.bytes()[super::super::recording::HEADER_LEN..];

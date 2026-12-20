@@ -26,6 +26,7 @@ fn config() -> Config {
     Config {
         startup: 6.0,
         margin: 4.0,
+        input_delay: 0,
         max_hold: 45.0,
         half_width: 5.0,
         height: 16.0,
@@ -316,6 +317,15 @@ fn late_damage_recovery_can_retry_a_previously_attempted_projectile_once() {
     reflector.mapped(3);
     assert_eq!(reflector.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
     assert!(reflector.awaiting_receipt());
+    for tick in 4..100 {
+        reflector.poll_receipt(tick);
+    }
+    assert!(!reflector.active());
+    assert!(!reflector.targets().accepts(t.key(), true));
+    assert_eq!(reflector.sample(true, Some(config()), c, None), ControllerOutput::NONE);
+    assert_eq!(reflector.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
+    let next = Threat { generation: 2, ..t };
+    assert_eq!(reflector.sample(true, Some(config()), c, Some(next)).requested, MAPPER_B);
 }
 
 #[test]
@@ -331,4 +341,26 @@ fn invalid_reflector_settings_never_reserve_inputs() {
         assert_eq!(reflector.sample(true, Some(cfg), context(status::WAIT, 1.), Some(t)), ControllerOutput::NONE);
         assert!(!reflector.active());
     }
+}
+
+#[test]
+fn reflector_includes_controller_delay_and_uses_the_first_confirmed_turn_frame() {
+    use crate::fighters::native_states::status;
+    let cfg = config().with_input_delay(3).unwrap();
+    assert_eq!(cfg.horizon(), config().horizon() + 3.);
+    assert_eq!(cfg.startup, config().startup);
+    assert_eq!(config().with_input_delay(120).unwrap().horizon(), 40.);
+    let shot = Hitbox { start: [-21., 8., 0.], end: [-21., 8., 0.], radius: 2., velocity: [1., 0.] };
+    let detect = |cfg| predict(cfg, [0.; 3], [0.; 2], 1., 0x10000005, shot, true, false);
+    assert!(detect(config()).is_none());
+    let threat = detect(cfg).unwrap();
+    let mut policy = Reflector::new();
+    let turn = policy.sample(true, Some(cfg), context(status::WAIT, 1.), Some(threat));
+    assert_eq!(turn.stick, Some([-0.6, 0.]));
+    let turning = policy.sample(true, Some(cfg), context(status::WAIT, 2.), Some(threat));
+    assert_eq!(turning.stick, turn.stick);
+    let mut ready = context(status::WAIT, 3.);
+    ready.facing = -1.;
+    let press = policy.sample(true, Some(cfg), ready, Some(threat));
+    assert_eq!(press.requested, MAPPER_B);
 }

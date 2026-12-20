@@ -94,6 +94,8 @@ mod fair_followup {
         facing: f32,
         /// Whether fast-fall down input has begun.
         down_held: bool,
+        /// The first grounded report can be deferred by a frozen landing.
+        smash_started: bool,
     }
     impl FairFollowup {
         /// Whether first-hit fair has armed Kirby's landing follow-up.
@@ -186,6 +188,7 @@ mod fair_followup {
             if recognized {
                 self.queued = true;
                 self.age = 0.0;
+                self.smash_started = false;
                 self.facing = ctx.facing.signum();
             }
             recognized
@@ -193,8 +196,12 @@ mod fair_followup {
         /// Ages the armed fair follow-up using native animation progress.
         fn advance_age(&mut self, ctx: FairContext) {
             let mut delta = crate::shared::timing::motion_elapsed(
-                self.last
-                    .map(|last| (last.status, last.motion, last.frame, last.rate)),
+                self.last.map(|last| {
+                    // A stopped hit can report zero playback. On resumption,
+                    // measure only actual frame progress at the resumed rate.
+                    let rate = if last.stopped { ctx.rate } else { last.rate };
+                    (last.status, last.motion, last.frame, rate)
+                }),
                 (ctx.status, ctx.motion, ctx.frame, ctx.rate),
                 0.0,
             );
@@ -248,10 +255,14 @@ mod fair_followup {
                 return hold([0., 0.]);
             }
             if landed && !recognized {
-                if !native_progress {
+                // A landing captured in hitstop has never had a chance to
+                // press A. A later stop on that pose cannot create a retry.
+                let thawed = self.last.is_some_and(|last| last.stopped);
+                if !native_progress && (self.smash_started || !thawed) {
                     return self.output;
                 }
                 if self.output.requested & MAPPER_A == 0 {
+                    self.smash_started = true;
                     // Ordinary smash-buffer input during landing lag; no range,
                     // DI, percent or opponent-state gates after confirmation.
                     return press_a([self.facing, UP_ANGLE]);
@@ -279,7 +290,7 @@ mod fair_followup {
                 && self.frame.is_finite()
                 && self.frame >= 0.0
                 && self.rate.is_finite()
-                && self.rate > 0.0
+                && (self.rate > 0.0 || self.stopped && self.rate == 0.0)
                 && valid_facing(self.facing)
         }
         /// Whether Kirby is currently performing forward aerial.

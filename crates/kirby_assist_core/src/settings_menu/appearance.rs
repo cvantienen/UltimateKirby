@@ -21,6 +21,8 @@ pub struct Appearance {
 #[derive(Clone, Copy)]
 pub struct ThemeScheme {
     pub surface: (f32, f32, f32),
+    pub row: (f32, f32, f32),
+    pub selected: (f32, f32, f32),
     pub text: (f32, f32, f32),
     pub muted: (f32, f32, f32),
     pub accent: (f32, f32, f32),
@@ -41,7 +43,7 @@ impl Default for Appearance {
             anchor: 0,
             offset_x: 0,
             offset_y: 0,
-            opacity: 96,
+            opacity: 100,
             width: 680,
             height: 560,
             position_x: 8,
@@ -53,7 +55,7 @@ impl Default for Appearance {
 
 impl Appearance {
     pub fn validated(mut self) -> Self {
-        self.theme = self.theme.min(4);
+        self.theme = self.theme.min(THEMES.len() as u8 - 1);
         self.scale = self.scale.clamp(50, 200);
         self.text_size = self.text_size.clamp(12, 24);
         self.anchor = self.anchor.min(4);
@@ -94,14 +96,17 @@ impl Appearance {
     pub fn scheme(self) -> ThemeScheme {
         let rgb = |hex: u32| ((hex >> 16) as f32 / 255.0,
             ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0);
-        let [surface, text, muted, accent, value, success, warning, error] = match self.validated().theme {
-            1 => [0x272822, 0xf8f8f2, 0xb8b8a5, 0xff4d8c, 0x66d9ef, 0xa6e22e, 0xe6db74, 0xff6188],
-            2 => [0x2e3440, 0xeceff4, 0xd8dee9, 0x81a1c1, 0x88c0d0, 0xa3be8c, 0xebcb8b, 0xe58b92],
-            3 => [0x002b36, 0xeee8d5, 0x93a1a1, 0x2aa198, 0x399fef, 0x859900, 0xb58900, 0xef6259],
-            4 => [0x000000, 0xffffff, 0xc0c0c0, 0x00ffff, 0xffff00, 0x00ff00, 0xffff00, 0xff4040],
-            _ => [0x282a36, 0xf8f8f2, 0xbfb8da, 0xbd93f9, 0xff79c6, 0x50fa7b, 0xf1fa8c, 0xff5555],
-        };
-        ThemeScheme { surface: rgb(surface), text: rgb(text), muted: rgb(muted),
+        // Opaque control surfaces keep game scenery out of the text contrast.
+        let [surface, row, selected, text, muted, accent, value, success, warning, error] =
+            match self.validated().theme {
+                1 => [0x121410, 0x1c1f19, 0x382331, 0xfffcef, 0xc5c9b6, 0xff83ae, 0x78e5ff, 0xb4f36b, 0xffd678, 0xff9585],
+                2 => [0x101925, 0x192535, 0x203951, 0xf5faff, 0xc1cfdf, 0x98d9ff, 0xa7f3ed, 0xc0eba1, 0xffdc99, 0xffa9b0],
+                3 => [0x001b22, 0x03272e, 0x083d42, 0xfff5dc, 0xc0d6cf, 0x5ce7ce, 0x91ccff, 0xc4e773, 0xffd372, 0xffab94],
+                4 => [0x000000, 0x090909, 0x122943, 0xffffff, 0xdadada, 0x00ffff, 0xfff070, 0x63ff89, 0xffbc56, 0xff909c],
+                _ => [0x11111e, 0x1c1c30, 0x322949, 0xfaf9ff, 0xcac6e5, 0xd0adff, 0x84e8ff, 0x79f6ac, 0xffda88, 0xff9fae],
+            };
+        ThemeScheme { surface: rgb(surface), row: rgb(row), selected: rgb(selected),
+            text: rgb(text), muted: rgb(muted),
             accent: rgb(accent), value: rgb(value), success: rgb(success),
             warning: rgb(warning), error: rgb(error) }
     }
@@ -117,7 +122,7 @@ impl Appearance {
 
     pub fn font_size(self, display_height: f32) -> f32 {
         let display_scale = (display_height / 720.0).clamp(0.65, 3.0);
-        self.validated().text_size as f32 * display_scale
+        (self.validated().text_size as f32 * display_scale).round().max(8.)
     }
 
     pub fn panel_size(self, width: f32, height: f32) -> [f32; 2] {
@@ -246,8 +251,10 @@ impl MenuSelection {
     pub(super) fn apply_appearance_action(&mut self) {
         match self.appearance_row {
             12 => {
-                self.previous_appearance = Some(self.appearance);
-                self.appearance = Appearance::default();
+                if self.appearance != Appearance::default() {
+                    self.previous_appearance = Some(self.appearance);
+                    self.appearance = Appearance::default();
+                }
                 self.appearance_status = Some("Defaults restored".into());
             }
             13 => self.appearance_save_requested = true,
@@ -295,7 +302,7 @@ impl MenuSelection {
         let previous = self.appearance;
         let v = &mut self.appearance;
         match self.appearance_row {
-            0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,
+            0 => v.theme = cycle(v.theme as usize, THEMES.len(), forward) as u8,
             1 => v.scale = adjust(v.scale, 5, 50, 200),
             2 => v.text_size = adjust(v.text_size, 1, 12, 24),
             3 => v.width = adjust(v.width, 20, 240, 1200),

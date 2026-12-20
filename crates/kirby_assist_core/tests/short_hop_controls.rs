@@ -112,3 +112,70 @@ fn explicit_grab_clears_stale_attack_bits() {
         MAPPED_CATCH | kirby_assist_core::shared::native_input::MAPPED_GUARD
     );
 }
+
+#[allow(dead_code)] // This replay samples the queue every frame, including gaps.
+#[path = "support/delay.rs"]
+mod delay;
+
+#[test]
+fn queued_button_tapes_preserve_short_and_full_hop_edges() {
+    use kirby_assist_core::config::settings::AssistSettings;
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::policies::ledge_trap::InputTimeline;
+    use kirby_assist_core::sequence_config::Catalog;
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use std::collections::VecDeque;
+
+    for (duration, short) in [(1u8, true), (4, false)] {
+        let text = format!("[bowser.roll.replay]\nstart_delay=20\nactions=controller_input:x:0:0:0:0:{duration},wait:2");
+        let seq = Catalog::parse(&text).unwrap().entries()[0].sequence;
+        for link in delay::links() {
+            let mut tape = InputTimeline::new(seq, Default::default());
+            let mut queue = VecDeque::from(vec![0; usize::from(link.delay)]);
+            // Strict tapes must cancel if the press deadline went unobserved.
+            // A missed release can only be delivered on the next actual poll.
+            let press = 20 - link.delay;
+            let missed = link.poll_count(press) == 0;
+            let release = (press + duration..=26)
+                .find(|&n| link.poll_count(n) != 0)
+                .unwrap();
+            let mut last = 0;
+            for frame in 0..=26 {
+                // A missed read holds the previous report. A stall can sample
+                // it repeatedly, but the queue advances once per native step.
+                for _ in 0..link.poll_count(frame) {
+                    let ctx = GameplayContext {
+                        gameplay: true,
+                        held: true,
+                        can_act: true,
+                        facing: 1.,
+                        situation: situation::GROUND,
+                        status: status::WAIT,
+                        motion_kind: 1,
+                        motion_rate: 1.,
+                        motion_frame: frame.into(),
+                        sequence_input_delay: link.delay.into(),
+                        ..Default::default()
+                    };
+                    let out = tape.sample(AssistSettings::default(), ctx, None, None, 0.);
+                    last = mapped_short_hop(
+                        mapped_automatic_actions(0, out.requested),
+                        out.native_short_hop,
+                    );
+                }
+                queue.push_back(last);
+                let delivered = queue.pop_front().unwrap();
+                let active = !missed && (20..release + link.delay).contains(&frame);
+                assert_eq!(
+                    delivered & MAPPED_JUMP != 0,
+                    active,
+                    "{link:?} frame {frame}"
+                );
+                assert_eq!(delivered & MAPPED_JUMP_MINI != 0, active && short);
+            }
+            if missed {
+                assert_eq!(tape.completion_reason(), Some("native_clock_gap"));
+            }
+        }
+    }
+}

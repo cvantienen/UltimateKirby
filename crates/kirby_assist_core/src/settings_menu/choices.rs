@@ -4,7 +4,6 @@ use crate::config::button_bindings::Builtin;
 use crate::fighters::fighter_profiles::presets::SavedChoice;
 use crate::sequence_config::{Action, Sequence};
 
-/// Runtime Smash data carried by `Choice`.
 pub struct Choice<'a> {
     /// battle-object ID.
     pub id: &'a str,
@@ -16,21 +15,15 @@ pub struct Choice<'a> {
 /// Identity of a menu choice. Resolving it never copies a timeline, so the
 /// per-poll binding paths and list scans can ask about many choices cheaply.
 pub(super) enum Source<'a> {
-    /// `Draft` option in the `Source` Smash policy state.
     Draft(
-        /// Carries the draft choice source in `Source`.
         &'a catalog::Draft,
     ),
-    /// `Saved` option in the `Source` Smash policy state.
     Saved(
-        /// Carries the saved choice source in `Source`.
         &'a SavedChoice,
     ),
-    /// `Builtin` option in the `Source` Smash policy state.
     Builtin(Builtin),
     /// Universal editable B-reverse starter, available for every fighter.
     BReverse,
-    /// `Custom` option in the `Source` Smash policy state.
     Custom,
 }
 impl<'a> Source<'a> {

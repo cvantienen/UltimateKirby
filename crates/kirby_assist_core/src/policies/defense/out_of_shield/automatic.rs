@@ -154,10 +154,7 @@ impl OutOfShield {
             targets,
             follow,
             shielded: shielded
-                || matches!(
-                    c.status,
-                    crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
-                ),
+                || super::shielding(c.status),
             limits: config.limits(close),
             startup,
             settings,
@@ -187,12 +184,7 @@ impl OutOfShield {
             && f.context.gameplay
             && f.c.grounded
             && f.context.situation == crate::fighters::native_states::situation::GROUND
-            && matches!(
-                f.c.status,
-                crate::fighters::native_states::GUARD_ON
-                    | crate::fighters::native_states::GUARD
-                    | crate::fighters::native_states::GUARD_DAMAGE
-            );
+            && super::shielding(f.c.status);
         if eligible
             && threatened
             && self.configured_response
@@ -523,9 +515,8 @@ impl OutOfShield {
         // Grab readiness already authorized an ordinary configured response;
         // direct Up-B additionally keeps its specific native readiness gate.
         let mut context = f.context;
-        if !crate::policies::reaction_rules::starts_direct_up_b(&sequence) {
-            context.can_act = true;
-        }
+        context.can_act = f.c.can_up_special
+            || !crate::policies::reaction_rules::starts_direct_up_b(&sequence);
         if !self.response.start_sequence(sequence, context, enemy) {
             self.cancel_pending();
             return ControllerOutput::default();

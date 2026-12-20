@@ -9,11 +9,6 @@ const OVERLAY_FLAGS: i32 = (ImGuiWindowFlags_NoDecoration
     | ImGuiWindowFlags_NoInputs
     | ImGuiWindowFlags_NoFocusOnAppearing
     | ImGuiWindowFlags_NoBringToFrontOnFocus) as i32;
-fn accent(view: &Snapshot) -> ImVec4_c {
-    let (r, g, b) = view.appearance.accent();
-    color(r, g, b, 1.0)
-}
-
 unsafe fn measure_text(text: &CStr, width: f32) -> ImVec2_c {
     igCalcTextSize(text.as_ptr(), std::ptr::null(), false, width)
 }
@@ -211,17 +206,16 @@ pub(super) unsafe fn section(label: &CStr, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
-unsafe fn page_strip(view: &Snapshot, scale: f32) -> ImVec2_c {
+unsafe fn page_strip(view: &Snapshot, scale: f32) {
     let active = view.training_category as usize;
     let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"Logs"];
     let compact = [c"Ldg", c"Btn", c"Ast", c"Ftr", c"UI", c"Log"];
     let width = igGetContentRegionAvail().x;
-    let required = labels.iter().chain([c"Actions"].iter())
-        .map(|label| measure_text(label, 0.0).x + 8.0 * scale)
-        .fold(0.0, f32::max) * 7.0;
-    let labels = if width >= required { &labels } else { &compact };
-    let mut anchor = igGetCursorScreenPos();
-    let columns = if width >= igGetTextLineHeight() * 20.0 { 7 } else { 4 };
+    let cell_width = labels.iter().chain([c"Actions"].iter())
+        .map(|label| measure_text(label, f32::MAX).x + 8.0 * scale)
+        .fold(0.0, f32::max);
+    let columns = if width >= cell_width * 7. { 7 } else { 4 };
+    let labels = if width >= cell_width * 4. { &labels } else { &compact };
     if igBeginTable(c"##bookmarks".as_ptr(), columns, ImGuiTableFlags_SizingStretchProp as _,
         ImVec2_c { x: 0.0, y: 0.0 }, 0.0) {
         for _ in 0..columns {
@@ -230,23 +224,22 @@ unsafe fn page_strip(view: &Snapshot, scale: f32) -> ImVec2_c {
         for (index, label) in labels.iter().enumerate() {
             if index % columns as usize == 0 { igTableNextRow(0 as _, 0.0); }
             igTableNextColumn();
-            style::tab(label, active == index, scale, accent(view));
+            igPushID_Int(index as i32);
+            style::tab(label, active == index, scale, palette::action());
+            igPopID();
         }
         igTableNextColumn();
-        anchor = igGetCursorScreenPos();
-        style::tab(c"Actions", view.command_cursor.is_some(), scale, accent(view));
+        let action = if width < cell_width * 4. { c"Act" } else { c"Actions" };
+        style::tab(action, view.command_cursor.is_some(), scale, palette::value());
         igEndTable();
     }
-    anchor.y += igGetTextLineHeightWithSpacing() + 4.0 * scale;
-    anchor
 }
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
-pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
+pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // Keep padding and controls proportional to the selected font, not just the display.
     let _palette = palette::apply(view.appearance);
     let text_size = view.appearance.font_size(display.y);
-    let scale = view.appearance.ui_scale(display.y);
     let gap = 4.0 * scale;
     let [width, height] = view.appearance.workspace_size(display.x, display.y, view.editor_workspace);
     igPushFont(std::ptr::null_mut(), text_size);
@@ -276,12 +269,10 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) 
             color(r, g, b, view.appearance.opacity as f32 / 100.0)
         }),
         (ImGuiCol_Border, palette::muted()),
-        (ImGuiCol_Separator, color(accent(view).x, accent(view).y, accent(view).z, 0.28)),
+        (ImGuiCol_Separator, color(palette::action().x, palette::action().y, palette::action().z, 0.28)),
         (ImGuiCol_Text, palette::text()),
-        (ImGuiCol_FrameBg, palette::surface(1.0)),
         (ImGuiCol_ChildBg, color(0.0, 0.0, 0.0, 0.0)),
-        (ImGuiCol_PlotHistogram, accent(view)),
-        (ImGuiCol_TableRowBgAlt, color(accent(view).x, accent(view).y, accent(view).z, 0.06)),
+        (ImGuiCol_TableRowBgAlt, color(palette::action().x, palette::action().y, palette::action().z, 0.06)),
     ] {
         igPushStyleColor_Vec4(slot as _, value);
     }
@@ -292,8 +283,8 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) 
     );
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 6.0 * scale, 5.0 * scale);
     push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 2.0 * scale);
+    igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 3.0 * scale);
     push_style_spacing(ImGuiStyleVar_FramePadding as _, 4.0 * scale, 2.0 * scale);
-    style::push_theme(accent(view), scale);
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
     position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
@@ -320,12 +311,11 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) 
         std::ptr::null_mut(),
         OVERLAY_FLAGS & !(ImGuiWindowFlags_AlwaysAutoResize as i32),
     ) {
-        draw_card_contents(view, display, scale, log.as_deref());
+        draw_card_contents(view, scale, log.as_deref());
     }
     igEnd();
-    style::pop_theme();
-    igPopStyleVar(5);
-    igPopStyleColor(8);
+    igPopStyleVar(6);
+    igPopStyleColor(6);
     igPopFont();
 }
 
@@ -337,9 +327,12 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 }
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
-unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
-    let action_anchor = page_strip(view, scale);
-    icon_label(&view.location, category_icon(view.training_category as usize), scale, accent(view));
+unsafe fn draw_card_contents(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
+    let origin = ImVec2_c { x: igGetCursorPosX(), y: igGetCursorPosY() };
+    let area = igGetContentRegionAvail();
+    page_strip(view, scale);
+    let after_tabs = igGetCursorPosY();
+    icon_label(&view.location, category_icon(view.training_category as usize), scale, palette::action());
     igSeparator();
     if let Some(status) = &view.status {
         icon_label(status, MenuIcon::Save, scale, message_tint(status));
@@ -348,7 +341,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
     let line = igGetTextLineHeightWithSpacing();
     let controls = if measure_text(view.controls_strip, f32::MAX).x <= width {
         view.controls_strip
-    } else if view.command_cursor.is_some() { c"R3 OK   L+Left Back" }
+    } else if view.command_cursor.is_some() { c"L + R3 OK   Left Back" }
     else if view.mode == 3 && view.focus.is_some_and(|focus| matches!(view.body_widgets.get(focus), Some(view::PanelWidget::Action { .. }))) {
         c"R3 Expand/collapse"
     } else if view.mode == 3 { c"R3 Actions" }
@@ -362,56 +355,78 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log
     let height = (igGetContentRegionAvail().y - footer - 2.0 * scale).max(1.0);
     let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
-        draw_workspace(view, display, scale, log);
+        draw_workspace(view, scale, log);
     }
     igEndChild();
     if footer > 0.0 {
         igSeparator();
         style::inline_text(controls, width, palette::muted());
     }
-    if view.command_cursor.is_some() {
-        draw_commands(view, display, action_anchor, scale);
+    if let Some(cursor) = view.command_cursor {
+        draw_commands(view, cursor, origin, area, after_tabs, scale);
     }
 }
 
-/// Keep the selected item in view while choosing its command.
-unsafe fn draw_commands(view: &Snapshot, display: ImVec2_c, anchor: ImVec2_c, scale: f32) {
+/// Last sibling of the workspace. Its own opaque draw list stays above all page children
+/// without taking focus from the game or relying on top-level window ordering.
+unsafe fn draw_commands(view: &Snapshot, cursor: usize, origin: ImVec2_c, area: ImVec2_c, after_tabs: f32, scale: f32) {
+    let Some(heading) = &view.command_heading else { return };
+    if cursor >= view.commands.len() { return; }
     let line = igGetTextLineHeightWithSpacing();
-    let width = (line * 17.0).min(display.x - 12.0 * scale).max(1.0);
-    let height = (line * (view.commands.len() as f32 + 2.0))
-        .min(display.y * 0.62).max(line * 2.0);
-    let position = ImVec2_c {
-        x: anchor.x.min((display.x - width - 6.0 * scale).max(0.0)),
-        y: anchor.y.min((display.y - height - 6.0 * scale).max(0.0)),
-    };
-    igSetNextWindowPos(position, ImGuiCond_Always as _, ImVec2_c { x: 0.0, y: 0.0 });
-    igSetNextWindowSize(ImVec2_c { x: width, y: height }, ImGuiCond_Always as _);
-    igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(0.99));
-    if igBegin(c"##actions_dropdown".as_ptr(), std::ptr::null_mut(),
-        OVERLAY_FLAGS & !(ImGuiWindowFlags_AlwaysAutoResize as i32)) {
-        section(view.dropdown.as_deref().unwrap_or(c"Actions"), accent(view));
-        if begin_child(c"##commands" , ImVec2_c { x: 0.0, y: 0.0 }, true) {
-            for (index, label) in view.commands.iter().enumerate() {
-                let focused = view.command_cursor == Some(index);
-                let start = igGetCursorScreenPos().y;
-                igPushID_Int(index as i32);
-                style::list_item(label, focused, scale, accent(view));
-                igPopID();
-                if focused { keep_focus_visible(start); }
+    let inset = 6.0 * scale;
+    let widest = view.commands.iter().map(|s| measure_text(s, f32::MAX).x)
+        .fold(measure_text(heading, f32::MAX).x, f32::max);
+    let width = (widest + inset * 3.).clamp(line * 10., line * 19.).min(area.x).floor().max(1.);
+    let text_width = (width - inset * 2.).max(1.);
+    let spacing = (line - igGetTextLineHeight()).max(2. * scale);
+    let header = measure_text(heading, text_width).y + spacing;
+    let room = (area.y - header - 2. * scale).min(line * 8.).max(1.);
+    let row_height = |i: usize| measure_text(&view.commands[i], text_width).y + spacing;
+    // Fit complete wrapped rows around focus immediately, including wraparound and submenu changes.
+    let mut first = cursor;
+    let mut end = cursor + 1;
+    let mut rows = row_height(cursor);
+    loop {
+        let before = first > 0 && rows + row_height(first - 1) <= room;
+        let after = end < view.commands.len() && rows + row_height(end) <= room;
+        if before && (!after || cursor - first < end - cursor) {
+            first -= 1;
+            rows += row_height(first);
+        } else if after {
+            rows += row_height(end);
+            end += 1;
+        } else { break; }
+    }
+    let height = (header + rows + 2. * scale).ceil().min(area.y).max(1.);
+    igSetCursorPosX(origin.x + (area.x - width).max(0.));
+    igSetCursorPosY(after_tabs.min(origin.y + area.y - height).max(origin.y));
+    if begin_child(c"##actions_dropdown", ImVec2_c { x: width, y: height }, true) {
+        let p = igGetCursorScreenPos();
+        ImDrawList_AddRectFilled(igGetWindowDrawList(), p, ImVec2_c { x: p.x + width, y: p.y + height },
+            igGetColorU32_Vec4(palette::surface(1.)), 0., 0 as _);
+        style::list_item(heading, true, scale, palette::value());
+        if begin_child(c"##commands", ImVec2_c { x: 0., y: 0. }, true) {
+            for i in first..end {
+                style::list_item(&view.commands[i], i == cursor, scale, palette::action());
             }
         }
         igEndChild();
     }
-    igEnd();
-    igPopStyleColor(1);
+    igEndChild();
 }
 
-unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
+unsafe fn draw_workspace(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
     let region = igGetContentRegionAvail();
     let line = igGetTextLineHeightWithSpacing();
     let mut pane_height = region.y;
     if view.editor_workspace {
-        if let Some(note) = &view.editor_note { section(note, palette::muted()); }
+        if let Some(note) = &view.editor_note {
+            if measure_text(note, region.x).y + line * 2. < region.y {
+                section(note, palette::muted());
+            } else {
+                style::inline_text(note, region.x, palette::muted());
+            }
+        }
         if region.y >= line * 12.0 { draw_timing_preview(view, scale); }
         let available = igGetContentRegionAvail();
         pane_height = available.y;
@@ -426,7 +441,7 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
                 for (i, text) in view.draft.iter().enumerate() {
                     let start = igGetCursorScreenPos().y;
                     let selected = view.draft_focus == Some(i);
-                    section(text, if selected { accent(view) } else { palette::muted() });
+                    section(text, if selected { palette::action() } else { palette::muted() });
                     if selected { keep_focus_visible(start); }
                 }
                 if view.draft_focus.is_none() { igSetScrollY(0.0); }
@@ -441,15 +456,15 @@ unsafe fn draw_workspace(view: &Snapshot, display: ImVec2_c, scale: f32, log: Op
     }
     if begin_child(c"##page_content", ImVec2_c { x: 0.0, y: (pane_height - 4.0 * scale).max(1.0) }, true) {
         if view.editor_workspace {
-            draw_recipe_body(view, display, scale, igGetContentRegionAvail().y);
+            draw_recipe_body(view, scale, igGetContentRegionAvail().y);
         } else {
-            draw_page(view, display, scale, log);
+            draw_page(view, scale, log);
         }
     }
     igEndChild();
 }
 
-unsafe fn draw_page(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&LogReport>) {
+unsafe fn draw_page(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
     let line = igGetTextLineHeightWithSpacing();
     if let Some(report) = log {
         let height = (igGetContentRegionAvail().y - 4.0 * scale).max(1.0);
@@ -475,8 +490,7 @@ unsafe fn draw_page(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<
                     x: 0.0,
                     y: {
                         let available = igGetContentRegionAvail();
-                        let (start, end, _) = view.row_window();
-                        let rows: f32 = view.values[start..end]
+                        let rows: f32 = view.values
                             .iter()
                             .map(|value| {
                                 value_row_height(
@@ -499,7 +513,7 @@ unsafe fn draw_page(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<
             icon_label(c"Sequence preview", MenuIcon::Edit, scale, palette::muted());
         }
         draw_timing_preview(view, scale);
-        draw_recipe_body(view, display, scale, igGetContentRegionAvail().y);
+        draw_recipe_body(view, scale, igGetContentRegionAvail().y);
     } else {
         draw_value_rows(view, scale);
     }
@@ -512,6 +526,7 @@ unsafe fn draw_timing_preview(view: &Snapshot, scale: f32) {
     let Some(label) = &view.timing_label else {
         return;
     };
+    if measure_text(label, igGetContentRegionAvail().x).y > igGetContentRegionAvail().y * 0.5 { return; }
     section(label, palette::muted());
     let p = igGetCursorScreenPos();
     let width = igGetContentRegionAvail().x.max(1.0);
@@ -530,7 +545,7 @@ unsafe fn draw_timing_preview(view: &Snapshot, scale: f32) {
         } else if index == 0 {
             palette::muted()
         } else {
-            accent(view)
+            palette::action()
         };
         ImDrawList_AddRectFilled(
             igGetWindowDrawList(),
@@ -615,20 +630,6 @@ unsafe fn draw_detail(detail: &view::Detail) {
     }
     let tint = message_tint(&detail.value);
     if detail.label.is_some() && !detail.control {
-        let p = igGetCursorScreenPos();
-        let width = igGetContentRegionAvail().x.max(1.0);
-        let size = measure_text(&detail.value, width);
-        ImDrawList_AddRectFilled(
-            igGetWindowDrawList(),
-            p,
-            ImVec2_c {
-                x: p.x + size.x.min(width),
-                y: p.y + size.y,
-            },
-            igGetColorU32_Vec4(color(0.03, 0.05, 0.09, 0.45)),
-            4.0,
-            0 as _,
-        );
         section(
             &detail.value,
             if detail.value.to_bytes().starts_with(b"Saved")
@@ -645,25 +646,25 @@ unsafe fn draw_detail(detail: &view::Detail) {
     }
 }
 
-/// Controller focus owns the adjacent scrolling list. This reference region has
-/// no independent input route; explicitly disclose overflow instead of shrinking.
 /// Selects a message tint based on the cached line's status prefix.
 pub(super) fn message_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
     if bytes.starts_with(b"Save failed")
         || bytes.starts_with(b"Appearance save failed")
         || bytes.starts_with(b"Cannot start appearance save")
+        || bytes.starts_with(b"Appearance save unavailable")
     {
         palette::error()
-    } else if bytes.starts_with(b"Saved") || bytes.starts_with(b"Appearance saved") {
-        palette::success()
     } else if bytes.starts_with(b"Unsaved")
+        || bytes.windows(7).any(|word| word == b"unsaved")
         || bytes.starts_with(b"Earlier appearance saved")
         || bytes.starts_with(b"Saving")
         || bytes.windows(4).any(|part| part == b"busy")
         || bytes.windows(7).any(|part| part == b"pending")
     {
         palette::warning()
+    } else if bytes.starts_with(b"Saved") || bytes.starts_with(b"Appearance saved") || bytes == b"Fighter edits saved" {
+        palette::success()
     } else {
         palette::muted()
     }
@@ -687,7 +688,6 @@ fn row_group(row: kirby_assist_core::settings_menu::MenuRow) -> Option<&'static 
 }
 
 unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
-    let (start, end, _) = view.row_window();
     if view.values.is_empty() {
         return;
     }
@@ -705,7 +705,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
         let browsing = view.mode == 0;
         let wide = browsing && view.training_category == 2
             && igGetContentRegionAvail().x >= igGetTextLineHeight() * 23.0;
-        for group in view.values[start..end].chunk_by(|previous, next| {
+        for group in view.values.chunk_by(|previous, next| {
             row_group(next.row).is_none() || row_group(previous.row) == row_group(next.row)
         }) {
             if browsing {
@@ -733,7 +733,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 igPushID_Int(value.row as i32);
                 style::choice(
                     &value.label, &value.value, value.enabled,
-                    false, selected, scale, accent(view),
+                    false, selected, scale, palette::action(),
                 );
                 igPopID();
                 if selected { keep_focus_visible(row_start); }
@@ -757,10 +757,8 @@ unsafe fn widget_inset(view: &Snapshot, index: usize, scale: f32) -> f32 {
 
 unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
     match view.body_widgets.get(index) {
-        Some(view::PanelWidget::Choice { label, value }) =>
+        Some(view::PanelWidget::Choice { label, value } | view::PanelWidget::Field { label, value }) =>
             return style::choice_height(label, value, width, scale),
-        Some(view::PanelWidget::Field { label, value }) =>
-            return style::field_height(label, value, width, scale),
         Some(view::PanelWidget::Action { label }) =>
             return style::button_height(label, width, scale),
         Some(view::PanelWidget::Toggle { label, .. }) =>
@@ -785,13 +783,11 @@ unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32)
 }
 
 /// Scroll follows controller focus, including the full height of wrapped widgets.
-unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, available: f32) {
-    let size = view.appearance.font_size(display.y);
+unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
+    let size = igGetTextLineHeight();
     let notice = c"More below";
     let notice_height = if view.focus.is_none() && available > size * 4.0 {
-        igPushFont(std::ptr::null_mut(), size);
         let height = measure_text(notice, igGetContentRegionAvail().x.max(1.0)).y;
-        igPopFont();
         height + 3.0 * scale
     } else {
         0.0
@@ -804,7 +800,6 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
         // Static forms scroll independently from the focused field list.
         let fitted = view.focus.is_none();
         if fitted {
-            igPushFont(std::ptr::null_mut(), size);
             push_style_spacing(ImGuiStyleVar_ItemSpacing as _, 2.0 * scale, size * 0.12);
         }
         for (index, line) in view.body.iter().enumerate() {
@@ -814,7 +809,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
             igPushStyleColor_Vec4(
                 ImGuiCol_Text as _,
                 if focused {
-                    accent(view)
+                    palette::action()
                 } else {
                     palette::text()
                 },
@@ -836,7 +831,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
                     if action {
                         palette::action()
                     } else {
-                        accent(view)
+                        palette::action()
                     },
                     focused,
                 );
@@ -847,7 +842,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
                     action_icon(line),
                     scale,
                     if focused {
-                        accent(view)
+                        palette::action()
                     } else {
                         palette::action()
                     },
@@ -859,7 +854,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
                     view::PanelWidget::Choice { label, value }
                     | view::PanelWidget::Field { label, value },
                 ) => {
-                    style::choice(label, value, None, false, focused, scale, accent(view));
+                    style::choice(label, value, None, false, focused, scale, palette::action());
                 }
                 Some(view::PanelWidget::Action { label }) => {
                     style::button(label, focused, scale, palette::action());
@@ -893,14 +888,11 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32, avail
             overflow = igGetCursorPosY() > height;
             igSetScrollY(igGetScrollMaxY().max(0.0) * f32::from(view.popup_scroll) / 8.0);
             igPopStyleVar(1);
-            igPopFont();
         }
     }
     igEndChild();
     if overflow && notice_height > 0.0 {
-        igPushFont(std::ptr::null_mut(), size);
         section(if view.popup_scroll == 8 { c"More above" } else { notice }, palette::warning());
-        igPopFont();
     }
 }
 
@@ -914,10 +906,10 @@ pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec
         ImGuiCond_Always as _,
         ImVec2_c { x: 1.0, y: 1.0 },
     );
-    igPushFont(std::ptr::null_mut(), 13.0 * scale);
+    igPushFont(std::ptr::null_mut(), (13.0 * scale).round());
     igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 8.0 * scale);
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 12.0 * scale, 8.0 * scale);
-    igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(0.96));
+    igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(1.0));
     igPushStyleColor_Vec4(
         ImGuiCol_Text as _,
         if enabled {
@@ -926,7 +918,6 @@ pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec
             palette::muted()
         },
     );
-    style::push_theme(palette::success(), scale);
     if igBegin(
         c"##kirby_assist_master".as_ptr(),
         std::ptr::null_mut(),
@@ -939,7 +930,6 @@ pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec
         });
     }
     igEnd();
-    style::pop_theme();
     igPopStyleColor(2);
     igPopStyleVar(2);
     igPopFont();

@@ -152,6 +152,7 @@ fn grab() -> spot_dodge::Target {
         position: [4., 0.],
         velocity: [0.; 2],
         facing: -1.,
+        forecast: Default::default(),
         first: 7,
         last: 9,
         reach: 10.,
@@ -388,6 +389,28 @@ fn losing_output_cleanup_preserves_shield_contact_but_session_reset_discards_it(
 }
 
 #[test]
+fn shield_hit_survives_guard_status_until_a_transition_is_ready() {
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    use kirby_assist_core::policies::out_of_shield::{Runtime, ShieldReadiness};
+    let mut runtime = Runtime::new();
+    let stun = native(context(GUARD_DAMAGE, 1.), false);
+    assert!(!runtime.admit_hit(false, GUARD_DAMAGE, stun));
+    let mut transitions = ShieldReadiness::default();
+    let mut guard = native(context(GUARD, 0.), transitions.ready());
+    for _ in 0..4 {
+        assert!(runtime.admit_hit(true, GUARD, guard));
+    }
+    transitions.can_grab = true;
+    guard.shield_ready = transitions.ready();
+    guard.can_grab = transitions.can_grab;
+    assert!(runtime.admit_hit(true, GUARD, guard));
+    assert!(!runtime.admit_hit(true, GUARD, guard));
+    assert!(ShieldReadiness { no_target: true, ..Default::default() }.ready());
+    assert!(ShieldReadiness { can_jump: true, ..Default::default() }.ready());
+    assert!(ShieldReadiness { can_up_special: true, ..Default::default() }.ready());
+}
+
+#[test]
 fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
     use kirby_assist_core::policies::out_of_shield::Runtime;
@@ -411,4 +434,31 @@ fn only_imminent_contacts_can_renew_automatic_shield() {
         assert!(!CatalogEstimate { source: Some(2), time: Some(time) }.imminent(1.));
     }
     assert!(ObservedGeometry { source: Some(2), time: Some(4.), hit: true }.imminent(1.));
+}
+
+#[test]
+fn released_dodge_punish_rechecks_the_original_target_before_a_one_frame_special() {
+    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    let rules = rules("auto_grab_dodged", 12., "any", "up_b:1");
+    let recipe = rules.automatic_sequence(AutomaticEvent::GrabDodged);
+    for distance in [4., 100.] {
+        let mut runtime = spot_dodge::Runtime::new();
+        let mut targets = [None; 8];
+        targets[0] = Some(grab());
+        runtime.evaluate(|policy| {
+            policy.sample(true, dodge_context(0, 1.), targets);
+            policy.mapped_dodge(1, grab().id);
+            policy.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets)
+        });
+        for (frame, x) in [(30., 4.), (31., distance)] {
+            runtime.clear_output();
+            runtime.evaluate_punish(|policy| policy.punish_automatic(true, recipe, AssistSettings::default(),
+                GameplayContext { can_act: true, ..context(0, frame) }, Some(enemy(x, frame))));
+            assert_eq!(runtime.output().requested & MAPPER_B != 0, x == 4.);
+            if frame == 30. {
+                assert!(runtime.defer_initial_press());
+                assert_eq!(runtime.output().requested, 0);
+            }
+        }
+    }
 }

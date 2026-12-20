@@ -1215,3 +1215,71 @@ fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
         assert!(!lines.iter().any(|line| line.contains("Expand/collapse")));
     }
 }
+
+
+#[test]
+fn long_action_lists_keep_every_editor_command_on_top_and_in_view() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    direct_command(&mut menu, profile, "Edit sequence", true);
+    let labels = menu.command_labels();
+    assert!(labels.len() > 8);
+    menu.appearance.text_size = 24;
+    menu.appearance.width = 240;
+    menu.appearance.height = 360;
+    for (cursor, expected) in labels.iter().enumerate() {
+        menu.menu_action_cursor = Some(cursor);
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
+            render_default(&snapshot, width, height);
+            TRACE.with(|trace| {
+                let trace = trace.borrow();
+                assert_eq!(trace.begins, 1, "Actions must share the parent window");
+                let children = &trace.child_flags;
+                assert_eq!(children[children.len() - 2].0, "##actions_dropdown");
+                assert_eq!(children.last().unwrap().0, "##commands");
+                let list = trace.finished.iter().find(|r| r.name == "##commands").unwrap();
+                assert!(trace.layout_text.iter().any(|(name, text, y, h)|
+                    name == "##commands" && text == expected && *y >= 0. && y + h <= list.height + 1.),
+                    "hidden command {cursor} {expected} at {width}");
+                assert_eq!((trace.children, trace.fonts, trace.vars, trace.colors, trace.ids), (0, 0, 0, 0, 0));
+            });
+        }
+    }
+}
+
+
+#[test]
+fn fighter_dropdown_wraps_to_the_last_choice_without_stale_scroll() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    menu.set_fighter_browser(true, &[
+        (1,"One"), (2,"Two"), (3,"Three"), (4,"Four"), (5,"Five"), (6,"Six"),
+        (7,"Seven"), (8,"Eight"), (9,"Nine"), (10,"Ten"), (11,"Eleven"), (12,"Twelve"),
+    ]);
+    direct_command(&mut menu, profile, "Change fighter", true);
+    assert_eq!(menu.dropdown_title(), Some("Fighter"));
+    for (direction, expected, position) in [
+        (kirby_assist_core::manual_controls::DPAD_UP, "Twelve", "12 / 12"),
+        (kirby_assist_core::policies::ledge_trap::DPAD_DOWN, "One", "1 / 12"),
+    ] {
+        input(&mut menu, profile, MAPPER_L | direction, true);
+        input(&mut menu, profile, MAPPER_L, true);
+        let view = view::build(profile, &menu, false, 0).unwrap();
+        render_default(&view, 1280., 720.);
+        TRACE.with(|trace| {
+            let trace = trace.borrow();
+            let rows = trace.finished.iter().find(|r| r.name == "##commands").unwrap();
+            assert_eq!(trace.begins, 1);
+            assert!(trace.text.iter().any(|s| s.contains(position)));
+            assert!(trace.layout_text.iter().any(|(name, text, y, h)|
+                name == "##commands" && text == expected && *y >= 0. && y + h <= rows.height));
+        });
+    }
+}

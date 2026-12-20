@@ -7,6 +7,7 @@
 use crate::game_reader as game;
 use kirby_assist_core::shared::survival::auto_di::BlastZone;
 use kirby_assist_core::shared::survival::auto_di::Trajectory;
+use kirby_assist_core::shared::survival::{combat_assist::SdiContext, launch_di_window};
 /// Cache key containing the object id, damage-stop countdown, and copied blast-zone geometry.
 pub(super) type GeometryCache = (u32, u64, Option<BlastZone>);
 /// Copied position and blast bounds for SDI safety, independent of launch physics.
@@ -18,18 +19,21 @@ pub(super) type SafetyContext = ([f32; 2], BlastZone);
 pub(super) unsafe fn observe(
     reads: &super::frame::FrameReads,
     object: *mut game::Object,
-    object_id: u32,
-    damage_stop: bool,
-    remaining: u64,
+    hit: SdiContext,
     cached: Option<GeometryCache>,
     with_trajectory: bool,
 ) -> (Option<GeometryCache>, Option<SafetyContext>, Option<Trajectory>) {
+    let SdiContext { object: object_id, damage_stop, remaining, input_delay, .. } = hit;
+    let Some(window) = launch_di_window(input_delay) else {
+        return (None, None, None);
+    };
     if !damage_stop || remaining > 120 {
         return (None, None, None);
     }
     let position = [reads.pos_x(object), reads.pos_y(object)];
-    let previous = cached.filter(|(id, last, _)| {
-        *id == object_id && remaining <= *last && !(remaining <= 3 && *last > 3)
+    let previous = cached.filter(|(id, last, blast)| {
+        *id == object_id && remaining <= *last && blast.is_some()
+            && !(remaining <= window && *last > window)
     });
     let blast = if let Some((_, _, blast)) = previous {
         blast

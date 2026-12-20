@@ -32,7 +32,7 @@ pub(in super::super) unsafe fn posture_opponent(
     let movement = |object| {
         let moving = frames > 0. && !reads.is_stop(object);
         Motion {
-            position: [reads.pos_x(object), reads.pos_y(object)],
+            position: if object == own { [reads.pos_x(own), reads.pos_y(own)] } else { reads.target_position(object) },
             velocity: if moving { [reads.projected_speed_x(object, frames), reads.speed_y(object)] } else { [0.; 2] },
             air: (moving && reads.situation_kind(object)
                 == kirby_assist_core::fighters::native_states::situation::AIR)
@@ -85,7 +85,12 @@ unsafe fn opponent_information(
     situation: i32,
 ) -> kirby_assist_core::shared::observations::observation::OpponentInformation {
     reads.opponent_information(game::battle_object_id(enemy), || {
-        let vulnerability = game::target_vulnerability(enemy);
+        let mut vulnerability = game::target_vulnerability(enemy);
+        if vulnerability == Some(true) && reads.body(enemy, false)
+            == kirby_assist_core::shared::observations::projectile_geometry::Body::Inactive
+        {
+            vulnerability = Some(false);
+        }
         kirby_assist_core::shared::observations::observation::OpponentInformation {
             vulnerability,
             predictions: opponent_predictions(reads, enemy, status, situation, vulnerability),
@@ -156,7 +161,7 @@ pub(in super::super) unsafe fn spacing_opponent(
     own: *mut game::Object,
     own_id: u32,
 ) -> Option<Opponent> {
-    spacing_opponent_ranked(reads, own, own_id, 4., 20., 12.).map(|(enemy, _)| enemy)
+    spacing_opponent_ranked(reads, own, own_id, 4., 20., 12., None).map(|(enemy, _)| enemy)
 }
 
 pub(in super::super) unsafe fn spacing_opponent_ranked(
@@ -166,6 +171,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
     horizon: f32,
     range: f32,
     height: f32,
+    incoming_source: Option<u32>,
 ) -> Option<(Opponent, f32)> {
     let roster = reads.roster()?;
     use kirby_assist_core::fighters::native_states::situation::AIR;
@@ -188,6 +194,9 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
     let team = reads.team(own);
     let mut nearest: Option<((bool, f32, f32), Opponent, f32)> = None;
     for id in roster.into_iter().flatten() {
+        if incoming_source.is_some_and(|source| source != id) {
+            continue;
+        }
         let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
             continue;
         };
@@ -240,7 +249,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
             vulnerable,
             previous_status: reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
             attack_active: game::fighter_attack_active(enemy),
-            position: [reads.pos_x(enemy), reads.pos_y(enemy)],
+            position: reads.target_position(enemy),
             velocity: if stopped {
                 [0.; 2]
             } else {
@@ -259,6 +268,9 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         ) * scale;
         if !(0.01..=10.).contains(&scale) {
             continue;
+        }
+        if incoming_source.is_some() {
+            return Some((target, reach));
         }
         let entry = proximity_entry(own_pose, target, horizon, [range.max(reach), height]);
         let rank = (entry.is_none(), entry.unwrap_or(0.), distance);
@@ -329,7 +341,7 @@ pub(in super::super) unsafe fn combat_targets(
                 *slot = Some(TripTarget {
                     id,
                     status: reads.status_kind(enemy),
-                    relative_position: [reads.pos_x(enemy) - own_x, reads.pos_y(enemy) - own_y],
+                    relative_position: [reads.target_position(enemy)[0] - own_x, reads.pos_y(enemy) - own_y],
                     grounded: reads.situation_kind(enemy) == kirby_assist_core::fighters::native_states::situation::GROUND,
                     // Victim-side last-attacker evidence corroborates HIT, but is not
                     // an exact collision recipient. Core also requires a fresh trip.
@@ -425,7 +437,7 @@ pub(in super::super) unsafe fn rule_targets(
         if !eligible_event && !watch_punish && follow != Some(id) {
             continue;
         }
-        let position = [reads.pos_x(e), reads.pos_y(e)];
+        let position = reads.target_position(e);
         let stopped = reads.is_stop(e);
         let tracked = follow == Some(id);
         let information = opponent_information(reads, e, status, situation);
@@ -510,7 +522,7 @@ unsafe fn rule_follow(
         status,
         situation,
         vulnerable,
-        position: [reads.pos_x(e), reads.pos_y(e)],
+        position: reads.target_position(e),
         velocity: if reads.is_stop(e) { [0.; 2] } else { [reads.speed_x(e), reads.speed_y(e)] },
         ..Default::default()
     }.with_predictions(information.predictions))
@@ -606,7 +618,12 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         if !preview && !on_ledge && !recent_option && tracked != Some(id) {
             continue;
         }
-        let vulnerability = game::target_vulnerability(enemy);
+        let mut vulnerability = game::target_vulnerability(enemy);
+        if vulnerability == Some(true) && reads.body(enemy, false)
+            == kirby_assist_core::shared::observations::projectile_geometry::Body::Inactive
+        {
+            vulnerability = Some(false);
+        }
         let vulnerable = vulnerability == Some(true);
         let cliff_position = observed_cliff_position(reads, enemy, status);
         let frame = reads.motion_frame(enemy);
@@ -721,9 +738,12 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
                 None
             },
         });
-        let dx = opponent.position[0] - position[0];
-        let dy = opponent.position[1] - position[1];
-        let distance = dx * dx + dy * dy;
+        // Rank hanging fighters by the verified cliff anchor. Their body
+        // positions vary with the hang animation and fighter size.
+        let anchor = opponent.cliff_position.unwrap_or(opponent.position);
+        let distance = kirby_assist_core::shared::observations::battle_objects::distance_squared(
+            position, anchor,
+        );
         if !distance.is_finite()
             || !opponent.velocity.iter().all(|value| value.is_finite())
         {
@@ -748,6 +768,7 @@ pub(in super::super) unsafe fn grab_targets(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,
     own_id: u32,
+    _fallback: kirby_assist_core::policies::autopilot_guard::Envelope,
 ) -> kirby_assist_core::policies::spot_dodge::GrabTargets {
     use kirby_assist_core::policies::spot_dodge::GrabTargets;
 
@@ -776,25 +797,46 @@ pub(in super::super) unsafe fn grab_targets(
         else {
             continue;
         };
-        let Some(reach) = kirby_assist_core::fighters::fighter_data::incoming_grab_reach(enemy_kind, grab.reach)
-        else {
-            continue;
-        };
-        let scale = reads.scale(enemy);
-        if !scale.is_finite() || !(0.01..=10.0).contains(&scale) {
-            continue;
-        }
-        let reach = reach * scale;
+        use kirby_assist_core::policies::spot_dodge::GrabForecast;
         let stopped = reads.is_stop(enemy);
+        let frame = reads.motion_frame(enemy);
+        let velocity = if stopped { [0.; 2] } else { [reads.speed_x(enemy), reads.speed_y(enemy)] };
+        #[cfg(test)]
+        let forecast = GrabForecast::Estimate;
+        #[cfg(not(test))]
+        let forecast = match game::queries::fighter_grabs(enemy) {
+            Ok(snapshot) => snapshot.forecast(frame < f32::from(grab.first), velocity, || {
+                use kirby_assist_core::shared::observations::projectile_geometry::Body;
+                let body = match reads.body(own, true) {
+                    Body::Measured(bounds) => bounds,
+                    Body::Unsupported => _fallback.fallback_bounds(
+                        [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)], reads.scale(own),
+                    )?,
+                    Body::Inactive | Body::Unknown => return None,
+                };
+                let speed = if reads.is_stop(own) { [0.; 2] } else { [reads.speed_x(own), reads.speed_y(own)] };
+                Some((body, speed))
+            }),
+            Err(game::grabs::ReadError::UnsupportedLayout) => GrabForecast::Estimate,
+            Err(_) => GrabForecast::NoContact,
+        };
+        let reach = if forecast == GrabForecast::Estimate {
+            let Some(reach) = kirby_assist_core::fighters::fighter_data::incoming_grab_reach(enemy_kind, grab.reach)
+            else { continue };
+            let scale = reads.scale(enemy);
+            if !(0.01..=10.).contains(&scale) { continue; }
+            reach * scale
+        } else { 0. };
         *slot = Some(kirby_assist_core::policies::spot_dodge::Target {
             id,
             status,
             motion: reads.motion_kind(enemy),
-            frame: reads.motion_frame(enemy),
+            frame,
+            forecast,
             // Retain grab identity during hitstop without forecasting progress.
             rate: if stopped { 0. } else { reads.motion_rate(enemy) },
             position: [reads.pos_x(enemy), reads.pos_y(enemy)],
-            velocity: if stopped { [0.; 2] } else { [reads.speed_x(enemy), reads.speed_y(enemy)] },
+            velocity,
             facing: reads.facing(enemy),
             first: grab.first,
             last: grab.last,
