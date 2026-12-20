@@ -377,13 +377,9 @@ impl Parser {
                 }
                 self.seen |= bit;
                 if literal && matches!(key, RecipeKey::Name) {
-                    if value.trim().is_empty()
-                        || value.len() > 64
-                        || value.chars().any(char::is_control)
-                    {
-                        return Err(format!("line {line_number}: name must be 1–64 bytes without control characters"));
-                    }
-                    entry.name = Some(value.trim().to_owned());
+                    let name = validate_name(value)
+                        .map_err(|error| format!("line {line_number}: {error}"))?;
+                    entry.name = Some(name.to_owned());
                     Ok(())
                 } else {
                     apply_recipe_key(entry, key, value.trim(), line_number)
@@ -502,12 +498,16 @@ fn parse_name(value: &str, line_number: usize) -> Result<String, String> {
     } else {
         value
     };
+    validate_name(value)
+        .map(str::to_owned)
+        .map_err(|error| format!("line {line_number}: {error}"))
+}
+
+pub(super) fn validate_name(value: &str) -> Result<&str, &'static str> {
     if value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control) {
-        return Err(format!(
-            "line {line_number}: name must be 1–64 bytes without control characters"
-        ));
+        return Err("name must be 1–64 bytes without control characters");
     }
-    Ok(value.trim().to_owned())
+    Ok(value.trim())
 }
 
 /// Parses the flag.

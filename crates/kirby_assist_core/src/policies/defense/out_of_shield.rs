@@ -306,8 +306,6 @@ pub struct OutOfShield {
     object: Option<u32>,
     /// native fighter-kind ID.
     kind: Option<i32>,
-    /// selected opponent/projectile target.
-    target: Option<u32>,
     response: crate::policies::defense_response::Response,
     simple: simple::Grab,
     shield_up_b: simple::ShieldUpB,
@@ -328,7 +326,6 @@ impl OutOfShield {
         Self {
             object: None,
             kind: None,
-            target: None,
             response: crate::policies::defense_response::Response::new(),
             simple: simple::Grab::new(),
             shield_up_b: simple::ShieldUpB::new(),
@@ -357,7 +354,6 @@ impl OutOfShield {
         self.simple
             .target()
             .or(self.shield_up_b.target())
-            .or(self.target)
             .or(self.response.target())
     }
     /// Cancels the pending.
@@ -374,7 +370,6 @@ impl OutOfShield {
         self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.simple.cancel();
         self.shield_up_b.cancel();
-        self.target = None;
     }
     /// Ledge/manual takeover releases inputs immediately. Delivered R retains
     /// only its bounded receipt so a competing script cannot turn it into Up-B.
@@ -388,7 +383,6 @@ impl OutOfShield {
         }
         self.configured_response = self.response.grab_delivery_pending();
         self.configured_settling = self.simple.delivery_pending();
-        self.target = None;
     }
     /// Acknowledge only an input packet actually passed to the native mapper.
     pub fn mapped_grab(&mut self, tick: i64, target: u32) {

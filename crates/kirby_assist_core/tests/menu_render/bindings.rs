@@ -460,7 +460,7 @@ pub mod bindings {
     pub unsafe fn igPushStyleColor_Vec4(slot: i32, color: ImVec4_c) {
         record(|t| {
             t.colors += 1;
-            if slot == ImGuiCol_WindowBg {
+            if slot == ImGuiCol_WindowBg || slot == ImGuiCol_TableRowBgAlt {
                 t.surfaces.push([color.x, color.y, color.z, color.w]);
             }
             t.color_stack.push((slot, color));

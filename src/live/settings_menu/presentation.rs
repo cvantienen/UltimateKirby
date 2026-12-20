@@ -281,7 +281,7 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) 
         (ImGuiCol_FrameBg, palette::surface(1.0)),
         (ImGuiCol_ChildBg, color(0.0, 0.0, 0.0, 0.0)),
         (ImGuiCol_PlotHistogram, accent(view)),
-        (ImGuiCol_TableRowBgAlt, color(0.5, 0.5, 0.55, 0.06)),
+        (ImGuiCol_TableRowBgAlt, color(accent(view).x, accent(view).y, accent(view).z, 0.06)),
     ] {
         igPushStyleColor_Vec4(slot as _, value);
     }

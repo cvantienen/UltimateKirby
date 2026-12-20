@@ -61,8 +61,7 @@ pub(crate) mod native_params {
 }
 /// Supplies mapper callback admission and temporary input overlays.
 mod mapper;
-#[path = "live/session/master_switch.rs"]
-mod master_switch;
+use runtime::master_switch;
 /// Coordinates full fighter observation and policy publication.
 #[path = "game_reader/acquisition/mod.rs"]
 mod observation;

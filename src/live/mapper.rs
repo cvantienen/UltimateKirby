@@ -4,7 +4,7 @@
 //! restores the player's physical input data.
 use super::*;
 mod delivery;
-mod standalone_menu;
+use physical_menu::standalone_menu;
 mod manual_tools;
 mod overlay;
 mod physical_menu;

@@ -549,6 +549,9 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
     use kirby_assist_core::policies::out_of_shield::Context;
     use kirby_assist_core::policies::out_of_shield::OutOfShield;
     let ordinary = rules(&[("auto_shield_backup", "up_smash:4")]);
+    let ordinary_backup = ordinary
+        .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup)
+        .expect("configured ordinary shield backup");
     let up_b = rules(&[("auto_shield_backup", "up_b:4")]);
     let profiles = FighterProfiles::default();
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
@@ -643,7 +646,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                     ..Default::default()
                 },
                 AutomaticConfig {
-                    backup: ordinary.simple_sequence(6),
+                    backup: Some(ordinary_backup),
                     ..Default::default()
                 },
             );

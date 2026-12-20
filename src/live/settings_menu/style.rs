@@ -157,7 +157,7 @@ unsafe fn surface_width(height: f32, width: f32, scale: f32, tint: ImVec4_c, sel
             tint.x,
             tint.y,
             tint.z,
-            if selected { 0.22 } else { 0.035 },
+            if selected { 0.28 } else { 0.06 },
         )),
         2.0 * scale,
         0 as _,
@@ -166,7 +166,7 @@ unsafe fn surface_width(height: f32, width: f32, scale: f32, tint: ImVec4_c, sel
     ImDrawList_AddRectFilled(draw,
         ImVec2_c { x: p.x, y: p.y + height - scale },
         ImVec2_c { x: p.x + width, y: p.y + height },
-        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, if selected { 0.65 } else { 0.18 })),
+        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, if selected { 0.9 } else { 0.3 })),
         0.0, 0 as _);
     if selected {
         ImDrawList_AddRectFilled(
@@ -348,9 +348,9 @@ pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_
 
 pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {
     for (slot, tint) in [
-        (ImGuiCol_FrameBg, color(accent.x, accent.y, accent.z, 0.13)),
+        (ImGuiCol_FrameBg, color(accent.x, accent.y, accent.z, 0.18)),
         (ImGuiCol_Button, palette::surface(1.0)),
-        (ImGuiCol_Header, color(accent.x, accent.y, accent.z, 0.22)),
+        (ImGuiCol_Header, color(accent.x, accent.y, accent.z, 0.28)),
         (ImGuiCol_CheckMark, palette::success()),
         (ImGuiCol_SliderGrab, accent),
         (ImGuiCol_PopupBg, palette::surface(0.99)),

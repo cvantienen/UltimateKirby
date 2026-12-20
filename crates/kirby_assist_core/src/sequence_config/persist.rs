@@ -226,7 +226,10 @@ pub fn update(
     // Only the small owned fighter identity is needed while rewriting. Release
     // the full input catalog before parsing/validating the output catalog.
     drop(catalog);
-    let properties = recipe_properties(kind, slot, &sequence)?;
+    let properties = recipe_properties(kind, slot, &sequence)?
+        .into_iter()
+        .map(|(key, value)| format!("{key} = {value}\n"))
+        .collect::<String>();
     let mut output = String::with_capacity(source.len() + properties.len());
     let mut inside = false;
     let mut replaced = false;
@@ -326,35 +329,50 @@ pub(super) fn verify_recipe(
     Ok(())
 }
 
+pub(super) enum PropertyValue {
+    Text(String),
+    Bool(bool),
+    Frames(u16),
+}
+
+impl std::fmt::Display for PropertyValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(value) => write!(f, "{value}"),
+            Self::Bool(value) => write!(f, "{value}"),
+            Self::Frames(value) => write!(f, "{value}"),
+        }
+    }
+}
+
 pub(super) fn recipe_properties(
     kind: i32,
     slot: PresetSlot,
     sequence: &Sequence,
-) -> Result<String, String> {
+) -> Result<Vec<(&'static str, PropertyValue)>, String> {
     let invalid_binding_recipe = !slot.is_button()
         || sequence.len != 0
         || sequence.start_delay != 0
         || sequence.reaction.active()
         || sequence.while_held
         || sequence.ground_only;
-    let mut properties = if let Some(builtin) = sequence.builtin {
-        if matches!(builtin, crate::config::button_bindings::Builtin::Normal) {
-            String::from("builtin = normal\n")
-        } else {
-            if invalid_binding_recipe || sequence.mode.is_some() {
-                return Err("Built-in helpers cannot include recipe actions or conditions".into());
-            }
-            format!("builtin = {}\n", builtin.token())
+    let mut properties = Vec::new();
+    if let Some(builtin) = sequence.builtin {
+        if !matches!(builtin, crate::config::button_bindings::Builtin::Normal)
+            && (invalid_binding_recipe || sequence.mode.is_some())
+        {
+            return Err("Built-in helpers cannot include recipe actions or conditions".into());
         }
+        properties.push(("builtin", PropertyValue::Text(builtin.token().into())));
     } else if let Some(binding) = sequence.mode {
         if invalid_binding_recipe || !binding.mode.supports(kind) {
             return Err("Mode bindings cannot include recipe actions or conditions".into());
         }
-        format!(
-            "mode = {}\nactivation = {}\n",
-            binding.mode.id(),
-            binding.activation.id()
-        )
+        properties.push(("mode", PropertyValue::Text(binding.mode.id().into())));
+        properties.push((
+            "activation",
+            PropertyValue::Text(binding.activation.id().into()),
+        ));
     } else {
         let actions = sequence
             .actions()
@@ -362,21 +380,25 @@ pub(super) fn recipe_properties(
             .map(|a| action(*a))
             .collect::<Result<Vec<_>, _>>()?
             .join(", ");
-        let properties = format!(
-            "start_delay = {}\ntimeout = {}\nspatial_timeout = {}\nactions = {actions}\n",
-            sequence.start_delay, sequence.timeout, sequence.spatial_timeout
-        );
         if sequence.while_held {
-            format!("while_held = true\n{properties}")
-        } else {
-            properties
+            properties.push(("while_held", PropertyValue::Bool(true)));
         }
-    };
+        properties.push(("start_delay", PropertyValue::Frames(sequence.start_delay)));
+        properties.push(("timeout", PropertyValue::Frames(sequence.timeout)));
+        properties.push((
+            "spatial_timeout",
+            PropertyValue::Frames(sequence.spatial_timeout),
+        ));
+        properties.push(("actions", PropertyValue::Text(actions)));
+    }
     if sequence.ground_only {
-        properties.push_str("ground_only = true\n");
+        properties.push(("ground_only", PropertyValue::Bool(true)));
     }
     if sequence.reaction != crate::policies::reaction_rules::Rule::default() {
-        properties.push_str(&format!("reaction = {}\n", sequence.reaction.token()));
+        properties.push((
+            "reaction",
+            PropertyValue::Text(sequence.reaction.token().into()),
+        ));
     }
     Ok(properties)
 }
@@ -492,13 +514,9 @@ pub fn update_named(
     let Some(name) = name else {
         return Ok(updated);
     };
-    let name = name.trim();
-    if name.is_empty()
-        || name.len() > 64
-        || name
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '#' | '"'))
-    {
+    let name = super::parser::validate_name(name.trim())
+        .map_err(|_| "Name must be 1–64 bytes without quotes, # or control characters")?;
+    if name.contains(['#', '"']) {
         return Err("Name must be 1–64 bytes without quotes, # or control characters".into());
     }
     let catalog = Catalog::parse(&updated)?;

@@ -184,190 +184,136 @@ pub(super) fn field_value(r: &Recipe, f: Field) -> String {
 /// Label and value of a field. `short` is the compact form used in the slot
 /// list: abbreviated labels and `Nf` instead of `N frames`.
 fn field_text(r: &Recipe, f: Field, short: bool) -> String {
+    if let Field::Kind(i) = f { return action_name(r, i); }
+    let (label, value) = field_parts(r, f, short);
+    if label.is_empty() { return value; }
+    format_field(f, &label, &value)
+}
+
+fn format_field(f: Field, label: &str, value: &str) -> String {
+    let indent = if matches!(f, Field::Reaction(n) if n != 0) { "    " } else { "" };
+    format!("{indent}{label}: {value}")
+}
+
+fn field_parts(r: &Recipe, f: Field, short: bool) -> (Cow<'static, str>, String) {
     let sequence = &r.sequence;
     let action = field_slot(f).map_or(Action::Empty, |i| sequence.actions[i]);
     let unit = if short { "f" } else { " frames" };
     let pick = |full, brief| if short { brief } else { full };
     let percent = |field| scalar(action, field).unwrap_or(0.) * 100.;
-    match f {
-        Field::Reaction(n) => sequence.reaction.field(n),
-        Field::Timeout => format!("Sequence timeout: {}{unit}", sequence.timeout),
-        Field::SpatialTimeout => format!(
-            "Movement / range timeout: {}{unit}",
-            sequence.spatial_timeout
-        ),
-        Field::GroundOnly => format!(
-            "Stop if airborne: {}",
-            if sequence.ground_only { "ON" } else { "OFF" }
-        ),
-        Field::WhileHeld => format!(
-            "Button activation: {}",
-            if sequence.while_held {
-                "Loop while held"
-            } else {
-                "Run once"
-            }
-        ),
-        Field::Start => format!("Sequence start delay: {} frames", sequence.start_delay),
-        Field::Slots => format!("Action slots: {} / {MAX_ACTIONS}", sequence.len),
-        Field::Kind(i) => action_name(r, i),
-        Field::Before(i) => format!("{}: {}{unit}", pick("Delay before", "Delay"), r.before[i]),
-        Field::Buttons(_) => format!(
-            "Buttons: {}",
-            buttons_text(input_buttons(action).unwrap_or(0), "None (stick only)")
-        ),
+    let (label, value) = match f {
+        Field::Reaction(0) => ("Auto reaction", sequence.reaction.trigger.auto_name().into()),
+        Field::Reaction(1) => ("Max X distance", format!("{:.0}", sequence.reaction.max)),
+        Field::Reaction(_) => ("Max height difference", format!("{:.0}", sequence.reaction.height)),
+        Field::Timeout => ("Sequence timeout", format!("{}{unit}", sequence.timeout)),
+        Field::SpatialTimeout => ("Movement / range timeout", format!("{}{unit}", sequence.spatial_timeout)),
+        Field::GroundOnly => ("Stop if airborne", if sequence.ground_only { "ON" } else { "OFF" }.into()),
+        Field::WhileHeld => ("Button activation", if sequence.while_held { "Loop while held" } else { "Run once" }.into()),
+        Field::Start => ("Sequence start delay", format!("{} frames", sequence.start_delay)),
+        Field::Slots => ("Action slots", format!("{} / {MAX_ACTIONS}", sequence.len)),
+        Field::Kind(i) => return (Cow::Owned(action_name(r, i)), String::new()),
+        Field::Before(i) => (pick("Delay before", "Delay"), format!("{}{unit}", r.before[i])),
+        Field::Buttons(_) => ("Buttons", buttons_text(input_buttons(action).unwrap_or(0), "None (stick only)")),
         Field::Reference(_) | Field::CReference(_) => {
             let right = matches!(f, Field::CReference(_));
-            format!(
-                "{} stick X reference: {}",
-                if right { "Right" } else { "Left" },
-                input_reference(action, right).token()
-            )
+            (if right { "Right stick X reference" } else { "Left stick X reference" },
+                input_reference(action, right).token().into())
         }
-        Field::CX(_) | Field::CY(_) => format!(
-            "{} {}: {:.0}%",
-            pick("Right stick", "Right"),
-            if matches!(f, Field::CX(_)) { "X" } else { "Y" },
-            percent(f)
-        ),
-        Field::X(_) | Field::Y(_) => {
-            let axis = if matches!(f, Field::X(_)) { "X" } else { "Y" };
-            let side = match action {
-                Action::CStick { .. } => "Right",
-                _ => "Left",
-            };
-            if short {
-                format!("{side} {axis}: {:.0}%", percent(f))
-            } else {
-                format!("Stick {axis}: {:.0}%", percent(f))
-            }
+        Field::X(_) | Field::Y(_) | Field::CX(_) | Field::CY(_) => {
+            let x = matches!(f, Field::X(_) | Field::CX(_));
+            let right = matches!(f, Field::CX(_) | Field::CY(_));
+            let label = if right {
+                if x { pick("Right stick X", "Right X") } else { pick("Right stick Y", "Right Y") }
+            } else if !short {
+                if x { "Stick X" } else { "Stick Y" }
+            } else if matches!(action, Action::CStick { .. }) {
+                if x { "Right X" } else { "Right Y" }
+            } else if x { "Left X" } else { "Left Y" };
+            (label, format!("{:.0}%", percent(f)))
         }
-        Field::ShieldHold(_) => format!(
-            "Hold mode: {}",
-            if matches!(
-                action,
-                Action::ShieldUntilManual | Action::Input { frames: 0, .. }
-            ) {
-                "Until manual takeover"
-            } else {
-                "For frames"
-            }
-        ),
+        Field::ShieldHold(_) => {
+            let manual = matches!(action, Action::ShieldUntilManual | Action::Input { frames: 0, .. });
+            ("Hold mode", if manual { "Until manual takeover" } else { "For frames" }.into())
+        }
         Field::TapButtons(_) => match action {
-            Action::Tap { buttons, stick, .. } => format!(
-                "Tap input: {}",
-                TAP_BUTTONS
-                    .iter()
-                    .find(|(mask, axes, _)| *mask == buttons && *axes == stick)
-                    .map_or("Saved input (not in picker)", |(_, _, name)| *name)
-            ),
-            _ => String::new(),
+            Action::Tap { buttons, stick, .. } => ("Tap input", TAP_BUTTONS.iter()
+                .find(|(mask, axes, _)| *mask == buttons && *axes == stick)
+                .map_or("Saved input (not in picker)", |(_, _, name)| *name).into()),
+            _ => return (Cow::Borrowed(""), String::new()),
         },
         Field::TapHold(_) => match action {
-            Action::Tap { hold, .. } => format!("Hold each tap: {hold}{unit}"),
-            _ => String::new(),
+            Action::Tap { hold, .. } => ("Hold each tap", format!("{hold}{unit}")),
+            _ => return (Cow::Borrowed(""), String::new()),
         },
         Field::TapGap(_) => match action {
-            Action::Tap { hold, gap, .. } => format!(
-                "Delay between taps: {gap}{unit} (every {}f)",
-                u16::from(hold) + u16::from(gap)
-            ),
-            _ => String::new(),
+            Action::Tap { hold, gap, .. } => ("Delay between taps",
+                format!("{gap}{unit} (every {}f)", u16::from(hold) + u16::from(gap))),
+            _ => return (Cow::Borrowed(""), String::new()),
         },
         Field::Duration(_) => match action {
-            Action::Tap { frames, .. } => format!("Repeat for: {frames}{unit}"),
+            Action::Tap { frames, .. } => ("Repeat for", format!("{frames}{unit}")),
             _ => {
                 let label = match action {
                     Action::Wait(_) => pick("pause length", "Pause"),
-                    Action::Input { .. }
-                    | Action::OpponentInput { .. }
-                    | Action::Controller { .. }
-                    | Action::CStick { .. } => pick("Hold input for", "Hold input"),
+                    Action::Input { .. } | Action::OpponentInput { .. }
+                    | Action::Controller { .. } | Action::CStick { .. } => pick("Hold input for", "Hold input"),
                     Action::ShieldUntilBlock(_) => pick("maximum wait", "Max wait"),
                     Action::Check { .. } => "Check wait limit (0 = require now)",
                     _ => pick("movement duration", "Duration"),
                 };
-                format!("{label}: {}{unit}", frames(action).unwrap_or(0))
+                (label, format!("{}{unit}", frames(action).unwrap_or(0)))
             }
         },
-        Field::Tolerance(_) => format!(
-            "Arrival tolerance: {:.1} units",
-            scalar(action, f).unwrap_or(0.)
-        ),
-        Field::Brake(_) => format!(
-            "Braking distance: {:.1} units (0 = off)",
-            scalar(action, f).unwrap_or(0.)
-        ),
-        Field::PositionTimeout(_) => format!(
-            "Movement timeout: {}{unit}",
-            match action {
-                Action::LedgePosition { frames, .. } => frames,
-                _ => 0,
-            }
-        ),
-        Field::Strength(_) => format!("{}: {:.0}%", pick("Stick strength", "Stick"), percent(f)),
+        Field::Tolerance(_) => ("Arrival tolerance", format!("{:.1} units", scalar(action, f).unwrap_or(0.))),
+        Field::Brake(_) => ("Braking distance", format!("{:.1} units (0 = off)", scalar(action, f).unwrap_or(0.))),
+        Field::PositionTimeout(_) => {
+            let frames = match action { Action::LedgePosition { frames, .. } => frames, _ => 0 };
+            ("Movement timeout", format!("{frames}{unit}"))
+        }
+        Field::Strength(_) => (pick("Stick strength", "Stick"), format!("{:.0}%", percent(f))),
         Field::Measure(_) => match action {
-            Action::Check { condition, .. } => format!("Measure: {}", distance_measure(condition)),
-            _ => String::new(),
+            Action::Check { condition, .. } => ("Measure", distance_measure(condition).into()),
+            _ => return (Cow::Borrowed(""), String::new()),
         },
-        Field::Distance(_) => format!(
-            "{}: {:.1}",
-            match action {
+        Field::Distance(_) => {
+            let label = match action {
                 Action::LedgePosition { .. } => "Inward distance from ledge",
                 Action::Range(_) => "Max X distance",
                 Action::Check { condition, .. } if condition.is_max_distance() => "Max distance",
                 Action::Check { .. } => "Min distance",
                 _ => pick("Distance / range", "Distance"),
-            },
-            scalar(action, f).unwrap_or(0.)
-        ),
-        Field::Gap(_) => {
-            let gap = match action {
-                Action::Walk { min_gap, .. } => min_gap,
-                _ => scalar(action, f),
             };
-            format!(
-                "Stop gap: {}",
-                gap.map_or_else(|| "Off".into(), |v| format!("{v} units"))
-            )
+            (label, format!("{:.1}", scalar(action, f).unwrap_or(0.)))
+        }
+        Field::Gap(_) => {
+            let gap = match action { Action::Walk { min_gap, .. } => min_gap, _ => scalar(action, f) };
+            ("Stop gap", gap.map_or_else(|| "Off".into(), |v| format!("{v} units")))
         }
         Field::Direction(_) => {
             let mut action = action;
-            format!(
-                "Direction: {}",
-                direction_mut(&mut action)
-                    .map_or(D::Opponent, |d| *d)
-                    .label()
-            )
+            ("Direction", direction_mut(&mut action).map_or(D::Opponent, |d| *d).label().into())
         }
-    }
+    };
+    (Cow::Borrowed(label), value)
 }
-fn field_widget(r: &Recipe, field: Field, text: &str) -> super::super::PanelWidget {
+
+fn field_row(r: &Recipe, field: Field, short: bool) -> (String, super::super::PanelWidget) {
     use super::super::PanelWidget;
-    let (label, value) = text.trim().split_once(": ").unwrap_or((text.trim(), ""));
-    let label = label.to_owned();
-    let value = value.to_owned();
-    match field {
-        Field::GroundOnly => PanelWidget::Toggle {
-            label,
-            enabled: r.sequence.ground_only,
-        },
-        Field::Buttons(_) => PanelWidget::Action {
-            label: text.trim().to_owned(),
-        },
-        Field::WhileHeld
-        | Field::Reference(_)
-        | Field::CReference(_)
-        | Field::TapButtons(_)
-        | Field::Measure(_)
-        | Field::Direction(_)
-        | Field::ShieldHold(_)
-        | Field::Reaction(0) => PanelWidget::Choice { label, value },
-        Field::Kind(_) => PanelWidget::Action {
-            label: text.trim().to_owned(),
-        },
-        _ => PanelWidget::Field { label, value },
-    }
+    let (label, value) = field_parts(r, field, short);
+    let text = if matches!(field, Field::Kind(_)) || label.is_empty() {
+        label.to_string()
+    } else {
+        format_field(field, &label, &value)
+    };
+    let widget = match field {
+        Field::GroundOnly => PanelWidget::Toggle { label: label.into_owned(), enabled: r.sequence.ground_only },
+        Field::Buttons(_) | Field::Kind(_) => PanelWidget::Action { label: text.clone() },
+        Field::WhileHeld | Field::Reference(_) | Field::CReference(_) | Field::TapButtons(_)
+        | Field::Measure(_) | Field::Direction(_) | Field::ShieldHold(_) | Field::Reaction(0)
+            => PanelWidget::Choice { label: label.into_owned(), value },
+        _ => PanelWidget::Field { label: label.into_owned(), value },
+    };
+    (text, widget)
 }
 
 // Nominal input time only; conditional actions may finish early or wait.
@@ -579,15 +525,14 @@ pub(super) fn recipe_panel(
             if !expanded && selected.is_some() {
                 continue;
             }
-            let text = field_text(r, f, true);
             if expanded {
-                let widget = field_widget(r, f, &text);
+                let (text, widget) = field_row(r, f, true);
                 push_row(&mut panel, is_selected(f), SETTING_ROW, text, f, widget);
             } else {
                 if !collapsed.is_empty() {
                     collapsed.push_str(" | ");
                 }
-                collapsed.push_str(&text);
+                collapsed.push_str(&field_text(r, f, true));
             }
         }
         if !collapsed.is_empty() {
@@ -604,16 +549,14 @@ pub(super) fn recipe_panel(
     for f in rest {
         if simple_event && f == Field::Reaction(1) {
             // The trigger of a simple event is fixed, so it is shown but never focused.
-            let text = field_value(r, Field::Reaction(0));
-            let widget = field_widget(r, Field::Reaction(0), &text);
+            let (text, widget) = field_row(r, Field::Reaction(0), false);
             panel.push_field(
                 text,
                 Some(super::super::PanelField::Recipe(Field::Reaction(0))),
                 widget,
             );
         }
-        let text = field_value(r, f);
-        let widget = field_widget(r, f, &text);
+        let (text, widget) = field_row(r, f, false);
         push_row(&mut panel, is_selected(f), FIELD_ROW, text, f, widget);
     }
     if r.sequence

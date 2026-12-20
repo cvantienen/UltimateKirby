@@ -205,23 +205,12 @@ fn track_grabs(
         }
     }
 
-    for previous in old
-        .into_iter()
-        .flatten()
-        .filter(|previous| previous.used || Some(previous.id) == selected_target)
-    {
-        let still_tracked = tracks.iter().flatten().any(|track| track.id == previous.id);
-        let status_changed = targets
-            .iter()
-            .flatten()
-            .any(|target| target.id == previous.id && target.status != previous.status);
-        if still_tracked || status_changed {
-            continue;
-        }
-        if let Some(empty) = tracks.iter_mut().find(|track| track.is_none()) {
-            *empty = Some(previous);
-        }
-    }
+    crate::policies::reaction_rules::retain_missing(
+        &mut tracks,
+        old.into_iter().flatten(),
+        targets.iter().flatten().map(|target| (target.id, target.status)),
+        |previous| previous.used || Some(previous.id) == selected_target,
+    );
 
     (tracks, threat)
 }

@@ -111,16 +111,12 @@ pub fn update_named(
     if !unchanged {
         let properties = super::super::persist::recipe_properties(kind, slot, &sequence)?;
         let mut generated = toml::Table::new();
-        for line in properties.lines() {
-            let (key, raw) = line.split_once('=').ok_or("Invalid serialized property")?;
-            let key = key.trim();
-            let raw = raw.trim();
-            let value = if super::string_property(key) {
-                Value::String(raw.into())
-            } else if let Ok(flag) = raw.parse::<bool>() {
-                Value::Boolean(flag)
-            } else {
-                Value::Integer(raw.parse().map_err(|_| "Invalid serialized number")?)
+        for (key, value) in properties {
+            use super::super::persist::PropertyValue;
+            let value = match value {
+                PropertyValue::Text(value) => Value::String(value),
+                PropertyValue::Bool(value) => Value::Boolean(value),
+                PropertyValue::Frames(value) => Value::Integer(i64::from(value)),
             };
             generated.insert(key.into(), value);
         }
@@ -158,10 +154,8 @@ pub fn update_named(
         table.insert("default".into(), Value::Boolean(false));
     }
     if let Some(name) = name {
-        let name = name.trim();
-        if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
-            return Err("Name must be 1–64 bytes without control characters".into());
-        }
+        let name = super::super::parser::validate_name(name.trim())
+            .map_err(|_| "Name must be 1–64 bytes without control characters")?;
         replace_property(table, "name", Value::String(name.into()), &["label"]);
     }
     let output = finish(source, document)?;

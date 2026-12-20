@@ -122,27 +122,17 @@ fn sample(
             fighter_kind: c.kind,
             ..Default::default()
         },
-        explicit_backup_for(c.kind),
+        explicit_backup(),
     )
 }
 fn explicit_backup() -> AutomaticConfig<'static> {
-    explicit_backup_for(15)
-}
-fn explicit_backup_for(kind: i32) -> AutomaticConfig<'static> {
-    static BOWSER: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
+    static BACKUP: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
         std::sync::OnceLock::new();
-    static OTHER: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
-        std::sync::OnceLock::new();
-    let cell = if kind == kirby_assist_core::fighters::fighter_kinds::BOWSER {
-        &BOWSER
-    } else {
-        &OTHER
-    };
     static GRAB: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
         std::sync::OnceLock::new();
     AutomaticConfig{shield_grab:Some(GRAB.get_or_init(||{
         Catalog::parse("[bowser.roll.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
-    })),backup:Some(cell.get_or_init(||{
+    })),backup:Some(BACKUP.get_or_init(||{
         Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_b:4\n").unwrap().entries()[0].sequence
     })),..Default::default()}
 }
@@ -315,7 +305,6 @@ fn fallback_is_bounded_by_delivered_packets_and_releases_on_native_start_or_manu
     for status in [
         kirby_assist_core::fighters::native_states::status::WAIT,
         kirby_assist_core::fighters::native_states::status::DASH,
-        kirby_assist_core::fighters::native_states::GUARD_OFF,
         kirby_assist_core::fighters::native_states::GUARD_OFF,
         kirby_assist_core::fighters::native_states::CATCH,
         kirby_assist_core::fighters::native_states::status::DAMAGE,

@@ -3,6 +3,14 @@ use crate::sequence_config::{Action, InputReference, Sequence};
 use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
 use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate, Opponent};
 
+pub(crate) fn up_b_startup(kind: i32) -> Option<f32> {
+    let fighter = crate::fighters::fighter_data::fighter(kind)?;
+    let motion = fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi"))
+        .and_then(|data| data.active.iter().map(|span| span.first).min())
+        .map(f32::from);
+    motion.or_else(|| fighter.out_of_shield_startup("UpB"))
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Contact {
     pub(crate) setup: f32,
@@ -302,7 +310,7 @@ impl Contact {
             return None;
         }
         if stick == [0., 1.] {
-            return crate::policies::out_of_shield::OutOfShield::up_b_startup(kind);
+            return up_b_startup(kind);
         }
         let motion = if stick == [0., -1.] {
             "special_lw"

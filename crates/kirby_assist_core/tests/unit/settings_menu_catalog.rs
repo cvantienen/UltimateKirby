@@ -375,6 +375,31 @@ fn removing_a_button_recipe_never_binds_an_unrelated_action() {
 }
 
 #[test]
+fn catalog_semantic_rows_preserve_markers_utf8_and_delete_names() {
+    let p = presets();
+    let mut m = menu(&p);
+    m.catalog_mut().mode = Mode::Actions(2);
+    let panel = m.recipe_panel(&p);
+    assert_eq!(panel.focus, Some(2));
+    assert!(panel.source_owned);
+    assert_eq!(panel.body[2], "> Duplicate sequence");
+    assert_eq!(panel.rows[2].widget, PanelWidget::Action { label: "Duplicate sequence".into() });
+
+    m.catalog_mut().open_rename("é: A+[B]");
+    let panel = m.recipe_panel(&p);
+    assert_eq!(panel.body[0], "[é]: A+[B]");
+    assert_eq!(panel.rows[0].widget, PanelWidget::Field { label: "Name".into(), value: "é: A+[B]".into() });
+    assert_eq!(panel.rows[1].widget, PanelWidget::Field { label: "Character".into(), value: "1/8  é".into() });
+    assert_eq!(panel.body.len(), panel.rows.len());
+    assert_eq!(m.catalog.as_ref().unwrap().lines(), m.catalog.as_ref().unwrap().panel().into_lines());
+
+    m.catalog_mut().mode = Mode::Delete;
+    let panel = m.recipe_panel(&p);
+    assert_eq!(panel.body, ["Delete sequence"]);
+    assert_eq!(panel.rows[0].widget, PanelWidget::Field { label: "Delete option".into(), value: "Alpha".into() });
+}
+
+#[test]
 fn reloading_saved_templates_keeps_one_editable_choice_per_file_id() {
     let p = MenuPresets::EMPTY;
     let mut m = MenuSelection::new(&p);

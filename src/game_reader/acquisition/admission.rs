@@ -6,23 +6,7 @@ pub(super) static OBSERVING_FIGHTER: AtomicBool = AtomicBool::new(false);
 
 // Native queries can re-enter command hooks. Never recursively sample another
 // full observation while the mapper's synchronous refresh is in progress.
-/// RAII lease that clears the observation guard when a callback exits.
-pub(super) struct FighterObservationGuard;
-impl FighterObservationGuard {
-    /// Acquires the guard with compare-exchange or returns `None` if occupied.
-    pub(super) fn acquire() -> Option<Self> {
-        OBSERVING_FIGHTER
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| Self)
-    }
-}
-impl Drop for FighterObservationGuard {
-    /// Releases the reentrancy flag with release ordering.
-    fn drop(&mut self) {
-        OBSERVING_FIGHTER.store(false, Ordering::Release);
-    }
-}
+pub(super) use crate::game_reader::controller::CallbackGuard as FighterObservationGuard;
 /// Immutable identity and callback context captured before native observation begins.
 pub(super) struct FighterObservation {
     /// Native battle-object identifier.

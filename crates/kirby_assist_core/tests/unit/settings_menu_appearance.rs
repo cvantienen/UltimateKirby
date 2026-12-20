@@ -42,6 +42,23 @@ fn theme_selection_updates_the_displayed_name_and_full_scheme() {
 }
 
 #[test]
+fn theme_foreground_colors_remain_readable_on_their_surfaces() {
+    fn luminance(rgb: (f32, f32, f32)) -> f32 {
+        let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
+    }
+    for theme in 0..THEMES.len() {
+        let scheme = Appearance { theme: theme as u8, ..Default::default() }.scheme();
+        let background = luminance(scheme.surface);
+        for foreground in [scheme.text, scheme.muted, scheme.accent, scheme.value,
+            scheme.success, scheme.warning, scheme.error] {
+            let contrast = (luminance(foreground) + 0.05) / (background + 0.05);
+            assert!(contrast >= 4.5, "{} foreground contrast: {contrast}", THEMES[theme]);
+        }
+    }
+}
+
+#[test]
 fn clamped_appearance_adjustment_preserves_the_last_useful_undo() {
     let p = MenuPresets::EMPTY;
     let mut m = MenuSelection::new(&p);

@@ -68,7 +68,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     if !config.controls.enabled || !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
-    let Some(_observation_guard) = FighterObservationGuard::acquire() else {
+    let Some(_observation_guard) = FighterObservationGuard::acquire(&OBSERVING_FIGHTER) else {
         return;
     };
     let Some(FighterObservation {

@@ -841,7 +841,13 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         draw(&snapshot, false);
         let (r, g, b) = menu.appearance.surface();
-        TRACE.with(|t| assert!(t.borrow().surfaces.contains(&[r, g, b, 0.75])));
+        TRACE.with(|t| {
+            let trace = t.borrow();
+            assert!(trace.surfaces.contains(&[r, g, b, 0.75]));
+            let (r, g, b) = menu.appearance.accent();
+            assert!(trace.surfaces.contains(&[r, g, b, 0.06]),
+                "table stripes must use the selected theme, not a gray overlay");
+        });
         for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0), (640.0, 360.0)] {
             for scale in [50, 100, 200] {
                 let mut snapshot = view::build(p, &menu, false, 0).unwrap();

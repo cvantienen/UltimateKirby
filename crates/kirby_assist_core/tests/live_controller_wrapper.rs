@@ -30,7 +30,7 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
     for mode in ["survival.oos", "survival.spot_dodge", "combat.reactions"] {
         assert!(!suspend.contains(mode), "held mode erased {mode}");
     }
-    let admission = include_str!("../../../src/live/mapper/standalone_menu.rs");
+    let admission = include_str!("../../../src/live/mapper/physical_menu.rs");
     assert!(admission.contains("menu_button_reservation("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
     let mapper = include_str!("../../../src/live/mapper.rs");
@@ -124,7 +124,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
         < commands.find("observe_master_presence(").unwrap());
     let observe = include_str!("../../../src/game_reader/acquisition/mod.rs");
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
-    assert!(entry.find("FighterObservationGuard::acquire()").unwrap()
+    assert!(entry.find("FighterObservationGuard::acquire(&OBSERVING_FIGHTER)").unwrap()
         < entry.find("admit_fighter_observation(").unwrap());
 }
 
@@ -191,7 +191,8 @@ fn master_only_startup_resolves_native_presence_before_installing_the_worker() {
 
 #[test]
 fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
-    let worker = include_str!("../../../src/live/session/master_switch.rs");
+    let source = include_str!("../../../src/live/session/runtime.rs");
+    let worker = source.split("pub(super) mod master_switch {").nth(1).unwrap();
     assert!(!worker.contains("observations::"));
     assert!(!worker.contains("game::module_accessor"));
     assert!(!worker.contains("game::status_kind"));
@@ -214,9 +215,9 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
         assert!(!branch.contains("prepare_mapper_overlay("));
         assert!(poll.split(fallback).nth(1).unwrap().contains("return menu();"));
     }
-    let admission = include_str!("../../../src/live/mapper/standalone_menu.rs");
+    let admission = include_str!("../../../src/live/mapper/physical_menu.rs");
     let fallback = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
-        .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
+        .split("pub(in crate::live::mapper) unsafe fn enter_training_passthrough(").next().unwrap();
     let training = fallback.find("enter_training_passthrough(controller, config, index)").unwrap();
     assert!(fallback.find("selected_controller(wrapper, index, config.player_index)").unwrap() < training);
     assert!(fallback.find("controller::connected(controller)").unwrap() < training);
@@ -234,9 +235,9 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     let admission = admission.split("unsafe fn admit_mapper_callback(").nth(1).unwrap();
     let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
-    let standalone_source = include_str!("../../../src/live/mapper/standalone_menu.rs");
+    let standalone_source = include_str!("../../../src/live/mapper/physical_menu.rs");
     let standalone = standalone_source.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
-        .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
+        .split("pub(in crate::live::mapper) unsafe fn enter_training_passthrough(").next().unwrap();
     let refresh = standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap();
     assert!(standalone.contains("if !menu_enabled && !master_enabled"));
     assert!(refresh < standalone.find("if !menu_enabled {").unwrap());

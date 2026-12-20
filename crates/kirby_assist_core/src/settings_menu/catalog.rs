@@ -286,52 +286,68 @@ impl Catalog {
         }
         Event::None
     }
+    #[cfg(test)]
     pub fn lines(&self) -> Vec<String> {
+        self.panel().into_lines()
+    }
+
+    pub(super) fn panel(&self) -> RecipePanel {
+        let mut panel = RecipePanel {
+            source_owned: true,
+            ..Default::default()
+        };
         match &self.mode {
-            Mode::Closed => vec![],
+            Mode::Closed => {}
             Mode::Actions(selected) => {
-                let mut lines = vec!["Sequence library".into()];
+                panel.header.push("Sequence library".into());
                 for (i, label) in [
                     "Rename sequence",
                     "Add blank option",
                     "Duplicate sequence",
                     "Delete sequence",
                     "Set as default",
-                ]
-                .iter()
-                .take(if self.assist { 4 } else { 5 })
-                .enumerate()
-                {
-                    lines.push(format!(
-                        "{} {label}",
-                        if i == *selected { ">" } else { " " }
-                    ));
+                ].into_iter().take(if self.assist { 4 } else { 5 }).enumerate() {
+                    panel.push_body(
+                        format!("{} {label}", if i == *selected { ">" } else { " " }),
+                        PanelWidget::Action { label: label.into() },
+                    );
                 }
-                lines
+                panel.focus = Some(*selected);
             }
-            Mode::Name {
-                text,
-                cursor,
-                picker,
-            } => vec![
-                "RENAME OPTION".into(),
-                format!(
-                    "{}[{}]{}",
-                    String::from_utf8_lossy(&text[..*cursor]),
-                    String::from_utf8_lossy(&text[*cursor..next_character(text, *cursor)]),
-                    String::from_utf8_lossy(&text[next_character(text, *cursor)..])
-                ),
-                match picker {
-                    NamePicker::Alphabet => {
-                        "Hold L: Left/Right moves cursor; Up/Down chooses a letter"
-                    }
-                    NamePicker::Terms => "Hold L: Up/Down chooses a predefined term",
-                }
-                .into(),
-                "Name picker".into(),
-            ],
-            Mode::Delete => vec!["Confirm deletion".into(), "Delete sequence".into()],
+            Mode::Name { text, cursor, picker } => {
+                panel.header.push("RENAME OPTION".into());
+                let name = String::from_utf8_lossy(text);
+                let end = next_character(text, *cursor);
+                panel.push_body(
+                    format!("{}[{}]{}", &name[..*cursor], &name[*cursor..end], &name[end..]),
+                    PanelWidget::Field { label: "Name".into(), value: name.to_string() },
+                );
+                let position = name[..*cursor].chars().count() + 1;
+                let character = name[*cursor..].chars().next().unwrap_or(' ');
+                panel.push_body(
+                    match picker {
+                        NamePicker::Alphabet => "Hold L: Left/Right moves cursor; Up/Down chooses a letter",
+                        NamePicker::Terms => "Hold L: Up/Down chooses a predefined term",
+                    }.into(),
+                    PanelWidget::Field {
+                        label: "Character".into(),
+                        value: format!("{position}/{}  {character}", name.chars().count()),
+                    },
+                );
+                panel.push_body("Name picker".into(), PanelWidget::Choice {
+                    label: "Name picker".into(),
+                    value: match picker {
+                        NamePicker::Alphabet => "Alphabet",
+                        NamePicker::Terms => "Predefined terms",
+                    }.into(),
+                });
+            }
+            Mode::Delete => {
+                panel.header.push("Confirm deletion".into());
+                panel.push_body("Delete sequence".into(), PanelWidget::Text);
+            }
         }
+        panel
     }
 }
 /// `ALPHABET` is a configuration value used by the Smash runtime.

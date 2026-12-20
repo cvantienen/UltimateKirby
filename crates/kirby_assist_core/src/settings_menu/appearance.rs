@@ -95,11 +95,11 @@ impl Appearance {
         let rgb = |hex: u32| ((hex >> 16) as f32 / 255.0,
             ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0);
         let [surface, text, muted, accent, value, success, warning, error] = match self.validated().theme {
-            1 => [0x272822, 0xf8f8f2, 0xa6a69a, 0xf92672, 0xae81ff, 0xa6e22e, 0xe6db74, 0xfd5f79],
-            2 => [0x2e3440, 0xeceff4, 0xaab6c9, 0x88c0d0, 0xb48ead, 0xa3be8c, 0xebcb8b, 0xe58b92],
-            3 => [0x002b36, 0xc5d3d5, 0x93a1a1, 0x2aa198, 0x79b5dc, 0xa3b53e, 0xd9af54, 0xf07872],
-            4 => [0x000000, 0xffffff, 0xc0c0c0, 0x00ffff, 0xffff00, 0x80ff80, 0xffd080, 0xff8080],
-            _ => [0x282a36, 0xf8f8f2, 0xa6afd1, 0xbd93f9, 0xffb86c, 0x50fa7b, 0xf1fa8c, 0xff5555],
+            1 => [0x272822, 0xf8f8f2, 0xb8b8a5, 0xff4d8c, 0x66d9ef, 0xa6e22e, 0xe6db74, 0xff6188],
+            2 => [0x2e3440, 0xeceff4, 0xd8dee9, 0x81a1c1, 0x88c0d0, 0xa3be8c, 0xebcb8b, 0xe58b92],
+            3 => [0x002b36, 0xeee8d5, 0x93a1a1, 0x2aa198, 0x399fef, 0x859900, 0xb58900, 0xef6259],
+            4 => [0x000000, 0xffffff, 0xc0c0c0, 0x00ffff, 0xffff00, 0x00ff00, 0xffff00, 0xff4040],
+            _ => [0x282a36, 0xf8f8f2, 0xbfb8da, 0xbd93f9, 0xff79c6, 0x50fa7b, 0xf1fa8c, 0xff5555],
         };
         ThemeScheme { surface: rgb(surface), text: rgb(text), muted: rgb(muted),
             accent: rgb(accent), value: rgb(value), success: rgb(success),
@@ -198,7 +198,13 @@ impl MenuSelection {
                     value: anchors[v.anchor as usize].into(),
                 },
                 6..=9 if v.anchor == 4 => PanelWidget::Field {
-                    label: text.split_once(':').unwrap().0.into(),
+                    label: match index {
+                        6 => "Position X",
+                        7 => "Position Y",
+                        8 => "Horizontal inset",
+                        9 => "Vertical inset",
+                        _ => unreachable!(),
+                    }.into(),
                     value: "Centered".into(),
                 },
                 12 | 13 => PanelWidget::Action {

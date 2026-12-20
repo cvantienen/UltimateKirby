@@ -153,82 +153,14 @@ impl MenuSelection {
         if self.tuning.0[i].is_some() { format!("{shown} *") } else { shown }
     }
     fn catalog_panel(&self, catalog: &catalog::Catalog, presets: &MenuPresets) -> RecipePanel {
-        let mut header = catalog.lines();
-        let body = if header.is_empty() {
-            vec![]
-        } else {
-            header.split_off(1)
-        };
-        let mut panel = RecipePanel {
-            header,
-            body,
-            source_owned: true,
-            ..Default::default()
-        };
-        match &catalog.mode {
-            catalog::Mode::Actions(selected) => {
-                panel.focus = Some(*selected);
-                panel.rows = panel
-                    .body
-                    .iter()
-                    .map(|text| PanelRow {
-                        field: None,
-                        widget: PanelWidget::Action {
-                            label: text[2..].to_owned(),
-                        },
-                    })
-                    .collect();
+        let mut panel = catalog.panel();
+        if matches!(catalog.mode, catalog::Mode::Delete) {
+            if let Some(name) = self.delete_presentation(presets) {
+                panel.rows[0].widget = PanelWidget::Field {
+                    label: "Delete option".into(),
+                    value: name.to_owned(),
+                };
             }
-            catalog::Mode::Name {
-                text,
-                cursor,
-                picker,
-            } => {
-                panel.body.truncate(3);
-                let name = String::from_utf8_lossy(text);
-                let position = name[..*cursor].chars().count() + 1;
-                let character = name[*cursor..].chars().next().unwrap_or(' ');
-                panel.rows = vec![
-                    PanelRow {
-                        field: None,
-                        widget: PanelWidget::Field {
-                            label: "Name".into(),
-                            value: name.to_string(),
-                        },
-                    },
-                    PanelRow {
-                        field: None,
-                        widget: PanelWidget::Field {
-                            label: "Character".into(),
-                            value: format!("{position}/{}  {character}", name.chars().count()),
-                        },
-                    },
-                    PanelRow {
-                        field: None,
-                        widget: PanelWidget::Choice {
-                            label: "Name picker".into(),
-                            value: match picker {
-                                catalog::NamePicker::Alphabet => "Alphabet",
-                                catalog::NamePicker::Terms => "Predefined terms",
-                            }
-                            .into(),
-                        },
-                    },
-                ];
-            }
-            catalog::Mode::Delete => {
-                panel.body.truncate(1);
-                if let Some(name) = self.delete_presentation(presets) {
-                    panel.rows.push(PanelRow {
-                        field: None,
-                        widget: PanelWidget::Field {
-                            label: "Delete option".into(),
-                            value: name.to_owned(),
-                        },
-                    });
-                }
-            }
-            catalog::Mode::Closed => {}
         }
         panel
     }

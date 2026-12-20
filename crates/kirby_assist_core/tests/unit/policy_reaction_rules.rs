@@ -88,6 +88,30 @@ fn event_identity_requires_matching_motion_status_and_nonrewound_frame() {
     }));
 }
 
+#[test]
+fn missing_track_retention_preserves_selected_and_consumed_order() {
+    let consumed = Track { id: 1, status: 10, motion: 1, frame: 2., used: true };
+    let selected = Track { id: 2, used: false, ..consumed };
+    let untouched = Track { id: 3, ..selected };
+    let old = [consumed, selected, untouched];
+    let mut tracks = [None; 3];
+    retain_missing(&mut tracks, old, std::iter::empty(), |t| t.used || t.id == 2);
+    assert_eq!(tracks.map(|t| t.map(|t| t.id)), [Some(1), Some(2), None]);
+
+    let mut changed = [None; 3];
+    retain_missing(&mut changed, old, [(1, 11)].into_iter(), |t| t.used || t.id == 2);
+    assert_eq!(changed.map(|t| t.map(|t| t.id)), [Some(2), None, None]);
+
+    let mut replacement = [Some(Track { status: 12, ..consumed }), None];
+    retain_missing(&mut replacement, old, std::iter::empty(), |t| t.used || t.id == 2);
+    assert_eq!(replacement[0].unwrap().status, 12);
+    assert_eq!(replacement[1].unwrap().id, 2);
+
+    let mut full = [Some(untouched)];
+    retain_missing(&mut full, old, std::iter::empty(), |t| t.used || t.id == 2);
+    assert_eq!(full[0].unwrap().id, 3);
+}
+
 /// Regression test for `simple_tracking_retains_consumed_missing_actor_until_status_changes`.
 #[test]
 fn simple_tracking_retains_consumed_missing_actor_until_status_changes() {

@@ -34,14 +34,16 @@ mod live {
     use super::*;
     #[path = "mapper"]
     pub mod mapper {
+        use super::*;
         pub fn startup_systems(_: &crate::Config) -> (bool, bool, bool, bool, bool) {
             (true, true, true, false, false)
         }
-        mod physical_menu {
+
             pub fn local_route_current(_: &crate::State, _: i32) -> bool { false }
             pub fn track_menu_battle(_: &mut crate::State, _: i32, _: bool, _: Option<bool>) {}
-        }
-        pub mod standalone_menu;
+        #[path = "physical_menu.rs"]
+        mod physical_menu;
+        use physical_menu::standalone_menu;
         pub unsafe fn standalone(wrapper: *mut crate::c_void, index: i32) -> Option<crate::ControllerRestore> {
             standalone_menu::prepare_standalone_menu(wrapper, index)
         }

@@ -1044,6 +1044,43 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
 }
 
 #[test]
+fn semantic_editor_fields_preserve_compact_units_and_reaction_values() {
+    use crate::settings_menu::{PanelField, PanelWidget};
+    let mut sequence = Sequence::default();
+    sequence.len = 1;
+    sequence.actions[0] = Action::Check { condition: Condition::EnemyWithin, value: 17., wait: 6 };
+    let recipe = Recipe::new(sequence);
+    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Duration(0)), false, None);
+    let i = panel.focus.unwrap();
+    assert_eq!(panel.rows[i].field, Some(PanelField::Recipe(Field::Duration(0))));
+    assert_eq!(panel.rows[i].widget, PanelWidget::Field {
+        label: "Check wait limit (0 = require now)".into(), value: "6f".into(),
+    });
+    assert!(panel.body[i].contains("[Check wait limit (0 = require now): 6f]"));
+
+    let mut sequence = sequence;
+    sequence.reaction.trigger = crate::policies::reaction_rules::Trigger::AutoRoll;
+    sequence.reaction.max = 31.;
+    sequence.reaction.height = 12.;
+    let recipe = Recipe::new(sequence);
+    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Reaction(1)), false, None);
+    for (field, label, value) in [
+        (Field::Reaction(0), "Auto reaction", "Roll"),
+        (Field::Reaction(1), "Max X distance", "31"),
+        (Field::Reaction(2), "Max height difference", "12"),
+    ] {
+        let i = panel.rows.iter().position(|row| row.field == Some(PanelField::Recipe(field))).unwrap();
+        let expected = if field == Field::Reaction(0) {
+            PanelWidget::Choice { label: label.into(), value: value.into() }
+        } else {
+            PanelWidget::Field { label: label.into(), value: value.into() }
+        };
+        assert_eq!(panel.rows[i].widget, expected);
+        assert_eq!(field_value(&recipe, field), recipe.sequence.reaction.field(match field { Field::Reaction(n) => n, _ => unreachable!() }));
+    }
+}
+
+#[test]
 fn editor_fields_keep_units_without_explanatory_tooltips() {
     let recipe = Recipe::new(Sequence::default());
     let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Start), false, None);

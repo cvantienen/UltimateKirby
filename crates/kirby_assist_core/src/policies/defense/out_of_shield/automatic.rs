@@ -268,11 +268,7 @@ impl OutOfShield {
     }
 
     pub(crate) fn up_b_startup(kind: i32) -> Option<f32> {
-        let fighter = crate::fighters::fighter_data::fighter(kind)?;
-        let motion = fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi"))
-            .and_then(|data| data.active.iter().map(|span| span.first).min())
-            .map(f32::from);
-        motion.or_else(|| fighter.out_of_shield_startup("UpB"))
+        crate::policies::opening::up_b_startup(kind)
     }
 
     fn sample_response_or_grab(&mut self, f: &Sample) -> ControllerOutput {

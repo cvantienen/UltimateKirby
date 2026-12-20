@@ -1,11 +1,14 @@
-//! A static saved-configuration selector. Its snapshot has only row labels and
-//! saved names: no fighter status, motion or fighter data.
-//! Strings are rebuilt only when a selection/row changes. ImGui still draws the
-//! cached panel each render frame, as an immediate-mode GUI normally does.
-//! Technical: Builds the static saved-configuration selector snapshot without
-//! expanding the selected fighter's runtime menu.
-//! Plain English: This module displays saved choices while keeping unused fighter
-//! data compact.
+#[cfg(not(test))]
+macro_rules! native_menu {
+    () => {
+// A static saved-configuration selector. Its snapshot has only row labels and
+// saved names: no fighter status, motion or fighter data.
+// Strings are rebuilt only when a selection/row changes. ImGui still draws the
+// cached panel each render frame, as an immediate-mode GUI normally does.
+// Technical: Builds the static saved-configuration selector snapshot without
+// expanding the selected fighter's runtime menu.
+// Plain English: This module displays saved choices while keeping unused fighter
+// data compact.
 use super::save;
 use imgui_api::bindings::*;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
@@ -21,23 +24,19 @@ use std::{
 };
 
 #[path = "view.rs"]
-/// Builds owned menu-text snapshots for the renderer.
 mod view;
 use view::Snapshot;
 #[path = "style.rs"]
-/// Shared menu styling and independent battle HUD rendering.
 mod style;
 use style::palette;
 #[path = "diagnostics.rs"]
 mod diagnostics;
 use diagnostics::{draw_log_report, recording_report, LogReport};
 
-/// Cached owned snapshot consumed by the immediate-mode renderer.
 static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
 static RENDER_VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
 /// Signals that cached owned UI data must be released on a safe callback.
 static DEFERRED_CLEAR: AtomicBool = AtomicBool::new(false);
-/// Invalidates requests and snapshots across menu lifecycle transitions.
 static VIEW_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Tracks current menu presence using session-level lifecycle rules.
@@ -148,15 +147,11 @@ unsafe fn poll_scene_menu() {
         presence.observe(now);
     }
 }
-/// Pending master-switch notification; its lifetime starts on first display.
 static MASTER_TOAST: Mutex<kirby_assist_core::runtime::runtime_toggle::StatusNotice> =
     Mutex::new(kirby_assist_core::runtime::runtime_toggle::StatusNotice::new());
 // A hidden/inactive toast needs no mutex on every shared-renderer callback.
-/// Fast-path indicator that a master-switch toast may need rendering.
 static MASTER_TOAST_PENDING: AtomicBool = AtomicBool::new(false);
-/// Maximum display duration of the master-switch toast.
 const MASTER_TOAST_LIFETIME: Duration = Duration::from_millis(1800);
-/// Publishes confirmation from the input monitor without dropping a busy-frame update.
 static MASTER_TOAST_REQUEST: AtomicU8 = AtomicU8::new(0);
 
 pub(super) fn show_master_status(enabled: bool) {
@@ -170,7 +165,6 @@ use super::super::master_switch::selected_hid_buttons;
 // Display lifetime follows the battle, independently of expiring attack
 // requests, hitstop, death and respawn. Master-switch probes above are separate
 // read-only manager checks; menu rendering does not query fighter state.
-/// Tracks whether the renderer should consider the battle menu active.
 static BATTLE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static BATTLE_HUD: view::BattleHud = view::BattleHud::new();
 
@@ -187,9 +181,7 @@ pub(super) fn clear_battle_hud() {
 }
 // Visibility must not depend on acquiring the cached-text mutex. A close
 // request can arrive while ImGui is drawing the previous snapshot.
-/// Atomic fast-path visibility state independent of cached view locking.
 static MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
-/// Fighter kind requested for cached display publication.
 static REQUESTED_FIGHTER: AtomicI32 = AtomicI32::new(-1);
 // The installed host supplies its context through this setup callback. Older
 // compatible hosts do not export imgui_get_context_export; importing that
@@ -231,7 +223,6 @@ pub(super) fn set_battle_active(active: bool) {
         clear_battle_hud();
     }
 }
-/// Invalidates menu requests and defers owned snapshot destruction.
 pub(super) fn clear() {
     VIEW_GENERATION.fetch_add(1, Ordering::AcqRel);
     MENU_VISIBLE.store(false, Ordering::Release);
@@ -241,13 +232,10 @@ pub(super) fn clear() {
     finish_deferred_clear();
 }
 
-#[path = "publish.rs"]
-mod publication;
 pub(super) use publication::{finish_deferred_clear, publish, publish_hud};
 use publication::{reclaim_retired_views, render_snapshot};
 
 
-/// Constructs an ImGui color from normalized RGBA components.
 fn color(r: f32, g: f32, b: f32, a: f32) -> ImVec4_c {
     ImVec4_c {
         x: r,
@@ -256,7 +244,6 @@ fn color(r: f32, g: f32, b: f32, a: f32) -> ImVec4_c {
         w: a,
     }
 }
-/// Draws a cached NUL-terminated line with the native ImGui text API.
 unsafe fn card_text(value: &CStr) {
     // Native wrapping advances layout by the same height that gets drawn.
     igPushTextWrapPos(0.0);
@@ -269,8 +256,6 @@ unsafe extern "C" fn setup(context: *mut u64) {
         CONTEXT.store(context, Ordering::Release);
     }
 }
-/// Latest master-switch confirmation. Expiry clears the pending flag under the
-/// same lock as show_master_status, so it cannot discard a newly published toast.
 fn current_master_status(now: Instant) -> Option<bool> {
     if !MASTER_TOAST_PENDING.load(Ordering::Acquire)
         && MASTER_TOAST_REQUEST.load(Ordering::Acquire) == 0
@@ -293,9 +278,7 @@ fn current_master_status(now: Instant) -> Option<bool> {
         active
     })
 }
-/// `None` while the presence lock is contended: callers keep their current state.
 
-/// Display size once the host context is usable; `None` skips this frame.
 unsafe fn display_size() -> Option<ImVec2_c> {
     let context = refresh_context();
     if context.is_null() {
@@ -310,7 +293,6 @@ unsafe fn display_size() -> Option<ImVec2_c> {
     (display.x.is_finite() && display.y.is_finite() && display.x > 0.0 && display.y > 0.0)
         .then_some(display)
 }
-/// Draws the cached menu without querying fighter state or waiting on shared locks.
 unsafe extern "C" fn draw() {
     // The badge describes the last verified battle selection. Transient
     // route loss revokes gameplay independently during stock transitions.
@@ -400,5 +382,140 @@ pub(super) fn install() {
         });
     if let Err(error) = worker {
         println!("[kirby_assist] menu: input worker failed: {error}");
+    }
+}
+
+    };
+}
+#[cfg(not(test))]
+native_menu!();
+
+/// Shared production publication logic, also compiled by the host harness.
+pub(super) mod publication {
+    use super::*;
+
+    // Every published snapshot stays in VIEW or RETIRED_VIEWS until the worker is
+    // its sole owner, including while draw holds a local Arc after clearing.
+    // A stalled/unavailable worker fills this bound and defers updates, never frees
+    // the renderer's last protected owner.
+    pub(super) const RETIRED_VIEW_CAPACITY: usize = 16;
+    pub(super) static RETIRED_VIEWS: Mutex<[Option<Arc<Snapshot>>; RETIRED_VIEW_CAPACITY]> =
+        Mutex::new([const { None }; RETIRED_VIEW_CAPACITY]);
+
+    pub(super) fn reclaim_retired_views() {
+        let Ok(mut retired) = RETIRED_VIEWS.try_lock() else {
+            return;
+        };
+        for slot in retired.iter_mut() {
+            if slot.as_ref().is_some_and(|view| Arc::strong_count(view) == 1) {
+                drop(slot.take());
+            }
+        }
+    }
+
+    /// Clears cached owners only when the published owner can be safely retired.
+    pub(crate) fn finish_deferred_clear() {
+        if !DEFERRED_CLEAR.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(_save_gate) = super::save::try_ui_edit() else {
+            return;
+        };
+        let Ok(mut retained) = RENDER_VIEW.try_lock() else {
+            return;
+        };
+        let Ok(mut published) = VIEW.try_lock() else {
+            return;
+        };
+        if published.is_some() {
+            let Ok(mut retired) = RETIRED_VIEWS.try_lock() else {
+                return;
+            };
+            let Some(slot) = retired.iter_mut().find(|slot| slot.is_none()) else {
+                return;
+            };
+            *slot = published.take();
+        }
+        // The retained owner is protected by either the newly retired publication
+        // or an earlier retirement. A local draw owner may still outlive this call.
+        retained.take();
+        DEFERRED_CLEAR.store(false, Ordering::Release);
+    }
+
+    pub(super) fn render_snapshot(
+        published: &Mutex<Option<Arc<Snapshot>>>,
+        retained: &mut Option<Arc<Snapshot>>,
+    ) -> Option<Arc<Snapshot>> {
+        if let Ok(current) = published.try_lock() {
+            *retained = current.clone();
+        }
+        retained.clone()
+    }
+
+    // Native rendering and host tests compile the same publication module.
+    pub(crate) fn publish_hud(selection: &MenuSelection, player_index: u32) {
+        BATTLE_HUD.publish(selection, player_index);
+    }
+
+    pub(crate) fn publish(
+        profile: &FighterProfile,
+        selection: &MenuSelection,
+        auto_mash: bool,
+    ) -> bool {
+        REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
+        let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
+        if selection.menu_hidden {
+            // Hidden binding/preview changes do not need snapshot/save locks once
+            // the last visible view has been released. Keep deferred cleanup when
+            // a save worker or renderer temporarily owns the relevant lock.
+            if was_visible {
+                DEFERRED_CLEAR.store(true, Ordering::Release);
+            }
+            finish_deferred_clear();
+            return !DEFERRED_CLEAR.load(Ordering::Acquire);
+        }
+        // Do not rebuild owned text when no publication slot can accept it.
+        let Ok(current) = VIEW.try_lock() else {
+            return false;
+        };
+        if current.is_some() {
+            let Ok(retired) = RETIRED_VIEWS.try_lock() else {
+                return false;
+            };
+            if retired.iter().all(Option::is_some) {
+                return false;
+            }
+        }
+        drop(current);
+        let generation = VIEW_GENERATION.load(Ordering::Acquire);
+        let Some(_save_gate) = super::save::try_ui_edit() else {
+            return false;
+        };
+        let Ok(next) = view::build(profile, selection, auto_mash, generation) else {
+            return false;
+        };
+        let next = Arc::new(next);
+        // Build outside the render lock; only swap complete owned snapshots under it.
+        let Ok(mut view) = VIEW.try_lock() else {
+            return false;
+        };
+        if VIEW_GENERATION.load(Ordering::Acquire) != generation {
+            return false;
+        }
+        if view.is_some() {
+            let Ok(mut retired) = RETIRED_VIEWS.try_lock() else {
+                return false;
+            };
+            let Some(slot) = retired.iter_mut().find(|slot| slot.is_none()) else {
+                return false;
+            };
+            *slot = view.replace(next);
+        } else {
+            *view = Some(next);
+        }
+        #[cfg(test)]
+        REQUESTED_REVISION.store(selection.revision, Ordering::Release);
+        DEFERRED_CLEAR.store(false, Ordering::Release);
+        true
     }
 }

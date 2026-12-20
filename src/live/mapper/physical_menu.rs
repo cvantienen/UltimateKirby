@@ -1,4 +1,9 @@
-//! Physical input history, menu bookkeeping, and selected-fighter refresh.
+use super::*;
+
+#[cfg(not(test))]
+macro_rules! native_physical_menu {
+    () => {
+// Physical input history, menu bookkeeping, and selected-fighter refresh.
 use super::*;
 /// The selected controller's physical input, read before any assist is applied,
 /// plus the static settings every overlay stage consults.
@@ -6,9 +11,7 @@ use super::*;
 pub(super) struct OverlayFrame {
     /// Live native controller pointer used by this callback.
     pub(super) controller: *mut controller::Controller,
-    /// Selected controller-array index.
     pub(super) index: i32,
-    /// Immutable configuration snapshot for this overlay poll.
     pub(super) config: &'static Config,
     /// Physical button trace captured before any helper mutation.
     pub(super) physical: ButtonTrace,
@@ -20,7 +23,6 @@ pub(super) struct OverlayFrame {
     pub(super) physical_triggers: [f32; 2],
 }
 
-/// Whether this mapper slot's human fighter was observed recently and is the associated object.
 pub(super) fn local_route_current(state: &State, index: i32) -> bool {
     usize::try_from(index).ok()
         .and_then(|index| state.session_route.human_routes.get(index))
@@ -71,7 +73,6 @@ pub(super) fn track_menu_battle(
     }
 }
 
-/// Binds mapper state to this slot, discarding anything learned from a previously selected slot.
 pub(super) unsafe fn bind_mapper_index(state: &mut State, frame: &OverlayFrame) {
     if state.session_route.mapping_index != Some(frame.index) {
         state.cancel();
@@ -148,7 +149,6 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
     policy_buttons
 }
 
-/// Feeds this poll to the settings menu and publishes its consumed/native buttons.
 pub(super) fn run_settings_menu(
     state: &mut State,
     frame: &OverlayFrame,
@@ -214,8 +214,6 @@ pub(super) fn run_settings_menu(
     };
 }
 
-/// Applies the menu's mode switches: attack-source tracking, automatic-mode
-/// suspension and the ledge-assist lifecycle.
 fn apply_menu_modes(state: &mut State) {
     let menu = state.presentation.settings_menu.as_ref();
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
@@ -282,5 +280,126 @@ pub(super) unsafe fn sample_physical_controller(
         physical_stick: controller::left_stick(controller),
         physical_right_stick: controller::right_stick(controller),
         physical_triggers: controller::triggers(controller),
+    }
+}
+
+    };
+}
+#[cfg(not(test))]
+native_physical_menu!();
+
+/// Controller-only fallback shares menu bookkeeping without admitting assistance.
+pub(super) mod standalone_menu {
+    //! Controller-only menu fallback and Training handoff; never admits fighter assistance.
+    use super::{local_route_current, track_menu_battle};
+    use super::super::*;
+    use kirby_assist_core::shared::native_input::ButtonTrace;
+    use std::{ffi::c_void, sync::atomic::Ordering, time::Instant};
+
+    /// Controller-only menu path: no fighter pointer lookup or assist evaluation.
+    pub(in crate::live) unsafe fn prepare_standalone_menu(
+        wrapper: *mut c_void,
+        index: i32,
+    ) -> Option<ControllerRestore> {
+        let config = CONFIG.get().map(Box::as_ref)?;
+        let (_, menu_enabled, master_enabled, _, _) = super::super::startup_systems(config);
+        if !menu_enabled && !master_enabled {
+            return None;
+        }
+        let controller = selected_controller(wrapper, index, config.player_index)?;
+        if controller::connected(controller) == 0 {
+            return None;
+        }
+        // After match exit there may be no more fighter callbacks. The master
+        // switch still needs scene updates when the menu or assistance is off.
+        let menu_ready_go = observations::battle_menu_ready_go();
+        refresh_master_match_lock(menu_ready_go);
+        let training = game::is_training_mode();
+        settings_menu::observe_scene(menu_ready_go, training);
+        if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+            return None;
+        }
+        if training && enter_training_passthrough(controller, config, index) {
+            return None;
+        }
+        training::finish_passthrough(training);
+        if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
+            return None;
+        }
+        if !menu_enabled {
+            return None;
+        }
+        settings_menu::poll_maintenance();
+        settings_menu::observe_menu_controller(Instant::now());
+        let physical = trace(controller);
+        if pass_monitor_chord(config, physical) {
+            return None;
+        }
+        let consumed = {
+            // No menu ownership was established on contention. Preserve every input.
+            let mut state = STATE.try_lock().ok()?;
+            if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+                return None;
+            }
+            track_menu_battle(&mut state, index, true, menu_ready_go);
+            let battle_active = state.presentation.menu_battle_active;
+            let local_fighter_current = local_route_current(&state, index);
+            let fighter_kind = local_fighter_current
+                .then_some(state.presentation.menu_fighter_kind)
+                .flatten();
+            // This fallback cannot deliver a sequence. Never arm a press using
+            // the previous observation when the current poll was not admitted.
+            let input = settings_menu::MenuInput {
+                fighter_kind,
+                ..settings_menu::MenuInput::from_controller(config, physical.held, training)
+            };
+            let local_fighter_available =
+                local_fighter_current && state.session_route.fighter_kind.is_some();
+            let menu = state
+                .presentation
+                .settings_menu
+                .get_or_insert_with(settings_menu::SettingsMenu::default);
+            let menu_consumed = if battle_active && !local_fighter_available {
+                menu.input_retained_presentation(input)
+            } else {
+                menu.input(input);
+                menu.consumed
+            };
+            menu.display_battle(battle_active);
+            kirby_assist_core::shared::native_input::menu_button_reservation(
+                battle_active,
+                menu_consumed,
+                menu.builtin_consumed,
+            )
+        };
+        controller::consume_menu_input(controller, consumed)
+    }
+
+    /// Passes copied physical input to Training handoff policy without fighter admission.
+    /// # Safety
+    /// `controller` must be the validated, connected selected controller of this callback.
+    pub(in crate::live::mapper) unsafe fn enter_training_passthrough(
+        controller: *mut controller::Controller,
+        config: &Config,
+        index: i32,
+    ) -> bool {
+        training::enter_passthrough(trace(controller), index, config.control_layout)
+    }
+
+    pub(in crate::live::mapper) fn pass_monitor_chord(config: &Config, physical: ButtonTrace) -> bool {
+        if !kirby_assist_core::settings_menu::monitor_chord(
+            config.control_layout.policy_buttons(physical.held),
+        ) {
+            return false;
+        }
+        if let Ok(mut state) = STATE.try_lock() {
+            state.cancel();
+            state
+                .presentation
+                .settings_menu
+                .get_or_insert_with(Default::default)
+                .observe_passthrough(physical.held, config.control_layout);
+        }
+        true
     }
 }
