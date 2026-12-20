@@ -25,22 +25,13 @@ mod mode_editor;
 mod pages;
 mod panel;
 use crate::config::settings::AssistSettings;
-use crate::fighters::fighter_profiles::presets::MenuPresets;
-use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_SIDES, DPAD_UP};
 use crate::policies::ledge_trap::DPAD_DOWN;
-use crate::shared::native_input::ControlLayout;
-use crate::shared::native_input::MAPPER_A;
-use crate::shared::native_input::MAPPER_B;
-use crate::shared::native_input::MAPPER_DPAD_BUTTONS;
-use crate::shared::native_input::MAPPER_L;
-use crate::shared::native_input::MAPPER_MINUS;
-use crate::shared::native_input::MAPPER_PLUS;
-use crate::shared::native_input::MAPPER_R;
-use crate::shared::native_input::MAPPER_X;
-use crate::shared::native_input::MAPPER_Y;
-use crate::shared::native_input::MAPPER_ZL;
-use crate::shared::native_input::MAPPER_ZR;
+use crate::shared::native_input::{
+    ControlLayout, MAPPER_A, MAPPER_B, MAPPER_DPAD_BUTTONS, MAPPER_L, MAPPER_MINUS, MAPPER_PLUS,
+    MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR,
+};
 pub use appearance::{Appearance, ThemeScheme, THEMES};
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
@@ -122,103 +113,74 @@ pub fn observation_buttons(physical: u32, consumed: u32) -> u32 {
     physical & !(consumed & !MAPPER_L)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MenuRow {
-    #[default]
-    Neutral,
-    Jump,
-    Roll,
-    Attack,
-    Drop,
-    XSequence,
-    YSequence,
-    DpadUp,
-    DpadDown,
-    DpadLeft,
-    DpadRight,
-    AutoMash,
-    IdleCrouch,
-    TiltTurn,
-    GrabDodge,
-    AutoTech,
-    OutOfShield = 20,
-    RollRules = 30,
-    FighterSettings,
-    L3Sequence,
-    R3Sequence,
-    AutoReflect,
-    /// Shared manual movement cap for held L modes.
-    AutoWalk,
-    /// Experimental launch DI.
-    AutoDi,
-    /// Experimental hitstop SDI.
-    AutoSdi,
-    AutoShield,
-    CounterAim = 42,
-    HeldLedge,
-    AutoSpacing,
-    AutoCounter,
-    ComboAssist = 48,
-    ManualAssist,
+// Keep stable row IDs independent of navigation order. Recipe rows follow
+// PresetSlot::ALL. The label belongs to the slot and is also used by the editor.
+macro_rules! menu_rows {
+    (recipes { $($row:ident = $id:literal => $slot:ident),+ $(,)? }
+     settings { $($setting:ident = $number:literal => $label:literal),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum MenuRow { $($row = $id,)+ $($setting = $number),+ }
+
+        impl MenuSelection {
+            pub const QUICK_ROWS: [MenuRow; PresetSlot::COUNT] = [$(MenuRow::$row),+];
+        }
+        impl MenuRow {
+            pub const fn slot(self) -> Option<PresetSlot> {
+                match self { $(Self::$row => Some(PresetSlot::$slot),)+ _ => None }
+            }
+            pub const fn label(self) -> &'static str {
+                match self {
+                    $(Self::$row => PresetSlot::$slot.label(),)+
+                    $(Self::$setting => $label),+
+                }
+            }
+        }
+    };
 }
-impl MenuRow {
-    /// Returns the selected recipe slot.
-    pub fn slot(self) -> Option<PresetSlot> {
-        match self {
-            Self::Neutral => Some(PresetSlot::Neutral),
-            Self::Jump => Some(PresetSlot::Jump),
-            Self::Roll => Some(PresetSlot::Roll),
-            Self::Attack => Some(PresetSlot::Attack),
-            Self::Drop => Some(PresetSlot::Drop),
-            Self::XSequence => Some(PresetSlot::X),
-            Self::YSequence => Some(PresetSlot::Y),
-            Self::DpadUp => Some(PresetSlot::DpadUp),
-            Self::DpadDown => Some(PresetSlot::DpadDown),
-            Self::DpadLeft => Some(PresetSlot::DpadLeft),
-            Self::DpadRight => Some(PresetSlot::DpadRight),
-            Self::L3Sequence => Some(PresetSlot::L3),
-            Self::R3Sequence => Some(PresetSlot::R3),
-            _ => None,
-        }
+
+menu_rows! {
+    recipes {
+        Neutral = 0 => Neutral,
+        Jump = 1 => Jump,
+        Roll = 2 => Roll,
+        Attack = 3 => Attack,
+        Drop = 4 => Drop,
+        XSequence = 5 => X,
+        YSequence = 6 => Y,
+        DpadUp = 7 => DpadUp,
+        DpadDown = 8 => DpadDown,
+        DpadLeft = 9 => DpadLeft,
+        DpadRight = 10 => DpadRight,
+        L3Sequence = 32 => L3,
+        R3Sequence = 33 => R3,
     }
-    /// Returns the display label for the value.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Neutral => "Neutral",
-            Self::Jump => "Jump",
-            Self::Roll => "Roll",
-            Self::Attack => "Attack",
-            Self::Drop => "Drop",
-            Self::XSequence => "X button",
-            Self::YSequence => "Y button",
-            Self::DpadUp => "D-pad Up",
-            Self::DpadDown => "D-pad Down",
-            Self::DpadLeft => "D-pad Left",
-            Self::DpadRight => "D-pad Right",
-            Self::L3Sequence => "L3 button",
-            Self::R3Sequence => "R3 button",
-            Self::RollRules => "Auto react / roll read",
-            Self::HeldLedge => "Ledge trap (hold L)",
-            Self::AutoSpacing => "Spacing (hold L)",
-            Self::AutoCounter => "Counter bindings",
-            Self::ComboAssist => "Combo follow-ups",
-            Self::ManualAssist => "Manual tools",
-            Self::FighterSettings => "Fighter settings",
-            Self::AutoMash => "Auto-mash",
-            Self::IdleCrouch => "Idle crouch",
-            Self::TiltTurn => "Auto Tilt",
-            Self::GrabDodge => "Dodge incoming grabs",
-            Self::AutoTech => "Auto-tech",
-            Self::OutOfShield => "Out of shield",
-            Self::AutoReflect => "Auto-reflect",
-            Self::AutoShield => "Auto-shield",
-            Self::AutoWalk => "Auto Walk",
-            Self::CounterAim => "Aim confirmed counter",
-            Self::AutoDi => "Auto DI (experimental)",
-            Self::AutoSdi => "Auto SDI (experimental)",
-        }
+    settings {
+        AutoMash = 11 => "Auto-mash",
+        IdleCrouch = 12 => "Idle crouch",
+        TiltTurn = 13 => "Auto Tilt",
+        GrabDodge = 14 => "Dodge incoming grabs",
+        AutoTech = 15 => "Auto-tech",
+        OutOfShield = 20 => "Out of shield",
+        RollRules = 30 => "Auto react / roll read",
+        FighterSettings = 31 => "Fighter settings",
+        AutoReflect = 34 => "Auto-reflect",
+        AutoWalk = 35 => "Auto Walk",
+        AutoDi = 36 => "Auto DI (experimental)",
+        AutoSdi = 37 => "Auto SDI (experimental)",
+        AutoShield = 38 => "Auto-shield",
+        CounterAim = 42 => "Aim confirmed counter",
+        HeldLedge = 43 => "Ledge trap (hold L)",
+        AutoSpacing = 44 => "Spacing (hold L)",
+        AutoCounter = 45 => "Counter bindings",
+        ComboAssist = 48 => "Combo follow-ups",
+        ManualAssist = 49 => "Manual tools",
     }
 }
+
+impl Default for MenuRow {
+    fn default() -> Self { Self::Neutral }
+}
+
 /// Presentation semantics independent of display wording and native UI types.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PanelWidget {
@@ -388,13 +350,13 @@ pub struct MenuSelection {
     /// Category navigation is suspended while browsing reaction rules.
     pub training_categories_active: bool,
     pub button_menu: bool,
-    pub tuning: crate::fighters::fighter_tuning::Tuning,
-    pub tuning_values: crate::fighters::fighter_tuning::Values,
+    pub tuning: crate::config::fighter::Tuning,
+    pub tuning_values: crate::config::fighter::Values,
     pub tuning_page: bool,
     /// Setting index, or COUNT plus the section index for a section header.
     pub tuning_row: usize,
     pub tuning_save_requested: bool,
-    pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
+    pub saved_tuning: crate::config::fighter::Tuning,
     select_pending: bool,
     pub menu_action_cursor: Option<usize>,
     navigation_blocked: u32,
@@ -423,7 +385,6 @@ pub struct MenuSelection {
     pub cancel_pending: bool,
 }
 impl MenuSelection {
-    /// Constructs a new value with the type’s initial state.
     pub fn new(presets: &MenuPresets) -> Self {
         Self {
             choices: std::array::from_fn(|i| {
@@ -473,14 +434,21 @@ impl MenuSelection {
 
     /// Uses the same persisted preference for both menu rendering and live input.
     pub fn damage_sticks(&self) -> [bool; 2] {
-        [
-            crate::fighters::fighter_tuning::AUTO_DI_DEFAULT,
-            crate::fighters::fighter_tuning::AUTO_SDI_DEFAULT,
-        ]
-        .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
+        crate::config::fighter::DAMAGE_STICKS.map(|i| self.resolved_tuning_value(i) == 1.)
     }
+
+    pub fn set_damage_defaults(&mut self, defaults: [bool; 2]) {
+        let before = self.damage_sticks();
+        for (index, enabled) in crate::config::fighter::DAMAGE_STICKS.into_iter().zip(defaults) {
+            self.tuning_values[index] = f32::from(enabled);
+        }
+        if before != self.damage_sticks() {
+            self.content_changed();
+        }
+    }
+
     pub fn tuning_toggle_index(row: MenuRow) -> Option<usize> {
-        use crate::fighters::fighter_tuning::*;
+        use crate::config::fighter::*;
         Some(match row {
             MenuRow::AutoWalk => AUTO_WALK_DEFAULT,
             MenuRow::AutoDi => AUTO_DI_DEFAULT,
@@ -491,7 +459,7 @@ impl MenuSelection {
     }
     pub fn tuning_toggle(&self, row: MenuRow) -> Option<bool> {
         Self::tuning_toggle_index(row)
-            .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
+            .map(|i| self.resolved_tuning_value(i) == 1.0)
     }
     fn focused_assistance_editable(&self) -> bool {
         self.row.slot().is_none()
@@ -505,7 +473,7 @@ impl MenuSelection {
         }
         let row = self.row;
         if let Some(index) = Self::tuning_toggle_index(row) {
-            let enabled = self.tuning.0[index].unwrap_or(self.tuning_values[index]) == 1.0;
+            let enabled = self.resolved_tuning_value(index) == 1.0;
             self.tuning.0[index] = Some(f32::from(!enabled));
             self.recipes_edited("Unsaved fighter settings");
         } else if row == MenuRow::AutoMash {
@@ -561,8 +529,8 @@ impl MenuSelection {
         self.setting_value(&self.tuning, index)
     }
 
-    pub fn setting_value(&self, tuning: &crate::fighters::fighter_tuning::Tuning, index: usize) -> f32 {
-        use crate::fighters::fighter_tuning::{AUTO_GRAB_CLOSE, GRAB_RANGE};
+    pub fn setting_value(&self, tuning: &crate::config::fighter::Tuning, index: usize) -> f32 {
+        use crate::config::fighter::{AUTO_GRAB_CLOSE, GRAB_RANGE};
         if index == AUTO_GRAB_CLOSE {
             tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[GRAB_RANGE])
         } else {
@@ -570,26 +538,19 @@ impl MenuSelection {
         }
     }
 
-    /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
-        i < crate::fighters::fighter_tuning::COUNT && self.setting_available(i)
+        self.tuning.editable_number(self.y_fighter_kind, i, !self.reflect_unavailable)
     }
-    fn setting_available(&self, i: usize) -> bool {
-        use crate::fighters::fighter_tuning::{Tuning, REFLECT_DEFAULT, REFLECT_MAX_HOLD};
-        Tuning::visible(self.y_fighter_kind, i)
-            && !Tuning::is_bool(i)
-            && (!(REFLECT_DEFAULT..=REFLECT_MAX_HOLD).contains(&i)
-                || !self.reflect_unavailable && self.tuning.0[REFLECT_DEFAULT].is_some())
-    }
+
     /// Retain the focused row, or its header when a section is collapsed.
     fn tuning_visible_index(&self, row: usize) -> usize {
         if self.tuning_rows().any(|i| i == row) {
             return row;
         }
-        let header = crate::fighters::fighter_tuning::COUNT + Self::tuning_section_index(row);
+        let header = crate::config::fighter::COUNT + Self::tuning_section_index(row);
         self.tuning_rows().find(|&i| i == header)
             .or_else(|| self.tuning_rows().next())
-            .unwrap_or(crate::fighters::fighter_tuning::COUNT)
+            .unwrap_or(crate::config::fighter::COUNT)
     }
     /// Returns the current recipe-input validation error, if any.
     pub fn recipe_input_error(&self, presets: &MenuPresets) -> Option<String> {

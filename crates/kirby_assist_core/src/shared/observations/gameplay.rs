@@ -170,7 +170,6 @@ pub struct AirPhysics {
     pub terminal_speed: f32,
 }
 impl AirPhysics {
-    /// Constructs a new value with the type’s initial state.
     pub fn new(gravity: f32, terminal_speed: f32) -> Option<Self> {
         (gravity.is_finite()
             && (0.001..=2.0).contains(&gravity)

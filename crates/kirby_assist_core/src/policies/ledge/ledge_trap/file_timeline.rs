@@ -5,25 +5,15 @@ use super::{
     NativeAttempt, finite2, AssistSettings, ControllerOutput, GameplayContext, Opponent,
     SEQUENCE_BUTTONS,
 };
-use crate::fighters::native_states::situation;
-use crate::fighters::native_states::GUARD;
-use crate::fighters::native_states::GUARD_DAMAGE;
-use crate::fighters::native_states::GUARD_OFF;
-use crate::fighters::native_states::GUARD_ON;
+use crate::fighters::native_states::{situation, GUARD, GUARD_DAMAGE, GUARD_OFF, GUARD_ON};
 use crate::sequence_config::{
     Action, Condition, Direction, InputReference, RangeCheck, Sequence, MAX_ACTIONS,
 };
-use crate::shared::native_input::MAPPER_A;
-use crate::shared::native_input::MAPPER_B;
-use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_UP;
-use crate::shared::native_input::MAPPER_ZR;
-use crate::shared::native_input::SEQUENCE_GUARD_BUTTONS;
-use crate::shared::native_input::SEQUENCE_GUARD_INPUTS;
-use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
+use crate::shared::native_input::{
+    MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS, MAPPER_RIGHT_STICK_DOWN, MAPPER_RIGHT_STICK_LEFT,
+    MAPPER_RIGHT_STICK_RIGHT, MAPPER_RIGHT_STICK_UP, MAPPER_ZR, SEQUENCE_GUARD_BUTTONS,
+    SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS,
+};
 
 /// Plays one saved sequence as an ordered controller-input tape.
 ///
@@ -46,7 +36,6 @@ pub struct Timeline {
     enemy: Opponent,
     done: bool,
     completion_reason: Option<&'static str>,
-    /// controller input output.
     output: ControllerOutput,
     spatial_steps: u32,
     ground_steps: u32,
@@ -122,12 +111,10 @@ enum Step {
         /// Carries the target step index in `Step`.
         u8,
     ),
-    /// `Output` option in the `Step` Smash policy state.
     Output(
         /// Carries the controller output to send in `Step`.
         ControllerOutput,
     ),
-    /// `End` option in the `Step` Smash policy state.
     End(
         /// Carries the end marker label in `Step`.
         &'static str,
@@ -173,7 +160,6 @@ impl Timeline {
         self.output = ControllerOutput::default();
         self.right_stick = [0.; 2];
     }
-    /// Constructs a new value with the type’s initial state.
     pub fn new(sequence: Sequence, enemy: Opponent) -> Self {
         let actions = sequence.actions();
         Self {
@@ -206,7 +192,6 @@ impl Timeline {
             output: ControllerOutput::default(),
         }
     }
-    /// Determines whether ground.
     pub fn needs_ground(&self) -> bool {
         steps_remain(self.ground_steps, self.cursor)
     }
@@ -255,7 +240,6 @@ impl Timeline {
             .get(usize::from(self.cursor))
             .copied()
     }
-    /// Completes the active operation and records its final state.
     pub(super) fn step_number(&self) -> u8 {
         self.cursor.saturating_add(1).min(self.sequence.len)
     }
@@ -285,7 +269,6 @@ impl Timeline {
     fn next(&mut self, start: f32) {
         self.goto(self.cursor + 1, start);
     }
-    /// Updates the toggle state from the current button sample and match state.
     #[inline(always)]
     pub fn sample(
         &mut self,

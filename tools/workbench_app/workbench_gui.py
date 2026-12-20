@@ -47,15 +47,15 @@ def track_gui_activity(last_activity):
 
 def battle_asset_catalog(ui_root, project_root):
     assets = ui_root / 'workbench_ui' / 'smash-ultimate-assets'
-    constants = project_root / 'crates/kirby_assist_core/src/fighters/fighter_kinds.rs'
+    from workbench_battle import vocabulary
     fighters = []
-    if constants.is_file():
-        for name, value in re.findall(r'pub const (\w+): i32 = (0x[0-9a-fA-F]+|\d+);', constants.read_text()):
-            stem = {'ICE_CLIMBERS_POPO': 'ice_climbers', 'ICE_CLIMBERS_NANA': 'ice_climbers'}.get(name, name.lower())
-            path = assets / 'portraits' / 'full' / (stem + '.png')
-            if path.is_file() and path.resolve().is_relative_to(assets.resolve()):
-                fighters.append({'kind': int(value, 0), 'name': name.replace('_', ' ').title(),
-                                 'path': path.relative_to(assets).as_posix()})
+    for kind, name in vocabulary(project_root)['fighters'].items():
+        stem = name.lower().replace(' ', '_')
+        if stem in ('ice_climbers_popo', 'ice_climbers_nana'):
+            stem = 'ice_climbers'
+        path = assets / 'portraits' / 'full' / (stem + '.png')
+        if path.is_file() and path.resolve().is_relative_to(assets.resolve()):
+            fighters.append({'kind': kind, 'name': name, 'path': path.relative_to(assets).as_posix()})
     stages = [{'name': re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', path.stem.removesuffix('IconSSBU')),
                'path': path.relative_to(assets).as_posix()}
               for path in sorted((assets / 'stages').glob('*.png'))

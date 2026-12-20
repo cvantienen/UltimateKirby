@@ -5,7 +5,7 @@ use std::{
     sync::Mutex,
 };
 
-const PATH: &str = kirby_assist_core::central_config::CONFIG_PATH;
+const PATH: &str = kirby_assist_core::config::document::CONFIG_PATH;
 const MAX_BYTES: usize = kirby_assist_core::sequence_config::MAX_FILE_BYTES as usize;
 static WORKER_AVAILABLE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(cfg!(test));
@@ -61,13 +61,13 @@ pub(super) fn recover(path: &str) -> Result<(), String> {
     super::save::recover_with(path, &temporary, |candidate| {
         let source = read_bounded(candidate.to_str().ok_or("Invalid configuration path")?)
             .map_err(|e| e.to_string())?;
-        kirby_assist_core::central_config::with_appearance(&source, Appearance::default()).map(|_| ())
+        kirby_assist_core::config::document::with_appearance(&source, Appearance::default()).map(|_| ())
     })
 }
 
 pub(super) fn load() -> (Appearance, Option<String>) {
     match read_bounded(PATH) {
-        Ok(source) => match kirby_assist_core::central_config::appearance(&source).ok() {
+        Ok(source) => match kirby_assist_core::config::document::appearance(&source).ok() {
             Some(value) => (value, None),
             None => (
                 Appearance::default(),
@@ -152,7 +152,7 @@ fn save_value(path: &str, value: Appearance) -> Result<Appearance, String> {
         Err(error) if super::save::is_not_found(&error) => None,
         Err(error) => return Err(format!("Cannot read shared configuration: {error}")),
     };
-    let text = kirby_assist_core::central_config::with_appearance(source.as_deref().unwrap_or_default(), value)?;
+    let text = kirby_assist_core::config::document::with_appearance(source.as_deref().unwrap_or_default(), value)?;
     write_atomic(path, &text, source.as_deref())?;
     Ok(value)
 }

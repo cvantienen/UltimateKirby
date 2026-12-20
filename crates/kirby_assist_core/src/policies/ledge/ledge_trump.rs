@@ -1,15 +1,11 @@
 //! One-shot run-off ledge trump. Inputs only; native ledge catch ends ownership.
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::policies::ledge_trap::finite2;
-use crate::policies::ledge_trap::CLIFF_CATCH_MOVE;
-use crate::policies::ledge_trap::CLIFF_WAIT;
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext};
+use crate::policies::ledge_trap::{finite2, CLIFF_CATCH_MOVE, CLIFF_WAIT};
 use crate::shared::native_input::ASSIST_BUTTONS;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status::FALL;
 
 /// Sets the default value for trump edge scan limit.
-/// Holds the DEFAULT TRUMP EDGE SCAN LIMIT value.
 const DEFAULT_TRUMP_EDGE_SCAN_LIMIT: u16 = 100;
 
 /// Find the nearest edge of the current floor using read-only support probes.
@@ -69,18 +65,13 @@ pub fn floor_edge_with_limit(
     nearest
 }
 
-/// Available `Phase` choices for the Smash assistance menu.
 #[derive(Clone, Copy)]
 enum Phase {
-    /// `Approach` option in the `Phase` Smash policy state.
     Approach,
-    /// `Down` option in the `Phase` Smash policy state.
     Down { motion: u64, frame: f32 },
-    /// `Return` option in the `Phase` Smash policy state.
     Return,
 }
 
-/// Runtime Smash data carried by `Attempt`.
 #[derive(Clone, Copy)]
 struct Attempt {
     anchor: [f32; 2],
@@ -182,7 +173,6 @@ pub struct LedgeTrump {
     attempt: Option<Attempt>,
     last_tick: Option<i64>,
     last_context: Option<GameplayContext>,
-    /// controller input output.
     output: ControllerOutput,
 }
 
@@ -197,7 +187,6 @@ impl LedgeTrump {
         self.attempt.is_some()
     }
 
-    /// Determines whether edge.
     pub fn needs_edge(&self, down: bool) -> bool {
         down && !self.held && self.attempt.is_none()
     }
@@ -211,7 +200,6 @@ impl LedgeTrump {
         }
     }
 
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         enabled: bool,

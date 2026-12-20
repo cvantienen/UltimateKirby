@@ -1,7 +1,11 @@
 pub mod controller;
-#[path = "input/native_input.rs"]
-pub mod native_input;
+pub mod input {
+    pub mod live_input;
+    pub mod manual_controls;
+    pub mod native_input;
+}
+pub use input::native_input;
 pub mod observations;
+pub mod reliability;
 pub mod survival;
 pub mod timing;
-pub mod reliability;

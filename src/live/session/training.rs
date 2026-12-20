@@ -1,11 +1,8 @@
 //! Training Modpack handoff state shared by the mapper's passthrough paths.
-//! Technical: Coordinates controller passthrough transitions and associated menu
+//! Coordinates controller passthrough transitions and associated menu
 //! state while the Training Modpack consumes input.
-//! Plain English: This module lets Training Modpack shortcuts temporarily take over
-//! the controller without losing Kirby Assist's session state.
 use super::{settings_menu, STATE, TRAINING_MODAL_HANDOFF, TRAINING_PASSTHROUGH};
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::ControlLayout;
+use kirby_assist_core::shared::native_input::{ButtonTrace, ControlLayout};
 use kirby_assist_core::runtime::training_test;
 use std::{sync::atomic::{AtomicBool, Ordering}, time::Instant};
 

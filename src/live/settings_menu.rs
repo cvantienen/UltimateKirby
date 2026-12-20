@@ -1,15 +1,9 @@
 //! Cached per-fighter menu selections and settings. No playback, target
 //! acquisition, or combo reads; resolve response metadata only on edits.
-//! Technical: Manages cached per-fighter menu state, edit handling, and publication
-//! of the selected runtime settings.
-//! Plain English: This module keeps the in-game settings menu and current choices
-//! up to date.
 use super::PROFILES;
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
-use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
+use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
 use kirby_assist_core::policies::posture::TiltSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::live_input::LiveConfig;
@@ -87,7 +81,7 @@ pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
 
 /// Performs startup recovery of an interrupted saved-file update.
 pub(super) fn recover_saved_file() {
-    if let Err(error) = preferences::recover(kirby_assist_core::central_config::CONFIG_PATH) {
+    if let Err(error) = preferences::recover(kirby_assist_core::config::document::CONFIG_PATH) {
         println!("[kirby_assist] startup: shared configuration recovery deferred ({error})");
     }
     save::recover()
@@ -392,14 +386,7 @@ impl SettingsMenu {
     }
     /// Copies independent damage-stick preferences for the observed fighter.
     pub fn damage_sticks(&self, kind: i32, defaults: [bool; 2]) -> [bool; 2] {
-        self.selections.get(&kind).map_or(defaults, |s| {
-            [
-                s.tuning.0[kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT]
-                    .map_or(defaults[0], |v| v == 1.0),
-                s.tuning.0[kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT]
-                    .map_or(defaults[1], |v| v == 1.0),
-            ]
-        })
+        self.selections.get(&kind).map_or(defaults, |s| s.tuning.damage_sticks(defaults))
     }
     /// Returns the effective Auto Tech mode with startup fallback.
     pub fn auto_tech(&self, startup_default: bool) -> bool {
@@ -439,7 +426,7 @@ impl SettingsMenu {
         self.open_requested = true;
     }
     /// Returns stored tuning for `kind` only when it is the active fighter.
-    pub fn fighter_tuning(&self, kind: i32) -> kirby_assist_core::fighters::fighter_tuning::Tuning {
+    pub fn fighter_tuning(&self, kind: i32) -> kirby_assist_core::config::fighter::Tuning {
         self.for_fighter(kind)
             .and_then(Self::current)
             .map_or(Default::default(), |s| s.tuning)
@@ -725,7 +712,6 @@ impl SettingsMenu {
             selection.appearance_status.clone_from(&self.appearance_status);
         }
         selection.set_fighter_browser(browsing, if browsing { fighter_roster() } else { &[] });
-        selection.y_fighter_kind = kind;
         if let Some(page) = self.pending_page.take().filter(|_| browsing) {
             selection.reset_inputs();
             selection.set_training_category(page);
@@ -736,14 +722,7 @@ impl SettingsMenu {
             selection.clipboard.clone_from(&self.clipboard);
             selection.clipboard_fighter = self.clipboard_fighter;
         }
-        let damage_before = selection.damage_sticks();
-        selection.tuning_values[kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT] =
-            f32::from(damage_defaults[0]);
-        selection.tuning_values[kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT] =
-            f32::from(damage_defaults[1]);
-        if selection.damage_sticks() != damage_before {
-            selection.content_changed();
-        }
+        selection.set_damage_defaults(damage_defaults);
         // Apply after new-profile/reset_inputs, which deliberately disarms L.
         if let Some((buttons, layout)) = self.passthrough_buttons.take() {
             selection.observe_physical_passthrough(buttons, layout);
@@ -883,7 +862,8 @@ fn new_selection_from_library(
     tech_default: bool,
     saved: Option<&std::sync::Mutex<kirby_assist_core::sequence_config::SequenceLibrary>>,
 ) -> Option<MenuSelection> {
-    let mut s = MenuSelection::new(&profile.menu_options);
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.y_fighter_kind = kind;
 
     if let Some(saved) = saved {
         let library = match saved.try_lock() {
@@ -892,24 +872,24 @@ fn new_selection_from_library(
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
         let catalog = library.for_fighter(kind);
-        s.load_saved_recipes(&profile.menu_options, &catalog, kind);
-        s.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
+        selection.load_saved_recipes(&profile.menu_options, &catalog, kind);
+        selection.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
     }
-    s.saved_tuning = s.tuning;
-    s.tuning_values =
-        kirby_assist_core::fighters::fighter_tuning::Tuning::values(profile.apply(*base));
-    s.tuning_values[kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_DEFAULT] =
-        if grab_default { 1.0 } else { 0.0 };
-    s.grab_dodge = s.tuning.grab_dodge_default(grab_default);
-    s.out_of_shield = s.tuning.oos_default();
+    selection.saved_tuning = selection.tuning;
+    selection.tuning_values =
+        kirby_assist_core::config::fighter::Tuning::values(profile.apply(*base));
+    selection.tuning_values[kirby_assist_core::config::fighter::GRAB_DODGE_DEFAULT] =
+        f32::from(grab_default);
+    selection.grab_dodge = selection.tuning.grab_dodge_default(grab_default);
+    selection.out_of_shield = selection.tuning.oos_default();
     #[cfg(not(test))]
     {
-        s.reflect_unavailable = !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE;
+        selection.reflect_unavailable = !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE;
     }
-    s.auto_reflect =
-        s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
-    s.auto_tech = tech_default;
-    Some(s)
+    selection.auto_reflect =
+        selection.tuning.0[kirby_assist_core::config::fighter::REFLECT_DEFAULT] == Some(1.);
+    selection.auto_tech = tech_default;
+    Some(selection)
 }
 
 /// Installs the renderer callbacks in the Standard plugin.

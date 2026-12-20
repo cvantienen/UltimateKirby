@@ -1,13 +1,12 @@
 //! Game & Watch's bounded, input-only projectile defense.
 //! No native writes or queued attacks.
-use crate::fighters::fighter_tuning as tuning;
-use crate::fighters::fighter_tuning::Tuning;
-use crate::shared::observations::projectile_geometry::Hitbox;
+use crate::config::fighter::{self as tuning, Tuning};
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+use crate::policies::move_input::DeliveryBudget;
 use crate::shared::native_input::MAPPER_B;
 use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::timing::AnimationClock;
-use crate::shared::timing::AnimationSample;
+use crate::shared::observations::projectile_geometry::Hitbox;
+use crate::shared::timing::{AnimationClock, AnimationSample};
 
 /// Extra frames added to Oil Panic startup when predicting projectile contact.
 const REFLECT_CONTACT_SAFETY_MARGIN_FRAMES: f32 = 2.0;
@@ -15,8 +14,6 @@ const REFLECT_CONTACT_SAFETY_MARGIN_FRAMES: f32 = 2.0;
 const MAX_PROJECTILE_RADIUS: f32 = 100.0;
 /// Longest projectile-contact horizon accepted by Oil Panic prediction.
 const MAX_REFLECTOR_HORIZON_FRAMES: f32 = 40.0;
-/// Mapper-poll limit while awaiting Oil Panic input acknowledgement.
-const MAX_RECEIPT_POLL_COUNT: u8 = 24;
 /// Time limit for native state to confirm Oil Panic startup.
 const MAX_UNCONFIRMED_REFLECT_FRAMES: f32 = 24.0;
 /// Maximum time allowed for the pre-reflector turnaround.
@@ -75,16 +72,9 @@ impl Config {
         })
     }
     fn valid(self) -> bool {
-        [
-            self.startup,
-            self.margin,
-            self.max_hold,
-            self.half_width,
-            self.height,
-            self.half_depth,
-        ]
-        .into_iter()
-        .all(f32::is_finite)
+        [self.startup, self.margin, self.max_hold, self.half_width, self.height, self.half_depth]
+            .into_iter()
+            .all(f32::is_finite)
             && self.startup >= tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES
             && self.margin >= 0.
             && self.base_horizon() <= MAX_REFLECTOR_HORIZON_FRAMES
@@ -96,7 +86,9 @@ impl Config {
 
     /// Apply controller latency once to the live forecast, leaving saved tuning unchanged.
     pub fn with_input_delay(mut self, frames: u8) -> Option<Self> {
-        if !self.valid() { return None; }
+        if !self.valid() {
+            return None;
+        }
         self.input_delay = frames;
         Some(self)
     }
@@ -105,7 +97,8 @@ impl Config {
     pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
         [self.half_width, self.height, self.half_depth] =
             crate::shared::observations::projectile_geometry::scaled_body_dimensions(
-                [self.half_width, self.height, self.half_depth], scale,
+                [self.half_width, self.height, self.half_depth],
+                scale,
             )?;
         Some(self)
     }
@@ -148,7 +141,8 @@ pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
 pub fn bucket(status: i32) -> bool {
     use crate::fighters::native_states::{fighter_status, status as native};
     status == native::SPECIAL_LW
-        || (fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START..=fighter_status::GAMEWATCH_SPECIAL_LW_END)
+        || (fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START
+            ..=fighter_status::GAMEWATCH_SPECIAL_LW_END)
             .contains(&status)
 }
 
@@ -168,10 +162,7 @@ pub use crate::shared::observations::projectiles::ProjectileKey;
 impl Threat {
     /// Identifies this exact projectile attack generation.
     fn key(self) -> ProjectileKey {
-        ProjectileKey {
-            id: self.id,
-            generation: self.generation,
-        }
+        ProjectileKey { id: self.id, generation: self.generation }
     }
 }
 
@@ -202,19 +193,24 @@ pub fn predict_with_air(
     absorbable: bool,
     air: Option<crate::shared::observations::gameplay::AirPhysics>,
 ) -> Option<Threat> {
-    if !config.valid() || !(reflectable || absorbable)
+    if !config.valid()
+        || !(reflectable || absorbable)
         || !(0.0..=MAX_PROJECTILE_RADIUS).contains(&hit.radius)
-        || !facing.is_finite() || facing.abs() < 0.5
+        || !facing.is_finite()
+        || facing.abs() < 0.5
     {
         return None;
     }
     let enter = crate::shared::observations::projectile_geometry::body_contact(
-        hit, origin, velocity, [config.half_width, config.height, config.half_depth],
+        hit,
+        origin,
+        velocity,
+        [config.half_width, config.height, config.half_depth],
         config.turn_horizon(),
         [air, None],
     )?;
-    let center = (hit.start[0] + hit.end[0]) * 0.5 - origin[0]
-        + (hit.velocity[0] - velocity[0]) * enter;
+    let center =
+        (hit.start[0] + hit.end[0]) * 0.5 - origin[0] + (hit.velocity[0] - velocity[0]) * enter;
     if !center.is_finite() {
         return None;
     }
@@ -259,7 +255,9 @@ pub struct ReflectionTargets {
 impl ReflectionTargets {
     pub fn accepts(&self, source: ProjectileKey, recovery_input: bool) -> bool {
         // The first actionable damage observation starts a fresh defense.
-        if recovery_input && !self.recovering { return true; }
+        if recovery_input && !self.recovering {
+            return true;
+        }
         match self.tracked {
             Some(key) => key == source,
             None => !self.attempted.contains(&Some(source)),
@@ -279,14 +277,10 @@ pub struct Reflector {
     began: i64,
     /// Whether Game & Watch must turn before using Oil Panic.
     turning: bool,
-    /// Whether the Oil Panic input has been delivered.
-    sent: bool,
     /// Bounded retry budget for delivering the Oil Panic input.
-    delivery: crate::policies::move_input::DeliveryBudget,
+    delivery: DeliveryBudget,
     /// Mapper polls spent waiting for delivery acknowledgement.
-    receipt_polls: u8,
-    /// Last native tick counted toward receipt acknowledgement.
-    last_poll: Option<i64>,
+    receipt_budget: DeliveryBudget,
     recovery_input: bool,
     /// Recent projectile generations that must not be retried.
     attempted: [Option<ProjectileKey>; ATTEMPT_MEMORY],
@@ -300,38 +294,16 @@ impl Default for Reflector {
     }
 }
 /// Owns reflection proposals while retaining projectile attempt history across cancellation.
-#[derive(Default)]
-pub struct Runtime {
-    policy: Reflector,
-    output: ControllerOutput,
-}
+pub type Runtime = super::FighterRuntime<Reflector>;
 
 impl Runtime {
     pub const fn new() -> Self {
-        Self {
-            policy: Reflector::new(),
-            output: ControllerOutput::NONE,
-        }
+        Self::with_policy(Reflector::new())
     }
 
-    pub fn policy(&self) -> &Reflector {
-        &self.policy
-    }
-    pub fn output(&self) -> ControllerOutput {
-        self.output
-    }
-    pub fn clear_output(&mut self) {
-        self.output = ControllerOutput::NONE;
-    }
-    pub fn evaluate(&mut self, sample: impl FnOnce(&mut Reflector) -> ControllerOutput) {
-        self.output = sample(&mut self.policy);
-    }
     pub fn cancel(&mut self) {
         self.policy.cancel();
         self.clear_output();
-    }
-    pub fn reset(&mut self) {
-        *self = Self::new();
     }
 
     pub fn missing_observation(&mut self) {
@@ -371,10 +343,8 @@ impl Reflector {
             target: None,
             began: 0,
             turning: false,
-            sent: false,
-            delivery: crate::policies::move_input::DeliveryBudget::new(),
-            receipt_polls: 0,
-            last_poll: None,
+            delivery: DeliveryBudget::new(),
+            receipt_budget: DeliveryBudget::new(),
             recovery_input: false,
             attempted: [None; ATTEMPT_MEMORY],
             next: 0,
@@ -386,7 +356,7 @@ impl Reflector {
     }
     /// Whether the mapped down-special was delivered but native startup is pending.
     pub fn awaiting_receipt(&self) -> bool {
-        self.target.is_some() && self.sent
+        self.target.is_some() && self.delivery.started()
     }
     /// Battle-object ID of the projectile currently assigned to Oil Panic.
     pub fn target(&self) -> Option<u32> {
@@ -401,10 +371,7 @@ impl Reflector {
     }
     /// Remembers the current projectile generation so it is not retried.
     fn remember_target(&mut self) {
-        if let Some(id) = self
-            .target
-            .filter(|id| !self.attempted.contains(&Some(*id)))
-        {
+        if let Some(id) = self.target.filter(|id| !self.attempted.contains(&Some(*id))) {
             self.attempted[self.next % ATTEMPT_MEMORY] = Some(id);
             self.next = self.next.wrapping_add(1);
         }
@@ -413,10 +380,8 @@ impl Reflector {
     pub fn cancel(&mut self) {
         self.target = None;
         self.turning = false;
-        self.sent = false;
-        self.delivery = crate::policies::move_input::DeliveryBudget::new();
-        self.receipt_polls = 0;
-        self.last_poll = None;
+        self.delivery = DeliveryBudget::new();
+        self.receipt_budget = DeliveryBudget::new();
     }
     /// Aborts the active sequence and resets its progress.
     fn abort(&mut self) -> ControllerOutput {
@@ -425,7 +390,7 @@ impl Reflector {
     }
     /// Abort, remembering the target when a receipt poll already counted against it.
     fn abort_polled(&mut self) -> ControllerOutput {
-        if self.receipt_polls > 0 {
+        if self.receipt_budget.started() {
             self.remember_target();
         }
         self.abort()
@@ -435,26 +400,24 @@ impl Reflector {
     pub fn poll_receipt(&mut self, tick: i64) {
         // Turnaround and rejected Down + Special reports need the same
         // frozen-clock bound as the wait for native startup.
-        if self.active() && self.last_poll != Some(tick) {
-            self.last_poll = Some(tick);
-            self.receipt_polls = self.receipt_polls.saturating_add(1);
-            if self.receipt_polls >= MAX_RECEIPT_POLL_COUNT {
-                self.remember_target();
-                self.cancel();
-            }
+        if self.active()
+            && self.receipt_budget.record_poll(tick)
+            && self.receipt_budget.exhausted()
+        {
+            self.remember_target();
+            self.cancel();
         }
     }
-    /// Checks whether the requested input was acknowledged by the mapper.
+
     pub fn mapped(&mut self, tick: i64) {
-        if self.target.is_some() {
-            self.delivery.mapped(tick);
-            if !self.sent {
-                self.receipt_polls = 0;
-                self.last_poll = None;
-                self.remember_target();
-                self.sent = true;
-            }
+        if self.target.is_none() {
+            return;
         }
+        if !self.delivery.started() {
+            self.receipt_budget.restart_phase();
+            self.remember_target();
+        }
+        self.delivery.record_poll(tick);
     }
     /// Advances Oil Panic targeting and emits only the controller input needed now.
     pub fn sample(
@@ -482,8 +445,8 @@ impl Reflector {
         if c.stopped {
             return Default::default();
         }
-        let recovery_input = c.can_special
-            && crate::fighters::native_states::airborne_damage(status, c.situation);
+        let recovery_input =
+            c.can_special && crate::fighters::native_states::airborne_damage(status, c.situation);
         if recovery_input && !self.recovery_input {
             // A new damage episode needs a fresh defense, even against the
             // same lingering projectile generation attempted before the hit.
@@ -496,7 +459,7 @@ impl Reflector {
             return self.abort();
         };
         let elapsed = now.saturating_sub(self.began) as f32;
-        if self.sent {
+        if self.delivery.started() {
             if !input_ready(status, c.situation, recovery_input)
                 || elapsed >= MAX_UNCONFIRMED_REFLECT_FRAMES
                 || self.delivery.exhausted()
@@ -508,11 +471,8 @@ impl Reflector {
             return Default::default();
         }
         let Some(threat) = threat.filter(|t| {
-            let lead = if t.direction * c.facing < 0. {
-                config.turn_horizon()
-            } else {
-                config.horizon()
-            };
+            let lead =
+                if t.direction * c.facing < 0. { config.turn_horizon() } else { config.horizon() };
             (0. ..=lead).contains(&t.in_frames)
                 && t.direction.is_finite()
                 && t.direction.abs() == 1.
@@ -536,7 +496,7 @@ impl Reflector {
         if self.turning && facing {
             self.turning = false;
             self.began = now;
-            self.receipt_polls = 0;
+            self.receipt_budget.restart_phase();
         }
         let elapsed = now.saturating_sub(self.began) as f32;
         if elapsed > config.max_hold {

@@ -370,6 +370,7 @@ fn match_entry_selection_and_reset_fit_the_native_callback_stack() {
         for kind in [6, 15, kirby_assist_core::fighters::fighter_kinds::LUCINA] {
             let profile = profiles.profile(kind).unwrap();
             let mut selection = new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None).unwrap();
+            assert_eq!(selection.y_fighter_kind, kind);
             selection.begin_match();
             selection.input_with_permissions(0, &profile.menu_options, true, false);
             assert!(selection.menu_hidden);

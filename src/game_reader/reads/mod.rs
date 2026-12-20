@@ -4,21 +4,14 @@
 //! accessor pointers in policy state. Native calls remain outside STATE locks.
 //! Opponent get-up timings come from that opponent's native animation metadata;
 //! these are separate from our fighter's attack startup and input recipes.
-//! Technical: Implements bounded read-only queries for combat threats, floor
-//! support, roster identity, and ledge/opponent observations.
-//! Plain English: This module gathers nearby game facts that assistance policies use.
 use super::{MANAGER_SLOT, STATE};
 use crate::game_reader::{self as game};
 /// Maximum number of attack-geometry entries scanned in one frame.
 const ATTACK_GEOMETRY_SCAN_BUDGET: usize = 32;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::kirby::{TripTarget, TripTargets};
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
-use kirby_assist_core::policies::ledge_trap::CLIFF_JUMP3;
-use kirby_assist_core::shared::observations::gameplay::frames_until;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE, CLIFF_JUMP3};
+use kirby_assist_core::shared::observations::gameplay::{frames_until, MotionTiming, Opponent};
 use std::sync::atomic::Ordering;
 
 mod threats;

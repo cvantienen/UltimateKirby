@@ -1,7 +1,7 @@
 //! Cached presentation text for the selected row; no execution state or native UI dependencies.
 use super::*;
-use crate::fighters::fighter_tuning;
-use crate::fighters::fighter_tuning::Tuning;
+use crate::config::fighter as fighter_tuning;
+use crate::config::fighter::Tuning;
 
 impl MenuSelection {
     pub fn editor_note(&self) -> Option<&str> {

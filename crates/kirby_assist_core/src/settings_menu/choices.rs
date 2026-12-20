@@ -15,12 +15,8 @@ pub struct Choice<'a> {
 /// Identity of a menu choice. Resolving it never copies a timeline, so the
 /// per-poll binding paths and list scans can ask about many choices cheaply.
 pub(super) enum Source<'a> {
-    Draft(
-        &'a catalog::Draft,
-    ),
-    Saved(
-        &'a SavedChoice,
-    ),
+    Draft(&'a catalog::Draft),
+    Saved(&'a SavedChoice),
     Builtin(Builtin),
     /// Universal editable B-reverse starter, available for every fighter.
     BReverse,
@@ -78,10 +74,7 @@ impl<'a> Source<'a> {
         match self {
             Self::Draft(d) => d.sequence,
             Self::Saved(c) => *c.sequence,
-            Self::Builtin(b) => Sequence {
-                builtin: Some(*b),
-                ..Sequence::default()
-            },
+            Self::Builtin(b) => Sequence { builtin: Some(*b), ..Sequence::default() },
             Self::BReverse => b_reverse_sequence(),
             Self::Custom => editor::RecipeEditor::custom(),
         }
@@ -95,21 +88,13 @@ fn b_reverse_sequence() -> Sequence {
     use crate::sequence_config::{Action, Direction};
     let mut sequence = Sequence::default();
     sequence.actions[..3].copy_from_slice(&[
-        Action::Drift {
-            direction: Direction::Facing,
-            strength: 1.0,
-            frames: 2,
-        },
+        Action::Drift { direction: Direction::Facing, strength: 1.0, frames: 2 },
         Action::OpponentInput {
             buttons: crate::shared::native_input::MAPPER_B,
             stick: [-0.3, 0.0],
             frames: 2,
         },
-        Action::Drift {
-            direction: Direction::Backward,
-            strength: 1.0,
-            frames: 4,
-        },
+        Action::Drift { direction: Direction::Backward, strength: 1.0, frames: 4 },
     ]);
     sequence.len = 3;
     sequence
@@ -166,10 +151,7 @@ impl MenuSelection {
                     next += 1;
                     index
                 };
-                let name = entry
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| entry.choice.replace('_', " "));
+                let name = entry.name.clone().unwrap_or_else(|| entry.choice.replace('_', " "));
                 if !old_index.is_some_and(|i| {
                     options[i].name == name && *options[i].sequence == entry.sequence
                 }) {
@@ -239,7 +221,6 @@ impl MenuSelection {
     pub(super) fn draft(&self, slot: PresetSlot, index: usize) -> Option<&catalog::Draft> {
         self.catalog.as_ref()?.drafts.get(&(slot as usize, index))
     }
-    /// Returns mutable access to the catalog value.
     pub(super) fn catalog_mut(&mut self) -> &mut catalog::Catalog {
         self.catalog.get_or_insert_with(Default::default)
     }
@@ -281,8 +262,7 @@ impl MenuSelection {
         slot: PresetSlot,
         index: usize,
     ) -> Option<(&'a str, &'a str)> {
-        self.source(presets, slot, index)
-            .map(|source| (source.id(), source.name()))
+        self.source(presets, slot, index).map(|source| (source.id(), source.name()))
     }
 
     /// Resolves saved or template helper identity without copying its input sequence.
@@ -292,8 +272,7 @@ impl MenuSelection {
         slot: PresetSlot,
         index: usize,
     ) -> Option<Builtin> {
-        self.source(presets, slot, index)
-            .and_then(|source| source.builtin())
+        self.source(presets, slot, index).and_then(|source| source.builtin())
     }
 
     pub fn choice<'a>(
@@ -311,12 +290,7 @@ impl MenuSelection {
     }
     /// Unmarked rename buffer, UTF-8 byte cursor and active controller picker label.
     pub fn rename_presentation(&self) -> Option<(&str, usize, &'static str)> {
-        let catalog::Mode::Name {
-            text,
-            cursor,
-            picker,
-        } = &self.catalog.as_ref()?.mode
-        else {
+        let catalog::Mode::Name { text, cursor, picker } = &self.catalog.as_ref()?.mode else {
             return None;
         };
         Some((
@@ -373,12 +347,17 @@ impl MenuSelection {
     }
 
     pub(super) fn runtime_choice_index(&self, slot: PresetSlot) -> usize {
-        self.mode_editor_origin.as_ref().map_or(self.choices[slot as usize], |origin| {
-            origin.choices[slot as usize]
-        })
+        self.mode_editor_origin
+            .as_ref()
+            .map_or(self.choices[slot as usize], |origin| origin.choices[slot as usize])
     }
 
-    pub(super) fn runtime_source<'a>(&'a self, presets: &'a MenuPresets, slot: PresetSlot, index: usize) -> Option<Source<'a>> {
+    pub(super) fn runtime_source<'a>(
+        &'a self,
+        presets: &'a MenuPresets,
+        slot: PresetSlot,
+        index: usize,
+    ) -> Option<Source<'a>> {
         let source = self.source(presets, slot, index)?;
         if self.menu_preview_disabled && matches!(source, Source::Draft(draft) if draft.new) {
             return None;
@@ -386,7 +365,12 @@ impl MenuSelection {
         Some(source)
     }
 
-    pub(super) fn runtime_recipe_snapshot(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> Option<Sequence> {
+    pub(super) fn runtime_recipe_snapshot(
+        &self,
+        presets: &MenuPresets,
+        slot: PresetSlot,
+        index: usize,
+    ) -> Option<Sequence> {
         if self.menu_preview_disabled {
             self.runtime_source(presets, slot, index).map(|source| source.sequence())
         } else {
@@ -410,40 +394,27 @@ impl MenuSelection {
     }
 
     pub(super) fn visible_choices(&self, presets: &MenuPresets, slot: PresetSlot) -> Vec<usize> {
-        let choices: Vec<_> = self
-            .all_choices(presets, slot)
-            .filter(|index| {
-                self.recipe_snapshot(presets, slot, *index)
-                    .is_some_and(|s| !s.reaction.active())
-            })
-            .collect();
+        let visible = |index| {
+            self.recipe_snapshot(presets, slot, index)
+                .is_some_and(|sequence| !sequence.reaction.active())
+        };
+        let builtin = |index| self.source(presets, slot, index).and_then(|s| s.builtin());
         let selected = self.choices[slot as usize];
-        let selected_builtin = choices
-            .contains(&selected)
-            .then(|| {
-                self.source(presets, slot, selected)
-                    .and_then(|s| s.builtin())
-            })
-            .flatten();
-        let mut seen = Vec::new();
-        choices
-            .into_iter()
-            .filter(|index| {
-                let Some(builtin) = self.source(presets, slot, *index).and_then(|s| s.builtin())
-                else {
-                    return true;
-                };
-                if selected_builtin == Some(builtin) {
-                    return *index == selected;
+        let selected_builtin = builtin(selected).filter(|_| visible(selected));
+        let mut seen = [false; Builtin::ALL.len()];
+        self.all_choices(presets, slot)
+            .filter(|&index| visible(index))
+            .filter(|&index| {
+                let Some(helper) = builtin(index) else { return true };
+                // Prefer the selected copy when several recipes use the same helper.
+                if Some(helper) == selected_builtin {
+                    return index == selected;
                 }
-                if seen.contains(&builtin) {
-                    return false;
-                }
-                seen.push(builtin);
-                true
+                !std::mem::replace(&mut seen[helper as usize], true)
             })
             .collect()
     }
+
     pub(super) fn template_sources(
         &self,
         presets: &MenuPresets,
@@ -511,8 +482,7 @@ impl MenuSelection {
         visible
             .into_iter()
             .filter_map(|index| {
-                self.choice_labels(presets, slot, index)
-                    .map(|(_, name)| (index, name))
+                self.choice_labels(presets, slot, index).map(|(_, name)| (index, name))
             })
             .collect()
     }
@@ -533,44 +503,35 @@ impl MenuSelection {
         slot: PresetSlot,
         forward: bool,
     ) -> usize {
-        let visible = self.visible_choices(presets, slot);
-        Self::cycle_visible_choices(&visible, self.choices[slot as usize], forward, 0)
+        self.cycle_visible(slot, self.visible_choices(presets, slot), forward, false)
     }
+
     pub(super) fn cycle_quick_choice(
         &self,
         presets: &MenuPresets,
         slot: PresetSlot,
         forward: bool,
     ) -> usize {
-        let visible = self.quick_choices(presets, slot);
-        let missing_index = if forward {
-            visible.len().saturating_sub(1)
-        } else {
-            0
-        };
-        Self::cycle_visible_choices(
-            &visible,
-            self.choices[slot as usize],
-            forward,
-            missing_index,
-        )
+        self.cycle_visible(slot, self.quick_choices(presets, slot), forward, true)
     }
 
-    fn cycle_visible_choices(
-        visible: &[usize],
-        current: usize,
+    fn cycle_visible(
+        &self,
+        slot: PresetSlot,
+        visible: Vec<usize>,
         forward: bool,
-        missing_index: usize,
+        quick: bool,
     ) -> usize {
+        let current = self.choices[slot as usize];
         if visible.is_empty() {
             return current;
         }
-        let index = visible
-            .iter()
-            .position(|choice| *choice == current)
-            .unwrap_or(missing_index);
+        // A hidden blank template cycles forward to the first compact choice.
+        let fallback = if quick && forward { visible.len() - 1 } else { 0 };
+        let index = visible.iter().position(|&choice| choice == current).unwrap_or(fallback);
         visible[cycle(index, visible.len(), forward)]
     }
+
     pub fn name_override(&self, slot: PresetSlot, index: usize) -> Option<&str> {
         self.draft(slot, index).map(|d| d.name.as_str())
     }
@@ -597,11 +558,7 @@ impl MenuSelection {
         };
         let key = (slot as usize, index);
         let original = source.draft();
-        let draft = self
-            .catalog_mut()
-            .drafts
-            .entry(key)
-            .or_insert(original);
+        let draft = self.catalog_mut().drafts.entry(key).or_insert(original);
         draft.new = false;
         draft.sequence = sequence;
         if name_matches {
@@ -623,15 +580,16 @@ impl MenuSelection {
         sequence_matches && name_matches
     }
     /// Remove an acknowledged recipe and release its active editor and preview.
-    pub fn complete_recipe_deletion(&mut self, presets: &MenuPresets, slot: PresetSlot, index: usize) {
+    pub fn complete_recipe_deletion(
+        &mut self,
+        presets: &MenuPresets,
+        slot: PresetSlot,
+        index: usize,
+    ) {
         let Some(source) = self.source(presets, slot, index) else {
             return;
         };
-        let deleted = catalog::Draft {
-            new: false,
-            deleted: true,
-            ..source.draft()
-        };
+        let deleted = catalog::Draft { new: false, deleted: true, ..source.draft() };
         let key = (slot as usize, index);
         // A Custom saved at its template index becomes reusable after deletion.
         let custom_index = presets.list(slot).options.len() + slot.custom_offset();
@@ -651,7 +609,10 @@ impl MenuSelection {
                 slot.default_index(presets.list(slot).options.len())
             } else {
                 let visible = self.visible_choices(presets, slot);
-                visible.iter().copied().find(|i| *i > index)
+                visible
+                    .iter()
+                    .copied()
+                    .find(|i| *i > index)
                     .or_else(|| visible.last().copied())
                     .unwrap_or(custom_index)
             };
@@ -685,8 +646,12 @@ impl MenuSelection {
         }
     }
     pub(super) fn open_rule_rename(&mut self, presets: &MenuPresets) {
-        let Some(slot) = self.row.slot() else { return; };
-        let Some(source) = self.source(presets, slot, self.choices[slot as usize]) else { return; };
+        let Some(slot) = self.row.slot() else {
+            return;
+        };
+        let Some(source) = self.source(presets, slot, self.choices[slot as usize]) else {
+            return;
+        };
         let name = source.name().to_owned();
         self.changed();
         let catalog = self.catalog_mut();
@@ -718,7 +683,9 @@ impl MenuSelection {
         } else {
             String::new()
         };
-        if pressed & MAPPER_Y != 0 && self.rename_presentation().is_some_and(|(text, _, _)| text.trim().is_empty()) {
+        if pressed & MAPPER_Y != 0
+            && self.rename_presentation().is_some_and(|(text, _, _)| text.trim().is_empty())
+        {
             self.save_status = Some("Enter a name before applying".into());
             self.content_changed();
             return;
@@ -756,11 +723,8 @@ impl MenuSelection {
                 self.changed();
             }
             catalog::Event::Rename(name) => {
-                let renamed = self
-                    .catalog_mut()
-                    .drafts
-                    .entry((slot as usize, index))
-                    .or_insert(draft);
+                let renamed =
+                    self.catalog_mut().drafts.entry((slot as usize, index)).or_insert(draft);
                 renamed.name = name;
                 renamed.dirty = true;
                 self.bump_recipes();
@@ -774,7 +738,10 @@ impl MenuSelection {
                         Some("Custom is a template; choose a saved option to delete".into());
                 } else if draft.new {
                     self.complete_recipe_deletion(presets, slot, index);
-                    self.save_status = Some(if assist { "Unsaved rule deleted" } else { "Unsaved sequence discarded" }.into());
+                    self.save_status = Some(
+                        if assist { "Unsaved rule deleted" } else { "Unsaved sequence discarded" }
+                            .into(),
+                    );
                 } else {
                     self.delete_requested = true;
                     self.save_status = Some("Deleting option...".into());
@@ -787,10 +754,7 @@ impl MenuSelection {
         let user_choices = self
             .visible_choices(presets, slot)
             .into_iter()
-            .filter(|i| {
-                self.source(presets, slot, *i)
-                    .is_some_and(|s| s.builtin().is_none())
-            })
+            .filter(|i| self.source(presets, slot, *i).is_some_and(|s| s.builtin().is_none()))
             .count();
         if user_choices > slot.max_choices() {
             return Some(format!(
@@ -815,9 +779,7 @@ impl MenuSelection {
             let id = format!("{prefix}_{serial}");
             let taken = options.iter().any(|c| c.id == id)
                 || self.catalog.as_ref().is_some_and(|c| {
-                    c.drafts
-                        .range((slot_key, 0)..(slot_key + 1, 0))
-                        .any(|(_, d)| d.id == id)
+                    c.drafts.range((slot_key, 0)..(slot_key + 1, 0)).any(|(_, d)| d.id == id)
                 });
             if !taken {
                 return (id, serial);
@@ -855,26 +817,14 @@ impl MenuSelection {
             sequence = editor::RecipeEditor::custom();
         }
         let name = if copy {
-            let base: String = current
-                .name
-                .chars()
-                .filter(|c| c.is_ascii())
-                .take(55)
-                .collect();
+            let base: String = current.name.chars().filter(|c| c.is_ascii()).take(55).collect();
             format!("{base} copy")
         } else {
             format!("{} sequence {}", Self::QUICK_ROWS[slot as usize].label(), serial + 1)
         };
         self.catalog_mut().drafts.insert(
             (slot as usize, next),
-            catalog::Draft {
-                id,
-                name,
-                sequence,
-                new: true,
-                dirty: true,
-                ..Default::default()
-            },
+            catalog::Draft { id, name, sequence, new: true, dirty: true, ..Default::default() },
         );
         self.choices[slot as usize] = next;
         self.bump_recipes();

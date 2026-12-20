@@ -1,11 +1,8 @@
 //! Intercept approaches and maintain tip range with supported walk inputs.
 use crate::shared::observations::trajectory::Motion;
-use crate::fighters::native_states::situation;
-use crate::fighters::native_states::status;
+use crate::fighters::native_states::{situation, status};
 use crate::shared::native_input::MAPPER_A;
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {

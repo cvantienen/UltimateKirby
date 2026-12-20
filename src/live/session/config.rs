@@ -1,8 +1,5 @@
 //! Startup-only split TOML configuration. Missing fighter files leave empty menus;
 //! there is no combined-file or compiled response fallback.
-//! Technical: Loads and validates startup configuration and the SD-card sequence
-//! catalog before the live hooks are installed.
-//! Plain English: This module reads the user's settings and sequence choices at startup.
 //!
 //! Configuration comes only from `configs.toml`'s `[settings]` section.
 //! An absent section and omitted keys use `LiveConfig`'s Rust defaults. Missing
@@ -23,7 +20,7 @@ use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 
 /// SD-card path for the optional sequence catalog.
-const CONFIG_PATH: &str = kirby_assist_core::central_config::CONFIG_PATH;
+const CONFIG_PATH: &str = kirby_assist_core::config::document::CONFIG_PATH;
 const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
 /// Type alias for the loaded configuration, including the live config, fighter profiles, and sequence library.
@@ -74,7 +71,7 @@ fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
     let source = read_optional_text(CONFIG_PATH);
     let mut bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
     let parsed = source.and_then(|source| {
-        kirby_assist_core::central_config::parse_for_startup(source.as_deref().unwrap_or_default())
+        kirby_assist_core::config::document::parse_for_startup(source.as_deref().unwrap_or_default())
     });
     let (config, mut catalog) = match parsed {
         Ok((config, catalog, warnings)) => {

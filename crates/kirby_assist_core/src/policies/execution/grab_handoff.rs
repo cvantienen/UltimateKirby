@@ -1,16 +1,10 @@
 //! Mapper receipt shared by ledge/button tapes, automatic responses and manual
 //! Catch. Never turn a delivered Grab into a competing Special/throw packet.
-use crate::shared::controller::action_owner::native_grab_active;
-use crate::shared::controller::action_owner::Intent;
-use crate::shared::controller::action_owner::Owner;
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::controller::action_owner::{native_grab_active, Intent, Owner};
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use crate::policies::ledge_trap::sequence_interrupted;
 use crate::shared::timing::NativeAttempt;
-use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
-use crate::shared::native_input::MAPPER_ZR;
-/// Runtime Smash data carried by `GrabHandoff`.
+use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, MAPPER_ZR};
 #[derive(Default)]
 pub struct GrabHandoff {
     pending: bool,
@@ -33,7 +27,6 @@ fn receipt_ends(status: i32, situation: i32) -> bool {
         || sequence_interrupted(status)
 }
 impl GrabHandoff {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             pending: false,
@@ -231,7 +224,7 @@ impl GrabHandoff {
         self.previous_request = requested_grab;
         self.previous_catch = native_catch;
         if self.pending {
-            self.delivery.mapped(tick);
+            self.delivery.record_poll(tick);
             if (requested_grab || native_catch) && self.last_packet != Some(tick) {
                 self.packets = self.packets.saturating_add(1);
                 self.last_packet = Some(tick);

@@ -1,12 +1,8 @@
 //! File configuration over the existing grab/backup admission and delivery paths.
 use super::*;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
-use crate::shared::native_input::MAPPER_B;
-use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
-use crate::shared::native_input::MAPPER_ZR;
-use crate::sequence_config::Action;
-use crate::sequence_config::Sequence;
+use crate::shared::observations::gameplay::{GameplayContext, Opponent};
+use crate::shared::native_input::{MAPPER_B, SEQUENCE_GRAB_BUTTONS, MAPPER_ZR};
+use crate::sequence_config::{Action, Sequence};
 use crate::config::settings::AssistSettings;
 
 /// Optional file-authored shield-grab and backup responses for one fighter.
@@ -19,7 +15,6 @@ pub struct AutomaticConfig<'a> {
     pub shield_grab: Option<&'a Sequence>,
     pub backup: Option<&'a Sequence>,
 }
-/// Runtime Smash data carried by `AutomaticLimits`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutomaticLimits {
     pub close: f32,
@@ -53,7 +48,6 @@ impl AutomaticConfig<'_> {
         }
     }
 }
-/// Checks whether literal input.
 fn literal_input(action: &Action, buttons: u32, stick: [f32; 2], frames: u8) -> bool {
     match action {
         Action::Input {
@@ -77,7 +71,6 @@ fn literal_input(action: &Action, buttons: u32, stick: [f32; 2], frames: u8) -> 
         _ => false,
     }
 }
-/// Gets backup timing if it is available.
 fn backup_timing(s: &Sequence) -> Option<simple::Timing> {
     if s.start_delay != 0 || s.timeout < 24 {
         return None;

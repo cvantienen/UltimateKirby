@@ -116,7 +116,6 @@ pub mod combat_assist {
                 None
             }
         }
-        /// Updates the toggle state from the current button sample and match state.
         pub fn sample(
             &mut self,
             enabled: bool,

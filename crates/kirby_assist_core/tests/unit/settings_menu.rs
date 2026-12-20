@@ -1317,3 +1317,13 @@ fn page_bar_opens_every_destination_and_back_preserves_draft() {
     assert!(m.recipe_editing && m.dropdown_title().is_none());
     assert_eq!(row, m.row);
 }
+
+#[test]
+fn every_recipe_row_matches_its_menu_and_saved_slot() {
+    for (index, slot) in PresetSlot::ALL.into_iter().enumerate() {
+        let row = MenuSelection::QUICK_ROWS[index];
+        assert_eq!(row.slot(), Some(slot));
+        assert_eq!(row.label(), slot.label());
+        assert_eq!(PresetSlot::from_token(slot.token()), Some(slot));
+    }
+}

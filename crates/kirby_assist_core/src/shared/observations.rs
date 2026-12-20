@@ -172,7 +172,6 @@ pub mod observation {
         discovered: Option<i64>,
     }
     impl ObservationSetup {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
             Self { discovered: None }
         }
@@ -195,7 +194,6 @@ pub mod observation {
     /// and later frames always get new collision queries.
     type GroundSupportCache = Option<(u32, [f32; 2], f32, [bool; 2])>;
 
-    /// Runtime Smash data carried by `GroundSupportSnapshot`.
     #[derive(Default)]
     pub struct GroundSupportSnapshot {
         // `Cell` lets this synchronous snapshot cache copied results through a
@@ -272,22 +270,18 @@ pub mod observation {
     pub enum Fact {
         /// Presence or failure of a native air-parameter pair.
         AirPhysics(Option<super::gameplay::AirPhysics>),
-        /// `Int` option in the `Fact` Smash policy state.
         Int(
             /// Carries the observed int fact value in `Fact`.
             i32,
         ),
-        /// `Motion` option in the `Fact` Smash policy state.
         Motion(
             /// Carries the observed motion fact value in `Fact`.
             u64,
         ),
-        /// `Float` option in the `Fact` Smash policy state.
         Float(
             /// Carries the observed float fact value in `Fact`.
             f32,
         ),
-        /// `Bool` option in the `Fact` Smash policy state.
         Bool(
             /// Carries the observed bool fact value in `Fact`.
             bool,
@@ -439,7 +433,6 @@ pub mod observation {
         value: Cell<Option<Option<[Option<u32>; N]>>>,
     }
     impl<const N: usize> Default for RosterSnapshot<N> {
-        /// Returns the default value for this type.
         fn default() -> Self {
             Self {
                 value: Cell::new(None),

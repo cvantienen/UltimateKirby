@@ -1,0 +1,770 @@
+state	id	role	fighters	description
+WAIT	0x00	shared	-	Fighter is standing in their neutral idle state.
+WALK	0x01	shared	-	Fighter is walking.
+WALK_BRAKE	0x02	shared	-	Fighter is decelerating after walking.
+DASH	0x03	shared	-	Fighter is in the initial dash.
+RUN	0x04	shared	-	Fighter is running.
+RUN_BRAKE	0x05	shared	-	Fighter is decelerating after a run.
+TURN	0x06	shared	-	Fighter is turning around while grounded.
+TURN_DASH	0x07	shared	-	Fighter is reversing direction with an initial dash.
+TURN_RUN	0x08	shared	-	Fighter is turning around while running.
+TURN_RUN_BRAKE	0x09	shared	-	Fighter is braking after turning during a run.
+JUMP_SQUAT	0x0a	shared	-	Fighter is in jumpsquat before leaving the ground.
+JUMP	0x0b	shared	-	Fighter is airborne from a ground jump.
+JUMP_AERIAL	0x0c	shared	-	Fighter is airborne from a midair jump.
+FALL	0x0e	shared	-	Fighter is in an ordinary airborne fall.
+FALL_AERIAL	0x0f	shared	-	Fighter is falling after a midair jump.
+FALL_SPECIAL	0x10	shared	-	Fighter is in special fall and usually cannot act.
+SQUAT	0x11	shared	-	Fighter is entering a crouch.
+SQUAT_WAIT	0x12	shared	-	Fighter is holding a crouch.
+SQUAT_F	0x13	shared	-	Fighter is leaving crouch while moving forward.
+SQUAT_B	0x14	shared	-	Fighter is leaving crouch while moving backward.
+SQUAT_RV	0x15	shared	-	Fighter is standing up from crouch.
+LANDING	0x16	shared	-	Fighter is in normal landing lag.
+LANDING_LIGHT	0x17	shared	-	Fighter is completing a light landing with little or no lag.
+LANDING_ATTACK_AIR	0x18	shared	-	Fighter is in an aerial attack's landing lag.
+LANDING_FALL_SPECIAL	0x19	shared	-	Fighter is landing from special fall.
+LANDING_DAMAGE_LIGHT	0x1a	shared	-	Fighter is lightly landing while in a damage reaction.
+GUARD_ON	0x1b	shared	-	Fighter is raising their shield.
+GUARD	0x1c	shared	-	Fighter is holding shield.
+GUARD_OFF	0x1d	shared	-	Fighter is dropping their shield.
+GUARD_DAMAGE	0x1e	shared	-	Fighter's shield has just been struck and is in shieldstun.
+ESCAPE	0x1f	shared	-	Fighter is performing a spot dodge.
+ESCAPE_F	0x20	shared	-	Fighter is rolling forward.
+ESCAPE_B	0x21	shared	-	Fighter is rolling backward.
+ESCAPE_AIR	0x22	shared	-	Fighter is performing a neutral air dodge.
+ESCAPE_AIR_SLIDE	0x23	shared	-	Fighter is performing a directional air dodge.
+REBOUND_STOP	0x24	shared	-	Fighter is frozen at the start of a rebound or grab-clank reaction.
+REBOUND	0x25	shared	-	Fighter is recoiling after a grab or tether rebounds.
+REBOUND_JUMP	0x26	shared	-	Fighter is leaving a rebound reaction with a jump.
+ATTACK	0x27	shared	-	Fighter is performing a neutral attack or jab.
+ATTACK_100	0x28	shared	-	Fighter is performing a rapid jab.
+ATTACK_DASH	0x29	shared	-	Fighter is performing a dash attack.
+ATTACK_S3	0x2a	shared	-	Fighter is performing a forward tilt.
+ATTACK_HI3	0x2b	shared	-	Fighter is performing an up tilt.
+ATTACK_LW3	0x2c	shared	-	Fighter is performing a down tilt.
+ATTACK_S4_START	0x2d	shared	-	Fighter is starting a forward smash.
+ATTACK_S4_HOLD	0x2e	shared	-	Fighter is charging a forward smash.
+ATTACK_S4	0x2f	shared	-	Fighter is releasing a forward smash.
+ATTACK_LW4_START	0x30	shared	-	Fighter is starting a down smash.
+ATTACK_LW4_HOLD	0x31	shared	-	Fighter is charging a down smash.
+ATTACK_LW4	0x32	shared	-	Fighter is releasing a down smash.
+ATTACK_HI4_START	0x33	shared	-	Fighter is starting an up smash.
+ATTACK_HI4_HOLD	0x34	shared	-	Fighter is charging an up smash.
+ATTACK_HI4	0x35	shared	-	Fighter is releasing an up smash.
+ATTACK_AIR	0x36	shared	-	Fighter is performing an aerial attack.
+CATCH	0x37	shared	-	Fighter is attempting a standing grab.
+CATCH_PULL	0x38	shared	-	Fighter is pulling in an opponent caught by a standing grab.
+CATCH_DASH	0x39	shared	-	Fighter is attempting a dash grab.
+CATCH_DASH_PULL	0x3a	shared	-	Fighter is pulling in an opponent caught by a dash grab.
+CATCH_TURN	0x3b	shared	-	Fighter is attempting a pivot grab.
+CATCH_WAIT	0x3c	shared	-	Fighter is holding a grabbed opponent.
+CATCH_ATTACK	0x3d	shared	-	Fighter is pummeling a grabbed opponent.
+CATCH_CUT	0x3e	shared	-	Fighter's grab has been released or broken.
+CATCH_JUMP	0x3f	shared	-	Fighter is jumping while maintaining a special capture.
+THROW	0x40	shared	-	Fighter is performing a throw.
+CAPTURE_PULLED	0x41	shared	-	Fighter is being pulled into an opponent's grab.
+CAPTURE_WAIT	0x42	shared	-	Fighter is being held by an opponent's grab.
+CAPTURE_DAMAGE	0x43	shared	-	Fighter is taking damage while captured, such as from a pummel.
+CAPTURE_CUT	0x44	shared	-	Fighter is being released from a grab.
+CAPTURE_JUMP	0x45	shared	-	Fighter is being carried through a jumping capture.
+THROWN	0x46	shared	-	Fighter is in the victim state of a throw.
+DAMAGE	0x47	shared	-	Fighter is in grounded hitstun.
+DAMAGE_AIR	0x48	shared	-	Fighter is in airborne hitstun without tumble.
+DAMAGE_FLY	0x49	shared	-	Fighter is launched into tumble.
+DAMAGE_FLY_ROLL	0x4a	shared	-	Fighter is launched in a rolling tumble animation.
+DAMAGE_FLY_METEOR	0x4b	shared	-	Fighter is launched downward by a meteor smash.
+DAMAGE_FLY_REFLECT_LR	0x4c	shared	-	Fighter has bounced from a wall after being launched.
+DAMAGE_FLY_REFLECT_U	0x4d	shared	-	Fighter has bounced from a ceiling after being launched.
+DAMAGE_FLY_REFLECT_D	0x4e	shared	-	Fighter has bounced from the ground after being launched.
+DAMAGE_FALL	0x4f	shared	-	Fighter is falling in tumble after hitstun.
+DOWN	0x50	shared	-	Fighter has just entered a knocked-down state.
+DOWN_SPOT	0x51	shared	-	Fighter is settling onto the floor after knockdown.
+DOWN_CONTINUE	0x52	shared	-	Fighter's knockdown animation is continuing.
+DOWN_WAIT	0x53	shared	-	Fighter is lying prone after being knocked down.
+DOWN_WAIT_CONTINUE	0x54	shared	-	Fighter remains in the prone wait state.
+DOWN_EAT	0x55	shared	-	Fighter is prone and interacting with nearby food.
+LAY_DOWN	0x56	shared	-	Fighter is lying face-up or face-down on the stage.
+DOWN_STAND	0x57	shared	-	Fighter is performing a neutral get-up.
+DOWN_STAND_FB	0x58	shared	-	Fighter is performing a get-up roll.
+DOWN_STAND_ATTACK	0x59	shared	-	Fighter is performing a get-up attack.
+DOWN_DAMAGE	0x5a	shared	-	Fighter is taking damage while downed.
+DOWN_REFLECT_LR	0x5b	shared	-	Fighter has bounced sideways while downed.
+SHIELD_BREAK_FLY	0x5c	shared	-	Fighter is launched upward by a shield break.
+SHIELD_BREAK_FALL	0x5d	shared	-	Fighter is falling after the shield-break launch.
+SHIELD_BREAK_DOWN	0x5e	shared	-	Fighter has landed after a shield break.
+FURAFURA_STAND	0x5f	shared	-	Fighter is entering the shield-break dizzy state.
+FURAFURA	0x60	shared	-	Fighter is stunned and wobbling after a shield break.
+FURAFURA_END	0x61	shared	-	Fighter is recovering from shield-break stun.
+DAMAGE_SONG_START	0x62	shared	-	Fighter is entering a sleep-inducing song reaction.
+DAMAGE_SONG	0x63	shared	-	Fighter is asleep from a song effect such as Sing.
+DAMAGE_SONG_FALL	0x64	shared	-	Fighter is falling while affected by a sleep-inducing song.
+DAMAGE_SONG_END	0x65	shared	-	Fighter is waking from a song-induced sleep.
+BIND	0x66	shared	-	Fighter is immobilized by a binding effect.
+PASSIVE	0x67	shared	-	Fighter is performing a neutral floor tech.
+PASSIVE_FB	0x68	shared	-	Fighter is performing a forward or backward tech roll.
+PASSIVE_WALL	0x69	shared	-	Fighter is teching against a wall.
+PASSIVE_WALL_JUMP	0x6a	shared	-	Fighter is wall-teching with a jump.
+PASSIVE_CEIL	0x6b	shared	-	Fighter is teching against a ceiling.
+STOP_WALL	0x6c	shared	-	Fighter has collided with a wall without teching.
+STOP_CEIL	0x6d	shared	-	Fighter has collided with a ceiling without teching.
+WALL_JUMP	0x6e	shared	-	Fighter is performing a wall jump.
+CLIFF_CATCH_MOVE	0x75	shared	-	Fighter is moving into position to grab a ledge.
+CLIFF_CATCH	0x76	shared	-	Fighter has just caught a ledge.
+CLIFF_WAIT	0x77	shared	-	Fighter is hanging from a ledge.
+CLIFF_ATTACK	0x78	shared	-	Fighter is performing a ledge attack.
+CLIFF_CLIMB	0x79	shared	-	Fighter is performing a neutral get-up from the ledge.
+CLIFF_ESCAPE	0x7a	shared	-	Fighter is rolling onto the stage from the ledge.
+CLIFF_JUMP1	0x7b	shared	-	Fighter is beginning a ledge jump.
+CLIFF_JUMP2	0x7c	shared	-	Fighter is in the airborne phase of a ledge jump.
+CLIFF_JUMP3	0x7d	shared	-	Fighter is finishing a ledge jump.
+OTTOTTO	0x7e	shared	-	Fighter is entering the teeter animation at a platform edge.
+OTTOTTO_WAIT	0x7f	shared	-	Fighter is teetering at a platform edge.
+SLIP	0x86	shared	-	Fighter has tripped and is falling down.
+SLIP_DAMAGE	0x87	shared	-	Fighter is taking damage during a trip.
+SLIP_WAIT	0x88	shared	-	Fighter is lying down after a trip.
+SWIM_DIVE	0xab	shared	-	Fighter is submerged or drowning in swimmable water.
+TREAD_DAMAGE	0xb9	shared	-	Fighter has been footstooled.
+TREAD_FALL	0xbc	shared	-	Fighter is falling after a footstool.
+CLUNG_GANON	0xbd	shared	-	Fighter is held by Ganondorf's command grab.
+SHOULDERED_DONKEY_THROWN	0xc7	shared	-	Fighter is being thrown from Donkey Kong's cargo carry.
+BURY	0xc8	shared	-	Fighter is buried in the ground.
+HAMMER_LANDING	0xdf	shared	-	Fighter is landing while wielding the Hammer item.
+ITEM_SHOOT_WALK_BRAKE_F	0x9d	shared	-	Fighter is braking a forward walk while firing a shooting item.
+DEAD	0xb5	shared	-	Fighter is KO'd and awaiting the next stock or result.
+REBIRTH	0xb6	shared	-	Fighter is on the respawn platform with temporary invincibility.
+CATCHED_GANON	0xbe	shared	-	Fighter is caught by Ganondorf's grounded Flame Choke.
+CATCHED_AIR_GANON	0xbf	shared	-	Fighter is caught by Ganondorf's aerial Flame Choke.
+CATCHED_AIR_FALL_GANON	0xc0	shared	-	Fighter is falling while held by aerial Flame Choke.
+CATCHED_AIR_END_GANON	0xc1	shared	-	Fighter is released at the end of aerial Flame Choke.
+ICE_JUMP	0xcc	shared	-	Fighter is breaking free from a frozen state.
+SWALLOWED	0xe6	shared	-	Fighter has been swallowed by Kirby or King Dedede.
+CAPTURE_DAMAGE_YOSHI	0xf7	shared	-	Fighter is trapped and taking damage inside Yoshi's egg.
+CATCHED_REFLET	0xfe	shared	-	Fighter is caught by Robin's Nosferatu.
+CAPTURE_MASTERHAND	0xff	shared	-	Fighter is captured by Master Hand.
+KILLER	0x100	shared	-	Fighter is being launched by a Bullet Bill transformation.
+GIMMICK_EATEN	0x102	shared	-	Fighter has been eaten by a stage gimmick.
+GENESIS_SHOOT_START	0x103	shared	-	Fighter is entering the launch sequence for the Genesis item.
+GENESIS_GET	0x106	shared	-	Fighter is being caught by the Genesis item's effect.
+DEMO	0x107	shared	-	Fighter is controlled by a scripted cinematic sequence.
+KASEY_WARP	0x110	shared	-	Fighter is being warped by a stage or scripted effect.
+LADDER_CATCH	0x111	shared	-	Fighter is grabbing onto a ladder.
+LADDER_END	0x115	shared	-	Fighter is leaving a ladder.
+CLIFF_ROBBED	0x116	shared	-	Fighter has lost the ledge because another fighter took it.
+METAKNIGHT_FINAL_DAMAGE_FALL	0x119	shared	-	Fighter is falling as a victim of Meta Knight's Final Smash.
+FINAL_VISUAL_ATTACK_OTHER	0x11f	shared	-	Fighter is a victim in another fighter's cinematic Final Smash.
+PSYCHOBREAK	0x147	shared	-	Fighter is caught in Mewtwo's Psystrike Final Smash.
+SAVING_DAMAGE	0x148	shared	-	Fighter is taking grounded damage in a scripted saving/cinematic sequence.
+SAVING_DAMAGE_FLY	0x149	shared	-	Fighter is launched during a scripted saving/cinematic sequence.
+RYU_FINAL_DAMAGE	0x14a	shared	-	Fighter is caught in Ryu's grounded Final Smash sequence.
+RYU_FINAL_DAMAGE_FLY	0x14b	shared	-	Fighter is launched by Ryu's Final Smash sequence.
+SAVING_DAMAGE_AIR	0x14c	shared	-	Fighter is taking airborne damage in a scripted saving/cinematic sequence.
+CLOUD_FINAL_DAMAGE_FLY	0x14d	shared	-	Fighter is launched as a victim of Cloud's Final Smash.
+RIDLEY_FINAL_TARGET_END	0x16e	shared	-	Fighter is leaving Ridley's Final Smash victim sequence.
+CATCHED_RIDLEY	0x171	shared	-	Fighter is caught by Ridley's Space Pirate Rush.
+STABBED_DAMAGE	0x174	shared	-	Fighter is pinned and taking damage from a stabbing capture.
+SWING_GAOGAEN_CATCHED	0x176	shared	-	Fighter is caught in Incineroar's Alolan Whip.
+CAPTURE_WAIT_OCTOPUS	0x18c	shared	-	Fighter is held by the Octopus transformation.
+SIMON_FINAL_TARGET_START	0x18f	shared	-	Fighter is entering Simon or Richter's Final Smash victim sequence.
+METAMON_OUT	0x196	shared	-	Fighter is leaving a Ditto-related transformation or scripted state.
+BOSS_DEAD	0x198	shared	-	Fighter is in a boss-style defeated state.
+BRAVE_FINAL_TARGET_END	0x1a2	shared	-	Fighter is leaving Hero's Final Smash victim sequence.
+DAMAGE_SLEEP_START	0x1a3	shared	-	Fighter is beginning a sleep reaction.
+SLEEP_END	0x1aa	shared	-	Fighter is waking from sleep.
+BUDDY_FINAL_TARGET_START	0x1ab	shared	-	Fighter is entering Banjo & Kazooie's Final Smash victim sequence.
+TANTAN_FINAL_TARGET_END	0x1ba	shared	-	Fighter is leaving Min Min's Final Smash victim sequence.
+GIMMICK_JUMP_BOARD	0x1bb	shared	-	Fighter is being launched by a stage jump board.
+DAMAGE_FLY_REFLECT_JUMP_BOARD	0x1bd	shared	-	Fighter is bouncing from a jump board while launched.
+CATCHED_PICKEL_TROLLEY	0x1be	shared	-	Fighter is trapped in Steve's minecart.
+EDGE_FINAL_TARGET_END	0x1d0	shared	-	Fighter is leaving Sephiroth's Final Smash victim sequence.
+TRAIL_REBOUND	0x1d1	shared	-	Fighter is recoiling from Sora's move-specific rebound.
+CAPTURE_TRAIL_KEYHOLE	0x1d2	shared	-	Fighter is captured in Sora's Keyhole Final Smash sequence.
+STANDBY	0x1d6	shared	-	Fighter is inactive and waiting outside ordinary gameplay.
+ENTRY	0x1d9	shared	-	Fighter is playing their match-entry animation.
+LOSE	0x1db	shared	-	Fighter is in a loss/result state.
+SPECIAL_N	0x1dc	shared	-	Fighter is performing a neutral special.
+SPECIAL_S	0x1dd	shared	-	Fighter is performing a side special.
+SPECIAL_HI	0x1de	shared	-	Fighter is performing an up special.
+SPECIAL_LW	0x1df	shared	-	Fighter is performing a down special.
+FINAL	0x1e0	shared	-	Fighter is performing a Final Smash.
+BAYONETTA_SPECIAL_HI_JUMP	0x1ed	recovery	BAYONETTA	Bayonetta's up special jump phase status.
+BAYONETTA_FINAL_START	0x1ee	inactive	BAYONETTA	Bayonetta's Final Smash startup status.
+BAYONETTA_FINAL_SCENE01	0x1ef	inactive	BAYONETTA	Bayonetta's Final Smash cinematic phase 1 status.
+BAYONETTA_FINAL_END	0x1f0	inactive	BAYONETTA	Bayonetta's Final Smash ending status.
+BAYONETTA_FINAL_END_AFTER	0x1f1	inactive	BAYONETTA	Bayonetta's Final Smash post-ending phase status.
+BRAVE_SPECIAL_HI_HOLD	0x1eb	recovery	HERO	Hero's up special charge hold status.
+BRAVE_SPECIAL_HI_JUMP	0x1ec	recovery	HERO	Hero's up special jump phase status.
+BRAVE_FINAL_READY	0x1fb	inactive	HERO	Hero's Final Smash ready phase status.
+BRAVE_FINAL_SCENE01	0x1fc	inactive	HERO	Hero's Final Smash cinematic phase 1 status.
+BRAVE_FINAL_END	0x1fd	inactive	HERO	Hero's Final Smash ending status.
+BUDDY_SPECIAL_HI_JUMP	0x1f2	recovery	BANJO_AND_KAZOOIE	Banjo & Kazooie's up special jump phase status.
+BUDDY_FINAL_READY	0x1f5	inactive	BANJO_AND_KAZOOIE	Banjo & Kazooie's Final Smash ready phase status.
+BUDDY_FINAL_SCENE01	0x1f6	inactive	BANJO_AND_KAZOOIE	Banjo & Kazooie's Final Smash cinematic phase 1 status.
+BUDDY_FINAL_SCENE02	0x1f7	inactive	BANJO_AND_KAZOOIE	Banjo & Kazooie's Final Smash cinematic phase 2 status.
+BUDDY_FINAL_SCENE03	0x1f8	inactive	BANJO_AND_KAZOOIE	Banjo & Kazooie's Final Smash cinematic phase 3 status.
+BUDDY_FINAL_SCENE04	0x1f9	inactive	BANJO_AND_KAZOOIE	Banjo & Kazooie's Final Smash cinematic phase 4 status.
+BUDDY_FINAL_END	0x1fa	inactive	BANJO_AND_KAZOOIE	Banjo & Kazooie's Final Smash ending status.
+CAPTAIN_SPECIAL_HI_CLING	0x1e3	recovery	CAPTAIN_FALCON	Captain Falcon's up special command-grab cling status.
+CAPTAIN_SPECIAL_HI_THROW	0x1e4	recovery	CAPTAIN_FALCON	Captain Falcon's up special command-grab throw status.
+CAPTAIN_FINAL_RIDE	0x1e7	inactive	CAPTAIN_FALCON	Captain Falcon's Final Smash ride status.
+CAPTAIN_FINAL_SCENE01	0x1e8	inactive	CAPTAIN_FALCON	Captain Falcon's Final Smash cinematic phase 1 status.
+CAPTAIN_FINAL_SCENE02	0x1e9	inactive	CAPTAIN_FALCON	Captain Falcon's Final Smash cinematic phase 2 status.
+CAPTAIN_FINAL_SCENE03	0x1ea	inactive	CAPTAIN_FALCON	Captain Falcon's Final Smash cinematic phase 3 status.
+CAPTAIN_FINAL_END	0x1eb	inactive	CAPTAIN_FALCON	Captain Falcon's Final Smash ending status.
+CLOUD_SPECIAL_HI2	0x1e3	recovery	CLOUD	Cloud's up special variant 2 status.
+CLOUD_SPECIAL_HI2_FALL	0x1e4	recovery	CLOUD	Cloud's up special variant 2 fall phase status.
+CLOUD_SPECIAL_HI2_LANDING	0x1e5	recovery	CLOUD	Cloud's up special variant 2 landing phase status.
+CLOUD_FINAL_DASH	0x1e8	inactive	CLOUD	Cloud's Final Smash dash phase status.
+CLOUD_FINAL_DASH_END	0x1e9	inactive	CLOUD	Cloud's Final Smash dash ending status.
+CLOUD_FINAL_HIT	0x1ea	inactive	CLOUD	Cloud's Final Smash hit phase status.
+CLOUD_FINAL_MOVE	0x1eb	inactive	CLOUD	Cloud's Final Smash movement phase status.
+CLOUD_FINAL_ATTACK	0x1ec	inactive	CLOUD	Cloud's Final Smash attack phase status.
+CLOUD_FINAL_FALL	0x1ed	inactive	CLOUD	Cloud's Final Smash fall phase status.
+CLOUD_FINAL_END	0x1ee	inactive	CLOUD	Cloud's Final Smash ending status.
+CLOUD_FINAL2	0x1ef	inactive	CLOUD	Cloud's second Final Smash status.
+CLOUD_FINAL2_DASH	0x1f0	inactive	CLOUD	Cloud's second Final Smash dash phase status.
+CLOUD_FINAL2_DASH_END	0x1f1	inactive	CLOUD	Cloud's second Final Smash dash ending status.
+CLOUD_FINAL2_HIT	0x1f2	inactive	CLOUD	Cloud's second Final Smash hit phase status.
+CLOUD_FINAL2_MOVE	0x1f3	inactive	CLOUD	Cloud's second Final Smash movement phase status.
+CLOUD_FINAL2_ATTACK	0x1f4	inactive	CLOUD	Cloud's second Final Smash attack phase status.
+CLOUD_FINAL2_FALL	0x1f5	inactive	CLOUD	Cloud's second Final Smash fall phase status.
+CLOUD_FINAL2_END	0x1f6	inactive	CLOUD	Cloud's second Final Smash ending status.
+DEDEDE_SPECIAL_HI_JUMP	0x1f6	recovery	KING_DEDEDE	King Dedede's up special jump phase status.
+DEDEDE_SPECIAL_HI_LANDING	0x1f7	recovery	KING_DEDEDE	King Dedede's up special landing phase status.
+DEDEDE_SPECIAL_HI_HIT	0x1f8	recovery	KING_DEDEDE	King Dedede's up special hit phase status.
+DEDEDE_SPECIAL_HI_FAILURE	0x1f9	recovery	KING_DEDEDE	King Dedede's up special failed recovery status.
+DEDEDE_SPECIAL_HI_TURN	0x1fa	recovery	KING_DEDEDE	King Dedede's up special turnaround phase status.
+DEDEDE_FINAL_READY	0x204	inactive	KING_DEDEDE	King Dedede's Final Smash ready phase status.
+DEDEDE_FINAL_SCENE01	0x205	inactive	KING_DEDEDE	King Dedede's Final Smash cinematic phase 1 status.
+DEDEDE_FINAL_SCENE02	0x206	inactive	KING_DEDEDE	King Dedede's Final Smash cinematic phase 2 status.
+DEDEDE_FINAL_SCENE03	0x207	inactive	KING_DEDEDE	King Dedede's Final Smash cinematic phase 3 status.
+DEDEDE_FINAL_END	0x208	inactive	KING_DEDEDE	King Dedede's Final Smash ending status.
+DEMON_SPECIAL_HI_RISE	0x20b	recovery	KAZUYA	Kazuya's up special rising phase status.
+DEMON_SPECIAL_HI_FALL	0x20c	recovery	KAZUYA	Kazuya's up special fall phase status.
+DEMON_FINAL_READY	0x210	inactive	KAZUYA	Kazuya's Final Smash ready phase status.
+DEMON_FINAL_SCENE01	0x211	inactive	KAZUYA	Kazuya's Final Smash cinematic phase 1 status.
+DEMON_FINAL_END	0x212	inactive	KAZUYA	Kazuya's Final Smash ending status.
+DIDDY_SPECIAL_S_DAMAGE_FALL	0x1ef	forced	DIDDY_KONG	Diddy Kong's side special damage fall status.
+DIDDY_SPECIAL_HI_CHARGE	0x1f0	recovery	DIDDY_KONG	Diddy Kong's up special charge phase status.
+DIDDY_SPECIAL_HI_CHARGE_DAMAGE	0x1f1	forced	DIDDY_KONG	Diddy Kong's up special charge damage reaction status.
+DIDDY_SPECIAL_HI_UPPER	0x1f2	recovery	DIDDY_KONG	Diddy Kong's up special upper status.
+DIDDY_SPECIAL_HI_UPPER_DAMAGE	0x1f3	forced	DIDDY_KONG	Diddy Kong's up special Rocketbarrel damage reaction status.
+DIDDY_SPECIAL_HI_HIT_CEIL	0x1f4	recovery	DIDDY_KONG	Diddy Kong's up special hit phase ceiling collision status.
+DIDDY_SPECIAL_HI_FALL_ROLL	0x1f5	recovery	DIDDY_KONG	Diddy Kong's up special rolling fall status.
+DIDDY_FINAL_START	0x1f7	inactive	DIDDY_KONG	Diddy Kong's Final Smash startup status.
+DIDDY_FINAL_WAIT_FLY	0x1f8	inactive	DIDDY_KONG	Diddy Kong's Final Smash wait phase flight phase status.
+DIDDY_FINAL_FLY	0x1f9	inactive	DIDDY_KONG	Diddy Kong's Final Smash flight phase status.
+DIDDY_FINAL_READY_CHARGE	0x1fa	inactive	DIDDY_KONG	Diddy Kong's Final Smash ready phase charge phase status.
+DIDDY_FINAL_CHARGE	0x1fb	inactive	DIDDY_KONG	Diddy Kong's Final Smash charge phase status.
+DIDDY_FINAL_FINISH_ATTACK	0x1fc	inactive	DIDDY_KONG	Diddy Kong's Final Smash finisher attack phase status.
+DIDDY_FINAL_READY_END	0x1fd	inactive	DIDDY_KONG	Diddy Kong's Final Smash ready phase ending status.
+DIDDY_FINAL_END	0x1fe	inactive	DIDDY_KONG	Diddy Kong's Final Smash ending status.
+DOLLY_SPECIAL_HI_JUMP	0x1f2	recovery	TERRY	Terry's up special jump phase status.
+DOLLY_SPECIAL_HI_FALL	0x1f3	recovery	TERRY	Terry's up special fall phase status.
+DOLLY_SPECIAL_HI_LANDING	0x1f4	recovery	TERRY	Terry's up special landing phase status.
+DOLLY_SPECIAL_HI_COMMAND	0x1f5	recovery	TERRY	Terry's up special command status.
+DOLLY_FINAL_READY	0x1fc	inactive	TERRY	Terry's Final Smash ready phase status.
+DOLLY_FINAL_SCENE01	0x1fd	inactive	TERRY	Terry's Final Smash cinematic phase 1 status.
+DOLLY_FINAL_SCENE02	0x1fe	inactive	TERRY	Terry's Final Smash cinematic phase 2 status.
+DOLLY_FINAL_SCENE03	0x1ff	inactive	TERRY	Terry's Final Smash cinematic phase 3 status.
+DOLLY_FINAL_SCENE04	0x200	inactive	TERRY	Terry's Final Smash cinematic phase 4 status.
+DOLLY_FINAL_SCENE05	0x201	inactive	TERRY	Terry's Final Smash cinematic phase 5 status.
+DOLLY_FINAL_END	0x202	inactive	TERRY	Terry's Final Smash ending status.
+DONKEY_FINAL_ATTACK	0x200	inactive	DONKEY_KONG	Donkey Kong's Final Smash attack phase status.
+DONKEY_FINAL_END	0x201	inactive	DONKEY_KONG	Donkey Kong's Final Smash ending status.
+DUCKHUNT_SPECIAL_HI_FLY	0x1e1	recovery	DUCK_HUNT	Duck Hunt's up special flight phase status.
+DUCKHUNT_SPECIAL_HI_END	0x1e2	recovery	DUCK_HUNT	Duck Hunt's up special ending status.
+DUCKHUNT_FINAL_READY	0x1e4	inactive	DUCK_HUNT	Duck Hunt's Final Smash ready phase status.
+DUCKHUNT_FINAL_SCENE01	0x1e5	inactive	DUCK_HUNT	Duck Hunt's Final Smash cinematic phase 1 status.
+DUCKHUNT_FINAL_SCENE02	0x1e6	inactive	DUCK_HUNT	Duck Hunt's Final Smash cinematic phase 2 status.
+DUCKHUNT_FINAL_SCENE03	0x1e7	inactive	DUCK_HUNT	Duck Hunt's Final Smash cinematic phase 3 status.
+DUCKHUNT_FINAL_SCENE04	0x1e8	inactive	DUCK_HUNT	Duck Hunt's Final Smash cinematic phase 4 status.
+DUCKHUNT_FINAL_SCENE05	0x1e9	inactive	DUCK_HUNT	Duck Hunt's Final Smash cinematic phase 5 status.
+DUCKHUNT_FINAL_END	0x1ea	inactive	DUCK_HUNT	Duck Hunt's Final Smash ending status.
+EDGE_SPECIAL_HI_RUSH	0x1ea	recovery	SEPHIROTH	Sephiroth's up special rush phase status.
+EDGE_SPECIAL_HI_CHARGED_RUSH	0x1eb	recovery	SEPHIROTH	Sephiroth's up special fully charged rush status.
+EDGE_SPECIAL_HI_LANDING	0x1ec	recovery	SEPHIROTH	Sephiroth's up special landing phase status.
+EDGE_SPECIAL_HI_END	0x1ed	recovery	SEPHIROTH	Sephiroth's up special ending status.
+EDGE_FINAL_READY	0x1f0	inactive	SEPHIROTH	Sephiroth's Final Smash ready phase status.
+EDGE_FINAL_SCENE01	0x1f1	inactive	SEPHIROTH	Sephiroth's Final Smash cinematic phase 1 status.
+EDGE_FINAL_END	0x1f2	inactive	SEPHIROTH	Sephiroth's Final Smash ending status.
+EFLAME_SPECIAL_LW_STANDBY	0x1e1	inactive	PYRA	Pyra's down special inactive standby status.
+EFLAME_SPECIAL_LW_OUT	0x1e2	forced	PYRA	Pyra's down special swap-out phase status.
+EFLAME_FINAL_READY	0x1e3	inactive	PYRA	Pyra's Final Smash ready phase status.
+EFLAME_FINAL_SCENE01	0x1e4	inactive	PYRA	Pyra's Final Smash cinematic phase 1 status.
+EFLAME_FINAL_SCENE02	0x1e5	inactive	PYRA	Pyra's Final Smash cinematic phase 2 status.
+EFLAME_FINAL_END	0x1e6	inactive	PYRA	Pyra's Final Smash ending status.
+EFLAME_SPECIAL_HI_JUMP	0x1eb	recovery	PYRA	Pyra's up special jump phase status.
+EFLAME_SPECIAL_HI_LOOP	0x1ec	recovery	PYRA	Pyra's up special looping phase status.
+EFLAME_SPECIAL_HI_END	0x1ed	recovery	PYRA	Pyra's up special ending status.
+ELIGHT_SPECIAL_LW_STANDBY	0x1e1	inactive	MYTHRA	Mythra's down special inactive standby status.
+ELIGHT_SPECIAL_LW_OUT	0x1e2	forced	MYTHRA	Mythra's down special swap-out phase status.
+ELIGHT_FINAL_READY	0x1e3	inactive	MYTHRA	Mythra's Final Smash ready phase status.
+ELIGHT_FINAL_SCENE01	0x1e4	inactive	MYTHRA	Mythra's Final Smash cinematic phase 1 status.
+ELIGHT_FINAL_SCENE02	0x1e5	inactive	MYTHRA	Mythra's Final Smash cinematic phase 2 status.
+ELIGHT_FINAL_END	0x1e6	inactive	MYTHRA	Mythra's Final Smash ending status.
+ELIGHT_SPECIAL_HI_JUMP	0x1eb	recovery	MYTHRA	Mythra's up special jump phase status.
+ELIGHT_SPECIAL_HI_ATTACK1	0x1ec	recovery	MYTHRA	Mythra's up special attack1 status.
+ELIGHT_SPECIAL_HI_ATTACK2	0x1ed	recovery	MYTHRA	Mythra's up special attack2 status.
+ELIGHT_SPECIAL_HI_FINISH	0x1ee	recovery	MYTHRA	Mythra's up special finisher status.
+ELIGHT_FINAL_SCENE03	0x1ef	inactive	MYTHRA	Mythra's Final Smash cinematic phase 3 status.
+ELIGHT_FINAL_SCENE04	0x1f0	inactive	MYTHRA	Mythra's Final Smash cinematic phase 4 status.
+FALCO_SPECIAL_HI_RUSH	0x1e2	recovery	FALCO	Falco's up special rush phase status.
+FALCO_SPECIAL_HI_RUSH_END	0x1e3	recovery	FALCO	Falco's up special rush ending status.
+FALCO_SPECIAL_HI_BOUND	0x1e4	recovery	FALCO	Falco's up special bounce phase status.
+FALCO_FINAL_READY	0x1e5	inactive	FALCO	Falco's Final Smash ready phase status.
+FALCO_FINAL_SCENE01	0x1e6	inactive	FALCO	Falco's Final Smash cinematic phase 1 status.
+FALCO_FINAL_END	0x1e7	inactive	FALCO	Falco's Final Smash ending status.
+FOX_SPECIAL_HI_RUSH	0x1e1	recovery	FOX	Fox's up special rush phase status.
+FOX_SPECIAL_HI_RUSH_END	0x1e2	recovery	FOX	Fox's up special rush ending status.
+FOX_SPECIAL_HI_BOUND	0x1e3	recovery	FOX	Fox's up special bounce phase status.
+FOX_FINAL_READY	0x1e7	inactive	FOX	Fox's Final Smash ready phase status.
+FOX_FINAL_SCENE01	0x1e8	inactive	FOX	Fox's Final Smash cinematic phase 1 status.
+FOX_FINAL_END	0x1e9	inactive	FOX	Fox's Final Smash ending status.
+GAMEWATCH_SPECIAL_HI_FALL	0x1e1	recovery	MR_GAME_AND_WATCH	Mr. Game & Watch's up special fall phase status.
+GAMEWATCH_SPECIAL_HI_CLOSE	0x1e2	recovery	MR_GAME_AND_WATCH	Mr. Game & Watch's up special close status.
+GAMEWATCH_SPECIAL_LW_WAIT_START	0x1e3	constant	-	Mr. Game & Watch's down special wait startup status.
+GAMEWATCH_SPECIAL_LW_WAIT	0x1e4	constant	-	Mr. Game & Watch's down special wait phase status.
+GAMEWATCH_SPECIAL_LW_CATCH	0x1e5	constant	-	Mr. Game & Watch's down special capture phase status.
+GAMEWATCH_SPECIAL_LW_REFLECT	0x1e6	constant	-	Mr. Game & Watch's down special reflect phase status.
+GAMEWATCH_SPECIAL_LW_SHOOT	0x1e7	constant	-	Mr. Game & Watch's down special release phase status.
+GAMEWATCH_SPECIAL_LW_END	0x1e8	constant	-	Mr. Game & Watch's down special ending status.
+GAMEWATCH_FINAL_WAIT	0x1e9	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash wait phase status.
+GAMEWATCH_FINAL_WALK	0x1ea	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash walk phase status.
+GAMEWATCH_FINAL_DASH	0x1eb	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash dash phase status.
+GAMEWATCH_FINAL_RUN	0x1ec	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash run phase status.
+GAMEWATCH_FINAL_RUN_BRAKE	0x1ed	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash run phase brake status.
+GAMEWATCH_FINAL_TURN	0x1ee	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash turnaround phase status.
+GAMEWATCH_FINAL_TURN_DASH	0x1ef	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash turn-dash phase status.
+GAMEWATCH_FINAL_TURN_RUN	0x1f0	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash turn-run phase status.
+GAMEWATCH_FINAL_JUMP_SQUAT	0x1f1	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash jumpsquat status.
+GAMEWATCH_FINAL_JUMP	0x1f2	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash jump phase status.
+GAMEWATCH_FINAL_JUMP_AERIAL	0x1f3	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash midair jump status.
+GAMEWATCH_FINAL_FALL	0x1f4	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash fall phase status.
+GAMEWATCH_FINAL_FALL_AERIAL	0x1f5	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash aerial fall status.
+GAMEWATCH_FINAL_PASS	0x1f6	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash platform pass-through status.
+GAMEWATCH_FINAL_LANDING	0x1f7	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash landing phase status.
+GAMEWATCH_FINAL_LANDING_LIGHT	0x1f8	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash landing phase light status.
+GAMEWATCH_FINAL_SWIM_DIVE	0x1f9	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim dive status.
+GAMEWATCH_FINAL_SWIM_RISE	0x1fa	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim rising phase status.
+GAMEWATCH_FINAL_SWIM_WAIT	0x1fb	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim wait phase status.
+GAMEWATCH_FINAL_SWIM_WALK	0x1fc	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim walk phase status.
+GAMEWATCH_FINAL_SWIM_DASH	0x1fd	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim dash phase status.
+GAMEWATCH_FINAL_SWIM_RUN	0x1fe	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim run phase status.
+GAMEWATCH_FINAL_SWIM_RUN_BRAKE	0x1ff	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim braking status.
+GAMEWATCH_FINAL_SWIM_TURN	0x200	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim turnaround phase status.
+GAMEWATCH_FINAL_SWIM_TURN_DASH	0x201	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim turn-dash status.
+GAMEWATCH_FINAL_SWIM_TURN_RUN	0x202	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim turn-run status.
+GAMEWATCH_FINAL_SWIM_JUMP_SQUAT	0x203	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash swim jumpsquat status.
+GAMEWATCH_FINAL_END	0x204	inactive	MR_GAME_AND_WATCH	Mr. Game & Watch's Final Smash ending status.
+GANON_SPECIAL_S_CATCH	0x1e2	constant	-	Ganondorf's side special capture phase status.
+GANON_SPECIAL_AIR_S_CATCH	0x1e3	constant	-	Ganondorf's aerial side special capture phase status.
+GANON_SPECIAL_HI_CLING	0x1e6	recovery	GANONDORF	Ganondorf's up special command-grab cling status.
+GANON_SPECIAL_HI_THROW	0x1e7	recovery	GANONDORF	Ganondorf's up special command-grab throw status.
+GANON_FINAL_ATTACK	0x1ea	inactive	GANONDORF	Ganondorf's Final Smash attack phase status.
+GANON_FINAL_END	0x1eb	inactive	GANONDORF	Ganondorf's Final Smash ending status.
+GAOGAEN_SPECIAL_HI_TURN	0x1e6	recovery	INCINEROAR	Incineroar's up special turnaround phase status.
+GAOGAEN_SPECIAL_HI_FALL	0x1e7	recovery	INCINEROAR	Incineroar's up special fall phase status.
+GAOGAEN_SPECIAL_HI_LOOP	0x1e8	recovery	INCINEROAR	Incineroar's up special looping phase status.
+GAOGAEN_SPECIAL_HI_END	0x1e9	recovery	INCINEROAR	Incineroar's up special ending status.
+GAOGAEN_SPECIAL_HI_BOUND	0x1ea	recovery	INCINEROAR	Incineroar's up special bounce phase status.
+GAOGAEN_FINAL_DASH	0x1ed	inactive	INCINEROAR	Incineroar's Final Smash dash phase status.
+GAOGAEN_FINAL_DASH_END	0x1ee	inactive	INCINEROAR	Incineroar's Final Smash dash ending status.
+GAOGAEN_FINAL_READY	0x1ef	inactive	INCINEROAR	Incineroar's Final Smash ready phase status.
+GAOGAEN_FINAL_SCENE01	0x1f0	inactive	INCINEROAR	Incineroar's Final Smash cinematic phase 1 status.
+GAOGAEN_FINAL_SCENE02	0x1f1	inactive	INCINEROAR	Incineroar's Final Smash cinematic phase 2 status.
+GAOGAEN_FINAL_SCENE03	0x1f2	inactive	INCINEROAR	Incineroar's Final Smash cinematic phase 3 status.
+GAOGAEN_FINAL_END	0x1f3	inactive	INCINEROAR	Incineroar's Final Smash ending status.
+GEKKOUGA_SPECIAL_HI_LOOP	0x1e7	recovery	GRENINJA	Greninja's up special looping phase status.
+GEKKOUGA_SPECIAL_HI_WALL_DAMAGE	0x1e8	forced	GRENINJA	Greninja's up special wall-impact damage reaction status.
+GEKKOUGA_SPECIAL_HI_END	0x1e9	recovery	GRENINJA	Greninja's up special ending status.
+GEKKOUGA_FINAL_WAIT	0x1ef	inactive	GRENINJA	Greninja's Final Smash wait phase status.
+GEKKOUGA_FINAL_END	0x1f0	inactive	GRENINJA	Greninja's Final Smash ending status.
+IKE_SPECIAL_HI_2	0x1e9	recovery	IKE	Ike's up special phase 2 status.
+IKE_SPECIAL_HI_3	0x1ea	recovery	IKE	Ike's up special phase 3 status.
+IKE_SPECIAL_HI_4	0x1eb	recovery	IKE	Ike's up special phase 4 status.
+IKE_FINAL_HIT	0x1ed	inactive	IKE	Ike's Final Smash hit phase status.
+IKE_FINAL_MOVE	0x1ee	inactive	IKE	Ike's Final Smash movement phase status.
+IKE_FINAL_ATTACK	0x1ef	inactive	IKE	Ike's Final Smash attack phase status.
+IKE_FINAL_FALL	0x1f0	inactive	IKE	Ike's Final Smash fall phase status.
+IKE_FINAL_END	0x1f1	inactive	IKE	Ike's Final Smash ending status.
+INKLING_SPECIAL_HI_JUMP	0x1eb	recovery	INKLING	Inkling's up special jump phase status.
+INKLING_SPECIAL_HI_ROT	0x1ec	recovery	INKLING	Inkling's up special rotation phase status.
+INKLING_SPECIAL_HI_STOP_CEIL	0x1ed	recovery	INKLING	Inkling's up special ceiling collision status.
+INKLING_SPECIAL_HI_FALL	0x1ee	recovery	INKLING	Inkling's up special fall phase status.
+JACK_SPECIAL_HI_PULL	0x1ef	recovery	JOKER	Joker's up special pull status.
+JACK_SPECIAL_HI_PICKUP	0x1f0	recovery	JOKER	Joker's up special pickup status.
+JACK_SPECIAL_HI_THROW	0x1f1	recovery	JOKER	Joker's up special command-grab throw status.
+JACK_SPECIAL_HI_CUT	0x1f2	recovery	JOKER	Joker's up special cut status.
+JACK_SPECIAL_HI2_RUSH	0x1f3	recovery	JOKER	Joker's up special variant 2 rush phase status.
+JACK_SPECIAL_HI2_END	0x1f4	recovery	JOKER	Joker's up special variant 2 ending status.
+JACK_FINAL_TURN_DASH	0x1f6	inactive	JOKER	Joker's Final Smash turn-dash phase status.
+JACK_FINAL_DASH_END	0x1f7	inactive	JOKER	Joker's Final Smash dash ending status.
+JACK_FINAL_READY	0x1f8	inactive	JOKER	Joker's Final Smash ready phase status.
+JACK_FINAL_SCENE01	0x1f9	inactive	JOKER	Joker's Final Smash cinematic phase 1 status.
+JACK_FINAL_SCENE02	0x1fa	inactive	JOKER	Joker's Final Smash cinematic phase 2 status.
+JACK_FINAL_END	0x1fb	inactive	JOKER	Joker's Final Smash ending status.
+KAMUI_FINAL_READY	0x1ef	inactive	CORRIN	Corrin's Final Smash ready phase status.
+KAMUI_FINAL_SCENE_ENTRY	0x1f0	inactive	CORRIN	Corrin's Final Smash scene entry phase status.
+KAMUI_FINAL_SCENE_ATTACK	0x1f1	inactive	CORRIN	Corrin's Final Smash scene attack phase status.
+KAMUI_FINAL_SCENE_ATTACK_WAIT	0x1f2	inactive	CORRIN	Corrin's Final Smash scene attack phase wait phase status.
+KAMUI_FINAL_END	0x1f3	inactive	CORRIN	Corrin's Final Smash ending status.
+KIRBY_SPECIAL_N_LOOP	0x1e1	constant	-	Kirby's neutral special looping phase status.
+KIRBY_SPECIAL_N_SPIT	0x1f2	constant	-	Kirby's neutral special spit status.
+KIRBY_SPECIAL_HI2	0x1fc	recovery	KIRBY	Kirby's up special variant 2 status.
+KIRBY_SPECIAL_HI3	0x1fd	recovery	KIRBY	Kirby's up special variant 3 status.
+KIRBY_SPECIAL_HI4	0x1fe	recovery	KIRBY	Kirby's up special variant 4 status.
+KIRBY_FINAL_CALLING	0x201	inactive	KIRBY	Kirby's Final Smash calling phase status.
+KIRBY_FINAL_UP_NABE	0x202	inactive	KIRBY	Kirby's Final Smash rising pot status.
+KIRBY_FINAL_ATTACK	0x203	inactive	KIRBY	Kirby's Final Smash attack phase status.
+KIRBY_FINAL_DOWN_NABE	0x204	inactive	KIRBY	Kirby's Final Smash descending pot status.
+KIRBY_FINAL_END	0x205	inactive	KIRBY	Kirby's Final Smash ending status.
+KOOPA_SPECIAL_HI_G	0x1e1	recovery	BOWSER	Bowser's up special grounded status.
+KOOPA_SPECIAL_HI_A	0x1e2	recovery	BOWSER	Bowser's up special airborne status.
+KOOPA_SPECIAL_LW_G	0x1e3	constant	-	Bowser's down special grounded status.
+KOOPA_FINAL_END	0x1ea	inactive	BOWSER	Bowser's Final Smash ending status.
+KOOPAJR_SPECIAL_HI_SHOOT	0x1e7	recovery	BOWSER_JR	Bowser Jr.'s up special release phase status.
+KOOPAJR_SPECIAL_HI_FALL	0x1e8	recovery	BOWSER_JR	Bowser Jr.'s up special fall phase status.
+KOOPAJR_SPECIAL_HI_ATTACK	0x1e9	recovery	BOWSER_JR	Bowser Jr.'s up special attack phase status.
+KOOPAJR_SPECIAL_HI_ESCAPE	0x1ea	recovery	BOWSER_JR	Bowser Jr.'s up special escape status.
+KOOPAJR_SPECIAL_HI_DAMAGE_END	0x1eb	forced	BOWSER_JR	Bowser Jr.'s up special damage ending status.
+KOOPAJR_SPECIAL_HI_LANDING	0x1ec	recovery	BOWSER_JR	Bowser Jr.'s up special landing phase status.
+KOOPAJR_FINAL_DRAW	0x1ed	inactive	BOWSER_JR	Bowser Jr.'s Final Smash draw status.
+KOOPAJR_FINAL_END	0x1ee	inactive	BOWSER_JR	Bowser Jr.'s Final Smash ending status.
+KROOL_SPECIAL_HI_START	0x1ea	recovery	KING_K_ROOL	King K. Rool's up special startup status.
+KROOL_SPECIAL_HI	0x1eb	recovery	KING_K_ROOL	King K. Rool's up special status.
+KROOL_SPECIAL_HI_AIR_END	0x1ec	recovery	KING_K_ROOL	King K. Rool's up special aerial ending status.
+KROOL_SPECIAL_HI_FALL	0x1ed	recovery	KING_K_ROOL	King K. Rool's up special fall phase status.
+KROOL_SPECIAL_HI_LANDING	0x1ee	recovery	KING_K_ROOL	King K. Rool's up special landing phase status.
+KROOL_FINAL_DASH	0x1f1	inactive	KING_K_ROOL	King K. Rool's Final Smash dash phase status.
+KROOL_FINAL_DASH_END	0x1f2	inactive	KING_K_ROOL	King K. Rool's Final Smash dash ending status.
+KROOL_FINAL_READY	0x1f3	inactive	KING_K_ROOL	King K. Rool's Final Smash ready phase status.
+KROOL_FINAL_SCENE01	0x1f4	inactive	KING_K_ROOL	King K. Rool's Final Smash cinematic phase 1 status.
+KROOL_FINAL_SCENE02	0x1f5	inactive	KING_K_ROOL	King K. Rool's Final Smash cinematic phase 2 status.
+KROOL_FINAL_SCENE03	0x1f6	inactive	KING_K_ROOL	King K. Rool's Final Smash cinematic phase 3 status.
+KROOL_FINAL_SCENE04	0x1f7	inactive	KING_K_ROOL	King K. Rool's Final Smash cinematic phase 4 status.
+KROOL_FINAL_END	0x1f8	inactive	KING_K_ROOL	King K. Rool's Final Smash ending status.
+LINK_SPECIAL_HI_HOLD	0x1e2	recovery	LINK	Link's up special charge hold status.
+LINK_SPECIAL_HI_END	0x1e3	recovery	LINK	Link's up special ending status.
+LINK_FINAL_DASH	0x1e6	inactive	LINK	Link's Final Smash dash phase status.
+LINK_FINAL_COMBO	0x1e7	inactive	LINK	Link's Final Smash combo status.
+LITTLEMAC_SPECIAL_HI_START	0x1ec	recovery	LITTLE_MAC	Little Mac's up special startup status.
+LITTLEMAC_SPECIAL_HI_JUMP	0x1ed	recovery	LITTLE_MAC	Little Mac's up special jump phase status.
+LITTLEMAC_FINAL_DASH	0x1ef	inactive	LITTLE_MAC	Little Mac's Final Smash dash phase status.
+LITTLEMAC_FINAL_DASH_END	0x1f0	inactive	LITTLE_MAC	Little Mac's Final Smash dash ending status.
+LITTLEMAC_FINAL_HIT	0x1f1	inactive	LITTLE_MAC	Little Mac's Final Smash hit phase status.
+LITTLEMAC_FINAL_ATTACK	0x1f2	inactive	LITTLE_MAC	Little Mac's Final Smash attack phase status.
+LITTLEMAC_FINAL_END	0x1f3	inactive	LITTLE_MAC	Little Mac's Final Smash ending status.
+LUCARIO_SPECIAL_HI_RUSH	0x1e6	recovery	LUCARIO	Lucario's up special rush phase status.
+LUCARIO_SPECIAL_HI_RUSH_END	0x1e7	recovery	LUCARIO	Lucario's up special rush ending status.
+LUCARIO_SPECIAL_HI_BOUND	0x1e8	recovery	LUCARIO	Lucario's up special bounce phase status.
+LUCARIO_FINAL_ENTRY	0x1ec	inactive	LUCARIO	Lucario's Final Smash entry phase status.
+LUCARIO_FINAL_HOLD	0x1ed	inactive	LUCARIO	Lucario's Final Smash charge hold status.
+LUCARIO_FINAL_ATTACK	0x1ee	inactive	LUCARIO	Lucario's Final Smash attack phase status.
+LUCARIO_FINAL_END	0x1ef	inactive	LUCARIO	Lucario's Final Smash ending status.
+LUCAS_SPECIAL_HI_HOLD	0x1e4	recovery	LUCAS	Lucas's up special charge hold status.
+LUCAS_SPECIAL_HI_END	0x1e5	recovery	LUCAS	Lucas's up special ending status.
+LUCAS_SPECIAL_HI_ATTACK	0x1e6	recovery	LUCAS	Lucas's up special attack phase status.
+LUCAS_SPECIAL_HI_REFLECT	0x1e7	recovery	LUCAS	Lucas's up special reflect phase status.
+LUCAS_SPECIAL_HI_AGAIN	0x1e8	recovery	LUCAS	Lucas's up special again status.
+LUCAS_FINAL_ATTACK	0x1ec	inactive	LUCAS	Lucas's Final Smash attack phase status.
+LUIGI_SPECIAL_HI_DROP	0x1e6	recovery	LUIGI	Luigi's up special drop status.
+LUIGI_SPECIAL_HI_FALL	0x1e7	recovery	LUIGI	Luigi's up special fall phase status.
+LUIGI_SPECIAL_HI_LANDING_FALL	0x1e8	recovery	LUIGI	Luigi's up special landing phase fall phase status.
+LUIGI_FINAL_VACUUM	0x1e9	inactive	LUIGI	Luigi's Final Smash vacuum phase status.
+LUIGI_FINAL_SHOOT_READY	0x1ea	inactive	LUIGI	Luigi's Final Smash shot preparation status.
+LUIGI_FINAL_SHOOT	0x1eb	inactive	LUIGI	Luigi's Final Smash release phase status.
+LUIGI_FINAL_END	0x1ec	inactive	LUIGI	Luigi's Final Smash ending status.
+LUIGI_FINAL_FAIL	0x1ed	inactive	LUIGI	Luigi's Final Smash failed phase status.
+MARTH_FINAL_DASH	0x1e8	inactive	MARTH	Marth's Final Smash dash phase status.
+MARTH_FINAL_DASH_END	0x1e9	inactive	MARTH	Marth's Final Smash dash ending status.
+MARTH_FINAL_END	0x1ea	inactive	MARTH	Marth's Final Smash ending status.
+MASTER_SPECIAL_HI_HIT	0x1ea	recovery	BYLETH	Byleth's up special hit phase status.
+MASTER_SPECIAL_HI_OVERTAKE	0x1eb	recovery	BYLETH	Byleth's up special overtake status.
+MASTER_SPECIAL_HI_WALL_JUMP	0x1ec	recovery	BYLETH	Byleth's up special wall jump phase status.
+MASTER_SPECIAL_HI_FAIL	0x1ed	recovery	BYLETH	Byleth's up special failed phase status.
+MASTER_FINAL_READY	0x1f3	inactive	BYLETH	Byleth's Final Smash ready phase status.
+MASTER_FINAL_SCENE01	0x1f4	inactive	BYLETH	Byleth's Final Smash cinematic phase 1 status.
+MASTER_FINAL_SCENE02	0x1f5	inactive	BYLETH	Byleth's Final Smash cinematic phase 2 status.
+MASTER_FINAL_SCENE03	0x1f6	inactive	BYLETH	Byleth's Final Smash cinematic phase 3 status.
+MASTER_FINAL_END	0x1f7	inactive	BYLETH	Byleth's Final Smash ending status.
+METAKNIGHT_SPECIAL_HI_LOOP	0x1e8	recovery	META_KNIGHT	Meta Knight's up special looping phase status.
+METAKNIGHT_FINAL_HIT_WAIT	0x1e9	inactive	META_KNIGHT	Meta Knight's Final Smash hit-confirm wait status.
+METAKNIGHT_FINAL_SQUAT	0x1ea	inactive	META_KNIGHT	Meta Knight's Final Smash squat status.
+METAKNIGHT_FINAL_JUMP	0x1eb	inactive	META_KNIGHT	Meta Knight's Final Smash jump phase status.
+METAKNIGHT_FINAL_ATTACK	0x1ec	inactive	META_KNIGHT	Meta Knight's Final Smash attack phase status.
+METAKNIGHT_FINAL_END	0x1ed	inactive	META_KNIGHT	Meta Knight's Final Smash ending status.
+MEWTWO_SPECIAL_HI_2	0x1e6	recovery	MEWTWO	Mewtwo's up special phase 2 status.
+MEWTWO_SPECIAL_HI_3	0x1e7	recovery	MEWTWO	Mewtwo's up special phase 3 status.
+MEWTWO_FINAL_END	0x1e8	inactive	MEWTWO	Mewtwo's Final Smash ending status.
+MIIENEMYF_SPECIAL_HI2_2	0x1ee	recovery	MII_ENEMY_F	Mii Brawler enemy's up special variant 2 phase 2 status.
+MIIENEMYF_SPECIAL_HI2_3	0x1ef	recovery	MII_ENEMY_F	Mii Brawler enemy's up special variant 2 phase 3 status.
+MIIENEMYF_SPECIAL_HI2_4	0x1f0	recovery	MII_ENEMY_F	Mii Brawler enemy's up special variant 2 phase 4 status.
+MIIENEMYF_SPECIAL_HI3_ATTACK	0x1f1	recovery	MII_ENEMY_F	Mii Brawler enemy's up special variant 3 attack phase status.
+MIIENEMYF_SPECIAL_HI3_END	0x1f2	recovery	MII_ENEMY_F	Mii Brawler enemy's up special variant 3 ending status.
+MIIENEMYG_SPECIAL_HI1_JUMP	0x1ed	recovery	MII_ENEMY_G	Mii Gunner enemy's up special variant 1 jump phase status.
+MIIENEMYG_SPECIAL_HI2_FAIL	0x1ee	recovery	MII_ENEMY_G	Mii Gunner enemy's up special variant 2 failed phase status.
+MIIENEMYG_SPECIAL_HI3_RUSH	0x1ef	recovery	MII_ENEMY_G	Mii Gunner enemy's up special variant 3 rush phase status.
+MIIENEMYG_SPECIAL_HI3_RUSH_END	0x1f0	recovery	MII_ENEMY_G	Mii Gunner enemy's up special variant 3 rush ending status.
+MIIENEMYS_SPECIAL_HI1_HOLD	0x1ee	recovery	MII_ENEMY_S	Mii Swordfighter enemy's up special variant 1 charge hold status.
+MIIENEMYS_SPECIAL_HI1_END	0x1ef	recovery	MII_ENEMY_S	Mii Swordfighter enemy's up special variant 1 ending status.
+MIIENEMYS_SPECIAL_HI2_RUSH	0x1f0	recovery	MII_ENEMY_S	Mii Swordfighter enemy's up special variant 2 rush phase status.
+MIIENEMYS_SPECIAL_HI2_BOUND	0x1f2	recovery	MII_ENEMY_S	Mii Swordfighter enemy's up special variant 2 bounce phase status.
+MIIENEMYS_SPECIAL_HI3_LOOP	0x1f4	recovery	MII_ENEMY_S	Mii Swordfighter enemy's up special variant 3 looping phase status.
+MIIENEMYS_SPECIAL_HI3_END	0x1f5	recovery	MII_ENEMY_S	Mii Swordfighter enemy's up special variant 3 ending status.
+MIIENEMYS_FINAL_HOLD	0x1f8	inactive	MII_ENEMY_S	Mii Swordfighter enemy's Final Smash charge hold status.
+MIIENEMYS_FINAL_END	0x1f9	inactive	MII_ENEMY_S	Mii Swordfighter enemy's Final Smash ending status.
+MIIFIGHTER_SPECIAL_HI1_2	0x1f4	recovery	MII_BRAWLER	Mii Brawler's up special variant 1 phase 2 status.
+MIIFIGHTER_SPECIAL_HI1_3	0x1f5	recovery	MII_BRAWLER	Mii Brawler's up special variant 1 phase 3 status.
+MIIFIGHTER_SPECIAL_HI1_4	0x1f6	recovery	MII_BRAWLER	Mii Brawler's up special variant 1 phase 4 status.
+MIIFIGHTER_SPECIAL_HI2_ATTACK	0x1f7	recovery	MII_BRAWLER	Mii Brawler's up special variant 2 attack phase status.
+MIIFIGHTER_SPECIAL_HI2_END	0x1f8	recovery	MII_BRAWLER	Mii Brawler's up special variant 2 ending status.
+MIIFIGHTER_FINAL_HIT	0x203	inactive	MII_BRAWLER	Mii Brawler's Final Smash hit phase status.
+MIIFIGHTER_FINAL_MOVE	0x204	inactive	MII_BRAWLER	Mii Brawler's Final Smash movement phase status.
+MIIFIGHTER_FINAL_ATTACK	0x205	inactive	MII_BRAWLER	Mii Brawler's Final Smash attack phase status.
+MIIFIGHTER_FINAL_END	0x206	inactive	MII_BRAWLER	Mii Brawler's Final Smash ending status.
+MIIGUNNER_SPECIAL_HI2_JUMP	0x1ef	recovery	MII_GUNNER	Mii Gunner's up special variant 2 jump phase status.
+MIIGUNNER_SPECIAL_HI3_RUSH	0x1f0	recovery	MII_GUNNER	Mii Gunner's up special variant 3 rush phase status.
+MIIGUNNER_SPECIAL_HI3_RUSH_END	0x1f1	recovery	MII_GUNNER	Mii Gunner's up special variant 3 rush ending status.
+MIIGUNNER_FINAL_LOOP	0x1f8	inactive	MII_GUNNER	Mii Gunner's Final Smash looping phase status.
+MIIGUNNER_FINAL_END	0x1f9	inactive	MII_GUNNER	Mii Gunner's Final Smash ending status.
+MIISWORDSMAN_SPECIAL_HI1_JUMP	0x1ed	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 1 jump phase status.
+MIISWORDSMAN_SPECIAL_HI1_LOOP	0x1ee	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 1 looping phase status.
+MIISWORDSMAN_SPECIAL_HI1_END	0x1ef	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 1 ending status.
+MIISWORDSMAN_SPECIAL_HI2_RUSH	0x1f0	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 2 rush phase status.
+MIISWORDSMAN_SPECIAL_HI2_RUSH_END	0x1f1	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 2 rush ending status.
+MIISWORDSMAN_SPECIAL_HI2_BOUND	0x1f2	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 2 bounce phase status.
+MIISWORDSMAN_SPECIAL_HI3_HOLD	0x1f3	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 3 charge hold status.
+MIISWORDSMAN_SPECIAL_HI3_END	0x1f4	recovery	MII_SWORDFIGHTER	Mii Swordfighter's up special variant 3 ending status.
+MIISWORDSMAN_FINAL_HOLD	0x1f7	inactive	MII_SWORDFIGHTER	Mii Swordfighter's Final Smash charge hold status.
+MIISWORDSMAN_FINAL_END	0x1f8	inactive	MII_SWORDFIGHTER	Mii Swordfighter's Final Smash ending status.
+MURABITO_SPECIAL_HI_WAIT	0x1e9	recovery	VILLAGER	Villager's up special wait phase status.
+MURABITO_SPECIAL_HI_FLAP	0x1ea	recovery	VILLAGER	Villager's up special balloon-flap phase status.
+MURABITO_SPECIAL_HI_TURN	0x1eb	recovery	VILLAGER	Villager's up special turnaround phase status.
+MURABITO_SPECIAL_HI_LANDING	0x1ec	recovery	VILLAGER	Villager's up special landing phase status.
+MURABITO_SPECIAL_HI_END	0x1ed	recovery	VILLAGER	Villager's up special ending status.
+MURABITO_SPECIAL_HI_DETACH	0x1ee	recovery	VILLAGER	Villager's up special detachment phase status.
+MURABITO_SPECIAL_HI_BURST	0x1ef	recovery	VILLAGER	Villager's up special balloon burst status.
+MURABITO_FINAL_SURPRISE	0x1ff	inactive	VILLAGER	Villager's Final Smash surprise status.
+MURABITO_FINAL_MONEY	0x200	inactive	VILLAGER	Villager's Final Smash money status.
+MURABITO_FINAL_CHEER	0x201	inactive	VILLAGER	Villager's Final Smash cheer status.
+MURABITO_FINAL_HAPPY	0x202	inactive	VILLAGER	Villager's Final Smash happy status.
+MURABITO_FINAL_END	0x203	inactive	VILLAGER	Villager's Final Smash ending status.
+NESS_SPECIAL_HI_HOLD	0x1e4	recovery	NESS	Ness's up special charge hold status.
+NESS_SPECIAL_HI_END	0x1e5	recovery	NESS	Ness's up special ending status.
+NESS_SPECIAL_HI_ATTACK	0x1e6	recovery	NESS	Ness's up special attack phase status.
+NESS_SPECIAL_HI_REFLECT	0x1e7	recovery	NESS	Ness's up special reflect phase status.
+NESS_SPECIAL_HI_AGAIN	0x1e8	recovery	NESS	Ness's up special again status.
+NESS_FINAL_ATTACK	0x1ec	inactive	NESS	Ness's Final Smash attack phase status.
+PACKUN_SPECIAL_HI_END	0x1ec	recovery	PIRANHA_PLANT	Piranha Plant's up special ending status.
+PACKUN_SPECIAL_HI_LANDING	0x1ed	recovery	PIRANHA_PLANT	Piranha Plant's up special landing phase status.
+PACMAN_SPECIAL_HI_LOOP	0x1ec	recovery	PAC_MAN	Pac-Man's up special looping phase status.
+PACMAN_SPECIAL_HI_END	0x1ed	recovery	PAC_MAN	Pac-Man's up special ending status.
+PACMAN_FINAL_MOVE	0x1ee	inactive	PAC_MAN	Pac-Man's Final Smash movement phase status.
+PACMAN_FINAL_END	0x1ef	inactive	PAC_MAN	Pac-Man's Final Smash ending status.
+PALUTENA_SPECIAL_HI_2	0x1e1	recovery	PALUTENA	Palutena's up special phase 2 status.
+PALUTENA_SPECIAL_HI_3	0x1e2	recovery	PALUTENA	Palutena's up special phase 3 status.
+PALUTENA_FINAL_WAIT	0x1e5	inactive	PALUTENA	Palutena's Final Smash wait phase status.
+PALUTENA_FINAL_BEAM_START	0x1e6	inactive	PALUTENA	Palutena's Final Smash beam startup status.
+PALUTENA_FINAL_BEAM	0x1e7	inactive	PALUTENA	Palutena's Final Smash beam status.
+PALUTENA_FINAL_BEAM_END	0x1e8	inactive	PALUTENA	Palutena's Final Smash beam ending status.
+PEACH_SPECIAL_HI_FALL	0x1e4	recovery	DAISY,PEACH	Peach's up special fall phase status.
+PEACH_SPECIAL_HI_AIR_END	0x1e5	recovery	DAISY,PEACH	Peach's up special aerial ending status.
+PEACH_SPECIAL_HI_LANDING	0x1e6	recovery	DAISY,PEACH	Peach's up special landing phase status.
+PFUSHIGISOU_SPECIAL_LW_STANDBY	0x1e1	inactive	IVYSAUR	Ivysaur's down special inactive standby status.
+PFUSHIGISOU_SPECIAL_LW_OUT	0x1e2	forced	IVYSAUR	Ivysaur's down special swap-out phase status.
+PICKEL_SPECIAL_HI_JUMP	0x20a	recovery	STEVE	Steve's up special jump phase status.
+PICKEL_SPECIAL_HI_WAIT	0x20b	recovery	STEVE	Steve's up special wait phase status.
+PICKEL_SPECIAL_HI_GLIDING	0x20c	recovery	STEVE	Steve's up special gliding status.
+PICKEL_SPECIAL_HI_LANDING	0x20d	recovery	STEVE	Steve's up special landing phase status.
+PICKEL_SPECIAL_HI_FALL	0x20e	recovery	STEVE	Steve's up special fall phase status.
+PICKEL_SPECIAL_HI_FALL_SPECIAL	0x20f	recovery	STEVE	Steve's up special fall phase special status.
+PICKEL_FINAL_READY	0x218	inactive	STEVE	Steve's Final Smash ready phase status.
+PICKEL_FINAL_SCENE01	0x219	inactive	STEVE	Steve's Final Smash cinematic phase 1 status.
+PICKEL_FINAL_END	0x21a	inactive	STEVE	Steve's Final Smash ending status.
+PIKACHU_SPECIAL_HI_WARP	0x1e1	recovery	PIKACHU	Pikachu's up special warp status.
+PIKACHU_SPECIAL_HI_END	0x1e2	recovery	PIKACHU	Pikachu's up special ending status.
+PIKACHU_FINAL_DASH	0x1e8	inactive	PIKACHU	Pikachu's Final Smash dash phase status.
+PIKACHU_FINAL_DASH_END	0x1e9	inactive	PIKACHU	Pikachu's Final Smash dash ending status.
+PIKACHU_FINAL_HIT	0x1ea	inactive	PIKACHU	Pikachu's Final Smash hit phase status.
+PIKACHU_FINAL_ATTACK	0x1eb	inactive	PIKACHU	Pikachu's Final Smash attack phase status.
+PIKACHU_FINAL_ATTACK_2	0x1ec	inactive	PIKACHU	Pikachu's Final Smash second attack status.
+PIKACHU_FINAL_ATTACK_FINISH	0x1ed	inactive	PIKACHU	Pikachu's Final Smash finishing attack status.
+PIKACHU_FINAL_RETURN	0x1ee	inactive	PIKACHU	Pikachu's Final Smash return phase status.
+PIKACHU_FINAL_END	0x1ef	inactive	PIKACHU	Pikachu's Final Smash ending status.
+PIKMIN_FINAL_FLY	0x1e1	inactive	OLIMAR	Olimar's Final Smash flight phase status.
+PIKMIN_FINAL_WAIT	0x1e2	inactive	OLIMAR	Olimar's Final Smash wait phase status.
+PIKMIN_FINAL_FALL	0x1e3	inactive	OLIMAR	Olimar's Final Smash fall phase status.
+PIKMIN_FINAL_END	0x1e4	inactive	OLIMAR	Olimar's Final Smash ending status.
+PIKMIN_SPECIAL_HI_WAIT	0x1e5	recovery	OLIMAR	Olimar's up special wait phase status.
+PIKMIN_SPECIAL_HI_LANDING	0x1e6	recovery	OLIMAR	Olimar's up special landing phase status.
+PIKMIN_SPECIAL_HI_END	0x1e7	recovery	OLIMAR	Olimar's up special ending status.
+PIT_SPECIAL_HI_RUSH	0x1e7	recovery	DARK_PIT,PIT	Pit's up special rush phase status.
+PIT_SPECIAL_HI_RUSH_END	0x1e8	recovery	DARK_PIT,PIT	Pit's up special rush ending status.
+PIT_FINAL_WAIT	0x1eb	inactive	DARK_PIT,PIT	Pit's Final Smash wait phase status.
+PIT_FINAL_ATTACK	0x1ec	inactive	DARK_PIT,PIT	Pit's Final Smash attack phase status.
+PIT_FINAL_END	0x1ed	inactive	DARK_PIT,PIT	Pit's Final Smash ending status.
+PLIZARDON_SPECIAL_LW_STANDBY	0x1e1	inactive	CHARIZARD	Charizard's down special inactive standby status.
+PLIZARDON_SPECIAL_LW_OUT	0x1e2	forced	CHARIZARD	Charizard's down special swap-out phase status.
+POPO_SPECIAL_HI_FAIL	0x1e2	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special failed phase status.
+POPO_SPECIAL_HI_JUMP_PRE	0x1e3	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special pre-jump phase status.
+POPO_SPECIAL_HI_PARTNER	0x1e4	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special partner phase status.
+POPO_SPECIAL_HI_JUMP_PARTNER	0x1e5	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special partner jump status.
+POPO_SPECIAL_HI_JUMP	0x1e6	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special jump phase status.
+POPO_SPECIAL_HI_CLIFF_COMP_PARTNER	0x1e7	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special partner ledge correction status.
+POPO_SPECIAL_HI_CLIFF_PULL_PARTNER	0x1e8	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special partner ledge pull status.
+POPO_SPECIAL_HI_CLIFF_COMP	0x1e9	recovery	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's up special ledge correction status.
+POPO_FINAL_PARTNER	0x1ed	inactive	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's Final Smash partner phase status.
+POPO_FINAL_HANG	0x1ee	inactive	ICE_CLIMBERS_NANA,ICE_CLIMBERS_POPO	Ice Climbers's Final Smash hang status.
+PURIN_FINAL_WAIT	0x1e8	inactive	JIGGLYPUFF	Jigglypuff's Final Smash wait phase status.
+PURIN_FINAL_END	0x1e9	inactive	JIGGLYPUFF	Jigglypuff's Final Smash ending status.
+PZENIGAME_SPECIAL_LW_STANDBY	0x1e1	inactive	SQUIRTLE	Squirtle's down special inactive standby status.
+PZENIGAME_SPECIAL_LW_OUT	0x1e2	forced	SQUIRTLE	Squirtle's down special swap-out phase status.
+REFLET_SPECIAL_HI_2	0x1e8	recovery	ROBIN	Robin's up special phase 2 status.
+REFLET_SPECIAL_HI_FAIL	0x1e9	recovery	ROBIN	Robin's up special failed phase status.
+REFLET_FINAL_START	0x1ec	inactive	ROBIN	Robin's Final Smash startup status.
+REFLET_FINAL_FAIL	0x1ed	inactive	ROBIN	Robin's Final Smash failed phase status.
+REFLET_FINAL_READY	0x1ee	inactive	ROBIN	Robin's Final Smash ready phase status.
+REFLET_FINAL_END	0x1ef	inactive	ROBIN	Robin's Final Smash ending status.
+REFLET_FINAL_CHROM_ENTRY	0x1f0	inactive	ROBIN	Robin's Final Smash chrom entry phase status.
+REFLET_FINAL_CHROM_DASH	0x1f1	inactive	ROBIN	Robin's Final Smash chrom dash phase status.
+REFLET_FINAL_CHROM_LAUNCH	0x1f2	inactive	ROBIN	Robin's Final Smash chrom launch phase status.
+REFLET_FINAL_CHROM_MISS	0x1f3	inactive	ROBIN	Robin's Final Smash chrom miss phase status.
+REFLET_FINAL_CHROM_RUSH	0x1f4	inactive	ROBIN	Robin's Final Smash chrom rush phase status.
+REFLET_FINAL_CHROM_READY	0x1f5	inactive	ROBIN	Robin's Final Smash chrom ready phase status.
+REFLET_FINAL_CHROM_ATTACK	0x1f6	inactive	ROBIN	Robin's Final Smash chrom attack phase status.
+REFLET_FINAL_CHROM_EXIT	0x1f7	inactive	ROBIN	Robin's Final Smash chrom exit phase status.
+REFLET_FINAL_HIT	0x1fa	inactive	ROBIN	Robin's Final Smash hit phase status.
+REFLET_FINAL_MOVE	0x1fb	inactive	ROBIN	Robin's Final Smash movement phase status.
+REFLET_FINAL_ATTACK	0x1fc	inactive	ROBIN	Robin's Final Smash attack phase status.
+RIDLEY_SPECIAL_HI_HOVER	0x1ee	recovery	RIDLEY	Ridley's up special hover phase status.
+RIDLEY_SPECIAL_HI_CHARGE_START	0x1ef	recovery	RIDLEY	Ridley's up special charge startup status.
+RIDLEY_SPECIAL_HI_CHARGE_F	0x1f0	recovery	RIDLEY	Ridley's up special charge phase f status.
+RIDLEY_SPECIAL_HI_CHARGE_HI	0x1f2	recovery	RIDLEY	Ridley's up special charge phase hi status.
+RIDLEY_SPECIAL_HI_STOP_CEIL	0x1f4	recovery	RIDLEY	Ridley's up special ceiling collision status.
+RIDLEY_SPECIAL_HI_STOP_WALL	0x1f5	recovery	RIDLEY	Ridley's up special wall collision status.
+RIDLEY_SPECIAL_HI_LANDING	0x1f6	recovery	RIDLEY	Ridley's up special landing phase status.
+RIDLEY_SPECIAL_HI_END	0x1f7	recovery	RIDLEY	Ridley's up special ending status.
+RIDLEY_FINAL_DASH	0x1f9	inactive	RIDLEY	Ridley's Final Smash dash phase status.
+RIDLEY_FINAL_DASH_END	0x1fa	inactive	RIDLEY	Ridley's Final Smash dash ending status.
+RIDLEY_FINAL_READY	0x1fb	inactive	RIDLEY	Ridley's Final Smash ready phase status.
+RIDLEY_FINAL_SCENE01	0x1fc	inactive	RIDLEY	Ridley's Final Smash cinematic phase 1 status.
+RIDLEY_FINAL_SCENE02	0x1fd	inactive	RIDLEY	Ridley's Final Smash cinematic phase 2 status.
+RIDLEY_FINAL_SCENE03	0x1fe	inactive	RIDLEY	Ridley's Final Smash cinematic phase 3 status.
+RIDLEY_FINAL_SCENE04	0x1ff	inactive	RIDLEY	Ridley's Final Smash cinematic phase 4 status.
+RIDLEY_FINAL_SCENE05	0x200	inactive	RIDLEY	Ridley's Final Smash cinematic phase 5 status.
+RIDLEY_FINAL_END	0x201	inactive	RIDLEY	Ridley's Final Smash ending status.
+ROBOT_SPECIAL_HI_KEEP	0x1e3	recovery	ROB	R.O.B.'s up special keep status.
+ROBOT_SPECIAL_HI_ATTACK	0x1e4	recovery	ROB	R.O.B.'s up special attack phase status.
+ROBOT_SPECIAL_HI_ITEM_THROW	0x1e5	recovery	ROB	R.O.B.'s up special item command-grab throw status.
+ROBOT_SPECIAL_HI_ITEM_SHOOT_AIR	0x1e6	recovery	ROB	R.O.B.'s up special item release phase aerial status.
+ROBOT_FINAL_LOOP	0x1e9	inactive	ROB	R.O.B.'s Final Smash looping phase status.
+ROBOT_FINAL_END	0x1ea	inactive	ROB	R.O.B.'s Final Smash ending status.
+ROCKMAN_SPECIAL_HI_JUMP	0x1e2	recovery	MEGA_MAN	Mega Man's up special jump phase status.
+ROCKMAN_FINAL_INHALE	0x1eb	inactive	MEGA_MAN	Mega Man's Final Smash inhale status.
+ROCKMAN_FINAL_SCENE01	0x1ec	inactive	MEGA_MAN	Mega Man's Final Smash cinematic phase 1 status.
+ROCKMAN_FINAL_SCENE02	0x1ed	inactive	MEGA_MAN	Mega Man's Final Smash cinematic phase 2 status.
+ROCKMAN_FINAL_SCENE05	0x1ee	inactive	MEGA_MAN	Mega Man's Final Smash cinematic phase 5 status.
+ROCKMAN_FINAL_END	0x1ef	inactive	MEGA_MAN	Mega Man's Final Smash ending status.
+ROSETTA_SPECIAL_HI_JUMP	0x1e4	recovery	ROSALINA_AND_LUMA	Rosalina & Luma's up special jump phase status.
+ROSETTA_SPECIAL_HI_END	0x1e5	recovery	ROSALINA_AND_LUMA	Rosalina & Luma's up special ending status.
+ROY_SPECIAL_HI_2	0x1ea	recovery	CHROM,ROY	Roy's up special phase 2 status.
+ROY_SPECIAL_HI_3	0x1eb	recovery	CHROM,ROY	Roy's up special phase 3 status.
+ROY_SPECIAL_HI_4	0x1ec	recovery	CHROM,ROY	Roy's up special phase 4 status.
+ROY_FINAL_END	0x1ee	inactive	CHROM,ROY	Roy's Final Smash ending status.
+ROY_FINAL_DASH	0x1ef	inactive	CHROM,ROY	Roy's Final Smash dash phase status.
+ROY_FINAL_DASH_END	0x1f0	inactive	CHROM,ROY	Roy's Final Smash dash ending status.
+ROY_FINAL_ATTACK	0x1f1	inactive	CHROM,ROY	Roy's Final Smash attack phase status.
+RYU_SPECIAL_HI_JUMP	0x1f0	recovery	KEN,RYU	Ryu's up special jump phase status.
+RYU_SPECIAL_HI_FALL	0x1f1	recovery	KEN,RYU	Ryu's up special fall phase status.
+RYU_SPECIAL_HI_LANDING	0x1f2	recovery	KEN,RYU	Ryu's up special landing phase status.
+RYU_SPECIAL_HI_COMMAND	0x1f4	recovery	KEN,RYU	Ryu's up special command status.
+RYU_FINAL_JUMP	0x1f9	inactive	KEN,RYU	Ryu's Final Smash jump phase status.
+RYU_FINAL_FALL	0x1fa	inactive	KEN,RYU	Ryu's Final Smash fall phase status.
+RYU_FINAL_LANDING	0x1fb	inactive	KEN,RYU	Ryu's Final Smash landing phase status.
+RYU_FINAL_AIR_END	0x1fc	inactive	KEN,RYU	Ryu's Final Smash aerial ending status.
+RYU_FINAL_HIT	0x1fd	inactive	KEN,RYU	Ryu's Final Smash hit phase status.
+RYU_FINAL2	0x1fe	inactive	KEN,RYU	Ryu's second Final Smash status.
+RYU_FINAL2_FALL	0x1ff	inactive	KEN,RYU	Ryu's second Final Smash fall phase status.
+RYU_FINAL2_LANDING	0x200	inactive	KEN,RYU	Ryu's second Final Smash landing phase status.
+RYU_FINAL2_AIR_END	0x201	inactive	KEN,RYU	Ryu's second Final Smash aerial ending status.
+SAMUS_FINAL_SZEROSUIT	0x1ef	inactive	SAMUS	Samus's Final Smash transformation into Zero Suit Samus status.
+SAMUS_FINAL_START_G	0x1f0	inactive	SAMUS	Samus's Final Smash startup grounded status.
+SAMUS_FINAL_START_A	0x1f1	inactive	SAMUS	Samus's Final Smash startup airborne status.
+SAMUS_FINAL_LOOP_G	0x1f2	inactive	SAMUS	Samus's Final Smash looping phase grounded status.
+SAMUS_FINAL_LOOP_A	0x1f3	inactive	SAMUS	Samus's Final Smash looping phase airborne status.
+SAMUS_FINAL_END_G	0x1f4	inactive	SAMUS	Samus's Final Smash ending grounded status.
+SAMUS_FINAL_END_A	0x1f5	inactive	SAMUS	Samus's Final Smash ending airborne status.
+SHEIK_SPECIAL_HI_MOVE	0x1e7	recovery	SHEIK	Sheik's up special movement phase status.
+SHEIK_SPECIAL_HI_END	0x1e8	recovery	SHEIK	Sheik's up special ending status.
+SHEIK_FINAL_START	0x1ec	inactive	SHEIK	Sheik's Final Smash startup status.
+SHEIK_FINAL_DASH	0x1ed	inactive	SHEIK	Sheik's Final Smash dash phase status.
+SHEIK_FINAL_DASH_END	0x1ee	inactive	SHEIK	Sheik's Final Smash dash ending status.
+SHEIK_FINAL_HIT	0x1ef	inactive	SHEIK	Sheik's Final Smash hit phase status.
+SHEIK_FINAL_ATTACK	0x1f0	inactive	SHEIK	Sheik's Final Smash attack phase status.
+SHEIK_FINAL_FINISH	0x1f1	inactive	SHEIK	Sheik's Final Smash finisher status.
+SHEIK_FINAL_END	0x1f2	inactive	SHEIK	Sheik's Final Smash ending status.
+SHULK_SPECIAL_HI_ADD	0x1e5	recovery	SHULK	Shulk's up special add status.
+SHULK_FINAL_READY	0x1e9	inactive	SHULK	Shulk's Final Smash ready phase status.
+SHULK_FINAL_SCENE_ENTRY	0x1ea	inactive	SHULK	Shulk's Final Smash scene entry phase status.
+SHULK_FINAL_SCENE_ATTACK	0x1eb	inactive	SHULK	Shulk's Final Smash scene attack phase status.
+SHULK_FINAL_END	0x1ec	inactive	SHULK	Shulk's Final Smash ending status.
+SIMON_FINAL_READY	0x1e7	inactive	SIMON	Simon's Final Smash ready phase status.
+SIMON_FINAL_SCENE01	0x1e8	inactive	SIMON	Simon's Final Smash cinematic phase 1 status.
+SIMON_FINAL_SCENE02	0x1e9	inactive	SIMON	Simon's Final Smash cinematic phase 2 status.
+SIMON_FINAL_SCENE03	0x1ea	inactive	SIMON	Simon's Final Smash cinematic phase 3 status.
+SIMON_FINAL_END	0x1eb	inactive	SIMON	Simon's Final Smash ending status.
+SNAKE_SPECIAL_HI_HANG	0x1f4	recovery	SNAKE	Snake's up special hang status.
+SNAKE_SPECIAL_HI_CUT	0x1f5	recovery	SNAKE	Snake's up special cut status.
+SNAKE_FINAL_LOCK_ON	0x1fd	inactive	SNAKE	Snake's Final Smash lock on status.
+SNAKE_FINAL_CAMERA_ZOOM	0x1fe	inactive	SNAKE	Snake's Final Smash camera phase status.
+SNAKE_FINAL_END	0x1ff	inactive	SNAKE	Snake's Final Smash ending status.
+SNAKE_FINAL_APPEAL	0x200	inactive	SNAKE	Snake's Final Smash appeal status.
+SONIC_SPECIAL_HI_JUMP	0x1ef	recovery	SONIC	Sonic's up special jump phase status.
+SONIC_FINAL_END	0x1f2	inactive	SONIC	Sonic's Final Smash ending status.
+SZEROSUIT_FINAL_LOCK_ON	0x1ea	inactive	ZERO_SUIT_SAMUS	Zero Suit Samus's Final Smash lock on status.
+SZEROSUIT_FINAL_END	0x1eb	inactive	ZERO_SUIT_SAMUS	Zero Suit Samus's Final Smash ending status.
+TANTAN_SPECIAL_HI_GROUND	0x1f4	recovery	MIN_MIN	Min Min's up special ground status.
+TANTAN_SPECIAL_HI_GROUND_JUMP	0x1f5	recovery	MIN_MIN	Min Min's up special ground jump phase status.
+TANTAN_SPECIAL_HI_GROUND_END	0x1f6	recovery	MIN_MIN	Min Min's up special ground ending status.
+TANTAN_SPECIAL_HI_AIR	0x1f7	recovery	MIN_MIN	Min Min's up special aerial status.
+TANTAN_SPECIAL_HI_AIR_REACH	0x1f8	recovery	MIN_MIN	Min Min's up special aerial extended reach status.
+TANTAN_SPECIAL_HI_AIR_END	0x1f9	recovery	MIN_MIN	Min Min's up special aerial ending status.
+TANTAN_FINAL_READY	0x1fa	inactive	MIN_MIN	Min Min's Final Smash ready phase status.
+TANTAN_FINAL_SCENE01	0x1fb	inactive	MIN_MIN	Min Min's Final Smash cinematic phase 1 status.
+TANTAN_FINAL_SCENE02	0x1fc	inactive	MIN_MIN	Min Min's Final Smash cinematic phase 2 status.
+TANTAN_FINAL_SCENE03	0x1fd	inactive	MIN_MIN	Min Min's Final Smash cinematic phase 3 status.
+TANTAN_FINAL_END	0x1fe	inactive	MIN_MIN	Min Min's Final Smash ending status.
+TRAIL_FINAL_READY	0x1ef	inactive	SORA	Sora's Final Smash ready phase status.
+TRAIL_FINAL_SCENE01	0x1f0	inactive	SORA	Sora's Final Smash cinematic phase 1 status.
+TRAIL_FINAL_SCENE02	0x1f1	inactive	SORA	Sora's Final Smash cinematic phase 2 status.
+TRAIL_FINAL_SCENE03	0x1f2	inactive	SORA	Sora's Final Smash cinematic phase 3 status.
+TRAIL_FINAL_SCENE04	0x1f3	inactive	SORA	Sora's Final Smash cinematic phase 4 status.
+TRAIL_FINAL_END	0x1f4	inactive	SORA	Sora's Final Smash ending status.
+WARIO_SPECIAL_HI_JUMP	0x1f9	recovery	WARIO	Wario's up special jump phase status.
+WARIO_FINAL_DASH	0x1fb	inactive	WARIO	Wario's Final Smash dash phase status.
+WARIO_FINAL_DASH_END	0x1fc	inactive	WARIO	Wario's Final Smash dash ending status.
+WARIO_FINAL_READY	0x1fd	inactive	WARIO	Wario's Final Smash ready phase status.
+WARIO_FINAL_SCENE	0x1fe	inactive	WARIO	Wario's Final Smash scene status.
+WARIO_FINAL_END	0x1ff	inactive	WARIO	Wario's Final Smash ending status.
+WIIFIT_SPECIAL_HI_JUMP	0x1e8	recovery	WII_FIT_TRAINER	Wii Fit Trainer's up special jump phase status.
+WIIFIT_SPECIAL_HI_END	0x1e9	recovery	WII_FIT_TRAINER	Wii Fit Trainer's up special ending status.
+WIIFIT_FINAL_HOLD	0x1ed	inactive	WII_FIT_TRAINER	Wii Fit Trainer's Final Smash charge hold status.
+WIIFIT_FINAL_END	0x1ee	inactive	WII_FIT_TRAINER	Wii Fit Trainer's Final Smash ending status.
+WOLF_SPECIAL_HI_RUSH	0x1e1	recovery	WOLF	Wolf's up special rush phase status.
+WOLF_SPECIAL_HI_RUSH_END	0x1e2	recovery	WOLF	Wolf's up special rush ending status.
+WOLF_SPECIAL_HI_BOUND	0x1e3	recovery	WOLF	Wolf's up special bounce phase status.
+WOLF_FINAL_JUMP	0x1e7	inactive	WOLF	Wolf's Final Smash jump phase status.
+WOLF_FINAL_CONTROL	0x1e8	inactive	WOLF	Wolf's Final Smash control status.
+WOLF_FINAL_END	0x1e9	inactive	WOLF	Wolf's Final Smash ending status.
+YOSHI_FINAL_DASH	0x1ea	inactive	YOSHI	Yoshi's Final Smash dash phase status.
+YOSHI_FINAL_DASH_END	0x1eb	inactive	YOSHI	Yoshi's Final Smash dash ending status.
+YOSHI_FINAL_HIT	0x1ec	inactive	YOSHI	Yoshi's Final Smash hit phase status.
+YOSHI_FINAL_SCENE01	0x1ed	inactive	YOSHI	Yoshi's Final Smash cinematic phase 1 status.
+YOSHI_FINAL_END	0x1ee	inactive	YOSHI	Yoshi's Final Smash ending status.
+ZELDA_SPECIAL_HI_2	0x1e3	recovery	ZELDA	Zelda's up special phase 2 status.
+ZELDA_SPECIAL_HI_3	0x1e4	recovery	ZELDA	Zelda's up special phase 3 status.
+ZELDA_FINAL_START	0x1e7	inactive	ZELDA	Zelda's Final Smash startup status.
+ZELDA_FINAL_LOOP	0x1e8	inactive	ZELDA	Zelda's Final Smash looping phase status.
+ZELDA_FINAL_FINISH	0x1e9	inactive	ZELDA	Zelda's Final Smash finisher status.
+ZELDA_FINAL_END	0x1ea	inactive	ZELDA	Zelda's Final Smash ending status.

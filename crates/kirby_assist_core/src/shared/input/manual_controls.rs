@@ -8,17 +8,17 @@
 //! names several buttons at once; `owned` includes intentional releases.
 use crate::fighters::native_states::{situation, status};
 use crate::shared::native_input::{
-    ButtonTrace, MapperButtonOverlay, MAPPER_LEFT_STICK_DOWN,
-    MAPPER_LEFT_STICK_LEFT, MAPPER_LEFT_STICK_RIGHT, MAPPER_LEFT_STICK_UP,
+    ButtonTrace, MapperButtonOverlay, MAPPER_LEFT_STICK_DOWN, MAPPER_LEFT_STICK_LEFT,
+    MAPPER_LEFT_STICK_RIGHT, MAPPER_LEFT_STICK_UP,
 };
 
 mod assist_handoff {
     //! Release-to-rearm for physical shield suppressed by an automatic punish.
     //! No timers, allocations, native queries or changes to requested assist inputs.
     use crate::fighters::native_states::{situation, status};
-    use crate::shared::timing::NativeAttempt;
     use crate::shared::native_input::ButtonTrace;
     use crate::shared::observations::gameplay::GameplayContext;
+    use crate::shared::timing::NativeAttempt;
 
     /// Keep a released manual jump from racing a new grounded automatic input
     /// while the native fighter has not acknowledged the queued jump yet.
@@ -30,20 +30,13 @@ mod assist_handoff {
         clock: NativeAttempt,
     }
     impl ManualJumpFence {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
-            Self {
-                owner: None,
-                held: false,
-                pending: false,
-                clock: NativeAttempt::new(),
-            }
+            Self { owner: None, held: false, pending: false, clock: NativeAttempt::new() }
         }
         /// Checks whether a pending operation is stored.
         pub fn pending(&self) -> bool {
             self.pending
         }
-        /// Updates the toggle state from the current button sample and match state.
         pub fn sample(&mut self, object: u32, kind: i32, held: bool, c: GameplayContext) -> bool {
             if self.owner != Some((object, kind)) {
                 *self = Self::new();
@@ -74,21 +67,15 @@ mod assist_handoff {
         }
     }
 
-    /// Runtime Smash data carried by `AssistGuardHandoff`.
     #[derive(Default)]
     pub struct AssistGuardHandoff {
         blocked: u32,
         previous: Option<u32>,
     }
     impl AssistGuardHandoff {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
-            Self {
-                blocked: 0,
-                previous: None,
-            }
+            Self { blocked: 0, previous: None }
         }
-        /// Updates the toggle state from the current button sample and match state.
         pub fn sample(
             &mut self,
             active: bool,
@@ -113,30 +100,18 @@ mod assist_handoff {
         }
     }
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/manual_controls_assist_handoff.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/manual_controls_assist_handoff.rs"));
 }
 pub use assist_handoff::{AssistGuardHandoff, ManualJumpFence};
-/// `TURBO_TRIGGER` is a configuration value used by the Smash runtime.
 pub const TURBO_TRIGGER: u32 = 1 << 16; // Canonical turbo role; physical source comes from button bindings.
-/// `DPAD_UP` is a configuration value used by the Smash runtime.
 pub const DPAD_UP: u32 = crate::shared::native_input::MAPPER_DPAD_UP;
-/// `DPAD_RIGHT` is a configuration value used by the Smash runtime.
 pub const DPAD_RIGHT: u32 = crate::shared::native_input::MAPPER_DPAD_RIGHT;
-/// `DPAD_LEFT` is a configuration value used by the Smash runtime.
 pub const DPAD_LEFT: u32 = crate::shared::native_input::MAPPER_DPAD_LEFT;
-/// `DPAD_SIDES` is a configuration value used by the Smash runtime.
 pub const DPAD_SIDES: u32 = DPAD_LEFT | DPAD_RIGHT;
-/// `LEFT_STICK_DIRECTIONS` is a configuration value used by the Smash runtime.
 pub const LEFT_STICK_DIRECTIONS: u32 = crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
-/// `RIGHT_STICK_DIRECTIONS` is a configuration value used by the Smash runtime.
 pub const RIGHT_STICK_DIRECTIONS: u32 = crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-/// `STICK_CLICKS` is a configuration value used by the Smash runtime.
 pub const STICK_CLICKS: u32 = crate::shared::native_input::MAPPER_STICK_CLICKS;
 
-/// Runtime Smash data carried by `ManualContext`.
 #[derive(Clone, Copy, Debug)]
 pub struct ManualContext {
     /// native fighter status.
@@ -155,25 +130,22 @@ pub struct ManualContext {
 
 /// Caps only physical horizontal movement without amplifying fine input.
 pub fn auto_walk_stick(physical: [f32; 2], percent: f32) -> [f32; 2] {
-    let cap = if percent.is_finite() {
-        percent.clamp(0.0, 100.0) / 100.0
-    } else {
-        0.0
-    };
-    [
-        if physical[0].is_finite() {
-            physical[0].clamp(-cap, cap)
-        } else {
-            0.0
-        },
-        physical[1],
-    ]
+    let cap = if percent.is_finite() { percent.clamp(0.0, 100.0) / 100.0 } else { 0.0 };
+    [if physical[0].is_finite() { physical[0].clamp(-cap, cap) } else { 0.0 }, physical[1]]
 }
 
 /// Movement helpers must not steer a jump, shield roll, grab or attack.
 pub fn movement_only(buttons: u32, right: [f32; 2]) -> bool {
-    use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
-    buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | RIGHT_STICK_DIRECTIONS) == 0
+    use crate::shared::native_input::{
+        MAPPER_A, MAPPER_B, SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS,
+    };
+    buttons
+        & (MAPPER_A
+            | MAPPER_B
+            | SEQUENCE_GUARD_INPUTS
+            | SEQUENCE_JUMP_BUTTONS
+            | RIGHT_STICK_DIRECTIONS)
+        == 0
         && right == [0.; 2]
 }
 
@@ -239,7 +211,6 @@ pub fn stop_walk_at_ledge_with_delay(
     stick
 }
 
-/// Runtime Smash data carried by `TurboSettings`.
 #[derive(Clone, Copy, Debug)]
 pub struct TurboSettings {
     /// Normalized horizontal stick magnitude (0.05..=0.6) during crouch and creep phases.
@@ -250,11 +221,8 @@ impl TurboSettings {
     pub(crate) const MAX_WALK_STRENGTH: f32 = 0.6;
 }
 impl Default for TurboSettings {
-    /// Returns the default value for this type.
     fn default() -> Self {
-        Self {
-            walk_strength: 0.45,
-        }
+        Self { walk_strength: 0.45 }
     }
 }
 
@@ -267,7 +235,6 @@ pub fn turbo_movement_allowed(status: i32, situation: i32, stopped: bool) -> boo
             || (status::SQUAT..=status::SQUAT_RV).contains(&status))
 }
 
-/// Runtime Smash data carried by `TurboOutput`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TurboOutput {
     pub stick: Option<[f32; 2]>,
@@ -290,7 +257,6 @@ impl DashPivotAssist {
     pub fn cancel_pending(&mut self) {
         *self = Self::default();
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         tick: i64,
@@ -311,10 +277,7 @@ impl DashPivotAssist {
             *self = Self::default();
             return TurboOutput::default();
         }
-        if self
-            .last_tick
-            .is_some_and(|last| tick < last || tick.saturating_sub(last) > 1)
-        {
+        if self.last_tick.is_some_and(|last| tick < last || tick.saturating_sub(last) > 1) {
             *self = Self::default();
         }
         if self.last_tick == Some(tick) {
@@ -371,13 +334,9 @@ impl DashPivotAssist {
         }
         let output = if self.updates_left != 0 {
             self.updates_left -= 1;
-            TurboOutput {
-                stick: Some([f32::from(self.active_direction), 0.0]),
-            }
+            TurboOutput { stick: Some([f32::from(self.active_direction), 0.0]) }
         } else if dash_walking {
-            TurboOutput {
-                stick: Some([f32::from(self.dash_walk_direction) * 0.49, 0.0]),
-            }
+            TurboOutput { stick: Some([f32::from(self.dash_walk_direction) * 0.49, 0.0]) }
         } else {
             TurboOutput::default()
         };
@@ -387,7 +346,6 @@ impl DashPivotAssist {
     }
 }
 
-/// Runtime Smash data carried by `TurboState`.
 #[derive(Default)]
 pub struct TurboState {
     direction: i8,
@@ -435,18 +393,14 @@ impl TurboState {
         // Never propagate NaN into native controller memory if a direct caller
         // bypasses the validated text parser.
         let strength = if settings.walk_strength.is_finite() {
-            settings.walk_strength.clamp(
-                TurboSettings::MIN_WALK_STRENGTH,
-                TurboSettings::MAX_WALK_STRENGTH,
-            )
+            settings
+                .walk_strength
+                .clamp(TurboSettings::MIN_WALK_STRENGTH, TurboSettings::MAX_WALK_STRENGTH)
         } else {
             0.25
         };
         let output = TurboOutput {
-            stick: Some([
-                f32::from(direction) * strength,
-                if crouching { -1.0 } else { 0.0 },
-            ]),
+            stick: Some([f32::from(direction) * strength, if crouching { -1.0 } else { 0.0 }]),
         };
         self.next_phase = (self.next_phase + 1) % 2;
         self.last_tick = Some(tick);
@@ -467,7 +421,8 @@ pub struct ManualFrame {
 impl ManualFrame {
     /// Exclude recipe inputs and menu-reserved buttons from player jump intent.
     pub fn manual_jump(&self) -> bool {
-        self.buttons.held & !self.owned_buttons & crate::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0
+        self.buttons.held & !self.owned_buttons & crate::shared::native_input::SEQUENCE_JUMP_BUTTONS
+            != 0
     }
 }
 
@@ -482,23 +437,26 @@ pub struct ManualOverlay {
 impl ManualOverlay {
     /// The first admitted poll may follow ordinary physical passthrough.
     pub fn from_previous_buttons(previous: u32) -> Self {
-        Self {
-            buttons: MapperButtonOverlay::from_previous_buttons(previous),
-            ..Self::default()
-        }
+        Self { buttons: MapperButtonOverlay::from_previous_buttons(previous), ..Self::default() }
     }
 
     pub fn previously_held(&self, buttons: u32) -> bool {
         use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
         let previous = self.buttons.previous_manual_buttons();
         // Switching physical sources does not release the shared mapped action.
-        previous & buttons != 0 || [SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS]
-            .into_iter().any(|group| buttons & group != 0 && previous & group != 0)
+        previous & buttons != 0
+            || [SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS]
+                .into_iter()
+                .any(|group| buttons & group != 0 && previous & group != 0)
     }
 
     /// A held human button cannot generate a new press without a release.
     /// Only retryable policies may defer a pulse. Authored inputs stay literal.
-    pub fn needs_release(&self, owner: Option<crate::shared::controller::action_owner::Owner>, requested: u32) -> bool {
+    pub fn needs_release(
+        &self,
+        owner: Option<crate::shared::controller::action_owner::Owner>,
+        requested: u32,
+    ) -> bool {
         use crate::shared::controller::action_owner::Owner;
         use crate::shared::native_input::{MAPPER_A, MAPPER_B};
         let pulse = match owner {
@@ -519,7 +477,9 @@ impl ManualOverlay {
         output: crate::shared::observations::gameplay::ControllerOutput,
     ) -> ManualFrame {
         use crate::shared::controller::{action_owner::Owner, mode_rules::ModeRules};
-        use crate::shared::native_input::{fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
+        use crate::shared::native_input::{
+            fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS,
+        };
         let tech = owner == Some(Owner::Safety);
         let blocked = self.guard_handoff.sample(
             tech || owner.is_some_and(ModeRules::automatic) || fully_owned(output.owned),
@@ -529,12 +489,15 @@ impl ManualOverlay {
             output.requested,
         );
         self.apply_controls(
-            human, physical_stick, TurboOutput { stick: output.stick }, consumed,
-            output.requested, output.owned | blocked,
+            human,
+            physical_stick,
+            TurboOutput { stick: output.stick },
+            consumed,
+            output.requested,
+            output.owned | blocked,
         )
     }
 
-    /// Applies the supplied configuration or action.
     pub fn apply(
         &mut self,
         human: ButtonTrace,
@@ -558,9 +521,8 @@ impl ManualOverlay {
         let previous_request = std::mem::replace(&mut self.last_requested, requested_buttons);
         // Invalid proposals relinquish stick ownership, including its prior
         // direction history, without dropping an independent button request.
-        let output = TurboOutput {
-            stick: output.stick.filter(|s| s.iter().all(|v| v.is_finite())),
-        };
+        let output =
+            TurboOutput { stick: output.stick.filter(|s| s.iter().all(|v| v.is_finite())) };
         if output.stick.is_none()
             && extra_consumed == 0
             && owned_buttons == 0
@@ -569,22 +531,15 @@ impl ManualOverlay {
             // One final history update releases any synthetic attack/shield
             // before returning ownership to fresh physical input.
             let buttons = self.buttons.apply_raw(human, 0, 0);
-            let owned_buttons = if self.had_stick_override {
-                LEFT_STICK_DIRECTIONS
-            } else {
-                0
-            };
+            let owned_buttons = if self.had_stick_override { LEFT_STICK_DIRECTIONS } else { 0 };
             self.had_stick_override = false;
-            return ManualFrame {
-                buttons,
-                stick: physical_stick,
-                owned_buttons,
-            };
+            return ManualFrame { buttons, stick: physical_stick, owned_buttons };
         }
         // The physical trigger was read before this call. Remove the D-pad
         // from all four words, including its history, so no taunt edge leaks.
         let physical = human.held | human.previous;
-        let consumed = crate::shared::native_input::reserved_button_aliases(extra_consumed, physical);
+        let consumed =
+            crate::shared::native_input::reserved_button_aliases(extra_consumed, physical);
         let owned_buttons = crate::shared::native_input::physical_button_aliases(owned_buttons);
         let human = remove_consumed(human, consumed);
         // Raw direction bits accompany the normalized stick floats. Without
@@ -608,12 +563,7 @@ impl ManualOverlay {
                 }
             }
         }
-        let affected = owned
-            | if self.had_stick_override {
-                LEFT_STICK_DIRECTIONS
-            } else {
-                0
-            };
+        let affected = owned | if self.had_stick_override { LEFT_STICK_DIRECTIONS } else { 0 };
         self.had_stick_override = output.stick.is_some();
         ManualFrame {
             // Menu controls can share buttons with a configured recipe. Physical
@@ -657,13 +607,8 @@ mod takeover {
         action_epoch: u64,
     }
     impl ManualTakeover {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
-            Self {
-                previous: None,
-                epoch: 0,
-                action_epoch: 0,
-            }
+            Self { previous: None, epoch: 0, action_epoch: 0 }
         }
         /// Returns the current session epoch.
         pub fn epoch(&self) -> u64 {
@@ -671,8 +616,7 @@ mod takeover {
         }
         /// Returns the requested stick direction.
         pub fn stick(&self) -> [f32; 2] {
-            self.previous
-                .map_or([0.; 2], |(_, axes)| [axes[0], axes[1]])
+            self.previous.map_or([0.; 2], |(_, axes)| [axes[0], axes[1]])
         }
         /// Physical gameplay-button/C-stick edges, separate from movement intent.
         /// Committed automation reads the owner's frozen policy snapshot.
@@ -698,7 +642,8 @@ mod takeover {
             use crate::shared::native_input::*;
             self.previous.is_some_and(|(buttons, axes)| {
                 buttons & (MAPPER_A | MAPPER_B | SEQUENCE_JUMP_BUTTONS | SEQUENCE_GRAB_BUTTONS) != 0
-                    || axes[2].abs() > 0.2 || axes[3].abs() > 0.2
+                    || axes[2].abs() > 0.2
+                    || axes[3].abs() > 0.2
                     || buttons & SEQUENCE_GUARD_BUTTONS != 0
                         && (axes[0].abs() > 0.7 || axes[1] < -0.7)
             })
@@ -750,7 +695,6 @@ mod takeover {
                     && buttons & (MAPPER_A | MAPPER_B | MAPPER_R) == 0
             })
         }
-        /// Updates the toggle state from the current button sample and match state.
         pub fn sample(&mut self, buttons: u32, sticks: [f32; 4]) {
             use crate::shared::native_input::*;
             let mask = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R | MAPPER_ZR | MAPPER_ZL;

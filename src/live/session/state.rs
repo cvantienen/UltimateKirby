@@ -1,8 +1,4 @@
 //! Shared callback state and its session-reset/cancellation rules.
-//! Technical: Holds mutable policy/session snapshots shared by callbacks and
-//! implements their cancellation and reset semantics.
-//! Plain English: This is the runtime's shared memory for the current player
-//! session and active helpers.
 
 use super::*;
 
@@ -197,6 +193,10 @@ impl SurvivalState {
 }
 
 impl State {
+    pub(super) fn auto_mash_enabled(&self, startup_default: bool) -> bool {
+        self.presentation.settings_menu.as_ref()
+            .map_or(startup_default, |menu| menu.auto_mash(startup_default))
+    }
 
     /// Track a queued player jump through the mapper release and native startup.
     pub(super) fn observe_manual_jump(&mut self, submitted: bool, mapped: u32) {

@@ -1,7 +1,8 @@
 //! Lucina-specific down-special admission, counter execution and confirmed aiming.
-use crate::fighters::fighter_tuning::{self as tuning, Tuning};
+use crate::config::fighter::{self as tuning, Tuning};
 use crate::policies::counter::Threat;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+use crate::policies::move_input::DeliveryBudget;
 use crate::shared::native_input::MAPPER_B;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::{AnimationClock, AnimationSample};
@@ -167,9 +168,8 @@ pub struct Counter {
     last_status: i32,
     last_motion: u64,
     last_object: u32,
-    receipt_polls: u8,
+    receipt_budget: DeliveryBudget,
     poll_limit: u8,
-    last_poll: Option<i64>,
     attempts: u8,
     history: [Option<AttackHistory>; 16],
     attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
@@ -178,43 +178,20 @@ pub struct Counter {
     confirmed_target: Option<u32>,
 }
 /// Owns held-counter proposals and activation receipts without resetting attack history on preemption.
-#[derive(Default)]
-pub struct Runtime {
-    policy: Counter,
-    output: ControllerOutput,
-}
+pub type Runtime = super::FighterRuntime<Counter>;
 
 impl Runtime {
     pub const fn new() -> Self {
-        Self {
-            policy: Counter::new(),
-            output: ControllerOutput::NONE,
-        }
+        Self::with_policy(Counter::new())
     }
 
-    pub fn policy(&self) -> &Counter {
-        &self.policy
-    }
     pub fn policy_mut(&mut self) -> &mut Counter {
         &mut self.policy
-    }
-    pub fn output(&self) -> ControllerOutput {
-        self.output
-    }
-    pub fn clear_output(&mut self) {
-        self.output = ControllerOutput::NONE;
-    }
-
-    pub fn evaluate(&mut self, sample: impl FnOnce(&mut Counter) -> ControllerOutput) {
-        self.output = sample(&mut self.policy);
     }
 
     pub fn cancel(&mut self) {
         self.policy.cancel();
         self.clear_output();
-    }
-    pub fn reset(&mut self) {
-        *self = Self::new();
     }
 
     /// Preserve confirmed aiming during idle or spacing polls, but discard
@@ -271,9 +248,8 @@ impl Counter {
             last_status: -1,
             last_motion: 0,
             last_object: 0,
-            receipt_polls: 0,
+            receipt_budget: DeliveryBudget::new(),
             poll_limit: 24,
-            last_poll: None,
             attempts: 0,
             history: [None; 16],
             attacker_poses: [None; 16],
@@ -293,8 +269,7 @@ impl Counter {
         self.target = None;
         self.receipt = false;
         self.release_pending = false;
-        self.receipt_polls = 0;
-        self.last_poll = None;
+        self.receipt_budget = DeliveryBudget::new();
         self.confirmed_target = None;
     }
     pub fn end_recovery(&mut self) {
@@ -304,41 +279,40 @@ impl Counter {
         self.confirmed_target
     }
     pub fn aim_target(&self) -> Option<u32> {
-        self.confirmed_target
-            .or_else(|| self.target.map(|(id, _)| id))
+        self.confirmed_target.or_else(|| self.target.map(|(id, _)| id))
     }
     /// Raw controller polls are a bounded delivery watchdog, not simulation time.
     pub fn poll_receipt(&mut self, tick: i64) {
-        if self.active() && self.last_poll != Some(tick) {
-            self.last_poll = Some(tick);
-            self.receipt_polls = self.receipt_polls.saturating_add(1);
-            if self.receipt_polls >= self.poll_limit {
-                if self.receipt {
-                    self.receipt = false;
-                    self.release_pending = true;
-                    self.receipt_polls = 0;
-                } else {
-                    // A stuck mapped Special must not reserve the controller
-                    // forever or immediately retry the same attack without a release.
-                    if self.release_pending && self.last == self.target {
-                        self.attempts = u8::MAX;
-                    }
-                    self.cancel();
-                }
+        if !self.active()
+            || !self.receipt_budget.record_poll(tick)
+            || !self.receipt_budget.reached(self.poll_limit)
+        {
+            return;
+        }
+        if self.receipt {
+            self.request_release();
+        } else {
+            // A stuck Special must not reserve the controller or retry the same attack.
+            if self.release_pending && self.last == self.target {
+                self.attempts = u8::MAX;
             }
+            self.cancel();
         }
     }
+
+    fn request_release(&mut self) {
+        self.receipt = false;
+        self.release_pending = true;
+        self.receipt_budget.restart_phase();
+    }
+
     pub fn mapped_release(&mut self) {
         if self.release_pending {
             self.cancel();
         }
     }
     fn release_output() -> ControllerOutput {
-        ControllerOutput {
-            owned: SEQUENCE_BUTTONS,
-            stick: Some([0.0; 2]),
-            ..Default::default()
-        }
+        ControllerOutput { owned: SEQUENCE_BUTTONS, stick: Some([0.0; 2]), ..Default::default() }
     }
     /// A completed special relinquishes ownership before the next mapper poll.
     pub fn finished(&mut self, status: i32, frame: f32) -> bool {
@@ -415,11 +389,7 @@ impl Counter {
                     *slot = Some(previous);
                 }
             }
-            let old = self
-                .history
-                .iter()
-                .flatten()
-                .find(|old| old.id == threat.id);
+            let old = self.history.iter().flatten().find(|old| old.id == threat.id);
             self.attempts = old.map_or_else(
                 || {
                     if self.history.iter().all(Option::is_some) {
@@ -449,7 +419,7 @@ impl Counter {
                 self.last = Some(target);
                 self.receipt = true;
                 self.began = self.observed_tick;
-                self.receipt_polls = 0;
+                self.receipt_budget.restart_phase();
                 self.attempts = self.attempts.saturating_add(1).min(u8::MAX - 1);
             }
         }
@@ -516,11 +486,7 @@ impl Counter {
         if let Some(threat) =
             threat.filter(|t| !self.receipt || self.target == Some((t.id, t.motion)))
         {
-            self.threat_progress = if threat.frame > 0.0 {
-                threat.frame
-            } else {
-                threat.in_frames
-            };
+            self.threat_progress = if threat.frame > 0.0 { threat.frame } else { threat.in_frames };
         }
         animation.auxiliary = self.threat_progress;
         let Some(now) = self.clock.observe(animation, false) else {
@@ -535,14 +501,12 @@ impl Counter {
             if c.animation.status == crate::fighters::native_states::status::SPECIAL_LW {
                 return ControllerOutput::default();
             }
-            if self.receipt_polls >= 2
+            if self.receipt_budget.reached(2)
                 && now.saturating_sub(self.began) >= config.input_delay.ceil() as i64 + 2
             {
                 // The mapped pulse did not start the special. Release B before
                 // another attempt against the still-observable attack.
-                self.receipt = false;
-                self.release_pending = true;
-                self.receipt_polls = 0;
+                self.request_release();
                 return Self::release_output();
             } else {
                 if now.saturating_sub(self.began) > 12 + config.input_delay.ceil() as i64 {
@@ -591,4 +555,3 @@ mod tests {
     use crate::policies::counter::*;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_counter.rs"));
 }
-

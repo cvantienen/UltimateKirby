@@ -331,7 +331,7 @@ fn variant_index(action: &Action) -> usize {
 /// Regression test for `every_action_variant_and_direction_roundtrips_through_writer_and_parser`.
 #[test]
 fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
-    let directions: Vec<Direction> = Direction::TOKENS.iter().map(|(d, _)| *d).collect();
+    let directions: Vec<Direction> = Direction::ALL.to_vec();
     let input = |buttons, stick, frames, relative| Action::Input {
         buttons,
         stick,

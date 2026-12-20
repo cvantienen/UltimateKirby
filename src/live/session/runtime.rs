@@ -1,7 +1,6 @@
 //! Local teardown only: no game writes, scene hooks, HID changes or I/O.
-//! Technical: Owns local runtime gating, participant suspension, and state reset
+//! Owns local runtime gating, participant suspension, and state reset
 //! without modifying native game state.
-//! Plain English: This module safely starts or pauses Kirby Assist for the local player.
 use super::*;
 
 // A contended mapper must revoke permission immediately and finish cleanup

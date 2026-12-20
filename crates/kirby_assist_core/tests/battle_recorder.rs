@@ -9,8 +9,6 @@ mod recording;
 mod frame_clock;
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
-#[path = "../../../src/game_reader/local_packets.rs"]
-mod local_packets;
 mod objects {
     pub(crate) fn clear() {}
 }
@@ -617,7 +615,7 @@ fn retained_capture_saves_self_contained_binary() {
 mod controller;
 #[path = "../../../src/game_reader/controller_capture.rs"]
 mod controller_capture;
-use local_packets::Packet as LocalPacket;
+use recording::LocalPacket;
 thread_local! {
     static CAPTURE_GENERATION: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
     static PACKET: std::cell::Cell<Option<LocalPacket>> = const { std::cell::Cell::new(None) };

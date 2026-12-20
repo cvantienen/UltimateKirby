@@ -32,16 +32,12 @@ pub mod runtime_toggle {
         }
     }
 
-    /// `CHORD` is a configuration value used by the Smash runtime.
     pub const CHORD: u64 = (1 << 10) | (1 << 11);
-    /// `HOLD` is a configuration value used by the Smash runtime.
     const HOLD: Duration = Duration::from_millis(350);
-    /// `RELEASE` is a configuration value used by the Smash runtime.
     const RELEASE: Duration = Duration::from_millis(150);
     pub const fn toggle_blocked(enabled: bool, in_match: bool) -> bool {
         !enabled && in_match
     }
-    /// Runtime Smash data carried by `RuntimeToggle`.
     pub struct RuntimeToggle {
         armed: bool,
         held_since: Option<Duration>,
@@ -49,7 +45,6 @@ pub mod runtime_toggle {
         last_sample: Option<Duration>,
     }
     impl RuntimeToggle {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
             Self {
                 armed: true,
@@ -65,7 +60,6 @@ pub mod runtime_toggle {
             self.released_since = None;
             self.last_sample = None;
         }
-        /// Updates the toggle state from the current button sample and match state.
         pub fn sample(&mut self, buttons: u64, in_match: bool, now: Duration) -> bool {
             if self.last_sample.is_some_and(|last| now < last) {
                 self.disarm();
@@ -120,7 +114,6 @@ pub mod session {
         last_fighter: Option<Instant>,
     }
     impl MenuPresence {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
             Self { last_fighter: None }
         }

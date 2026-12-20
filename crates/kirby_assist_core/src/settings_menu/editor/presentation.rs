@@ -142,7 +142,6 @@ pub(super) fn fields(r: &Recipe) -> Vec<Field> {
     out.push(Field::Slots);
     out
 }
-/// Gets field slot if it is available.
 pub(super) fn field_slot(f: Field) -> Option<usize> {
     match f {
         Field::Start
@@ -316,7 +315,6 @@ fn field_row(r: &Recipe, field: Field, short: bool) -> (String, super::super::Pa
 }
 
 // Nominal input time only; conditional actions may finish early or wait.
-/// Gets scheduled frames if it is available.
 pub(super) fn scheduled_frames(action: Action) -> Option<u32> {
     match action {
         Action::Tap { frames, .. } => Some(u32::from(frames)),
@@ -337,7 +335,6 @@ pub(super) fn scheduled_frames(action: Action) -> Option<u32> {
         _ => None,
     }
 }
-/// Gets the schedule summary result.
 pub(super) fn schedule_summary(r: &Recipe) -> (u32, bool) {
     r.sequence.actions().iter().enumerate().fold(
         (u32::from(r.sequence.start_delay), false),
@@ -406,7 +403,6 @@ fn push_row(
     panel.push_field(text, Some(super::super::PanelField::Recipe(field)), widget);
 }
 
-/// Gets the timing summary result.
 fn timing_summary(r: &Recipe, branched: bool) -> String {
     let (scheduled, variable) = schedule_summary(r);
     if branched {

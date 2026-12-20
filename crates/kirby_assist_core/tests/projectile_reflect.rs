@@ -490,6 +490,20 @@ fn confirmed_bucket_releases_input_immediately_and_never_retries_the_same_projec
 }
 
 #[test]
+fn suppressed_then_delivered_on_the_same_tick_does_not_spend_two_polls() {
+    let mut engine = Reflector::new();
+    engine.sample(true, Some(config()), own(0., 0), threat(3, 7., 1.));
+    engine.poll_receipt(0);
+    engine.mapped(0);
+    for tick in 0..24 {
+        engine.poll_receipt(tick);
+    }
+    assert!(engine.awaiting_receipt());
+    engine.poll_receipt(24);
+    assert!(!engine.active());
+}
+
+#[test]
 fn delayed_native_receipt_does_not_hold_movement_or_allow_a_competing_grab() {
     let mut engine = Reflector::new();
     engine.sample(true, Some(config()), own(0., 0), threat(2, 7., 1.));

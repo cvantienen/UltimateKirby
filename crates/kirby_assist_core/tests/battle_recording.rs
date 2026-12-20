@@ -13,8 +13,6 @@ use sampling::{
 use std::time::{Duration, Instant};
 
 #[allow(dead_code)]
-#[path = "../../../src/game_reader/local_packets.rs"]
-mod local_packets;
 
 #[test]
 fn malformed_base_packet_details_are_rejected_without_mutating_recording() {
@@ -44,8 +42,8 @@ fn latest_local_packets_are_bounded_and_fenced() {
         captured: now, current: false, physical: Some(recording::ControllerState::default()),
         mapped: Some(recording::ControllerState::default()),
     };
-    let mut packets = local_packets::Packets::new();
-    let packet = local_packets::Packet { fence: (7, 1), observation };
+    let mut packets = recording::LocalPackets::new();
+    let packet = recording::LocalPacket { fence: (7, 1), observation };
     packets.push(packet);
     packets.push(packet);
     let (copied, dropped) = packets.drain(Some((7, 1)), now);
@@ -57,6 +55,18 @@ fn latest_local_packets_are_bounded_and_fenced() {
     assert_eq!(dropped, 1);
     packets.push(packet);
     assert_eq!(packets.drain(Some((7, 2)), now).1, 1);
+    for index in [-1, 8, i32::MAX] {
+        packets.push(recording::LocalPacket {
+            observation: recording::ControllerObservation { index, ..observation },
+            ..packet
+        });
+    }
+    packets.push(packet);
+    let (copied, dropped) = packets.drain(Some(packet.fence), now + Duration::from_millis(250));
+    assert_eq!(dropped, 3);
+    assert!(copied[7].is_some());
+    packets.push(packet);
+    assert_eq!(packets.drain(Some(packet.fence), now - Duration::from_millis(1)).1, 1);
     packets.push(packet);
     assert_eq!(packets.drain(Some((7, 1)), now + Duration::from_millis(251)).1, 1);
 }

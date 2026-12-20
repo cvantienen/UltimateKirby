@@ -75,7 +75,6 @@ pub struct MoveData {
 }
 
 impl MoveData {
-    /// Checks whether damage data.
     pub fn has_damage_data(&self) -> bool {
         self.raw
             .iter()
@@ -280,12 +279,12 @@ const KIND_COUNT: usize = crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT as
 static POKE_REACH: [AtomicU32; KIND_COUNT] = [const { AtomicU32::new(0) }; KIND_COUNT];
 static GRAB_REACH: [AtomicU32; KIND_COUNT] = [const { AtomicU32::new(0) }; KIND_COUNT];
 
-pub fn publish_reach(kind: i32, tuning: Option<&crate::fighters::fighter_tuning::Tuning>) {
+pub fn publish_reach(kind: i32, tuning: Option<&crate::config::fighter::Tuning>) {
     if let Some(slot) = GRAB_REACH.get(kind as usize) {
-        let reach = tuning.and_then(|t| t.0[crate::fighters::fighter_tuning::GRAB_RANGE])
+        let reach = tuning.and_then(|t| t.0[crate::config::fighter::GRAB_RANGE])
             .filter(|v| v.is_finite() && *v > 0.).unwrap_or(0.);
         slot.store(reach.to_bits(), Ordering::Relaxed);
-        let poke = tuning.and_then(|t| t.0[crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE])
+        let poke = tuning.and_then(|t| t.0[crate::config::fighter::AUTO_SPACING_ENGAGEMENT_RANGE])
             .filter(|v| v.is_finite() && *v > 0.).unwrap_or(0.);
         POKE_REACH[kind as usize].store(poke.to_bits(), Ordering::Relaxed);
     }

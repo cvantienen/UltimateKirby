@@ -16,9 +16,7 @@ pub(super) mod counter {
     //! a known attack window and projected directional reach.
     use crate::game_reader as game;
     use kirby_assist_core::policies::counter as policy;
-    use kirby_assist_core::policies::counter::Config;
-    use kirby_assist_core::policies::counter::Context;
-    use kirby_assist_core::policies::counter::Threat;
+    use kirby_assist_core::policies::counter::{Config, Context, Threat};
     use kirby_assist_core::shared::timing::AnimationSample;
 
     /// # Safety
@@ -300,15 +298,11 @@ pub(super) mod counter {
 pub(super) mod reflect {
     //! Scoped read-only adapter. Reuses the existing bounded ATTACK-source ring;
     //! no roster enumeration, heap allocation, native writes or cross-frame pointers.
-    //! Technical: Adapts the core projectile-reflection policy to copied native
+    //! Adapts the core projectile-reflection policy to copied native
     //! observations and bounded attack geometry reads.
-    //! Plain English: This module checks nearby projectiles and prepares a reflection
-    //! response without changing game state.
     use crate::game_reader as game;
     use kirby_assist_core::fighters::game_and_watch as policy;
-    use kirby_assist_core::fighters::game_and_watch::Config;
-    use kirby_assist_core::fighters::game_and_watch::Context;
-    use kirby_assist_core::fighters::game_and_watch::Threat;
+    use kirby_assist_core::fighters::game_and_watch::{Config, Context, Threat};
     use kirby_assist_core::shared::timing::AnimationSample;
     /// Builds a copied projectile-reflection context from live observations
     /// and bounded active-hitbox geometry.

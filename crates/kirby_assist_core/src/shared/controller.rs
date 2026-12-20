@@ -195,7 +195,6 @@ pub mod action_owner {
         locked_manual: Option<crate::manual_controls::ManualTakeover>,
     }
     impl ActionOwnership {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
             Self {
                 locked: None,

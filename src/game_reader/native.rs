@@ -10,9 +10,6 @@
 //! To add a game query, verify its symbol, parameter types, and return type in
 //! compatible upstream bindings first. A declaration that compiles can still
 //! describe the wrong native ABI. Keep new declarations narrow and read-only.
-//! Technical: Defines the pinned native types, offsets, and read-only game calls
-//! used by the Switch integration.
-//! Plain English: This is the narrow interface Kirby Assist uses to inspect Smash.
 use std::ffi::c_void;
 
 /// Run one native ground ray and account for it in enabled probes.

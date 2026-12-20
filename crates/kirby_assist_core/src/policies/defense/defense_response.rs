@@ -1,12 +1,10 @@
 //! Shared defensive eligibility, geometry helpers and event-triggered responses. No native calls or scans.
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use crate::policies::ledge_trap::InputTimeline;
-use crate::policies::move_input::finite_positions;
-use crate::policies::move_input::UpBFlow;
-use crate::policies::move_input::UpBVerdict;
-use crate::policies::reaction_rules::automatic_plan;
+use crate::policies::move_input::{finite_positions, DeliveryBudget, UpBFlow};
+use crate::policies::reaction_rules::{
+    automatic_follow_target_available, automatic_plan, sample_automatic_plan, starts_direct_up_b, PlaybackStep,
+};
 use crate::sequence_config::Sequence;
 use crate::config::settings::AssistSettings;
 
@@ -58,36 +56,25 @@ pub fn scaled_body(
 #[path = "../../../tests/unit/policy_defense_response.rs"]
 mod defense_helper_tests;
 
-/// Runtime Smash data carried by `Response`.
 #[derive(Default)]
 pub struct Response {
     plan: Option<InputTimeline>,
-    /// selected opponent/projectile target.
     target: Option<u32>,
     up_b: UpBFlow,
-    configured: bool,
-    grab_sent: bool,
-    grab_settling: bool,
-    grab_delivery: crate::policies::move_input::DeliveryBudget,
+    grab_delivery: DeliveryBudget,
 }
 impl Response {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             plan: None,
             target: None,
             up_b: UpBFlow::new(),
-            configured: false,
-            grab_sent: false,
-            grab_settling: false,
-            grab_delivery: crate::policies::move_input::DeliveryBudget::new(),
+            grab_delivery: DeliveryBudget::new(),
         }
     }
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.target
     }
-    /// Determines whether ground.
     pub fn needs_ground(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
     }
@@ -117,15 +104,14 @@ impl Response {
         }
     }
     pub fn configured_committed(&self) -> bool {
-        self.configured && self.target.is_some()
+        self.target.is_some()
     }
     pub fn grab_delivery_pending(&self) -> bool {
-        self.grab_sent && self.target.is_some()
+        self.grab_delivery.started()
     }
     pub fn mapped_grab(&mut self, tick: i64, target: u32) {
-        if self.configured && self.target == Some(target) {
-            self.grab_sent = true;
-            self.grab_delivery.mapped(tick);
+        if self.target == Some(target) {
+            self.grab_delivery.record_poll(tick);
         }
     }
     pub fn up_b_receipt_pending(&self) -> bool {
@@ -135,8 +121,8 @@ impl Response {
         self.automatic_up_b() && self.up_b.awaiting()
     }
     pub fn delivery_tick(&mut self, tick: i64) {
-        if self.grab_sent {
-            self.grab_delivery.mapped(tick);
+        if self.grab_delivery_pending() {
+            self.grab_delivery.record_poll(tick);
         }
         if self.automatic_up_b() {
             self.up_b.tick(tick);
@@ -144,15 +130,13 @@ impl Response {
     }
     /// Stop playback without forgetting a controller Grab still in flight.
     pub fn suspend(&mut self) {
-        if self.grab_sent {
+        if self.grab_delivery_pending() {
             self.plan = None;
-            self.grab_settling = true;
             self.up_b.disarm();
         } else {
             self.cancel();
         }
     }
-    /// Cancels the pending operation and clears its state.
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
@@ -168,67 +152,42 @@ impl Response {
             && crate::policies::reaction_rules::automatic_target_available(enemy.status)
             && !crate::shared::controller::action_owner::native_grab_active(c.status)
     }
-    /// Starts the up b.
-    pub fn start_up_b(
-        &mut self,
-        mut sequence: Sequence,
-        c: GameplayContext,
-        enemy: Opponent,
-    ) -> bool {
+    /// A direct special must be the first input and immediately available.
+    pub fn start_up_b(&mut self, sequence: Sequence, c: GameplayContext, enemy: Opponent) -> bool {
+        sequence.start_delay == 0 && starts_direct_up_b(&sequence)
+            && self.begin(sequence, c, enemy, true)
+    }
+
+    pub fn start_sequence(&mut self, sequence: Sequence, c: GameplayContext, enemy: Opponent) -> bool {
+        let direct = sequence.start_delay == 0 && starts_direct_up_b(&sequence);
+        self.begin(sequence, c, enemy, direct)
+    }
+
+    fn begin(&mut self, mut sequence: Sequence, c: GameplayContext, enemy: Opponent, direct: bool) -> bool {
         if !Self::can_begin(c, enemy)
-            || sequence.start_delay != 0
-            || !crate::policies::reaction_rules::starts_direct_up_b(&sequence)
+            || !direct && crate::policies::ledge_trap::sequence_interrupted(c.status)
         {
             return false;
         }
         self.cancel();
-        sequence.while_held = false;
-        sequence.ground_only = false;
+        if direct {
+            // Ground is required for admission, but the move can leave the ground.
+            sequence.ground_only = false;
+            self.up_b.arm(c, true);
+        }
         self.plan = Some(automatic_plan(sequence, enemy));
         self.target = Some(enemy.id);
-        self.up_b.arm(c, true);
-        self.configured = true;
         true
     }
-    /// Commit an explicitly configured automatic response. Native Up-B keeps
-    /// its confirmation/air/manual safeguards; other recipes use the same tape.
-    pub fn start_sequence(
-        &mut self,
-        mut sequence: Sequence,
-        c: GameplayContext,
-        enemy: Opponent,
-    ) -> bool {
-        if crate::policies::reaction_rules::starts_direct_up_b(&sequence) && sequence.start_delay == 0 {
-            return self.start_up_b(sequence, c, enemy);
-        }
-        if !Self::can_begin(c, enemy) || crate::policies::ledge_trap::sequence_interrupted(c.status) {
-            return false;
-        }
-        self.cancel();
-        sequence.while_held = false;
-        self.plan = Some(automatic_plan(sequence, enemy));
-        self.target = Some(enemy.id);
-        self.configured = true;
-        true
-    }
-    /// The locked target stays usable: same actor, measurable and either an
-    /// ordinary target or, for an existing tape, a ledge-invulnerable one.
-    fn follows(&self, e: Opponent, c: GameplayContext) -> bool {
-        Some(e.id) == self.target
-            && finite_positions(e.position, c.position)
-            && (crate::policies::reaction_rules::automatic_target_available(e.status)
-                || self.plan.is_some()
-                    && crate::policies::reaction_rules::automatic_follow_target_available(e.status))
-    }
-    /// Updates the toggle state from the current button sample and match state.
+
     pub fn sample(
         &mut self,
         allowed: bool,
         settings: AssistSettings,
-        mut c: GameplayContext,
+        c: GameplayContext,
         enemy: Option<Opponent>,
     ) -> ControllerOutput {
-        if self.grab_sent {
+        if self.grab_delivery_pending() {
             if !c.gameplay
                 || c.situation != crate::fighters::native_states::situation::GROUND
                 || crate::shared::controller::action_owner::native_grab_active(c.status)
@@ -238,58 +197,32 @@ impl Response {
                 self.cancel();
                 return ControllerOutput::default();
             }
-            if self.grab_settling {
+            // The grab has left the tape but still awaits native confirmation.
+            if self.plan.is_none() {
                 return ControllerOutput::default();
             }
         }
-        if !allowed {
+        let locked = enemy.filter(|e| {
+            Some(e.id) == self.target
+                && finite_positions(e.position, c.position)
+                && automatic_follow_target_available(e.status)
+        });
+        if !allowed || locked.is_none() {
             self.suspend();
-            return ControllerOutput::default();
+            return ControllerOutput::NONE;
         }
-        if self.configured && enemy.is_none_or(|e| !self.follows(e, c)) {
-            self.suspend();
-            return ControllerOutput::default();
-        }
-        if self.automatic_up_b() {
-            match self.up_b.advance(c, settings.fighter_kind) {
-                UpBVerdict::Cancel => {
-                    self.cancel();
-                    return ControllerOutput::default();
-                }
-                UpBVerdict::Wait => return ControllerOutput::default(),
-                UpBVerdict::Confirm => {
-                    if let (Some(plan), Some(enemy)) = (
-                        self.plan.as_mut(),
-                        enemy.filter(|e| Some(e.id) == self.target),
-                    ) {
-                        plan.confirm_initial_up_b(c, enemy);
-                    }
-                }
-                UpBVerdict::Continue => {}
-            }
-        }
-        let Some(plan) = self.plan.as_mut() else {
-            return ControllerOutput::default();
-        };
-        let enemy = enemy.filter(|e| Some(e.id) == self.target);
-        if !plan.inputs_only() && enemy.is_none() {
-            self.cancel();
-            return ControllerOutput::default();
-        }
-        c.held = true;
-        let output = plan.sample(settings, c, enemy, None, 0.0);
-        match self.up_b.after_sample(false, output.requested) {
-            UpBVerdict::Wait => return ControllerOutput::default(),
-            UpBVerdict::Cancel => {
+        let Some(plan) = self.plan.as_mut() else { return ControllerOutput::NONE };
+        let output = match sample_automatic_plan(plan, &mut self.up_b, settings, c, locked) {
+            PlaybackStep::Output(output) => output,
+            PlaybackStep::Waiting => return ControllerOutput::NONE,
+            PlaybackStep::Cancelled | PlaybackStep::MissingTarget => {
                 self.cancel();
-                return ControllerOutput::default();
+                return ControllerOutput::NONE;
             }
-            UpBVerdict::Continue | UpBVerdict::Confirm => {}
-        }
-        if self.grab_sent && output.requested & crate::shared::native_input::SEQUENCE_GRAB_BUTTONS == 0 {
-            self.plan = None;
-            self.grab_settling = true;
-            return ControllerOutput::default();
+        };
+        if self.grab_delivery.started() && output.requested & crate::shared::native_input::SEQUENCE_GRAB_BUTTONS == 0 {
+            self.suspend();
+            return ControllerOutput::NONE;
         }
         if plan.finished() {
             self.cancel();

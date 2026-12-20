@@ -62,6 +62,7 @@ fn event_identity_requires_matching_motion_status_and_nonrewound_frame() {
         status: target.status,
         motion: target.motion,
         frame: target.frame,
+        rate: target.rate,
         used: true,
     };
     assert!(track.continues(&target));
@@ -90,7 +91,7 @@ fn event_identity_requires_matching_motion_status_and_nonrewound_frame() {
 
 #[test]
 fn missing_track_retention_preserves_selected_and_consumed_order() {
-    let consumed = Track { id: 1, status: 10, motion: 1, frame: 2., used: true };
+    let consumed = Track { id: 1, status: 10, motion: 1, frame: 2., rate: 1., used: true };
     let selected = Track { id: 2, used: false, ..consumed };
     let untouched = Track { id: 3, ..selected };
     let old = [consumed, selected, untouched];

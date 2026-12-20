@@ -13,95 +13,53 @@ use crate::shared::observations::gameplay::ControllerOutput;
 
 // MappedInputs::buttons is a different word from ControlModule button IDs.
 // Pinned HDR ext.rs a8f98eace1c6a7b45c88cb3f0ac1ef05426624dc, Buttons.
-/// `MAPPED_SPECIAL` is a configuration value used by the Smash runtime.
 pub const MAPPED_SPECIAL: u32 = 0x2;
-/// `MAPPED_ATTACK` is a configuration value used by the Smash runtime.
 pub const MAPPED_ATTACK: u32 = 0x1;
-/// `MAPPED_GUARD` is a configuration value used by the Smash runtime.
 pub const MAPPED_GUARD: u32 = 0x8;
-/// `MAPPED_CATCH` is a configuration value used by the Smash runtime.
 pub const MAPPED_CATCH: u32 = 0x10;
-/// `MAPPED_JUMP` is a configuration value used by the Smash runtime.
 pub const MAPPED_JUMP: u32 = 0x4;
-/// `MAPPED_JUMP_MINI` is a configuration value used by the Smash runtime.
 pub const MAPPED_JUMP_MINI: u32 = 0x40;
-/// `MAPPED_GUARD_HOLD` is a configuration value used by the Smash runtime.
 pub const MAPPED_GUARD_HOLD: u32 = 0x10000;
-/// `MAPPED_TAUNT_UP` is a configuration value used by the Smash runtime.
 pub const MAPPED_TAUNT_UP: u32 = 0x400;
-/// `MAPPED_TAUNT_DOWN` is a configuration value used by the Smash runtime.
 pub const MAPPED_TAUNT_DOWN: u32 = 0x1000;
-/// `MAPPED_TAUNT_SIDES` is a configuration value used by the Smash runtime.
 pub const MAPPED_TAUNT_SIDES: u32 = 0x6000;
-/// `MAPPED_ATTACK_RAW` is a configuration value used by the Smash runtime.
 pub const MAPPED_ATTACK_RAW: u32 = 0x200;
-/// `MAPPED_ATTACK_HOLD_BITS` is a configuration value used by the Smash runtime.
 pub const MAPPED_ATTACK_HOLD_BITS: u32 = MAPPED_ATTACK | MAPPED_ATTACK_RAW;
 /// `NPAD_ID_HANDHELD` from libnx's `hid.h`.
 pub const HANDHELD_NPAD_ID: u32 = 0x20;
 
-/// `MAPPER_SLOT_COUNT` is a configuration value used by the Smash runtime.
 pub const MAPPER_SLOT_COUNT: i32 = 8;
-/// `MAPPER_DPAD_UP` is a configuration value used by the Smash runtime.
 pub const MAPPER_DPAD_UP: u32 = 1;
-/// `MAPPER_DPAD_RIGHT` is a configuration value used by the Smash runtime.
 pub const MAPPER_DPAD_RIGHT: u32 = 1 << 1;
-/// `MAPPER_DPAD_DOWN` is a configuration value used by the Smash runtime.
 pub const MAPPER_DPAD_DOWN: u32 = 1 << 2;
-/// `MAPPER_DPAD_LEFT` is a configuration value used by the Smash runtime.
 pub const MAPPER_DPAD_LEFT: u32 = 1 << 3;
-/// `MAPPER_DPAD_BUTTONS` is a configuration value used by the Smash runtime.
 pub const MAPPER_DPAD_BUTTONS: u32 =
     MAPPER_DPAD_UP | MAPPER_DPAD_RIGHT | MAPPER_DPAD_DOWN | MAPPER_DPAD_LEFT;
-/// `MAPPER_STICK_CLICKS` is a configuration value used by the Smash runtime.
 pub const MAPPER_STICK_CLICKS: u32 = 3 << 16;
 // Controller::ButtonBitfield l_*/r_* digital stick aliases in the pinned HDR
 // layout. A stick flick includes these as well as its analog axis.
-/// `MAPPER_LEFT_STICK_UP` is a configuration value used by the Smash runtime.
 pub const MAPPER_LEFT_STICK_UP: u32 = 1 << 20;
-/// `MAPPER_LEFT_STICK_RIGHT` is a configuration value used by the Smash runtime.
 pub const MAPPER_LEFT_STICK_RIGHT: u32 = 1 << 21;
-/// `MAPPER_LEFT_STICK_DOWN` is a configuration value used by the Smash runtime.
 pub const MAPPER_LEFT_STICK_DOWN: u32 = 1 << 22;
-/// `MAPPER_LEFT_STICK_LEFT` is a configuration value used by the Smash runtime.
 pub const MAPPER_LEFT_STICK_LEFT: u32 = 1 << 23;
-/// `MAPPER_LEFT_STICK_HORIZONTAL` is a configuration value used by the Smash runtime.
 pub const MAPPER_LEFT_STICK_HORIZONTAL: u32 = MAPPER_LEFT_STICK_RIGHT | MAPPER_LEFT_STICK_LEFT;
-/// `MAPPER_LEFT_STICK_DIRECTIONS` is a configuration value used by the Smash runtime.
 pub const MAPPER_LEFT_STICK_DIRECTIONS: u32 = 0xf << 20;
-/// `MAPPER_RIGHT_STICK_UP` is a configuration value used by the Smash runtime.
 pub const MAPPER_RIGHT_STICK_UP: u32 = 1 << 24;
-/// `MAPPER_RIGHT_STICK_RIGHT` is a configuration value used by the Smash runtime.
 pub const MAPPER_RIGHT_STICK_RIGHT: u32 = 1 << 25;
-/// `MAPPER_RIGHT_STICK_DOWN` is a configuration value used by the Smash runtime.
 pub const MAPPER_RIGHT_STICK_DOWN: u32 = 1 << 26;
-/// `MAPPER_RIGHT_STICK_LEFT` is a configuration value used by the Smash runtime.
 pub const MAPPER_RIGHT_STICK_LEFT: u32 = 1 << 27;
-/// `MAPPER_RIGHT_STICK_DIRECTIONS` is a configuration value used by the Smash runtime.
 pub const MAPPER_RIGHT_STICK_DIRECTIONS: u32 = 0xf << 24;
-/// `MAPPER_EXTRA_BUTTON_CHANNELS` is a configuration value used by the Smash runtime.
 const MAPPER_EXTRA_BUTTON_CHANNELS: u32 = 0xf << 12;
-/// `MAPPER_A` is a configuration value used by the Smash runtime.
 pub const MAPPER_A: u32 = 1 << 5;
-/// `MAPPER_B` is a configuration value used by the Smash runtime.
 pub const MAPPER_B: u32 = 1 << 6;
-/// `MAPPER_X` is a configuration value used by the Smash runtime.
 pub const MAPPER_X: u32 = 1 << 4;
-/// `MAPPER_Y` is a configuration value used by the Smash runtime.
 pub const MAPPER_Y: u32 = 1 << 7;
-/// `MAPPER_L` is a configuration value used by the Smash runtime.
 pub const MAPPER_L: u32 = 1 << 8;
-/// `MAPPER_R` is a configuration value used by the Smash runtime.
 pub const MAPPER_R: u32 = 1 << 9;
-/// `MAPPER_ZL` is a configuration value used by the Smash runtime.
 pub const MAPPER_ZL: u32 = 1 << 10;
-/// `MAPPER_ZR` is a configuration value used by the Smash runtime.
 pub const MAPPER_ZR: u32 = 1 << 11;
-/// `MAPPER_PLUS` is a configuration value used by the Smash runtime.
 pub const MAPPER_PLUS: u32 = 1 << 18;
-/// `MAPPER_MINUS` is a configuration value used by the Smash runtime.
 pub const MAPPER_MINUS: u32 = 1 << 19;
-/// `MAPPER_MENU` is a configuration value used by the Smash runtime.
 pub const MAPPER_MENU: u32 = MAPPER_PLUS | MAPPER_MINUS;
 /// Physical gameplay buttons shared by authored sequences and live controls.
 pub const SEQUENCE_JUMP_BUTTONS: u32 = MAPPER_X | MAPPER_ZL;
@@ -110,11 +68,8 @@ pub const SEQUENCE_GUARD_BUTTONS: u32 = MAPPER_ZR;
 /// Native Grab also produces Guard and Attack.
 pub const SEQUENCE_GUARD_INPUTS: u32 = SEQUENCE_GUARD_BUTTONS | SEQUENCE_GRAB_BUTTONS;
 // Native Controller channels outside the ordinary face/shoulder words.
-/// `MAPPER_DIGITAL_L` is a configuration value used by the Smash runtime.
 pub const MAPPER_DIGITAL_L: u32 = 1 << 28;
-/// `MAPPER_DIGITAL_R` is a configuration value used by the Smash runtime.
 pub const MAPPER_DIGITAL_R: u32 = 1 << 29;
-/// `MAPPER_EXTRA_BUTTONS` is a configuration value used by the Smash runtime.
 pub const MAPPER_EXTRA_BUTTONS: u32 =
     MAPPER_EXTRA_BUTTON_CHANNELS | MAPPER_DIGITAL_L | MAPPER_DIGITAL_R;
 /// Native buttons that an assist policy may replace, excluding the D-pad.
@@ -334,7 +289,6 @@ pub fn selected_controller_mapper(
 
 // Conversion is per button, not a cast: the two bitfields use different orders.
 // Unsupported request bits naturally produce no native bits.
-/// Gets the mapper buttons result.
 pub fn mapper_buttons(hid: u64) -> u32 {
     bits_if(hid & HID_A != 0, MAPPER_A)
         | bits_if(hid & HID_B != 0, MAPPER_B)
@@ -429,7 +383,6 @@ impl ProposalMetadata {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 // All four words describe one view of the same input. `pressed` is an edge
 // (off -> on), whereas `held` stays on for as long as a button remains pressed.
-/// Runtime Smash data carried by `ButtonTrace`.
 pub struct ButtonTrace {
     pub held: u32,
     pub previous: u32,
@@ -462,7 +415,6 @@ impl MapperButtonOverlay {
     // `human` must come from the freshly read physical structure, not our last
     // returned trace. The native hook saves/restores that structure around the
     // original mapping call; this helper only returns an ordinary Rust value.
-    /// Applies the supplied configuration or action.
     pub fn apply(&mut self, human: ButtonTrace, requested: u64, owned: u64) -> ButtonTrace {
         let requested = mapper_buttons(requested);
         let owned = mapper_buttons(owned);
@@ -504,17 +456,11 @@ impl MapperButtonOverlay {
 mod controller_route {
     //! Pinned controller ownership-chain reads, shared with host-tested input helpers.
     use super::MAPPER_SLOT_COUNT;
-    /// `MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
     pub(super) const MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES: usize = 0x48;
-    /// `CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
     pub(super) const CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES: usize = 0x118;
-    /// `INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
     pub(super) const INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES: usize = 0x58;
-    /// `CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES` is a configuration value used by the Smash runtime.
     pub(super) const CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES: usize = 8;
-    /// `INPUT_INDEX_FIELD_OFFSET_BYTES` is a configuration value used by the Smash runtime.
     pub(super) const INPUT_INDEX_FIELD_OFFSET_BYTES: usize = 8;
-    /// `MINIMUM_NATIVE_POINTER_ADDRESS` is a configuration value used by the Smash runtime.
     pub(super) const MINIMUM_NATIVE_POINTER_ADDRESS: usize = 0x1000;
 
     /// Resolve the input-mapper index through the game's controller ownership chain.

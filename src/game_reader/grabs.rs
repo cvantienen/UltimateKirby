@@ -9,14 +9,8 @@ pub const CAPACITY: usize = 16;
 #[cfg(not(test))]
 static VERIFIED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadError {
-    UnsupportedLayout,
-    Unreadable,
-    InvalidLayout,
-    InvalidGeometry,
-    Changed,
-}
+pub use super::memory::ReadError;
+use super::memory::{bytes, pointer};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grab {
@@ -34,32 +28,6 @@ pub struct Snapshot {
     pub object: u32,
     pub count: usize,
     pub slots: [Option<Grab>; CAPACITY],
-}
-
-fn bytes<const N: usize>(
-    base: usize,
-    offset: usize,
-    read: &mut impl FnMut(usize, &mut [u8]) -> bool,
-) -> Result<[u8; N], ReadError> {
-    let address = base.checked_add(offset).ok_or(ReadError::Unreadable)?;
-    address.checked_add(N).ok_or(ReadError::Unreadable)?;
-    let mut data = [0; N];
-    if !read(address, &mut data) {
-        return Err(ReadError::Unreadable);
-    }
-    Ok(data)
-}
-
-fn pointer(
-    base: usize,
-    offset: usize,
-    read: &mut impl FnMut(usize, &mut [u8]) -> bool,
-) -> Result<usize, ReadError> {
-    let value = usize::from_le_bytes(bytes(base, offset, read)?);
-    if value < 0x10000 || value % 8 != 0 {
-        return Err(ReadError::InvalidLayout);
-    }
-    Ok(value)
 }
 
 fn collect(
@@ -175,28 +143,9 @@ pub(crate) fn init() {
 /// Call only under the synchronous native callback lease, excluding teardown.
 #[cfg(not(test))]
 pub unsafe fn read(object: u32) -> Result<Snapshot, ReadError> {
-    if !VERIFIED.load(Ordering::Acquire) {
-        return Err(ReadError::UnsupportedLayout);
-    }
-    if object >> 28 != 0 || !super::native::is_active(object) {
-        return Err(ReadError::Changed);
-    }
-    let accessor = super::native::module_accessor(object);
-    if !super::native::object_pointer_aligned(accessor)
-        || super::native::battle_object_id(accessor) != object
-    {
-        return Err(ReadError::Changed);
-    }
-    let status = super::native::status_kind(accessor);
-    let result = collect(object, accessor as usize, &mut super::memory::snapshot_reader())?;
-    if !super::native::is_active(object)
-        || super::native::module_accessor(object) != accessor
-        || super::native::battle_object_id(accessor) != object
-        || super::native::status_kind(accessor) != status
-    {
-        return Err(ReadError::Changed);
-    }
-    Ok(result)
+    super::memory::fighter_snapshot(object, VERIFIED.load(Ordering::Acquire), |accessor| {
+        collect(object, accessor, &mut super::memory::snapshot_reader())
+    })
 }
 
 impl Snapshot {
@@ -206,23 +155,45 @@ impl Snapshot {
         startup: bool,
         velocity: [f32; 2],
         defender: impl FnOnce() -> Option<(
-            kirby_assist_core::shared::observations::projectile_geometry::BodyBounds, [f32; 2]
+            kirby_assist_core::shared::observations::projectile_geometry::BodyBounds,
+            [f32; 2],
         )>,
     ) -> kirby_assist_core::policies::spot_dodge::GrabForecast {
         use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
         use kirby_assist_core::shared::observations::projectile_geometry::{body_contact, Hitbox};
         let slots = &self.slots[..self.count];
-        if slots.iter().flatten().any(|g| g.suppressed) { return NoContact; }
+        if slots.iter().flatten().any(|g| g.suppressed) {
+            return NoContact;
+        }
         if !slots.iter().flatten().any(|g| g.active) {
             return if startup { Estimate } else { NoContact };
         }
-        let Some((body, own_velocity)) = defender() else { return NoContact };
+        let Some((body, own_velocity)) = defender() else {
+            return NoContact;
+        };
         let mut earliest: Option<f32> = None;
-        for grab in slots.iter().flatten().filter(|g| g.active && g.situation_mask & 1 != 0) {
-            let Some((start, end, radius)) = grab.geometry else { continue };
-            let hit = Hitbox { start, end, radius, velocity };
-            if let Some(time) = body_contact(hit, body.origin, own_velocity, body.dimensions,
-                kirby_assist_core::fighters::fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES, [None; 2]) {
+        for grab in slots
+            .iter()
+            .flatten()
+            .filter(|g| g.active && g.situation_mask & 1 != 0)
+        {
+            let Some((start, end, radius)) = grab.geometry else {
+                continue;
+            };
+            let hit = Hitbox {
+                start,
+                end,
+                radius,
+                velocity,
+            };
+            if let Some(time) = body_contact(
+                hit,
+                body.origin,
+                own_velocity,
+                body.dimensions,
+                kirby_assist_core::config::fighter::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES,
+                [None; 2],
+            ) {
                 earliest = Some(earliest.map_or(time, |old| old.min(time)));
             }
         }

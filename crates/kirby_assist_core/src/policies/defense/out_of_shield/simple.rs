@@ -1,11 +1,9 @@
 //! Shielded front-target grabs and immediate Up-B backup with independent receipts.
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use crate::shared::timing::NativeAttempt;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
-use crate::policies::move_input::DeliveryBudget;
+use crate::policies::move_input::{DeliveryBudget, UpBReceipt};
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
 
 fn shield_ready(c: super::Context, lc: GameplayContext) -> bool {
@@ -31,7 +29,6 @@ pub(super) struct Reach {
     pub shielded: bool,
 }
 
-/// Checks whether target valid.
 pub(super) fn target_valid(
     c: super::Context,
     lc: GameplayContext,
@@ -111,17 +108,14 @@ pub(super) fn projected_offset(c: super::Context, mut lc: GameplayContext, e: Op
     crate::shared::observations::trajectory::Motion::contact_offset(&lc, &e, frames)
 }
 
-/// Runtime Smash data carried by `Grab`.
 #[derive(Default)]
 pub(super) struct Grab {
-    /// selected opponent/projectile target.
     target: Option<u32>,
     clock: NativeAttempt,
     delivered: bool,
     delivery_polls: DeliveryBudget,
 }
 impl Grab {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             target: None,
@@ -130,15 +124,12 @@ impl Grab {
             delivery_polls: DeliveryBudget::new(),
         }
     }
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.target
     }
-    /// Checks whether the feature is active.
     pub fn active(&self) -> bool {
         self.target.is_some()
     }
-    /// Cancels the pending operation and clears its state.
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
@@ -152,7 +143,7 @@ impl Grab {
     }
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.active() {
-            self.delivery_polls.mapped(tick);
+            self.delivery_polls.record_poll(tick);
         }
     }
     pub fn mapped_grab(&mut self, target: u32) {
@@ -160,7 +151,6 @@ impl Grab {
             self.delivered = true;
         }
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         allowed: bool,
@@ -272,7 +262,6 @@ impl Grab {
     }
 }
 
-/// Runtime Smash data carried by `Timing`.
 #[derive(Clone, Copy)]
 pub(super) struct Timing {
     pub delivery: u8,
@@ -289,45 +278,38 @@ impl Timing {
         }
     }
 }
-/// Runtime Smash data carried by `ShieldUpB`.
 #[derive(Default)]
 pub(super) struct ShieldUpB {
-    /// selected opponent/projectile target.
     target: Option<u32>,
     clock: NativeAttempt,
-    attempts: crate::policies::move_input::DeliveryBudget,
-    receipt: crate::policies::move_input::UpBReceipt,
+    attempts: DeliveryBudget,
+    receipt: UpBReceipt,
     waiting: bool,
 }
 impl ShieldUpB {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             target: None,
             clock: NativeAttempt::new(),
-            attempts: crate::policies::move_input::DeliveryBudget::new(),
-            receipt: crate::policies::move_input::UpBReceipt::new(),
+            attempts: DeliveryBudget::new(),
+            receipt: UpBReceipt::new(),
             waiting: false,
         }
     }
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.target
     }
-    /// Checks whether the feature is active.
     pub fn active(&self) -> bool {
         self.target.is_some()
     }
-    /// Cancels the pending operation and clears its state.
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
     pub fn attempted(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) {
-            self.attempts.mapped(tick);
+            self.attempts.record_poll(tick);
         }
     }
-    /// Checks whether the requested input was acknowledged by the mapper.
     pub fn mapped(&mut self, tick: i64, target: u32) {
         self.attempted(tick, target);
         if self.target == Some(target) {
@@ -345,7 +327,6 @@ impl ShieldUpB {
             self.receipt.tick(tick);
         }
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         allowed: bool,

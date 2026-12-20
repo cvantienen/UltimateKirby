@@ -1,7 +1,6 @@
 //! Reaction rule lists and their editable response recipes.
 use super::*;
-use crate::policies::reaction_rules::Rule;
-use crate::policies::reaction_rules::Trigger;
+use crate::policies::reaction_rules::{Rule, Trigger};
 pub(super) struct RuleEditorOrigin {
     pub(super) row: MenuRow,
     pub(super) choices: [usize; PresetSlot::COUNT],
@@ -180,7 +179,7 @@ impl MenuSelection {
         if trigger.simple().is_some() {
             let (range, height) = match trigger {
                 Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => (
-                    self.resolved_tuning_value(crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE),
+                    self.resolved_tuning_value(crate::config::fighter::AUTO_GRAB_CLOSE),
                     24.,
                 ),
                 trigger if trigger.simple() == Some(2) => (40., 20.),

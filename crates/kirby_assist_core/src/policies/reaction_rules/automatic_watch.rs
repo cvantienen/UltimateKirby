@@ -1,9 +1,6 @@
 //! Small revision-built observation metadata; no per-poll tape copies/scans.
 use super::*;
-use crate::policies::move_input::finite_positions;
-use crate::policies::move_input::UpBVerdict;
 
-/// Runtime Smash data carried by `SimpleStart`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimpleStart {
     pub distance: f32,
@@ -11,8 +8,6 @@ pub struct SimpleStart {
     pub up_special: bool,
 }
 
-/// Determines whether ground.
-/// Checks whether ground.
 pub(super) fn needs_ground(sequence: &Sequence) -> bool {
     sequence.actions().iter().any(|action| {
         matches!(
@@ -80,17 +75,7 @@ pub fn simple_readiness(
         let Some(start) = starts[event] else {
             continue;
         };
-        if result[event]
-            || !target.frame.is_finite()
-            || target.frame < 0.
-            || !target.rate.is_finite()
-            || target.rate < 0.
-            || !target
-                .position
-                .iter()
-                .chain(c.position.iter())
-                .all(|v| v.is_finite())
-        {
+        if result[event] || !valid_event(target) || !c.position.iter().all(|v| v.is_finite()) {
             continue;
         }
         let reach = [start.distance, start.height];
@@ -176,7 +161,7 @@ fn airborne_ready(c: GameplayContext) -> bool {
 }
 
 /// Whether a sequence begins with an immediate upward special input.
-pub(super) fn starts_up_b(sequence: &Sequence) -> bool {
+pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
     matches!(sequence.actions().first(),
         Some(crate::sequence_config::Action::Input{buttons,stick,..}
             |crate::sequence_config::Action::OpponentInput{buttons,stick,..}
@@ -190,58 +175,49 @@ impl Engine {
         self.observe_events(targets, |t| event(t.status).is_some());
     }
 
+    /// Keep roster order. A second actor cannot steal an already eligible event.
     fn simple_candidate<'a>(
-        &self,
+        &mut self,
         rules: &'a Resolved,
+        kind: i32,
         c: GameplayContext,
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
-    ) -> Option<(usize, &'a Sequence)> {
-        let ready_now =
-            automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne_ready(c);
-        if !c.gameplay || !ready_now || !readiness.into_iter().any(|ready| ready) {
-            return None;
-        }
-        for (i, t) in targets.iter().enumerate() {
-            let Some(t) = t.filter(|t| {
-                t.frame.is_finite()
-                    && t.frame >= 0.
-                    && t.rate.is_finite()
-                    && t.rate >= 0.
-                    && t.position.iter().all(|v| v.is_finite())
-            }) else {
+    ) -> Option<(Target, &'a Sequence)> {
+        let ready = c.gameplay
+            && (automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne_ready(c));
+        for &target in targets.iter().flatten() {
+            let Some(index) = event(target.status) else { continue };
+            let Some(sequence) = rules.simple_sequence(index) else { continue };
+            if !readiness[index] {
+                self.feedback = Feedback::Readiness;
                 continue;
-            };
-            if self
-                .tracks
-                .iter()
-                .flatten()
-                .any(|track| track.continues(&t) && track.used)
-                && !self.acquisition.is_some_and(|a| a.preempted && !a.delivered
-                    && a.pending.is_none() && a.event.continues(&t))
+            }
+            if !ready || !valid_event(&target)
+                || c.situation == crate::fighters::native_states::situation::AIR && !airborne_sequence(sequence)
             {
                 continue;
             }
-            let Some(sequence) = event(t.status)
-                .filter(|event| readiness[*event])
-                .and_then(|event| rules.simple_sequence(event))
-            else {
-                continue;
-            };
-            if c.situation == crate::fighters::native_states::situation::AIR && !airborne_sequence(sequence) {
+            let consumed = self.tracks.iter().flatten().any(|t| t.used && t.continues(&target));
+            let retry = self.acquisition.is_some_and(|a| {
+                a.preempted && !a.delivered && a.pending.is_none() && a.event.continues(&target)
+            });
+            if consumed && !retry {
                 continue;
             }
-            let d = (t.position[0] - c.position[0]).abs();
-            let r = sequence.reaction;
-            // A controllable moving status can hand its buttons/stick to the
-            // reaction on this observation; native move startup remains native.
-            // The first observed eligible event owns the response, rather than
-            // a later, closer target stealing the event.
-            if crate::policies::opening::Contact::offensive(sequence)
-                || d.is_finite() && d <= r.max && (t.position[1] - c.position[1]).abs() <= r.height
-            {
-                return Some((i, sequence));
+            if crate::policies::opening::Contact::offensive(sequence) {
+                if let Some(reason) = Self::simple_rejection(kind, c, &target, sequence) {
+                    self.feedback = reason;
+                    continue;
+                }
+            } else {
+                let dx = (target.position[0] - c.position[0]).abs();
+                let dy = (target.position[1] - c.position[1]).abs();
+                if !(dx.is_finite() && dx <= sequence.reaction.max && dy <= sequence.reaction.height) {
+                    continue;
+                }
             }
+            return Some((target, sequence));
         }
         None
     }
@@ -271,14 +247,13 @@ impl Engine {
         allowed: bool,
         rules: &Resolved,
         settings: AssistSettings,
-        mut c: GameplayContext,
+        c: GameplayContext,
         targets: [Option<Target>; 8],
         mut follow: Option<Opponent>,
         readiness: [bool; 3],
     ) -> ControllerOutput {
         if follow.is_some_and(|enemy| {
             Some(enemy.id) == self.target
-                && !automatic_target_available(enemy.status)
                 && !automatic_follow_target_available(enemy.status)
                 && (self.up_b.receipt_pending()
                     || self.plan.as_ref().is_some_and(|plan| !plan.inputs_only()))
@@ -309,35 +284,21 @@ impl Engine {
                 follow = Some(enemy);
             }
         }
-        if self.plan.is_none() {
-            return ControllerOutput::default();
-        }
-        if self.up_b.armed() && !self.advance_up_b(settings, c, follow) {
-            return ControllerOutput::default();
-        }
-        let enemy = follow.filter(|e| {
-            Some(e.id) == self.target && automatic_follow_target_available(e.status)
-        });
-        let Some(plan) = self.plan.as_mut() else {
-            return ControllerOutput::default();
-        };
-        if enemy.is_none() && !plan.inputs_only() {
-            self.cancel();
-            self.feedback = Feedback::MissingTarget;
-            return ControllerOutput::default();
-        }
-        c.held = true;
-        // Admission required immediate native Up-B readiness. Never reserve
-        // or neutralize controls waiting for our own dodge/shield recovery.
-        let output = plan.sample(settings, c, enemy, None, 0.);
-        match self.up_b.after_sample(false, output.requested) {
-            UpBVerdict::Wait => return ControllerOutput::default(),
-            UpBVerdict::Cancel => {
+        let Some(plan) = self.plan.as_mut() else { return ControllerOutput::NONE };
+        let locked = follow.filter(|enemy| Some(enemy.id) == self.target);
+        let output = match sample_automatic_plan(plan, &mut self.up_b, settings, c, locked) {
+            PlaybackStep::Output(output) => output,
+            PlaybackStep::Waiting => return ControllerOutput::NONE,
+            PlaybackStep::Cancelled => {
                 self.cancel();
-                return ControllerOutput::default();
+                return ControllerOutput::NONE;
             }
-            UpBVerdict::Continue | UpBVerdict::Confirm => {}
-        }
+            PlaybackStep::MissingTarget => {
+                self.cancel();
+                self.feedback = Feedback::MissingTarget;
+                return ControllerOutput::NONE;
+            }
+        };
         if plan.finished() {
             self.feedback = if plan.completion_reason() == Some("completed") {
                 Feedback::Finished
@@ -353,7 +314,6 @@ impl Engine {
     }
 
     fn simple_rejection(kind: i32, c: GameplayContext, t: &Target, sequence: &Sequence) -> Option<Feedback> {
-        if !crate::policies::opening::Contact::offensive(sequence) { return None; }
         let enemy = t.opponent(t.situation, t.actionable_in);
         let contact = crate::policies::opening::Contact::reaction_recipe(
             sequence, kind, crate::fighters::fighter_data::ordinary_grab(
@@ -389,23 +349,8 @@ impl Engine {
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
     ) -> Option<Opponent> {
-        let eligible = targets.map(|target| target.filter(|t| {
-            let Some(sequence) = event(t.status).and_then(|event| rules.simple_sequence(event)) else {
-                return false;
-            };
-            if !event(t.status).is_some_and(|event| readiness[event]) {
-                self.feedback = Feedback::Readiness;
-                return false;
-            }
-            if let Some(reason) = Self::simple_rejection(kind, c, t, sequence) {
-                self.feedback = reason;
-                false
-            } else { true }
-        }));
-        let (i, sequence) = self.simple_candidate(rules, c, &eligible, readiness)?;
-        // Copy the winning tape once, not once for every candidate.
+        let (t, sequence) = self.simple_candidate(rules, kind, c, targets, readiness)?;
         let mut sequence = *sequence;
-        let t = targets[i].unwrap();
         if let Some(track) = self
             .tracks
             .iter_mut()
@@ -417,15 +362,14 @@ impl Engine {
         self.generation = self.generation.wrapping_add(1);
         self.acquisition = Some(Acquisition {
             generation: self.generation,
-            event: Track { id: t.id, status: t.status, motion: t.motion, frame: t.frame, used: true },
+            event: Track { id: t.id, status: t.status, motion: t.motion, frame: t.frame, rate: t.rate, used: true },
             delivered: false,
             pending: None,
             preempted: false,
         });
-        sequence.while_held = false;
         // Grounded is an admission condition, not a reason to release
         // ownership halfway through a special move.
-        if starts_up_b(&sequence) && c.situation == crate::fighters::native_states::situation::GROUND {
+        if starts_direct_up_b(&sequence) && c.situation == crate::fighters::native_states::situation::GROUND {
             sequence.ground_only = false;
             self.up_b.arm(c, false);
         } else {
@@ -450,35 +394,5 @@ impl Engine {
         }
         self.plan = Some(plan);
         Some(enemy)
-    }
-
-    /// Native confirmation and lifecycle of an automatic direct Up-B.
-    fn advance_up_b(
-        &mut self,
-        settings: AssistSettings,
-        c: GameplayContext,
-        follow: Option<Opponent>,
-    ) -> bool {
-        let tracked = follow.filter(|e| Some(e.id) == self.target);
-        if self.up_b.receipt_pending()
-            && !tracked.is_some_and(|e| finite_positions(e.position, c.position))
-        {
-            self.cancel();
-            return false;
-        }
-        match self.up_b.advance(c, settings.fighter_kind) {
-            UpBVerdict::Cancel => {
-                self.cancel();
-                false
-            }
-            UpBVerdict::Wait => false,
-            UpBVerdict::Confirm => {
-                if let (Some(plan), Some(enemy)) = (self.plan.as_mut(), tracked) {
-                    plan.confirm_initial_up_b(c, enemy);
-                }
-                true
-            }
-            UpBVerdict::Continue => true,
-        }
     }
 }

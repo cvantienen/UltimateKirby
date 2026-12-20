@@ -738,16 +738,23 @@ macro_rules! integer_query {
 }
 
 macro_rules! signed_query {
-    ($name:ident, $query:ident) => {
-        pub unsafe fn $name(object: *mut native::Object) -> i32 {
-            scalar(object, Query::$query, arguments!(), (-1_i32) as u64,
-                || native::$name(object) as u64) as i32
+    ($name:ident, $query:ident, $missing:expr $(, $arg:ident: $ty:ty)*) => {
+        pub unsafe fn $name(object: *mut native::Object $(, $arg: $ty)*) -> i32 {
+            let args = arguments!($($arg),*);
+            let missing: i32 = $missing;
+            scalar(object, Query::$query, args, missing as u64,
+                || native::$name(object $(, $arg)*) as u64) as i32
         }
     };
 }
 
-signed_query!(status_kind, StatusKind);
-signed_query!(situation_kind, SituationKind);
+signed_query!(status_kind, StatusKind, -1);
+signed_query!(situation_kind, SituationKind, -1);
+signed_query!(previous_status, PreviousStatus, -1, history_index: u32);
+signed_query!(kinetic_type, KineticType, -1);
+// Contact masks are latches, not new-hit confirmations or target identities.
+signed_query!(attack_contact_mask, AttackContactMask, 0);
+signed_query!(attack_status_contact_mask, AttackStatusContactMask, 0);
 
 pub use super::sampling::NativeReadiness;
 
@@ -788,23 +795,6 @@ unsafe fn optional_read(object: *mut native::Object, query: Query,
         || read().unwrap_or(u64::MAX));
     (value != u64::MAX).then_some(value)
 }
-/// Native kinetic mode, not the constituent energy velocities.
-pub unsafe fn kinetic_type(object: *mut native::Object) -> i32 {
-    scalar(object, Query::KineticType, [0; 5], (-1_i32) as u64,
-        || native::kinetic_type(object) as u64) as i32
-}
-
-/// Current native collision-kind mask; not an ordered event or target identity.
-pub unsafe fn attack_contact_mask(object: *mut native::Object) -> i32 {
-    scalar(object, Query::AttackContactMask, [0; 5], 0,
-        || native::attack_contact_mask(object) as u64) as i32
-}
-
-/// Contact latch for the current native status; never a new-hit confirmation.
-pub unsafe fn attack_status_contact_mask(object: *mut native::Object) -> i32 {
-    scalar(object, Query::AttackStatusContactMask, [0; 5], 0,
-        || native::attack_status_contact_mask(object) as u64) as i32
-}
 
 /// Raw native slow-rate scalar.
 #[cfg(test)]
@@ -844,11 +834,6 @@ pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
 float_query!(damage_percent, DamagePercent, damage_slot: i32);
 float_query!(speed_x, SpeedX, reserve_type: i32);
 float_query!(speed_y, SpeedY, reserve_type: i32);
-
-pub unsafe fn previous_status(object: *mut native::Object, history_index: u32) -> i32 {
-    scalar(object, Query::PreviousStatus, arguments!(history_index), (-1_i32) as u64,
-        || native::previous_status(object, history_index) as u64) as i32
-}
 
 pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
     let query = if work_id == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID {

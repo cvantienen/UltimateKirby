@@ -22,8 +22,6 @@ import threading
 from types import SimpleNamespace
 
 MAX_BYTES = 24 * 1024 * 1024
-QUERY_LIMIT = 1024
-GEOMETRY_LIMIT = 256
 MAX_REPORT_BYTES = 8192
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
@@ -48,6 +46,23 @@ def _query_schema():
     return schema
 
 
+def _section_schema():
+    schema = {}
+    with Path(__file__).with_name('recording_sections.tsv').open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream, delimiter='\t'):
+            tag, size, limit = int(row['id']), int(row['payload_bytes']), int(row['limit'])
+            if tag != len(schema) + 1 or size <= 0 or limit <= 0:
+                raise ValueError('Invalid recording section schema')
+            schema[row['section']] = SimpleNamespace(id=tag, size=size, limit=limit)
+    return SimpleNamespace(**schema)
+
+
+SECTIONS = _section_schema()
+QUERY_LIMIT = SECTIONS.QUERY.limit
+GEOMETRY_LIMIT = SECTIONS.GEOMETRY.limit
+# Each controller may also have a mapped timestamp and two controller states.
+MAX_EXTENSION = (sum((6 + section.size) * section.limit for section in vars(SECTIONS).values())
+                 + SECTIONS.CONTROLLER.limit * (8 + 2 * 32))
 QUERY_SCHEMA = _query_schema()
 LOSS_REASONS = {1: 'Contention', 2: 'Invalid observation', 3: 'Stale generation',
                 4: 'Queue overflow', 5: 'Full buffer', 6: 'Excluded scope', 7: 'Update hole'}
@@ -68,8 +83,7 @@ def typed_query_value(raw, kind):
 
 def capture_extension(reader, row, recording_generation):
     length = reader.take('I')
-    maximum_length = QUERY_LIMIT * 78 + 8 * 103 + 22 + 64 * 70 + GEOMETRY_LIMIT * 118 + 18
-    if not 22 <= length <= maximum_length or length != len(reader.data) - reader.offset:
+    if not 6 + SECTIONS.COVERAGE.size <= length <= MAX_EXTENSION or length != len(reader.data) - reader.offset:
         raise ValueError('Invalid battle capture extension length')
     end = reader.offset + length
     while reader.offset < end:
@@ -78,8 +92,8 @@ def capture_extension(reader, row, recording_generation):
             raise ValueError('Invalid capture TLV length')
         payload = Reader(reader.data[reader.offset:reader.offset + payload_length])
         reader.offset += payload_length
-        if kind == 1:
-            if payload_length != 72 or len(row['queries']) >= QUERY_LIMIT:
+        if kind == SECTIONS.QUERY.id:
+            if payload_length != SECTIONS.QUERY.size or len(row['queries']) >= QUERY_LIMIT:
                 raise ValueError('Invalid query payload length or count')
             object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
             args, raw = payload.take('5Q'), payload.take('Q')
@@ -109,8 +123,8 @@ def capture_extension(reader, row, recording_generation):
                                         8: 'appeal_s_r', 9: 'catch'}[args[0]]} if query == 42 else {})}
                    if 42 <= query <= 45 else {}),
             })
-        elif kind == 2:
-            if payload_length < 25 or len(row['controllers']) >= 8:
+        elif kind == SECTIONS.CONTROLLER.id:
+            if payload_length < SECTIONS.CONTROLLER.size or len(row['controllers']) >= SECTIONS.CONTROLLER.limit:
                 raise ValueError('Invalid controller payload length or count')
             index, object_id, update, elapsed, flags = payload.take('iIQQB')
             if not 0 <= index < 8 or flags & ~63 or bool(flags & 8) != bool(flags & 2):
@@ -120,7 +134,7 @@ def capture_extension(reader, row, recording_generation):
             if (detached and (object_id or update or flags & 4 or not flags & 1)
                     or mapped_elapsed is not None and (not flags & 2 or mapped_elapsed < elapsed)):
                 raise ValueError('Invalid detached controller provenance or timing')
-            if payload_length != 25 + 8 * bool(flags & 32) + 32 * (bool(flags & 1) + bool(flags & 2)):
+            if payload_length != SECTIONS.CONTROLLER.size + 8 * bool(flags & 32) + 32 * (bool(flags & 1) + bool(flags & 2)):
                 raise ValueError('Invalid controller state length')
             controller = {'index': index, 'object': object_id, 'update': str(update),
                           'time_us': str(elapsed), 'verified_current': bool(flags & 4),
@@ -136,8 +150,8 @@ def capture_extension(reader, row, recording_generation):
                                         'triggers': triggers if name == 'physical' else None,
                                         'triggers_available': name == 'physical'}
             row['controllers'].append(controller)
-        elif kind == 3:
-            if payload_length != 16 or row['capture_coverage'] is not None:
+        elif kind == SECTIONS.COVERAGE.id:
+            if payload_length != SECTIONS.COVERAGE.size or row['capture_coverage'] is not None:
                 raise ValueError('Invalid or duplicate capture coverage')
             scope, query_dropped, controller_dropped, unavailable = payload.take('4I')
             if scope & ~7:
@@ -145,8 +159,8 @@ def capture_extension(reader, row, recording_generation):
             row['capture_coverage'] = {'scope': scope, 'query_dropped': query_dropped,
                                        'controller_dropped': controller_dropped,
                                        'unavailable_queries': unavailable}
-        elif kind == 4:
-            if payload_length != 64 or len(row['losses']) >= 64:
+        elif kind == SECTIONS.LOSS.id:
+            if payload_length != SECTIONS.LOSS.size or len(row['losses']) >= SECTIONS.LOSS.limit:
                 raise ValueError('Invalid loss payload length or count')
             reason, domain, flags, reserved, count, generation, first_update, last_update, first_time, last_time, queries, controllers = payload.take('BBHI6Q2I')
             if (reason not in LOSS_REASONS or not domain or domain & ~15 or flags & ~15 or reserved
@@ -167,8 +181,8 @@ def capture_extension(reader, row, recording_generation):
                 'to_time_us': last_time if flags & 4 else None,
                 'count_lower_bound': bool(flags & 8), 'queries': queries, 'controllers': controllers,
             })
-        elif kind == 5:
-            if payload_length != 112 or len(row['geometry']) >= GEOMETRY_LIMIT:
+        elif kind == SECTIONS.GEOMETRY.id:
+            if payload_length != SECTIONS.GEOMETRY.size or len(row['geometry']) >= GEOMETRY_LIMIT:
                 raise ValueError('Invalid geometry payload length or count')
             object_id, update, elapsed, detail_kind, availability, source, reserved = payload.take('IQQ4B')
             args, node = payload.take('2Q'), payload.take('Q')
@@ -217,15 +231,15 @@ def capture_extension(reader, row, recording_generation):
                     detail['values'] = {'status': integers[0],
                                         'scope': 'Raw selectors zero/zero only; not individual hurtbox enumeration'}
             row['geometry'].append(detail)
-        elif kind == 6:
-            if payload_length != 12 or row['geometry_coverage'] is not None:
+        elif kind == SECTIONS.GEOMETRY_COVERAGE.id:
+            if payload_length != SECTIONS.GEOMETRY_COVERAGE.size or row['geometry_coverage'] is not None:
                 raise ValueError('Invalid or duplicate geometry coverage')
             dropped, deduplicated, unavailable = payload.take('3I')
             row['geometry_coverage'] = {'dropped': dropped, 'deduplicated': deduplicated, 'unavailable': unavailable,
                                         'scope': 'At most 256 unique details per lease; diagnostic local hurtboxes and world-space grabs plus existing geometry reads; independent collision cadence; no complete collision event stream'}
         else:
             raise ValueError('Unknown capture TLV kind')
-        if kind in (1, 2, 5) and not (kind == 2 and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
+        if kind in (SECTIONS.QUERY.id, SECTIONS.CONTROLLER.id, SECTIONS.GEOMETRY.id) and not (kind == SECTIONS.CONTROLLER.id and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
             raise ValueError('Invalid capture observation provenance')
     # A failed or contended enrichment can leave only loss TLVs on a valid
     # base record. Do not fabricate coverage or relax checks for data TLVs.
@@ -753,17 +767,17 @@ def decode(data, vocabulary=None):
 
 def vocabulary(root):
     result = {}
-    paths = {'fighters': ('fighter_kinds.rs', None), 'statuses': ('native_states.rs', 'pub mod status {')}
-    for category, (name, section) in paths.items():
-        path = Path(root) / 'crates/kirby_assist_core/src/fighters' / name
+    data = Path(root) / 'data'
+    for category, name, column in [('fighters', 'fighter_kinds', 'kind'),
+                                    ('statuses', 'fighter_states', 'state')]:
         try:
-            with path.open(encoding='utf-8') as source:
-                text = ''.join(line for _, line in zip(range(600), source))
-            if section:
-                text = text.split(section, 1)[1].split('\n}', 1)[0]
-            result[category] = {int(value, 16): label.replace('_', ' ').title() for label, value in
-                                re.findall(r'pub const ([A-Z0-9_]+): i32 = (0x[0-9a-fA-F]+);', text)}
-        except (OSError, IndexError):
+            with (data / (name + '.tsv')).open(encoding='utf-8', newline='') as source:
+                result[category] = {
+                    int(row['id'], 16): row[column].replace('_', ' ').title()
+                    for row in csv.DictReader(source, delimiter='\t')
+                    if row.get('role', 'shared') == 'shared'
+                }
+        except (OSError, KeyError, ValueError):
             result[category] = {}
     return result
 

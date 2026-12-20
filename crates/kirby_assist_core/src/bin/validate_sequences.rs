@@ -1,7 +1,6 @@
 //! Host-only startup validation for the exact bytes about to be uploaded.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
+use kirby_assist_core::sequence_config::{Catalog, MAX_FILE_BYTES};
 use std::io::{self, Read};
 
 fn read_source(reader: impl Read) -> Result<String, String> {
@@ -47,8 +46,8 @@ fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), St
 
 fn parse_document(source: &str, owner: Option<&str>) -> Result<Catalog, String> {
     if owner == Some("config") {
-        let (_, catalog) = kirby_assist_core::central_config::parse(source)?;
-        kirby_assist_core::central_config::appearance(source)?;
+        let (_, catalog) = kirby_assist_core::config::document::parse(source)?;
+        kirby_assist_core::config::document::appearance(source)?;
         return Ok(catalog);
     }
     if let Some(owner) = owner {

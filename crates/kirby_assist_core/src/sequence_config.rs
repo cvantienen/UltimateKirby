@@ -21,11 +21,10 @@ mod library {
     use super::{Action, Catalog, Entry, Sequence, Template};
     use crate::config::button_bindings::{Builtin, ModeBinding};
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    use crate::fighters::fighter_tuning::Tuning;
+    use crate::config::fighter::Tuning;
     use crate::policies::reaction_rules::Rule;
     use std::collections::BTreeMap;
 
-    /// Runtime Smash data carried by `PackedSequence`.
     #[derive(Debug)]
     struct PackedSequence {
         actions: Box<[Action]>,
@@ -71,7 +70,6 @@ mod library {
             sequence
         }
     }
-    /// Runtime Smash data carried by `PackedEntry`.
     #[derive(Debug)]
     struct PackedEntry {
         slot: PresetSlot,
@@ -82,7 +80,6 @@ mod library {
         explicit_start: bool,
         sequence: PackedSequence,
     }
-    /// Runtime Smash data carried by `Fighter`.
     #[derive(Debug, Default)]
     struct Fighter {
         /// player-facing move/fighter name.
@@ -147,7 +144,6 @@ mod library {
         pub fn len(&self) -> usize {
             self.entries
         }
-        /// Checks whether empty.
         pub fn is_empty(&self) -> bool {
             self.entries == 0
         }
@@ -210,76 +206,25 @@ pub const MAX_SEQUENCE_FRAME_COUNT: u16 = 3600;
 /// Maximum number of entries in the sequence library.
 pub const MAX_ENTRIES: usize = 2432;
 
-/// Specifies the possible directions relative to the fighter or the stage.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Direction {
-    #[default]
-    /// `Opponent` option in the `Direction` Smash policy state.
-    Opponent,
-    /// `AwayFromOpponent` option in the `Direction` Smash policy state.
-    AwayFromOpponent,
-    /// `Ledge` option in the `Direction` Smash policy state.
-    Ledge,
-    /// `Inward` option in the `Direction` Smash policy state.
-    Inward,
-    /// `Outward` option in the `Direction` Smash policy state.
-    Outward,
-    /// `Facing` option in the `Direction` Smash policy state.
-    Facing,
-    /// `Backward` option in the `Direction` Smash policy state.
-    Backward,
-    /// `SavedLedge` option in the `Direction` Smash policy state.
-    SavedLedge,
-    /// `AwayFromLedge` option in the `Direction` Smash policy state.
-    AwayFromLedge,
+named_enum! {
+    /// Physical, fighter-relative and ledge-relative input directions.
+    #[derive(Default)]
+    pub enum Direction {
+        #[default]
+        Opponent => "opponent" | "enemy" | "toward" | "towards" | "toward_opponent"
+            | "towards_opponent" | "toward_enemy" | "towards_enemy",
+        AwayFromOpponent => "away_from_opponent" | "away" | "away_from_enemy",
+        Ledge => "ledge",
+        Inward => "inward",
+        Outward => "outward",
+        Facing => "facing" | "forward",
+        Backward => "backward" | "back",
+        SavedLedge => "saved_ledge" | "toward_saved_ledge",
+        AwayFromLedge => "away_from_ledge" | "away_from_saved_ledge",
+    }
 }
 
 impl Direction {
-    /// Accepted spellings per direction. The first is canonical: it is what
-    /// saves write, so every direction round-trips through the parser.
-    const TOKENS: [(Self, &'static [&'static str]); 9] = [
-        (
-            Self::Opponent,
-            &[
-                "opponent",
-                "enemy",
-                "toward",
-                "towards",
-                "toward_opponent",
-                "towards_opponent",
-                "toward_enemy",
-                "towards_enemy",
-            ],
-        ),
-        (
-            Self::AwayFromOpponent,
-            &["away_from_opponent", "away", "away_from_enemy"],
-        ),
-        (Self::Ledge, &["ledge"]),
-        (Self::Inward, &["inward"]),
-        (Self::Outward, &["outward"]),
-        (Self::Facing, &["facing", "forward"]),
-        (Self::Backward, &["backward", "back"]),
-        (Self::SavedLedge, &["saved_ledge", "toward_saved_ledge"]),
-        (
-            Self::AwayFromLedge,
-            &["away_from_ledge", "away_from_saved_ledge"],
-        ),
-    ];
-
-    /// Canonical spelling, as written by saves.
-    pub fn token(self) -> &'static str {
-        Self::TOKENS[self as usize].1[0]
-    }
-
-    /// Parses the supplied token into the corresponding value.
-    pub fn from_token(token: &str) -> Option<Self> {
-        Self::TOKENS
-            .iter()
-            .find(|(_, spellings)| spellings.contains(&token))
-            .map(|&(direction, _)| direction)
-    }
-
     /// Directions resolved against saved ledge geometry; onstage reaction
     /// recipes have none.
     pub fn needs_ledge(self) -> bool {
@@ -307,88 +252,35 @@ impl Direction {
 /// Specifies how to check the range for an action or condition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RangeCheck {
-    /// `Ignore` option in the `RangeCheck` Smash policy state.
     Ignore,
-    /// `Verify` option in the `RangeCheck` Smash policy state.
     Verify(
         /// Carries the verification threshold in `RangeCheck`.
         f32,
     ),
-    /// `FighterGrabRange` option in the `RangeCheck` Smash policy state.
     FighterGrabRange,
     /// Check once on entry and cancel immediately when outside standing reach.
     FighterGrabRangeInstant,
 }
 
-/// Represents a condition that must be satisfied for a sequence to be valid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Condition {
-    /// `SelfGrounded` option in the `Condition` Smash policy state.
-    SelfGrounded,
-    /// `SelfAirborne` option in the `Condition` Smash policy state.
-    SelfAirborne,
-    /// `EnemyGrounded` option in the `Condition` Smash policy state.
-    EnemyGrounded,
-    /// `EnemyAirborne` option in the `Condition` Smash policy state.
-    EnemyAirborne,
-    /// `EnemyShielding` option in the `Condition` Smash policy state.
-    EnemyShielding,
-    /// `EnemyNotShielding` option in the `Condition` Smash policy state.
-    EnemyNotShielding,
-    /// `EnemyInFront` option in the `Condition` Smash policy state.
-    EnemyInFront,
-    /// `EnemyBehind` option in the `Condition` Smash policy state.
-    EnemyBehind,
-    /// `EnemyWithin` option in the `Condition` Smash policy state.
-    EnemyWithin,
-    /// `EnemyOutside` option in the `Condition` Smash policy state.
-    EnemyOutside,
-    EnemyYWithin,
-    EnemyYOutside,
-    EnemyNextXWithin,
-    EnemyNextXOutside,
+named_enum! {
+    pub enum Condition {
+        SelfGrounded => "self_grounded",
+        SelfAirborne => "self_airborne",
+        EnemyGrounded => "enemy_grounded",
+        EnemyAirborne => "enemy_airborne",
+        EnemyShielding => "enemy_shielding",
+        EnemyNotShielding => "enemy_not_shielding",
+        EnemyInFront => "enemy_in_front",
+        EnemyBehind => "enemy_behind",
+        EnemyWithin => "enemy_within",
+        EnemyOutside => "enemy_outside",
+        EnemyYWithin => "enemy_y_within",
+        EnemyYOutside => "enemy_y_outside",
+        EnemyNextXWithin => "enemy_next_x_within",
+        EnemyNextXOutside => "enemy_next_x_outside",
+    }
 }
 impl Condition {
-    /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 14] = [
-        Self::SelfGrounded,
-        Self::SelfAirborne,
-        Self::EnemyGrounded,
-        Self::EnemyAirborne,
-        Self::EnemyShielding,
-        Self::EnemyNotShielding,
-        Self::EnemyInFront,
-        Self::EnemyBehind,
-        Self::EnemyWithin,
-        Self::EnemyOutside,
-        Self::EnemyYWithin,
-        Self::EnemyYOutside,
-        Self::EnemyNextXWithin,
-        Self::EnemyNextXOutside,
-    ];
-    /// Returns the serialized token for the value.
-    pub fn token(self) -> &'static str {
-        match self {
-            Self::SelfGrounded => "self_grounded",
-            Self::SelfAirborne => "self_airborne",
-            Self::EnemyGrounded => "enemy_grounded",
-            Self::EnemyAirborne => "enemy_airborne",
-            Self::EnemyShielding => "enemy_shielding",
-            Self::EnemyNotShielding => "enemy_not_shielding",
-            Self::EnemyInFront => "enemy_in_front",
-            Self::EnemyBehind => "enemy_behind",
-            Self::EnemyWithin => "enemy_within",
-            Self::EnemyOutside => "enemy_outside",
-            Self::EnemyYWithin => "enemy_y_within",
-            Self::EnemyYOutside => "enemy_y_outside",
-            Self::EnemyNextXWithin => "enemy_next_x_within",
-            Self::EnemyNextXOutside => "enemy_next_x_outside",
-        }
-    }
-    /// Parses the supplied token into the corresponding value.
-    pub fn from_token(token: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.token() == token)
-    }
     /// Determines whether the action requires an enemy target.
     pub fn needs_enemy(self) -> bool {
         !matches!(self, Self::SelfGrounded | Self::SelfAirborne)
@@ -413,33 +305,18 @@ impl Condition {
         }
     }
 }
-/// Specifies the reference frame for input directions.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum InputReference {
-    #[default]
-    /// `Screen` option in the `InputReference` Smash policy state.
-    Screen,
-    /// `Facing` option in the `InputReference` Smash policy state.
-    Facing,
-    /// `Opponent` option in the `InputReference` Smash policy state.
-    Opponent,
+named_enum! {
+    #[derive(Default)]
+    pub enum InputReference {
+        #[default]
+        Screen => "screen",
+        Facing => "facing",
+        Opponent => "opponent",
+    }
 }
 impl InputReference {
-    /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 3] = [Self::Screen, Self::Facing, Self::Opponent];
-    /// Returns the serialized token for the value.
-    pub fn token(self) -> &'static str {
-        match self {
-            Self::Screen => "screen",
-            Self::Facing => "facing",
-            Self::Opponent => "opponent",
-        }
-    }
-    /// Parses the supplied source into the module’s validated representation.
     fn parse(s: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|r| r.token() == s)
+        Self::from_token(s)
             .ok_or_else(|| "input reference must be screen, facing or opponent".into())
     }
 }
@@ -459,7 +336,6 @@ const BUTTON_TOKENS: [(u32, &str); 8] = [
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Action {
     #[default]
-    /// `Empty` option in the `Action` Smash policy state.
     Empty,
     /// Literal canonical controller input, with no action-readiness gate.
     Input {
@@ -492,27 +368,21 @@ pub enum Action {
         gap: u8,
         frames: u16,
     },
-    /// `CStick` option in the `Action` Smash policy state.
     CStick { stick: [f32; 2], frames: u8 },
     /// Skip when already near; otherwise chase for exactly frames before continuing.
     Chase { gap: f32, strength: f32, frames: u8 },
-    /// `Wait` option in the `Action` Smash policy state.
     Wait(
         /// Carries the number of frames to wait in `Action`.
         u8,
     ),
-    /// `Face` option in the `Action` Smash policy state.
     Face(
         /// Carries the facing direction in `Action`.
         Direction,
     ),
-    /// `IfFacingLedge` option in the `Action` Smash policy state.
     IfFacingLedge { away: bool },
     /// Instant current opponent-side branch; no turn or input is performed.
     IfFacingOpponent { away: bool },
-    /// `ElseFacing` option in the `Action` Smash policy state.
     ElseFacing,
-    /// `EndFacing` option in the `Action` Smash policy state.
     EndFacing,
     /// Input-only positioning at a locked ledge's inward offset.
     LedgePosition {
@@ -522,21 +392,18 @@ pub enum Action {
         brake: f32,
         frames: u16,
     },
-    /// `Approach` option in the `Action` Smash policy state.
     Approach {
         airborne: bool,
         strength: f32,
         frames: u8,
         gap: f32,
     },
-    /// `Walk` option in the `Action` Smash policy state.
     Walk {
         direction: Direction,
         units: f32,
         strength: f32,
         min_gap: Option<f32>,
     },
-    /// `Run` option in the `Action` Smash policy state.
     Run { direction: Direction, units: f32 },
     /// Timed horizontal stick; resolves its spatial direction each update.
     Drift {
@@ -544,12 +411,10 @@ pub enum Action {
         strength: f32,
         frames: u8,
     },
-    /// `Range` option in the `Action` Smash policy state.
     Range(
         /// Carries the range condition in `Action`.
         RangeCheck,
     ),
-    /// `ShieldUntilBlock` option in the `Action` Smash policy state.
     ShieldUntilBlock(
         /// Carries the maximum shield duration in `Action`.
         u8,
@@ -620,7 +485,6 @@ pub struct Sequence {
     pub reaction: crate::policies::reaction_rules::Rule,
 }
 impl Default for Sequence {
-    /// Returns the default value for this type.
     fn default() -> Self {
         Self {
             actions: [Action::Empty; MAX_ACTIONS],
@@ -672,16 +536,14 @@ pub struct Template {
     pub sequence: Sequence,
 }
 /// Sets the upper bound for templates.
-/// Holds the MAX TEMPLATES value.
 pub const MAX_TEMPLATES: usize = 64;
 
-/// Runtime Smash data carried by `Catalog`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
     entries: Vec<Entry>,
     pub templates: Vec<Template>,
     pub universal: Option<String>,
-    pub tuning: std::collections::BTreeMap<i32, crate::fighters::fighter_tuning::Tuning>,
+    pub tuning: std::collections::BTreeMap<i32, crate::config::fighter::Tuning>,
 }
 #[cfg(test)]
 #[path = "../tests/unit/sequence_config.rs"]

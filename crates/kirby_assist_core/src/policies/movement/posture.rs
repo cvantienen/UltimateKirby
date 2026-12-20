@@ -1,20 +1,13 @@
 //! Optional grounded stick helpers. Attack buttons always remain physical.
 use crate::shared::observations::gameplay::ControllerOutput;
-use crate::manual_controls::ManualContext;
-use crate::manual_controls::LEFT_STICK_DIRECTIONS;
-use crate::manual_controls::RIGHT_STICK_DIRECTIONS;
-use crate::shared::native_input::ButtonTrace;
-use crate::shared::native_input::MAPPER_A;
-use crate::shared::native_input::MAPPER_L;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
-use crate::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
-/// `AUTO_CROUCH_RANGE` is a configuration value used by the Smash runtime.
+use crate::manual_controls::{ManualContext, LEFT_STICK_DIRECTIONS, RIGHT_STICK_DIRECTIONS};
+use crate::shared::native_input::{
+    ButtonTrace, MAPPER_A, MAPPER_L, MAPPER_RIGHT_STICK_DOWN, MAPPER_RIGHT_STICK_LEFT,
+    MAPPER_RIGHT_STICK_RIGHT,
+};
 pub const AUTO_CROUCH_RANGE: f32 = 45.0;
-/// `AUTO_CROUCH_HEIGHT` is a configuration value used by the Smash runtime.
 pub const AUTO_CROUCH_HEIGHT: f32 = 20.0;
 
-/// Runtime Smash data carried by `TiltSettings`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TiltSettings {
     pub down: bool,
@@ -60,13 +53,11 @@ pub struct TiltSideAliases {
     previous: Option<u32>,
 }
 impl Default for TiltSideAliases {
-    /// Returns the default value for this type.
     fn default() -> Self {
         Self::new()
     }
 }
 impl TiltSideAliases {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self { previous: None }
     }
@@ -81,7 +72,6 @@ impl TiltSideAliases {
         trace
     }
 
-    /// Applies the supplied configuration or action.
     pub fn apply(&mut self, mut trace: ButtonTrace, direction: Option<f32>) -> ButtonTrace {
         let current = direction.map(|x| {
             if x < 0.0 {
@@ -107,7 +97,6 @@ impl TiltSideAliases {
     }
 }
 
-/// Runtime Smash data carried by `Posture`.
 #[derive(Default)]
 pub struct Posture;
 impl Posture {
@@ -135,7 +124,6 @@ impl Posture {
         use crate::fighters::native_states::status::*;
         matches!(status, WAIT..=TURN_RUN_BRAKE | SQUAT..=SQUAT_RV)
     }
-    /// Determines whether configured target.
     pub fn needs_configured_target(status: i32, situation: i32, stopped: bool) -> bool {
         Self::needs_target(status, situation, stopped)
             || situation == crate::fighters::native_states::situation::GROUND
@@ -314,7 +302,6 @@ impl Posture {
     pub fn down_tilt_intent(buttons: u32, left: [f32; 2], right: [f32; 2]) -> bool {
         left[1] < -0.5 || Self::down_c_stick(buttons, right)
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         enabled: bool,

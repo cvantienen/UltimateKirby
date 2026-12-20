@@ -17,8 +17,6 @@ mod recorder;
 pub mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
-#[path = "../../../src/game_reader/local_packets.rs"]
-mod local_packets;
 mod objects { pub(crate) fn clear() {} }
 mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None } }
 mod coordinator {

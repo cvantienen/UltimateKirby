@@ -67,7 +67,6 @@ pub(super) fn is_spatial(action: &Action) -> bool {
             }
     ) || matches!(action, Action::Check { condition, .. } if condition.needs_enemy())
 }
-/// Checks whether moves on ground.
 pub(super) fn moves_on_ground(action: &Action) -> bool {
     matches!(
         action,
@@ -81,8 +80,6 @@ pub(super) fn moves_on_ground(action: &Action) -> bool {
             }
     )
 }
-/// Determines whether saved ledge.
-/// Checks whether saved ledge.
 pub(super) fn needs_saved_ledge(action: Action) -> bool {
     let saved = |d| matches!(d, Direction::SavedLedge | Direction::AwayFromLedge);
     match action {
@@ -132,7 +129,6 @@ pub(super) fn satisfied_on_entry(action: Action, f: &Frame) -> bool {
         _ => false,
     }
 }
-/// Checks whether facing satisfied.
 pub(super) fn facing_satisfied(ctx: GameplayContext, desired: f32) -> bool {
     desired == 0. || ctx.facing * desired > 0.5
 }
@@ -146,7 +142,6 @@ pub(super) struct Literal {
     /// Frames (or tap pulse width) the content is held.
     pub(super) hold: u16,
 }
-/// Gets literal if it is available.
 pub(super) fn literal(action: Action) -> Option<Literal> {
     let (buttons, stick, cstick, frames) = action.literal_input()?;
     let hold = match action {
@@ -163,7 +158,6 @@ pub(super) fn literal(action: Action) -> Option<Literal> {
 
 // Compile flat branch destinations once. Executing a condition is one bounded
 // lookup; no per-frame scan, allocation or synthetic input frame is needed.
-/// Gets the facing jumps result.
 pub(super) fn facing_jumps(actions: &[Action]) -> [u8; MAX_ACTIONS] {
     let mut jumps = [u8::MAX; MAX_ACTIONS];
     let mut open = None;
@@ -200,7 +194,6 @@ pub(super) fn stopping_distance(ctx: GameplayContext, speed: f32) -> f32 {
         .filter(|b| b.is_finite() && *b > 0.)
         .map_or(0., |b| speed * speed / (2. * b))
 }
-/// Checks whether ledge arrived.
 pub(super) fn ledge_arrived(ctx: GameplayContext, goal: f32, tolerance: f32, brake: f32) -> bool {
     if (ctx.position[0] - goal).abs() > tolerance || !ctx.velocity[0].is_finite() {
         return false;
@@ -215,7 +208,6 @@ pub(super) fn ledge_arrived(ctx: GameplayContext, goal: f32, tolerance: f32, bra
                     <= tolerance
             })
 }
-/// Gets ledge goal if it is available.
 pub(super) fn ledge_goal(
     ctx: GameplayContext,
     anchor: Option<[f32; 2]>,
@@ -241,11 +233,9 @@ pub(super) fn ledge_goal(
     let goal = anchor[0] + side * offset;
     goal.is_finite().then_some(goal)
 }
-/// Checks whether shielding.
 pub(super) fn shielding(status: i32) -> bool {
     matches!(status, GUARD_ON | GUARD | GUARD_DAMAGE)
 }
-/// Checks whether condition met.
 pub(super) fn condition_met(
     condition: Condition,
     ctx: GameplayContext,
@@ -301,7 +291,6 @@ pub(super) fn shield_input_status(ctx: GameplayContext) -> i32 {
 }
 
 // Native statuses: guard-on, guard, guard-off, guard-damage.
-/// Checks whether shield handoff needed.
 pub(super) fn shield_handoff_needed(action: Action, status: i32, ground: i32) -> bool {
     if ground != situation::GROUND || !(GUARD_ON..=GUARD_DAMAGE).contains(&status) {
         return false;
@@ -336,7 +325,6 @@ pub(super) fn shield_handoff_needed(action: Action, status: i32, ground: i32) ->
     }
     !crate::policies::out_of_shield::is_direct_shield_cancel(buttons, stick, cstick)
 }
-/// Gets the cstick buttons result.
 pub(super) fn cstick_buttons(stick: [f32; 2]) -> u32 {
     (if stick[0] > 0. {
         MAPPER_RIGHT_STICK_RIGHT
@@ -352,7 +340,6 @@ pub(super) fn cstick_buttons(stick: [f32; 2]) -> u32 {
         0
     })
 }
-/// Gets the controls result.
 pub(super) fn controls(stick: [f32; 2], requested: u32) -> ControllerOutput {
     ControllerOutput {
         consume_trigger: true,
@@ -362,11 +349,9 @@ pub(super) fn controls(stick: [f32; 2], requested: u32) -> ControllerOutput {
         ..ControllerOutput::default()
     }
 }
-/// Gets the neutral result.
 pub(super) fn neutral() -> ControllerOutput {
     controls([0.0; 2], 0)
 }
-/// Gets the guard hold result.
 pub(super) fn guard_hold() -> ControllerOutput {
     controls([0.0; 2], MAPPER_ZR)
 }
@@ -376,13 +361,11 @@ pub(super) fn facing_toward(ctx: GameplayContext, target_x: f32) -> Option<bool>
     let dot = (target_x - ctx.position[0]) * ctx.facing;
     (dot.is_finite() && ctx.facing.abs() >= 0.5 && dot.abs() > 0.001).then_some(dot > 0.0)
 }
-/// Gets facing saved ledge if it is available.
 pub(super) fn facing_saved_ledge(ctx: GameplayContext, anchor: Option<[f32; 2]>) -> Option<bool> {
     let anchor = anchor.filter(|p| finite2(*p))?;
     facing_toward(ctx, anchor[0])
 }
 
-/// Gets the direction result.
 pub(super) fn direction(
     d: Direction,
     ctx: GameplayContext,

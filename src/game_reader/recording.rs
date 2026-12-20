@@ -168,21 +168,23 @@ pub struct QueryObservation {
     pub value: u64,
 }
 
-pub(crate) fn observation_range(queries: &[QueryObservation], controllers: &[ControllerObservation]) -> Option<(Instant, Instant)> {
-    let mut captured = queries.iter().map(|q| q.captured).chain(controllers.iter().flat_map(|c| [Some(c.captured), c.mapped_captured].into_iter().flatten()));
-    let first = captured.next()?;
-    Some(captured.fold((first, first), |(min, max), value| (min.min(value), max.max(value))))
+fn detail_times<'a>(
+    queries: &'a [QueryObservation],
+    controllers: &'a [ControllerObservation],
+    geometry: &'a [GeometryObservation],
+) -> impl Iterator<Item = Instant> + 'a {
+    queries.iter().map(|q| q.captured)
+        .chain(controllers.iter().flat_map(|c| std::iter::once(c.captured).chain(c.mapped_captured)))
+        .chain(geometry.iter().map(|g| g.captured))
 }
 
 pub(crate) fn detail_range(queries: &[QueryObservation], controllers: &[ControllerObservation], geometry: &[GeometryObservation]) -> Option<(Instant, Instant)> {
-    let range = observation_range(queries, controllers);
-    geometry.iter().fold(range, |range, g| Some(match range {
-        Some((first, last)) => (first.min(g.captured), last.max(g.captured)),
-        None => (g.captured, g.captured),
-    }))
+    let mut times = detail_times(queries, controllers, geometry);
+    let first = times.next()?;
+    Some(times.fold((first, first), |(min, max), value| (min.min(value), max.max(value))))
 }
 
-pub(crate) use kirby_assist_core::recording_schema::{Query, query_value_type};
+pub(crate) use kirby_assist_core::recording_schema::{self as wire, Query, query_value_type};
 
 /// TLV 5: 112-byte copied detail, never a native pointer.
 /// Kinds: local attack prefix=1, joint transform=2, world cliff anchor=3,
@@ -201,11 +203,12 @@ pub struct GeometryObservation {
     pub floats: [f32; 11],
     pub ints: [i32; 4],
 }
+pub const CONTROLLER_LIMIT: usize = wire::CONTROLLER.limit;
 /// Bounded storage for all eight fighters' supplemental scalar observations.
-pub const QUERY_LIMIT: usize = 1024;
+pub const QUERY_LIMIT: usize = wire::QUERY.limit;
 /// Eight fighters, eight attack slots, local geometry and two world endpoints,
 /// plus cliff observations and explicit unavailable collision categories.
-pub const GEOMETRY_LIMIT: usize = 256;
+pub const GEOMETRY_LIMIT: usize = wire::GEOMETRY.limit;
 /// TLV 6: dropped, deduplicated, unavailable detail counts (u32).
 #[derive(Clone, Copy, Default, Debug)]
 pub struct GeometryCoverage {
@@ -227,6 +230,56 @@ pub struct ControllerObservation {
     pub current: bool,
     pub physical: Option<ControllerState>,
     pub mapped: Option<ControllerState>,
+}
+
+pub(super) const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Latest mapper sample per controller. Replaced or stale packets count as losses.
+#[derive(Clone, Copy)]
+pub(crate) struct LocalPacket {
+    pub fence: (u64, u64),
+    pub observation: ControllerObservation,
+}
+
+pub(crate) struct LocalPackets {
+    slots: [Option<LocalPacket>; CONTROLLER_LIMIT],
+    dropped: u32,
+}
+
+impl LocalPackets {
+    pub(crate) const fn new() -> Self { Self { slots: [None; CONTROLLER_LIMIT], dropped: 0 } }
+
+    pub(crate) fn push(&mut self, packet: LocalPacket) {
+        let Some(slot) = self.slots.get_mut(packet.observation.index as usize) else {
+            self.drop_one();
+            return;
+        };
+        if slot.replace(packet).is_some() { self.drop_one(); }
+    }
+
+    pub(crate) fn drop_one(&mut self) { self.dropped = self.dropped.saturating_add(1); }
+
+    pub(crate) fn discard(&mut self) {
+        *self = Self::new();
+    }
+
+    pub(crate) fn drain(
+        &mut self,
+        fence: Option<(u64, u64)>,
+        now: Instant,
+    ) -> ([Option<ControllerObservation>; CONTROLLER_LIMIT], u32) {
+        let mut copied = [None; CONTROLLER_LIMIT];
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            let Some(packet) = slot.take() else { continue };
+            let age = now.checked_duration_since(packet.observation.captured);
+            if Some(packet.fence) == fence && age.is_some_and(|age| age <= OBSERVATION_TIMEOUT) {
+                copied[index] = Some(packet.observation);
+            } else {
+                self.dropped = self.dropped.saturating_add(1);
+            }
+        }
+        (copied, std::mem::take(&mut self.dropped))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -569,7 +622,7 @@ impl RecordingBuffer {
         if self.metrics.records == 0 || update != self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
-        if self.observations_attached || queries.len() > QUERY_LIMIT || controllers.len() > 8 || geometry.len() > GEOMETRY_LIMIT {
+        if self.observations_attached || queries.len() > QUERY_LIMIT || controllers.len() > CONTROLLER_LIMIT || geometry.len() > GEOMETRY_LIMIT {
             return Err(RecordingError::InvalidLimit);
         }
         validate_details(queries, controllers, coverage, geometry)?;
@@ -591,9 +644,12 @@ impl RecordingBuffer {
         for c in controllers.iter().filter(|c| c.detached) {
             if !self.accepts_local_packet(c, now) { return Err(RecordingError::TimestampOutOfOrder); }
         }
-        let extension = queries.len() * 78 + controllers.iter().map(|c| 6 + controller_len(c)).sum::<usize>() + 22 + geometry.len() * 118 + 18;
-        let prefix = usize::from(self.extension_start.is_none()) * 4;
-        if extension + prefix > self.payload_limit - self.bytes.len() {
+        let extension = queries.len() * wire::QUERY.encoded_len()
+            + controllers.iter().map(|c| wire::CONTROLLER.encoded_len() + controller_extra(c)).sum::<usize>()
+            + wire::COVERAGE.encoded_len()
+            + geometry.len() * wire::GEOMETRY.encoded_len()
+            + wire::GEOMETRY_COVERAGE.encoded_len();
+        if !self.extension_fits(extension) {
             self.metrics.dropped_on_full = self.metrics.dropped_on_full.saturating_add(1);
             self.note_omissions(1);
             self.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
@@ -607,26 +663,43 @@ impl RecordingBuffer {
             self.finish(FinishReason::Truncated)?;
             return Ok(AppendOutcome::Truncated);
         }
-        let observed_elapsed = queries.iter().map(|q| q.captured).chain(controllers.iter().flat_map(|c| [Some(c.captured), c.mapped_captured].into_iter().flatten()))
-            .chain(geometry.iter().map(|g| g.captured))
+        let observed_elapsed = detail_times(queries, controllers, geometry)
             .map(|captured| micros(captured.duration_since(origin))).max().unwrap_or(self.last_elapsed);
         self.observations_attached = true;
-        let start = self.extension_start.unwrap_or(self.bytes.len());
-        self.extension_start = Some(start);
-        let out = &mut self.bytes;
-        out[self.last_record + 32] |= 8;
-        let old = u32::from_le_bytes(out[self.last_record..self.last_record + 4].try_into().unwrap());
-        out[self.last_record..self.last_record + 4].copy_from_slice(&(old + extension as u32 + prefix as u32).to_le_bytes());
-        if prefix != 0 { out.extend_from_slice(&0u32.to_le_bytes()); }
-        let previous = u32::from_le_bytes(out[start..start + 4].try_into().unwrap());
-        out[start..start + 4].copy_from_slice(&(previous + extension as u32).to_le_bytes());
-        write_details(out, origin, queries, controllers, coverage, geometry, geometry_coverage);
+        let start = self.begin_extension();
+        write_details(&mut self.bytes, origin, queries, controllers, coverage, geometry, geometry_coverage);
+        self.finish_extension(start, extension);
         if !controllers.is_empty() { self.flags |= 1; }
         self.last_elapsed = self.last_elapsed.max(observed_elapsed);
         self.note_observation_omissions(0, 0, coverage);
         self.note_coverage_loss(generation, coverage);
         self.note_geometry_loss(generation, geometry_coverage);
         Ok(AppendOutcome::Recorded)
+    }
+
+    // Details and loss records share one length-prefixed extension. Reserve
+    // the prefix only once and derive both lengths from bytes actually written.
+    fn extension_fits(&self, length: usize) -> bool {
+        let prefix = if self.extension_start.is_none() { 4 } else { 0 };
+        length + prefix <= self.payload_limit - self.bytes.len()
+    }
+
+    fn begin_extension(&mut self) -> usize {
+        if self.extension_start.is_none() {
+            self.extension_start = Some(self.bytes.len());
+            self.bytes.extend_from_slice(&0u32.to_le_bytes());
+            self.bytes[self.last_record + 32] |= 8;
+        }
+        self.bytes.len()
+    }
+
+    fn finish_extension(&mut self, start: usize, expected: usize) {
+        debug_assert_eq!(self.bytes.len() - start, expected);
+        let extension = self.extension_start.expect("extension started");
+        let total = self.bytes.len() - self.last_record;
+        let length = self.bytes.len() - extension - 4;
+        self.bytes[self.last_record..self.last_record + 4].copy_from_slice(&(total as u32).to_le_bytes());
+        self.bytes[extension..extension + 4].copy_from_slice(&(length as u32).to_le_bytes());
     }
 
     pub(crate) fn note_coverage_loss(&mut self, generation: u64, coverage: Coverage) {
@@ -645,16 +718,15 @@ impl RecordingBuffer {
     }
 
     pub(crate) fn note_geometry_loss(&mut self, generation: u64, coverage: GeometryCoverage) {
-        if coverage.dropped != 0 {
-            self.note_loss(LossObservation { reason: LossReason::QueueOverflow, domain: 8,
-                count: u64::from(coverage.dropped), generation: Some(generation), updates: None,
-                captured: None, queries: 0, controllers: 0, lower_bound: false });
-        }
-        let unavailable = u64::from(coverage.unavailable);
-        if unavailable != 0 {
-            self.note_loss(LossObservation { reason: LossReason::Invalid, domain: 8,
-                count: unavailable, generation: Some(generation), updates: None, captured: None,
-                queries: 0, controllers: 0, lower_bound: false });
+        for (count, reason) in [
+            (coverage.dropped, LossReason::QueueOverflow),
+            (coverage.unavailable, LossReason::Invalid),
+        ] {
+            if count != 0 {
+                self.note_loss(LossObservation { reason, domain: 8, count: u64::from(count),
+                    generation: Some(generation), updates: None, captured: None,
+                    queries: 0, controllers: 0, lower_bound: false });
+            }
         }
     }
 
@@ -671,24 +743,18 @@ impl RecordingBuffer {
             Some((micros(first.checked_duration_since(origin)?), micros(last.checked_duration_since(origin)?)))
         });
         let updates = loss.updates.filter(|(first, last)| first <= last);
-        let extra = 70 + usize::from(self.extension_start.is_none()) * 4;
-        if self.loss_count >= 64 || loss.reason == LossReason::BufferExhaustion || !self.active || self.metrics.records == 0 || extra > self.payload_limit - self.bytes.len() {
+        if usize::from(self.loss_count) >= wire::LOSS.limit
+            || loss.reason == LossReason::BufferExhaustion
+            || !self.active || self.metrics.records == 0
+            || !self.extension_fits(wire::LOSS.encoded_len())
+        {
             self.flags |= 64;
             self.finalize_header();
             return;
         }
-        let extension = match self.extension_start {
-            Some(start) => start,
-            None => {
-                let start = self.bytes.len();
-                self.bytes.extend_from_slice(&0u32.to_le_bytes());
-                self.bytes[self.last_record + 32] |= 8;
-                self.extension_start = Some(start);
-                start
-            }
-        };
+        let start = self.begin_extension();
         self.loss_count += 1;
-        write_tlv(&mut self.bytes, 4, 64);
+        write_tlv(&mut self.bytes, wire::LOSS, 0);
         self.bytes.extend_from_slice(&[loss.reason as u8, loss.domain]);
         let known = u16::from(loss.generation.is_some()) | (u16::from(updates.is_some()) << 1)
             | (u16::from(elapsed.is_some()) << 2) | (u16::from(loss.lower_bound) << 3);
@@ -698,10 +764,7 @@ impl RecordingBuffer {
             self.bytes.extend_from_slice(&value.to_le_bytes());
         }
         write_le!(self.bytes, loss.queries, loss.controllers);
-        let total = self.bytes.len() - self.last_record;
-        self.bytes[self.last_record..self.last_record + 4].copy_from_slice(&(total as u32).to_le_bytes());
-        let length = self.bytes.len() - extension - 4;
-        self.bytes[extension..extension + 4].copy_from_slice(&(length as u32).to_le_bytes());
+        self.finish_extension(start, wire::LOSS.encoded_len());
         self.finalize_header();
     }
 

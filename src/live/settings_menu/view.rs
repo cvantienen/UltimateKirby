@@ -1,12 +1,8 @@
 //! Cached menu text shared by the native renderer and host rendering tests.
-//! Technical: Caches formatted menu text and exposes shared rendering snapshots.
-//! Plain English: This module prepares menu labels so the renderer can display them.
 //! Builds the single menu layout only on content changes.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
-use kirby_assist_core::settings_menu::MenuRow;
-use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::settings_menu::RecipePanel;
+use kirby_assist_core::settings_menu::{MenuRow, MenuSelection, RecipePanel};
 use std::{
     ffi::{CStr, CString},
     sync::atomic::{AtomicU64, Ordering},
@@ -707,7 +703,7 @@ pub(super) fn build(
             else { format!("Last playback  /  {reason}") })
     } else if selection.tuning_page {
         let i = selection.tuning_row;
-        use kirby_assist_core::fighters::fighter_tuning::{LABELS, COUNT};
+        use kirby_assist_core::config::fighter::{LABELS, COUNT};
         (i < COUNT).then(|| {
             let saved = selection.setting_value(&selection.saved_tuning, i);
             let base = selection.setting_value(&Default::default(), i);
@@ -730,7 +726,7 @@ pub(super) fn build(
     } else { None };
     let controls_strip = if actions_open {
         c"L   Up/Down Select    R3 Confirm    Left/Right Back"
-    } else if selection.tuning_page && selection.tuning_row >= kirby_assist_core::fighters::fighter_tuning::COUNT {
+    } else if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
         c"L   Up/Down Section    R3 Expand/collapse    ZL/ZR Pages"
     } else if selection.tuning_page {
         c"L   Up/Down Row    Left/Right Adjust    R3 Actions"

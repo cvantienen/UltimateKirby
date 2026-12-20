@@ -8,31 +8,18 @@ from unittest.mock import patch
 import update_fighter_docs as docs
 
 class FighterDocsTests(unittest.TestCase):
-    def test_source_strips_comments_without_changing_strings(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "profile.rs"
-            path.write_text('name: "A, B", url: "https://example.test", // removed\n')
-            self.assertEqual(docs.source(path), 'name: "A, B", url: "https://example.test", \n')
+    def test_roster_reads_hex_ids_and_skips_non_playable_kinds(self):
+        profiles = docs.parse_profile_catalog(io.StringIO(
+            'profile_module\tsave_key\tid\nsonic\tsonic\t0x29\n-\t-\t0x77\ncaptain\tcaptain_falcon\t0x0b\n'))
+        self.assertEqual(profiles, {"sonic": ("sonic", 41), "captain": ("captain_falcon", 11)})
 
-    def test_hex_identity_is_not_truncated_to_mario(self):
-        profiles = docs.parse_profile_catalog(
-            'fighter_profiles! { sonic: SONIC, "sonic"; isabelle: ISABELLE, "isabelle"; }'.replace('; ', ';\n'),
-            'pub const SONIC: i32 = 0x29;\npub const ISABELLE: i32 = 0x46;',
-        )
-        self.assertEqual(profiles, {"sonic": ("sonic", 41), "isabelle": ("isabelle", 70)})
-
-    def test_profile_catalog_rejects_unknown_or_duplicate_declarations(self):
-        kinds = "pub const KIRBY: i32 = 0x06;"
-        valid = 'fighter_profiles! {\n kirby: KIRBY, "kirby", FIGHTER_KIND;\n}'
-        self.assertEqual(docs.parse_profile_catalog(valid, kinds), {"kirby": ("kirby", 6)})
-        for invalid in [
-            'fighter_profiles! { kirby: UNKNOWN, "kirby"; }',
-            'fighter_profiles! { kirby: KIRBY, "kirby";\n kirby: KIRBY, "kirby"; }',
-            'fighter_profiles! { kirby: KIRBY, compute_name(); }',
-            'fighter_profiles! {}',
-        ]:
+    def test_profile_catalog_rejects_invalid_or_duplicate_declarations(self):
+        header = "profile_module\tsave_key\tid\n"
+        valid = "kirby\tkirby\t0x06\n"
+        for invalid in ["", valid * 2, valid + "sonic\tsonic\t0x06\n", "kirby\t-\t0x06\n",
+                        "kirby\tkirby\tunknown\n"]:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                docs.parse_profile_catalog(invalid, kinds)
+                docs.parse_profile_catalog(io.StringIO(header + invalid))
 
     def test_fact_rows_preserve_active_gaps_and_unknown_values(self):
         facts = {"stats": [{"key": "weight.weight", "value": "100"}], "moves": [{

@@ -69,7 +69,7 @@ pub(super) struct ObservationPolicySnapshot {
     /// Input epoch used to correlate observation with physical input.
     pub(super) manual_input_epoch: u64,
     /// Fighter-specific tuning used for analysis.
-    pub(super) analysis_settings: kirby_assist_core::fighters::fighter_tuning::Tuning,
+    pub(super) analysis_settings: kirby_assist_core::config::fighter::Tuning,
     /// Time/distance limits for the three automatic sequences.
     pub(super) automatic_limits: [Option<(f32, f32)>; 3],
     /// Whether dodge rules can directly issue up-special.
@@ -321,7 +321,7 @@ fn snapshot_observation_policy(
             && state.delivery.action_owner.allows(Owner::Reflect),
         counter_allowed: counter_held && state.delivery.action_owner.allows(Owner::Counter),
         counter_aim_target: if counter_held && analysis_settings
-            .get(kirby_assist_core::fighters::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION) == 1.
+            .get(kirby_assist_core::config::fighter::COUNTER_AIM_AFTER_ACTIVATION) == 1.
         {
             state.combat.counter.policy().aim_target()
         } else {

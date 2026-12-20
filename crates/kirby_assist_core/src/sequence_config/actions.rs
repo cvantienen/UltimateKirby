@@ -10,9 +10,7 @@ use crate::shared::native_input::{
 /// Appends one parsed action, rejecting a sequence that exceeds its fixed capacity.
 fn push(sequence: &mut Sequence, action: Action) -> Result<(), String> {
     if usize::from(sequence.len) == MAX_ACTIONS {
-        return Err(format!(
-            "at most {MAX_ACTIONS} expanded actions are allowed"
-        ));
+        return Err(format!("at most {MAX_ACTIONS} expanded actions are allowed"));
     }
     sequence.actions[usize::from(sequence.len)] = action;
     sequence.len += 1;
@@ -48,7 +46,7 @@ pub fn validate_facing_blocks(actions: &[Action]) -> Result<(), String> {
             Action::ElseFacing => {
                 if !open || otherwise {
                     return Err(
-                        "else_facing needs an open facing block and may appear only once".into(),
+                        "else_facing needs an open facing block and may appear only once".into()
                     );
                 }
                 otherwise = true;
@@ -70,12 +68,7 @@ pub fn validate_facing_blocks(actions: &[Action]) -> Result<(), String> {
 
 /// Builds one input action from validated button, stick, duration, and facing values.
 fn input(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Action {
-    Action::Input {
-        buttons,
-        stick,
-        frames,
-        relative,
-    }
+    Action::Input { buttons, stick, frames, relative }
 }
 
 /// One colon-separated action token after alias normalization. Every accessor
@@ -126,16 +119,11 @@ impl Args<'_> {
 
     /// Left- or right-stick pair at `index` and `index + 1`.
     fn stick(&self, index: usize) -> Result<[f32; 2], String> {
-        Ok([
-            self.float(index, -1.0, 1.0)?,
-            self.float(index + 1, -1.0, 1.0)?,
-        ])
+        Ok([self.float(index, -1.0, 1.0)?, self.float(index + 1, -1.0, 1.0)?])
     }
 
     fn frames_or(&self, index: usize, default: u8) -> Result<u8, String> {
-        self.parts
-            .get(index)
-            .map_or(Ok(default), |value| parse_u8(value, self.token))
+        self.parts.get(index).map_or(Ok(default), |value| parse_u8(value, self.token))
     }
 
     /// Input hold length: 1..255 native frames.
@@ -179,17 +167,18 @@ fn buttons(value: &str) -> Result<u32, String> {
 /// Rewrite the spelled-out shortcuts that are not simple aliases of one token
 /// into the canonical `name:arg` layout used by the dispatcher below.
 fn normalize(token: &str) -> String {
-    let normalized = token
-        .split(':')
-        .map(|v| {
-            if v.trim().starts_with('-') {
-                v.trim().to_ascii_lowercase()
-            } else {
-                words_id(v)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(":");
+    let normalized =
+        token
+            .split(':')
+            .map(|v| {
+                if v.trim().starts_with('-') {
+                    v.trim().to_ascii_lowercase()
+                } else {
+                    words_id(v)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(":");
     if let Some(wait) = normalized.strip_prefix("wait_") {
         format!(
             "wait:{}",
@@ -216,10 +205,7 @@ fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
         return Err("action has too many arguments".into());
     }
     let normalized = normalize(token);
-    let args = Args {
-        token,
-        parts: normalized.split(':').collect(),
-    };
+    let args = Args { token, parts: normalized.split(':').collect() };
     let name = args.parts[0];
     let action = match name {
         "wait" | "release" => wait(&args)?,
@@ -230,19 +216,11 @@ fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
         "opponent_input" => opponent_input(&args)?,
         "input" | "facing_input" => {
             args.exact(5)?;
-            input(
-                args.buttons(1)?,
-                args.stick(2)?,
-                args.duration(4, 1)?,
-                name == "facing_input",
-            )
+            input(args.buttons(1)?, args.stick(2)?, args.duration(4, 1)?, name == "facing_input")
         }
         "cstick" => {
             args.exact(4)?;
-            Action::CStick {
-                stick: args.stick(1)?,
-                frames: args.duration(3, 1)?,
-            }
+            Action::CStick { stick: args.stick(1)?, frames: args.duration(3, 1)? }
         }
         "stick" => {
             args.exact(4)?;
@@ -262,18 +240,12 @@ fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
             args.exact(2)?;
             Action::ShieldUntilBlock(args.duration(1, 90)?)
         }
-        "if_facing_ledge" | "if_back_to_ledge" => marker(
-            &args,
-            Action::IfFacingLedge {
-                away: name == "if_back_to_ledge",
-            },
-        )?,
-        "if_facing_opponent" | "if_back_to_opponent" => marker(
-            &args,
-            Action::IfFacingOpponent {
-                away: name == "if_back_to_opponent",
-            },
-        )?,
+        "if_facing_ledge" | "if_back_to_ledge" => {
+            marker(&args, Action::IfFacingLedge { away: name == "if_back_to_ledge" })?
+        }
+        "if_facing_opponent" | "if_back_to_opponent" => {
+            marker(&args, Action::IfFacingOpponent { away: name == "if_back_to_opponent" })?
+        }
         "else_facing" => marker(&args, Action::ElseFacing)?,
         "end_facing" => marker(&args, Action::EndFacing)?,
         "face" => {
@@ -284,10 +256,7 @@ fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
         "run_to_ledge" => run_to_ledge(&args)?,
         "run" => {
             args.exact(3)?;
-            Action::Run {
-                direction: args.direction(1)?,
-                units: args.float(2, 0.0, 100.0)?,
-            }
+            Action::Run { direction: args.direction(1)?, units: args.float(2, 0.0, 100.0)? }
         }
         "walk_to_opponent" | "drift_to_opponent" => approach(&args)?,
         "drift" | "drift_for" => {
@@ -314,13 +283,11 @@ fn marker(args: &Args, action: Action) -> Result<Action, String> {
     Ok(action)
 }
 
-/// Gets the wait result.
 fn wait(args: &Args) -> Result<Action, String> {
     args.at_most(2)?;
     Ok(Action::Wait(args.frames_or(1, 1)?))
 }
 
-/// Gets the check result.
 fn check(args: &Args) -> Result<Action, String> {
     let condition = args
         .parts
@@ -331,19 +298,10 @@ fn check(args: &Args) -> Result<Action, String> {
     if args.len() < wait_index || args.len() > wait_index + 1 {
         return Err(format!("invalid check {}", args.token));
     }
-    let value = if condition.has_distance() {
-        args.float(2, 0.0, 100.0)?
-    } else {
-        0.0
-    };
-    Ok(Action::Check {
-        condition,
-        value,
-        wait: args.frames_or(wait_index, 0)?,
-    })
+    let value = if condition.has_distance() { args.float(2, 0.0, 100.0)? } else { 0.0 };
+    Ok(Action::Check { condition, value, wait: args.frames_or(wait_index, 0)? })
 }
 
-/// Gets the tap result.
 fn tap(args: &Args) -> Result<Action, String> {
     args.exact(7)?;
     let frames = parse_frames(args.parts[6])
@@ -361,25 +319,16 @@ fn tap(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Gets the press result.
 fn press(args: &Args) -> Result<Action, String> {
     if args.len() != 2 && args.len() != 3 {
         return Err("use press:BUTTONS[:FRAMES] or hold:BUTTONS:FRAMES".into());
     }
-    Ok(input(
-        args.buttons(1)?,
-        [0.0; 2],
-        args.duration(2, 1)?,
-        false,
-    ))
+    Ok(input(args.buttons(1)?, [0.0; 2], args.duration(2, 1)?, false))
 }
 
-/// Gets the controller input result.
 fn controller_input(args: &Args) -> Result<Action, String> {
     if !(7..=9).contains(&args.len()) {
-        return Err(
-            "use controller_input:BUTTONS:LX:LY:RX:RY:FRAMES[:LEFT_REF[:RIGHT_REF]]".into(),
-        );
+        return Err("use controller_input:BUTTONS:LX:LY:RX:RY:FRAMES[:LEFT_REF[:RIGHT_REF]]".into());
     }
     Ok(Action::Controller {
         buttons: args.buttons(1)?,
@@ -391,7 +340,6 @@ fn controller_input(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Gets the opponent input result.
 fn opponent_input(args: &Args) -> Result<Action, String> {
     args.exact(5)?;
     Ok(Action::OpponentInput {
@@ -401,22 +349,15 @@ fn opponent_input(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Gets the hold until manual result.
 fn hold_until_manual(args: &Args) -> Result<Action, String> {
     args.exact(4)?;
     let held = args.buttons(1)?;
     if held == 0 {
         return Err("hold_until_manual requires a button".into());
     }
-    Ok(input(
-        held,
-        args.stick(2)?,
-        0,
-        args.parts[0] == "facing_hold_until_manual",
-    ))
+    Ok(input(held, args.stick(2)?, 0, args.parts[0] == "facing_hold_until_manual"))
 }
 
-/// Gets the walk result.
 fn walk(args: &Args) -> Result<Action, String> {
     if args.len() != 4 && args.len() != 5 {
         return Err("use walk:DIRECTION:UNITS:STRENGTH[:MIN_GAP]".into());
@@ -442,7 +383,7 @@ fn walk(args: &Args) -> Result<Action, String> {
 fn run_to_ledge(args: &Args) -> Result<Action, String> {
     if !(3..=6).contains(&args.len()) {
         return Err(
-            "use run_to_ledge:OFFSET:STRENGTH[:TOLERANCE[:BRAKE_DISTANCE[:MAX_FRAMES]]]".into(),
+            "use run_to_ledge:OFFSET:STRENGTH[:TOLERANCE[:BRAKE_DISTANCE[:MAX_FRAMES]]]".into()
         );
     }
     Ok(Action::LedgePosition {
@@ -458,7 +399,6 @@ fn run_to_ledge(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Gets the approach result.
 fn approach(args: &Args) -> Result<Action, String> {
     args.exact(4)?;
     let airborne = args.parts[0] == "drift_to_opponent";
@@ -470,7 +410,6 @@ fn approach(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Gets the range check result.
 fn range_check(value: &str, token: &str) -> Result<RangeCheck, String> {
     Ok(match value {
         "ignore" => RangeCheck::Ignore,
@@ -549,9 +488,8 @@ fn pairs_with_short_hop(name: &str) -> bool {
 fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
     args.at_most(3)?;
     let mut name = args.parts[0];
-    if let Some(rest) = name
-        .strip_prefix("turnaround_")
-        .or_else(|| name.strip_prefix("turn_around_"))
+    if let Some(rest) =
+        name.strip_prefix("turnaround_").or_else(|| name.strip_prefix("turn_around_"))
     {
         push(sequence, Action::Face(Direction::Backward))?;
         name = rest;
@@ -561,10 +499,7 @@ fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
         .or_else(|| name.strip_prefix("shorthop_"))
         .map_or((false, name), |v| (true, v));
     if paired && !pairs_with_short_hop(name) {
-        return Err(format!(
-            "{}: short_hop_ requires an aerial name",
-            args.token
-        ));
+        return Err(format!("{}: short_hop_ requires an aerial name", args.token));
     }
     if name == "dash_attack" || name == "dashattack" {
         push(sequence, input(0, [1.0, 0.0], args.duration(1, 1)?, true))?;
@@ -614,9 +549,7 @@ fn parse_float(value: &str, min: f32, max: f32, token: &str) -> Result<f32, Stri
         .strip_suffix('%')
         .or_else(|| value.strip_suffix("_percent"))
         .map_or((value, 1.0), |v| (v, 100.0));
-    let value: f32 = raw
-        .parse()
-        .map_err(|_| format!("invalid number in {token}"))?;
+    let value: f32 = raw.parse().map_err(|_| format!("invalid number in {token}"))?;
     let value = value / divisor;
     if value.is_finite() && (min..=max).contains(&value) {
         Ok(value)
@@ -633,9 +566,7 @@ fn parse_u8(value: &str, token: &str) -> Result<u8, String> {
         .strip_suffix("_frames")
         .or_else(|| value.strip_suffix("_frame"))
         .unwrap_or(value);
-    value
-        .parse()
-        .map_err(|_| format!("invalid frame count in {token}"))
+    value.parse().map_err(|_| format!("invalid frame count in {token}"))
 }
 
 /// Whole-action frame budgets (taps, movement timeouts): 1..=3600.
@@ -649,4 +580,3 @@ fn parse_frames(value: &str) -> Option<u16> {
 #[cfg(test)]
 #[path = "../../tests/unit/sequence_parser.rs"]
 mod tests;
-

@@ -5,11 +5,9 @@
 //! a reason to press Guard.
 
 use crate::game_reader as game;
-use kirby_assist_core::shared::survival::tech_prediction::NativeTechMotion;
-use kirby_assist_core::shared::survival::tech_prediction::late_damage_stop_prediction;
-use kirby_assist_core::shared::survival::tech_prediction::tech_gate_with_floor;
-use kirby_assist_core::shared::survival::tech_prediction::Body;
-use kirby_assist_core::shared::survival::tech_prediction::TechGate;
+use kirby_assist_core::shared::survival::tech_prediction::{
+    NativeTechMotion, late_damage_stop_prediction, tech_gate_with_floor, Body, TechGate,
+};
 
 /// One mapper/controller frame accounts for the live callback and overlay
 /// before the game consumes the Guard edge.

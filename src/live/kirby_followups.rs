@@ -1,17 +1,12 @@
 //! Kirby-specific follow-up admission and state lifecycle.
-//! Technical: Adapts native fighter observations into core Kirby trip and forward-air
+//! Adapts native fighter observations into core Kirby trip and forward-air
 //! follow-up state machines, then returns controller outputs.
-//! Plain English: This module handles Kirby-only follow-up behavior using observed
-//! game state and generated controller input.
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::fighters::kirby::FairContext;
-use kirby_assist_core::fighters::kirby::FairFollowup;
-use kirby_assist_core::fighters::kirby::TripContext;
-use kirby_assist_core::fighters::kirby::TripFollowup;
-use kirby_assist_core::fighters::kirby::TripTargets;
+use kirby_assist_core::fighters::kirby::{
+    FairContext, FairFollowup, TripContext, TripFollowup, TripTargets,
+};
 use kirby_assist_core::fighters::native_states::status;
-use kirby_assist_core::shared::timing::motion_hash;
-use kirby_assist_core::shared::timing::MOTION_ATTACK_AIR_F;
+use kirby_assist_core::shared::timing::{motion_hash, MOTION_ATTACK_AIR_F};
 
 /// Kirby-owned state and proposals, reset with the local fighter association.
 pub(super) struct Runtime {

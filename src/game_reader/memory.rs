@@ -83,8 +83,14 @@ pub(super) unsafe fn copy(address: usize, out: &mut [u8]) -> bool {
 pub(super) unsafe fn snapshot_reader() -> impl FnMut(usize, &mut [u8]) -> bool {
     let mut ranges = [None::<Mapping>; 4];
     move |address, out| {
-        if !ranges.iter().flatten().any(|m| m.contains(address, out.len())) {
-            let Some(mapping) = query(address) else { return false };
+        if !ranges
+            .iter()
+            .flatten()
+            .any(|m| m.contains(address, out.len()))
+        {
+            let Some(mapping) = query(address) else {
+                return false;
+            };
             if mapping.permissions & 1 == 0 || !mapping.contains(address, out.len()) {
                 return false;
             }
@@ -94,4 +100,73 @@ pub(super) unsafe fn snapshot_reader() -> impl FnMut(usize, &mut [u8]) -> bool {
         std::ptr::copy_nonoverlapping(address as *const u8, out.as_mut_ptr(), out.len());
         true
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    UnsupportedLayout,
+    Unreadable,
+    InvalidLayout,
+    InvalidGeometry,
+    Changed,
+}
+
+pub(super) fn bytes<const N: usize>(
+    base: usize,
+    offset: usize,
+    read: &mut impl FnMut(usize, &mut [u8]) -> bool,
+) -> Result<[u8; N], ReadError> {
+    let address = base.checked_add(offset).ok_or(ReadError::Unreadable)?;
+    address.checked_add(N).ok_or(ReadError::Unreadable)?;
+    let mut data = [0; N];
+    if !read(address, &mut data) {
+        return Err(ReadError::Unreadable);
+    }
+    Ok(data)
+}
+
+pub(super) fn pointer(
+    base: usize,
+    offset: usize,
+    read: &mut impl FnMut(usize, &mut [u8]) -> bool,
+) -> Result<usize, ReadError> {
+    let value = usize::from_le_bytes(bytes(base, offset, read)?);
+    if value < 0x10000 || value % 8 != 0 {
+        return Err(ReadError::InvalidLayout);
+    }
+    Ok(value)
+}
+
+/// Discard the entire snapshot if its owner or status changes during the read.
+///
+/// # Safety
+/// Hold the native callback lease and exclude object teardown until collection completes.
+#[cfg(not(test))]
+pub(super) unsafe fn fighter_snapshot<T>(
+    object: u32,
+    verified: bool,
+    collect: impl FnOnce(usize) -> Result<T, ReadError>,
+) -> Result<T, ReadError> {
+    if !verified {
+        return Err(ReadError::UnsupportedLayout);
+    }
+    if object >> 28 != 0 || !super::native::is_active(object) {
+        return Err(ReadError::Changed);
+    }
+    let accessor = super::native::module_accessor(object);
+    if !super::native::object_pointer_aligned(accessor)
+        || super::native::battle_object_id(accessor) != object
+    {
+        return Err(ReadError::Changed);
+    }
+    let status = super::native::status_kind(accessor);
+    let result = collect(accessor as usize)?;
+    if !super::native::is_active(object)
+        || super::native::module_accessor(object) != accessor
+        || super::native::battle_object_id(accessor) != object
+        || super::native::status_kind(accessor) != status
+    {
+        return Err(ReadError::Changed);
+    }
+    Ok(result)
 }

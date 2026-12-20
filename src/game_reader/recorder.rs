@@ -5,7 +5,12 @@
 //! The writer receives copied bytes, never game pointers.
 #[cfg(test)]
 use super::frame_clock;
-use super::{recording::{EndReason, Recording, LossObservation, LossReason, RecordingError}, sampling::MatchSample};
+use super::recording::{
+    AppendOutcome, ControllerObservation, Coverage, EndReason, GeometryCoverage, GeometryObservation,
+    LocalPacket, LocalPackets, LossObservation, LossReason, MatchResult, QueryObservation, Recording,
+    RecordingError, CONTROLLER_LIMIT, OBSERVATION_TIMEOUT,
+};
+use super::sampling::MatchSample;
 use std::{
     fs::{self, OpenOptions}, io::{Read, Write},
     sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex, OnceLock},
@@ -13,7 +18,7 @@ use std::{
 };
 
 const LOG_DIRECTORY: &str = "sd:/ultimate/kirby_assist/battle_logs";
-const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(250);
+
 const SAVE_GRACE: Duration = Duration::from_millis(500);
 static SERVICE: OnceLock<Service> = OnceLock::new();
 static STREAM: AtomicBool = AtomicBool::new(false);
@@ -30,11 +35,11 @@ const WAS_ACTIVE: u64 = 1 << 12;
 const WINNERS: u64 = 0xff;
 static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
-static LOCAL_PACKETS: Mutex<super::local_packets::Packets> = Mutex::new(super::local_packets::Packets::new());
+static LOCAL_PACKETS: Mutex<LocalPackets> = Mutex::new(LocalPackets::new());
 static PACKET_CONTENTION: AtomicU64 = AtomicU64::new(0);
 static PACKET_RESET: AtomicBool = AtomicBool::new(false);
 
-fn reset_packets(packets: &mut super::local_packets::Packets) {
+fn reset_packets(packets: &mut LocalPackets) {
     if PACKET_RESET.swap(false, Ordering::AcqRel) {
         packets.discard();
         PACKET_CONTENTION.swap(0, Ordering::Relaxed);
@@ -43,12 +48,12 @@ fn reset_packets(packets: &mut super::local_packets::Packets) {
 
 pub(crate) fn local_packet_dropped() { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
 
-pub(crate) fn local_packet(packet: super::local_packets::Packet) {
+pub(crate) fn local_packet(packet: LocalPacket) {
     if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
         reset_packets(&mut packets);
         packets.push(packet);
     }
-    else { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
+    else { local_packet_dropped(); }
 }
 
 fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
@@ -196,11 +201,11 @@ impl State {
             if update.is_some_and(|update| update <= sample.update) { *update = None; }
         }
         match buffer.append_with_objects(&sample, objects) {
-            Ok(super::recording::AppendOutcome::Truncated) => {
+            Ok(AppendOutcome::Truncated) => {
                 self.capture_error = Some("recording full");
                 self.skipped = self.skipped.saturating_add(1);
             }
-            Ok(super::recording::AppendOutcome::Recorded) => {
+            Ok(AppendOutcome::Recorded) => {
                 if let Some(q) = self.quality.as_mut() {
                     q.stage = sample.stage_id.or(q.stage);
                     if !from_mapper {
@@ -248,12 +253,12 @@ impl State {
                     }
                 }
                 self.capture_error = Some(match error {
-                    super::recording::RecordingError::StaleSample => "stale sample",
-                    super::recording::RecordingError::GenerationChanged => "match generation changed",
-                    super::recording::RecordingError::TimestampOutOfOrder => "timestamp out of order",
-                    super::recording::RecordingError::UpdateOutOfOrder => "sample update out of order",
-                    super::recording::RecordingError::Inactive if buffer.truncated() => "recording full",
-                    super::recording::RecordingError::Inactive => "buffer finalized",
+                    RecordingError::StaleSample => "stale sample",
+                    RecordingError::GenerationChanged => "match generation changed",
+                    RecordingError::TimestampOutOfOrder => "timestamp out of order",
+                    RecordingError::UpdateOutOfOrder => "sample update out of order",
+                    RecordingError::Inactive if buffer.truncated() => "recording full",
+                    RecordingError::Inactive => "buffer finalized",
                     _ => "recording rejected sample",
                 });
                 buffer.note_omissions(1);
@@ -343,7 +348,7 @@ impl State {
         }
     }
 
-    pub(super) fn result(&mut self, result: super::recording::MatchResult) {
+    pub(super) fn result(&mut self, result: MatchResult) {
         // Never attach a later match's result to an older pending recording.
         if self.skipped_generation.is_none() && (self.generation.is_some() || self.pending) {
             if let Some(buffer) = self.buffer.as_mut() { buffer.set_result(result); }
@@ -459,6 +464,7 @@ pub fn phase(active: bool) {
     }
 }
 
+#[derive(Default)]
 struct LossSlot {
     state: AtomicU64,
     generation: AtomicU64,
@@ -473,16 +479,17 @@ struct LossSlot {
     geometry_dropped: AtomicU64,
     geometry_unavailable: AtomicU64,
 }
-impl LossSlot {
-    fn new() -> Self {
-        Self { state: AtomicU64::new(0), generation: AtomicU64::new(0), update: AtomicU64::new(0),
-            queries: AtomicU64::new(0), controllers: AtomicU64::new(0), domain: AtomicU64::new(0),
-            query_dropped: AtomicU64::new(0), controller_dropped: AtomicU64::new(0), unavailable: AtomicU64::new(0),
-            geometry: AtomicU64::new(0), geometry_dropped: AtomicU64::new(0), geometry_unavailable: AtomicU64::new(0) }
-    }
-}
 struct Service { lifecycle: AtomicU64, state: Mutex<State>, losses: [LossSlot; 8], unlocated: AtomicU64 }
 impl Service {
+    fn new(state: State) -> Self {
+        Self {
+            lifecycle: AtomicU64::new(ACTIVE),
+            state: Mutex::new(state),
+            losses: Default::default(),
+            unlocated: AtomicU64::new(0),
+        }
+    }
+
     // Keep terminal facts until a lock holder consumes them. A newer active
     // phase prevents premature finalization while earlier events are queued.
     fn publish_event(&self, event: u64) {
@@ -526,7 +533,7 @@ impl Service {
         let now = Instant::now();
         if events & !ACTIVE != 0 { self.drain(state); }
         if events & WINNERS != 0 {
-            state.result(super::recording::MatchResult { winners: (events & WINNERS) as u8 });
+            state.result(MatchResult { winners: (events & WINNERS) as u8 });
         }
         if events & WAS_ACTIVE != 0 { state.phase_active = true; }
         if events & ENDED != 0 {
@@ -540,19 +547,15 @@ impl Service {
     }
 
     fn contend(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8) {
-        self.contend_coverage(sample, queries, controllers, domain, Default::default());
-    }
-    fn contend_coverage(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8,
-        coverage: super::recording::Coverage) {
-        self.contend_details_inner(sample, queries, controllers, domain, coverage, 0, Default::default());
+        self.contend_details_inner(sample, queries, controllers, domain, Default::default(), 0, Default::default());
     }
     fn contend_details(&self, sample: &MatchSample, queries: usize, controllers: usize,
-        coverage: super::recording::Coverage, geometry: usize, geometry_coverage: super::recording::GeometryCoverage) {
+        coverage: Coverage, geometry: usize, geometry_coverage: GeometryCoverage) {
         let domain = 2 | 4 | if geometry != 0 || geometry_coverage.dropped != 0 || geometry_coverage.unavailable != 0 { 8 } else { 0 };
         self.contend_details_inner(sample, queries, controllers, domain, coverage, geometry, geometry_coverage);
     }
     fn contend_details_inner(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8,
-        coverage: super::recording::Coverage, geometry: usize, geometry_coverage: super::recording::GeometryCoverage) {
+        coverage: Coverage, geometry: usize, geometry_coverage: GeometryCoverage) {
         CONTENDED_SAMPLES.fetch_add(1, Ordering::Relaxed);
         for slot in &self.losses {
             if slot.state.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() { continue; }
@@ -581,7 +584,8 @@ impl Service {
                 let update = slot.update.load(Ordering::Relaxed);
                 let queries = slot.queries.load(Ordering::Relaxed);
                 let controllers = slot.controllers.load(Ordering::Relaxed);
-                if slot.domain.load(Ordering::Relaxed) & 1 != 0 {
+                let domain = slot.domain.load(Ordering::Relaxed) as u8;
+                if domain & 1 != 0 {
                     if state.last_observed_update.map_or(true, |last| update > last)
                         && !state.counted_contention.contains(&Some(update)) {
                         buffer.note_omissions(1);
@@ -590,21 +594,21 @@ impl Service {
                         }
                     }
                 } else { buffer.note_omissions(1); }
-                let coverage = super::recording::Coverage { scope: 0,
+                let coverage = Coverage { scope: 0,
                     query_dropped: slot.query_dropped.load(Ordering::Relaxed) as u32,
                     controller_dropped: slot.controller_dropped.load(Ordering::Relaxed) as u32,
                     unavailable_queries: slot.unavailable.load(Ordering::Relaxed) as u32 };
                 buffer.note_observation_omissions(queries, controllers, coverage);
                 buffer.note_loss(LossObservation { reason: LossReason::Contention,
-                    domain: slot.domain.load(Ordering::Relaxed) as u8,
-                    count: if slot.domain.load(Ordering::Relaxed) & 1 != 0 { 1 }
+                    domain,
+                    count: if domain & 1 != 0 { 1 }
                         else { (queries + controllers + slot.geometry.load(Ordering::Relaxed)).max(1) },
                     generation: Some(generation),
                     updates: Some((update, update)), captured: None,
                     queries: queries.min(u32::MAX as u64) as u32, controllers: controllers.min(u32::MAX as u64) as u32,
                     lower_bound: false });
                 buffer.note_coverage_loss(generation, coverage);
-                buffer.note_geometry_loss(generation, super::recording::GeometryCoverage {
+                buffer.note_geometry_loss(generation, GeometryCoverage {
                     dropped: slot.geometry_dropped.load(Ordering::Relaxed) as u32,
                     unavailable: slot.geometry_unavailable.load(Ordering::Relaxed) as u32, deduplicated: 0 });
             }
@@ -654,7 +658,7 @@ pub fn install(enabled: bool, max_mib: u32) {
     };
     let mut state = State::new(buffer, Instant::now());
     state.spare = Some(spare);
-    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(state), losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let service = Service::new(state);
     if SERVICE.set(service).is_err() { return; }
     if std::thread::Builder::new().name("kirby-battle-save".into())
         .stack_size(512 * 1024).spawn(writer).is_err()
@@ -714,8 +718,8 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
 }
 
 /// Attach only copied lease observations; contention is an explicit callback omission.
-pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObservation], controllers: &[super::recording::ControllerObservation], coverage: super::recording::Coverage,
-    geometry: &[super::recording::GeometryObservation], geometry_coverage: super::recording::GeometryCoverage) {
+pub(crate) fn enrich(sample: MatchSample, queries: &[QueryObservation], controllers: &[ControllerObservation], coverage: Coverage,
+    geometry: &[GeometryObservation], geometry_coverage: GeometryCoverage) {
     let Some(service) = SERVICE.get() else { return; };
     let Ok(mut state) = service.state.try_lock() else {
         service.contend_details(&sample, queries.len(), controllers.len(), coverage, geometry.len(), geometry_coverage);
@@ -725,13 +729,13 @@ pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObse
     enrich_state(&mut state, sample, queries, controllers, coverage, geometry, geometry_coverage);
 }
 
-fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::recording::QueryObservation],
-    controllers: &[super::recording::ControllerObservation], mut coverage: super::recording::Coverage,
-    geometry: &[super::recording::GeometryObservation], geometry_coverage: super::recording::GeometryCoverage) {
+fn enrich_state(state: &mut State, sample: MatchSample, queries: &[QueryObservation],
+    controllers: &[ControllerObservation], mut coverage: Coverage,
+    geometry: &[GeometryObservation], geometry_coverage: GeometryCoverage) {
     let Some(buffer) = state.buffer.as_mut() else { return; };
     // Never charge a newer match's observations to a previous pending recording.
     if buffer.generation() != Some(sample.generation) { return; }
-    let mut combined = [None; 8];
+    let mut combined = [None; CONTROLLER_LIMIT];
     let mut len = 0;
     let fence = super::battle_capture::packet_fence()
         .filter(|(generation, _)| *generation == sample.generation);
@@ -751,12 +755,12 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
     // with assistance-path observations taken later in the same mapper poll.
     for controller in controllers {
         if !combined[..len].iter().flatten().any(|packet| packet.index == controller.index) {
-            if len < 8 { combined[len] = Some(*controller); len += 1; }
+            if len < combined.len() { combined[len] = Some(*controller); len += 1; }
             else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
         }
     }
     if len != 0 { coverage.scope |= 2; }
-    let combined = combined.map(|packet| packet.unwrap_or(super::recording::ControllerObservation {
+    let combined = combined.map(|packet| packet.unwrap_or(ControllerObservation {
         detached: false, mapped_captured: None, index: 0, object: 0, update: sample.update,
         captured: sample.captured, current: false, physical: None, mapped: None,
     }));
@@ -768,7 +772,7 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
         return;
     }
     let attached = buffer.attach_details(sample.generation, sample.update, queries, controllers, coverage, geometry, geometry_coverage);
-    if matches!(attached, Ok(super::recording::AppendOutcome::Truncated)) {
+    if matches!(attached, Ok(AppendOutcome::Truncated)) {
         state.capture_error = Some("recording full");
     }
     if let Err(error) = attached {
@@ -791,7 +795,7 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
     }
 }
 
-pub fn ended(result: Option<super::recording::MatchResult>) {
+pub fn ended(result: Option<MatchResult>) {
     super::objects::clear();
     if let Some(service) = SERVICE.get() {
         service.publish_event(ENDED | IDLE | result.map_or(0, |result| u64::from(result.winners)));

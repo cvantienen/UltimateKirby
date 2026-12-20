@@ -1,7 +1,5 @@
-//! Technical: Stages mapper callback admission, temporary input overlays, and
+//! Stages mapper callback admission, temporary input overlays, and
 //! post-map restoration around the native controller mapper.
-//! Plain English: This module safely adds assistance to controller input, then
-//! restores the player's physical input data.
 use super::*;
 mod delivery;
 use physical_menu::standalone_menu;
@@ -11,7 +9,7 @@ mod physical_menu;
 mod proposals;
 
 use delivery::{finish_mapper_overlay, flush_delivery, plan_delivery_feedback, MapperDeliveryFeedback};
-use manual_tools::{sample_tools, DamageStickSample, PostureSample, ToolSamples};
+use manual_tools::{sample_tools, DamageStickSample, ToolSamples};
 use overlay::{apply_manual_overlay, commit_overlay, compose_native_request};
 use physical_menu::{
     local_route_current, sample_physical_controller, update_mapper_menu_and_input, OverlayFrame,

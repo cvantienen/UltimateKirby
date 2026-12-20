@@ -2,8 +2,8 @@
 //! before this module runs; it consumes copied facts, never native accessors.
 use super::{
     AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts,
-    LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts,
-    ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechObservation,
+    LedgeFacts, NativeObservationBasics, NativeTechFacts,
+    ObservationPolicySnapshot, ObservationPublication, TechObservation,
 };
 use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
@@ -187,13 +187,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
             policy.pause_inputs();
         }
     }
-    let auto_mash = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .map_or(config.controls.auto_mash, |menu| {
-            menu.auto_mash(config.controls.auto_mash)
-        });
+    let auto_mash = state.auto_mash_enabled(config.controls.auto_mash);
     if !auto_mash || !config.controls.enabled || (!stopped && !clatter) {
         if let Some(policy) = state.delivery.policy.as_mut() {
             policy.reset();
@@ -264,7 +258,7 @@ pub(super) fn publish_observation(
     observation_sequence: u64,
     now: Instant,
 ) {
-    let EvaluationContext { object_id, .. } = *context_snapshot;
+    let object_id = context_snapshot.object_id;
     let tick = publication.tick;
     // Queries belong to the controller sample captured before observation.
     // Never relabel a late result as a newer sample: buttons/ledge priority
@@ -426,7 +420,7 @@ pub(super) fn observe_known_statuses(state: &mut State, context_snapshot: &Evalu
 
 /// Publishes the hitstop SDI/DI contexts and marks this input update as evaluated.
 pub(super) fn publish_damage_contexts(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
-    let EvaluationContext { object_id, .. } = *context_snapshot;
+    let object_id = context_snapshot.object_id;
     let DamageFacts {
         sdi_context,
         di_context,
@@ -445,21 +439,8 @@ pub(super) fn publish_damage_contexts(state: &mut State, context_snapshot: &Eval
 
 /// Publishes the current manual-control context and input epoch.
 pub(super) fn publish_manual_context(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let EvaluationContext {
-        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
-        tech_obs:
-            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let CapturedFacts {
-        manual_context,
-        posture:
-            PostureFacts {
-                target: posture_target,
-                floor_safe: posture_floor_safe,
-            },
-        ..
-    } = *observations;
+    let stopped = context_snapshot.own.native.stopped;
+    let DerivedTechFacts { clatter, assessment, .. } = context_snapshot.tech_obs.derived;
     // Cap grounded physical inputs during recovery too, preventing a held
     // full stick from buffering a dash as the attack finishes. Damage/air
     // movement and higher-priority mash/tech keep their physical inputs.
@@ -467,9 +448,9 @@ pub(super) fn publish_manual_context(state: &mut State, context_snapshot: &Evalu
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && (0..=kirby_assist_core::fighters::native_states::THROW).contains(&assessment.status);
 
-    state.combat.manual_context = Some(manual_context);
-    state.combat.posture_target = posture_target;
-    state.combat.posture_floor_safe = posture_floor_safe;
+    state.combat.manual_context = Some(observations.manual_context);
+    state.combat.posture_target = observations.posture.target;
+    state.combat.posture_floor_safe = observations.posture.floor_safe;
     state.combat.turbo_ready =
         !clatter && turbo_movement_allowed(assessment.status, assessment.situation, stopped);
 }
@@ -514,10 +495,7 @@ pub(super) fn sample_trump(
     edge: Option<[f32; 2]>,
     tick: i64,
 ) {
-    let EvaluationContext {
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *context_snapshot;
+    let clatter = context_snapshot.tech_obs.derived.clatter;
     let trump_held = state
         .presentation
         .settings_menu
@@ -552,13 +530,9 @@ pub(super) fn sample_ledge_response(
     previewing: bool,
     tick: i64,
 ) {
-    let EvaluationContext {
-        config,
-        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
-        tech_obs:
-            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
-        ..
-    } = *context_snapshot;
+    let stopped = context_snapshot.own.native.stopped;
+    let DerivedTechFacts { clatter, assessment, .. } = context_snapshot.tech_obs.derived;
+    let config = context_snapshot.config;
     let receipt_pending = state.combat.grab_handoff.pending()
         || state.survival.oos.policy().grab_delivery_pending()
         || state.survival.oos.policy().up_b_receipt_pending()
@@ -643,21 +617,9 @@ pub(super) fn sample_defensive_guard(
     context: &GameplayContext,
     held: bool,
 ) {
-    let EvaluationContext {
-        guard_clock,
-        config,
-        policy: ObservationPolicySnapshot {
-            analysis_settings, ..
-        },
-        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *context_snapshot;
-    let LedgeFacts {
-        guard_ready,
-        guard_threat,
-        ..
-    } = observations.ledge;
+    let stopped = context_snapshot.own.native.stopped;
+    let clatter = context_snapshot.tech_obs.derived.clatter;
+    let LedgeFacts { guard_ready, guard_threat, .. } = observations.ledge;
     // Guard all incoming options while watching/after a response.
     // Committed authored timelines keep their literal controls.
     // Never replace a requested punish input, committed move, capture
@@ -675,7 +637,7 @@ pub(super) fn sample_defensive_guard(
             .presentation
             .settings_menu
             .as_ref()
-            .is_some_and(|m| m.auto_shield_active(held, config.autopilot_shield))
+            .is_some_and(|m| m.auto_shield_active(held, context_snapshot.config.autopilot_shield))
         && passive_plan
         && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && !clatter
@@ -707,7 +669,7 @@ pub(super) fn sample_defensive_guard(
                 rate: context.motion_rate,
                 stopped,
             },
-            analysis_settings.get(kirby_assist_core::fighters::fighter_tuning::SHIELD_HOLD),
+            context_snapshot.policy.analysis_settings.get(kirby_assist_core::config::fighter::SHIELD_HOLD),
             if guard_eligible
                 && matches!(
                     guard_status,
@@ -715,7 +677,7 @@ pub(super) fn sample_defensive_guard(
                         | kirby_assist_core::fighters::native_states::GUARD
                 )
             {
-                guard_clock
+                context_snapshot.guard_clock
             } else {
                 None
             },

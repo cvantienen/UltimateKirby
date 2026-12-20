@@ -212,3 +212,48 @@ fn applied_values_change_manual_caps_without_changing_recipe_inputs() {
     assert_eq!(settings.fighter.grab.standing_range, 14.5);
     assert_eq!(settings.sequence_overrides, base.sequence_overrides);
 }
+
+#[test]
+fn every_tuning_row_has_unique_metadata_and_round_trips_at_its_limits() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    use crate::sequence_config::toml_format;
+    for upper in [false, true] {
+        let mut tuning = Tuning::default();
+        for (i, key) in KEYS.iter().enumerate() {
+            assert!(!KEYS[..i].contains(key) && !RETIRED_KEYS.contains(key), "{key}");
+            assert!(!LABELS[i].is_empty() && !HINTS[i].is_empty(), "{key}");
+            assert!(Tuning::section(i) < SECTIONS.len(), "{key}");
+            let (lo, hi, step) = Tuning::bounds(i);
+            assert!(lo < hi && step > 0. && step <= hi - lo, "{key}");
+            let value = if upper { hi } else { lo };
+            let text = if Tuning::is_bool(i) { upper.to_string() } else { value.to_string() };
+            tuning.set(key, &text).unwrap();
+            let reset = Tuning::body_dimension(i) && value == 0.;
+            assert_eq!(tuning.0[i], (!reset).then_some(value), "{key}");
+            for bad in [lo - step, hi + step, f32::NAN, f32::INFINITY] {
+                assert!(Tuning::default().set(key, &bad.to_string()).is_err(), "{key}");
+            }
+        }
+        let text = persist::update_tuning("", KIRBY, tuning).unwrap();
+        assert_eq!(Catalog::parse(&text).unwrap().tuning[&KIRBY], tuning);
+        let toml = toml_format::persist::update_tuning("", KIRBY, tuning).unwrap();
+        assert_eq!(Catalog::parse_toml(&toml).unwrap().tuning[&KIRBY], tuning);
+    }
+}
+
+#[test]
+fn invalid_in_memory_overrides_cannot_be_saved_in_either_format() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    use crate::sequence_config::toml_format;
+    for (index, value) in [
+        (AUTO_DI_DEFAULT, 0.5),
+        (AUTO_SPACING_AERIAL, 1.5),
+        (GRAB_DODGE_LOOKAHEAD, 9.),
+        (TECH_HALF_WIDTH, f32::NAN),
+    ] {
+        let mut tuning = Tuning::default();
+        tuning.0[index] = Some(value);
+        assert!(persist::update_tuning("", KIRBY, tuning).is_err());
+        assert!(toml_format::persist::update_tuning("", KIRBY, tuning).is_err());
+    }
+}

@@ -1,12 +1,9 @@
 //! Physical-button recipes shared by assists. A must map to Attack and X/ZL
 //! to Jump in Smash's controller setup. These are requests, not status writes.
 //! Native status/motion confirmation remains the caller's acceptance signal.
-use crate::shared::native_input::MAPPER_A;
-use crate::shared::native_input::MAPPER_X;
+use crate::shared::native_input::{MAPPER_A, MAPPER_X};
 
-/// `ATTACK` is a configuration value used by the Smash runtime.
 pub const ATTACK: u32 = MAPPER_A;
-/// `SHORT_HOP_ATTACK` is a configuration value used by the Smash runtime.
 pub const SHORT_HOP_ATTACK: u32 = MAPPER_X | MAPPER_A;
 /// Acceptance budget, not attack startup or a timing offset. Buffered online
 /// inputs can reach native state after several advancing frames. Keep the
@@ -24,19 +21,29 @@ pub(crate) struct DeliveryBudget {
     last_tick: Option<i64>,
 }
 impl DeliveryBudget {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             attempts: 0,
             last_tick: None,
         }
     }
-    /// Checks whether the requested input was acknowledged by the mapper.
-    pub fn mapped(&mut self, tick: i64) {
-        if self.last_tick != Some(tick) {
-            self.attempts = self.attempts.saturating_add(1);
-            self.last_tick = Some(tick);
+    /// Count each mapper tick once, even if multiple callbacks report it.
+    pub fn record_poll(&mut self, tick: i64) -> bool {
+        if self.last_tick == Some(tick) {
+            return false;
         }
+        self.last_tick = Some(tick);
+        self.attempts = self.attempts.saturating_add(1);
+        true
+    }
+
+    /// A phase change on the same tick must not spend the next phase's budget.
+    pub fn restart_phase(&mut self) {
+        self.attempts = 0;
+    }
+
+    pub fn started(&self) -> bool {
+        self.attempts != 0
     }
     pub fn reached(&self, limit: u8) -> bool {
         self.attempts >= limit
@@ -49,29 +56,24 @@ impl DeliveryBudget {
 /// or input delay. Remember receipt only; never emit/retry inputs while waiting.
 #[derive(Default)]
 pub(crate) struct UpBReceipt {
-    sent: bool,
     delivery: DeliveryBudget,
 }
 impl UpBReceipt {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
-            sent: false,
             delivery: DeliveryBudget::new(),
         }
     }
-    /// Checks whether the requested input was acknowledged by the mapper.
     pub fn mapped(&mut self, tick: i64) {
-        self.sent = true;
-        self.tick(tick);
+        self.delivery.record_poll(tick);
     }
     pub fn tick(&mut self, tick: i64) {
-        if self.sent {
-            self.delivery.mapped(tick);
+        if self.sent() {
+            self.delivery.record_poll(tick);
         }
     }
     pub fn sent(&self) -> bool {
-        self.sent
+        self.delivery.started()
     }
     pub fn expired(&self) -> bool {
         self.delivery.exhausted()
@@ -80,13 +82,11 @@ impl UpBReceipt {
 /// What an automatic direct Up-B tape must do after this sample's checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UpBVerdict {
-    /// `Continue` option in the `UpBVerdict` Smash policy state.
     Continue,
     /// Native startup was just observed: resume the tape after its initial B.
     Confirm,
     /// Input-free wait for the delivered B to appear in native status.
     Wait,
-    /// `Cancel` option in the `UpBVerdict` Smash policy state.
     Cancel,
 }
 /// One automatic direct Up-B from delivery to native confirmation. Shared by
@@ -107,7 +107,6 @@ pub(crate) struct UpBFlow {
     receipt: UpBReceipt,
 }
 impl UpBFlow {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             armed: false,
@@ -146,13 +145,12 @@ impl UpBFlow {
     /// A mapped packet the game rejected still spends the delivery budget.
     pub fn attempted(&mut self, tick: i64) {
         if self.armed && !self.seen {
-            self.delivery.mapped(tick);
+            self.delivery.record_poll(tick);
         }
     }
-    /// Checks whether the requested input was acknowledged by the mapper.
     pub fn mapped(&mut self, tick: i64) {
         if self.armed && !self.seen {
-            self.delivery.mapped(tick);
+            self.delivery.record_poll(tick);
             self.receipt.mapped(tick);
         }
     }
@@ -163,11 +161,9 @@ impl UpBFlow {
     }
     /// Native confirmation and lifecycle checks before the tape is sampled.
     pub fn advance(&mut self, c: crate::shared::observations::gameplay::GameplayContext, kind: i32) -> UpBVerdict {
-        use crate::fighters::native_states::status;
-        use crate::fighters::native_states::ESCAPE;
-        use crate::fighters::native_states::ESCAPE_AIR_SLIDE;
-        use crate::fighters::native_states::ESCAPE_F;
-        use crate::fighters::native_states::GUARD_DAMAGE;
+        use crate::fighters::native_states::{
+            status, ESCAPE, ESCAPE_AIR_SLIDE, ESCAPE_F, GUARD_DAMAGE,
+        };
         let native =
             crate::policies::reaction_rules::automatic_up_b_status(kind, c.status, c.previous_status);
         let confirm = match up_b_receipt::evaluate(
@@ -220,10 +216,8 @@ impl UpBFlow {
     }
     /// Never drift before native startup. A delivered packet may keep only a
     /// bounded, input-free receipt wait; no B is retried.
-    pub fn after_sample(&mut self, manual_drifting: bool, requested: u32) -> UpBVerdict {
-        if !self.armed
-            || !(manual_drifting || !self.seen && requested & crate::shared::native_input::MAPPER_B == 0)
-        {
+    pub fn after_sample(&mut self, requested: u32) -> UpBVerdict {
+        if !self.armed || self.seen || requested & crate::shared::native_input::MAPPER_B != 0 {
             return UpBVerdict::Continue;
         }
         if up_b_receipt::pending(self.seen, self.receipt.sent()) {
@@ -308,7 +302,6 @@ pub fn blocks_physical_c_stick(owned: u32) -> bool {
 pub(crate) fn finite_positions(a: [f32; 2], b: [f32; 2]) -> bool {
     a.iter().chain(b.iter()).all(|v| v.is_finite())
 }
-/// Gets the output result.
 pub fn output(stick: [f32; 2], requested: u32) -> crate::shared::observations::gameplay::ControllerOutput {
     crate::shared::observations::gameplay::ControllerOutput {
         owned: crate::shared::native_input::ASSIST_BUTTONS
@@ -319,30 +312,19 @@ pub fn output(stick: [f32; 2], requested: u32) -> crate::shared::observations::g
         native_short_hop: false,
     }
 }
-/// Available `Aerial` choices for the Smash assistance menu.
 #[derive(Clone, Copy)]
 pub enum Aerial {
-    /// `Neutral` option in the `Aerial` Smash policy state.
     Neutral,
-    /// `Forward` option in the `Aerial` Smash policy state.
     Forward,
-    /// `Back` option in the `Aerial` Smash policy state.
     Back,
-    /// `Up` option in the `Aerial` Smash policy state.
     Up,
-    /// `Down` option in the `Aerial` Smash policy state.
     Down,
 }
-/// Available `Smash` choices for the Smash assistance menu.
 #[derive(Clone, Copy)]
 pub enum Smash {
-    /// `Forward` option in the `Smash` Smash policy state.
     Forward,
-    /// `ForwardUp` option in the `Smash` Smash policy state.
     ForwardUp,
-    /// `Up` option in the `Smash` Smash policy state.
     Up,
-    /// `Down` option in the `Smash` Smash policy state.
     Down,
 }
 /// Callers provide a neutral release before this flick, and release Attack on
@@ -355,7 +337,6 @@ pub fn smash_stick(move_: Smash, facing: f32) -> [f32; 2] {
         Smash::Down => [0.0, -1.0],
     }
 }
-/// Gets the aerial stick result.
 pub fn aerial_stick(move_: Aerial, facing: f32) -> [f32; 2] {
     let facing = if facing < 0.0 { -1.0 } else { 1.0 };
     match move_ {
@@ -380,7 +361,6 @@ pub fn aerial_ready(status: i32, situation: i32) -> bool {
                 | crate::fighters::native_states::status::FALL_AERIAL
         )
 }
-/// Gets fast fall if it is available.
 pub fn fast_fall(velocity_y: f32) -> Option<[f32; 2]> {
     (velocity_y.is_finite() && velocity_y < -0.05).then_some([0.0, -1.0])
 }

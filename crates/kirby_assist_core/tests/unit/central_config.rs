@@ -117,3 +117,30 @@ fn legacy_grab_button_is_validated_but_removed_by_explicit_preference_save() {
     assert!(parse(&saved).unwrap().0.controls.auto_tech);
     assert!(with_appearance("[settings]\nledge_grab_button='ZR'\n", Appearance::default()).is_err());
 }
+
+#[test]
+fn universal_formats_agree_on_valid_values_and_reject_unsafe_conversions() {
+    let settings = "player_index=7\nauto_tech=true\ntech_cooldown_frames=65535\n\
+                    tech_lookahead_frames=3\nauto_walk_ledge_percent=37.5\n\
+                    sequence_input_delay_frames=120\n";
+    let legacy = LiveConfig::parse(&format!("{settings}auto_di_mode=escape")).unwrap();
+    let (toml, _) = parse(&format!("[settings]\n{settings}auto_di_mode='escape'")).unwrap();
+    assert_eq!(legacy.player_index, toml.player_index);
+    assert_eq!(legacy.controls.auto_tech, toml.controls.auto_tech);
+    assert_eq!(legacy.controls.tech_cooldown, toml.controls.tech_cooldown);
+    assert_eq!(legacy.sequence_input_delay_frames, toml.sequence_input_delay_frames);
+    assert_eq!(legacy.lookahead, toml.lookahead);
+    assert_eq!(legacy.assist, toml.assist);
+    assert_eq!(legacy.auto_di, toml.auto_di);
+    for invalid in [
+        "player_index=-1", "tech_cooldown_frames=65536", "auto_walk_ledge_percent=nan",
+        "tech_lookahead_frames=inf", "auto_di_survival_speed=-inf", "sequence_input_delay_frames=121",
+    ] {
+        assert!(LiveConfig::parse(invalid).is_err(), "{invalid}");
+        assert!(parse(&format!("[settings]\n{invalid}")).is_err(), "{invalid}");
+    }
+    for invalid in ["auto_tech='true'", "auto_walk_ledge_percent='50'", "player_index=1.0",
+                    "tech_cooldown_frames=true", "control_layout=false"] {
+        assert!(parse(&format!("[settings]\n{invalid}")).is_err(), "{invalid}");
+    }
+}

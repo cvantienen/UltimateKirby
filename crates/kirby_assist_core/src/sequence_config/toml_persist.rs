@@ -20,23 +20,31 @@ fn finish(source: &str, document: Value) -> Result<String, String> {
     }
 }
 
-fn recipe_path(
-    source: &str,
-    fighter: &str,
-    slot: PresetSlot,
-    choice: &str,
-) -> Result<Vec<String>, String> {
-    for (header, _) in super::sections(source)? {
-        let parts: Vec<_> = header.split('.').collect();
-        if parts.len() == 3
-            && words_id(parts[0]) == fighter
-            && parse_slot(&words_id(parts[1])) == Some(slot)
-            && words_id(parts[2]) == choice
-        {
-            return Ok(parts.into_iter().map(str::to_owned).collect());
+/// Keep the original spelling of table names, including legacy slot aliases.
+/// The catalog has already validated the document before any save.
+fn recipe_path(document: &Value, fighter: &str, slot: PresetSlot, choice: &str) -> [String; 3] {
+    if let Some(fighters) = document.as_table() {
+        for (name, slots) in fighters {
+            if words_id(name) != fighter {
+                continue;
+            }
+            let Some(slots) = slots.as_table() else {
+                continue;
+            };
+            for (key, recipes) in slots {
+                if parse_slot(&words_id(key)) != Some(slot) {
+                    continue;
+                }
+                let Some(recipes) = recipes.as_table() else {
+                    continue;
+                };
+                if let Some(id) = recipes.keys().find(|id| words_id(id) == choice) {
+                    return [name.clone(), key.clone(), id.clone()];
+                }
+            }
         }
     }
-    Ok(vec![fighter.into(), slot_name(slot).into(), choice.into()])
+    [fighter.into(), slot_name(slot).into(), choice.into()]
 }
 
 fn table_mut<'a>(document: &'a mut Value, path: &[String]) -> Result<&'a mut toml::Table, String> {
@@ -47,9 +55,7 @@ fn table_mut<'a>(document: &'a mut Value, path: &[String]) -> Result<&'a mut tom
             .entry(component.clone())
             .or_insert_with(|| Value::Table(toml::Table::new()));
     }
-    value
-        .as_table_mut()
-        .ok_or_else(|| "Expected section table".into())
+    value.as_table_mut().ok_or_else(|| "Expected section table".into())
 }
 
 fn replace_property(table: &mut toml::Table, key: &str, value: Value, aliases: &[&str]) {
@@ -57,9 +63,7 @@ fn replace_property(table: &mut toml::Table, key: &str, value: Value, aliases: &
         .keys()
         .find(|candidate| {
             candidate.eq_ignore_ascii_case(key)
-                || aliases
-                    .iter()
-                    .any(|alias| candidate.eq_ignore_ascii_case(alias))
+                || aliases.iter().any(|alias| candidate.eq_ignore_ascii_case(alias))
         })
         .cloned();
     table.insert(existing.unwrap_or_else(|| key.into()), value);
@@ -105,8 +109,8 @@ pub fn update_named(
     let is_new = existing.is_none();
     let unchanged = existing.is_some_and(|entry| entry.sequence == sequence);
     drop(catalog);
-    let path = recipe_path(source, &fighter, slot, choice)?;
     let mut document = super::document(source)?;
+    let path = recipe_path(&document, &fighter, slot, choice);
     let table = table_mut(&mut document, &path)?;
     if !unchanged {
         let properties = super::super::persist::recipe_properties(kind, slot, &sequence)?;
@@ -123,26 +127,14 @@ pub fn update_named(
         // Replace in place to retain authored property order, including aliases.
         let keys: Vec<_> = table.keys().cloned().collect();
         for key in keys {
-            let lower = key.to_ascii_lowercase();
-            let canonical = lower.as_str();
-            if matches!(
-                canonical,
-                "while_held"
-                    | "ground_only"
-                    | "reaction"
-                    | "actions"
-                    | "start_delay"
-                    | "timeout"
-                    | "spatial_timeout"
-                    | "mode"
-                    | "builtin"
-                    | "activation"
-            ) {
-                if let Some(value) = generated.remove(canonical) {
-                    table.insert(key, value);
-                } else {
-                    table.remove(&key);
-                }
+            let Some(property) = super::super::parser::playback_key(&key.to_ascii_lowercase())
+            else {
+                continue;
+            };
+            if let Some(value) = generated.remove(property) {
+                table.insert(key, value);
+            } else {
+                table.remove(&key);
             }
         }
         for (key, value) in generated {
@@ -171,33 +163,11 @@ pub fn set_default(
     choice: &str,
 ) -> Result<String, String> {
     let catalog = Catalog::parse_toml(source)?;
-    let target = catalog
-        .entries()
-        .iter()
-        .find(|entry| entry.fighter_kind == kind && entry.slot == slot && entry.choice == choice)
-        .ok_or("Save a recipe before selecting its startup default")?;
-    if target.sequence.reaction.active() {
-        return Err(
-            "Auto reactions use their mode ON/OFF setting, not a ledge/button startup default"
-                .into(),
-        );
-    }
-    let paths = catalog
-        .entries()
-        .iter()
-        .filter(|entry| {
-            entry.fighter_kind == kind && entry.slot == slot && !entry.sequence.reaction.active()
-        })
-        .map(|entry| {
-            Ok((
-                recipe_path(source, &entry.fighter, slot, &entry.choice)?,
-                entry.choice == choice,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    drop(catalog);
+    let row = super::super::persist::default_choices(&catalog, kind, slot, choice)?;
     let mut document = super::document(source)?;
-    for (path, selected) in paths {
+    for entry in row {
+        let path = recipe_path(&document, &entry.fighter, slot, &entry.choice);
+        let selected = entry.choice == choice;
         replace_property(
             table_mut(&mut document, &path)?,
             "default",
@@ -227,25 +197,16 @@ pub fn delete(
         }
         return Err("Section already removed; reload before deleting".into());
     };
-    let path = recipe_path(source, &entry.fighter, slot, choice)?;
-    drop(catalog);
     let mut document = super::document(source)?;
+    let path = recipe_path(&document, &entry.fighter, slot, choice);
+    drop(catalog);
     table_mut(&mut document, &path[..2])?.remove(&path[2]);
     // Empty parent tables are containers, not settings/recipes.
-    if document[&path[0]][&path[1]]
-        .as_table()
-        .is_some_and(toml::Table::is_empty)
-    {
+    if document[&path[0]][&path[1]].as_table().is_some_and(toml::Table::is_empty) {
         table_mut(&mut document, &path[..1])?.remove(&path[1]);
     }
-    if document[&path[0]]
-        .as_table()
-        .is_some_and(toml::Table::is_empty)
-    {
-        document
-            .as_table_mut()
-            .ok_or("Expected document")?
-            .remove(&path[0]);
+    if document[&path[0]].as_table().is_some_and(toml::Table::is_empty) {
+        document.as_table_mut().ok_or("Expected document")?.remove(&path[0]);
     }
     finish(source, document)
 }
@@ -253,33 +214,31 @@ pub fn delete(
 pub fn update_tuning(
     source: &str,
     kind: i32,
-    tuning: crate::fighters::fighter_tuning::Tuning,
+    tuning: crate::config::fighter::Tuning,
 ) -> Result<String, String> {
     validate(source)?;
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;
-    let mut path = vec![fighter.into(), "settings".into()];
-    for (header, _) in super::sections(source)? {
-        let parts: Vec<_> = header.split('.').collect();
-        if parts.len() == 2 && words_id(parts[0]) == fighter && words_id(parts[1]) == "settings" {
-            path = parts.into_iter().map(str::to_owned).collect();
+    let mut document = super::document(source)?;
+    let mut path = [fighter.into(), "settings".into()];
+    for (name, slots) in document.as_table().ok_or("Expected TOML document")? {
+        if words_id(name) != fighter {
+            continue;
+        }
+        let Some(slots) = slots.as_table() else {
+            continue;
+        };
+        if let Some(key) = slots.keys().find(|key| key.eq_ignore_ascii_case("settings")) {
+            path = [name.clone(), key.clone()];
             break;
         }
     }
-    let mut document = super::document(source)?;
     let table = table_mut(&mut document, &path)?;
-    use crate::fighters::fighter_tuning::{Tuning, KEYS, RETIRED_KEYS};
+    use crate::config::fighter::{Tuning, KEYS, RETIRED_KEYS};
     table.retain(|key, _| !RETIRED_KEYS.iter().any(|old| key.eq_ignore_ascii_case(old)));
     for (i, key) in KEYS.iter().enumerate() {
-        let value = tuning.0[i];
-        if let Some(value) = value {
-            if !value.is_finite() {
-                return Err(format!("{key}: expected a finite value"));
-            }
+        if let Some(value) = tuning.saved_value(i)? {
             let value = if Tuning::is_bool(i) {
-                if value != 0.0 && value != 1.0 {
-                    return Err(format!("{key}: expected a boolean setting"));
-                }
                 Value::Boolean(value == 1.0)
             } else {
                 Value::Float(f64::from(value))

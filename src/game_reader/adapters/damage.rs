@@ -1,12 +1,9 @@
 //! Read-only damage environment observations. Cache copied bounds per hit;
 //! refresh at launch-input handoff after SDI, and never retain game pointers.
-//! Technical: Converts short-lived native damage-state reads into copied blast
+//! Converts short-lived native damage-state reads into copied blast
 //! zone geometry and optional trajectory estimates.
-//! Plain English: This module estimates where a launched fighter may travel without
-//! storing game-owned pointers.
 use crate::game_reader as game;
-use kirby_assist_core::shared::survival::auto_di::BlastZone;
-use kirby_assist_core::shared::survival::auto_di::Trajectory;
+use kirby_assist_core::shared::survival::auto_di::{BlastZone, Trajectory};
 use kirby_assist_core::shared::survival::{combat_assist::SdiContext, launch_di_window};
 /// Cache key containing the object id, damage-stop countdown, and copied blast-zone geometry.
 pub(super) type GeometryCache = (u32, u64, Option<BlastZone>);

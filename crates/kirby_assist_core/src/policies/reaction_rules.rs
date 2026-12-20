@@ -1,64 +1,58 @@
 //! Bounded, input-only roll reaction rules. No native queries or file access.
 use crate::config::settings::AssistSettings;
 use crate::policies::ledge_trap::InputTimeline;
+use crate::policies::move_input::{finite_positions, UpBFlow, UpBVerdict};
+use crate::sequence_config::{Action, Sequence};
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
-use crate::sequence_config::Action;
-use crate::sequence_config::Sequence;
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
-/// Checks whether starts direct up b.
-pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
-    automatic_watch::starts_up_b(sequence)
-}
-#[path = "reaction_rules/automatic_watch.rs"]
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 mod automatic_watch;
+pub use automatic_watch::starts_direct_up_b;
+
 mod scope {
     //! Cheap admission/observation gates. No scans, native writes or recovery waits.
+
+    use crate::fighters::native_states::{self as states, situation, status};
 
     /// Controllable grounded movement, ordinary landing, or native ready shield.
     /// A cancel flag alone never admits a new punish during an attack or dodge.
     pub fn automatic_start_status(status: i32) -> bool {
         matches!(
             status,
-            crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE
-                | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::LANDING_LIGHT
-                | crate::fighters::native_states::GUARD_ON
-                | crate::fighters::native_states::GUARD
-                | crate::fighters::native_states::status::OTTOTTO
-                | crate::fighters::native_states::status::OTTOTTO_WAIT
+            status::WAIT..=status::TURN_RUN_BRAKE
+                | status::SQUAT..=status::LANDING_LIGHT
+                | states::GUARD_ON
+                | states::GUARD
+                | status::OTTOTTO
+                | status::OTTOTTO_WAIT
         )
     }
-    /// Checks whether automatic start allowed.
     pub fn automatic_start_allowed(
         status: i32,
         situation: i32,
         stopped: bool,
         linked: bool,
     ) -> bool {
-        situation == crate::fighters::native_states::situation::GROUND
-            && !stopped
-            && !linked
-            && automatic_start_status(status)
+        situation == situation::GROUND && !stopped && !linked && automatic_start_status(status)
     }
     /// Grab attempts may be defended/punished. Pull/hold/pummel/throw and victims
     /// already in capture are not ordinary automatic-punish targets.
     pub fn automatic_target_available(status: i32) -> bool {
-        status >= crate::fighters::native_states::status::WAIT
-            && !crate::fighters::native_states::captured_or_scripted(status)
-            && !matches!(status,crate::fighters::native_states::status::CATCH_PULL|crate::fighters::native_states::status::CATCH_DASH_PULL|crate::fighters::native_states::status::CATCH_WAIT..=crate::fighters::native_states::status::THROW|crate::fighters::native_states::status::CLIFF_CATCH_MOVE..=crate::fighters::native_states::status::CLIFF_JUMP3|crate::fighters::native_states::status::DEAD|crate::fighters::native_states::status::REBIRTH)
+        status >= status::WAIT
+            && !states::captured_or_scripted(status)
+            && !matches!(
+                status,
+                status::CATCH_PULL | status::CATCH_DASH_PULL | status::CATCH_WAIT..=status::THROW
+                    | status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3 | status::DEAD | status::REBIRTH
+            )
     }
     /// An existing authored sequence may keep reading its locked target through
     /// ledge invulnerability; it cannot acquire or retarget an attack there.
     pub fn automatic_follow_target_available(status: i32) -> bool {
         automatic_target_available(status)
-            || (crate::fighters::native_states::status::CLIFF_CATCH_MOVE
-                ..=crate::fighters::native_states::status::CLIFF_JUMP3)
-                .contains(&status)
+            || (status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3).contains(&status)
     }
-    /// Checks whether automatic up b status.
     pub fn automatic_up_b_status(kind: i32, status: i32, _previous: i32) -> bool {
-        crate::fighters::native_states::up_special_status(kind, status)
+        states::up_special_status(kind, status)
     }
 
     /// Passive receipt observation is grounded and cannot admit an attack. A dodge
@@ -68,26 +62,18 @@ mod scope {
         situation: i32,
         assisted_dodge: bool,
     ) -> bool {
-        situation == crate::fighters::native_states::situation::GROUND
+        situation == situation::GROUND
             && (automatic_start_status(status)
-                || matches!(
-                    status,
-                    // Guard states: off means the character is not actively guarding.
-                    // Guard damage indicates the character has been hit while guarding.
-                    crate::fighters::native_states::GUARD_OFF | crate::fighters::native_states::GUARD_DAMAGE
-                )
-                // Check for assisted dodge condition.
-                || assisted_dodge && status == crate::fighters::native_states::ESCAPE)
+                || matches!(status, states::GUARD_OFF | states::GUARD_DAMAGE)
+                || assisted_dodge && status == states::ESCAPE)
     }
 
-    /// Runtime Smash data carried by `AutomaticObservationScope`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AutomaticObservationScope {
         pub acquire: bool,
         pub follow: bool,
     }
     impl AutomaticObservationScope {
-        /// Constructs a new value with the type’s initial state.
         pub fn new(
             suspended: bool,
             status: i32,
@@ -100,23 +86,24 @@ mod scope {
             if suspended || linked {
                 return Self::default();
             }
+            let follow_dodge =
+                assisted_dodge && situation == situation::GROUND && status == states::ESCAPE;
+            let follow_sequence = committed_sequence
+                && automatic_target_available(status)
+                && !crate::shared::controller::action_owner::native_grab_active(status)
+                && !crate::policies::ledge_trap::sequence_interrupted(status)
+                && !matches!(
+                    status,
+                    states::ESCAPE..=states::ESCAPE_AIR_SLIDE
+                        | status::PASSIVE..=status::PASSIVE_CEIL
+                        | status::DOWN_STAND..=status::DOWN_STAND_ATTACK
+                );
             Self {
                 acquire: automatic_start_allowed(status, situation, stopped, false),
-                follow: assisted_dodge
-                    && situation == crate::fighters::native_states::situation::GROUND
-                    && status == crate::fighters::native_states::ESCAPE
-                    || committed_sequence
-                        && automatic_target_available(status)
-                        && !crate::shared::controller::action_owner::native_grab_active(status)
-                        && !crate::policies::ledge_trap::sequence_interrupted(status)
-                        && !matches!(
-                            status,
-                            crate::fighters::native_states::ESCAPE..=crate::fighters::native_states::ESCAPE_AIR_SLIDE
-                                | crate::fighters::native_states::status::PASSIVE..=crate::fighters::native_states::status::PASSIVE_CEIL
-                                | crate::fighters::native_states::status::DOWN_STAND..=crate::fighters::native_states::status::DOWN_STAND_ATTACK
-                        ),
+                follow: follow_dodge || follow_sequence,
             }
         }
+
         pub fn with_up_b_receipt(
             mut self,
             suspended: bool,
@@ -133,28 +120,22 @@ mod scope {
                 receipt && automatic_up_b_receipt_status(status, situation, assisted_dodge);
             self
         }
-        /// Observes the targets.
         pub fn observe_targets(self) -> bool {
             self.acquire || self.follow
         }
     }
 
-    /// Checks whether automatic fighter target available.
     pub fn automatic_fighter_target_available(kind: i32, status: i32) -> bool {
-        automatic_target_available(status)
-            && !crate::fighters::native_states::fighter_noncombat(kind, status)
+        automatic_target_available(status) && !states::fighter_noncombat(kind, status)
     }
 
     #[cfg(test)]
     mod tests {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/unit/policy_reaction_scope.rs"
-        ));
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_reaction_scope.rs"));
     }
 }
-pub use automatic_watch::{sample_optional_simple, simple_readiness, SimpleStart};
 pub use automatic_watch::event as simple_event_for_status;
+pub use automatic_watch::{sample_optional_simple, simple_readiness, SimpleStart};
 pub use scope::{
     automatic_fighter_target_available, automatic_follow_target_available, automatic_start_allowed,
     automatic_start_status, automatic_target_available, automatic_up_b_receipt_status,
@@ -162,46 +143,123 @@ pub use scope::{
 };
 /// An automatic reaction tape: gaps inside delivered holds are safe, but missed
 /// boundaries abort without replaying or retiming authored inputs.
-pub(crate) fn automatic_plan(sequence: Sequence, enemy: Opponent) -> InputTimeline {
+pub(crate) fn automatic_plan(mut sequence: Sequence, enemy: Opponent) -> InputTimeline {
+    sequence.while_held = false;
     let mut plan = InputTimeline::new(sequence, enemy);
     plan.guard_automatic_ground_actions();
     plan
 }
-/// Per-actor memory of a native event that may already have been answered.
-pub(crate) trait Tracked: Copy {
-    /// Returns the native identifier of the observed object.
-    fn id(&self) -> u32;
-    fn status(&self) -> i32;
+
+pub(crate) enum PlaybackStep {
+    Output(ControllerOutput),
+    Waiting,
+    MissingTarget,
+    Cancelled,
 }
-/// Positive status evidence that an actor left its remembered event.
-pub(crate) fn forget_ended<T: Tracked, const N: usize>(
-    tracks: &mut [Option<T>],
-    known: &[Option<(u32, i32)>; N],
-) {
+
+/// Advance one already-admitted response. Only the locked actor can confirm
+/// the initial special. A receipt wait must never emit another button press.
+pub(crate) fn sample_automatic_plan(
+    plan: &mut InputTimeline,
+    up_b: &mut UpBFlow,
+    settings: AssistSettings,
+    mut context: GameplayContext,
+    locked: Option<Opponent>,
+) -> PlaybackStep {
+    use PlaybackStep::*;
+    if up_b.armed() {
+        if up_b.receipt_pending()
+            && !locked.is_some_and(|enemy| finite_positions(enemy.position, context.position))
+        {
+            return Cancelled;
+        }
+        match up_b.advance(context, settings.fighter_kind) {
+            UpBVerdict::Cancel => return Cancelled,
+            UpBVerdict::Wait => return Waiting,
+            UpBVerdict::Confirm => {
+                if let Some(enemy) = locked {
+                    plan.confirm_initial_up_b(context, enemy);
+                }
+            }
+            UpBVerdict::Continue => {}
+        }
+    }
+    let enemy = locked.filter(|enemy| automatic_follow_target_available(enemy.status));
+    if enemy.is_none() && !plan.inputs_only() {
+        return MissingTarget;
+    }
+    context.held = true;
+    let output = plan.sample(settings, context, enemy, None, 0.);
+    match up_b.after_sample(output.requested) {
+        UpBVerdict::Wait => Waiting,
+        UpBVerdict::Cancel => Cancelled,
+        _ => Output(output),
+    }
+}
+
+/// Per-actor memory of a native event that may already have been answered.
+#[derive(Clone, Copy)]
+pub(crate) struct Track {
+    pub id: u32,
+    pub status: i32,
+    pub motion: u64,
+    pub frame: f32,
+    pub rate: f32,
+    pub used: bool,
+}
+
+pub(crate) type Tracks =
+    [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
+
+impl Track {
+    pub fn matches(&self, id: u32, status: i32, motion: u64, frame: f32) -> bool {
+        crate::shared::timing::same_motion_event(
+            (self.id, self.status, self.motion, self.frame),
+            (id, status, motion, frame),
+        )
+    }
+
+    fn continues(&self, target: &Target) -> bool {
+        self.matches(target.id, target.status, target.motion, target.frame)
+    }
+
+    pub fn ended(&self, known: &[Option<(u32, i32)>]) -> bool {
+        known
+            .iter()
+            .flatten()
+            .any(|&(id, status)| id == self.id && status != self.status)
+    }
+}
+
+fn valid_event(target: &Target) -> bool {
+    target.frame.is_finite()
+        && target.frame >= 0.
+        && target.rate.is_finite()
+        && target.rate >= 0.
+        && target.position.iter().all(|v| v.is_finite())
+}
+
+pub(crate) fn forget_ended(tracks: &mut Tracks, known: &[Option<(u32, i32)>]) {
     for track in tracks {
-        if track.is_some_and(|t| {
-            known
-                .iter()
-                .flatten()
-                .any(|(id, status)| *id == t.id() && *status != t.status())
-        }) {
+        if track.is_some_and(|event| event.ended(known)) {
             *track = None;
         }
     }
 }
+
 /// Missing samples are not evidence of a new event: keep selected memories of
 /// actors absent from this poll in spare slots until a different status is seen.
-pub(crate) fn retain_missing<T: Tracked>(
-    tracks: &mut [Option<T>],
-    old: impl IntoIterator<Item = T>,
+pub(crate) fn retain_missing(
+    tracks: &mut [Option<Track>],
+    old: impl IntoIterator<Item = Track>,
     observed: impl Iterator<Item = (u32, i32)> + Clone,
-    keep: impl Fn(&T) -> bool,
+    keep: impl Fn(&Track) -> bool,
 ) {
     for previous in old.into_iter().filter(|p| keep(p)) {
-        if tracks.iter().flatten().any(|t| t.id() == previous.id())
+        if tracks.iter().flatten().any(|t| t.id == previous.id)
             || observed
                 .clone()
-                .any(|(id, status)| id == previous.id() && status != previous.status())
+                .any(|(id, status)| id == previous.id && status != previous.status)
         {
             continue;
         }
@@ -211,10 +269,8 @@ pub(crate) fn retain_missing<T: Tracked>(
     }
 }
 /// Sets the upper bound for rules per mode.
-/// Holds the MAX RULES PER MODE value.
 pub const MAX_RULES_PER_MODE: usize = 8;
 /// Sets the upper bound for rules.
-/// Holds the MAX RULES value.
 pub const MAX_RULES: usize = 6;
 
 #[path = "reaction_rules/schema.rs"]
@@ -236,14 +292,12 @@ pub fn validate_response(s: Sequence) -> Result<(), String> {
     }
     Ok(())
 }
-/// Runtime Smash data carried by `Candidate`.
 #[derive(Clone, Copy)]
 pub struct Candidate {
     pub slot: usize,
     pub index: usize,
     pub sequence: Sequence,
 }
-/// Runtime Smash data carried by `Resolved`.
 pub struct Resolved {
     pub rules: Vec<Option<Candidate>>,
     pub len: usize,
@@ -253,7 +307,6 @@ pub struct Resolved {
     automatic_up_special: u8,
 }
 impl Default for Resolved {
-    /// Returns the default value for this type.
     fn default() -> Self {
         Self {
             rules: Vec::new(),
@@ -272,12 +325,8 @@ impl Resolved {
         self.simple_sequence(event.index())
     }
     pub fn simple_sequence(&self, index: usize) -> Option<&Sequence> {
-        self.simple
-            .as_ref()
-            .and_then(|s| s.get(index))
-            .and_then(Option::as_ref)
+        self.simple.as_ref().and_then(|s| s.get(index)).and_then(Option::as_ref)
     }
-    /// Checks whether simple events.
     pub fn has_simple_events(&self) -> bool {
         (0..3).any(|i| self.simple_sequence(i).is_some())
     }
@@ -312,42 +361,28 @@ impl Resolved {
                     Some((c.sequence.reaction.max, c.sequence.reaction.height));
             }
         }
-        self.rules
-            .try_reserve(1)
-            .map_err(|_| "Not enough memory for assist rules")?;
+        self.rules.try_reserve(1).map_err(|_| "Not enough memory for assist rules")?;
         self.rules.push(Some(c));
         self.len += 1;
         Ok(())
     }
 }
-/// Available `Feedback` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Feedback {
     #[default]
-    /// `Watching` option in the `Feedback` Smash policy state.
     Watching,
-    /// `State` option in the `Feedback` Smash policy state.
     State,
-    /// `Range` option in the `Feedback` Smash policy state.
     Range,
-    /// `Height` option in the `Feedback` Smash policy state.
     Height,
-    /// `Side` option in the `Feedback` Smash policy state.
     Side,
-    /// `Crossing` option in the `Feedback` Smash policy state.
     Crossing,
-    /// `Invulnerable` option in the `Feedback` Smash policy state.
     Invulnerable,
-    /// `Matched` option in the `Feedback` Smash policy state.
     Matched(
         /// Carries the index of the matched rule in `Feedback`.
         u8,
     ),
-    /// `Cancelled` option in the `Feedback` Smash policy state.
     Cancelled,
-    /// `MissingTarget` option in the `Feedback` Smash policy state.
     MissingTarget,
-    /// `Finished` option in the `Feedback` Smash policy state.
     Finished,
     UnknownTiming,
     Opening,
@@ -376,36 +411,6 @@ impl Feedback {
         }
     }
 }
-/// Runtime Smash data carried by `Track`.
-#[derive(Clone, Copy)]
-struct Track {
-    /// battle-object ID.
-    id: u32,
-    /// native fighter status.
-    status: i32,
-    /// native animation/motion ID.
-    motion: u64,
-    /// current native animation frame.
-    frame: f32,
-    used: bool,
-}
-impl Track {
-    fn continues(&self, target: &Target) -> bool {
-        crate::shared::timing::same_motion_event(
-            (self.id, self.status, self.motion, self.frame),
-            (target.id, target.status, target.motion, target.frame),
-        )
-    }
-}
-impl Tracked for Track {
-    /// Returns the native identifier of the observed object.
-    fn id(&self) -> u32 {
-        self.id
-    }
-    fn status(&self) -> i32 {
-        self.status
-    }
-}
 /// Owns reaction playback and its proposal while preserving optional, boxed allocation.
 #[derive(Default)]
 pub struct Runtime {
@@ -415,10 +420,7 @@ pub struct Runtime {
 
 impl Runtime {
     pub const fn new() -> Self {
-        Self {
-            engine: None,
-            output: ControllerOutput::NONE,
-        }
+        Self { engine: None, output: ControllerOutput::NONE }
     }
 
     /// A finished plan still owns its last output until the mapper sees it.
@@ -512,12 +514,10 @@ struct Acquisition {
     preempted: bool,
 }
 
-/// Runtime Smash data carried by `Engine`.
 #[derive(Default)]
 pub struct Engine {
-    tracks: [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY],
+    tracks: Tracks,
     plan: Option<InputTimeline>,
-    /// selected opponent/projectile target.
     target: Option<u32>,
     pub feedback: Feedback,
     up_b: crate::policies::move_input::UpBFlow,
@@ -537,9 +537,11 @@ impl Engine {
 
     /// Delivery, including partial movement, permanently consumes this event.
     pub fn acknowledge_delivery(&mut self, generation: u64, tick: i64, delivered: bool) {
-        if let Some(acquisition) = self.acquisition.as_mut().filter(|a| {
-            a.generation == generation && a.pending == Some(tick)
-        }) {
+        if let Some(acquisition) = self
+            .acquisition
+            .as_mut()
+            .filter(|a| a.generation == generation && a.pending == Some(tick))
+        {
             acquisition.pending = None;
             acquisition.delivered |= delivered;
         }
@@ -548,17 +550,23 @@ impl Engine {
     /// A restored report never reached the original mapper. Discard its tape,
     /// but retain eligibility for a fresh response to this still-current event.
     pub fn abandon_delivery(&mut self, generation: u64, tick: i64) {
-        if self.acquisition.is_some_and(|a| a.generation == generation && a.pending == Some(tick)) {
+        if self
+            .acquisition
+            .is_some_and(|a| a.generation == generation && a.pending == Some(tick))
+        {
             self.suspend();
             self.acknowledge_delivery(generation, tick, false);
         }
     }
 
     fn observe_acquisition(&mut self, targets: &[Option<Target>; 8]) {
-        let Some(mut acquisition) = self.acquisition else { return; };
-        let current = targets.iter().flatten().find(|t| acquisition.event.continues(t)
-            && t.rate.is_finite() && t.rate >= 0.
-            && t.position.iter().all(|v| v.is_finite()));
+        let Some(mut acquisition) = self.acquisition else {
+            return;
+        };
+        let current = targets
+            .iter()
+            .flatten()
+            .find(|t| valid_event(t) && acquisition.event.continues(t));
         let Some(current) = current else {
             // A roster gap or replacement cannot reopen the old consumed event.
             self.acquisition = None;
@@ -567,15 +575,12 @@ impl Engine {
         acquisition.event.frame = current.frame;
         self.acquisition = Some(acquisition);
     }
-    /// Observes the statuses.
     pub fn observe_statuses<const N: usize>(&mut self, known: &[Option<(u32, i32)>; N]) {
         forget_ended(&mut self.tracks, known);
-        if self.acquisition.is_some_and(|a| known.iter().flatten()
-            .any(|(id, status)| *id == a.event.id && *status != a.event.status)) {
+        if self.acquisition.is_some_and(|a| a.event.ended(known)) {
             self.acquisition = None;
         }
     }
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.target
     }
@@ -610,7 +615,6 @@ impl Engine {
             self.up_b.tick(tick);
         }
     }
-    /// Determines whether ground.
     pub fn needs_ground(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
     }
@@ -623,7 +627,6 @@ impl Engine {
     pub fn attack_hold(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
     }
-    /// Cancels the pending operation and clears its state.
     pub fn cancel(&mut self) {
         self.plan = None;
         self.target = None;
@@ -636,31 +639,25 @@ impl Engine {
     pub fn suspend(&mut self) {
         let acquisition = self.acquisition;
         self.cancel();
-        self.acquisition = acquisition.map(|mut a| { a.preempted = true; a });
+        self.acquisition = acquisition.map(|mut a| {
+            a.preempted = true;
+            a
+        });
     }
     /// Rebuild the per-slot event memory from this poll. A consumed event whose
     /// actor is missing stays consumed until a different status is observed.
-    fn observe_events(
-        &mut self,
-        targets: &[Option<Target>; 8],
-        tracked: impl Fn(&Target) -> bool,
-    ) {
+    fn observe_events(&mut self, targets: &[Option<Target>; 8], tracked: impl Fn(&Target) -> bool) {
         let old = self.tracks;
         self.tracks = std::array::from_fn(|i| {
-            let t = targets.get(i).copied().flatten().filter(|t| {
-                tracked(t)
-                    && t.frame.is_finite()
-                    && t.frame >= 0.
-                    && t.rate.is_finite()
-                    && t.rate >= 0.
-                    && t.position.iter().all(|v| v.is_finite())
-            })?;
+            // History has spare slots for actors missing from this bounded scan.
+            let t = targets.get(i).copied().flatten().filter(|t| tracked(t) && valid_event(t))?;
             let prev = old.iter().flatten().find(|p| p.continues(&t));
             Some(Track {
                 id: t.id,
                 status: t.status,
                 motion: t.motion,
                 frame: t.frame,
+                rate: t.rate,
                 used: prev.is_some_and(|p| p.used),
             })
         });
@@ -671,7 +668,6 @@ impl Engine {
             |p| p.used,
         );
     }
-
 }
 
 #[cfg(test)]

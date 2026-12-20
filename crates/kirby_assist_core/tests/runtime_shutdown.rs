@@ -18,7 +18,7 @@ use kirby_assist_core::runtime::session::SessionTicket;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_input::TechOutput;
 use kirby_assist_core::shared::timing::AnimationClock;
-#[path = "../../../src/live/fighters/kirby_followups.rs"]
+#[path = "../../../src/live/kirby_followups.rs"]
 mod kirby_followups;
 #[path = "../../../src/live/session/state.rs"]
 mod callback_state;
@@ -48,6 +48,7 @@ struct Menu {
     ledge_held: bool,
 }
 impl Menu {
+    fn auto_mash(&self, startup_default: bool) -> bool { startup_default }
     fn reserves_automatic_modes(&self) -> bool { false }
     fn counter_held(&self) -> bool {
         self.selection_state == usize::MAX - 1

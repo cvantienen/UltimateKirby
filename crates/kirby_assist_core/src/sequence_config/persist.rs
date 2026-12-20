@@ -1,11 +1,8 @@
 //! Explicit-save serialization and surgical catalog edits; never called by execution.
 use super::*;
 
-/// Gets the button names result.
 fn button_names(buttons: u32) -> Result<String, String> {
-    let known = BUTTON_TOKENS
-        .iter()
-        .fold(0, |mask, (button, _)| mask | button);
+    let known = BUTTON_TOKENS.iter().fold(0, |mask, (button, _)| mask | button);
     if buttons & !known != 0 {
         return Err("This input contains unsupported button bits".into());
     }
@@ -16,11 +13,7 @@ fn button_names(buttons: u32) -> Result<String, String> {
         .map(|(_, name)| *name)
         .collect::<Vec<_>>()
         .join("+");
-    Ok(if names.is_empty() {
-        "none".into()
-    } else {
-        names
-    })
+    Ok(if names.is_empty() { "none".into() } else { names })
 }
 
 /// Text of `buttons`/`stick` chords that hold for `frames`; zero frames means
@@ -39,11 +32,7 @@ fn input_action(
     if buttons == 0 {
         return Err("Until-manual hold requires a button".into());
     }
-    let name = if relative {
-        "facing_hold_until_manual"
-    } else {
-        "hold_until_manual"
-    };
+    let name = if relative { "facing_hold_until_manual" } else { "hold_until_manual" };
     Ok(format!("{name}:{names}:{}:{}", stick[0], stick[1]))
 }
 
@@ -51,45 +40,22 @@ fn input_action(
 pub fn action(a: Action) -> Result<String, String> {
     Ok(match a {
         Action::Empty => return Err("Remove empty execution steps before saving".into()),
-        Action::IfFacingLedge { away } => (if away {
-            "if_back_to_ledge"
-        } else {
-            "if_facing_ledge"
-        })
-        .into(),
-        Action::IfFacingOpponent { away } => (if away {
-            "if_back_to_opponent"
-        } else {
-            "if_facing_opponent"
-        })
-        .into(),
+        Action::IfFacingLedge { away } => {
+            (if away { "if_back_to_ledge" } else { "if_facing_ledge" }).into()
+        }
+        Action::IfFacingOpponent { away } => {
+            (if away { "if_back_to_opponent" } else { "if_facing_opponent" }).into()
+        }
         Action::ElseFacing => "else_facing".into(),
         Action::EndFacing => "end_facing".into(),
-        Action::LedgePosition {
-            offset,
-            strength,
-            tolerance,
-            brake,
-            frames,
-        } => format!("run_to_ledge:{offset}:{strength}:{tolerance}:{brake}:{frames}"),
-        Action::Check {
-            condition,
-            value,
-            wait,
-        } if condition.has_distance() => {
+        Action::LedgePosition { offset, strength, tolerance, brake, frames } => {
+            format!("run_to_ledge:{offset}:{strength}:{tolerance}:{brake}:{frames}")
+        }
+        Action::Check { condition, value, wait } if condition.has_distance() => {
             format!("check:{}:{value}:{wait}", condition.token())
         }
-        Action::Check {
-            condition, wait, ..
-        } => format!("check:{}:{wait}", condition.token()),
-        Action::Controller {
-            buttons,
-            stick,
-            cstick,
-            frames,
-            reference,
-            cstick_reference,
-        } => {
+        Action::Check { condition, wait, .. } => format!("check:{}:{wait}", condition.token()),
+        Action::Controller { buttons, stick, cstick, frames, reference, cstick_reference } => {
             if frames == 0 {
                 return Err("Controller input requires a positive hold duration".into());
             }
@@ -104,72 +70,35 @@ pub fn action(a: Action) -> Result<String, String> {
                 cstick_reference.token()
             )
         }
-        Action::OpponentInput {
-            buttons,
-            stick,
-            frames,
-        } => {
+        Action::OpponentInput { buttons, stick, frames } => {
             if frames == 0 {
                 return Err("Opponent-relative input requires a positive duration".into());
             }
-            format!(
-                "opponent_input:{}:{}:{}:{frames}",
-                button_names(buttons)?,
-                stick[0],
-                stick[1]
-            )
+            format!("opponent_input:{}:{}:{}:{frames}", button_names(buttons)?, stick[0], stick[1])
         }
-        Action::Input {
-            buttons,
-            stick,
-            frames,
-            relative,
-        } => input_action(buttons, stick, frames, relative)?,
-        Action::Tap {
-            buttons,
-            stick,
-            hold,
-            gap,
-            frames,
-        } => {
+        Action::Input { buttons, stick, frames, relative } => {
+            input_action(buttons, stick, frames, relative)?
+        }
+        Action::Tap { buttons, stick, hold, gap, frames } => {
             let names = button_names(buttons)?;
             if buttons == 0 || hold == 0 || gap == 0 || frames == 0 {
                 return Err(
-                    "Repeated taps require a button and positive hold, gap and duration".into(),
+                    "Repeated taps require a button and positive hold, gap and duration".into()
                 );
             }
-            format!(
-                "tap:{names}:{}:{}:{hold}:{gap}:{frames}",
-                stick[0], stick[1]
-            )
+            format!("tap:{names}:{}:{}:{hold}:{gap}:{frames}", stick[0], stick[1])
         }
         Action::CStick { stick, frames } => format!("cstick:{}:{}:{frames}", stick[0], stick[1]),
         Action::Wait(n) => format!("wait:{n}"),
         Action::Face(d) => format!("face:{}", d.token()),
-        Action::Chase {
-            gap,
-            strength,
-            frames,
-        } => format!("chase_if_far:{gap}:{strength}:{frames}"),
-        Action::Approach {
-            airborne,
-            strength,
-            frames,
-            gap,
-        } => {
-            let name = if airborne {
-                "drift_to_opponent"
-            } else {
-                "walk_to_opponent"
-            };
+        Action::Chase { gap, strength, frames } => {
+            format!("chase_if_far:{gap}:{strength}:{frames}")
+        }
+        Action::Approach { airborne, strength, frames, gap } => {
+            let name = if airborne { "drift_to_opponent" } else { "walk_to_opponent" };
             format!("{name}:{strength}:{frames}:{gap}")
         }
-        Action::Walk {
-            direction,
-            units,
-            strength,
-            min_gap,
-        } => {
+        Action::Walk { direction, units, strength, min_gap } => {
             let mut text = format!("walk:{}:{units}:{strength}", direction.token());
             if let Some(gap) = min_gap {
                 text.push_str(&format!(":{gap}"));
@@ -177,11 +106,9 @@ pub fn action(a: Action) -> Result<String, String> {
             text
         }
         Action::Run { direction, units } => format!("run:{}:{units}", direction.token()),
-        Action::Drift {
-            direction,
-            strength,
-            frames,
-        } => format!("drift:{}:{strength}:{frames}", direction.token()),
+        Action::Drift { direction, strength, frames } => {
+            format!("drift:{}:{strength}:{frames}", direction.token())
+        }
         Action::Range(RangeCheck::Ignore) => "range:ignore".into(),
         Action::Range(RangeCheck::FighterGrabRange) => "range:fighter_range".into(),
         Action::Range(RangeCheck::FighterGrabRangeInstant) => "range:fighter_range_instant".into(),
@@ -217,11 +144,7 @@ pub fn update(
     let fighter = existing
         .or_else(|| catalog.entries().iter().find(|e| e.fighter_kind == kind))
         .map(|e| e.fighter.clone())
-        .or_else(|| {
-            FighterProfiles::default()
-                .profile(kind)
-                .map(|p| words_id(p.name))
-        })
+        .or_else(|| FighterProfiles::default().profile(kind).map(|p| words_id(p.name)))
         .ok_or("Unknown fighter; cannot safely choose a header")?;
     // Only the small owned fighter identity is needed while rewriting. Release
     // the full input catalog before parsing/validating the output catalog.
@@ -247,25 +170,10 @@ pub fn update(
             }
             continue;
         }
-        let key = clean
-            .split_once('=')
-            .map(|(key, _)| key.trim().to_ascii_lowercase());
         if inside
-            && key.as_deref().is_some_and(|key| {
-                matches!(
-                    key,
-                    "while_held"
-                        | "ground_only"
-                        | "tilt_turn"
-                        | "reaction"
-                        | "actions"
-                        | "start_delay"
-                        | "timeout"
-                        | "spatial_timeout"
-                        | "mode"
-                        | "builtin"
-                        | "activation"
-                )
+            && clean.split_once('=').is_some_and(|(key, _)| {
+                let key = key.trim().to_ascii_lowercase();
+                key == "tilt_turn" || super::parser::playback_key(&key).is_some()
             })
         {
             continue;
@@ -369,10 +277,7 @@ pub(super) fn recipe_properties(
             return Err("Mode bindings cannot include recipe actions or conditions".into());
         }
         properties.push(("mode", PropertyValue::Text(binding.mode.id().into())));
-        properties.push((
-            "activation",
-            PropertyValue::Text(binding.activation.id().into()),
-        ));
+        properties.push(("activation", PropertyValue::Text(binding.activation.id().into())));
     } else {
         let actions = sequence
             .actions()
@@ -385,22 +290,42 @@ pub(super) fn recipe_properties(
         }
         properties.push(("start_delay", PropertyValue::Frames(sequence.start_delay)));
         properties.push(("timeout", PropertyValue::Frames(sequence.timeout)));
-        properties.push((
-            "spatial_timeout",
-            PropertyValue::Frames(sequence.spatial_timeout),
-        ));
+        properties.push(("spatial_timeout", PropertyValue::Frames(sequence.spatial_timeout)));
         properties.push(("actions", PropertyValue::Text(actions)));
     }
     if sequence.ground_only {
         properties.push(("ground_only", PropertyValue::Bool(true)));
     }
     if sequence.reaction != crate::policies::reaction_rules::Rule::default() {
-        properties.push((
-            "reaction",
-            PropertyValue::Text(sequence.reaction.token().into()),
-        ));
+        properties.push(("reaction", PropertyValue::Text(sequence.reaction.token().into())));
     }
     Ok(properties)
+}
+
+/// Startup defaults select a manual recipe within one fighter and slot.
+pub(super) fn default_choices<'a>(
+    catalog: &'a Catalog,
+    kind: i32,
+    slot: PresetSlot,
+    choice: &str,
+) -> Result<Vec<&'a Entry>, String> {
+    let mut row = Vec::new();
+    let mut found = false;
+    for entry in catalog.entries().iter().filter(|e| e.fighter_kind == kind && e.slot == slot) {
+        if entry.choice == choice {
+            if entry.sequence.reaction.active() {
+                return Err("Auto reactions use their mode ON/OFF setting, not a ledge/button startup default".into());
+            }
+            found = true;
+        }
+        if !entry.sequence.reaction.active() {
+            row.push(entry);
+        }
+    }
+    if !found {
+        return Err("Save a recipe before selecting its startup default".into());
+    }
+    Ok(row)
 }
 
 /// Select exactly one startup default in this fighter/category. Other sections
@@ -412,33 +337,14 @@ pub fn set_default(
     choice: &str,
 ) -> Result<String, String> {
     let catalog = Catalog::parse(source)?;
-    let target = catalog
-        .entries()
-        .iter()
-        .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
-        .ok_or("Save a recipe before selecting its startup default")?;
-    if target.sequence.reaction.active() {
-        return Err(
-            "Auto reactions use their mode ON/OFF setting, not a ledge/button startup default"
-                .into(),
-        );
-    }
-    let fighter = &target.fighter;
-    let row: Vec<_> = catalog
-        .entries()
-        .iter()
-        .filter(|e| e.fighter_kind == kind && e.slot == slot && !e.sequence.reaction.active())
-        .collect();
+    let row = default_choices(&catalog, kind, slot, choice)?;
+    let fighter = &row[0].fighter;
     let mut output = String::with_capacity(source.len() + 64);
     let mut selected_row = false;
     for line in source.split_inclusive('\n') {
         let clean = super::parser::strip_comment(line);
         if clean.starts_with('[') && clean.ends_with(']') {
-            selected_row = row.iter().any(|e| {
-                e.fighter_kind == kind
-                    && e.slot == slot
-                    && matches_section(clean, fighter, slot, &e.choice)
-            });
+            selected_row = row.iter().any(|e| matches_section(clean, fighter, slot, &e.choice));
             output.push_str(line);
             if selected_row {
                 if !line.ends_with('\n') {
@@ -451,9 +357,7 @@ pub fn set_default(
                 });
             }
         } else if !(selected_row
-            && clean
-                .split_once('=')
-                .is_some_and(|(k, _)| words_id(k) == "default"))
+            && clean.split_once('=').is_some_and(|(k, _)| words_id(k) == "default"))
         {
             output.push_str(line);
         }
@@ -471,10 +375,7 @@ fn matches_section(clean: &str, fighter: &str, slot: PresetSlot, choice: &str) -
     if !clean.starts_with('[') || !clean.ends_with(']') {
         return false;
     }
-    let parts = clean[1..clean.len() - 1]
-        .split('.')
-        .map(words_id)
-        .collect::<Vec<_>>();
+    let parts = clean[1..clean.len() - 1].split('.').map(words_id).collect::<Vec<_>>();
     parts.len() == 3
         && parts[0] == fighter
         && parse_slot(&parts[1]) == Some(slot)
@@ -500,7 +401,7 @@ pub(super) fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
     catalog.validate(&profiles)?;
     Ok(())
 }
-/// Updates the named.
+/// Update one named recipe while preserving unrelated sections.
 pub fn update_named(
     source: &str,
     kind: i32,
@@ -525,10 +426,7 @@ pub fn update_named(
         .iter()
         .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
         .ok_or("Cannot find renamed recipe")?;
-    let current_name = entry
-        .name
-        .clone()
-        .unwrap_or_else(|| entry.choice.replace('_', " "));
+    let current_name = entry.name.clone().unwrap_or_else(|| entry.choice.replace('_', " "));
     if current_name == name {
         return Ok(updated);
     }
@@ -554,7 +452,6 @@ pub fn update_named(
     validate_output(&output)?;
     super::layout::for_save(source, output)
 }
-/// Gets the delete result.
 pub fn delete(
     source: &str,
     kind: i32,
@@ -602,64 +499,43 @@ mod unchanged_save_tests;
 pub fn update_tuning(
     source: &str,
     kind: i32,
-    tuning: crate::fighters::fighter_tuning::Tuning,
+    tuning: crate::config::fighter::Tuning,
 ) -> Result<String, String> {
-    validate_output(source)?;
+    use crate::config::fighter::{Tuning, HINTS, KEYS, RETIRED_KEYS};
+    let catalog = Catalog::parse(source)?;
+    validate_catalog(&catalog)?;
     let profiles = FighterProfiles::default();
     let name = profiles.profile(kind).ok_or("Unknown fighter")?.name;
-    let catalog = Catalog::parse(source)?;
-    let mut selected = false;
-    let has_retired_settings = source.lines().any(|raw| {
-        let line = super::parser::strip_comment(raw);
-        if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            let mut parts = header.split('.');
-            selected = parts.next().is_some_and(|p| words_id(p) == name)
-                && parts.next().is_some_and(|p| words_id(p) == "settings")
-                && parts.next().is_none();
-        }
-        selected && line.split_once('=').is_some_and(|(key, _)| {
-            crate::fighters::fighter_tuning::RETIRED_KEYS.contains(&key.trim())
-        })
-    });
-    if catalog.tuning.get(&kind) == Some(&tuning) && !has_retired_settings {
-        return Ok(source.to_owned());
-    }
     let mut result = String::with_capacity(source.len() + 512);
-    let mut skip = false;
+    let mut in_settings = false;
+    let mut has_retired_settings = false;
     for raw in source.split_inclusive('\n') {
         let line = super::parser::strip_comment(raw);
         if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             let mut parts = header.split('.');
-            skip = parts.next().is_some_and(|p| words_id(p) == name)
+            in_settings = parts.next().is_some_and(|p| words_id(p) == name)
                 && parts.next().is_some_and(|p| words_id(p) == "settings")
                 && parts.next().is_none();
         }
-        if !skip {
+        if in_settings {
+            has_retired_settings |=
+                line.split_once('=').is_some_and(|(key, _)| RETIRED_KEYS.contains(&key.trim()));
+        } else {
             result.push_str(raw);
         }
+    }
+    if catalog.tuning.get(&kind) == Some(&tuning) && !has_retired_settings {
+        return Ok(source.to_owned());
     }
     if !result.ends_with('\n') {
         result.push('\n');
     }
     result.push_str(&format!("\n[{name}.settings]\n"));
-    for (i, (key, value)) in crate::fighters::fighter_tuning::KEYS
-        .iter()
-        .zip(tuning.0)
-        .enumerate()
-    {
-        if let Some(value) = value {
-            if crate::fighters::fighter_tuning::Tuning::is_bool(i) && value != 0.0 && value != 1.0 {
-                return Err(format!("{key}: expected a boolean setting"));
-            }
-            let text = if crate::fighters::fighter_tuning::Tuning::is_bool(i) {
-                (value == 1.0).to_string()
-            } else {
-                value.to_string()
-            };
-            result.push_str(&format!(
-                "# {}\n{key} = {text}\n",
-                crate::fighters::fighter_tuning::HINTS[i]
-            ));
+    for (i, key) in KEYS.iter().enumerate() {
+        if let Some(value) = tuning.saved_value(i)? {
+            let text =
+                if Tuning::is_bool(i) { (value == 1.0).to_string() } else { value.to_string() };
+            result.push_str(&format!("# {}\n{key} = {text}\n", HINTS[i]));
         }
     }
     validate_output(&result)?;

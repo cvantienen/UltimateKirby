@@ -5,13 +5,9 @@
 //! structs: moving this code does not permit changing that layout.
 //! The mapper hook saves these fields, temporarily overlays them, and restores
 //! them after native mapping. This file does not decide which tool wins.
-//! Technical: Models the pinned controller prefix and copies/restores input data
-//! around the native mapping call.
-//! Plain English: It temporarily applies assistance while keeping the player's
-//! actual controller state intact.
-use kirby_assist_core::shared::native_input::selected_controller_mapper;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_SLOT_COUNT;
+use kirby_assist_core::shared::native_input::{
+    selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT,
+};
 use std::{
     ffi::c_void,
     sync::atomic::{AtomicBool, Ordering},

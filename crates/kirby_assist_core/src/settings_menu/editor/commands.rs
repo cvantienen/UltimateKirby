@@ -8,40 +8,45 @@ use crate::settings_menu::RecipePanel;
 
 #[derive(Clone, Copy)]
 pub(super) enum Modal {
-    Buttons { slot: usize, item: usize },
-    Copy { group: usize, item: usize },
-    Tools { slot: usize, item: usize },
-    Delete { slot: usize },
+    Buttons {
+        slot: usize,
+        item: usize,
+    },
+    Copy {
+        group: usize,
+        item: usize,
+    },
+    #[cfg(test)]
+    Tools {
+        slot: usize,
+        item: usize,
+    },
+    Delete {
+        slot: usize,
+    },
     Picker {
         slot: usize,
         group: usize,
         item: usize,
     },
 }
-pub(in crate::settings_menu) const TOOLS: &[&str] = &[
-    "Insert before",
-    "Insert after",
-    "Duplicate step",
-    "Move up",
-    "Move down",
-    "Delete step",
-    "Undo last edit",
-    "Use sequence or template",
-    "Copy step",
-    "Paste step before",
-    "Paste step after",
-];
-const INSERT_BEFORE: usize = 0;
-const INSERT_AFTER: usize = 1;
-const DUPLICATE: usize = 2;
-const MOVE_UP: usize = 3;
-const MOVE_DOWN: usize = 4;
-const DELETE: usize = 5;
-const UNDO: usize = 6;
-const COPY_RECIPE: usize = 7;
-const COPY_STEP: usize = 8;
-const PASTE_BEFORE: usize = 9;
-const PASTE_AFTER: usize = 10;
+named_enum! {
+    /// The same ordered tools drive the compact actions and the full editor.
+    pub(in crate::settings_menu) enum Tool {
+        InsertBefore => "Insert before",
+        InsertAfter => "Insert after",
+        Duplicate => "Duplicate step",
+        MoveUp => "Move up",
+        MoveDown => "Move down",
+        Delete => "Delete step",
+        Undo => "Undo last edit",
+        CopyRecipe => "Use sequence or template",
+        CopyStep => "Copy step",
+        PasteBefore => "Paste step before",
+        PasteAfter => "Paste step after",
+    }
+}
+
 const NO_ROOM: &str = "All 32 slots are occupied; remove a step first";
 pub(super) const GROUPS: &[&str] = &[
     "Attacks",
@@ -59,23 +64,25 @@ pub(super) const GROUPS: &[&str] = &[
 const SAVED_INPUTS_GROUP: usize = 8;
 const FAVORITES: usize = 9;
 const RECENT: usize = 10;
-const COPY_GROUPS: &[&str] = &[
-    "Neutral getup",
-    "Ledge jump",
-    "Ledge roll",
-    "Getup attack",
-    "Ledge drop",
-    "X button",
-    "Y button",
-    "D-pad Up",
-    "D-pad Down",
-    "D-pad Left",
-    "D-pad Right",
-    "L3 button",
-    "R3 button",
-    "Generic templates",
-];
-const TEMPLATE_GROUP: usize = COPY_GROUPS.len() - 1;
+const TEMPLATE_GROUP: usize = crate::fighters::fighter_profiles::presets::PresetSlot::COUNT;
+const COPY_GROUPS: &[&str] = &{
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    let mut labels = ["Generic templates"; TEMPLATE_GROUP + 1];
+    let mut i = 0;
+    while i < TEMPLATE_GROUP {
+        let slot = PresetSlot::ALL[i];
+        labels[i] = match slot {
+            PresetSlot::Neutral => "Neutral getup",
+            PresetSlot::Jump => "Ledge jump",
+            PresetSlot::Roll => "Ledge roll",
+            PresetSlot::Attack => "Getup attack",
+            PresetSlot::Drop => "Ledge drop",
+            _ => slot.label(),
+        };
+        i += 1;
+    }
+    labels
+};
 const DPAD: u32 = DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT;
 /// Picker category of a preset action.
 pub(super) fn group(action: Action) -> usize {
@@ -113,7 +120,6 @@ pub(super) fn group(action: Action) -> usize {
         _ => 5,
     }
 }
-/// Gets the candidates result.
 pub(super) fn candidates(r: &Recipe, category: usize) -> Vec<usize> {
     let ledge_free = |action: Action| !r.sequence.reaction.active() || !action.needs_ledge();
     if category == SAVED_INPUTS_GROUP {
@@ -129,7 +135,6 @@ pub(super) fn candidates(r: &Recipe, category: usize) -> Vec<usize> {
         })
         .collect()
 }
-/// Checks whether vertical.
 fn vertical(pad: u32) -> bool {
     pad == DPAD_UP || pad == DPAD_DOWN
 }
@@ -175,14 +180,8 @@ fn carry_hold(old: Action, new: &mut Action) {
         _ => return,
     };
     match new {
-        Action::Input {
-            buttons, frames, ..
-        } => {
-            *frames = if held == 0 && *buttons != MAPPER_ZR {
-                4
-            } else {
-                held
-            }
+        Action::Input { buttons, frames, .. } => {
+            *frames = if held == 0 && *buttons != MAPPER_ZR { 4 } else { held }
         }
         Action::OpponentInput { frames, .. } | Action::Controller { frames, .. } => {
             *frames = if held == 0 { 4 } else { held }
@@ -197,7 +196,6 @@ impl RecipeEditor {
         self.command_hold.reset();
         self.clear_copy();
     }
-    /// Clears the copy.
     pub fn clear_copy(&mut self) {
         self.insert_source = false;
         self.copy_sources = Vec::new();
@@ -210,6 +208,7 @@ impl RecipeEditor {
         Some(match self.modal? {
             Modal::Picker { group, .. } => GROUPS[group],
             Modal::Copy { group, .. } => COPY_GROUPS[group],
+            #[cfg(test)]
             Modal::Tools { .. } => "Step tools",
             Modal::Buttons { .. } => "Button combination",
             Modal::Delete { .. } => "Delete step?",
@@ -221,7 +220,8 @@ impl RecipeEditor {
             Some(Modal::Picker { .. }) => "Use selected action",
             Some(Modal::Copy { .. }) if self.insert_source => "Insert after step",
             Some(Modal::Copy { .. }) => "Copy selected sequence",
-            Some(Modal::Tools { item, .. }) => TOOLS[item],
+            #[cfg(test)]
+            Some(Modal::Tools { item, .. }) => Tool::ALL[item].token(),
             Some(Modal::Buttons { .. }) => "Toggle selected button",
             Some(Modal::Delete { .. }) => "Delete step",
             None => "Apply selection",
@@ -253,20 +253,10 @@ impl RecipeEditor {
             return;
         };
         let kind = current_preset(r, slot).unwrap_or(r.kinds[slot]);
-        let category = if kind >= PRESETS.len() {
-            SAVED_INPUTS_GROUP
-        } else {
-            group(PRESETS[kind].1)
-        };
-        let item = candidates(r, category)
-            .iter()
-            .position(|k| *k == kind)
-            .unwrap_or(0);
-        self.open(Modal::Picker {
-            slot,
-            group: category,
-            item,
-        });
+        let category =
+            if kind >= PRESETS.len() { SAVED_INPUTS_GROUP } else { group(PRESETS[kind].1) };
+        let item = candidates(r, category).iter().position(|k| *k == kind).unwrap_or(0);
+        self.open(Modal::Picker { slot, group: category, item });
     }
     fn field_index(&self, key: (usize, usize), target: Field) -> Option<usize> {
         let r = self.recipes.get(&key)?;
@@ -300,16 +290,15 @@ impl RecipeEditor {
     }
 
     fn history_edit(&mut self, key: (usize, usize), redo: bool) -> bool {
-        let (source, destination) = if redo {
-            (&mut self.redo, &mut self.undo)
-        } else {
-            (&mut self.undo, &mut self.redo)
-        };
+        let (source, destination) =
+            if redo { (&mut self.redo, &mut self.undo) } else { (&mut self.undo, &mut self.redo) };
         let Some(index) = source.iter().rposition(|u| u.0 == key) else {
             self.last_edit = Some("No previous edit for this recipe".into());
             return false;
         };
-        let Some(mut snapshot) = source.remove(index) else { return false; };
+        let Some(mut snapshot) = source.remove(index) else {
+            return false;
+        };
         let Some(current) = self.recipes.get_mut(&key) else {
             return false;
         };
@@ -317,35 +306,31 @@ impl RecipeEditor {
         snapshot.1.modified = true;
         snapshot.1.edited |= current.changed_steps(&snapshot.1);
         std::mem::swap(&mut snapshot.1, current);
-        if destination.len() == 16 { destination.pop_front(); }
+        if destination.len() == 16 {
+            destination.pop_front();
+        }
         destination.push_back(snapshot);
         self.compact_steps = false;
         self.range_start = None;
         self.cursor = self.cursor.min(fields(current).len() - 1);
         self.limited = false;
-        self.last_edit = Some(if redo { "Edit restored" } else { "Undid the previous edit" }.into());
+        self.last_edit =
+            Some(if redo { "Edit restored" } else { "Undid the previous edit" }.into());
         true
     }
-    fn structural(&mut self, key: (usize, usize), slot: usize, item: usize) -> bool {
-        if item == UNDO {
+    fn structural(&mut self, key: (usize, usize), slot: usize, tool: Tool) -> bool {
+        if tool == Tool::Undo {
             return self.undo_edit(key);
         }
         let Some(mut next) = self.recipes.get(&key).cloned() else {
             return false;
         };
         let len = usize::from(next.sequence.len);
-        let focus = match item {
-            INSERT_BEFORE | INSERT_AFTER | DUPLICATE => {
-                let at = if item == INSERT_BEFORE {
-                    slot
-                } else {
-                    slot + 1
-                };
-                let step = if item == DUPLICATE {
-                    next.step(slot)
-                } else {
-                    (Action::Empty, 0, 0)
-                };
+        let focus = match tool {
+            Tool::InsertBefore | Tool::InsertAfter | Tool::Duplicate => {
+                let at = if tool == Tool::InsertBefore { slot } else { slot + 1 };
+                let step =
+                    if tool == Tool::Duplicate { next.step(slot) } else { (Action::Empty, 0, 0) };
                 if !next.insert_step(at, step, at < len) {
                     self.limited = true;
                     self.last_edit = Some(NO_ROOM.into());
@@ -353,8 +338,8 @@ impl RecipeEditor {
                 }
                 at
             }
-            MOVE_UP | MOVE_DOWN => {
-                let other = if item == MOVE_UP {
+            Tool::MoveUp | Tool::MoveDown => {
+                let other = if tool == Tool::MoveUp {
                     slot.checked_sub(1)
                 } else {
                     (slot + 1 < len).then_some(slot + 1)
@@ -370,13 +355,13 @@ impl RecipeEditor {
                 next.kinds.swap(slot, other);
                 other
             }
-            DELETE => {
+            Tool::Delete => {
                 next.remove_step(slot);
                 slot.min(usize::from(next.sequence.len) - 1)
             }
             _ => return false,
         };
-        self.commit_command(key, next, focus, TOOLS[item])
+        self.commit_command(key, next, focus, tool.token())
     }
     /// True when the held vertical d-pad direction is due to auto-repeat.
     fn command_repeat(&mut self, pad: u32) -> bool {
@@ -409,21 +394,17 @@ impl RecipeEditor {
     pub(in crate::settings_menu) fn step_selected(&self, key: (usize, usize)) -> bool {
         self.selected_slot(key).is_some()
     }
-    pub(in crate::settings_menu) fn tool_available(&self, key: (usize, usize), name: &str) -> bool {
-        let Some(r) = self.recipes.get(&key) else { return false; };
-        let Some(slot) = self.selected_slot(key) else {
-            return match name {
-                "Undo last edit" => self.undo.iter().any(|u| u.0 == key),
-                "Use sequence or template" => true,
-                _ => false,
-            };
-        };
-        match name {
-            "Move up" => slot > 0,
-            "Move down" => slot + 1 < usize::from(r.sequence.len),
-            "Undo last edit" => self.undo.iter().any(|u| u.0 == key),
-            "Paste step before" | "Paste step after" => self.step_clipboard.is_some(),
-            _ => true,
+    pub(in crate::settings_menu) fn tool_available(&self, key: (usize, usize), tool: Tool) -> bool {
+        let Some(recipe) = self.recipes.get(&key) else { return false };
+        match tool {
+            Tool::Undo => self.undo.iter().any(|entry| entry.0 == key),
+            Tool::CopyRecipe => true,
+            _ => self.selected_slot(key).is_some_and(|slot| match tool {
+                Tool::MoveUp => slot > 0,
+                Tool::MoveDown => slot + 1 < usize::from(recipe.sequence.len),
+                Tool::PasteBefore | Tool::PasteAfter => self.step_clipboard.is_some(),
+                _ => true,
+            }),
         }
     }
 
@@ -444,8 +425,9 @@ impl RecipeEditor {
             self.open(Modal::Copy { group: TEMPLATE_GROUP, item: 0 });
             return Some(false);
         }
-        if name == "Redo" { return Some(self.history_edit(key, true)); }
-        if name == "Undo last edit" { return Some(self.undo_edit(key)); }
+        if name == "Redo" {
+            return Some(self.history_edit(key, true));
+        }
         if name == "Clear step" {
             let slot = self.selected_slot(key)?;
             let mut next = self.recipes.get(&key)?.clone();
@@ -453,20 +435,57 @@ impl RecipeEditor {
             next.kinds[slot] = 0;
             return Some(self.commit_command(key, next, slot, "Action cleared, delay retained"));
         }
-        let item = TOOLS.iter().position(|&label| label == name)?;
-        let slot = if item == COPY_RECIPE { 0 } else { self.selected_slot(key)? };
-        if item == DELETE {
-            self.open(Modal::Delete { slot });
-            return Some(false);
+        let tool = Tool::from_token(name)?;
+        let slot = match tool {
+            Tool::Undo => return Some(self.undo_edit(key)),
+            Tool::CopyRecipe => 0,
+            _ => self.selected_slot(key)?,
+        };
+        Some(self.run_tool(key, slot, tool))
+    }
+
+    fn run_tool(&mut self, key: (usize, usize), slot: usize, tool: Tool) -> bool {
+        match tool {
+            Tool::Delete => {
+                self.open(Modal::Delete { slot });
+                false
+            }
+            Tool::CopyStep => {
+                if self.copy_step(key, slot) {
+                    self.close_commands();
+                }
+                false
+            }
+            Tool::PasteBefore | Tool::PasteAfter => {
+                let changed = self.paste_step(key, slot, tool == Tool::PasteAfter);
+                if changed {
+                    self.close_commands();
+                }
+                changed
+            }
+            Tool::CopyRecipe => {
+                self.clear_copy();
+                self.return_modal = self.modal;
+                self.copy_requested = true;
+                self.open(Modal::Copy { group: key.0, item: 0 });
+                false
+            }
+            _ => {
+                let changed = self.structural(key, slot, tool);
+                if changed {
+                    self.dismiss();
+                }
+                changed
+            }
         }
-        self.tools_modal(key, slot, item, true, 0)
-            .map(|(_, edited)| edited)
     }
 
     #[cfg(test)]
     pub fn open_step_tools(&mut self, key: (usize, usize)) -> Option<()> {
         // Test harness simulates entering the step list before opening tools.
-        if self.selected_slot(key).is_none() { self.jump_step(key, true)?; }
+        if self.selected_slot(key).is_none() {
+            self.jump_step(key, true)?;
+        }
         let slot = self.selected_slot(key)?;
         self.open(Modal::Tools { slot, item: 0 });
         Some(())
@@ -511,8 +530,10 @@ impl RecipeEditor {
         }
         match modal {
             Modal::Delete { slot } => {
-                let changed = confirm && self.structural(key, slot, DELETE);
-                if changed { self.dismiss(); }
+                let changed = confirm && self.structural(key, slot, Tool::Delete);
+                if changed {
+                    self.dismiss();
+                }
                 Some((confirm, changed))
             }
             Modal::Buttons { slot, item } => {
@@ -521,7 +542,17 @@ impl RecipeEditor {
                 self.buttons_modal(key, slot, item, toggle)
             }
             Modal::Copy { group, item } => self.copy_modal(group, item, confirm, nav),
-            Modal::Tools { slot, item } => self.tools_modal(key, slot, item, confirm, nav),
+            #[cfg(test)]
+            Modal::Tools { slot, item } => {
+                let changed = if confirm {
+                    self.run_tool(key, slot, Tool::ALL[item])
+                } else {
+                    let item = step_item(item, Tool::ALL.len(), nav);
+                    self.modal = Some(Modal::Tools { slot, item });
+                    false
+                };
+                Some((true, changed))
+            }
             Modal::Picker { slot, group, item } => {
                 self.picker_modal(key, slot, group, item, confirm, nav)
             }
@@ -572,66 +603,16 @@ impl RecipeEditor {
             if group == TEMPLATE_GROUP {
                 self.template_apply = Some(item);
             } else {
-                let source = self
-                    .copy_sources_in(group)
-                    .nth(item)
-                    .map(|source| (source.slot, source.index));
+                let source =
+                    self.copy_sources_in(group).nth(item).map(|source| (source.slot, source.index));
                 self.copy_apply = source;
             }
             return Some((true, false));
         }
-        let (group, item) = navigate_group(group, item, COPY_GROUPS.len(), count, nav, |g| {
-            self.copy_count(g) > 0
-        });
+        let (group, item) =
+            navigate_group(group, item, COPY_GROUPS.len(), count, nav, |g| self.copy_count(g) > 0);
         self.modal = Some(Modal::Copy { group, item });
         Some((true, false))
-    }
-    fn tools_modal(
-        &mut self,
-        key: (usize, usize),
-        slot: usize,
-        item: usize,
-        confirm: bool,
-        nav: u32,
-    ) -> Option<(bool, bool)> {
-        if !confirm {
-            let item = step_item(item, TOOLS.len(), nav);
-            self.modal = Some(Modal::Tools { slot, item });
-            return Some((true, false));
-        }
-        let changed = match item {
-            COPY_STEP => {
-                if self.copy_step(key, slot) {
-                    self.close_commands();
-                }
-                false
-            }
-            PASTE_BEFORE | PASTE_AFTER => {
-                let changed = self.paste_step(key, slot, item == PASTE_AFTER);
-                if changed {
-                    self.close_commands();
-                }
-                changed
-            }
-            COPY_RECIPE => {
-                self.clear_copy();
-                self.return_modal = self.modal;
-                self.copy_requested = true;
-                self.open(Modal::Copy {
-                    group: key.0,
-                    item: 0,
-                });
-                false
-            }
-            _ => {
-                let changed = self.structural(key, slot, item);
-                if changed {
-                    self.dismiss();
-                }
-                changed
-            }
-        };
-        Some((true, changed))
     }
     fn picker_items(&self, r: &Recipe, group: usize) -> Vec<usize> {
         let items = match group {
@@ -639,24 +620,33 @@ impl RecipeEditor {
             RECENT => &self.recent,
             _ => return candidates(r, group),
         };
-        items.iter().copied().filter(|&i| {
-            !r.sequence.reaction.active() || !PRESETS[i].1.needs_ledge()
-        }).collect()
+        items
+            .iter()
+            .copied()
+            .filter(|&i| !r.sequence.reaction.active() || !PRESETS[i].1.needs_ledge())
+            .collect()
     }
 
     fn highlighted_preset(&self, key: (usize, usize)) -> Option<usize> {
-        let Modal::Picker { group, item, .. } = self.modal? else { return None; };
+        let Modal::Picker { group, item, .. } = self.modal? else {
+            return None;
+        };
         let i = *self.picker_items(self.recipes.get(&key)?, group).get(item)?;
         (i < PRESETS.len()).then_some(i)
     }
 
-    pub(in crate::settings_menu) fn favorite_command(&self, key: (usize, usize)) -> Option<&'static str> {
+    pub(in crate::settings_menu) fn favorite_command(
+        &self,
+        key: (usize, usize),
+    ) -> Option<&'static str> {
         let i = self.highlighted_preset(key)?;
         Some(if self.favorites.contains(&i) { "Remove favorite" } else { "Add favorite" })
     }
 
     pub(in crate::settings_menu) fn toggle_favorite(&mut self, key: (usize, usize)) {
-        let Some(i) = self.highlighted_preset(key) else { return; };
+        let Some(i) = self.highlighted_preset(key) else {
+            return;
+        };
         if let Some(index) = self.favorites.iter().position(|&v| v == i) {
             self.favorites.remove(index);
             if let Some(Modal::Picker { group: FAVORITES, slot, .. }) = self.modal {
@@ -688,7 +678,6 @@ impl RecipeEditor {
         self.modal = Some(Modal::Picker { slot, group, item });
         Some((true, false))
     }
-    /// Applies the kind.
     fn apply_kind(
         &mut self,
         key: (usize, usize),
@@ -710,15 +699,7 @@ impl RecipeEditor {
             self.dismiss();
             return Some((true, false));
         }
-        if kind < PRESETS.len()
-            && !matches!(
-                action,
-                Action::Input {
-                    buttons: MAPPER_X,
-                    ..
-                }
-            )
-        {
+        if kind < PRESETS.len() && !matches!(action, Action::Input { buttons: MAPPER_X, .. }) {
             carry_hold(r.sequence.actions[slot], &mut action);
         }
         let mut next = r.clone();
@@ -740,15 +721,17 @@ impl RecipeEditor {
             }
             Modal::Buttons { slot, item } => buttons_panel(&mut panel, r, slot, item),
             Modal::Copy { group, item } => self.copy_panel(&mut panel, group, item),
+            #[cfg(test)]
             Modal::Tools { slot, item } => tools_panel(&mut panel, r, slot, item),
-            Modal::Picker { slot, group, item } => picker_panel(&mut panel, r, slot, group, item, self.picker_items(r, group)),
+            Modal::Picker { slot, group, item } => {
+                picker_panel(&mut panel, r, slot, group, item, self.picker_items(r, group))
+            }
         }
         if let Some(message) = &self.last_edit {
             panel.footer.push(message.clone());
         }
         Some(panel)
     }
-    /// Copies the panel.
     fn copy_panel(&self, panel: &mut RecipePanel, group: usize, item: usize) {
         panel.header.push("COPY RECIPE / GENERIC TEMPLATE".into());
         panel.source_owned = true;
@@ -763,9 +746,7 @@ impl RecipeEditor {
             }
         }
         if panel.body.is_empty() {
-            panel
-                .body
-                .push("No configured source recipes in this category".into());
+            panel.body.push("No configured source recipes in this category".into());
         } else {
             panel.focus = Some(item);
         }
@@ -777,30 +758,20 @@ impl RecipeEditor {
     }
 }
 
-/// Updates group header.
 fn group_header(panel: &mut RecipePanel, names: &[&str], group: usize) {
-    panel.header.push(format!(
-        "< {} >  {}/{}",
-        names[group],
-        group + 1,
-        names.len()
-    ));
+    panel
+        .header
+        .push(format!("< {} >  {}/{}", names[group], group + 1, names.len()));
 }
-/// Updates numbered row.
 fn numbered_row(panel: &mut RecipePanel, i: usize, item: usize, text: impl std::fmt::Display) {
     let marker = if i == item { "> " } else { "" };
     panel.push_body(
         format!("{marker}{:02}  {text}", i + 1),
-        super::super::PanelWidget::Action {
-            label: text.to_string(),
-        },
+        super::super::PanelWidget::Action { label: text.to_string() },
     );
 }
-/// Updates buttons panel.
 fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
-    panel
-        .header
-        .push(format!("STEP {:02} | BUTTON COMBINATION", slot + 1));
+    panel.header.push(format!("STEP {:02} | BUTTON COMBINATION", slot + 1));
     let mask = input_buttons(r.sequence.actions[slot]).unwrap_or(0);
     for (i, (bit, name)) in INPUT_BUTTONS.iter().enumerate() {
         panel.push_body(
@@ -809,10 +780,7 @@ fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) 
                 if i == item { "> " } else { "  " },
                 if mask & bit != 0 { "x" } else { " " }
             ),
-            super::super::PanelWidget::Toggle {
-                label: (*name).into(),
-                enabled: mask & bit != 0,
-            },
+            super::super::PanelWidget::Toggle { label: (*name).into(), enabled: mask & bit != 0 },
         );
     }
     panel.focus = Some(item);
@@ -821,48 +789,39 @@ fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) 
         "Any combination; none = sticks only. Uses normal configured mappings.".into(),
     ]);
 }
-/// Updates tools panel.
+#[cfg(test)]
 fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
-    panel
-        .header
-        .push(format!("STEP {:02} | {}", slot + 1, action_name(r, slot)));
+    panel.header.push(format!("STEP {:02} | {}", slot + 1, action_name(r, slot)));
     panel.header.push("STEP TOOLS".into());
-    for (i, name) in TOOLS.iter().enumerate() {
+    for (i, tool) in Tool::ALL.into_iter().enumerate() {
+        let name = tool.token();
         panel.push_body(
             format!("{}{name}", if i == item { "> " } else { "  " }),
-            super::super::PanelWidget::Action {
-                label: (*name).into(),
-            },
+            super::super::PanelWidget::Action { label: name.into() },
         );
     }
     panel.focus = Some(item);
-    panel
-        .footer
-        .push("Up/Down: Tool | Actions: Confirm focused item, Back".into());
+    panel.footer.push("Up/Down: Tool | Actions: Confirm focused item, Back".into());
 }
-/// Updates picker panel.
-fn picker_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, group: usize, item: usize, items: Vec<usize>) {
-    panel
-        .header
-        .push(format!("CHOOSE ACTION | STEP {:02}", slot + 1));
+fn picker_panel(
+    panel: &mut RecipePanel,
+    r: &Recipe,
+    slot: usize,
+    group: usize,
+    item: usize,
+    items: Vec<usize>,
+) {
+    panel.header.push(format!("CHOOSE ACTION | STEP {:02}", slot + 1));
     group_header(panel, GROUPS, group);
     for (i, kind) in items.into_iter().enumerate() {
         match PRESETS.get(kind) {
             Some((_, Action::Empty)) => numbered_row(panel, i, item, "Clear action (keep delay)"),
-            Some((
-                _,
-                Action::Check {
-                    condition: Condition::EnemyWithin,
-                    ..
-                },
-            )) => numbered_row(panel, i, item, "Distance at most (<=)"),
-            Some((
-                _,
-                Action::Check {
-                    condition: Condition::EnemyOutside,
-                    ..
-                },
-            )) => numbered_row(panel, i, item, "Distance at least (>=)"),
+            Some((_, Action::Check { condition: Condition::EnemyWithin, .. })) => {
+                numbered_row(panel, i, item, "Distance at most (<=)")
+            }
+            Some((_, Action::Check { condition: Condition::EnemyOutside, .. })) => {
+                numbered_row(panel, i, item, "Distance at least (>=)")
+            }
             Some((_, Action::Range(RangeCheck::FighterGrabRange))) => {
                 numbered_row(panel, i, item, "Wait for horizontal grab reach")
             }
@@ -880,9 +839,7 @@ fn picker_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, group: usize, 
     } else {
         panel.focus = Some(item);
     }
-    panel
-        .footer
-        .push("Left/Right: Group | Up/Down: Action".into());
+    panel.footer.push("Left/Right: Group | Up/Down: Action".into());
 }
 
 #[cfg(test)]

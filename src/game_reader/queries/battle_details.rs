@@ -107,11 +107,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
                 (Query::FighterHitPointMax, maximum),
             ] {
                 observe_query(
-                    Key {
-                        id: fighter.id,
-                        query,
-                        args: [0; 5],
-                    },
+                    Key { id: fighter.id, query, args: [0; 5] },
                     u64::from(value.to_bits()),
                     sample.update,
                 );
@@ -119,12 +115,8 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         } else {
             unavailable_observation();
         }
-        let key = Key {
-            id: fighter.id,
-            query: Query::FighterIsCpu,
-            args: [0; 5],
-        };
         if let Some(is_cpu) = observations::fighter_is_cpu(fighter.id) {
+            let key = Key { id: fighter.id, query: Query::FighterIsCpu, args: [0; 5] };
             observe_query(key, u64::from(is_cpu), sample.update);
         } else {
             unavailable_observation();
@@ -145,6 +137,10 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
 
 /// Battle-wide reads use scene admission even when there is no fighter cache anchor.
 unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
+    let record = |query, value| {
+        let key = Key { id: recording::NO_LOCAL_FIGHTER, query, args: [0; 5] };
+        observe_query(key, value, sample.update);
+    };
     // Training's display speed and this raw scalar differ in Smash 13.0.5.
     // Keep the native value without treating it as a simulation frame clock.
     let slow_rate = native::slow_rate();
@@ -163,39 +159,15 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
             (Query::StageScrollX, native::stage_scroll_x()),
         ] {
             if value.is_finite() {
-                observe_query(
-                    Key {
-                        id: u32::MAX,
-                        query,
-                        args: [0; 5],
-                    },
-                    u64::from(value.to_bits()),
-                    sample.update,
-                );
+                record(query, u64::from(value.to_bits()));
             } else {
                 unavailable_observation();
             }
         }
-        observe_query(
-            Key {
-                id: u32::MAX,
-                query: Query::RemainingMatchFrames,
-                args: [0; 5],
-            },
-            u64::from(native::remaining_match_frames()),
-            sample.update,
-        );
+        record(Query::RemainingMatchFrames, u64::from(native::remaining_match_frames()));
         match crate::game_reader::items::collect() {
             Ok(ids) => {
-                observe_query(
-                    Key {
-                        id: u32::MAX,
-                        query: Query::ActiveItemCount,
-                        args: [0; 5],
-                    },
-                    ids.iter().flatten().count() as u64,
-                    sample.update,
-                );
+                record(Query::ActiveItemCount, ids.iter().flatten().count() as u64);
                 for (index, id) in ids
                     .into_iter()
                     .enumerate()
@@ -222,27 +194,11 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
                     ReadError::InvalidIdentity => 4,
                     ReadError::Changed => 5,
                 };
-                observe_query(
-                    Key {
-                        id: u32::MAX,
-                        query: Query::ActiveItemReadError,
-                        args: [0; 5],
-                    },
-                    code,
-                    sample.update,
-                );
+                record(Query::ActiveItemReadError, code);
                 unavailable_observation();
             }
         }
-        observe_query(
-            Key {
-                id: u32::MAX,
-                query: Query::StageGimmick,
-                args: [0; 5],
-            },
-            u64::from(native::stage_gimmick()),
-            sample.update,
-        );
+        record(Query::StageGimmick, u64::from(native::stage_gimmick()));
         if !battle_capture::current(sample) {
             return false;
         }
@@ -269,7 +225,6 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
         return false;
     }
 
-    let id = recording::NO_LOCAL_FIGHTER;
     #[cfg(not(test))]
     if let Some(mode) = crate::game_reader::scene::current() {
         for (query, value) in [
@@ -277,15 +232,7 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
             (Query::NativeMeleeFlag, u64::from(mode.melee)),
             (Query::NativeModeWord, u64::from(mode.mode)),
         ] {
-            observe_query(
-                Key {
-                    id,
-                    query,
-                    args: [0; 5],
-                },
-                value,
-                sample.update,
-            );
+            record(query, value);
         }
     } else {
         unavailable_observation();
@@ -295,30 +242,14 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
         (Query::TrainingMode, u64::from(training_mode)),
         (Query::WorldMoveSeed, world_move_seed),
     ] {
-        observe_query(
-            Key {
-                id,
-                query,
-                args: [0; 5],
-            },
-            value,
-            sample.update,
-        );
+        record(query, value);
     }
     for (query, count) in [
         (Query::ManagerEntryCount, entry_count),
         (Query::ManagerTotalFighterCount, total_fighter_count),
     ] {
         if let Some(count) = count {
-            observe_query(
-                Key {
-                    id,
-                    query,
-                    args: [0; 5],
-                },
-                count as u64,
-                sample.update,
-            );
+            record(query, count as u64);
         } else {
             unavailable_observation();
         }

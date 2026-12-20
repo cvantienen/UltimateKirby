@@ -5,11 +5,9 @@
 //! share results only within this synchronous observation, never between frames.
 use crate::game_reader as game;
 use kirby_assist_core::shared::observations::projectile_geometry::Body;
-use kirby_assist_core::shared::observations::observation::Fact;
-use kirby_assist_core::shared::observations::observation::Field;
-use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;
-use kirby_assist_core::shared::observations::observation::ObservationSnapshotSized;
-use kirby_assist_core::shared::observations::observation::RosterSnapshot;
+use kirby_assist_core::shared::observations::observation::{
+    Fact, Field, GroundSupportSnapshot, ObservationSnapshotSized, RosterSnapshot,
+};
 /// Reads copied baseline facts first, memoizing only optional/nonbaseline native reads.
 /// Field/variant pairs keep the bounded fallback cache typed.
 macro_rules! cached_reads {
@@ -78,6 +76,15 @@ impl FrameReads {
         Body::Unknown
     }
 
+    pub unsafe fn position(&self, object: *mut game::Object) -> [f32; 2] {
+        [self.pos_x(object), self.pos_y(object)]
+    }
+
+    /// A stopped fighter retains kinetic speed, but does not travel this frame.
+    pub unsafe fn movement_velocity(&self, object: *mut game::Object, stopped: bool) -> [f32; 2] {
+        if stopped { [0.; 2] } else { [self.speed_x(object), self.speed_y(object)] }
+    }
+
     pub unsafe fn target_position(&self, object: *mut game::Object) -> [f32; 2] {
         // Reach charts use floor-relative heights. Preserve the movement anchor on Y.
         let x = match self.body(object, false) {
@@ -113,7 +120,7 @@ impl FrameReads {
                 status: self.status_kind(object),
                 team: self.team(object),
                 stopped: self.is_stop(object),
-                position: [self.pos_x(object), self.pos_y(object)],
+                position: self.position(object),
                 velocity: [self.speed_x(object), self.speed_y(object)],
             };
             (game::is_active(id) && game::module_accessor(id) == object

@@ -29,7 +29,7 @@ pub(super) fn validate_details(
         return Err(RecordingError::InvalidObservation);
     }
     for c in controllers {
-        if !(0..8).contains(&c.index)
+        if c.index as usize >= CONTROLLER_LIMIT
             || (c.detached && (c.update != 0 || c.object != 0 || c.current || c.physical.is_none()))
             || c.mapped_captured
                 .is_some_and(|time| c.mapped.is_none() || time < c.captured)
@@ -73,8 +73,8 @@ pub(super) fn validate_details(
     Ok(())
 }
 
-pub(super) fn controller_len(c: &ControllerObservation) -> usize {
-    25 + usize::from(c.mapped_captured.is_some()) * 8
+pub(super) fn controller_extra(c: &ControllerObservation) -> usize {
+    usize::from(c.mapped_captured.is_some()) * 8
         + usize::from(c.physical.is_some()) * 32
         + usize::from(c.mapped.is_some()) * 32
 }
@@ -89,7 +89,7 @@ pub(super) fn write_details(
     geometry_coverage: GeometryCoverage,
 ) {
     for q in queries {
-        write_tlv(out, 1, 72);
+        write_tlv(out, wire::QUERY, 0);
         write_le!(
             out,
             q.object,
@@ -104,8 +104,7 @@ pub(super) fn write_details(
         out.extend_from_slice(&q.value.to_le_bytes());
     }
     for c in controllers {
-        let len = controller_len(c);
-        write_tlv(out, 2, len as u32);
+        write_tlv(out, wire::CONTROLLER, controller_extra(c));
         write_le!(
             out,
             c.index,
@@ -128,7 +127,7 @@ pub(super) fn write_details(
             write_controller(out, state);
         }
     }
-    write_tlv(out, 3, 16);
+    write_tlv(out, wire::COVERAGE, 0);
     for value in [
         coverage.scope,
         coverage.query_dropped,
@@ -138,7 +137,7 @@ pub(super) fn write_details(
         out.extend_from_slice(&value.to_le_bytes());
     }
     for g in geometry {
-        write_tlv(out, 5, 112);
+        write_tlv(out, wire::GEOMETRY, 0);
         write_le!(
             out,
             g.object,
@@ -158,7 +157,7 @@ pub(super) fn write_details(
         }
         out.extend_from_slice(&0u32.to_le_bytes());
     }
-    write_tlv(out, 6, 12);
+    write_tlv(out, wire::GEOMETRY_COVERAGE, 0);
     for value in [
         geometry_coverage.dropped,
         geometry_coverage.deduplicated,
@@ -213,11 +212,7 @@ pub(super) fn fighter_len(f: &FighterSample) -> usize {
         }
 }
 pub(super) fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
-    write_le!(out, f.id, f.kind, f.team);
-    for value in [f.status, f.previous_status, f.situation] {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    out.extend_from_slice(&f.motion.to_le_bytes());
+    write_le!(out, f.id, f.kind, f.team, f.status, f.previous_status, f.situation, f.motion);
     for value in [
         f.frame,
         f.rate,
@@ -298,8 +293,8 @@ fn write_optional<const N: usize>(out: &mut Vec<u8>, bytes: Option<[u8; N]>) {
     }
 }
 
-pub(super) fn write_tlv(out: &mut Vec<u8>, kind: u16, length: u32) {
-    write_le!(out, kind, length);
+pub(super) fn write_tlv(out: &mut Vec<u8>, section: wire::Section, extra: usize) {
+    write_le!(out, section.id, ((section.payload + extra) as u32));
 }
 fn write_controller(out: &mut Vec<u8>, state: ControllerState) {
     out.extend_from_slice(&state.buttons.to_le_bytes());

@@ -50,7 +50,7 @@ assert!(CLEARED.load(std::sync::atomic::Ordering::Relaxed));}
 
     def test_shared_spatial_context_preserves_raw_facts_without_geometry_queries(self):
         body = section('src/game_reader/acquisition/mod.rs',
-                       "impl Pass<'_> {", '/// Captures one accepted fighter observation')
+                       "impl CaptureContext<'_> {", '/// Captures one accepted fighter observation')
         harness = r'''
 use std::cell::Cell;
 #[derive(Clone, Copy, Default)]
@@ -67,15 +67,16 @@ impl Reads {
  fn read(&self, value: f32) -> f32 { self.spatial_reads.set(self.spatial_reads.get() + 1); value }
  fn pos_x(&self, _: ()) -> f32 { self.read(f32::NAN) }
  fn pos_y(&self, _: ()) -> f32 { self.read(7.) }
+ fn position(&self, object: ()) -> [f32;2] { [self.pos_x(object),self.pos_y(object)] }
  fn speed_x(&self, _: ()) -> f32 { self.read(-2.) }
  fn speed_y(&self, _: ()) -> f32 { self.read(0.) }
  fn facing(&self, _: ()) -> f32 { self.read(-1.) }
 }
-struct Pass<'a> { spatial: Cell<Option<GameplayContext>>, reads: &'a Reads, object: (), own: Own }
+struct CaptureContext<'a> { spatial: Cell<Option<GameplayContext>>, reads: &'a Reads, object: (), own: Own }
 BODY
 #[test] fn spatial_facts_do_not_grant_readiness_or_replace_unknown_values() {
  let reads = Reads { spatial_reads: Cell::new(0) };
- let pass = Pass { spatial: Cell::new(None), reads: &reads, object: (), own: Own };
+ let pass = CaptureContext { spatial: Cell::new(None), reads: &reads, object: (), own: Own };
  assert_eq!(reads.spatial_reads.get(), 0, "constructing a pass must stay lazy");
  let spatial = unsafe { pass.spatial_context() };
  assert_eq!(reads.spatial_reads.get(), 5);
@@ -103,46 +104,56 @@ BODY
             subprocess.run([str(binary)], check=True)
 
     def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
-        body = section('src/game_reader/acquisition/collection.rs',
-                       '    let grab_status = kirby_assist_core::policies::out_of_shield::shield_action_status(',
-                       '\n}\n')
+        reader = 'src/game_reader/acquisition/collection.rs'
+        policy = 'crates/kirby_assist_core/src/policies/defense/out_of_shield.rs'
         harness = r'''
-extern crate self as kirby_assist_core;
-pub mod shared {pub mod reliability { ELIGIBILITY }}
+mod fighters { pub mod native_states {
+ pub const GUARD_ON:i32=28; pub const GUARD:i32=29; pub const GUARD_DAMAGE:i32=30;
+ pub mod situation {pub const GROUND:i32=0;}
+ pub mod transition_terms {pub const CONT_CATCH:i32=3;}
+}}
+mod out_of_shield { POLICY }
+use fighters::native_states::situation;
+use out_of_shield::{shield_action_status, ShieldReadiness};
 fn ground_jump_ready(_:())->bool{true}
- pub mod fighters {pub mod native_states {
-  pub const GUARD_DAMAGE:i32=30; pub const GUARD:i32=29;
-  pub mod situation {pub const GROUND:i32=0;}
-  pub mod transition_terms {pub const CONT_SPECIAL_HI:i32=1;pub const CONT_JUMP_SQUAT:i32=2;}
- }}
- pub mod policies {pub mod out_of_shield {
-  SHIELD_STATUS
-  pub fn ground_grab_state(status:i32)->bool{status==29}
-  pub fn automatic_grab_ready_with_shield(status:i32,shielded:bool,mut enabled:impl FnMut(i32)->bool)->bool {
-   status==29 && shielded && enabled(3)
-  }
- }}
 mod game {pub fn transition_enabled(_:(),_:i32)->bool{crate::CATCH.with(std::cell::Cell::get)}}
 thread_local!{static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
-struct Scope{acquire:bool}struct Assessment{status:i32,situation:i32}
-#[derive(Clone,Copy)]struct Enemy{vulnerable_in:Option<f32>}struct Target{vulnerable_in:Option<f32>}struct Context{can_act:bool}
-fn readiness(shield_stun_frames:Option<i32>,stopped:bool)->(bool,bool,bool,bool) {
- let capture_link=false;let want_up_special=false;let self_shielded=true;let oos_enabled=true;let automatic_scope=Scope{acquire:false};
- let assessment=Assessment{status:30,situation:0};let oos_target=Some(2);let ordinary_backup=false;
- let rule_observation:Option<(Context,[Option<Target>;8],Option<Enemy>)>=None;let object=();
- BODY
+struct Scope{acquire:bool}
+struct Flags{scope:Scope,capture_link:bool}
+#[derive(Clone,Copy)]struct Assessment{status:i32,situation:i32}
+struct Derived{assessment:Assessment}
+struct Tech{derived:Derived}
+struct Pose{stopped:bool,shield_stun_frames:Option<i32>}
+struct Own{native:Pose}
+struct Policy{self_shielded:bool,oos_enabled:bool,oos_target:Option<i32>,ordinary_backup:bool}
+struct CaptureContext{tech_obs:Tech,flags:Flags,own:Own,policy:Policy,object:()}
+impl CaptureContext { CLASSIFY }
+#[derive(Clone,Copy)]struct Target{vulnerable_in:Option<f32>}
+struct Context{can_act:bool}
+type RuleObservation=(Context,[Option<Target>;8],Option<Target>);
+COLLECT
+fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldReadiness {
+ let capture=CaptureContext{
+   flags:Flags{scope:Scope{acquire:false},capture_link:false},
+   own:Own{native:Pose{stopped,shield_stun_frames}},
+   tech_obs:Tech{derived:Derived{assessment:Assessment{status:30,situation:0}}},
+   policy:Policy{self_shielded:true,oos_enabled:true,oos_target:target.then_some(2),ordinary_backup:false},
+   object:(),
+ };
+ unsafe {collect_oos_readiness(&capture,None)}
 }
 #[test]fn zero_stun_is_immediate_but_unknown_positive_and_stop_are_blocked(){
- assert_eq!(readiness(Some(0),false),(true,true,false,false));
- for frames in [None,Some(1),Some(10)] {assert_eq!(readiness(frames,false),(false,false,false,false));}
- assert_eq!(readiness(Some(0),true),(false,false,false,false));
- CATCH.with(|v|v.set(false));assert_eq!(readiness(Some(0),false),(true,false,false,false));
+ assert!(readiness(Some(0),false,true).can_grab);
+ for frames in [None,Some(1),Some(10)] {assert!(!readiness(frames,false,true).ready());}
+ assert!(!readiness(Some(0),true,true).ready());
+ CATCH.with(|v|v.set(false));
+ assert!(!readiness(Some(0),false,true).ready());
+ assert!(readiness(Some(0),false,false).no_target);
 }
-'''.replace('BODY', body)
-        harness = harness.replace('ELIGIBILITY', section(
-            'crates/kirby_assist_core/src/shared/reliability.rs', '#[derive(Clone, Copy, Debug, PartialEq, Eq)]',
-            '#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]')).replace('SHIELD_STATUS', section(
-            'crates/kirby_assist_core/src/policies/defense/out_of_shield.rs', 'pub fn shield_action_status(', 'fn can_be_vulnerable'))
+'''.replace('POLICY', section(policy, 'pub fn ground_grab_state(', 'fn can_be_vulnerable')
+                     + section(policy, 'pub fn automatic_grab_ready_with_shield(', '/// Shield grabs may punish'))
+        harness = harness.replace('CLASSIFY', section(reader, 'fn shield_action_status(&self)', '\n}'))
+        harness = harness.replace('COLLECT', section(reader, 'unsafe fn collect_oos_readiness(', '\n}') + '\n}')
         with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-shield-ready-') as directory:
             source = Path(directory) / 'shield.rs'
             binary = Path(directory) / 'shield-tests'
@@ -344,7 +355,7 @@ BODY
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
-        block = section('src/game_reader/acquisition/mod.rs', '    let collected = collect_observations(&pass);', '    let incoming = collected.ledge.guard_assessment;')
+        block = section('src/game_reader/acquisition/mod.rs', '    let collected = collect_observations(&capture);', '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
 use std::sync::Mutex;
 struct State { sequence:u64, cancelled:bool }
@@ -354,7 +365,7 @@ impl Publication {fn accepts_at(&self,state:&State,seq:u64)->bool{state.sequence
 static STATE:Mutex<State>=Mutex::new(State{sequence:2,cancelled:false});
 mod game{pub fn complete()->bool{false}}
 fn collect_observations(_: &())->(){}
-fn observe(observation_sequence:u64){let pass=();let publication=Publication; BLOCK }
+fn observe(observation_sequence:u64){let capture=();let publication=Publication; BLOCK }
 #[test] fn stale_failure_preserves_newer_work(){observe(1);assert!(!STATE.lock().unwrap().cancelled);observe(2);assert!(STATE.lock().unwrap().cancelled);}
 '''.replace('BLOCK', block)
         with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-observation-fence-') as directory:
@@ -700,24 +711,26 @@ fn main(){
                 subprocess.run([str(binary), str(bits)], check=True, capture_output=True)
 
     def test_spacing_guard_retains_threat_while_spacing_is_held(self):
-        assignment = section('src/game_reader/acquisition/collection.rs',
-                             '    if let Some((_, context, _)) = spacing_observation.as_mut()', '    let oos_context =')
-        selection = section('src/live/decisions/ledge_sampling.rs',
+        threat = section('src/game_reader/acquisition/collection.rs',
+                         'shield_threat: !airborne', ',\n').split(': ', 1)[1]
+        selection = section('src/game_reader/acquisition/decisions.rs',
                             '    let guard_eligible = defense_eligible', '    state.survival.autopilot_guarding =')
         harness = '''
-extern crate self as kirby_assist_core;
-mod fighters {pub mod native_states {pub mod situation {pub const GROUND:i32=0;}}}
-struct Context { shield_threat: bool, situation: i32 }
+struct Threat(bool);
+impl Threat { fn imminent(&self, _: f32) -> bool { self.0 } }
+struct Settings { sequence_input_delay: f32 }
+struct Own { configured: Settings }
+struct Capture { own: Own }
 struct Owner(bool);
 impl Owner { fn set_guard_threat(&mut self, value: bool) { self.0 = value } }
 struct Delivery { action_owner: Owner }
 struct State { delivery: Delivery }
 fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool {
- let mut spacing_observation = situation.map(|situation| ((), Context { shield_threat: false, situation }, ()));
- let shield_threat = guard_threat;
- ASSIGNMENT
- if let Some((_, context, _)) = spacing_observation {
-  assert_eq!(context.shield_threat, context.situation == 0 && guard_threat);
+ let capture = Capture { own: Own { configured: Settings { sequence_input_delay: 0. } } };
+ if let Some(situation) = situation {
+  let airborne = situation == 1;
+  let ground_threat = Threat(guard_threat);
+  assert_eq!(THREAT, situation == 0 && guard_threat);
  }
  let mut state = State { delivery: Delivery { action_owner: Owner(false) } };
  let defense_eligible = true;
@@ -731,7 +744,7 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool 
   assert!(!guard(situation, true, false));
  }
 }
-'''.replace('ASSIGNMENT', assignment).replace('SELECTION', selection)
+'''.replace('THREAT', threat).replace('SELECTION', selection)
         with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-spacing-guard-') as directory:
             source = Path(directory) / 'guard.rs'
             binary = Path(directory) / 'guard-tests'
@@ -740,13 +753,13 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool 
             subprocess.run([str(binary)], check=True)
 
     def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
-        armed = section('src/game_reader/acquisition/fighter_collection.rs',
+        armed = section('src/game_reader/acquisition/collection.rs',
                         '        let guard_armed =', '        if guard_armed {')
-        ready = section('src/game_reader/acquisition/fighter_collection.rs',
+        ready = section('src/game_reader/acquisition/collection.rs',
                         '            guard_ready =', '            guard_assessment =')
-        for original, local in [('p.needs.', ''), ('p.tech_obs.derived.assessment', 'assessment'),
-                                ('p.tech_obs.derived.clatter', 'clatter'), ('p.own.native.stopped', 'stopped'),
-                                ('p.fighter_kind', 'fighter_kind'), ('p.reads', 'reads'), ('p.object', 'object')]:
+        for original, local in [('needs.', ''), ('capture.tech_obs.derived.clatter', 'clatter'),
+                                ('pose.stopped', 'stopped'), ('capture.fighter_kind', 'fighter_kind'),
+                                ('capture.reads', 'reads'), ('capture.object', 'object')]:
             armed = armed.replace(original, local)
             ready = ready.replace(original, local)
         harness = r'''
@@ -758,6 +771,8 @@ mod kirby_assist_core { pub mod fighters { pub mod native_states {
 } } pub mod shared { pub mod controller { pub mod action_owner {
  pub fn native_grab_active(_: i32) -> bool { false }
 } } } }
+use kirby_assist_core::fighters::native_states::{self,situation,transition_terms};
+fn shielding(_:i32)->bool{false}
 mod game { pub fn transition_enabled(_: (), _: i32) -> bool { true } }
 struct Reads; impl Reads { fn capture_link(&self, _: ()) -> bool { false } }
 struct Assessment { situation: i32, status: i32 }
@@ -789,51 +804,68 @@ fn collect(observe_spacing: bool, observe_guard: bool) -> (bool, bool) {
         end = collection.index('        spacing_observation,', start)
         poses = collection[start:end].replace('counter_attacker_poses: ', 'let poses = ', 1)
         poses = poses.rstrip().removesuffix(',') + ';'
-        damage = section('src/game_reader/acquisition/fighter_collection.rs',
+        damage = section('src/game_reader/acquisition/collection.rs',
                          '    let sdi_enabled =', '    DamageFacts {')
-        damage = damage.replace('p.config', 'config').replace('p.own.derived.damage_stop', 'damage_stop').replace('p.reads', 'reads').replace('p.object_id', 'object_id').replace('p.object', 'object')
+        counter = collection[collection.index('unsafe fn collect_counter('):].split('\n}', 1)[0] + '\n}'
         harness = r'''
 use std::cell::Cell;
-use std::sync::Mutex;
 thread_local! { static POSES: Cell<usize> = const { Cell::new(0) };
  static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
-struct Policy { counter_held: bool, damage_geometry: Option<()> }
-struct Pass { policy: Policy, reads: (), object: (), object_id: u32 }
-mod counter { pub fn attacker_poses(_: (), _: (), _: u32) -> [Option<()>; 16] {
- super::POSES.with(|n| n.set(n.get() + 1)); [None; 16] } }
-struct Survival { damage_geometry: Option<()> }
-struct State { survival: Survival }
-static STATE: Mutex<State> = Mutex::new(State { survival: Survival { damage_geometry: None } });
+struct Policy { counter_allowed: bool, counter_config: Option<()>, damage_geometry: Option<()> }
+struct Derived { clatter: bool, damage_stop: bool }
+struct Facts { derived: Derived }
+struct Config { auto_sdi: bool }
+struct CaptureContext {
+ policy: Policy, reads: (), object: (), object_id: u32, fighter_kind: i32,
+ tech_obs: Facts, own: Facts, config: Config,
+}
+type CounterObservation = ();
+mod counter {
+ pub type AttackerPoses = [Option<()>;16];
+ pub fn observe_tracked(_: (), _: (), _: u32, _:i32, config:Option<()>, allowed:bool,
+                        poses:&mut AttackerPoses) -> Option<()> {
+  config.filter(|_|allowed)?;
+  super::POSES.with(|n| n.set(n.get() + 1));
+  poses[0]=Some(());
+  Some(())
+ }
+}
+COUNTER_BLOCK
 struct Sdi { remaining: u64, damage_percent: f32 }
-struct Di { enabled: bool } struct Config { auto_sdi: bool }
-mod kirby_assist_core { pub mod config { pub const AUTO_DAMAGE_STICK_ENABLED: bool = true; } }
-mod damage { pub fn observe(_: (), _: (), _: u32, _: bool, _: u64, _: Option<()>, di: bool)
+mod damage { pub fn observe(_: (), _: (), _:super::Sdi, _: Option<()>, di: bool)
  -> (Option<()>, Option<()>, Option<()>) {
  super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(()), di.then_some(())) } }
-fn collect(held: bool, observed: bool, di: bool, sdi: bool, percent: f32) {
- let p = Pass { policy: Policy { counter_held: held, damage_geometry: None }, reads: (), object: (), object_id: 1 };
- let counter_observation = observed.then_some(());
+fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, percent: f32) {
+ let capture = CaptureContext {
+  policy:Policy{counter_allowed:held,counter_config:configured.then_some(()),damage_geometry:None},
+  reads:(), object:(), object_id:1, fighter_kind:1, config:Config{auto_sdi:sdi},
+  tech_obs:Facts{derived:Derived{clatter,damage_stop:false}},
+  own:Facts{derived:Derived{clatter:false,damage_stop:true}},
+ };
+ let mut poses = [None; 16];
+ let counter_observation = unsafe { collect_counter(&capture, &mut poses) };
  POSES_BLOCK
- let _ = poses;
+ assert_eq!(poses[0].is_some(),held && configured && !clatter);
  let di_context = di.then_some(());
- let (reads, object, object_id, damage_stop) = ((), (), 1, true);
+ let launch_window = Some(2);
  let sdi_context = Sdi { remaining: 4, damage_percent: percent };
- let config = Config { auto_sdi: sdi };
  DAMAGE_BLOCK
  assert_eq!(damage_geometry.is_some(), di || sdi_enabled);
  assert_eq!(damage_safety.is_some(), di || sdi_enabled);
  assert_eq!(damage_trajectory.is_some(), di);
 }
 #[test] fn inactive_modes_skip_scans_but_active_modes_keep_them() {
- for held in [false, true] { for observed in [false, true] { for di in [false, true] {
- for sdi in [false, true] { for percent in [0., 60., 60.01, f32::NAN] {
-  POSES.with(|n| n.set(0)); GEOMETRY.with(|n| n.set(0));
-  collect(held, observed, di, sdi, percent);
-  POSES.with(|n| assert_eq!(n.get(), usize::from(held && observed)));
-  GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di || (sdi && (0.0..=60.0).contains(&percent)))));
- } } } } }
+ for bits in 0..32 {
+  let (held,configured,clatter,di,sdi)=(bits&1!=0,bits&2!=0,bits&4!=0,bits&8!=0,bits&16!=0);
+  for percent in [0., 60., 60.01, f32::NAN] {
+   POSES.with(|n| n.set(0)); GEOMETRY.with(|n| n.set(0));
+   collect(held,configured,clatter,di,sdi,percent);
+   POSES.with(|n| assert_eq!(n.get(), usize::from(held && configured && !clatter)));
+   GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di || (sdi && (0.0..=60.0).contains(&percent)))));
+  }
+ }
 }
-'''.replace('POSES_BLOCK', poses).replace('DAMAGE_BLOCK', damage)
+'''.replace('COUNTER_BLOCK',counter).replace('POSES_BLOCK', poses).replace('DAMAGE_BLOCK', damage)
         with project_harness_directory('defense-demand') as directory:
             source = Path(directory) / 'demand.rs'
             binary = Path(directory) / 'demand-tests'
@@ -908,7 +940,7 @@ BODY
     def test_observation_hooks_do_not_block_or_rescan_shared_roster(self):
         import re
         paths = ['mod.rs', 'admission.rs', 'snapshot.rs',
-                 'fighter_collection.rs',
+                 'collection.rs',
                  '../reads/opponents.rs']
         for path in paths:
             text = (ROOT / 'src/game_reader/acquisition' / path).read_text()
@@ -984,8 +1016,9 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertLess(fields.index('!fighter.has_combat_state()'), fields.index('fighter_stock_count('))
 
     def test_collision_pacing_is_independent_of_scalar_capture(self):
-        module = (ROOT / 'src/game_reader/mod.rs').read_text()
         config = section('src/game_reader/mod.rs', 'static DETAIL_STRIDE:', 'pub(crate) use battle_capture::')
+        # Exercise the production getter in this standalone host harness.
+        config = config.replace('#[cfg(not(test))]\npub(crate) fn collision_stride', 'pub(crate) fn collision_stride')
         schedule = section('src/game_reader/recording.rs', 'pub(crate) fn detail_due(', '\n}') + '\n}'
         harness = 'mod recorder {pub fn configure_stream(_:bool){}}\n' + config + schedule + r'''
 #[test]fn independent(){
@@ -1047,8 +1080,14 @@ unsafe extern "C" fn accessor(item:*const native::Object)->u64{
         for register in range(3, 19):
             self.assertIn(f'lateout("x{register}") _', asm)
 
+    def capsule_reader(self, filename, end):
+        # Exercise the real memory helpers and collection logic without the policy crate.
+        root = ROOT / 'src/game_reader'
+        code = (root / filename).read_text().split(end, 1)[0].replace('//!', '//')
+        return f'#[path = "{(root / "memory.rs").as_posix()}"] mod memory;\n' + code.replace('super::memory::', 'memory::')
+
     def test_grab_reader_preserves_inactive_slots_and_checks_active_geometry(self):
-        code = (ROOT / 'src/game_reader/grabs.rs').read_text().replace('//!', '//')
+        code = self.capsule_reader('grabs.rs', 'impl Snapshot {')
         harness = code + r'''
 fn fixture(active:bool)->Vec<u8>{
  let mut m=vec![0;0x80000];
@@ -1116,7 +1155,7 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
             subprocess.run([str(binary)], check=True)
 
     def test_guarded_hurtbox_reader_checks_capsules_bounds_and_readability(self):
-        source_code = (ROOT / 'src/game_reader/hurtboxes.rs').read_text().replace('//!', '//')
+        source_code = self.capsule_reader('hurtboxes.rs', 'use kirby_assist_core::')
         harness = source_code + r'''
 fn fixture()->Vec<u8>{
  let mut m=vec![0;0x60000];

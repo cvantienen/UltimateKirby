@@ -635,7 +635,7 @@ impl MenuSelection {
             if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
                 self.tuning_row = self.next_tuning_row(s.pad == DPAD_DOWN);
                 self.content_changed();
-            } else if self.tuning_row < crate::fighters::fighter_tuning::COUNT {
+            } else if self.tuning_row < crate::config::fighter::COUNT {
                 self.adjust_tuning(s.pad == DPAD_RIGHT);
                 self.changed();
             }
@@ -651,7 +651,7 @@ impl MenuSelection {
     pub(super) fn adjust_tuning(&mut self, increase: bool) {
         let i = self.tuning_row;
         if !self.tuning_visible(i) { return; }
-        use crate::fighters::fighter_tuning::Tuning;
+        use crate::config::fighter::Tuning;
         let (lo, hi, step) = Tuning::bounds(i);
         let lo = if Tuning::body_dimension(i) { step } else { lo };
         let value = self.resolved_tuning_value(i);

@@ -1,6 +1,7 @@
 //! Freshness gates, mode intents, and final exclusive owner arbitration.
 use super::*;
 use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+use kirby_assist_core::shared::controller::mode_rules::ModeRules;
 
 /// Freshness and scope gates, computed once per poll.
 /// Carries validated input freshness, action scope, and native grab state.
@@ -40,7 +41,28 @@ pub(super) struct Arbitration {
     pub(super) neutralize_right_stick: bool,
 }
 
+/// A dodge and its follow-up share a packet. A blocked dodge must never
+/// fall through to the follow-up just because the mapper rejected its press.
+fn dodge_owner(state: &State, context: Option<ManualContext>) -> Option<Owner> {
+    use kirby_assist_core::fighters::native_states::{situation, GUARD_DAMAGE};
+    use kirby_assist_core::policies::spot_dodge::ground_status;
+    let dodge = &state.survival.spot_dodge;
+    let policy = dodge.policy()?;
+    let output = dodge.output();
+    if policy.target().is_none() {
+        return (output.owned != 0 || policy.punish_pending()).then_some(Owner::OptionRead);
+    }
+    let context = context?;
+    // GUARD_DAMAGE was checked for zero stun and CONT_ESCAPE on this snapshot.
+    (output.owned != 0
+        && context.situation == situation::GROUND
+        && (ground_status(context.status) || context.status == GUARD_DAMAGE)
+        && (output.requested == 0 || !context.stopped))
+        .then_some(Owner::GrabDodge)
+}
+
 fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 15] {
+    let dodge = dodge_owner(state, samples.manual_context);
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
     let turbo_active = samples.turbo_stick.is_some();
@@ -89,37 +111,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         spacing,
         ledge,
         committed_intent(Owner::RollRead, state.combat.reactions.reserves_input()),
-        committed_intent(
-            Owner::GrabDodge,
-            state.survival.spot_dodge.output().owned != 0
-                && samples.manual_context.is_some_and(|c| {
-                    c.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-                        // The dodge policy already required zero stun and CONT_ESCAPE
-                        // for a GUARD_DAMAGE proposal on this exact snapshot.
-                        && (kirby_assist_core::policies::spot_dodge::ground_status(c.status)
-                            || c.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE)
-                        && (state.survival.spot_dodge.output().requested == 0 || !c.stopped)
-                })
-                && state
-                    .survival
-                    .spot_dodge
-                    .policy()
-                    .is_some_and(|s| s.target().is_some()),
-        ),
-        committed_intent(
-            Owner::OptionRead,
-            (state.survival.spot_dodge.output().owned != 0
-                || state
-                    .survival
-                    .spot_dodge
-                    .policy()
-                    .is_some_and(|s| s.punish_pending()))
-                && state
-                    .survival
-                    .spot_dodge
-                    .policy()
-                    .is_none_or(|s| s.target().is_none()),
-        ),
+        committed_intent(Owner::GrabDodge, dodge == Some(Owner::GrabDodge)),
+        committed_intent(Owner::OptionRead, dodge == Some(Owner::OptionRead)),
         passive_intent(
             Owner::Defense,
             state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
@@ -134,19 +127,11 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
 
 /// An intent whose owner keeps its reservation until its own script finishes.
 pub(super) fn committed_intent(owner: Owner, present: bool) -> Intent {
-    Intent {
-        owner,
-        present,
-        committed: true,
-    }
+    Intent { owner, present, committed: true }
 }
 /// A non-reserving intent; native safety still preempts committed owners.
 pub(super) fn passive_intent(owner: Owner, present: bool) -> Intent {
-    Intent {
-        owner,
-        present,
-        committed: false,
-    }
+    Intent { owner, present, committed: false }
 }
 /// A single snapshot of the selected policy, before competing scripts are cancelled.
 #[derive(Default)]
@@ -285,12 +270,7 @@ pub(super) fn selected_owner_right_stick(
 
 /// Computes canonical button state, request freshness, route scope, and grab gates.
 pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
-    let OverlayFrame {
-        index,
-        config,
-        physical,
-        ..
-    } = *frame;
+    let OverlayFrame { index, config, physical, .. } = *frame;
     // Recreate the canonical policy view in this lock scope.
     // The earlier copy configures observation/menu state, but
     // is intentionally scoped to that mapper-state update.
@@ -319,25 +299,13 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
     let native_grab = state.combat.manual_context.is_some_and(|c| {
         kirby_assist_core::shared::controller::action_owner::native_grab_active(c.status)
     });
-    let auto_mash = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .map_or(config.controls.auto_mash, |menu| {
-            menu.auto_mash(config.controls.auto_mash)
-        });
+    let auto_mash = state.auto_mash_enabled(config.controls.auto_mash);
     let mash_stick = if fresh && auto_mash {
         state.delivery.mash_stick
     } else {
         None
     };
-    PollGate {
-        policy_buttons,
-        fresh,
-        manual_scope,
-        native_grab,
-        mash_stick,
-    }
+    PollGate { policy_buttons, fresh, manual_scope, native_grab, mash_stick }
 }
 
 /// Selects the owner and proposed input. Delivery feedback uses the final
@@ -347,30 +315,9 @@ pub(super) fn arbitrate_owner(
     gate: &PollGate,
     samples: &ToolSamples,
 ) -> Arbitration {
-    let PollGate {
-        fresh,
-        manual_scope,
-        native_grab,
-        mash_stick,
-        ..
-    } = *gate;
-    let ToolSamples {
-        manual_context,
-        posture: PostureSample {
-            output: posture, ..
-        },
-        damage:
-            DamageStickSample {
-                di_stick,
-                sdi_stick,
-                ..
-            },
-        ..
-    } = *samples;
-    // Single final authority for sticks/buttons. Preparation
-    // keeps ledge/roll timing ahead of every optional tool.
-    // A detected ledge visit reserves its response against
-    // general reads. Before acquisition they run normally.
+    let PollGate { fresh, manual_scope, native_grab, mash_stick, .. } = *gate;
+    let manual_context = samples.manual_context;
+    let DamageStickSample { di_stick, sdi_stick, .. } = samples.damage;
     let mut intents = mapper_action_intents(state, gate, samples);
     let handoff_status = manual_context.map_or(-1, |c| c.status);
     let handoff_situation = manual_context.map_or(
@@ -396,7 +343,7 @@ pub(super) fn arbitrate_owner(
     } else {
         Some(Rejection::Ownership)
     };
-    let mut proposal = owner_proposal(state, winner, posture);
+    let mut proposal = owner_proposal(state, winner, samples.posture.output);
     let mut selected = proposal.grounded_output(handoff_situation);
     let selected_right = selected_owner_right_stick(proposal.metadata, selected, handoff_situation);
     if !state
@@ -499,19 +446,11 @@ pub(super) fn winner_left_stick(
     arbitration: &Arbitration,
     samples: &ToolSamples,
 ) -> Option<[f32; 2]> {
-    let Arbitration {
-        winner, selected, ..
-    } = *arbitration;
-    let ToolSamples {
-        turbo_stick,
-        pivot_stick,
-        manual_walk_stick,
-        ..
-    } = *samples;
+    let Arbitration { winner, selected, .. } = *arbitration;
     match winner {
         Some(Owner::Safety) => selected.stick,
-        Some(Owner::Turbo) => turbo_stick.or(pivot_stick),
-        _ if kirby_assist_core::shared::controller::mode_rules::ModeRules::permits_walk(winner, selected) => manual_walk_stick,
+        Some(Owner::Turbo) => samples.turbo_stick.or(samples.pivot_stick),
+        _ if ModeRules::permits_walk(winner, selected) => samples.manual_walk_stick,
         _ => selected.stick,
     }
 }
@@ -531,7 +470,7 @@ mod tests {
                 status: status::WAIT, situation: situation::GROUND,
                 motion: 1, frame: 1., rate: 1., stopped: false, facing: 1.,
             }),
-            posture: PostureSample::default(),
+            posture: Default::default(),
             damage: DamageStickSample { di_stick: None, sdi_stick: None, damage_stick: None },
         }
     }
@@ -539,6 +478,31 @@ mod tests {
     fn gate() -> PollGate {
         PollGate { policy_buttons: 0, fresh: true, manual_scope: true,
             native_grab: false, mash_stick: None }
+    }
+
+    #[test]
+    fn a_blocked_dodge_never_becomes_a_punish_packet() {
+        use kirby_assist_core::policies::spot_dodge::{Context, Target};
+        let mut state = State::new();
+        let mut context = samples().manual_context.unwrap();
+        let own = Context {
+            object: 7, status: context.status, situation: context.situation, motion: 1,
+            frame: 4., rate: 1., stopped: false, can_spot_dodge: true,
+            position: [0.; 2], velocity: [0.; 2],
+        };
+        let grab = Target {
+            id: 2, status: status::CATCH, motion: 2, frame: 2., rate: 1.,
+            position: [10., 0.], velocity: [0.; 2], facing: -1., first: 6, last: 7,
+            reach: 12., forecast: Default::default(),
+        };
+        state.survival.spot_dodge.evaluate(|policy| policy.sample(true, own, [Some(grab)]));
+        assert_eq!(dodge_owner(&state, Some(context)), Some(Owner::GrabDodge));
+        assert_eq!(dodge_owner(&state, None), None);
+        context.stopped = true;
+        assert_eq!(dodge_owner(&state, Some(context)), None);
+        context.stopped = false;
+        context.situation = situation::AIR;
+        assert_eq!(dodge_owner(&state, Some(context)), None);
     }
 
     #[test]

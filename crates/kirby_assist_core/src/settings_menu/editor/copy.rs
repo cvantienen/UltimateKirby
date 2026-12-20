@@ -18,12 +18,13 @@ impl RecipeEditor {
         true
     }
     pub(super) fn paste_step(&mut self, key: (usize, usize), slot: usize, after: bool) -> bool {
-        let Some(steps) = self.step_clipboard.as_deref() else {
+        let Some(steps) = self.step_clipboard.take() else {
             self.last_edit = Some("Copy a step first".into());
             return false;
         };
-        let steps = steps.to_vec();
-        self.insert_steps(key, slot + usize::from(after), &steps)
+        let pasted = self.insert_steps(key, slot + usize::from(after), &steps);
+        self.step_clipboard = Some(steps);
+        pasted
     }
 
     fn insert_steps(&mut self, key: (usize, usize), at: usize, steps: &[(Action, u8)]) -> bool {
@@ -106,7 +107,6 @@ impl RecipeEditor {
     pub fn take_template_apply(&mut self) -> Option<usize> {
         self.template_apply.take()
     }
-    /// Applies the generic template.
     pub fn apply_generic_template(
         &mut self,
         destination: (usize, usize),
@@ -128,7 +128,6 @@ impl RecipeEditor {
     pub fn reject_copy(&mut self) {
         self.last_edit = Some("Source recipe is no longer available; nothing changed".into());
     }
-    /// Applies the template.
     pub fn apply_template(
         &mut self,
         destination: (usize, usize),

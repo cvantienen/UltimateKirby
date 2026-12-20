@@ -97,13 +97,13 @@ fn back_from_copy_returns_to_step_tools_and_then_the_editor() {
     let mut e = RecipeEditor::default();
     e.ensure(DST, recipe("input:a:0:0:4"));
     e.open_step_tools(DST).unwrap();
-    for _ in 0..COPY_RECIPE {
+    for _ in 0..Tool::CopyRecipe as usize {
         tap(&mut e, DST, DPAD_DOWN);
     }
     tap(&mut e, DST, MAPPER_A);
     assert!(matches!(e.modal, Some(Modal::Copy { .. })));
     tap(&mut e, DST, MAPPER_B);
-    assert!(matches!(e.modal, Some(Modal::Tools { item: COPY_RECIPE, .. })));
+    assert!(matches!(e.modal, Some(Modal::Tools { item, .. }) if Tool::ALL[item] == Tool::CopyRecipe));
     tap(&mut e, DST, MAPPER_B);
     assert!(!e.command_active());
 }
@@ -241,7 +241,7 @@ fn range_paste_is_one_undoable_edit_and_new_edits_invalidate_redo() {
     let source = recipe("wait:7,input:a:0:0:2,input:b:0:1:3");
     let dest = recipe("input:r:0:0:1");
     e.ensure(SRC, source);
-    assert!(!e.tool_available(SRC, "Duplicate step"));
+    assert!(!e.tool_available(SRC, Tool::Duplicate));
     assert_eq!(e.apply_tool(SRC, "Duplicate step"), None);
     assert_eq!(e.compiled(SRC), Some(source));
     e.copy_range(SRC, 1);

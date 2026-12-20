@@ -6,7 +6,6 @@
 //! Tune body offsets here, keep native queries in src/live.rs, and add geometry
 //! regression tests for each new case instead of embedding stage-specific fixes.
 // Ignore only numerical rest, not genuine slow tumble/contact motion.
-/// `APPROACH_EPSILON` is a configuration value used by the Smash runtime.
 const APPROACH_EPSILON: f32 = 0.0001;
 use crate::fighters::native_states::{situation as situation_kind, status as status_kind};
 
@@ -48,14 +47,12 @@ pub struct FloorMotionSample {
     pub rate: f32,
     pub vy: f32,
 }
-/// Runtime Smash data carried by `FloorMotionHistory`.
 #[derive(Clone, Copy, Default)]
 pub struct FloorMotionHistory {
     last: Option<FloorMotionSample>,
     acceleration: f32,
 }
 impl FloorMotionHistory {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             last: None,
@@ -117,15 +114,10 @@ pub fn tech_press_allowed(status: i32, air_escape_enabled: bool) -> bool {
 // same as the game's final decision to accept a shield input as a legal tech.
 /// Available `TechGate` choices for the Smash assistance menu.
 pub enum TechGate {
-    /// `OutsideTumble` option in the `TechGate` Smash policy state.
     OutsideTumble,
-    /// `NotAirborne` option in the `TechGate` Smash policy state.
     NotAirborne,
-    /// `PassiveDisabled` option in the `TechGate` Smash policy state.
     PassiveDisabled,
-    /// `Hitstop` option in the `TechGate` Smash policy state.
     Hitstop,
-    /// `Predict` option in the `TechGate` Smash policy state.
     Predict,
 }
 
@@ -182,7 +174,6 @@ pub fn tech_gate_with_floor(
 #[derive(Clone, Copy, Debug)]
 // Coordinates and displacement use game world units. [f32; 2] is a fixed
 // two-element float array: index 0 is x (right), index 1 is y (up).
-/// Runtime Smash data carried by `CollisionRay`.
 pub struct CollisionRay {
     pub origin: [f32; 2],
     pub delta: [f32; 2],
@@ -201,7 +192,6 @@ pub struct Body {
     pub ceiling_padding: f32,
 }
 impl Default for Body {
-    /// Returns the default value for this type.
     fn default() -> Self {
         Self::BASE
     }

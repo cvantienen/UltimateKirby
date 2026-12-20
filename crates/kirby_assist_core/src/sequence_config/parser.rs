@@ -4,26 +4,18 @@
 use super::*;
 #[path = "actions.rs"]
 mod actions;
-use crate::config::button_bindings::Activation;
-use crate::config::button_bindings::Builtin;
-use crate::config::button_bindings::Mode;
-use crate::config::button_bindings::ModeBinding;
-use crate::fighters::fighter_tuning::Tuning;
+use crate::config::button_bindings::{Activation, Builtin, Mode, ModeBinding};
+use crate::config::fighter::Tuning;
 use crate::policies::reaction_rules::Rule;
 use actions::parse_actions;
 pub use actions::validate_facing_blocks;
 use std::collections::BTreeMap;
 
-/// Available `SectionHeader` choices for the Smash assistance menu.
 #[derive(Clone, Copy)]
 enum SectionHeader<'a> {
-    /// `UniversalSettings` option in the `SectionHeader` Smash policy state.
     UniversalSettings,
-    /// `Template` option in the `SectionHeader` Smash policy state.
     Template { id: &'a str, countable: bool },
-    /// `Settings` option in the `SectionHeader` Smash policy state.
     Settings,
-    /// `Entry` option in the `SectionHeader` Smash policy state.
     Entry,
 }
 
@@ -35,14 +27,8 @@ fn classify_section_header(line: &str) -> Option<SectionHeader<'_>> {
     if line == "[universal.settings]" {
         return Some(SectionHeader::UniversalSettings);
     }
-    if let Some(id) = line
-        .strip_prefix("[template.")
-        .and_then(|value| value.strip_suffix(']'))
-    {
-        return Some(SectionHeader::Template {
-            id,
-            countable: !settings_header(line),
-        });
+    if let Some(id) = line.strip_prefix("[template.").and_then(|value| value.strip_suffix(']')) {
+        return Some(SectionHeader::Template { id, countable: !settings_header(line) });
     }
     if settings_header(line) {
         return Some(SectionHeader::Settings);
@@ -60,10 +46,7 @@ pub(super) fn strip_comment(line: &str) -> &str {
 fn count_sections(source: &str) -> Result<usize, String> {
     let mut templates = 0;
     let mut count = 0;
-    for header in source
-        .lines()
-        .filter_map(|line| classify_section_header(strip_comment(line)))
-    {
+    for header in source.lines().filter_map(|line| classify_section_header(strip_comment(line))) {
         match header {
             SectionHeader::Template { countable, .. } => {
                 templates += 1;
@@ -74,14 +57,10 @@ fn count_sections(source: &str) -> Result<usize, String> {
         }
     }
     if templates > MAX_TEMPLATES {
-        return Err(format!(
-            "at most {MAX_TEMPLATES} generic templates are allowed"
-        ));
+        return Err(format!("at most {MAX_TEMPLATES} generic templates are allowed"));
     }
     if count > MAX_ENTRIES {
-        return Err(format!(
-            "at most {MAX_ENTRIES} sequence sections are allowed"
-        ));
+        return Err(format!("at most {MAX_ENTRIES} sequence sections are allowed"));
     }
     Ok(count)
 }
@@ -91,86 +70,40 @@ fn count_sections(source: &str) -> Result<usize, String> {
 enum Body {
     /// Recipe keys for `Parser::current`; before any header there is none.
     Recipe,
-    /// `Universal` option in the `Body` Smash policy state.
     Universal,
-    /// `Tuning` option in the `Body` Smash policy state.
     Tuning(
         /// Carries the numeric tuning value in `Body`.
         i32,
     ),
 }
 
-/// Keys of a recipe section. Each may appear once per section.
-#[derive(Clone, Copy)]
-enum RecipeKey {
-    /// `Name` option in the `RecipeKey` Smash policy state.
-    Name,
-    /// `Builtin` option in the `RecipeKey` Smash policy state.
-    Builtin,
-    /// `Mode` option in the `RecipeKey` Smash policy state.
-    Mode,
-    /// `Activation` option in the `RecipeKey` Smash policy state.
-    Activation,
-    /// `GroundOnly` option in the `RecipeKey` Smash policy state.
-    GroundOnly,
-    /// `WhileHeld` option in the `RecipeKey` Smash policy state.
-    WhileHeld,
-    /// `Reaction` option in the `RecipeKey` Smash policy state.
-    Reaction,
-    /// `Actions` option in the `RecipeKey` Smash policy state.
-    Actions,
-    /// `Auto tilt directions` option in the `RecipeKey` Smash policy state.
-    /// `Default` option in the `RecipeKey` Smash policy state.
-    Default,
-    /// `StartDelay` option in the `RecipeKey` Smash policy state.
-    StartDelay,
-    /// `Timeout` option in the `RecipeKey` Smash policy state.
-    Timeout,
-    /// `SpatialTimeout` option in the `RecipeKey` Smash policy state.
-    SpatialTimeout,
-}
-
-impl RecipeKey {
-    /// Parses the supplied source into the module’s validated representation.
-    fn parse(key: &str) -> Option<Self> {
-        Some(match key {
-            "name" | "label" => Self::Name,
-            "builtin" => Self::Builtin,
-            "mode" => Self::Mode,
-            "activation" => Self::Activation,
-            "ground_only" => Self::GroundOnly,
-            "while_held" => Self::WhileHeld,
-            "reaction" => Self::Reaction,
-            "actions" => Self::Actions,
-            "default" => Self::Default,
-            "start_delay" => Self::StartDelay,
-            "timeout" => Self::Timeout,
-            "spatial_timeout" => Self::SpatialTimeout,
-            _ => return None,
-        })
+named_enum! {
+    /// Each key may appear once per section. Aliases share a duplicate check.
+    enum RecipeKey {
+        Name => "name" | "label",
+        Builtin => "builtin",
+        Mode => "mode",
+        Activation => "activation",
+        GroundOnly => "ground_only",
+        WhileHeld => "while_held",
+        Reaction => "reaction",
+        Actions => "actions",
+        Default => "default",
+        StartDelay => "start_delay",
+        Timeout => "timeout",
+        SpatialTimeout => "spatial_timeout",
     }
+}
+const _: () = assert!(RecipeKey::ALL.len() <= u16::BITS as usize);
 
-    /// Returns the display name associated with the value.
-    fn name(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Builtin => "builtin",
-            Self::Mode => "mode",
-            Self::Activation => "activation",
-            Self::GroundOnly => "ground_only",
-            Self::WhileHeld => "while_held",
-            Self::Reaction => "reaction",
-            Self::Actions => "actions",
-            Self::Default => "default",
-            Self::StartDelay => "start_delay",
-            Self::Timeout => "timeout",
-            Self::SpatialTimeout => "spatial_timeout",
-        }
+/// Recipe edits preserve the author's name and default selection.
+pub(super) fn playback_key(key: &str) -> Option<&'static str> {
+    match RecipeKey::from_token(key)? {
+        RecipeKey::Name | RecipeKey::Default => None,
+        property => Some(property.token()),
     }
 }
 
-/// Constructs the entry.
-/// Holds the new entry value.
 fn new_entry(fighter_kind: i32, fighter: String, slot: PresetSlot, choice: String) -> Entry {
     Entry {
         fighter_kind,
@@ -201,7 +134,6 @@ struct Parser {
 }
 
 impl Parser {
-    /// Constructs a new value with the type’s initial state.
     fn new(sections: usize) -> Result<Self, String> {
         // Entry embeds all 32 actions. Geometric Vec growth temporarily kept
         // both the old and new roster buffers alive during saves. Count headers
@@ -233,7 +165,9 @@ impl Parser {
     fn finish_section(&mut self) -> Result<(), String> {
         if let Body::Tuning(kind) = self.body {
             let settings = self.tuning.get_mut(&kind).expect("registered fighter settings");
-            for (value, fallback) in settings.0.iter_mut().zip(std::mem::take(&mut self.legacy_body).0) {
+            for (value, fallback) in
+                settings.0.iter_mut().zip(std::mem::take(&mut self.legacy_body).0)
+            {
                 *value = value.or(fallback);
             }
         }
@@ -267,15 +201,8 @@ impl Parser {
     }
 
     fn open_template(&mut self, id: &str, line_number: usize) -> Result<(), String> {
-        if !valid_id(id)
-            || self
-                .entries
-                .iter()
-                .any(|e| e.fighter_kind == -1 && e.choice == id)
-        {
-            return Err(format!(
-                "line {line_number}: invalid or duplicate template id {id}"
-            ));
+        if !valid_id(id) || self.entries.iter().any(|e| e.fighter_kind == -1 && e.choice == id) {
+            return Err(format!("line {line_number}: invalid or duplicate template id {id}"));
         }
         let entry = new_entry(-1, "template".into(), PresetSlot::X, id.into());
         self.begin_entry(entry, line_number);
@@ -302,11 +229,7 @@ impl Parser {
             .fighter_kind(&fighter)
             .ok_or_else(|| format!("line {line_number}: unknown fighter {fighter}"))?;
         if slot == "settings" && choice.is_empty() {
-            if self
-                .tuning
-                .insert(fighter_kind, Tuning::default())
-                .is_some()
-            {
+            if self.tuning.insert(fighter_kind, Tuning::default()).is_some() {
                 return Err(format!("line {line_number}: duplicate fighter settings"));
             }
             return Ok(Body::Tuning(fighter_kind));
@@ -370,25 +293,25 @@ impl Parser {
                 let result = if let Some(field) = Tuning::legacy_body_key(kind, key.trim()) {
                     self.legacy_body.set(field, value.trim())
                 } else {
-                    self.tuning.get_mut(&kind).expect("registered fighter settings")
+                    self.tuning
+                        .get_mut(&kind)
+                        .expect("registered fighter settings")
                         .set(key.trim(), value.trim())
                 };
                 result.map_err(|e| format!("line {line_number}: {e}"))
             }
             Body::Recipe => {
                 let Some((entry, _)) = self.current.as_mut() else {
-                    return Err(format!(
-                        "line {line_number}: name/actions must follow a section"
-                    ));
+                    return Err(format!("line {line_number}: name/actions must follow a section"));
                 };
-                let Some(key) = RecipeKey::parse(&key.trim().to_ascii_lowercase()) else {
+                let Some(key) = RecipeKey::from_token(&key.trim().to_ascii_lowercase()) else {
                     return Err(format!(
                         "line {line_number}: supported keys are name, actions, builtin, default, start_delay, timeout, spatial_timeout, while_held, ground_only and reaction"
                     ));
                 };
                 let bit = 1 << key as u16;
                 if self.seen & bit != 0 {
-                    return Err(format!("line {line_number}: duplicate {}", key.name()));
+                    return Err(format!("line {line_number}: duplicate {}", key.token()));
                 }
                 self.seen |= bit;
                 if literal && matches!(key, RecipeKey::Name) {
@@ -403,7 +326,6 @@ impl Parser {
         }
     }
 
-    /// Completes the active operation and records its final state.
     fn finish(mut self) -> Result<Catalog, String> {
         self.finish_section()?;
         self.identities = None;
@@ -417,17 +339,11 @@ impl Parser {
             }
             let id = std::mem::take(&mut entry.choice);
             let name = entry.name.take().unwrap_or_else(|| id.replace('_', " "));
-            templates.push(Template {
-                id,
-                name,
-                sequence: entry.sequence,
-            });
+            templates.push(Template { id, name, sequence: entry.sequence });
             false
         });
         if templates.len() > MAX_TEMPLATES {
-            return Err(format!(
-                "at most {MAX_TEMPLATES} generic templates are allowed"
-            ));
+            return Err(format!("at most {MAX_TEMPLATES} generic templates are allowed"));
         }
         Ok(Catalog {
             entries: self.entries,
@@ -438,7 +354,6 @@ impl Parser {
     }
 }
 
-/// Applies the recipe key.
 fn apply_recipe_key(
     entry: &mut Entry,
     key: RecipeKey,
@@ -457,10 +372,7 @@ fn apply_recipe_key(
         RecipeKey::Mode => {
             let mode = Mode::parse(&words_id(value))
                 .ok_or_else(|| format!("line {line_number}: unknown/unimplemented mode {value}"))?;
-            sequence.mode = Some(ModeBinding {
-                mode,
-                activation: Activation::Hold,
-            });
+            sequence.mode = Some(ModeBinding { mode, activation: Activation::Hold });
         }
         RecipeKey::Activation => {
             let Some(binding) = sequence.mode.as_mut() else {
@@ -469,11 +381,7 @@ fn apply_recipe_key(
             binding.activation = match value {
                 "hold" => Activation::Hold,
                 "toggle" => Activation::Toggle,
-                _ => {
-                    return Err(format!(
-                        "line {line_number}: activation must be hold or toggle"
-                    ))
-                }
+                _ => return Err(format!("line {line_number}: activation must be hold or toggle")),
             };
         }
         RecipeKey::GroundOnly => sequence.ground_only = parse_flag(key, value, line_number)?,
@@ -530,16 +438,13 @@ fn parse_flag(key: RecipeKey, value: &str, line_number: usize) -> Result<bool, S
     match value {
         "true" => Ok(true),
         "false" => Ok(false),
-        _ => Err(format!(
-            "line {line_number}: {} must be true or false",
-            key.name()
-        )),
+        _ => Err(format!("line {line_number}: {} must be true or false", key.token())),
     }
 }
 
 /// `start_delay` may be zero; the timeouts must be at least one frame.
 fn parse_frame_count(key: RecipeKey, value: &str, line_number: usize) -> Result<u16, String> {
-    let name = key.name();
+    let name = key.token();
     let frames: u16 = value
         .parse()
         .map_err(|_| format!("line {line_number}: {name} must be an integer frame count"))?;
@@ -577,19 +482,26 @@ impl Catalog {
         parser.finish()
     }
 
-    pub(super) fn recover_sections(
+    pub(crate) fn recover_sections(
         sections: Vec<(String, toml::Table)>,
     ) -> Result<(Self, Vec<String>), String> {
         let mut retained = Vec::new();
         let mut warnings = Vec::new();
         for (header, table) in sections {
             let line = format!("[{header}]");
-            if matches!(classify_section_header(&line), Some(SectionHeader::Entry | SectionHeader::Template { .. })) {
+            if matches!(
+                classify_section_header(&line),
+                Some(SectionHeader::Entry | SectionHeader::Template { .. })
+            ) {
                 let invalid_action = table.iter().find_map(|(key, value)| {
                     let key = key.to_ascii_lowercase();
                     let invalid = match key.as_str() {
-                        "actions" => value.as_str().is_none_or(|text| parse_actions(text, 0).is_err()),
-                        "builtin" => value.as_str().is_none_or(|text| Builtin::parse(text).is_none()),
+                        "actions" => {
+                            value.as_str().is_none_or(|text| parse_actions(text, 0).is_err())
+                        }
+                        "builtin" => {
+                            value.as_str().is_none_or(|text| Builtin::parse(text).is_none())
+                        }
                         _ => false,
                     };
                     invalid.then_some(key)
@@ -611,11 +523,9 @@ impl Catalog {
         Ok((Self::parse_sections(retained)?, warnings))
     }
 
-    pub(super) fn parse_sections(sections: Vec<(String, toml::Table)>) -> Result<Self, String> {
-        let headers = sections
-            .iter()
-            .map(|(header, _)| format!("[{header}]\n"))
-            .collect::<String>();
+    pub(crate) fn parse_sections(sections: Vec<(String, toml::Table)>) -> Result<Self, String> {
+        let headers =
+            sections.iter().map(|(header, _)| format!("[{header}]\n")).collect::<String>();
         let mut parser = Parser::new(count_sections(&headers)?)?;
         for (index, (header, table)) in sections.into_iter().enumerate() {
             let line = format!("[{header}]");
@@ -628,9 +538,9 @@ impl Catalog {
             for (key, value) in table {
                 let key = key.to_ascii_lowercase();
                 let known = match parser.body {
-                    Body::Recipe => RecipeKey::parse(&key).is_some(),
+                    Body::Recipe => RecipeKey::from_token(&key).is_some(),
                     Body::Tuning(_) => {
-                        use crate::fighters::fighter_tuning::{KEYS, RETIRED_KEYS};
+                        use crate::config::fighter::{KEYS, RETIRED_KEYS};
                         KEYS.contains(&key.as_str()) || RETIRED_KEYS.contains(&key.as_str())
                     }
                     Body::Universal => true,
@@ -645,24 +555,9 @@ impl Catalog {
                     }
                     continue;
                 }
-                if super::toml_format::string_property(&key) && !value.is_str() {
-                    return Err(format!("{header}.{key}: expected a TOML string"));
-                }
-                let text = match value {
-                    toml::Value::String(text) => text,
-                    toml::Value::Integer(number) => number.to_string(),
-                    toml::Value::Float(number) if number.is_finite() => number.to_string(),
-                    toml::Value::Boolean(flag) => flag.to_string(),
-                    _ => {
-                        return Err(format!(
-                            "{header}.{key}: expected a string, boolean, or finite number"
-                        ))
-                    }
-                };
+                let text = super::toml_format::property_text(&header, &key, value)?;
                 if matches!(parser.body, Body::Universal) && text.contains(['#', '\n', '\r']) {
-                    return Err(format!(
-                        "{header}.{key}: unsupported line/comment character"
-                    ));
+                    return Err(format!("{header}.{key}: unsupported line/comment character"));
                 }
                 // TOML tables are unordered; resolve the mode before its activation.
                 if matches!(parser.body, Body::Recipe) && key == "activation" {
@@ -697,14 +592,13 @@ impl Catalog {
             if let Some(event) = reaction.trigger.simple() {
                 if !simple_events.insert((entry.fighter_kind, event)) {
                     return Err(
-                        "Only one auto-react sequence per event per fighter is allowed".into(),
+                        "Only one auto-react sequence per event per fighter is allowed".into()
                     );
                 }
             }
 
-            let (choice_count, default_count) = rows
-                .entry((entry.fighter_kind, entry.slot as usize))
-                .or_default();
+            let (choice_count, default_count) =
+                rows.entry((entry.fighter_kind, entry.slot as usize)).or_default();
             if *choice_count == 0 {
                 profiles
                     .profile(entry.fighter_kind)
@@ -746,7 +640,6 @@ impl Catalog {
         self.entries.len()
     }
 
-    /// Checks whether empty.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -768,16 +661,13 @@ fn validate_universal_settings(settings: &str) -> Result<(), String> {
 }
 
 // Policy sections contain no 32-action Entry; do not reserve recipe storage for them.
-/// Checks whether settings header.
 fn settings_header(line: &str) -> bool {
     let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
         return false;
     };
     let mut parts = header.split('.');
     parts.next().is_some()
-        && parts
-            .next()
-            .is_some_and(|s| s.trim().eq_ignore_ascii_case("settings"))
+        && parts.next().is_some_and(|s| s.trim().eq_ignore_ascii_case("settings"))
         && parts.next().is_none()
 }
 
@@ -800,9 +690,7 @@ fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
         || sequence.ground_only;
     if let Some(binding) = sequence.mode {
         if !entry.slot.is_button() || !binding.mode.supports(entry.fighter_kind) {
-            return Err(format!(
-                "line {line}: mode is unavailable for this fighter/button row"
-            ));
+            return Err(format!("line {line}: mode is unavailable for this fighter/button row"));
         }
         if has_recipe_conditions {
             return Err(format!(
@@ -835,16 +723,13 @@ fn finish_entry(
     if let Some((entry, line)) = current.take() {
         check_entry(&entry, line)?;
         if entries.len() >= MAX_ENTRIES {
-            return Err(format!(
-                "at most {MAX_ENTRIES} sequence sections are allowed"
-            ));
+            return Err(format!("at most {MAX_ENTRIES} sequence sections are allowed"));
         }
         entries.push(entry);
     }
     Ok(())
 }
 
-/// Gets the words id result.
 pub(super) fn words_id(value: &str) -> String {
     let mut result = String::new();
     for word in value.split_whitespace() {
@@ -852,56 +737,20 @@ pub(super) fn words_id(value: &str) -> String {
             result.push('_');
         }
         for character in word.chars() {
-            result.push(if character == '-' {
-                '_'
-            } else {
-                character.to_ascii_lowercase()
-            });
+            result.push(if character == '-' { '_' } else { character.to_ascii_lowercase() });
         }
     }
     result
 }
 
-/// Parses the slot.
 pub(super) fn parse_slot(value: &str) -> Option<PresetSlot> {
-    Some(match value.to_ascii_lowercase().as_str() {
-        "neutral" | "neutral_getup" => PresetSlot::Neutral,
-        "jump" | "jump_getup" => PresetSlot::Jump,
-        "roll" | "roll_getup" => PresetSlot::Roll,
-        "attack" | "getup_attack" => PresetSlot::Attack,
-        "drop" | "ledge_drop" => PresetSlot::Drop,
-        "x" | "button_x" | "button-x" => PresetSlot::X,
-        "y" | "button_y" | "button-y" => PresetSlot::Y,
-        "dpad_up" => PresetSlot::DpadUp,
-        "dpad_down" => PresetSlot::DpadDown,
-        "dpad_left" => PresetSlot::DpadLeft,
-        "dpad_right" => PresetSlot::DpadRight,
-        "l3" => PresetSlot::L3,
-        "r3" => PresetSlot::R3,
-        _ => return None,
-    })
+    PresetSlot::from_token(&value.to_ascii_lowercase())
 }
 
-/// Gets the slot name result.
 pub(super) fn slot_name(slot: PresetSlot) -> &'static str {
-    match slot {
-        PresetSlot::Neutral => "neutral",
-        PresetSlot::Jump => "jump",
-        PresetSlot::Roll => "roll",
-        PresetSlot::Attack => "attack",
-        PresetSlot::Drop => "drop",
-        PresetSlot::X => "x",
-        PresetSlot::Y => "y",
-        PresetSlot::DpadUp => "dpad_up",
-        PresetSlot::DpadDown => "dpad_down",
-        PresetSlot::DpadLeft => "dpad_left",
-        PresetSlot::DpadRight => "dpad_right",
-        PresetSlot::L3 => "l3",
-        PresetSlot::R3 => "r3",
-    }
+    slot.token()
 }
 
-/// Checks whether valid id.
 pub(super) fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 48

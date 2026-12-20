@@ -5,10 +5,6 @@ macro_rules! native_menu {
 // saved names: no fighter status, motion or fighter data.
 // Strings are rebuilt only when a selection/row changes. ImGui still draws the
 // cached panel each render frame, as an immediate-mode GUI normally does.
-// Technical: Builds the static saved-configuration selector snapshot without
-// expanding the selected fighter's runtime menu.
-// Plain English: This module displays saved choices while keeping unused fighter
-// data compact.
 use super::save;
 use imgui_api::bindings::*;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;

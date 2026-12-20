@@ -34,7 +34,9 @@ impl MenuSelection {
             actions.push("Copy sequence");
             if self.clipboard.is_some() { actions.push("Paste sequence"); }
             if editor.edited(key) { actions.push("Revert steps"); }
-            actions.extend(editor::TOOLS.iter().copied().filter(|tool| editor.tool_available(key, tool)));
+            actions.extend(editor::Tool::ALL.into_iter()
+                .filter(|&tool| editor.tool_available(key, tool))
+                .map(editor::Tool::token));
             if self.assist_rule_page() {
                 actions.extend(["Rename rule", "Delete rule"]);
             } else {
@@ -80,7 +82,7 @@ impl MenuSelection {
         }
         if self.tuning_page {
             actions.push("Save fighter settings");
-            if self.tuning_row < crate::fighters::fighter_tuning::COUNT { actions.push("Restore selected setting"); }
+            if self.tuning_row < crate::config::fighter::COUNT { actions.push("Restore selected setting"); }
         } else if self.editing_allowed() && !self.appearance_page() && !self.battle_logs_page() {
             if self.row.slot().is_some() {
                 actions.push("Edit sequence");
@@ -232,7 +234,7 @@ impl MenuSelection {
                 return Some(s.consume(MAPPER_L));
             }
         } else if select {
-            if self.tuning_page && self.tuning_row >= crate::fighters::fighter_tuning::COUNT {
+            if self.tuning_page && self.tuning_row >= crate::config::fighter::COUNT {
                 self.toggle_tuning_section();
             } else if self.appearance_page() && self.appearance_row >= 12 {
                 self.apply_appearance_action();

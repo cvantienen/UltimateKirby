@@ -13,7 +13,7 @@ use adjustments::direction;
 use adjustments::{adjust_field, direction_mut, frames, frames_mut, scalar};
 #[path = "editor/commands.rs"]
 mod commands;
-pub(super) use commands::TOOLS;
+pub(super) use commands::Tool;
 #[path = "editor/presentation.rs"]
 mod presentation;
 pub use presentation::Field as RecipeField;
@@ -21,15 +21,9 @@ use presentation::{field_slot, field_value, fields, recipe_panel, Field};
 #[cfg(test)]
 use presentation::{schedule_summary, scheduled_frames};
 
-/// Builds the lookup key for the observed state.
-/// Creates the key used to find this state.
+/// Relative controller input for the action picker.
 const fn key(buttons: u32, x: f32, y: f32, frames: u8) -> Action {
-    Action::Input {
-        buttons,
-        stick: [x, y],
-        frames,
-        relative: true,
-    }
+    Action::Input { buttons, stick: [x, y], frames, relative: true }
 }
 /// Host workbench picker uses exactly the actions offered by the in-game editor.
 pub fn action_presets() -> impl Iterator<Item = (&'static str, &'static str, Action)> {
@@ -39,11 +33,7 @@ pub fn action_presets() -> impl Iterator<Item = (&'static str, &'static str, Act
 }
 
 const fn check(condition: Condition, value: f32) -> Action {
-    Action::Check {
-        condition,
-        value,
-        wait: 0,
-    }
+    Action::Check { condition, value, wait: 0 }
 }
 const PRESETS: &[(&str, Action)] = &[
     ("Empty", Action::Empty),
@@ -74,95 +64,31 @@ const PRESETS: &[(&str, Action)] = &[
     ("Roll backward", key(MAPPER_ZR, -1., 0., 4)),
     ("Spot dodge", key(MAPPER_ZR, 0., -1., 4)),
     ("Face direction", Action::Face(D::Opponent)),
-    (
-        "Walk to opponent",
-        Action::Approach {
-            airborne: false,
-            strength: 0.8,
-            frames: 30,
-            gap: 10.,
-        },
-    ),
-    (
-        "Air approach",
-        Action::Approach {
-            airborne: true,
-            strength: 0.5,
-            frames: 12,
-            gap: 3.,
-        },
-    ),
+    ("Walk to opponent", Action::Approach { airborne: false, strength: 0.8, frames: 30, gap: 10. }),
+    ("Air approach", Action::Approach { airborne: true, strength: 0.5, frames: 12, gap: 3. }),
     (
         "Walk distance",
-        Action::Walk {
-            direction: D::Opponent,
-            units: 8.,
-            strength: 0.5,
-            min_gap: None,
-        },
+        Action::Walk { direction: D::Opponent, units: 8., strength: 0.5, min_gap: None },
     ),
-    (
-        "Run distance",
-        Action::Run {
-            direction: D::Opponent,
-            units: 8.,
-        },
-    ),
-    (
-        "Drift",
-        Action::Drift {
-            direction: D::Opponent,
-            strength: 0.25,
-            frames: 20,
-        },
-    ),
+    ("Run distance", Action::Run { direction: D::Opponent, units: 8. }),
+    ("Drift", Action::Drift { direction: D::Opponent, strength: 0.25, frames: 20 }),
     ("Wait for shield hit", Action::ShieldUntilBlock(90)),
-    (
-        "Check fighter grab reach",
-        Action::Range(RangeCheck::FighterGrabRange),
-    ),
-    (
-        "Check fighter grab reach instantly",
-        Action::Range(RangeCheck::FighterGrabRangeInstant),
-    ),
-    (
-        "C-stick",
-        Action::CStick {
-            stick: [1., 0.],
-            frames: 4,
-        },
-    ),
+    ("Check fighter grab reach", Action::Range(RangeCheck::FighterGrabRange)),
+    ("Check fighter grab reach instantly", Action::Range(RangeCheck::FighterGrabRangeInstant)),
+    ("C-stick", Action::CStick { stick: [1., 0.], frames: 4 }),
     ("Check: I am grounded", check(Condition::SelfGrounded, 0.)),
     ("Check: I am airborne", check(Condition::SelfAirborne, 0.)),
     ("Check: enemy grounded", check(Condition::EnemyGrounded, 0.)),
     ("Check: enemy airborne", check(Condition::EnemyAirborne, 0.)),
-    (
-        "Check: enemy shielding",
-        check(Condition::EnemyShielding, 0.),
-    ),
-    (
-        "Check: enemy not shielding",
-        check(Condition::EnemyNotShielding, 0.),
-    ),
+    ("Check: enemy shielding", check(Condition::EnemyShielding, 0.)),
+    ("Check: enemy not shielding", check(Condition::EnemyNotShielding, 0.)),
     ("Check: enemy in front", check(Condition::EnemyInFront, 0.)),
     ("Check: enemy behind", check(Condition::EnemyBehind, 0.)),
-    (
-        "Check: enemy X distance within",
-        check(Condition::EnemyWithin, 10.),
-    ),
-    (
-        "Check: enemy X distance outside",
-        check(Condition::EnemyOutside, 10.),
-    ),
+    ("Check: enemy X distance within", check(Condition::EnemyWithin, 10.)),
+    ("Check: enemy X distance outside", check(Condition::EnemyOutside, 10.)),
     (
         "Repeated taps",
-        Action::Tap {
-            buttons: MAPPER_A,
-            stick: [0., 0.],
-            hold: 1,
-            gap: 11,
-            frames: 120,
-        },
+        Action::Tap { buttons: MAPPER_A, stick: [0., 0.], hold: 1, gap: 11, frames: 120 },
     ),
     (
         "Controller input",
@@ -177,34 +103,15 @@ const PRESETS: &[(&str, Action)] = &[
     ),
     ("If facing ledge", Action::IfFacingLedge { away: false }),
     ("If back to ledge", Action::IfFacingLedge { away: true }),
-    (
-        "If facing opponent",
-        Action::IfFacingOpponent { away: false },
-    ),
-    (
-        "If back to opponent",
-        Action::IfFacingOpponent { away: true },
-    ),
+    ("If facing opponent", Action::IfFacingOpponent { away: false }),
+    ("If back to opponent", Action::IfFacingOpponent { away: true }),
     ("Otherwise (facing block)", Action::ElseFacing),
     (
         "Run to ledge offset",
-        Action::LedgePosition {
-            offset: 12.,
-            strength: 1.,
-            tolerance: 1.,
-            brake: 6.,
-            frames: 180,
-        },
+        Action::LedgePosition { offset: 12., strength: 1., tolerance: 1., brake: 6., frames: 180 },
     ),
     ("End facing block", Action::EndFacing),
-    (
-        "Chase only if outside range",
-        Action::Chase {
-            gap: 30.,
-            strength: 1.,
-            frames: 14,
-        },
-    ),
+    ("Chase only if outside range", Action::Chase { gap: 30., strength: 1., frames: 14 }),
 ];
 const TAP_BUTTONS: &[(u32, [f32; 2], &str)] = &[
     (MAPPER_A, [0., 0.], "A"),
@@ -227,32 +134,21 @@ const DIRECTIONS: [D; 8] = [
     D::AwayFromLedge,
 ];
 
-/// Gets preset kind if it is available.
 fn preset_kind(action: Action) -> Option<usize> {
     // Keep an edited action in its preset so users can keep editing its fields.
     PRESETS
         .iter()
         .position(|(_, preset)| *preset == action)
-        .or_else(|| {
-            PRESETS
-                .iter()
-                .position(|(_, preset)| same_preset_shape(action, *preset))
-        })
+        .or_else(|| PRESETS.iter().position(|(_, preset)| same_preset_shape(action, *preset)))
 }
 
-/// Checks whether same preset shape.
 fn same_preset_shape(action: Action, preset: Action) -> bool {
     if std::mem::discriminant(&action) != std::mem::discriminant(&preset) {
         return false;
     }
     match (action, preset) {
         (
-            Action::Input {
-                buttons,
-                stick,
-                relative,
-                frames,
-            },
+            Action::Input { buttons, stick, relative, frames },
             Action::Input {
                 buttons: preset_buttons,
                 stick: preset_stick,
@@ -266,26 +162,18 @@ fn same_preset_shape(action: Action, preset: Action) -> bool {
                 && (buttons != MAPPER_X || frames == preset_frames)
         }
         (
-            Action::Approach {
-                airborne: action_airborne,
-                ..
-            },
-            Action::Approach {
-                airborne: preset_airborne,
-                ..
-            },
+            Action::Approach { airborne: action_airborne, .. },
+            Action::Approach { airborne: preset_airborne, .. },
         ) => action_airborne == preset_airborne,
         (
-            Action::Check {
-                condition: action_condition,
-                ..
-            },
-            Action::Check {
-                condition: preset_condition,
-                ..
-            },
-        ) => action_condition == preset_condition
-            || action_condition.distance_choices().is_some_and(|choices| choices.contains(&preset_condition)),
+            Action::Check { condition: action_condition, .. },
+            Action::Check { condition: preset_condition, .. },
+        ) => {
+            action_condition == preset_condition
+                || action_condition
+                    .distance_choices()
+                    .is_some_and(|choices| choices.contains(&preset_condition))
+        }
         (
             Action::IfFacingLedge { away: action_away },
             Action::IfFacingLedge { away: preset_away },
@@ -316,7 +204,6 @@ struct Recipe {
     modified: bool,
 }
 impl Recipe {
-    /// Constructs a new value with the type’s initial state.
     fn new(mut sequence: Sequence) -> Self {
         sequence.len = sequence.len.min(MAX_ACTIONS as u8);
         // Folding waits across a branch marker can move a branch-local pause
@@ -395,11 +282,8 @@ impl Recipe {
     /// Picker index for an action: its preset, else its (deduplicated) saved-input entry.
     fn kind_for(&mut self, action: Action) -> usize {
         preset_kind(action).unwrap_or_else(|| {
-            let index = self
-                .imported
-                .iter()
-                .position(|saved| *saved == action)
-                .unwrap_or_else(|| {
+            let index =
+                self.imported.iter().position(|saved| *saved == action).unwrap_or_else(|| {
                     self.imported.push(action);
                     self.imported.len() - 1
                 });
@@ -412,13 +296,8 @@ impl Recipe {
             None => self.imported[kind - PRESETS.len()],
         }
     }
-    /// Advances the state machine by one step.
     fn step(&self, slot: usize) -> (Action, u8, usize) {
-        (
-            self.sequence.actions[slot],
-            self.before[slot],
-            self.kinds[slot],
-        )
+        (self.sequence.actions[slot], self.before[slot], self.kinds[slot])
     }
     fn changed_steps(&self, next: &Self) -> u32 {
         (0..usize::from(next.sequence.len))
@@ -462,11 +341,8 @@ impl Recipe {
         self.sequence.len = len.saturating_sub(1).max(1) as u8;
     }
     fn compile(&self) -> Option<Sequence> {
-        let mut result = Sequence {
-            len: 0,
-            actions: [Action::Empty; MAX_ACTIONS],
-            ..self.sequence
-        };
+        let mut result =
+            Sequence { len: 0, actions: [Action::Empty; MAX_ACTIONS], ..self.sequence };
         for (i, action) in self.sequence.actions().iter().enumerate() {
             let delay = (self.before[i] > 0).then_some(Action::Wait(self.before[i]));
             let step = (*action != Action::Empty).then_some(*action);
@@ -504,11 +380,8 @@ fn action_name(r: &Recipe, i: usize) -> String {
     let action = r.sequence.actions[i];
     if let Action::Check { condition, .. } = action {
         if condition.has_distance() {
-            let comparison = if condition.is_max_distance() {
-                "within (<=)"
-            } else {
-                "at least (>=)"
-            };
+            let comparison =
+                if condition.is_max_distance() { "within (<=)" } else { "at least (>=)" };
             return format!("Check: enemy {} distance {comparison}", distance_measure(condition));
         }
     }
@@ -527,8 +400,6 @@ const INPUT_BUTTONS: &[(u32, &str)] = &[
     (MAPPER_ZL, "ZL"),
     (MAPPER_ZR, "ZR"),
 ];
-/// Returns mutable access to the buttons value.
-/// Provides mutable access to buttons.
 fn buttons_mut(a: &mut Action) -> Option<&mut u32> {
     match a {
         Action::Input { buttons, .. }
@@ -537,7 +408,6 @@ fn buttons_mut(a: &mut Action) -> Option<&mut u32> {
         _ => None,
     }
 }
-/// Gets input buttons if it is available.
 fn input_buttons(mut a: Action) -> Option<u32> {
     buttons_mut(&mut a).map(|buttons| *buttons)
 }
@@ -566,14 +436,9 @@ fn buttons_text(mask: u32, none: &str) -> String {
         text
     }
 }
-/// Gets the input reference result.
 fn input_reference(a: Action, right: bool) -> IR {
     match a {
-        Action::Controller {
-            reference,
-            cstick_reference,
-            ..
-        } => {
+        Action::Controller { reference, cstick_reference, .. } => {
             if right {
                 cstick_reference
             } else {
@@ -588,28 +453,15 @@ fn input_reference(a: Action, right: bool) -> IR {
 /// Sets the input reference.
 fn set_input_reference(a: &mut Action, r: IR, right: bool) {
     match a {
-        Action::Controller {
-            reference,
-            cstick_reference,
-            ..
-        } => {
+        Action::Controller { reference, cstick_reference, .. } => {
             if right {
                 *cstick_reference = r
             } else {
                 *reference = r
             }
         }
-        Action::Input {
-            buttons,
-            stick,
-            frames,
-            ..
-        }
-        | Action::OpponentInput {
-            buttons,
-            stick,
-            frames,
-        } => {
+        Action::Input { buttons, stick, frames, .. }
+        | Action::OpponentInput { buttons, stick, frames } => {
             *a = if r == IR::Opponent {
                 Action::OpponentInput {
                     buttons: *buttons,
@@ -628,7 +480,6 @@ fn set_input_reference(a: &mut Action, r: IR, right: bool) {
         _ => {}
     }
 }
-/// Gets the describe input result.
 fn describe_input(buttons: u32, stick: [f32; 2], reference: &str, frames: u8) -> String {
     let mut text = format!(
         "{} | X:{:.0}% Y:{:.0}% ({reference}) | ",
@@ -643,7 +494,6 @@ fn describe_input(buttons: u32, stick: [f32; 2], reference: &str, frames: u8) ->
     }
     text
 }
-/// Gets the describe action result.
 fn describe_action(action: Action) -> String {
     match action {
         Action::Controller {
@@ -741,33 +591,26 @@ impl RecipeEditor {
 
     pub fn preview_timing(sequence: Sequence) -> Vec<(u32, bool)> {
         let mut segments = vec![(u32::from(sequence.start_delay), false)];
-        segments.extend(
-            sequence
-                .actions()
-                .iter()
-                .filter(|action| **action != Action::Empty)
-                .map(|action| {
-                    let frames = presentation::scheduled_frames(*action);
-                    let conditional = matches!(
-                        action,
-                        Action::IfFacingLedge { .. }
-                            | Action::IfFacingOpponent { .. }
-                            | Action::ElseFacing
-                            | Action::EndFacing
-                    );
-                    (frames.unwrap_or(0), frames.is_none() || conditional)
-                }),
-        );
+        segments.extend(sequence.actions().iter().filter(|action| **action != Action::Empty).map(
+            |action| {
+                let frames = presentation::scheduled_frames(*action);
+                let conditional = matches!(
+                    action,
+                    Action::IfFacingLedge { .. }
+                        | Action::IfFacingOpponent { .. }
+                        | Action::ElseFacing
+                        | Action::EndFacing
+                );
+                (frames.unwrap_or(0), frames.is_none() || conditional)
+            },
+        ));
         segments
     }
     pub fn has(&self, key: (usize, usize)) -> bool {
         self.recipes.contains_key(&key)
     }
     pub fn custom() -> Sequence {
-        Sequence {
-            len: 6,
-            ..Sequence::default()
-        }
+        Sequence { len: 6, ..Sequence::default() }
     }
     pub fn ensure(&mut self, key: (usize, usize), source: Sequence) {
         self.close_commands();
@@ -793,7 +636,6 @@ impl RecipeEditor {
     pub fn edited(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|r| r.modified)
     }
-    /// Marks the saved.
     pub fn mark_saved(&mut self, key: (usize, usize)) {
         if let Some(r) = self.recipes.get_mut(&key) {
             r.modified = false;
@@ -815,7 +657,6 @@ impl RecipeEditor {
         self.recipes
             .retain(|key, recipe| retain(*key, recipe.compile(), recipe.modified));
     }
-    /// Checks whether empty.
     pub fn is_empty(&self) -> bool {
         self.recipes.is_empty()
     }
@@ -838,11 +679,14 @@ impl RecipeEditor {
     }
 
     pub(super) fn settings_focused(&self, key: (usize, usize)) -> bool {
-        !self.compact_steps && self.focused_field(key).is_some_and(|field| field_slot(field).is_none())
+        !self.compact_steps
+            && self.focused_field(key).is_some_and(|field| field_slot(field).is_none())
     }
 
     pub(super) fn can_jump_step(&self, key: (usize, usize), forward: bool) -> bool {
-        let Some(recipe) = self.recipes.get(&key) else { return false; };
+        let Some(recipe) = self.recipes.get(&key) else {
+            return false;
+        };
         match self.focused_field(key).and_then(field_slot) {
             None => true,
             Some(slot) if forward => slot + 1 < usize::from(recipe.sequence.len),
@@ -861,7 +705,15 @@ impl RecipeEditor {
     pub fn focus_settings(&mut self, key: (usize, usize)) {
         self.compact_steps = false;
         if let Some(r) = self.recipes.get(&key) {
-            self.cursor = fields(r).iter().position(|f| matches!(f, Field::WhileHeld | Field::GroundOnly | Field::Reaction(_) | Field::Timeout)).unwrap_or(0);
+            self.cursor = fields(r)
+                .iter()
+                .position(|f| {
+                    matches!(
+                        f,
+                        Field::WhileHeld | Field::GroundOnly | Field::Reaction(_) | Field::Timeout
+                    )
+                })
+                .unwrap_or(0);
         }
     }
     pub fn navigate(&mut self, key: (usize, usize), down: bool) {
@@ -911,7 +763,9 @@ impl RecipeEditor {
         let previous = std::mem::replace(current, next);
         self.range_start = None;
         self.redo.retain(|u| u.0 != key);
-        if self.undo.len() == 16 { self.undo.pop_front(); }
+        if self.undo.len() == 16 {
+            self.undo.pop_front();
+        }
         self.undo.push_back(Box::new((key, previous)));
         true
     }
@@ -937,12 +791,7 @@ impl RecipeEditor {
         if let Some(slot) = field_slot(f) {
             let _ = write!(summary, "slot {}: ", slot + 1);
         }
-        let _ = write!(
-            summary,
-            "{} -> {}",
-            field_value(current, f),
-            field_value(&next, f)
-        );
+        let _ = write!(summary, "{} -> {}", field_value(current, f), field_value(&next, f));
         if !self.commit_edit(key, next) {
             return false;
         }
@@ -958,8 +807,6 @@ impl RecipeEditor {
         }
         self.fields_panel(key, editing)
     }
-
-
 }
 
 #[cfg(test)]

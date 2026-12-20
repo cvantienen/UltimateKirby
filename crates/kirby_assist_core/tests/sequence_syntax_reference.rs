@@ -94,29 +94,12 @@ fn action_aliases_directions_buttons_and_conditions_from_the_parser_are_covered(
         }
     }
     assert!(checked > 70);
-    let source = include_str!("../src/sequence_config.rs");
-    let condition_source = source
-        .split("impl Condition {")
-        .nth(1)
-        .unwrap()
-        .split("pub fn from_token")
-        .next()
-        .unwrap();
-    for token in condition_source
-        .lines()
-        .filter(|line| line.contains("=>"))
-        .filter_map(|line| line.split('"').nth(1))
-    {
-        assert!(has_word(token), "missing condition: {token}");
+    use kirby_assist_core::sequence_config::{Condition, Direction};
+    for condition in Condition::ALL {
+        assert!(has_word(condition.token()), "missing condition: {condition:?}");
+        assert_eq!(Condition::from_token(condition.token()), Some(condition));
     }
-    let direction_source = source
-        .split("impl Direction {")
-        .nth(1)
-        .unwrap()
-        .split("];")
-        .next()
-        .unwrap();
-    let directions: Vec<_> = direction_source.split('"').skip(1).step_by(2).collect();
+    let directions: Vec<_> = Direction::ALL.into_iter().flat_map(Direction::spellings).collect();
     assert!(directions.len() >= 20);
     for token in directions {
         assert!(has_word(token), "missing direction alias: {token}");
@@ -174,57 +157,34 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
 
 #[test]
 fn all_recognized_universal_keys_are_documented() {
-    let source = include_str!("../src/shared/input/live_input.rs");
-    let source = source
-        .split("match key {")
-        .nth(1)
-        .unwrap()
-        .split("_ => return Err(setting.invalid())")
-        .next()
-        .unwrap();
-    let mut checked = 0;
-    for line in source.lines().filter(|line| {
-        let line = line.trim_start();
-        (line.starts_with('"') || line.starts_with("| \""))
-            && line.contains("=>")
-            && !line.contains("=> return Err")
-    }) {
-        for key in line
-            .split("=>")
-            .next()
-            .unwrap()
-            .split('"')
-            .skip(1)
-            .step_by(2)
-        {
-            let value = match key {
-                "control_layout" => "default",
-                "auto_di_mode" => "survival",
-                "auto_turn_tilts" => "none",
-                "ledge_grab_button" => "R",
-                "player_index" | "npad_id" | "sequence_input_delay_frames" => "0",
-                "battle_log_max_mib" => "8",
-                "battle_log_detail_stride" | "diagnostic_collision_stride" => "60",
-                "tech_cooldown_frames" => "40",
-                "tech_lookahead_frames" => "3",
-                "auto_di_survival_speed" => "3",
-                "auto_walk_ledge_percent" | "auto_walk_spacing_percent" => "35",
-                "turbo_walk_strength" => "0.35",
-                "ledge_stand_distance" => "8",
-                _ => "false",
-            };
-            let value = if matches!(key, "control_layout" | "auto_di_mode" | "auto_turn_tilts" | "ledge_grab_button") {
-                format!("\"{value}\"")
-            } else {
-                value.to_owned()
-            };
-            let input = format!("[settings]\n{key}={value}\n");
-            validate_toml(&input);
-            assert!(has_word(key), "missing accepted universal key: {key}");
-            checked += 1;
-        }
+    use kirby_assist_core::config::universal::LiveConfig;
+    assert!(!LiveConfig::KEYS.is_empty());
+    for &key in LiveConfig::KEYS {
+        let value = match key {
+            "control_layout" => "default",
+            "auto_di_mode" => "survival",
+            "auto_turn_tilts" => "none",
+            "ledge_grab_button" => "R",
+            "player_index" | "sequence_input_delay_frames" => "0",
+            "battle_log_max_mib" => "8",
+            "battle_log_detail_stride" | "diagnostic_collision_stride" => "60",
+            "tech_cooldown_frames" => "40",
+            "tech_lookahead_frames" => "3",
+            "auto_di_survival_speed" => "3",
+            "auto_walk_ledge_percent" | "auto_walk_spacing_percent" => "35",
+            "turbo_walk_strength" => "0.35",
+            "ledge_stand_distance" => "8",
+            _ => "false",
+        };
+        let value = if matches!(key, "control_layout" | "auto_di_mode" | "auto_turn_tilts" | "ledge_grab_button") {
+            format!("\"{value}\"")
+        } else {
+            value.to_owned()
+        };
+        let input = format!("[settings]\n{key}={value}\n");
+        validate_toml(&input);
+        assert!(has_word(key), "missing accepted universal key: {key}");
     }
-    assert!(checked > 0, "no universal parser keys checked");
 }
 
 #[test]

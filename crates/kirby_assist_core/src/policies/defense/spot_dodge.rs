@@ -1,11 +1,13 @@
 //! Ordinary grab defense uses live contact when available and forecasts startup from move data.
-use crate::fighters::fighter_tuning;
+use crate::config::fighter as fighter_tuning;
+use crate::fighters::native_states::{self as states, situation};
+use crate::policies::move_input::{self, DeliveryBudget};
+use crate::policies::reaction_rules::{forget_ended, retain_missing, Track, Tracks};
 use crate::shared::native_input::MAPPER_ZR;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::motion_elapsed;
 // This is a contact forecast horizon, not dodge startup or intangibility data.
 // A late/active grab can request defense, but input delivery cannot guarantee escape.
-/// `LOOKAHEAD` is a configuration value used by the Smash runtime.
 pub const LOOKAHEAD: f32 = 6.0;
 
 /// The configured forecast includes the player's startup allowance.
@@ -13,17 +15,19 @@ pub const LOOKAHEAD: f32 = 6.0;
 pub fn delivery_lookahead(frames: f32, delay: u8) -> f32 {
     // Never turn NaN into the maximum horizon via f32::min, or let
     // controller delay make an invalid configuration look valid.
-    if !valid_lookahead(frames) { return frames; }
+    if !valid_lookahead(frames) {
+        return frames;
+    }
     (frames + f32::from(delay)).min(fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES)
 }
 
 fn valid_lookahead(frames: f32) -> bool {
     (fighter_tuning::MIN_GRAB_DODGE_LOOKAHEAD_FRAMES
-        ..=fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES).contains(&frames)
+        ..=fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES)
+        .contains(&frames)
 }
 
-pub const ESCAPE: i32 = crate::fighters::native_states::ESCAPE;
-/// Runtime Smash data carried by `Context`.
+pub const ESCAPE: i32 = states::ESCAPE;
 #[derive(Clone, Copy)]
 pub struct Context {
     pub object: u32,
@@ -45,7 +49,7 @@ pub struct Context {
 }
 /// A Down + Guard report queued during jumpsquat can become an air dodge.
 pub fn ground_status(status: i32) -> bool {
-    status != crate::fighters::native_states::status::JUMP_SQUAT
+    status != states::status::JUMP_SQUAT
         && crate::policies::reaction_rules::automatic_start_status(status)
 }
 
@@ -63,7 +67,7 @@ fn stationary_guard(c: Context) -> bool {
     crate::policies::out_of_shield::ground_grab_state(c.status) && c.rate == 0.0
 }
 fn valid_ground_context(c: Context) -> bool {
-    c.situation == crate::fighters::native_states::situation::GROUND
+    c.situation == situation::GROUND
         && ground_status(c.status)
         && c.motion != crate::shared::timing::NO_MOTION_KIND
         && c.frame.is_finite()
@@ -74,9 +78,9 @@ fn valid_ground_context(c: Context) -> bool {
 
 fn dodge_output(delivered: bool) -> ControllerOutput {
     let mut output = if delivered {
-        crate::policies::move_input::output([0.; 2], 0)
+        move_input::output([0.; 2], 0)
     } else {
-        crate::policies::move_input::output([0.0, -1.0], MAPPER_ZR)
+        move_input::output([0.0, -1.0], MAPPER_ZR)
     };
     output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
     output
@@ -113,7 +117,8 @@ pub struct Target {
     pub forecast: GrabForecast,
 }
 
-pub type GrabTargets = [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
+pub type GrabTargets =
+    [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 
 /// Startup charts use floor-relative heights. Use the measured body center on X
 /// and keep live capsule contacts independent of the fallback tuning.
@@ -146,44 +151,6 @@ pub fn startup_geometry(
     [0.; 2]
 }
 
-/// Runtime Smash data carried by `Track`.
-#[derive(Clone, Copy)]
-struct Track {
-    /// battle-object ID.
-    id: u32,
-    /// native fighter status.
-    status: i32,
-    /// native animation/motion ID.
-    motion: u64,
-    /// current native animation frame.
-    frame: f32,
-    /// native animation playback rate.
-    rate: f32,
-    used: bool,
-}
-
-impl Track {
-    fn follows(&self, target: &Target) -> bool {
-        crate::shared::timing::same_motion_event(
-            (self.id, self.status, self.motion, self.frame),
-            (target.id, target.status, target.motion, target.frame),
-        )
-    }
-}
-
-impl crate::policies::reaction_rules::Tracked for Track {
-    fn id(&self) -> u32 {
-        self.id
-    }
-    fn status(&self) -> i32 {
-        self.status
-    }
-}
-
-/// Type alias for the `Tracks` data used by this policy.
-type Tracks = [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
-
-/// Runtime Smash data carried by `ThreatWindow`.
 #[derive(Clone, Copy)]
 struct ThreatWindow {
     lookahead: f32,
@@ -191,19 +158,13 @@ struct ThreatWindow {
     height: f32,
 }
 
-/// Checks whether grab target.
 fn is_grab_target(target: Target) -> bool {
-    matches!(
-        target.status,
-        crate::fighters::native_states::CATCH
-            | crate::fighters::native_states::CATCH_DASH
-            | crate::fighters::native_states::CATCH_TURN
-    ) && target.motion != crate::shared::timing::NO_MOTION_KIND
+    matches!(target.status, states::CATCH | states::CATCH_DASH | states::CATCH_TURN)
+        && target.motion != crate::shared::timing::NO_MOTION_KIND
         && target.frame.is_finite()
         && target.frame >= 0.0
 }
 
-/// Gets track grabs if it is available.
 fn track_grabs(
     old: Tracks,
     selected_target: Option<u32>,
@@ -221,7 +182,9 @@ fn track_grabs(
         if !is_grab_target(target) {
             continue;
         }
-        let used = old.iter().flatten().any(|previous| previous.used && previous.follows(&target));
+        let used = old.iter().flatten().any(|previous| {
+            previous.used && previous.matches(target.id, target.status, target.motion, target.frame)
+        });
         tracks[slot] = Some(Track {
             id: target.id,
             status: target.status,
@@ -231,13 +194,9 @@ fn track_grabs(
             used,
         });
         if !used && request_ready {
-            if let Some(contact) = contact_with_shape(
-                context,
-                target,
-                window.lookahead,
-                window.padding,
-                window.height,
-            ) {
+            if let Some(contact) =
+                contact_with_shape(context, target, window.lookahead, window.padding, window.height)
+            {
                 if threat.is_none_or(|(id, earliest)| (contact, target.id) < (earliest, id)) {
                     threat = Some((target.id, contact));
                 }
@@ -245,7 +204,7 @@ fn track_grabs(
         }
     }
 
-    crate::policies::reaction_rules::retain_missing(
+    retain_missing(
         &mut tracks,
         old.into_iter().flatten(),
         targets.iter().flatten().map(|target| (target.id, target.status)),
@@ -259,7 +218,6 @@ fn track_grabs(
 pub fn contact(c: Context, t: Target) -> Option<f32> {
     contact_with_lookahead(c, t, LOOKAHEAD)
 }
-/// Gets contact with lookahead if it is available.
 pub fn contact_with_lookahead(c: Context, t: Target, lookahead: f32) -> Option<f32> {
     contact_with_shape(
         c,
@@ -269,7 +227,6 @@ pub fn contact_with_lookahead(c: Context, t: Target, lookahead: f32) -> Option<f
         fighter_tuning::DEFAULT_GRAB_DODGE_HEIGHT,
     )
 }
-/// Gets contact with shape if it is available.
 pub fn contact_with_shape(
     c: Context,
     t: Target,
@@ -277,16 +234,26 @@ pub fn contact_with_shape(
     padding: f32,
     height: f32,
 ) -> Option<f32> {
-    if !valid_lookahead(lookahead) || !is_grab_target(t) || !t.rate.is_finite() || t.rate <= 0.
-        || t.first == 0 || t.last < t.first || t.last > 120 {
+    if !valid_lookahead(lookahead)
+        || !is_grab_target(t)
+        || !t.rate.is_finite()
+        || t.rate <= 0.
+        || t.first == 0
+        || t.last < t.first
+        || t.last > 120
+    {
         return None;
     }
     // A live overlapping capsule is stronger evidence than catalog expiry.
     // Future contacts still need a valid remaining active window.
-    if t.forecast == GrabForecast::Contact(0.) { return Some(0.); }
+    if t.forecast == GrabForecast::Contact(0.) {
+        return Some(0.);
+    }
     let last = (f32::from(t.last) + 1.0 - t.frame) / t.rate;
     match t.forecast {
-        GrabForecast::Contact(time) => return ((0.0..=lookahead).contains(&time) && time < last).then_some(time),
+        GrabForecast::Contact(time) => {
+            return ((0.0..=lookahead).contains(&time) && time < last).then_some(time)
+        }
         GrabForecast::NoContact => return None,
         GrabForecast::Estimate => {}
     }
@@ -319,14 +286,10 @@ pub fn contact_with_shape(
     // Sampling every half frame can step over a fast/short-lived contact.
     // Two fixed axis checks replace up to 17 sampled position checks.
     let mut interval = [first, last.min(lookahead)];
-    let relative = [
-        (c.position[0] - t.position[0]) * t.facing.signum(),
-        c.position[1] - t.position[1],
-    ];
-    let velocity = [
-        (c.velocity[0] - t.velocity[0]) * t.facing.signum(),
-        c.velocity[1] - t.velocity[1],
-    ];
+    let relative =
+        [(c.position[0] - t.position[0]) * t.facing.signum(), c.position[1] - t.position[1]];
+    let velocity =
+        [(c.velocity[0] - t.velocity[0]) * t.facing.signum(), c.velocity[1] - t.velocity[1]];
     for (position, speed, low, high) in [
         (relative[0], velocity[0], -padding, t.reach + padding),
         (relative[1], velocity[1], -height, height),
@@ -368,11 +331,9 @@ fn capsule_contact(
         return Some(interval[0]);
     }
     let mut earliest = None;
-    for (low, high, center) in [
-        (0.0, reach, None),
-        (-padding, 0.0, Some(0.0)),
-        (reach, reach + padding, Some(reach)),
-    ] {
+    for (low, high, center) in
+        [(0.0, reach, None), (-padding, 0.0, Some(0.0)), (reach, reach + padding, Some(reach))]
+    {
         let mut time = interval;
         if velocity[0] == 0.0 {
             if !(low..=high).contains(&position[0]) {
@@ -420,34 +381,9 @@ fn capsule_contact(
 }
 
 /// Owns the defensive dodge and configured punish proposal without merging their lifecycles.
-#[derive(Default)]
-pub struct Runtime {
-    policy: Option<SpotDodge>,
-    output: ControllerOutput,
-}
+pub type Runtime = crate::policies::OptionalRuntime<SpotDodge>;
 
 impl Runtime {
-    pub const fn new() -> Self {
-        Self {
-            policy: None,
-            output: ControllerOutput::NONE,
-        }
-    }
-
-    pub fn policy(&self) -> Option<&SpotDodge> {
-        self.policy.as_ref()
-    }
-    pub fn policy_mut(&mut self) -> Option<&mut SpotDodge> {
-        self.policy.as_mut()
-    }
-    pub fn output(&self) -> ControllerOutput {
-        self.output
-    }
-
-    pub fn evaluate(&mut self, sample: impl FnOnce(&mut SpotDodge) -> ControllerOutput) {
-        self.output = sample(self.policy.get_or_insert_with(Default::default));
-    }
-
     pub fn evaluate_punish(&mut self, sample: impl FnOnce(&mut SpotDodge) -> ControllerOutput) {
         if let Some(policy) = self.policy.as_mut() {
             let output = sample(policy);
@@ -457,17 +393,11 @@ impl Runtime {
         }
     }
 
-    pub fn clear_output(&mut self) {
-        self.output = ControllerOutput::NONE;
-    }
-    pub fn reset(&mut self) {
-        *self = Self::new();
-    }
-
     /// Preserve the confirmed dodge and its original deadline, then recheck range.
     pub fn defer_initial_press(&mut self) -> bool {
         let Some(policy) = self.policy.as_mut() else { return false };
-        if policy.grab_delivery_pending() || policy.up_b_delivery_started()
+        if policy.grab_delivery_pending()
+            || policy.up_b_delivery_started()
             || !policy.punish_committed()
         {
             return false;
@@ -544,21 +474,17 @@ impl Runtime {
     }
 }
 
-/// Runtime Smash data carried by `SpotDodge`.
 #[derive(Default)]
 pub struct SpotDodge {
     object: Option<u32>,
     previous: Option<(i32, u64, f32, f32)>,
-    tracks: [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY],
-    /// selected opponent/projectile target.
+    tracks: Tracks,
     target: Option<u32>,
     age: f32,
-    /// controller input output.
     output: ControllerOutput,
     response: crate::policies::defense_response::Response,
     punish_target: Option<u32>,
-    mapped: u8,
-    last_mapped: Option<i64>,
+    dodge_attempts: DeliveryBudget,
     dodge_delivered: bool,
     punish_clock: crate::shared::timing::NativeAttempt,
 }
@@ -571,14 +497,15 @@ impl SpotDodge {
     /// Missing samples retain consumption; a positively observed end rearms the
     /// next native grab even when its first observed animation frame is later.
     pub fn observe_statuses<const N: usize>(&mut self, known: &[Option<(u32, i32)>; N]) {
-        if let Some(id) = self.target {
-            if self.tracks.iter().flatten().find(|track| track.id == id).is_some_and(|track| {
-                known.iter().flatten().any(|&(object, status)| object == id && status != track.status)
-            }) {
-                self.cancel_pending();
-            }
+        if self
+            .tracks
+            .iter()
+            .flatten()
+            .any(|track| Some(track.id) == self.target && track.ended(known))
+        {
+            self.cancel_pending();
         }
-        crate::policies::reaction_rules::forget_ended(&mut self.tracks, known);
+        forget_ended(&mut self.tracks, known);
     }
     /// Cancels the response.
     pub fn cancel_response(&mut self) {
@@ -587,10 +514,7 @@ impl SpotDodge {
         self.punish_clock = Default::default();
     }
     pub fn follow_target(&self) -> Option<u32> {
-        self.response
-            .target()
-            .or(self.punish_target)
-            .or(self.target)
+        self.response.target().or(self.punish_target).or(self.target)
     }
     pub fn direct_up_b(&self) -> bool {
         self.response.automatic_up_b()
@@ -627,10 +551,9 @@ impl SpotDodge {
     pub fn delivery_tick(&mut self, tick: i64) {
         self.response.delivery_tick(tick);
         if self.dodge_delivered {
-            self.dodge_wait_tick(tick);
+            self.dodge_attempts.record_poll(tick);
         }
     }
-    /// Determines whether ground.
     pub fn needs_ground(&self) -> bool {
         self.response.needs_ground()
     }
@@ -648,20 +571,14 @@ impl SpotDodge {
     pub fn mapped_dodge(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) {
             self.dodge_delivered = true;
-            self.dodge_wait_tick(tick);
+            self.dodge_attempts.record_poll(tick);
         }
     }
     /// Rejected mapped packets still spend the bounded attempt budget; they
     /// never count as delivery, native dodge success or a punish confirmation.
     pub fn attempted_dodge(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) {
-            self.dodge_wait_tick(tick);
-        }
-    }
-    fn dodge_wait_tick(&mut self, tick: i64) {
-        if self.target.is_some() && self.last_mapped != Some(tick) {
-            self.mapped = self.mapped.saturating_add(1);
-            self.last_mapped = Some(tick);
+            self.dodge_attempts.record_poll(tick);
         }
     }
     /// A follow-up requires our own observed ESCAPE from a pending warning.
@@ -694,19 +611,14 @@ impl SpotDodge {
         };
         let Some(enemy) = follow.filter(|e| {
             e.id == id
-                && e.position
-                    .iter()
-                    .chain(context.position.iter())
-                    .all(|v| v.is_finite())
+                && e.position.iter().chain(context.position.iter()).all(|v| v.is_finite())
                 && crate::policies::reaction_rules::automatic_target_available(e.status)
         }) else {
             self.cancel_response();
             return ControllerOutput::default();
         };
         self.punish_clock.advance_pause(context, Some(enemy), 60);
-        if context.situation != crate::fighters::native_states::situation::GROUND
-            || self.punish_clock.expired
-        {
+        if context.situation != situation::GROUND || self.punish_clock.expired {
             self.cancel_response();
             return ControllerOutput::default();
         }
@@ -717,13 +629,19 @@ impl SpotDodge {
         let sequence = sequence.unwrap();
         let r = sequence.reaction;
         self.punish_target = None;
-        if !context.can_act { return ControllerOutput::default(); }
+        if !context.can_act {
+            return ControllerOutput::default();
+        }
         let contact = crate::policies::opening::Contact::reaction_recipe(
-            sequence, settings.fighter_kind,
+            sequence,
+            settings.fighter_kind,
             crate::fighters::fighter_data::ordinary_grab(
-                settings.fighter_kind, crate::fighters::native_states::status::CATCH,
-            ).map(|grab| f32::from(grab.first)),
-            context, enemy,
+                settings.fighter_kind,
+                states::status::CATCH,
+            )
+            .map(|grab| f32::from(grab.first)),
+            context,
+            enemy,
         );
         // Preserve authored setup actions with no known strike time. For a
         // timed strike, require range at contact rather than at dodge exit.
@@ -733,13 +651,14 @@ impl SpotDodge {
             (enemy.position[0] - context.position[0]).abs() <= r.max
                 && (enemy.position[1] - context.position[1]).abs() <= r.height
         };
-        if !in_range { return ControllerOutput::default(); }
+        if !in_range {
+            return ControllerOutput::default();
+        }
         if !self.response.start_sequence(*sequence, context, enemy) {
             return ControllerOutput::default();
         }
         self.response.sample(true, settings, context, Some(enemy))
     }
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.target
     }
@@ -753,12 +672,10 @@ impl SpotDodge {
         self.target = None;
         self.previous = None;
         self.age = 0.;
-        self.mapped = 0;
-        self.last_mapped = None;
+        self.dodge_attempts = DeliveryBudget::new();
         self.dodge_delivered = false;
         self.output = ControllerOutput::default();
     }
-    /// Marks the used.
     fn mark_used(&mut self, id: u32) {
         for track in self.tracks.iter_mut().flatten() {
             if track.id == id {
@@ -766,7 +683,6 @@ impl SpotDodge {
             }
         }
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample<const N: usize>(
         &mut self,
         enabled: bool,
@@ -775,7 +691,6 @@ impl SpotDodge {
     ) -> ControllerOutput {
         self.sample_with_lookahead(enabled, c, targets, LOOKAHEAD)
     }
-    /// Samples the with lookahead.
     pub fn sample_with_lookahead<const N: usize>(
         &mut self,
         enabled: bool,
@@ -811,7 +726,7 @@ impl SpotDodge {
                 self.tracks.iter().flatten().find(|track| track.id == id),
                 targets.iter().flatten().find(|target| target.id == id),
             ) {
-                if !previous.follows(current) {
+                if !previous.matches(current.id, current.status, current.motion, current.frame) {
                     // A receipt belongs to one observed grab, not the fighter ID.
                     self.cancel_pending();
                 }
@@ -819,7 +734,7 @@ impl SpotDodge {
         }
         // Frozen native progress must not bypass the real delivery budget.
         // An observed ESCAPE still takes the acceptance path below.
-        if c.status != ESCAPE && self.mapped >= 24 {
+        if c.status != ESCAPE && self.dodge_attempts.exhausted() {
             if let Some(id) = self.target {
                 self.mark_used(id);
             }
@@ -829,7 +744,8 @@ impl SpotDodge {
         if enabled && c.stopped && valid_ground_context(c) {
             // Pause both clocks. A delivered dodge must stay released after stop.
             self.previous = None;
-            self.output = if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
+            self.output =
+                if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
             return self.output;
         }
         let old = self.tracks;
@@ -837,7 +753,7 @@ impl SpotDodge {
         // collision forecasts when this sample cannot request a dodge.
         let request_ready = enabled
             && !c.stopped
-            && c.situation == crate::fighters::native_states::situation::GROUND
+            && c.situation == situation::GROUND
             && ground_status(c.status)
             && c.can_spot_dodge
             && !self.grab_delivery_pending();
@@ -847,14 +763,10 @@ impl SpotDodge {
             &targets,
             c,
             request_ready,
-            ThreatWindow {
-                lookahead,
-                padding,
-                height,
-            },
+            ThreatWindow { lookahead, padding, height },
         );
         self.tracks = tracks;
-        if c.status == ESCAPE && c.situation == crate::fighters::native_states::situation::GROUND {
+        if c.status == ESCAPE && c.situation == situation::GROUND {
             if let Some(id) = self.target {
                 if enabled && self.dodge_delivered {
                     self.punish_target = Some(id);
@@ -879,17 +791,18 @@ impl SpotDodge {
         let stamp = (c.status, c.motion, c.frame, rate);
         let mut elapsed = motion_elapsed(self.previous, stamp, 0.0);
         if self.previous.is_some() && elapsed == 0.0 {
-            if let Some(t) = targets.iter().flatten().find(|t| {
-                Some(t.id) == self.target && t.rate.is_finite() && t.rate > 0.
-            }) {
-                if let Some(p) = old
-                    .iter()
-                    .flatten()
-                    .find(|p| {
-                        p.id == t.id && p.status == t.status && p.motion == t.motion
-                            && p.rate.is_finite() && p.rate > 0.
-                    })
-                {
+            if let Some(t) = targets
+                .iter()
+                .flatten()
+                .find(|t| Some(t.id) == self.target && t.rate.is_finite() && t.rate > 0.)
+            {
+                if let Some(p) = old.iter().flatten().find(|p| {
+                    p.id == t.id
+                        && p.status == t.status
+                        && p.motion == t.motion
+                        && p.rate.is_finite()
+                        && p.rate > 0.
+                }) {
                     elapsed = motion_elapsed(
                         Some((p.status, p.motion, p.frame, p.rate)),
                         (t.status, t.motion, t.frame, t.rate),
@@ -916,7 +829,7 @@ impl SpotDodge {
             }
             self.previous = Some(stamp);
             self.age += elapsed;
-            if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
+            if self.age >= move_input::ACCEPTANCE_TIMEOUT {
                 self.mark_used(id);
                 self.cancel_pending();
             } else {
@@ -924,7 +837,10 @@ impl SpotDodge {
                 // two frames can queue a second dodge behind the first online.
                 // Native ESCAPE confirmation releases both sources immediately.
                 let release = self.dodge_delivered
-                    && (self.output.requested == 0 || self.age >= 1. || self.mapped > 1 || !c.can_spot_dodge
+                    && (self.output.requested == 0
+                        || self.age >= 1.
+                        || self.dodge_attempts.reached(2)
+                        || !c.can_spot_dodge
                         || !targets.iter().flatten().any(|t| t.id == id && t.rate > 0.));
                 self.output = dodge_output(release);
             }
@@ -940,8 +856,7 @@ impl SpotDodge {
             self.target = Some(id);
             self.previous = Some(stamp);
             self.age = 0.0;
-            self.mapped = 0;
-            self.last_mapped = None;
+            self.dodge_attempts = DeliveryBudget::new();
             // Down+Guard requests spot dodge, with no horizontal roll input.
             self.output = dodge_output(false);
         }

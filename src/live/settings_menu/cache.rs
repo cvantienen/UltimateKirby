@@ -15,6 +15,7 @@ pub(super) struct ResolvedSettings {
     pub(super) recipe_revision: Option<u64>,
     /// Active preview slot used to produce `settings`.
     pub(super) preview: Option<PresetSlot>,
+    pub(super) testing_sequence: bool,
     pub(super) uses_drafts: bool,
 }
 impl ResolvedSettings {
@@ -27,6 +28,7 @@ impl ResolvedSettings {
         self.choices == Some(selection.choices)
             && self.recipe_revision == Some(selection.recipe_revision)
             && self.preview == selection.preview_slot
+            && self.testing_sequence == selection.testing_sequence()
             && self.uses_drafts == selection.uses_recipe_drafts()
     }
     /// Recomputes effective settings only when the selection cache key changes.
@@ -43,6 +45,7 @@ impl ResolvedSettings {
         self.choices = Some(selection.choices);
         self.recipe_revision = Some(selection.recipe_revision);
         self.preview = selection.preview_slot;
+        self.testing_sequence = selection.testing_sequence();
         self.uses_drafts = selection.uses_recipe_drafts();
     }
 }

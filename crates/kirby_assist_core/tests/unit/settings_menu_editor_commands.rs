@@ -18,7 +18,7 @@ fn tap(e: &mut RecipeEditor, button: u32) -> Option<(bool, bool)> {
 fn delete_middle_preserves_following_parameters_and_undo_restores_exact_sequence() {
     let mut e = editor();
     let before = e.compiled(KEY).unwrap();
-    assert!(e.structural(KEY, 1, DELETE));
+    assert!(e.structural(KEY, 1, Tool::Delete));
     let after = e.compiled(KEY).unwrap();
     assert_eq!(
         after.actions(),
@@ -38,16 +38,16 @@ fn delete_middle_preserves_following_parameters_and_undo_restores_exact_sequence
 fn moves_duplicate_and_inserts_carry_delays_kinds_and_values() {
     let mut e = editor();
     let before = e.recipes[&KEY].clone();
-    assert!(e.structural(KEY, 1, MOVE_UP));
+    assert!(e.structural(KEY, 1, Tool::MoveUp));
     let moved = &e.recipes[&KEY];
     assert_eq!(moved.sequence.actions[0], before.sequence.actions[1]);
     assert_eq!(moved.before[0], 3);
     assert_eq!(moved.kinds[0], before.kinds[1]);
-    assert!(e.structural(KEY, 0, DUPLICATE));
+    assert!(e.structural(KEY, 0, Tool::Duplicate));
     let r = &e.recipes[&KEY];
     assert_eq!(r.sequence.actions[0], r.sequence.actions[1]);
     assert_eq!(r.before[1], 3);
-    assert!(e.structural(KEY, 1, INSERT_BEFORE));
+    assert!(e.structural(KEY, 1, Tool::InsertBefore));
     let r = &e.recipes[&KEY];
     assert_eq!(r.sequence.actions[1], Action::Empty);
     assert_eq!(r.before[1], 0);
@@ -62,7 +62,7 @@ fn full_capacity_or_expanded_limit_refuses_without_losing_original() {
     r.sequence.actions.fill(key(MAPPER_A, 0., 0., 4));
     r.before.fill(0);
     let before = e.compiled(KEY).unwrap();
-    assert!(!e.structural(KEY, 1, DUPLICATE));
+    assert!(!e.structural(KEY, 1, Tool::Duplicate));
     assert_eq!(e.compiled(KEY).unwrap(), before);
     let r = e.recipes.get_mut(&KEY).unwrap();
     r.sequence.len = 16;
@@ -71,7 +71,7 @@ fn full_capacity_or_expanded_limit_refuses_without_losing_original() {
         r.before[i] = 1;
     }
     let before = e.compiled(KEY).unwrap();
-    assert!(!e.structural(KEY, 1, DUPLICATE));
+    assert!(!e.structural(KEY, 1, Tool::Duplicate));
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
 #[test]
@@ -84,7 +84,7 @@ fn insert_before_last_empty_slot_reuses_capacity_without_losing_inputs() {
     r.sequence.actions[MAX_ACTIONS - 1] = Action::Empty;
     r.kinds[MAX_ACTIONS - 1] = 0;
     let before = e.compiled(KEY).unwrap();
-    assert!(e.structural(KEY, MAX_ACTIONS - 1, INSERT_BEFORE));
+    assert!(e.structural(KEY, MAX_ACTIONS - 1, Tool::InsertBefore));
     assert_eq!(e.compiled(KEY).unwrap(), before);
     assert_eq!(e.recipes[&KEY].sequence.len as usize, MAX_ACTIONS);
 }
@@ -92,10 +92,10 @@ fn insert_before_last_empty_slot_reuses_capacity_without_losing_inputs() {
 #[test]
 fn moving_identical_steps_preserves_clean_state_and_existing_undo() {
     let mut e = editor();
-    assert!(e.structural(KEY, 0, DUPLICATE));
+    assert!(e.structural(KEY, 0, Tool::Duplicate));
     e.mark_saved(KEY);
     let before = e.compiled(KEY).unwrap();
-    assert!(!e.structural(KEY, 0, MOVE_DOWN));
+    assert!(!e.structural(KEY, 0, Tool::MoveDown));
     assert!(!e.edited(KEY));
     assert_eq!(e.compiled(KEY).unwrap(), before);
     assert!(e.undo_edit(KEY));
@@ -169,7 +169,7 @@ fn custom_saved_inputs_remain_available_after_reorder_and_replace() {
     e = RecipeEditor::default();
     e.ensure(KEY, source);
     assert!(candidates(&e.recipes[&KEY], 8).len() >= 1);
-    assert!(e.structural(KEY, 0, MOVE_DOWN));
+    assert!(e.structural(KEY, 0, Tool::MoveDown));
     let r = &e.recipes[&KEY];
     let saved = candidates(r, 8)[0];
     assert_eq!(r.imported[saved - PRESETS.len()], source.actions[0]);
@@ -198,7 +198,7 @@ fn step_reorder_is_available_in_tools_and_can_be_undone() {
     assert_eq!(e.compiled(KEY).unwrap(), before);
 
     e.open_step_tools(KEY).unwrap();
-    for _ in 0..MOVE_UP {
+    for _ in 0..Tool::MoveUp as usize {
         tap(&mut e, DPAD_DOWN);
     }
     assert_eq!(tap(&mut e, MAPPER_A), Some((true, true)));
@@ -211,7 +211,7 @@ fn step_reorder_is_available_in_tools_and_can_be_undone() {
 fn insertion_and_deleting_final_step_preserve_other_steps_and_duration() {
     let mut e = editor();
     let before = e.compiled(KEY).unwrap();
-    assert!(e.structural(KEY, 1, INSERT_AFTER));
+    assert!(e.structural(KEY, 1, Tool::InsertAfter));
     assert_eq!(
         e.compiled(KEY).unwrap(),
         before,
@@ -219,7 +219,7 @@ fn insertion_and_deleting_final_step_preserve_other_steps_and_duration() {
     );
     assert_eq!(e.recipes[&KEY].before[3], 2);
     let len = usize::from(e.recipes[&KEY].sequence.len);
-    assert!(e.structural(KEY, len - 1, DELETE));
+    assert!(e.structural(KEY, len - 1, Tool::Delete));
     assert!(e.undo_edit(KEY));
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
@@ -316,4 +316,20 @@ fn jump_label_and_picker_follow_edited_duration() {
     let short = preset_kind(source.actions[0]).unwrap();
     assert_eq!(e.apply_kind(KEY, 0, short), Some((true, true)));
     assert_eq!(e.compiled(KEY).unwrap().actions(), source.actions());
+}
+
+#[test]
+fn step_tools_require_confirmation_before_deleting() {
+    let mut e = editor();
+    e.focus_slot(KEY, 1);
+    let before = e.compiled(KEY).unwrap();
+    e.open_step_tools(KEY).unwrap();
+    for _ in 0..Tool::Delete as usize {
+        tap(&mut e, DPAD_DOWN);
+    }
+    assert_eq!(tap(&mut e, MAPPER_A), Some((true, false)));
+    assert_eq!(e.compiled(KEY).unwrap(), before);
+    assert_eq!(tap(&mut e, MAPPER_A), Some((true, true)));
+    assert!(e.undo_edit(KEY));
+    assert_eq!(e.compiled(KEY).unwrap(), before);
 }

@@ -1,13 +1,9 @@
 //! Skyline hook layer over the portable projectile source tracker.
-//! Technical: Records copied weapon/item IDs from native attack callbacks into
+//! Records copied weapon/item IDs from native attack callbacks into
 //! `kirby_assist_core::shared::observations::projectiles::Sources` for later read-only
 //! projectile validation.
-//! Plain English: This module remembers which projectiles have attacked without
-//! keeping pointers into the game.
 use crate::game_reader as game;
-use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
-use kirby_assist_core::shared::observations::projectiles::Sources;
-use kirby_assist_core::shared::observations::projectiles::SOURCE_CAPACITY;
+use kirby_assist_core::shared::observations::projectiles::{ProjectileKey, Sources, SOURCE_CAPACITY};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Projectile identities observed since the last clear.

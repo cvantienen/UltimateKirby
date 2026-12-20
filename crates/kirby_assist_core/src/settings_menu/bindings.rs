@@ -4,8 +4,7 @@ use super::*;
 use crate::config::button_bindings::Builtin;
 use crate::manual_controls::TURBO_TRIGGER;
 use crate::sequence_config::{Action, Sequence};
-use crate::shared::native_input::ControlLayout;
-use crate::shared::native_input::MAPPER_STICK_CLICKS;
+use crate::shared::native_input::{ControlLayout, MAPPER_STICK_CLICKS};
 use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
 
 pub const BUTTON_MASK: u32 = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | MAPPER_STICK_CLICKS;

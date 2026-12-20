@@ -6,19 +6,18 @@ use crate::shared::native_input::MAPPER_L;
 pub(crate) use crate::shared::timing::NativeAttempt;
 #[path = "ledge_trap/file_timeline.rs"]
 mod file_timeline;
-pub use file_timeline::Timeline as InputTimeline;
 pub(crate) use file_timeline::satisfied_setup;
+pub use file_timeline::Timeline as InputTimeline;
 mod visits {
     //! Match-owned ledge memory, independent of temporary input owners and L releases.
     //! Only already-observed opponents are inspected; no roster/geometry queries.
-    use crate::shared::observations::battle_objects::FIGHTER_CAPACITY;
+    use super::LedgeSpot;
     use super::{
         finite2, finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
         GameplayContext, LedgeTrap, Opponent,
     };
-    use super::LedgeSpot;
+    use crate::shared::observations::battle_objects::FIGHTER_CAPACITY;
 
-    /// Runtime Smash data carried by `Visit`.
     #[derive(Clone, Copy)]
     struct Visit {
         /// battle-object ID.
@@ -27,7 +26,6 @@ mod visits {
         armed: bool,
         handled: bool,
     }
-    /// Runtime Smash data carried by `LedgeVisits`.
     #[derive(Clone, Default)]
     pub struct LedgeVisits {
         owner: Option<(u32, i32)>,
@@ -36,14 +34,12 @@ mod visits {
         ledge: Option<LedgeSpot>,
         visit_epoch: u64,
     }
-    /// Runtime Smash data carried by `Observation`.
     #[derive(Clone, Copy)]
     struct Observation {
         new_visit: bool,
         allowed: bool,
     }
     impl LedgeVisits {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
             Self {
                 owner: None,
@@ -67,7 +63,12 @@ mod visits {
         pub fn walking_ledge(&self) -> Option<LedgeSpot> {
             self.ledge
         }
-        pub fn pending_response(&self, settings: AssistSettings, ctx: GameplayContext, enemy: Opponent) -> bool {
+        pub fn pending_response(
+            &self,
+            settings: AssistSettings,
+            ctx: GameplayContext,
+            enemy: Opponent,
+        ) -> bool {
             if !settings.enabled || !ctx.gameplay || !ctx.held || !finite_opponent(&enemy) {
                 return false;
             }
@@ -163,9 +164,8 @@ mod visits {
                 return self.sample(settings, tick, ctx, enemy);
             }
             let enemy = enemy.filter(|e| self.file_timeline.is_none() || self.target == Some(e.id));
-            let observed = enemy
-                .filter(finite_opponent)
-                .map(|e| (e, visits.observe(e, ctx.position)));
+            let observed =
+                enemy.filter(finite_opponent).map(|e| (e, visits.observe(e, ctx.position)));
             if settings.enabled && ctx.held && ctx.gameplay {
                 if let Some((e, visit)) = observed {
                     // Once selected, the response finishes even if the opponent
@@ -196,51 +196,32 @@ mod visits {
 
     #[cfg(test)]
     mod tests {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/unit/policy_ledge_trap_visits.rs"
-        ));
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_ledge_trap_visits.rs"));
     }
 
     #[cfg(test)]
     mod preview_tests {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/unit/policy_ledge_trap_previews.rs"
-        ));
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_ledge_trap_previews.rs"));
     }
 }
 use crate::config::settings::AssistSettings;
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 pub use visits::LedgeVisits;
 
-/// Runtime Smash data carried by `LedgeSpot`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LedgeSpot {
     pub edge: [f32; 2],
     pub inward: f32,
 }
 
-
-/// `DPAD_DOWN` is a configuration value used by the Smash runtime.
 pub const DPAD_DOWN: u32 = crate::shared::native_input::MAPPER_DPAD_DOWN;
-/// `LEDGE_TRIGGER` is a configuration value used by the Smash runtime.
 pub const LEDGE_TRIGGER: u32 = MAPPER_L;
-/// `CLIFF_CATCH_MOVE` is a configuration value used by the Smash runtime.
 pub const CLIFF_CATCH_MOVE: i32 = crate::fighters::native_states::status::CLIFF_CATCH_MOVE;
-/// `CLIFF_WAIT` is a configuration value used by the Smash runtime.
 pub const CLIFF_WAIT: i32 = crate::fighters::native_states::status::CLIFF_WAIT;
-/// `CLIFF_ATTACK` is a configuration value used by the Smash runtime.
 pub const CLIFF_ATTACK: i32 = crate::fighters::native_states::status::CLIFF_ATTACK;
-/// `CLIFF_CLIMB` is a configuration value used by the Smash runtime.
 pub const CLIFF_CLIMB: i32 = crate::fighters::native_states::status::CLIFF_CLIMB;
-/// `CLIFF_ESCAPE` is a configuration value used by the Smash runtime.
 pub const CLIFF_ESCAPE: i32 = crate::fighters::native_states::status::CLIFF_ESCAPE;
-/// `CLIFF_JUMP1` is a configuration value used by the Smash runtime.
 pub const CLIFF_JUMP1: i32 = crate::fighters::native_states::status::CLIFF_JUMP1;
-/// `CLIFF_JUMP3` is a configuration value used by the Smash runtime.
 pub const CLIFF_JUMP3: i32 = crate::fighters::native_states::status::CLIFF_JUMP3;
 pub use crate::shared::timing::needs_opponent_clock;
 /// Exclusive literal-sequence ownership; pause/menu remain available.
@@ -253,7 +234,6 @@ pub const SEQUENCE_BUTTONS: u32 = ASSIST_BUTTONS
 /// CAPTURE_PULLED..DAMAGE_FALL, DOWN..DOWN_WAIT_CONTINUE, DOWN_DAMAGE/REFLECT_LR
 /// and DAMAGE_FLY_REFLECT_JUMP_BOARD. THROW (0x40) is our attack, THROWN (0x46) is the victim.
 pub use crate::fighters::native_states::sequence_interrupted;
-/// Checks whether hanging.
 fn is_hanging(status: i32) -> bool {
     (CLIFF_CATCH_MOVE..=CLIFF_WAIT).contains(&status)
 }
@@ -269,7 +249,6 @@ fn is_ledge_option(status: i32) -> bool {
 pub(crate) fn finite2(p: [f32; 2]) -> bool {
     p[0].is_finite() && p[1].is_finite()
 }
-/// Checks whether finite opponent.
 fn finite_opponent(e: &Opponent) -> bool {
     finite2(e.position) && finite2(e.velocity)
 }
@@ -312,40 +291,13 @@ fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
 }
 
 /// Owns optional ledge playback and its current proposal; visit and positioning state remain independent.
-#[derive(Default)]
-pub struct Runtime {
-    policy: Option<LedgeTrap>,
-    output: ControllerOutput,
-}
+pub type Runtime = crate::policies::OptionalRuntime<LedgeTrap>;
 
 impl Runtime {
-    pub const fn new() -> Self {
-        Self {
-            policy: None,
-            output: ControllerOutput::NONE,
-        }
-    }
-    pub fn policy(&self) -> Option<&LedgeTrap> {
-        self.policy.as_ref()
-    }
-    pub fn acquire_policy(&mut self) -> &mut LedgeTrap {
-        self.policy.get_or_insert_with(Default::default)
-    }
-    pub fn output(&self) -> ControllerOutput {
-        self.output
-    }
-    pub fn clear_output(&mut self) {
-        self.output = ControllerOutput::NONE;
-    }
     pub fn discard_policy(&mut self) {
         self.policy = None;
     }
-    pub fn reset(&mut self) {
-        *self = Self::new();
-    }
-    pub fn evaluate(&mut self, sample: impl FnOnce(&mut LedgeTrap) -> ControllerOutput) {
-        self.output = sample(self.policy.get_or_insert_with(Default::default));
-    }
+
     pub fn preview(&mut self, slot: PresetSlot) {
         let mut policy = LedgeTrap::default();
         policy.request_preview(slot);
@@ -353,10 +305,8 @@ impl Runtime {
     }
 }
 
-/// Runtime Smash data carried by `LedgeTrap`.
 #[derive(Default)]
 pub struct LedgeTrap {
-    /// selected opponent/projectile target.
     target: Option<u32>,
     preview: Option<PresetSlot>,
     slot: Option<PresetSlot>,
@@ -374,10 +324,7 @@ pub struct LedgeTrap {
 impl LedgeTrap {
     /// Arm a one-shot input preview; never synthesize opponent status or game state.
     pub fn request_preview(&mut self, slot: PresetSlot) {
-        *self = Self {
-            preview: Some(slot),
-            ..Self::default()
-        };
+        *self = Self { preview: Some(slot), ..Self::default() };
     }
     pub fn preview_active(&self) -> bool {
         self.preview.is_some() && !self.complete
@@ -392,21 +339,17 @@ impl LedgeTrap {
         self.file_timeline.is_some()
     }
     pub fn file_needs_ground(&self) -> bool {
-        self.file_timeline
-            .as_ref()
-            .is_some_and(|t| t.needs_ground())
+        self.file_timeline.as_ref().is_some_and(|t| t.needs_ground())
     }
     pub fn file_inputs_only(&self) -> bool {
         self.file_timeline.as_ref().is_some_and(|t| t.inputs_only())
     }
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.target
     }
     fn engaged(&self) -> bool {
         self.preview.is_some() || self.target.is_some() || self.file_timeline.is_some()
     }
-    /// Determines whether response observation.
     pub fn needs_response_observation(&self) -> bool {
         !self.complete && self.engaged()
     }
@@ -425,10 +368,7 @@ impl LedgeTrap {
     }
     /// The selected walking step owns this analog input, not a movement/physics override.
     pub fn requested_walk_stick(&self) -> Option<[f32; 2]> {
-        self.file_timeline
-            .as_ref()
-            .filter(|t| t.walking())
-            .and(self.last_output.stick)
+        self.file_timeline.as_ref().filter(|t| t.walking()).and(self.last_output.stick)
     }
     pub fn requests_attack_hold(&self) -> bool {
         self.file_timeline.as_ref().is_some_and(|t| t.attack_hold())
@@ -455,7 +395,6 @@ impl LedgeTrap {
             "unarmed"
         }
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         settings: AssistSettings,

@@ -44,7 +44,7 @@ impl CaptureContext<'_> {
             return context;
         }
         let context = GameplayContext {
-            position: [self.reads.pos_x(self.object), self.reads.pos_y(self.object)],
+            position: self.reads.position(self.object),
             velocity: [
                 self.reads.speed_x(self.object),
                 self.reads.speed_y(self.object),
@@ -316,7 +316,7 @@ pub(super) unsafe fn observe_tech_state(
     object: *mut game::Object,
     stopped: bool,
     config: &Config,
-    tuning: kirby_assist_core::fighters::fighter_tuning::Tuning,
+    tuning: kirby_assist_core::config::fighter::Tuning,
     auto_tech_enabled: bool,
     floor_history: &mut kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
 ) -> TechObservation {

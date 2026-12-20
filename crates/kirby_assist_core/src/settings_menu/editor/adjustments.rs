@@ -5,17 +5,12 @@ fn step(v: f32, delta: f32, min: f32, max: f32) -> f32 {
     ((v + delta).clamp(min, max) * 100.).round() / 100.
 }
 fn byte(v: &mut u8, up: bool, min: u8) {
-    *v = if up {
-        v.saturating_add(1)
-    } else {
-        v.saturating_sub(1).max(min)
-    };
+    *v = if up { v.saturating_add(1) } else { v.saturating_sub(1).max(min) };
 }
 /// 16-bit frame counts share one ceiling.
 fn wide(v: &mut u16, up: bool, min: u16) {
     *v = if up {
-        v.saturating_add(1)
-            .min(crate::sequence_config::MAX_SEQUENCE_FRAME_COUNT)
+        v.saturating_add(1).min(crate::sequence_config::MAX_SEQUENCE_FRAME_COUNT)
     } else {
         v.saturating_sub(1).max(min)
     };
@@ -51,7 +46,6 @@ pub(super) fn frames_mut(a: &mut Action) -> Option<(&mut u8, u8)> {
 pub(super) fn frames(mut a: Action) -> Option<u8> {
     frames_mut(&mut a).map(|(frames, _)| *frames)
 }
-/// Returns mutable access to the stick value.
 fn stick_mut(a: &mut Action) -> Option<&mut [f32; 2]> {
     match a {
         Action::Input { stick, .. }
@@ -61,7 +55,6 @@ fn stick_mut(a: &mut Action) -> Option<&mut [f32; 2]> {
         _ => None,
     }
 }
-/// Returns mutable access to the direction value.
 pub(super) fn direction_mut(a: &mut Action) -> Option<&mut D> {
     match a {
         Action::Face(d)
@@ -78,7 +71,6 @@ struct Scalar<'a> {
     max: f32,
     scale: f32,
 }
-/// Returns mutable access to the scalar value.
 fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
     let (value, min, max, scale) = match (a, field) {
         (Action::Controller { cstick, .. }, Field::CX(_)) => (&mut cstick[0], -1., 1., 0.01),
@@ -89,12 +81,9 @@ fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
         (Action::Chase { strength, .. } | Action::Drift { strength, .. }, Field::Strength(_)) => {
             (strength, 0., 1., 0.01)
         }
-        (
-            Action::Approach {
-                strength, airborne, ..
-            },
-            Field::Strength(_),
-        ) => (strength, 0.1, if *airborne { 1. } else { 0.95 }, 0.01),
+        (Action::Approach { strength, airborne, .. }, Field::Strength(_)) => {
+            (strength, 0.1, if *airborne { 1. } else { 0.95 }, 0.01)
+        }
         (Action::Walk { strength, .. }, Field::Strength(_)) => (strength, 0.1, 0.95, 0.01),
         (Action::LedgePosition { tolerance, .. }, Field::Tolerance(_)) => (tolerance, 0., 20., 0.1),
         (Action::LedgePosition { brake, .. }, Field::Brake(_)) => (brake, 0., 100., 0.5),
@@ -110,14 +99,8 @@ fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
         (Action::Approach { gap, .. }, Field::Gap(_)) => (gap, 0., 60., 1.),
         _ => return None,
     };
-    Some(Scalar {
-        value,
-        min,
-        max,
-        scale,
-    })
+    Some(Scalar { value, min, max, scale })
 }
-/// Gets scalar if it is available.
 pub(super) fn scalar(mut a: Action, field: Field) -> Option<f32> {
     scalar_mut(&mut a, field).map(|s| *s.value)
 }
@@ -156,33 +139,20 @@ fn adjust_action(action: &mut Action, field: Field, up: bool, onstage: bool) {
         }
         (Action::Walk { min_gap, .. }, Field::Gap(_)) => {
             let old = min_gap.unwrap_or(0.);
-            *min_gap = if !up && old == 0. {
-                None
-            } else {
-                Some(step(old, delta, 0., 60.))
-            };
+            *min_gap = if !up && old == 0. { None } else { Some(step(old, delta, 0., 60.)) };
         }
         (_, Field::Direction(_)) => {
             if let Some(d) = direction_mut(action) {
                 direction(d, up, onstage);
             }
-            if let Action::Walk {
-                direction, min_gap, ..
-            } = action
-            {
+            if let Action::Walk { direction, min_gap, .. } = action {
                 if *direction != D::Opponent {
                     *min_gap = None;
                 }
             }
         }
         _ => {
-            if let Some(Scalar {
-                value,
-                min,
-                max,
-                scale,
-            }) = scalar_mut(action, field)
-            {
+            if let Some(Scalar { value, min, max, scale }) = scalar_mut(action, field) {
                 *value = step(*value, delta * scale, min, max);
             }
         }

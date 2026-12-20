@@ -1,41 +1,14 @@
 //! Menu page categories, row visibility, and navigation.
 use super::*;
+use crate::config::fighter::{Tuning, COUNT};
 
 impl MenuSelection {
-    pub const QUICK_ROWS: [MenuRow; PresetSlot::COUNT] = [
-        MenuRow::Neutral,
-        MenuRow::Jump,
-        MenuRow::Roll,
-        MenuRow::Attack,
-        MenuRow::Drop,
-        MenuRow::XSequence,
-        MenuRow::YSequence,
-        MenuRow::DpadUp,
-        MenuRow::DpadDown,
-        MenuRow::DpadLeft,
-        MenuRow::DpadRight,
-        MenuRow::L3Sequence,
-        MenuRow::R3Sequence,
-    ];
-    /// Rows shown in Training's ledge category.
-    pub const TRAINING_LEDGE_ROWS: [MenuRow; 5] = [
-        MenuRow::Neutral,
-        MenuRow::Jump,
-        MenuRow::Roll,
-        MenuRow::Attack,
-        MenuRow::Drop,
-    ];
-    /// Rows shown in Training's button category.
-    pub const TRAINING_BUTTON_ROWS: [MenuRow; 8] = [
-        MenuRow::XSequence,
-        MenuRow::YSequence,
-        MenuRow::DpadUp,
-        MenuRow::DpadDown,
-        MenuRow::DpadLeft,
-        MenuRow::DpadRight,
-        MenuRow::L3Sequence,
-        MenuRow::R3Sequence,
-    ];
+    // Both training pages use the same slot order as the quick menu.
+    pub const TRAINING_LEDGE_ROWS: [MenuRow; PresetSlot::X as usize] =
+        *Self::QUICK_ROWS.first_chunk().unwrap();
+    pub const TRAINING_BUTTON_ROWS: [MenuRow; PresetSlot::BUTTONS.len()] =
+        *Self::QUICK_ROWS.last_chunk().unwrap();
+
     pub const ASSIST_ROWS: [MenuRow; 18] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
@@ -56,14 +29,8 @@ impl MenuSelection {
         MenuRow::AutoWalk,
         MenuRow::CounterAim,
     ];
-    pub const TRAINING_CATEGORIES: [&'static str; 6] = [
-        "Ledge",
-        "Buttons",
-        "Assistance",
-        "Fighter settings",
-        "Appearance",
-        "Battle logs",
-    ];
+    pub const TRAINING_CATEGORIES: [&'static str; 6] =
+        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "Battle logs"];
     // Page IDs are also used by saved menu state. Navigation has its own order.
     pub const PAGE_ORDER: [u8; 6] = [0, 1, 2, 3, 4, 5];
 
@@ -77,7 +44,8 @@ impl MenuSelection {
 
     pub const BATTLE_LOG_CATEGORY: u8 = 5;
     pub const BATTLE_LOG_SCROLL_STEPS: u8 = 8;
-    pub const BATTLE_LOG_SECTIONS: [&'static str; 5] = ["Overview", "Capture quality", "Recording losses", "Match and buffer", "Assist decisions"];
+    pub const BATTLE_LOG_SECTIONS: [&'static str; 5] =
+        ["Overview", "Capture quality", "Recording losses", "Match and buffer", "Assist decisions"];
 
     pub fn battle_logs_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
@@ -109,30 +77,14 @@ impl MenuSelection {
     }
 
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
-    pub const TUNING_SECTIONS: [&'static str; 8] = [
-        "Grab and dodge", "Body and shield", "Tech", "Reflect", "Counter", "Tilts", "Spacing", "Movement",
-    ];
+    pub const TUNING_SECTIONS: [&'static str; 8] = crate::config::fighter::SECTIONS;
 
     pub fn tuning_section_index(setting: usize) -> usize {
-        use crate::fighters::fighter_tuning::*;
-        match setting {
-            GRAB_RANGE | GRAB_DODGE_LOOKAHEAD | GRAB_DODGE_PADDING | GRAB_DODGE_HEIGHT
-            | AUTO_GRAB_CLOSE => 0,
-            SHIELD_BODY_HALF_WIDTH..=SHIELD_HOLD => 1,
-            TECH_HALF_WIDTH..=TECH_CEILING_PADDING => 2,
-            REFLECT_DEFAULT..=REFLECT_MAX_HOLD => 3,
-            COUNTER_STARTUP..=COUNTER_MARGIN | COUNTER_AIM_AFTER_ACTIVATION => 4,
-            TILT_TURN_DOWN..=TILT_TURN_UP => 5,
-            AUTO_SPACING_ENGAGEMENT_RANGE | AUTO_SPACING_ENGAGEMENT_HEIGHT
-            | AUTO_SPACING_POKE | AUTO_SPACING_AERIAL => 6,
-            _ => 7,
-        }
+        Tuning::section(setting)
     }
 
     pub fn tuning_section_available(&self, section: usize) -> bool {
-        section < Self::TUNING_SECTIONS.len() &&
-            (0..crate::fighters::fighter_tuning::COUNT)
-                .any(|i| Self::tuning_section_index(i) == section && self.tuning_visible(i))
+        Tuning::section_rows(section).any(|i| self.tuning_visible(i))
     }
 
     pub fn tuning_section_expanded(&self, section: usize) -> bool {
@@ -141,23 +93,20 @@ impl MenuSelection {
 
     /// Stable setting IDs and section header IDs in controller navigation order.
     pub fn tuning_rows(&self) -> impl Iterator<Item = usize> + '_ {
-        let count = crate::fighters::fighter_tuning::COUNT;
-        (0..Self::TUNING_SECTIONS.len())
-            .filter(|&section| self.tuning_section_available(section))
-            .flat_map(move |section| {
-                std::iter::once(count + section).chain((0..count).filter(move |&i| {
-                    self.tuning_section_expanded(section)
-                        && Self::tuning_section_index(i) == section && self.tuning_visible(i)
-                }))
-            })
+        (0..Self::TUNING_SECTIONS.len()).flat_map(move |section| {
+            let mut rows =
+                Tuning::section_rows(section).filter(|&i| self.tuning_visible(i)).peekable();
+            let header = rows.peek().map(|_| COUNT + section);
+            let limit = if self.tuning_section_expanded(section) { COUNT } else { 0 };
+            header.into_iter().chain(rows.take(limit))
+        })
     }
 
     pub fn selected_tuning_section(&self) -> Option<usize> {
-        let count = crate::fighters::fighter_tuning::COUNT;
-        let section = if self.tuning_row < count {
+        let section = if self.tuning_row < COUNT {
             Self::tuning_section_index(self.tuning_row)
         } else {
-            self.tuning_row - count
+            self.tuning_row - COUNT
         };
         self.tuning_section_available(section).then_some(section)
     }
@@ -165,7 +114,7 @@ impl MenuSelection {
     pub(super) fn toggle_tuning_section(&mut self) {
         if let Some(section) = self.selected_tuning_section() {
             self.tuning_expanded ^= 1 << section;
-            self.tuning_row = crate::fighters::fighter_tuning::COUNT + section;
+            self.tuning_row = COUNT + section;
             self.hold.reset();
             self.content_changed();
         }
@@ -221,9 +170,15 @@ impl MenuSelection {
     /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
         let current = self.current_page() as usize;
-        if current < self.page_rows.len() && !self.recipe_editing && !self.managing() && !self.assist_rule_page() {
+        if current < self.page_rows.len()
+            && !self.recipe_editing
+            && !self.managing()
+            && !self.assist_rule_page()
+        {
             self.page_rows[current] = Some(self.row);
-            if self.tuning_page { self.page_tuning_row = self.tuning_row; }
+            if self.tuning_page {
+                self.page_tuning_row = self.tuning_row;
+            }
         }
         self.navigation_blocked |= self.binding_physical & MAPPER_DPAD_BUTTONS;
         if self.restore_mode_choices().is_some() {
@@ -251,33 +206,32 @@ impl MenuSelection {
         };
         if self.tuning_page {
             self.tuning_row = self.tuning_visible_index(self.page_tuning_row);
-        } else if let Some(row) = self
-            .display_rows()
-            .iter()
-            .copied()
-            .find(|row| self.row_visible(*row))
+        } else if let Some(row) =
+            self.display_rows().iter().copied().find(|row| self.row_visible(*row))
         {
             self.row = row;
         }
         if let Some(row) = self.page_rows[self.training_category as usize] {
-            if self.row_visible(row) { self.row = row; }
+            if self.row_visible(row) {
+                self.row = row;
+            }
         }
         self.content_changed();
     }
     /// Checks whether the row is visible in the current viewport.
     pub fn row_visible(&self, row: MenuRow) -> bool {
-        !self.tuning_page
-            && self.display_rows().contains(&row)
-            && self.row_available(row)
+        !self.tuning_page && self.display_rows().contains(&row) && self.row_available(row)
     }
     /// Rows hidden by the build, the fighter or the reaction mode.
     pub(super) fn row_available(&self, row: MenuRow) -> bool {
         if let Some(index) = Self::tuning_toggle_index(row) {
-            return crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, index);
+            return Tuning::visible(self.y_fighter_kind, index);
         }
         match row {
             MenuRow::AutoCounter => crate::fighters::lucina::supports(self.y_fighter_kind),
-            MenuRow::IdleCrouch => crate::config::button_bindings::Mode::IdleCrouch.supports(self.y_fighter_kind),
+            MenuRow::IdleCrouch => {
+                crate::config::button_bindings::Mode::IdleCrouch.supports(self.y_fighter_kind)
+            }
             MenuRow::ComboAssist => {
                 use crate::shared::controller::fighter_capabilities::{supports, Capability};
                 supports(self.y_fighter_kind, Capability::FairFollowup)

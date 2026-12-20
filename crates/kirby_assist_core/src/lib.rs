@@ -4,21 +4,40 @@
 //! Switch controller structs. The implemented Switch adapter in `src/live.rs`
 //! converts requests using `native_input`; the host validator checks configuration.
 //!
-//! Canonical module paths expose responsibility directly; no legacy root aliases.
-//!
 //! Assistance tools use focused state machines driven by copied observations.
 //! The live adapter supplies detection and controller translation, with explicit
 //! transition, cancellation, and native-delivery checks.
 //! This crate can be tested on a computer without Skyline or a connected Switch.
 
+// Serialized identities in declaration order. The first spelling is used on save.
+macro_rules! named_enum {
+    ($(#[$attr:meta])* $vis:vis enum $name:ident {
+        $($(#[$item:meta])* $variant:ident => $token:literal $(| $alias:literal)*),+ $(,)?
+    }) => {
+        $(#[$attr])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        $vis enum $name { $($(#[$item])* $variant),+ }
+        impl $name {
+            pub const ALL: [Self; [$($token),+].len()] = [$(Self::$variant),+];
+            pub const fn spellings(self) -> &'static [&'static str] {
+                match self { $(Self::$variant => &[$token $(, $alias)*]),+ }
+            }
+            pub const fn token(self) -> &'static str { self.spellings()[0] }
+            pub fn from_token(token: &str) -> Option<Self> {
+                match token {
+                    $($token $(| $alias)* => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
 pub mod config;
-pub mod central_config;
+pub use config::document as central_config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters;
-#[path = "shared/input/live_input.rs"]
-pub mod live_input;
-#[path = "shared/input/manual_controls.rs"]
-pub mod manual_controls;
+pub use shared::input::{live_input, manual_controls};
 /// Independent assistance policies and their decision helpers.
 pub mod policies;
 pub mod runtime;
@@ -29,6 +48,18 @@ pub mod shared;
 
 /// Wire identifiers shared with the offline recording decoder.
 pub mod recording_schema {
+    /// Fixed payload length excludes the six-byte header and optional controller data.
+    #[derive(Clone, Copy)]
+    pub struct Section {
+        pub id: u16,
+        pub payload: usize,
+        pub limit: usize,
+    }
+
+    impl Section {
+        pub const fn encoded_len(self) -> usize { 6 + self.payload }
+    }
+
     include!(concat!(env!("OUT_DIR"), "/recording_schema.rs"));
 
     impl Query {

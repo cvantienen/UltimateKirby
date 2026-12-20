@@ -13,10 +13,6 @@
 //! logical tools in the core, and verified button translations in
 //! `native_input.rs`. Defining a Scenario alone does not make the live
 //! integration detect or output it.
-//! Technical: Owns startup sequencing, shared runtime gates, and the native hook
-//! orchestration that connects observations to controller mapping.
-//! Plain English: This is the bridge between Smash's callbacks and the helper
-//! modules that decide what buttons to send.
 
 // Keep hook/session orchestration here; native layouts and read-only queries
 // live in children. `pub(super)` exposes a helper only to this module's family.
@@ -44,7 +40,7 @@ mod frame;
 #[path = "game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
 /// Adapts Kirby observations to trip and forward-air follow-up policies.
-#[path = "live/fighters/kirby_followups.rs"]
+#[path = "live/kirby_followups.rs"]
 mod kirby_followups;
 /// Contains pinned native parameter-table and key identifiers.
 pub(crate) mod native_params {
@@ -126,24 +122,19 @@ mod training_trace;
 
 use config::load_config;
 use controller::{selected_controller, trace, ControllerRestore, MappedInputs};
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use observations::{combat_targets, human_fighter, nearest_ledge_opponent};
 
 use state::State;
 use tech::assess_tech;
 
 use crate::game_reader as game;
-use kirby_assist_core::shared::survival::combat_assist::SdiContext;
-use kirby_assist_core::shared::survival::combat_assist::SdiState;
+use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
 
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trump::nearest_floor_edge;
-use kirby_assist_core::policies::ledge_trump::LedgeTrump;
+use kirby_assist_core::policies::ledge_trump::{nearest_floor_edge, LedgeTrump};
 use kirby_assist_core::live_input::{
     mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls,
 };
@@ -152,14 +143,10 @@ use kirby_assist_core::manual_controls::{
     ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
 };
 use crate::game_reader::controller_index;
-use kirby_assist_core::shared::native_input::MAPPER_L;
-use kirby_assist_core::shared::native_input::MAPPER_PLUS;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::runtime::session::MatchSession;
-use kirby_assist_core::runtime::session::SessionTicket;
+use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_PLUS, MAPPER_ZR};
+use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::shared::survival::tech_input::TechInput;
-use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
 use skyline::hooks::{getRegionAddress, Region};
 use std::{

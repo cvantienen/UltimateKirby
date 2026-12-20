@@ -42,16 +42,15 @@ fn retired_recipe_tilt_metadata_is_rejected() {
 /// Regression test for `direction_spellings_are_unique_and_the_canonical_one_round_trips`.
 #[test]
 fn direction_spellings_are_unique_and_the_canonical_one_round_trips() {
-    for (index, (direction, spellings)) in Direction::TOKENS.iter().enumerate() {
-        assert_eq!(*direction as usize, index, "TOKENS must follow enum order");
+    for (index, direction) in Direction::ALL.iter().enumerate() {
+        let spellings = direction.spellings();
+        assert_eq!(*direction as usize, index, "ALL must follow enum order");
         assert_eq!(direction.token(), spellings[0]);
-        for spelling in *spellings {
+        for spelling in spellings {
             assert_eq!(Direction::from_token(spelling), Some(*direction));
         }
     }
-    let mut all: Vec<_> = Direction::TOKENS
-        .iter()
-        .flat_map(|(_, spellings)| spellings.iter())
+    let mut all: Vec<_> = Direction::ALL.into_iter().flat_map(Direction::spellings)
         .collect();
     let count = all.len();
     all.sort();
@@ -63,7 +62,7 @@ fn direction_spellings_are_unique_and_the_canonical_one_round_trips() {
 /// Regression test for `only_saved_ledge_geometry_directions_need_a_ledge`.
 #[test]
 fn only_saved_ledge_geometry_directions_need_a_ledge() {
-    for (direction, _) in Direction::TOKENS {
+    for direction in Direction::ALL {
         let needs = !matches!(
             direction,
             Direction::Opponent

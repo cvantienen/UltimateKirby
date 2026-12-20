@@ -1,6 +1,6 @@
 //! One cursor owns both the ordinary action rail and its inline lists.
 use super::*;
-use crate::fighters::fighter_tuning::*;
+use crate::config::fighter::*;
 
 #[derive(Clone, Copy)]
 enum Pick {
@@ -33,7 +33,7 @@ impl MenuSelection {
 
     pub(super) fn modified_settings(&self) -> impl Iterator<Item = usize> + '_ {
         (0..COUNT)
-            .filter(|&i| self.setting_available(i) && self.tuning.0[i] != self.saved_tuning.0[i])
+            .filter(|&i| self.tuning_visible(i) && self.tuning.0[i] != self.saved_tuning.0[i])
     }
 
     pub(super) fn open_dropdown(&mut self, action: &str, presets: &MenuPresets) -> bool {
@@ -129,7 +129,7 @@ impl MenuSelection {
         self.menu_action_cursor = None;
         self.hold.reset();
         match list.rows.get(cursor).map(|row| row.1) {
-            Some(Pick::Setting(i)) if self.tuning_page && self.setting_available(i) => {
+            Some(Pick::Setting(i)) if self.tuning_page && self.tuning_visible(i) => {
                 self.tuning_expanded |= 1 << Self::tuning_section_index(i);
                 self.tuning_row = i;
             }
@@ -143,8 +143,8 @@ impl MenuSelection {
                 }
             }
             Some(Pick::RestoreSection(section)) if self.tuning_page => {
-                for i in 0..COUNT {
-                    if Self::tuning_section_index(i) == section && self.tuning_visible(i) {
+                for i in Tuning::section_rows(section) {
+                    if self.tuning_visible(i) {
                         self.tuning.0[i] = None;
                     }
                 }

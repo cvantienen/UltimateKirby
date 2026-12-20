@@ -8,13 +8,10 @@ use crate::shared::survival::tech_prediction::{is_tech_status, is_tumble_status}
 /// Ultimate allows eleven frames before impact.
 pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 11;
 /// Sets the upper bound for input delay frames.
-/// Holds the MAX INPUT DELAY FRAMES value.
 pub const MAX_INPUT_DELAY_FRAMES: f32 = 12.0;
 /// Sets the upper bound for reaction remaining frames.
-/// Holds the MAX REACTION REMAINING FRAMES value.
 pub const MAX_REACTION_REMAINING_FRAMES: f32 = 1200.0;
 /// Sets the lower bound for tech cooldown frames.
-/// Holds the MIN TECH COOLDOWN FRAMES value.
 pub const MIN_TECH_COOLDOWN_FRAMES: u16 = 2;
 
 /// Native surface contacts can need a Guard edge even when a ray forecast
@@ -37,35 +34,23 @@ pub fn native_contact_due(
 }
 
 /// Sets the upper bound for hitstop observation frames.
-/// Holds the MAX HITSTOP OBSERVATION FRAMES value.
 const MAX_HITSTOP_OBSERVATION_FRAMES: u64 = 120;
 /// Sets the upper bound for reaction clock advance frames.
-/// Holds the MAX REACTION CLOCK ADVANCE FRAMES value.
 const MAX_REACTION_CLOCK_ADVANCE_FRAMES: f32 = 4.0;
-/// `STABLE_ANIMATION_RATE_EPSILON` is a configuration value used by the Smash runtime.
 const STABLE_ANIMATION_RATE_EPSILON: f32 = 0.001;
 /// Sets the upper bound for animation clock advance frames.
-/// Holds the MAX ANIMATION CLOCK ADVANCE FRAMES value.
 const MAX_ANIMATION_CLOCK_ADVANCE_FRAMES: f32 = 4.0;
 /// Sets the lower bound for native tech window frames.
-/// Holds the MIN NATIVE TECH WINDOW FRAMES value.
 const MIN_NATIVE_TECH_WINDOW_FRAMES: u16 = 2;
 /// Sets the upper bound for native tech window frames.
-/// Holds the MAX NATIVE TECH WINDOW FRAMES value.
 const MAX_NATIVE_TECH_WINDOW_FRAMES: u16 = 60;
-/// `TECH_WINDOW_SAFETY_MARGIN_FRAMES` is a configuration value used by the Smash runtime.
 const TECH_WINDOW_SAFETY_MARGIN_FRAMES: u16 = 2;
 /// Sets the lower bound for tech arrival lead frames.
-/// Holds the MIN TECH ARRIVAL LEAD FRAMES value.
 const MIN_TECH_ARRIVAL_LEAD_FRAMES: u16 = 1;
-/// `NEAR_CONTACT_EXTRA_MARGIN_FRAMES` is a configuration value used by the Smash runtime.
 const NEAR_CONTACT_EXTRA_MARGIN_FRAMES: f32 = 2.0;
-/// `URGENT_CONTACT_LEAD_FRAMES` is a configuration value used by the Smash runtime.
 const URGENT_CONTACT_LEAD_FRAMES: f32 = 1.25;
 /// Sets the upper bound for guard preparation advances.
-/// Holds the MAX GUARD PREPARATION ADVANCES value.
 const MAX_GUARD_PREPARATION_ADVANCES: u8 = 4;
-/// Runtime Smash data carried by `TechContext`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TechContext {
     pub object: u32,
@@ -100,7 +85,6 @@ impl TechContext {
             .map(|contact| contact - self.input_lead())
     }
 }
-/// Runtime Smash data carried by `TechOutput`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TechOutput {
     /// Ask for a fresh shield press, rather than writing a tech status.
@@ -119,7 +103,6 @@ impl TechOutput {
         }
     }
 }
-/// Runtime Smash data carried by `TechInput`.
 /// Copied decision evidence; compare this instead of per-frame clocks for diagnostics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TechReason {
@@ -165,7 +148,6 @@ pub struct TechInput {
     delivery: Option<Delivery>,
     reason: TechReason,
 }
-/// Runtime Smash data carried by `Delivery`.
 #[derive(Clone, Copy)]
 struct Delivery {
     stamp: TechContext,
@@ -261,7 +243,6 @@ impl TechInput {
             self.hold(TechOutput::default());
         }
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         enabled: bool,

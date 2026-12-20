@@ -4,6 +4,19 @@ mod tests {
     use crate::fighters::native_states::status;
 
     #[test]
+    fn phase_change_cannot_count_the_same_mapper_poll_twice() {
+        let mut budget = DeliveryBudget::new();
+        assert!(budget.record_poll(4));
+        budget.restart_phase();
+        assert!(!budget.record_poll(4));
+        assert!(!budget.started());
+        assert!(budget.record_poll(19));
+        assert!(!budget.reached(2), "a skipped interval is still a single poll");
+        assert!(budget.record_poll(20));
+        assert!(budget.reached(2));
+    }
+
+    #[test]
     fn receipt_counts_unique_polls_only_after_delivery() {
         let mut receipt = UpBReceipt::new();
         for tick in 0..30 {
@@ -79,7 +92,7 @@ mod tests {
             ReceiptAction::Cancel
         );
         for tick in 0..24 {
-            delivery.mapped(tick);
+            delivery.record_poll(tick);
         }
         assert_eq!(
             evaluate(false, false, false, false, context, &receipt, &delivery),

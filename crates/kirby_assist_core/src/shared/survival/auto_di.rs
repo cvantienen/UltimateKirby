@@ -7,7 +7,6 @@ mod trajectory {
     //! stage collision, recovery options and the game's KO decision remain native.
     use super::{predicted_launch, Context, Decision, Mode, Reason, Settings};
 
-    /// Runtime Smash data carried by `BlastZone`.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct BlastZone {
         pub left: f32,
@@ -81,7 +80,6 @@ mod trajectory {
         }
     }
 
-    /// Runtime Smash data carried by `Trajectory`.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Trajectory {
         /// world-space position.
@@ -219,25 +217,19 @@ pub use trajectory::{choose_trajectory, BlastZone, Trajectory};
 /// Available `Mode` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
-    /// `Adaptive` option in the `Mode` Smash policy state.
     Adaptive,
     #[default]
-    /// `Survival` option in the `Mode` Smash policy state.
     Survival,
-    /// `Escape` option in the `Mode` Smash policy state.
     Escape,
 }
-/// Runtime Smash data carried by `Settings`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
-    /// Stores whether `Settings` is enabled.
     pub enabled: bool,
     pub mode: Mode,
     /// Legacy adaptive threshold, retained for existing config compatibility.
     pub survival_speed: f32,
 }
 impl Default for Settings {
-    /// Returns the default value for this type.
     fn default() -> Self {
         Self {
             enabled: true,
@@ -246,7 +238,6 @@ impl Default for Settings {
         }
     }
 }
-/// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy, Debug)]
 pub struct Context {
     pub object: u32,
@@ -260,13 +251,9 @@ pub struct Context {
 /// Available `Reason` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// `TrajectorySurvival` option in the `Reason` Smash policy state.
     TrajectorySurvival,
-    /// `SideSurvival` option in the `Reason` Smash policy state.
     SideSurvival,
-    /// `VerticalSurvival` option in the `Reason` Smash policy state.
     VerticalSurvival,
-    /// `ComboEscape` option in the `Reason` Smash policy state.
     ComboEscape,
 }
 impl Reason {
@@ -280,7 +267,6 @@ impl Reason {
         }
     }
 }
-/// Runtime Smash data carried by `Decision`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decision {
     pub stick: [f32; 2],
@@ -351,9 +337,7 @@ pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
     if !escape && c.launch[0].abs() < 0.01 && away == 0.0 {
         return None;
     }
-    /// `D` is a configuration value used by the Smash runtime.
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    /// `STICKS` is a configuration value used by the Smash runtime.
     const STICKS: [[f32; 2]; 9] = [
         [0.0, 0.0],
         [-1.0, 0.0],
@@ -404,7 +388,6 @@ pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
     })
 }
 
-/// Runtime Smash data carried by `AutoDi`.
 #[derive(Default)]
 pub struct AutoDi {
     last: Option<(u32, u64)>,
@@ -480,7 +463,6 @@ impl AutoDi {
         self.decision = self.cached_trajectory_decision(settings, c, trajectory);
         self.decision.map(|d| d.stick)
     }
-    /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
         &mut self,
         settings: Settings,

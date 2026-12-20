@@ -6,8 +6,7 @@ fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
 #[test]
 fn atomic_contention_retains_update_once_and_never_crosses_generation() {
     let now = Instant::now();
-    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
-        losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
     service.contend(&sample(now, 1, 2), 0, 0, 1);
@@ -47,8 +46,7 @@ fn rejected_and_missing_updates_have_distinct_ranges_without_inferred_times() {
 #[test]
 fn atomic_queue_exhaustion_reports_unlocated_lower_bound() {
     let now = Instant::now();
-    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
-        losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
     for update in 1..=9 { service.contend(&sample(now, 2, update), 0, 0, 1); }
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
@@ -158,8 +156,7 @@ fn rejected_first_sample_keeps_initial_missing_update_count() {
 #[test]
 fn contended_geometry_preserves_detail_and_overflow_counts() {
     let now = Instant::now();
-    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
-        losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
     service.contend_details(&sample(now, 1, 1), 0, 0, Default::default(), 2,
@@ -177,7 +174,7 @@ fn contended_end_discards_old_packets_and_losses_before_new_match() {
     let mut state = State::new(Recording::new(4096).unwrap(), now);
     state.observe(sample(now, 1, 1), now);
     let mut packets = LOCAL_PACKETS.lock().unwrap();
-    packets.push(super::super::local_packets::Packet { fence: (1, 1),
+    packets.push(super::LocalPacket { fence: (1, 1),
         observation: super::super::recording::ControllerObservation {
             detached: false, mapped_captured: None, index: 0, object: 1, update: 1,
             captured: now, current: false, physical: None, mapped: None } });
@@ -198,9 +195,7 @@ fn contended_end_discards_old_packets_and_losses_before_new_match() {
 #[test]
 fn contended_result_survives_idle_and_a_new_active_callback() {
     let now = Instant::now();
-    let service = Service { lifecycle: AtomicU64::new(ACTIVE),
-        state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
-        losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 7, 1), now);
     service.signal(ENDED | IDLE | 5);

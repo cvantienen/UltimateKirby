@@ -1,5 +1,7 @@
 //! Structured shared configuration; fighter recipes belong only to fighter files.
-use crate::{live_input::LiveConfig, sequence_config::Catalog, settings_menu::Appearance};
+use super::universal::LiveConfig;
+use crate::sequence_config::{toml_format::template_sections, Catalog};
+use crate::settings_menu::Appearance;
 use toml::Value;
 
 pub const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/configs.toml";
@@ -22,30 +24,20 @@ fn document(source: &str) -> Result<Value, String> {
 
 fn settings(value: &Value) -> Result<LiveConfig, String> {
     match value.get("settings") {
-        Some(section) => LiveConfig::from_toml_table(section.as_table().ok_or("settings: expected a TOML table")?),
+        Some(section) => LiveConfig::from_toml_table(
+            section
+                .as_table()
+                .ok_or("settings: expected a TOML table")?,
+        ),
         None => Ok(LiveConfig::default()),
     }
-}
-
-fn template_source(value: &Value) -> Result<String, String> {
-    let mut catalog = toml::Table::new();
-    if let Some(section) = value.get("template") {
-        catalog.insert("template".into(), section.clone());
-    }
-    let source = toml::to_string(&catalog).map_err(|e| e.to_string())?;
-    crate::sequence_config::toml_format::validate_owner(&source, None)?;
-    Ok(source)
-}
-
-fn templates(value: &Value) -> Result<Catalog, String> {
-    Catalog::parse_toml(&template_source(value)?)
 }
 
 /// Recover invalid recipes and appearance without weakening gameplay settings validation.
 pub fn parse_for_startup(source: &str) -> Result<(LiveConfig, Catalog, Vec<String>), String> {
     let value = document(source)?;
     let config = settings(&value)?;
-    let (catalog, mut warnings) = Catalog::parse_toml_for_startup(&template_source(&value)?)?;
+    let (catalog, mut warnings) = Catalog::recover_sections(template_sections(&value)?)?;
     if let Some(menu) = value.get("menu") {
         if let Err(error) = Appearance::from_toml_value(menu.clone()) {
             warnings.push(format!("menu: {error}; using safe appearance defaults"));
@@ -59,13 +51,18 @@ pub fn parse(source: &str) -> Result<(LiveConfig, Catalog), String> {
     if let Some(menu) = value.get("menu") {
         Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
     }
-    Ok((settings(&value)?, templates(&value)?))
+    Ok((
+        settings(&value)?,
+        Catalog::parse_sections(template_sections(&value)?)?,
+    ))
 }
 
 pub fn appearance(source: &str) -> Result<Appearance, String> {
     let value = document(source)?;
     match value.get("menu") {
-        Some(section) => Appearance::from_toml_value(section.clone()).map_err(|e| format!("menu: {e}")),
+        Some(section) => {
+            Appearance::from_toml_value(section.clone()).map_err(|e| format!("menu: {e}"))
+        }
         None => Ok(Appearance::default()),
     }
 }
@@ -75,16 +72,22 @@ pub fn appearance(source: &str) -> Result<Appearance, String> {
 pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, String> {
     let mut value = document(source)?;
     settings(&value)?;
-    templates(&value)?;
+    Catalog::parse_sections(template_sections(&value)?)?;
     if let Some(settings) = value.get_mut("settings").and_then(Value::as_table_mut) {
         settings.remove("ledge_grab_button");
     }
-    let menu = value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
+    let menu = value
+        .as_table_mut()
+        .unwrap()
+        .entry("menu")
+        .or_insert_with(|| Value::Table(toml::Table::new()));
     let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;
     // Unknown scalar preferences cannot be interpreted by this version. Preserve
     // structured extensions, but do not leave a repaired menu invalid on restart.
     let replacement = appearance.to_toml_value()?;
-    table.retain(|key, value| replacement.get(key).is_some() || value.is_table() || value.is_array());
+    table.retain(|key, value| {
+        replacement.get(key).is_some() || value.is_table() || value.is_array()
+    });
     for (key, field) in replacement.as_table().unwrap() {
         table.insert(key.clone(), field.clone());
     }
@@ -97,5 +100,5 @@ pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, S
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/central_config.rs"]
+#[path = "../../tests/unit/central_config.rs"]
 mod tests;

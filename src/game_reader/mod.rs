@@ -53,7 +53,6 @@ pub mod recording;
 mod recorder;
 mod battle_capture;
 pub(crate) mod controller_capture;
-mod local_packets;
 pub mod sampling;
 #[cfg(test)]
 pub use reader::counts;
@@ -67,7 +66,7 @@ pub(crate) use reader::{
 };
 pub(crate) use reader::sample_mapper;
 pub(crate) use recorder::{enabled as recording_enabled, local_packet, local_packet_dropped};
-pub(crate) use local_packets::Packet as LocalPacket;
+pub(crate) use recording::LocalPacket;
 pub(crate) use recorder::install as install_recorder;
 
 static DETAIL_STRIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(60);

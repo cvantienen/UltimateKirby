@@ -27,56 +27,58 @@ pub fn same_document(left: &str, right: &str) -> Result<bool, String> {
     Ok(document(left)? == document(right)?)
 }
 
-fn sections(source: &str) -> Result<Vec<(String, toml::Table)>, String> {
-    fn visit(
-        table: &toml::Table,
-        path: &mut Vec<String>,
-        output: &mut Vec<(String, toml::Table)>,
-    ) -> Result<(), String> {
-        if path.len() == 3
-            || path.len() == 2
-                && (path[0] == "template" || path[1].eq_ignore_ascii_case("settings"))
-        {
-            if path.len() != 2 && path.len() != 3 {
-                return Err("Expected settings, template, or fighter.slot.id table".into());
-            }
-            output.push((path.join("."), table.clone()));
-            if output.len() > MAX_ENTRIES + MAX_TEMPLATES + 128 {
-                return Err("Too many TOML sections".into());
-            }
-            return Ok(());
+fn collect_sections(
+    table: toml::Table,
+    path: &mut Vec<String>,
+    output: &mut Vec<(String, toml::Table)>,
+) -> Result<(), String> {
+    if path.len() == 3
+        || path.len() == 2 && (path[0] == "template" || path[1].eq_ignore_ascii_case("settings"))
+    {
+        if output.len() >= MAX_ENTRIES + MAX_TEMPLATES + 128 {
+            return Err("Too many TOML sections".into());
         }
-        for (key, value) in table {
-            if key.is_empty()
-                || !key
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
-            {
-                return Err(format!("Invalid table component {key:?}"));
-            }
-            let child = value
-                .as_table()
-                .ok_or_else(|| format!("{key}: values must belong to a section"))?;
-            path.push(key.clone());
-            if path.len() > 3 {
-                return Err("TOML tables are nested too deeply".into());
-            }
-            visit(child, path, output)?;
-            path.pop();
-        }
-        Ok(())
+        output.push((path.join("."), table));
+        return Ok(());
     }
-    let parsed = document(source)?;
+    for (key, value) in table {
+        if key.is_empty()
+            || !key
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        {
+            return Err(format!("Invalid table component {key:?}"));
+        }
+        let Value::Table(child) = value else {
+            return Err(format!("{key}: values must belong to a section"));
+        };
+        path.push(key);
+        collect_sections(child, path, output)?;
+        path.pop();
+    }
+    Ok(())
+}
+
+/// Shared settings are parsed once. Starting at "template" keeps fighter tables
+/// out of the shared recipe catalog.
+pub(crate) fn template_sections(document: &Value) -> Result<Vec<(String, toml::Table)>, String> {
     let mut output = Vec::new();
-    visit(
-        parsed.as_table().ok_or("Expected TOML document")?,
-        &mut Vec::new(),
-        &mut output,
-    )?;
+    if let Some(section) = document.get("template") {
+        let templates = section.as_table().ok_or("Expected a template table")?;
+        collect_sections(templates.clone(), &mut vec!["template".into()], &mut output)?;
+    }
     Ok(output)
 }
 
-/// Reject cross-file ownership before catalog merge or save.
+fn sections(source: &str) -> Result<Vec<(String, toml::Table)>, String> {
+    let Value::Table(root) = document(source)? else {
+        return Err("Expected TOML document".into());
+    };
+    let mut output = Vec::new();
+    collect_sections(root, &mut Vec::new(), &mut output)?;
+    Ok(output)
+}
+
 pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String> {
     for (header, _) in sections(source)? {
         let parts: Vec<_> = header.split('.').collect();
@@ -94,45 +96,52 @@ pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String>
     Ok(())
 }
 
+/// Both direct parsing and legacy export accept the same scalar property types.
+pub(super) fn property_text(header: &str, key: &str, value: Value) -> Result<String, String> {
+    if string_property(key) && !value.is_str() {
+        return Err(format!("{header}.{key}: expected a TOML string"));
+    }
+    match value {
+        Value::String(text) => Ok(text),
+        Value::Integer(number) => Ok(number.to_string()),
+        Value::Float(number) if number.is_finite() => Ok(number.to_string()),
+        Value::Boolean(flag) => Ok(flag.to_string()),
+        _ => Err(format!(
+            "{header}.{key}: expected a string, boolean, or finite number"
+        )),
+    }
+}
+
 /// Decode real TOML values into the existing semantic parser's section grammar.
 pub fn toml_to_legacy(source: &str) -> Result<String, String> {
     let mut output = String::new();
     for (header, table) in sections(source)? {
         output.push_str(&format!("[{header}]\n"));
         // The legacy grammar requires mode before activation, unlike TOML.
-        let properties = table.iter().filter(|(key, _)| key.eq_ignore_ascii_case("mode"))
-            .chain(table.iter().filter(|(key, _)| !key.eq_ignore_ascii_case("mode")));
+        let properties = table
+            .iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case("mode"))
+            .chain(
+                table
+                    .iter()
+                    .filter(|(key, _)| !key.eq_ignore_ascii_case("mode")),
+            );
         for (key, value) in properties {
             if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
                 return Err(format!("Invalid property {key:?}"));
             }
             let key = key.to_ascii_lowercase();
-            if string_property(&key) && !value.is_str() {
-                return Err(format!("{header}.{key}: expected a TOML string"));
+            let text = property_text(&header, &key, value.clone())?;
+            if text.contains(['\n', '\r', '#']) {
+                return Err(format!(
+                    "{header}.{key}: unsupported line/comment character"
+                ));
             }
-            let text = match value {
-                Value::String(text) => {
-                    if text.contains(['\n', '\r', '#']) {
-                        return Err(format!(
-                            "{header}.{key}: unsupported line/comment character"
-                        ));
-                    }
-                    if name_property(&key) {
-                        format!("\"{text}\"")
-                    } else {
-                        text.clone()
-                    }
-                }
-                Value::Integer(number) => number.to_string(),
-                Value::Float(number) if number.is_finite() => number.to_string(),
-                Value::Boolean(flag) => flag.to_string(),
-                _ => {
-                    return Err(format!(
-                        "{header}.{key}: expected a string, boolean, or finite number"
-                    ))
-                }
-            };
-            output.push_str(&format!("{key} = {text}\n"));
+            if name_property(&key) {
+                output.push_str(&format!("{key} = \"{text}\"\n"));
+            } else {
+                output.push_str(&format!("{key} = {text}\n"));
+            }
         }
         output.push('\n');
     }
@@ -242,7 +251,6 @@ mod tests;
 pub mod layout {
     //! Bounded, save-time presentation only. Never used by input/frame processing.
     use super::super::MAX_FILE_BYTES;
-    /// `BORDER` is a configuration value used by the Smash runtime.
     const BORDER: &str =
         "# ========================================================================";
 

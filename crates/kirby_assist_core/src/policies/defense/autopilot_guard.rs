@@ -368,7 +368,6 @@ pub fn active_hitbox_contact_with_air(
     ))
 }
 
-/// Runtime Smash data carried by `GuardClock`.
 #[derive(Clone, Copy)]
 pub struct GuardClock {
     /// Native fighter status observed for the guard decision.
@@ -382,7 +381,6 @@ pub struct GuardClock {
     /// Whether native animation progress is stopped, such as hitstop.
     pub stopped: bool,
 }
-/// Runtime Smash data carried by `GuardHold`.
 #[derive(Default)]
 pub struct GuardHold {
     /// Previous guard-clock sample used to measure native progress.

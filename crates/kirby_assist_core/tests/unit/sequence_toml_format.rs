@@ -291,3 +291,24 @@ fn direct_toml_rejects_semantic_alias_duplicates_and_universal_line_injection() 
     )
     .is_err());
 }
+
+#[test]
+fn saves_keep_existing_case_and_slot_aliases_without_creating_parallel_tables() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    use crate::config::fighter::{Tuning, GRAB_RANGE};
+
+    let source = "[kirby.Settings]\nGrab_Range=12\n\
+                  [kirby.neutral_getup.first]\nstart_delay=0\nactions='wait:1'\n\
+                  [kirby.neutral_getup.second]\nstart_delay=0\nactions='wait:2'\n";
+    let mut tuning = Tuning::default();
+    tuning.0[GRAB_RANGE] = Some(14.);
+    let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
+    let saved = persist::set_default(&saved, KIRBY, PresetSlot::Neutral, "second").unwrap();
+    let value = saved.parse::<Value>().unwrap();
+    let fighter = value["kirby"].as_table().unwrap();
+    assert_eq!(fighter.len(), 2);
+    assert_eq!(fighter["Settings"]["Grab_Range"].as_float(), Some(14.));
+    assert_eq!(fighter["neutral_getup"]["first"]["default"].as_bool(), Some(false));
+    assert_eq!(fighter["neutral_getup"]["second"]["default"].as_bool(), Some(true));
+}

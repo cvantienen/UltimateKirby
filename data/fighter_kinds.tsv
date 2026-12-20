@@ -1,0 +1,102 @@
+kind	id	profile_module	save_key	description
+MARIO	0x00	mario	mario	Native fighter-kind ID for Mario.
+DONKEY_KONG	0x01	donkey	donkey_kong	Native fighter-kind ID for Donkey Kong.
+LINK	0x02	link	link	Native fighter-kind ID for Link.
+SAMUS	0x03	samus	samus	Native fighter-kind ID for Samus.
+DARK_SAMUS	0x04	dark_samus	dark_samus	Native fighter-kind ID for Dark Samus.
+YOSHI	0x05	yoshi	yoshi	Native fighter-kind ID for Yoshi.
+KIRBY	0x06	kirby	kirby	Native fighter-kind ID for Kirby.
+FOX	0x07	fox	fox	Native fighter-kind ID for Fox.
+PIKACHU	0x08	pikachu	pikachu	Native fighter-kind ID for Pikachu.
+LUIGI	0x09	luigi	luigi	Native fighter-kind ID for Luigi.
+NESS	0x0a	ness	ness	Native fighter-kind ID for Ness.
+CAPTAIN_FALCON	0x0b	captain	captain_falcon	Native fighter-kind ID for Captain Falcon.
+JIGGLYPUFF	0x0c	jigglypuff	jigglypuff	Native fighter-kind ID for Jigglypuff.
+PEACH	0x0d	peach	peach	Native fighter-kind ID for Peach.
+DAISY	0x0e	daisy	daisy	Native fighter-kind ID for Daisy.
+BOWSER	0x0f	bowser	bowser	Native fighter-kind ID for Bowser.
+SHEIK	0x10	sheik	sheik	Native fighter-kind ID for Sheik.
+ZELDA	0x11	zelda	zelda	Native fighter-kind ID for Zelda.
+DR_MARIO	0x12	dr_mario	dr_mario	Native fighter-kind ID for Dr. Mario.
+PICHU	0x13	pichu	pichu	Native fighter-kind ID for Pichu.
+FALCO	0x14	falco	falco	Native fighter-kind ID for Falco.
+MARTH	0x15	marth	marth	Native fighter-kind ID for Marth.
+LUCINA	0x16	lucina	lucina	Native fighter-kind ID for Lucina.
+YOUNG_LINK	0x17	young_link	young_link	Native fighter-kind ID for Young Link.
+GANONDORF	0x18	ganondorf	ganondorf	Native fighter-kind ID for Ganondorf.
+MEWTWO	0x19	mewtwo	mewtwo	Native fighter-kind ID for Mewtwo.
+ROY	0x1a	roy	roy	Native fighter-kind ID for Roy.
+CHROM	0x1b	chrom	chrom	Native fighter-kind ID for Chrom.
+MR_GAME_AND_WATCH	0x1c	mr_game_and_watch	mr_game_and_watch	Native fighter-kind ID for Mr. Game & Watch.
+META_KNIGHT	0x1d	meta_knight	meta_knight	Native fighter-kind ID for Meta Knight.
+PIT	0x1e	pit	pit	Native fighter-kind ID for Pit.
+DARK_PIT	0x1f	dark_pit	dark_pit	Native fighter-kind ID for Dark Pit.
+ZERO_SUIT_SAMUS	0x20	zero_suit_samus	zero_suit_samus	Native fighter-kind ID for Zero Suit Samus.
+WARIO	0x21	wario	wario	Native fighter-kind ID for Wario.
+SNAKE	0x22	snake	snake	Native fighter-kind ID for Snake.
+IKE	0x23	ike	ike	Native fighter-kind ID for Ike.
+SQUIRTLE	0x24	squirtle	squirtle	Native fighter-kind ID for Squirtle.
+IVYSAUR	0x25	ivysaur	ivysaur	Native fighter-kind ID for Ivysaur.
+CHARIZARD	0x26	charizard	charizard	Native fighter-kind ID for Charizard.
+DIDDY_KONG	0x27	diddy_kong	diddy_kong	Native fighter-kind ID for Diddy Kong.
+LUCAS	0x28	lucas	lucas	Native fighter-kind ID for Lucas.
+SONIC	0x29	sonic	sonic	Native fighter-kind ID for Sonic.
+KING_DEDEDE	0x2a	king_dedede	king_dedede	Native fighter-kind ID for King Dedede.
+OLIMAR	0x2b	olimar	olimar	Native fighter-kind ID for Olimar.
+LUCARIO	0x2c	lucario	lucario	Native fighter-kind ID for Lucario.
+ROB	0x2d	rob	rob	Native fighter-kind ID for Rob.
+TOON_LINK	0x2e	toon_link	toon_link	Native fighter-kind ID for Toon Link.
+WOLF	0x2f	wolf	wolf	Native fighter-kind ID for Wolf.
+VILLAGER	0x30	villager	villager	Native fighter-kind ID for Villager.
+MEGA_MAN	0x31	mega_man	mega_man	Native fighter-kind ID for Mega Man.
+WII_FIT_TRAINER	0x32	wii_fit_trainer	wii_fit_trainer	Native fighter-kind ID for Wii Fit Trainer.
+ROSALINA_AND_LUMA	0x33	rosalina_and_luma	rosalina_and_luma	Native fighter-kind ID for Rosalina & Luma.
+LITTLE_MAC	0x34	littlemac	littlemac	Native fighter-kind ID for Little Mac.
+GRENINJA	0x35	greninja	greninja	Native fighter-kind ID for Greninja.
+PALUTENA	0x36	palutena	palutena	Native fighter-kind ID for Palutena.
+PAC_MAN	0x37	pacman	pacman	Native fighter-kind ID for Pac-Man.
+ROBIN	0x38	robin	robin	Native fighter-kind ID for Robin.
+SHULK	0x39	shulk	shulk	Native fighter-kind ID for Shulk.
+BOWSER_JR	0x3a	bowser_jr	bowser_jr	Native fighter-kind ID for Bowser Jr..
+DUCK_HUNT	0x3b	duck_hunt	duck_hunt	Native fighter-kind ID for Duck Hunt.
+RYU	0x3c	ryu	ryu	Native fighter-kind ID for Ryu.
+KEN	0x3d	ken	ken	Native fighter-kind ID for Ken.
+CLOUD	0x3e	cloud	cloud	Native fighter-kind ID for Cloud.
+CORRIN	0x3f	corrin	corrin	Native fighter-kind ID for Corrin.
+BAYONETTA	0x40	bayonetta	bayonetta	Native fighter-kind ID for Bayonetta.
+INKLING	0x41	inkling	inkling	Native fighter-kind ID for Inkling.
+RIDLEY	0x42	ridley	ridley	Native fighter-kind ID for Ridley.
+SIMON	0x43	simon	simon	Native fighter-kind ID for Simon.
+RICHTER	0x44	richter	richter	Native fighter-kind ID for Richter.
+KING_K_ROOL	0x45	krool	krool	Native fighter-kind ID for King K. Rool.
+ISABELLE	0x46	isabelle	isabelle	Native fighter-kind ID for Isabelle.
+INCINEROAR	0x47	incineroar	incineroar	Native fighter-kind ID for Incineroar.
+MII_BRAWLER	0x48	mii_brawler	mii_brawler	Native fighter-kind ID for Mii Brawler.
+MII_SWORDFIGHTER	0x49	mii_swordfighter	mii_swordfighter	Native fighter-kind ID for Mii Swordfighter.
+MII_GUNNER	0x4a	mii_gunner	mii_gunner	Native fighter-kind ID for Mii Gunner.
+ICE_CLIMBERS_POPO	0x4b	ice_climbers	ice_climbers	Native fighter-kind ID for Ice Climbers' Popo.
+ICE_CLIMBERS_NANA	0x4c	ice_climbers_nana	ice_climbers_nana	Native fighter-kind ID for Ice Climbers' Nana.
+KOOPAG	0x4d	-	-	Native fighter-kind ID for the non-playable Giga Bowser form.
+MII_ENEMY_F	0x4e	-	-	Native fighter-kind ID for the non-playable Mii Brawler enemy.
+MII_ENEMY_S	0x4f	-	-	Native fighter-kind ID for the non-playable Mii Swordfighter enemy.
+MII_ENEMY_G	0x50	-	-	Native fighter-kind ID for the non-playable Mii Gunner enemy.
+PIRANHA_PLANT	0x51	piranha_plant	piranha_plant	Native fighter-kind ID for Piranha Plant.
+JOKER	0x52	joker	joker	Native fighter-kind ID for Joker.
+HERO	0x53	hero	hero	Native fighter-kind ID for Hero.
+BANJO_AND_KAZOOIE	0x54	banjo_and_kazooie	banjo_and_kazooie	Native fighter-kind ID for Banjo & Kazooie.
+TERRY	0x55	terry	terry	Native fighter-kind ID for Terry.
+BYLETH	0x56	byleth	byleth	Native fighter-kind ID for Byleth.
+MIN_MIN	0x57	min_min	min_min	Native fighter-kind ID for Min Min.
+STEVE	0x58	steve	steve	Native fighter-kind ID for Steve.
+SEPHIROTH	0x59	sephiroth	sephiroth	Native fighter-kind ID for Sephiroth.
+PYRA	0x5a	pyra	pyra	Native fighter-kind ID for Pyra.
+MYTHRA	0x5b	mythra	mythra	Native fighter-kind ID for Mythra.
+KAZUYA	0x5c	kazuya	kazuya	Native fighter-kind ID for Kazuya.
+SORA	0x5d	sora	sora	Native fighter-kind ID for Sora.
+SQUIRTLE_FIGHTER	0x6f	-	-	Native fighter-kind ID for Squirtle's playable fighter object.
+IVYSAUR_FIGHTER	0x70	-	-	Native fighter-kind ID for Ivysaur's playable fighter object.
+CHARIZARD_FIGHTER	0x71	-	-	Native fighter-kind ID for Charizard's playable fighter object.
+POKEMON_TRAINER	0x72	-	-	Native fighter-kind ID for Pokémon Trainer.
+PYRA_FIGHTER	0x73	-	-	Native fighter-kind ID for Pyra's playable fighter object.
+MYTHRA_FIGHTER	0x74	-	-	Native fighter-kind ID for Mythra's playable fighter object.
+RANDOM	0x77	-	-	Fighter-select sentinel for choosing a random roster fighter.

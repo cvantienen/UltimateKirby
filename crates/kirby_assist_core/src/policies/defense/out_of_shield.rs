@@ -1,6 +1,5 @@
 //! Confirmed shield-contact responses. Inputs only; never force native states.
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::observations::gameplay::{ControllerOutput, Opponent};
 use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
 #[path = "out_of_shield/automatic.rs"]
 mod automatic;
@@ -134,7 +133,6 @@ impl Runtime {
     }
 }
 
-/// Gets the copied target result.
 fn copied_target(target: &ObservedTarget) -> Opponent {
     target.opponent(target.situation, None)
 }
@@ -179,7 +177,6 @@ fn ranked_enemy(
         .map(|(_, enemy)| enemy)
 }
 
-/// Checks whether target within range.
 pub(super) fn target_within_range(
     origin: [f32; 2],
     target: [f32; 2],
@@ -286,10 +283,9 @@ pub(crate) fn direct_shield_input(
 
 /// Controller inputs that can cancel shield without a shield-drop handoff.
 pub(crate) fn is_direct_shield_cancel(buttons: u32, stick: [f32; 2], right: [f32; 2]) -> bool {
-    use crate::shared::native_input::MAPPER_A;
-    use crate::shared::native_input::MAPPER_B;
-    use crate::shared::native_input::SEQUENCE_GRAB_BUTTONS;
-    use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
+    use crate::shared::native_input::{
+        MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS,
+    };
     buttons & SEQUENCE_GRAB_BUTTONS != 0 && stick[1] >= 0.
         || buttons & SEQUENCE_JUMP_BUTTONS != 0 && stick[1] >= 0.
         || buttons & MAPPER_A != 0 && stick[1] >= 0.95
@@ -297,7 +293,6 @@ pub(crate) fn is_direct_shield_cancel(buttons: u32, stick: [f32; 2], right: [f32
         || right[1] > 0.5
 }
 
-/// Runtime Smash data carried by `Target`.
 #[derive(Clone, Copy)]
 pub struct Target {
     /// battle-object ID.
@@ -311,7 +306,6 @@ pub struct Target {
     pub dangerous: bool,
     pub recovery: Option<f32>,
 }
-/// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy)]
 pub struct Context {
     pub object: u32,
@@ -338,7 +332,6 @@ pub struct Context {
     pub can_up_special: bool,
     pub threatened: bool,
 }
-/// Runtime Smash data carried by `OutOfShield`.
 #[derive(Default)]
 pub struct OutOfShield {
     object: Option<u32>,
@@ -359,7 +352,6 @@ pub struct OutOfShield {
 }
 
 impl OutOfShield {
-    /// Constructs a new value with the type’s initial state.
     pub const fn new() -> Self {
         Self {
             object: None,
@@ -387,7 +379,6 @@ impl OutOfShield {
         }
     }
 
-    /// Returns the selected target observation.
     pub fn target(&self) -> Option<u32> {
         self.simple
             .target()
@@ -432,7 +423,6 @@ impl OutOfShield {
     pub fn configured_committed(&self) -> bool {
         self.configured_response
     }
-    /// Determines whether ground.
     pub fn needs_ground(&self) -> bool {
         self.configured_response && self.response.needs_ground()
     }

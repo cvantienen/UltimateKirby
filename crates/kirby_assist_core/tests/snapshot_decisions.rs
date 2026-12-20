@@ -48,7 +48,7 @@ mod settings_menu;
 #[path = "../../../src/live/session/state.rs"]
 mod state;
 use state::State;
-#[path = "../../../src/live/fighters/kirby_followups.rs"]
+#[path = "../../../src/live/kirby_followups.rs"]
 mod kirby_followups;
 mod damage {
     pub(crate) type GeometryCache = (
@@ -1291,7 +1291,7 @@ mod mapper_replay {
     use kirby_assist_core::manual_controls::TURBO_TRIGGER;
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::*;
-    use manual_tools::{DamageStickSample, PostureSample, ToolSamples};
+    use manual_tools::{DamageStickSample, ToolSamples};
     use physical_menu::OverlayFrame;
     use proposals::{Arbitration, PollGate};
     use kirby_assist_core::manual_controls::ManualFrame;

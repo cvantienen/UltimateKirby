@@ -34,8 +34,7 @@ mod fair_followup {
     //! Kirby fast-fall fair hit 1 -> landing -> upward-angled forward smash.
     //! A fresh hurtbox hit arms the follow-up. Shield/stale hit flags do not.
     use super::{hold, press_a, valid_facing};
-    use crate::fighters::native_states::jump_or_fall;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{jump_or_fall, status};
     use crate::shared::native_input::MAPPER_A;
     use crate::shared::observations::gameplay::ControllerOutput;
     use std::ops::Range;
@@ -276,7 +275,6 @@ mod fair_followup {
             }
             hold([0.0, 0.0])
         }
-        /// Completes the active operation and records its final state.
         fn finish(&mut self) {
             self.queued = false;
             self.down_held = false;
@@ -528,7 +526,6 @@ mod trip_followup {
                 false
             }
         }
-        /// Completes the active operation and records its final state.
         fn finish(&mut self) {
             self.queued = false;
             self.spent = true;

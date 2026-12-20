@@ -17,12 +17,9 @@ from functools import lru_cache
 import tomllib
 import json
 from pathlib import Path
-import re
 from sequence_sources import assemble
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "crates/kirby_assist_core/src"
-FIGHTERS = CORE / "fighters"
 BEGIN = "<!-- BEGIN GENERATED FIGHTER INDEX -->"
 END = "<!-- END GENERATED FIGHTER INDEX -->"
 NAMES = {
@@ -37,43 +34,29 @@ NAMES = {
 def fighter_data_snapshot():
     snapshot = json.loads((ROOT / "data/Ultimate_stats.json").read_text())
     return {f["kind"]: f for f in snapshot["fighters"]}
-def source(path):
-    # Remove // comments only outside strings, preserving URLs/menu labels.
-    return re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*',
-                  lambda m: "" if m[0].startswith("//") else m[0], path.read_text())
 
 
-def parse_profile_catalog(profile_source, kind_source):
-    match = re.search(r"\bfighter_profiles!\s*\{([^}]*)\}", profile_source, re.S)
-    if not match:
-        raise ValueError("Missing fighter profile declarations")
-    kinds = dict(re.findall(
-        r"pub const (\w+): i32 = (0x[\da-fA-F]+|\d+);", kind_source
-    ))
+def parse_profile_catalog(source):
     profiles = {}
-    for line in match[1].splitlines():
-        if not line.strip():
+    kinds = set()
+    for row in csv.DictReader(source, delimiter="\t"):
+        module, name = row["profile_module"], row["save_key"]
+        if module == name == "-":
             continue
-        entry = re.fullmatch(
-            r'\s*(\w+):\s*(\w+),\s*"(\w+)"(?:,\s*FIGHTER_KIND)?;\s*', line
-        )
-        if not entry:
-            raise ValueError("Unsupported fighter profile declaration: " + line.strip())
-        module, kind, name = entry.groups()
-        if module in profiles:
-            raise ValueError("Duplicate fighter profile: " + module)
-        if kind not in kinds:
-            raise ValueError("Unknown fighter kind: " + kind)
-        profiles[module] = (name, int(kinds[kind], 0))
+        kind = int(row["id"], 16)
+        if not module.isidentifier() or not name.isidentifier() or module in profiles or kind in kinds:
+            raise ValueError(f"Invalid or duplicate fighter profile: {row}")
+        profiles[module] = (name, kind)
+        kinds.add(kind)
     if not profiles:
-        raise ValueError("No registered fighter constructors found; refusing to erase fighter links")
+        raise ValueError("No registered fighters found")
     return profiles
 
 
 @lru_cache(maxsize=1)
 def profile_catalog():
-    return parse_profile_catalog(source(FIGHTERS / "fighter_profiles.rs"),
-                                 source(FIGHTERS / "fighter_kinds.rs"))
+    with (ROOT / "data/fighter_kinds.tsv").open(encoding="utf-8", newline="") as source:
+        return parse_profile_catalog(source)
 
 
 def title(module):

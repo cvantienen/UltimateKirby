@@ -1,19 +1,16 @@
 //! Eight entries plus independently validated Ice Climber partners. No scans
 //! of battle-object memory, native writes, allocations or retained pointers.
-//! Technical: Builds a bounded roster from validated fighter-manager entries
+//! Builds a bounded roster from validated fighter-manager entries
 //! and checks that local fighters match callback-discovered controller routes.
-//! Plain English: This module identifies the fighters in the match and confirms
-//! which one belongs to a human-controlled player.
 use super::{active_fighter_manager, fighter_manager_instance, game, game_entry_id};
 // Roster discovery precedes installation of the mapper's sample lease.
 #[cfg(not(test))]
 use crate::game_reader::{roster_fighter_kind, roster_work_int};
 #[cfg(test)]
 use game::{fighter_kind as roster_fighter_kind, work_int as roster_work_int};
-use kirby_assist_core::shared::observations::battle_objects::BITSHIFT_CATEGORY;
-use kirby_assist_core::shared::observations::battle_objects::append_fighter;
-use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
-use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY;
+use kirby_assist_core::shared::observations::battle_objects::{
+    BITSHIFT_CATEGORY, append_fighter, FightersInGame, FIGHTER_CAPACITY,
+};
 
 /// Copies the active fighter IDs from the manager and adds valid
 /// Ice Climbers partners to the fixed-capacity roster. Reject incomplete

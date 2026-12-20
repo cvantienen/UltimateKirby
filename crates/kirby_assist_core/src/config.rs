@@ -1,4 +1,9 @@
-//! Shared live settings and assignable native input helpers.
+//! Shared preferences, per-fighter tuning and controller bindings.
+//! Startup reads the universal settings once. Fighter profiles supply defaults
+//! before saved overrides and the current menu selection are applied.
+pub mod document;
+pub mod fighter;
+pub mod universal;
 
 pub mod button_bindings {
     //! Stable identities for mode switches, compatibility bindings and built-ins.
@@ -13,48 +18,19 @@ pub mod button_bindings {
     //! must stay aligned when adding a helper. Do not rename saved tokens to
     //! improve display wording, or expose a mode by changing this enum alone.
     //! See `docs/CONTROLS.md` and `docs/SETTINGS_REFERENCE.md` for user workflows.
-    /// Available `Mode` choices for the Smash assistance menu.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Mode {
-        /// `LedgeTrap` option in the `Mode` Smash policy state.
-        LedgeTrap,
-        /// `AutoTech` option in the `Mode` Smash policy state.
-        AutoTech,
-        /// `AutoMash` option in the `Mode` Smash policy state.
-        AutoMash,
-        /// `IdleCrouch` option in the `Mode` Smash policy state.
-        IdleCrouch,
-        /// `TiltTurn` option in the `Mode` Smash policy state.
-        TiltTurn,
-        /// `OutOfShield` option in the `Mode` Smash policy state.
-        OutOfShield,
+    named_enum! {
+        pub enum Mode {
+            LedgeTrap => "ledge_trap",
+            AutoTech => "auto_tech",
+            AutoMash => "auto_mash",
+            IdleCrouch => "idle_crouch",
+            TiltTurn => "tilt_turn",
+            OutOfShield => "out_of_shield",
+        }
     }
     impl Mode {
-        /// `ALL` is a configuration value used by the Smash runtime.
-        pub const ALL: [Self; 6] = [
-            Self::LedgeTrap,
-            Self::AutoTech,
-            Self::AutoMash,
-            Self::IdleCrouch,
-            Self::TiltTurn,
-            Self::OutOfShield,
-        ];
-        /// Stable token for a saved mode assignment.
-        pub fn id(self) -> &'static str {
-            match self {
-                Self::LedgeTrap => "ledge_trap",
-                Self::AutoTech => "auto_tech",
-                Self::AutoMash => "auto_mash",
-                Self::IdleCrouch => "idle_crouch",
-                Self::TiltTurn => "tilt_turn",
-                Self::OutOfShield => "out_of_shield",
-            }
-        }
-        /// Parses the supplied source into the module’s validated representation.
-        pub fn parse(s: &str) -> Option<Self> {
-            Self::ALL.into_iter().find(|m| m.id() == s)
-        }
-        /// Checks whether the current value supports the requested operation.
+        pub fn id(self) -> &'static str { self.token() }
+        pub fn parse(s: &str) -> Option<Self> { Self::from_token(s) }
         pub fn supports(self, kind: i32) -> bool {
             self != Self::IdleCrouch || kind == crate::fighters::fighter_kinds::KIRBY
         }
@@ -63,13 +39,11 @@ pub mod button_bindings {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum Activation {
         #[default]
-        /// `Hold` option in the `Activation` Smash policy state.
         Hold,
-        /// `Toggle` option in the `Activation` Smash policy state.
         Toggle,
     }
     impl Activation {
-        /// Returns the native identifier of the observed object.
+        /// Stable hold or toggle token in saved recipes.
         pub fn id(self) -> &'static str {
             match self {
                 Self::Hold => "hold",
@@ -84,67 +58,19 @@ pub mod button_bindings {
         pub activation: Activation,
     }
 
-    /// Existing native input helpers, assignable without executing a recipe tape.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Builtin {
-        /// `Normal` option in the `Builtin` Smash policy state.
-        Normal,
-        /// `LedgeAssist` option in the `Builtin` Smash policy state.
-        LedgeAssist,
-        /// `TurboTeabag` option in the `Builtin` Smash policy state.
-        TurboTeabag,
-        /// `LedgeTrump` option in the `Builtin` Smash policy state.
-        LedgeTrump,
-        Counter,
-        CounterToggle,
-        LModeSwap,
+    named_enum! {
+        /// Input helpers assignable without a recipe tape.
+        pub enum Builtin {
+            Normal => "normal",
+            LedgeAssist => "ledge_assist",
+            TurboTeabag => "turbo_teabag",
+            LedgeTrump => "ledge_trump",
+            Counter => "counter_hold",
+            CounterToggle => "counter_toggle",
+            LModeSwap => "l_mode_swap",
+        }
     }
     impl Builtin {
-        fn identity(self) -> (&'static str, &'static str, &'static str) {
-            match self {
-                Self::Normal => ("normal", "Default", "__normal_button"),
-                Self::LedgeAssist => (
-                    "ledge_assist",
-                    "Built-in: Ledge assist / walk",
-                    "__builtin_ledge_assist",
-                ),
-                Self::TurboTeabag => (
-                    "turbo_teabag",
-                    "Built-in: Turbo t-bag",
-                    "__builtin_turbo_teabag",
-                ),
-                Self::LedgeTrump => (
-                    "ledge_trump",
-                    "Built-in: Ledge trump",
-                    "__builtin_ledge_trump",
-                ),
-                Self::Counter => (
-                    "counter_hold",
-                    "Built-in: Auto-counter (hold)",
-                    "__builtin_counter_hold",
-                ),
-                Self::CounterToggle => (
-                    "counter_toggle",
-                    "Built-in: Counter (toggle)",
-                    "__builtin_counter_toggle",
-                ),
-                Self::LModeSwap => (
-                    "l_mode_swap",
-                    "Built-in: L mode swap (ledge / spacing)",
-                    "__builtin_l_mode_swap",
-                ),
-            }
-        }
-        /// Supported native helpers, including non-menu assignable helpers.
-        pub const ALL: [Self; 7] = [
-            Self::Normal,
-            Self::LedgeAssist,
-            Self::TurboTeabag,
-            Self::LedgeTrump,
-            Self::Counter,
-            Self::CounterToggle,
-            Self::LModeSwap,
-        ];
         /// Selectable native helpers; other saved helpers remain loadable only.
         pub const MENU: [Self; 4] = [
             Self::Normal,
@@ -152,23 +78,30 @@ pub mod button_bindings {
             Self::LModeSwap,
             Self::Counter,
         ];
-        /// Returns the serialized token for the value.
-        pub fn token(self) -> &'static str {
-            self.identity().0
-        }
-        /// Returns the display label for the value.
         pub fn label(self) -> &'static str {
-            self.identity().1
+            match self {
+                Self::Normal => "Default",
+                Self::LedgeAssist => "Built-in: Ledge assist / walk",
+                Self::TurboTeabag => "Built-in: Turbo t-bag",
+                Self::LedgeTrump => "Built-in: Ledge trump",
+                Self::Counter => "Built-in: Auto-counter (hold)",
+                Self::CounterToggle => "Built-in: Counter (toggle)",
+                Self::LModeSwap => "Built-in: L mode swap (ledge / spacing)",
+            }
         }
-        /// Returns the stable identifier of the selected choice.
         pub fn choice_id(self) -> &'static str {
-            self.identity().2
+            match self {
+                Self::Normal => "__normal_button",
+                Self::LedgeAssist => "__builtin_ledge_assist",
+                Self::TurboTeabag => "__builtin_turbo_teabag",
+                Self::LedgeTrump => "__builtin_ledge_trump",
+                Self::Counter => "__builtin_counter_hold",
+                Self::CounterToggle => "__builtin_counter_toggle",
+                Self::LModeSwap => "__builtin_l_mode_swap",
+            }
         }
-        /// Parses the supplied source into the module’s validated representation.
-        pub fn parse(value: &str) -> Option<Self> {
-            Self::ALL.into_iter().find(|b| b.token() == value)
-        }
-        /// Builds the default the for.
+        pub fn parse(value: &str) -> Option<Self> { Self::from_token(value) }
+
         pub fn default_for(slot: crate::fighters::fighter_profiles::presets::PresetSlot) -> Self {
             match slot {
                 crate::fighters::fighter_profiles::presets::PresetSlot::R3 => Self::LModeSwap,
@@ -177,25 +110,15 @@ pub mod button_bindings {
         }
         /// Returns the selected menu index for a visible button built-in.
         pub fn visible_template_offset(self) -> Option<usize> {
-            match self {
-                Self::Normal => Some(0),
-                Self::LedgeTrump => Some(
-                    crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 1,
-                ),
-                Self::LModeSwap => Some(
-                    crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 2,
-                ),
-                Self::Counter => Some(
-                    crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 3,
-                ),
-                Self::LedgeAssist | Self::TurboTeabag | Self::CounterToggle => None,
-            }
+            use crate::fighters::fighter_profiles::presets::PresetSlot;
+            let position = Self::MENU.iter().position(|&entry| entry == self)?;
+            Some(if position == 0 { 0 } else { PresetSlot::B_REVERSE_OFFSET + position })
         }
     }
 }
 pub mod settings {
     //! Settings shared by ledge and defense-response policies.
-    use crate::fighters::fighter_profiles::FighterGrabData;
+    use crate::fighters::fighter_profiles::{presets::PresetSlot, FighterGrabData};
 
     /// Validated assistance settings. Defaults and response timing are shared by both builds.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,16 +127,13 @@ pub mod settings {
         pub fighter_kind: i32,
         /// Indices into the fighter's startup-resolved menu lists. None preserves direct
         /// core/legacy callers that supply settings without using the battle menu.
-        pub response_choices:
-            [Option<usize>; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
-        /// Startup-parsed recipes for the five selected compiled or file-added IDs.
+        pub response_choices: [Option<usize>; PresetSlot::COUNT],
+        /// Startup-parsed recipes for ledge responses and button bindings.
         /// Fixed-size copies keep text/file work out of live callbacks.
-        pub sequence_overrides: [Option<crate::sequence_config::Sequence>;
-            crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+        pub sequence_overrides: [Option<crate::sequence_config::Sequence>; PresetSlot::COUNT],
         /// Numeric-only startup adjustments; these cannot register new actions.
         /// Resolved move timings and response switches for our selected fighter.
         pub fighter: FighterGrabData,
-        /// Stores whether `AssistSettings` is enabled.
         pub enabled: bool,
         /// Enable the selected response to a witnessed generic ledge release.
         pub drop_defense: bool,
@@ -227,14 +147,11 @@ pub mod settings {
     }
 
     impl Default for AssistSettings {
-        /// Returns the default value for this type.
         fn default() -> Self {
             Self {
                 fighter_kind: crate::fighters::fighter_kinds::KIRBY,
-                response_choices: [None;
-                    crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
-                sequence_overrides: [None;
-                    crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+                response_choices: [None; PresetSlot::COUNT],
+                sequence_overrides: [None; PresetSlot::COUNT],
                 fighter: FighterGrabData::from_kind(crate::fighters::fighter_kinds::KIRBY),
                 enabled: false,
                 drop_defense: true,

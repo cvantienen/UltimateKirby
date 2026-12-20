@@ -1,6 +1,8 @@
 //! Deterministic native snapshots, without a game process.
 #![allow(dead_code)]
 
+#[path = "../../../src/game_reader/memory.rs"]
+mod memory;
 #[path = "../../../src/game_reader/hurtboxes.rs"]
 mod hurtboxes;
 #[path = "../../../src/game_reader/grabs.rs"]
@@ -65,5 +67,21 @@ fn live_grab_uses_relative_speed_depth_and_ground_mask() {
     ] {
         snapshot.slots[0] = Some(miss);
         assert_eq!(snapshot.forecast(true, [-1., 0.], defender), NoContact);
+    }
+}
+
+#[test]
+fn shared_reader_rejects_overflow_before_copying_and_checks_pointer_alignment() {
+    use memory::ReadError::{InvalidLayout, Unreadable};
+    let mut unexpected = |_: usize, _: &mut [u8]| panic!("invalid address reached the reader");
+    assert_eq!(memory::bytes::<1>(usize::MAX, 1, &mut unexpected), Err(Unreadable));
+    assert_eq!(memory::bytes::<8>(usize::MAX - 7, 0, &mut unexpected), Err(Unreadable));
+    for (pointer, expected) in [(0usize, Err(InvalidLayout)), (0x10001, Err(InvalidLayout)), (0x10008, Ok(0x10008))] {
+        let result = memory::pointer(0x10000, 16, &mut |address, bytes| {
+            assert_eq!(address, 0x10010);
+            bytes.copy_from_slice(&pointer.to_le_bytes());
+            true
+        });
+        assert_eq!(result, expected);
     }
 }

@@ -33,9 +33,9 @@ class BattleAssetTests(unittest.TestCase):
             portrait = assets / 'portraits/full/kirby.png'
             portrait.write_bytes(b'png')
             (assets / 'stages/BattlefieldIconSSBU.png').write_bytes(b'png')
-            constants = root / 'crates/kirby_assist_core/src/fighters/fighter_kinds.rs'
-            constants.parent.mkdir(parents=True)
-            constants.write_text('pub const KIRBY: i32 = 0x06;\npub const MARIO: i32 = 0x00;\n')
+            constants = root / 'data/fighter_kinds.tsv'
+            constants.parent.mkdir()
+            constants.write_text('kind\tid\nKIRBY\t0x06\nMARIO\t0x00\n')
             catalog = gui.battle_asset_catalog(root, root)
             self.assertEqual(catalog['fighters'][0]['kind'], 6)
             self.assertEqual(len(catalog['fighters']), 1)

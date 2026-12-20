@@ -40,14 +40,8 @@ pub struct Hurtbox {
     pub effective_status: i32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadError {
-    UnsupportedLayout,
-    Unreadable,
-    InvalidLayout,
-    InvalidGeometry,
-    Changed,
-}
+pub use super::memory::ReadError;
+use super::memory::{bytes, pointer};
 
 pub struct HurtboxSnapshot {
     pub object: u32,
@@ -58,40 +52,21 @@ pub struct HurtboxSnapshot {
     pub source_parts: usize,
 }
 
-fn bytes<const N: usize>(
-    address: usize,
-    read: &mut impl FnMut(usize, &mut [u8]) -> bool,
-) -> Result<[u8; N], ReadError> {
-    address.checked_add(N).ok_or(ReadError::Unreadable)?;
-    let mut out = [0; N];
-    if !read(address, &mut out) {
-        return Err(ReadError::Unreadable);
+fn first_failed_guard(base: usize, read: &mut impl FnMut(usize, &mut [u8]) -> bool) -> u64 {
+    if base == 0 {
+        return GUARDS.len() as u64 + 1;
     }
-    Ok(out)
-}
-fn pointer(
-    address: usize,
-    read: &mut impl FnMut(usize, &mut [u8]) -> bool,
-) -> Result<usize, ReadError> {
-    let value = usize::from_le_bytes(bytes(address, read)?);
-    if value < 0x10000 || value % 8 != 0 {
-        return Err(ReadError::InvalidLayout);
-    }
-    Ok(value)
-}
-fn at(base: usize, offset: usize) -> Result<usize, ReadError> {
-    base.checked_add(offset).ok_or(ReadError::Unreadable)
+    GUARDS
+        .iter()
+        .position(|&(offset, expected)| {
+            bytes::<4>(base, offset, read).map(u32::from_le_bytes) != Ok(expected)
+        })
+        .map_or(0, |index| index as u64 + 1)
 }
 
 #[cfg(test)]
 fn verify(base: usize, read: &mut impl FnMut(usize, &mut [u8]) -> bool) -> bool {
-    base != 0
-        && GUARDS.iter().all(|&(offset, word)| {
-            at(base, offset)
-                .ok()
-                .and_then(|address| bytes::<4>(address, read).ok())
-                .is_some_and(|actual| u32::from_le_bytes(actual) == word)
-        })
+    first_failed_guard(base, read) == 0
 }
 
 fn collect(
@@ -99,12 +74,11 @@ fn collect(
     accessor: usize,
     read: &mut impl FnMut(usize, &mut [u8]) -> bool,
 ) -> Result<HurtboxSnapshot, ReadError> {
-    let module_slot = at(accessor, 0xb0)?;
-    let module = pointer(module_slot, read)?;
-    let groups = pointer(at(module, 0x60)?, read)?;
-    let parts = pointer(at(module, 0x70)?, read)?;
-    let total = i32::from_le_bytes(bytes(at(module, 0x78)?, read)?);
-    let group = bytes::<0x3c>(groups, read)?;
+    let module = pointer(accessor, 0xb0, read)?;
+    let groups = pointer(module, 0x60, read)?;
+    let parts = pointer(module, 0x70, read)?;
+    let total = i32::from_le_bytes(bytes(module, 0x78, read)?);
+    let group = bytes::<0x3c>(groups, 0, read)?;
     let first = i16::from_le_bytes(group[4..6].try_into().unwrap());
     let count = i16::from_le_bytes(group[6..8].try_into().unwrap());
     if first < 0
@@ -128,11 +102,8 @@ fn collect(
     };
     for index in 0..count as usize {
         let part = first as usize + index;
-        let address = at(
-            parts,
-            part.checked_mul(0x50).ok_or(ReadError::InvalidLayout)?,
-        )?;
-        let data = bytes::<0x50>(address, read)?;
+        let offset = part.checked_mul(0x50).ok_or(ReadError::InvalidLayout)?;
+        let data = bytes::<0x50>(parts, offset, read)?;
         let float = |offset| f32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
         let start = [float(8), float(12), float(16)];
         let end = [float(20), float(24), float(28)];
@@ -157,15 +128,15 @@ fn collect(
             raw_status,
             effective_status: raw_status.max(whole).max(global),
         });
-        if bytes::<0x50>(address, read)? != data {
+        if bytes::<0x50>(parts, offset, read)? != data {
             return Err(ReadError::Changed);
         }
     }
-    if pointer(module_slot, read)? != module
-        || pointer(at(module, 0x60)?, read)? != groups
-        || pointer(at(module, 0x70)?, read)? != parts
-        || i32::from_le_bytes(bytes(at(module, 0x78)?, read)?) != total
-        || bytes::<0x3c>(groups, read)? != group
+    if pointer(accessor, 0xb0, read)? != module
+        || pointer(module, 0x60, read)? != groups
+        || pointer(module, 0x70, read)? != parts
+        || i32::from_le_bytes(bytes(module, 0x78, read)?) != total
+        || bytes::<0x3c>(groups, 0, read)? != group
     {
         return Err(ReadError::Changed);
     }
@@ -174,22 +145,10 @@ fn collect(
 
 #[cfg(not(test))]
 pub(crate) fn init() {
-    let Some(base) = super::memory::main_base() else {
-        GUARD_FAILURE.store(GUARDS.len() as u64 + 1, Ordering::Release);
-        return;
-    };
-    let mut failure = 0;
-    for (index, &(offset, expected)) in GUARDS.iter().enumerate() {
-        let actual = at(base, offset)
-            .ok()
-            .and_then(|address| bytes::<4>(address, &mut native_read).ok());
-        if actual.is_none_or(|actual| u32::from_le_bytes(actual) != expected) {
-            failure = index as u64 + 1;
-            break;
-        }
-    }
+    let base = super::memory::main_base().unwrap_or(0);
+    let failure = first_failed_guard(base, &mut native_read);
     GUARD_FAILURE.store(failure, Ordering::Release);
-    VERIFIED.store(base != 0 && failure == 0, Ordering::Release);
+    VERIFIED.store(failure == 0, Ordering::Release);
 }
 
 #[cfg(not(test))]
@@ -202,58 +161,57 @@ fn native_read(address: usize, out: &mut [u8]) -> bool {
 /// Caller must exclude native teardown throughout the read, as for other game queries.
 #[cfg(not(test))]
 pub unsafe fn read(object: u32) -> Result<HurtboxSnapshot, ReadError> {
-    if !VERIFIED.load(Ordering::Acquire) {
-        return Err(ReadError::UnsupportedLayout);
-    }
-    if object >> 28 != 0 || !super::native::is_active(object) {
-        return Err(ReadError::Changed);
-    }
-    let accessor = super::native::module_accessor(object);
-    if !super::native::object_pointer_aligned(accessor)
-        || super::native::battle_object_id(accessor) != object
-    {
-        return Err(ReadError::Changed);
-    }
-    let status = super::native::status_kind(accessor);
-    let snapshot = collect(object, accessor as usize, &mut super::memory::snapshot_reader())?;
-    if !super::native::is_active(object)
-        || super::native::module_accessor(object) != accessor
-        || super::native::battle_object_id(accessor) != object
-        || super::native::status_kind(accessor) != status
-    {
-        return Err(ReadError::Changed);
-    }
-    Ok(snapshot)
+    super::memory::fighter_snapshot(object, VERIFIED.load(Ordering::Acquire), |accessor| {
+        collect(object, accessor, &mut super::memory::snapshot_reader())
+    })
 }
 
 use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
 
 impl HurtboxSnapshot {
     /// A partially transformed group would underestimate the fighter's extent.
-    pub(crate) fn body(&self, scale: f32, mut world: impl FnMut(u64, [f32; 3]) -> [f32; 3]) -> Body {
+    pub(crate) fn body(
+        &self,
+        scale: f32,
+        mut world: impl FnMut(u64, [f32; 3]) -> [f32; 3],
+    ) -> Body {
         if !(0.01..=10.).contains(&scale) || self.count == 0 || self.count > CAPACITY {
             return Body::Unknown;
         }
         let mut lo = [f32::INFINITY; 3];
         let mut hi = [f32::NEG_INFINITY; 3];
         for part in &self.parts[..self.count] {
-            let Some(part) = part else { return Body::Unknown };
-            if part.effective_status != 0 || part.radius == 0. { continue; }
+            let Some(part) = part else {
+                return Body::Unknown;
+            };
+            if part.effective_status != 0 || part.radius == 0. {
+                continue;
+            }
             let r = part.radius * scale;
             if part.bone == 0 || part.bone >> 40 != 0 || !(0.0 < r && r <= 100.) {
                 return Body::Unknown;
             }
             let start = world(part.bone, part.start);
-            let end = if part.start == part.end { start } else { world(part.bone, part.end) };
+            let end = if part.start == part.end {
+                start
+            } else {
+                world(part.bone, part.end)
+            };
             for axis in 0..3 {
-                if !start[axis].is_finite() || !end[axis].is_finite() { return Body::Unknown; }
+                if !start[axis].is_finite() || !end[axis].is_finite() {
+                    return Body::Unknown;
+                }
                 lo[axis] = lo[axis].min(start[axis].min(end[axis]) - r);
                 hi[axis] = hi[axis].max(start[axis].max(end[axis]) + r);
             }
         }
-        if lo[0] == f32::INFINITY { return Body::Inactive; }
-        let dimensions = [(hi[0]-lo[0])*0.5, hi[1]-lo[1], (hi[2]-lo[2])*0.5];
-        if !dimensions.iter().all(|&v| v > 0. && v <= 500.) { return Body::Unknown; }
+        if lo[0] == f32::INFINITY {
+            return Body::Inactive;
+        }
+        let dimensions = [(hi[0] - lo[0]) * 0.5, hi[1] - lo[1], (hi[2] - lo[2]) * 0.5];
+        if !dimensions.iter().all(|&v| v > 0. && v <= 500.) {
+            return Body::Unknown;
+        }
         Body::Measured(BodyBounds {
             origin: [lo[0] + dimensions[0], lo[1], lo[2] + dimensions[2]],
             dimensions,

@@ -2,11 +2,8 @@
 //! Callers supply measured deadlines and geometry; unknown protection never
 //! silently becomes vulnerability. Animation end is only a recovery estimate.
 
-/// `NO_MOTION_KIND` is a configuration value used by the Smash runtime.
 pub const NO_MOTION_KIND: u64 = 0;
-/// `MOTION_ATTACK_AIR_F` is a configuration value used by the Smash runtime.
 pub const MOTION_ATTACK_AIR_F: u64 = 0xc3495ada5;
-/// `HASH40_CRC32_POLYNOMIAL` is a configuration value used by the Smash runtime.
 const HASH40_CRC32_POLYNOMIAL: u32 = 0xedb88320;
 
 /// Hash40 motion identifier: CRC32 in the low word, byte length in the high word.
@@ -98,20 +95,14 @@ pub fn clock_known(motion: u64, frame: f32, rate: f32) -> bool {
 /// * `Invalid` - The motion is in an invalid state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MotionProgress {
-    /// `Initial` option in the `MotionProgress` Smash policy state.
     Initial,
-    /// `Duplicate` option in the `MotionProgress` Smash policy state.
     Duplicate,
-    /// `Advanced` option in the `MotionProgress` Smash policy state.
     Advanced(
         /// Carries the amount of animation progress in `MotionProgress`.
         f32,
     ),
-    /// `Transition` option in the `MotionProgress` Smash policy state.
     Transition,
-    /// `Rewind` option in the `MotionProgress` Smash policy state.
     Rewind,
-    /// `Invalid` option in the `MotionProgress` Smash policy state.
     Invalid,
 }
 
@@ -253,7 +244,6 @@ mod attempt {
         pub expired: bool,
     }
     impl NativeAttempt {
-        /// Constructs a new value with the type’s initial state.
         pub const fn new() -> Self {
             Self {
                 previous: None,
