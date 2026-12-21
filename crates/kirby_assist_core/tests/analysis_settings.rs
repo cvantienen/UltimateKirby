@@ -47,10 +47,9 @@ fn defaults_preserve_geometry_and_per_fighter_references() {
     );
 }
 #[test]
-fn shared_body_changes_contact_and_retired_warning_settings_are_inert() {
+fn shared_body_changes_contact_without_modifying_hitboxes() {
     let mut t = Tuning::default();
     t.set("shield_body_half_width", "10").unwrap();
-    t.set("shield_warning_x", "12").unwrap();
     let hit = Hitbox {
         start: [8., 5., 0.],
         end: [8., 5., 0.],
@@ -372,11 +371,13 @@ fn automatic_grab_scales_fighter_reach_and_keeps_explicit_world_limit() {
 }
 
 #[test]
-fn legacy_defense_settings_migrate_once_with_shared_values_taking_priority() {
+fn specialist_defenses_use_shared_body_settings() {
     use kirby_assist_core::fighters::{fighter_kinds::*, lucina, game_and_watch};
     use kirby_assist_core::sequence_config::toml_format;
     for (kind, name, prefix) in [(LUCINA, "lucina", "counter"), (MR_GAME_AND_WATCH, "mr_game_and_watch", "reflect")] {
-        let source = format!("[{name}.settings]\n{prefix}_half_width = 12\nshield_body_half_width = 8\n{prefix}_height = 17\n{prefix}_half_depth = 4\nshield_scan_y = 50\nshield_warning_x = 20\nshield_warning_y = 10\nreflect_default = false\n");
+        let obsolete = format!("[{name}.settings]\n{prefix}_half_width = 12\n");
+        assert!(Catalog::parse_toml(&obsolete).is_err());
+        let source = format!("[{name}.settings]\nshield_body_half_width = 8\nshield_body_height = 17\nshield_body_half_depth = 4\nreflect_default = false\n");
         let tuning = Catalog::parse_toml(&source).unwrap().tuning[&kind];
         assert_eq!(Catalog::parse(&source).unwrap().tuning[&kind], tuning);
         let body = tuning.defense_envelope(kind);
@@ -390,7 +391,6 @@ fn legacy_defense_settings_migrate_once_with_shared_values_taking_priority() {
             assert_eq!([cfg.half_width, cfg.height, cfg.half_depth], dimensions);
         }
         let saved = toml_format::persist::update_tuning(&source, kind, tuning).unwrap();
-        assert!(!saved.contains("shield_warning") && !saved.contains("shield_scan_y"));
         assert!(!saved.contains(&format!("{prefix}_half_width")));
         assert_eq!(Catalog::parse_toml(&saved).unwrap().tuning[&kind], tuning);
     }

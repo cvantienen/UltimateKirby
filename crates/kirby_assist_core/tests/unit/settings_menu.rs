@@ -972,7 +972,7 @@ fn reflector_meters_require_both_a_fighter_config_and_native_support() {
     menu.tuning.0[REFLECT_MARGIN] = Some(4.);
     assert!(menu.tuning_visible(REFLECT_STARTUP));
     menu.reflect_unavailable = true;
-    assert!((REFLECT_STARTUP..=REFLECT_MAX_HOLD).all(|i| !menu.tuning_visible(i)));
+    assert!((REFLECT_STARTUP..=REFLECT_MARGIN).all(|i| !menu.tuning_visible(i)));
     assert_eq!(menu.tuning.0[REFLECT_MARGIN], Some(4.));
     assert!(menu.tuning_visible(SHIELD_FORECAST));
 }

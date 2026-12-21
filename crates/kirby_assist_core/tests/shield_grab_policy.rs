@@ -309,6 +309,31 @@ fn unshielded_movement_never_starts_an_automatic_shield_grab() {
     }
 }
 #[test]
+fn proximity_rechecks_grab_readiness_and_reach_before_delivery() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4");
+    for (x, ready, expected) in [(-4., true, MAPPER_B), (14., true, MAPPER_B),
+        (4., false, MAPPER_B), (25., true, 0)] {
+        let mut runtime = Runtime::new();
+        for (frame, distance, can_grab, button) in [(0., 5., true, MAPPER_R), (1., x, ready, expected)] {
+            let c = Context { can_grab, ..own(status::GUARD, frame) };
+            let mut pose = lc(c);
+            let allowed = runtime.admit_response(true, c.status, c, &mut pose);
+            let mut targets = target(status::WALK, distance, 0.);
+            targets[0].as_mut().unwrap().actionable_in = Some(0.);
+            runtime.evaluate(|policy| policy.sample_automatic_configured(
+                allowed, c, pose, targets, None, true, 10., Some(12.),
+                AssistSettings { fighter_kind: c.kind, ..Default::default() },
+                AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
+            ));
+            assert_eq!(runtime.output().requested & (MAPPER_R | MAPPER_B), button, "{x}, {ready}");
+        }
+    }
+}
+
+#[test]
 fn shield_backup_is_immediate_for_behind_ungrabbable_and_outside_grab_limits() {
     for (status, x, y, grab_ready, expected) in [
         (0, 10., 4., true, MAPPER_R | MAPPER_ZR),
@@ -595,6 +620,34 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
             assert!(!tool.grab_delivery_pending());
         }
     }
+}
+
+#[test]
+fn delayed_grab_that_loses_reach_hands_off_without_an_empty_poll() {
+    use kirby_assist_core::fighters::native_states::status;
+    let mut tool = OutOfShield::new();
+    let mut poll = |frame, x| sample(&mut tool, own(status::GUARD, frame),
+        target(status::WAIT, x, 0.), true, true);
+    assert_eq!(poll(0., 4.).requested, 0);
+    assert_eq!(poll(1., 14.).requested, MAPPER_B | MAPPER_ZR);
+    assert_eq!(poll(2., 4.).requested, 0);
+    assert!(tool.automatic_grab_pending());
+}
+
+#[test]
+fn configured_backup_yields_to_a_front_grab_before_its_first_press() {
+    use kirby_assist_core::fighters::native_states::status;
+    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "wait:3,up_b:4");
+    let mut tool = OutOfShield::new();
+    let mut poll = |frame, x| {
+        let c = own(status::GUARD, frame);
+        tool.sample_automatic_configured(true, c, lc(c), target(status::WAIT, x, 0.),
+            None, true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
+            AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) })
+    };
+    assert_eq!(poll(0., -4.).requested, 0);
+    assert_eq!(poll(1., 4.).requested, MAPPER_R | MAPPER_ZR);
 }
 
 #[test]

@@ -505,7 +505,7 @@ mod trip_followup {
                         && enemy.nearby(ctx.facing)
                         && tripping(enemy.status)
                         && last.targets.iter().flatten().any(|old| {
-                            old.id == enemy.id && !tripping(old.status)
+                            old.id == enemy.id && old.status >= status::WAIT && !tripping(old.status)
                         })
                 })
                 .min_by(|a, b| {

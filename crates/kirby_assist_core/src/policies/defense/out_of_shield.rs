@@ -1,4 +1,4 @@
-//! Confirmed shield-contact responses. Inputs only; never force native states.
+//! Shield-contact and actionable guard-proximity responses. Controller inputs only.
 use crate::shared::observations::gameplay::{ControllerOutput, Opponent};
 use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
 #[path = "out_of_shield/automatic.rs"]

@@ -1277,6 +1277,8 @@ fn a_known_grab_end_releases_the_old_receipt_before_a_late_first_sample() {
     let mut policy = SpotDodge::default();
     policy.sample(true, context(0.), roster(target()));
     policy.mapped_dodge(0, target().id);
+    policy.observe_statuses(&[Some((target().id, -1))]);
+    assert_eq!(policy.target(), Some(target().id));
     policy.observe_statuses(&[Some((target().id, 0))]);
     assert!(policy.target().is_none());
     let next = Target { frame: 5., ..target() };
@@ -1347,6 +1349,20 @@ fn measured_grabs_override_estimates_and_expire_at_the_active_window_end() {
     for time in [2., -1., f32::NAN] {
         grab.forecast = Contact(time);
         assert_eq!(contact(context(1.), grab), None);
+    }
+}
+
+#[test]
+fn stationary_live_grab_overlap_needs_no_forward_projection() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::spot_dodge::GrabForecast;
+    for status in [status::WAIT, status::GUARD_ON, status::GUARD] {
+        let own = Context { status, ..context(1.) };
+        let grab = Target { frame: 6., rate: 0., forecast: GrabForecast::Contact(0.), ..target() };
+        let mut dodge = SpotDodge::default();
+        assert_eq!(dodge.sample(true, own, roster(grab)).requested, MAPPER_ZR);
+        assert_eq!(contact(own, Target { forecast: GrabForecast::Contact(1.), ..grab }), None);
+        assert_eq!(contact(own, Target { forecast: GrabForecast::Estimate, ..grab }), None);
     }
 }
 

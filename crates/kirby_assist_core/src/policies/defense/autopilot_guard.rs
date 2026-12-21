@@ -29,7 +29,7 @@ impl IncomingAssessment {
         if rank(candidate) > rank(self) { candidate } else { self }
     }
 
-    /// Allow one extra poll for delivery. Root proximity alone never starts guard.
+    /// Allow four frames plus delivery delay. Root proximity alone never starts guard.
     pub fn imminent(self, delay: f32) -> bool {
         let time = match self {
             Self::ObservedGeometry { hit: true, time: Some(time), .. }
@@ -177,7 +177,7 @@ fn warning_bounds(e: Envelope) -> [[f32; 2]; 2] {
     [[-e.warning_x, e.warning_x], [-e.warning_y, e.warning_y]]
 }
 
-/// Catalog timing is actionable only before startup ends and within plausible reach.
+/// Forecast a future active span only outside live hit windows and within plausible reach.
 #[derive(Clone, Copy)]
 pub struct Strike {
     pub kind: i32,
@@ -223,7 +223,12 @@ impl Strike {
         let defender = Motion { position: [body.origin[0], body.origin[1]], ..player };
         let bounds = [horizontal, [-height - 4. * scale, 4. * scale]];
         let attack = fighter_data::fighter(kind)?.move_for_motion(motion)?;
-        if !attack.active.iter().all(|span| frame < f32::from(span.first)) { return None; }
+        // A measured active miss wins, but a gap can precede another hit.
+        if attack.active.iter().any(|span| {
+            (f32::from(span.first)..f32::from(span.last) + 1.).contains(&frame)
+        }) {
+            return None;
+        }
         window_contact(movement, defender, attack, frame, rate, forecast, bounds)
     }
 }
@@ -325,7 +330,7 @@ pub fn referenced_imminent_attack_with(
         .is_some_and(|m| {
             m.has_damage_data() && {
                 m.active.iter().any(|w| {
-                    frame <= w.last as f32 && ((w.first as f32 - frame) / rate).max(0.0) <= forecast
+                    frame < f32::from(w.last) + 1. && ((f32::from(w.first) - frame) / rate).max(0.) <= forecast
                 })
             }
         })
@@ -556,7 +561,13 @@ impl GuardHold {
             .elapsed(0., 1.)
             .filter(|n| n.is_finite() && (0.0..=8.0).contains(n))
         });
-        self.previous_enemy = if c.stopped { None } else { enemy };
+        // The reader omits stopped opponents. Retain the last advancing stamp
+        // only for this tail; elapsed time still requires the same source ID.
+        if c.stopped {
+            self.previous_enemy = None;
+        } else if threat || enemy.is_some() {
+            self.previous_enemy = enemy;
+        }
         if source_aware
             && !c.stopped
             && elapsed == 0.
@@ -582,6 +593,9 @@ impl GuardHold {
         } else {
             (self.remaining - elapsed).max(0.0)
         };
+        if !threat && self.remaining == 0. {
+            self.previous_enemy = None;
+        }
         threat || self.remaining > 0.0
     }
 }

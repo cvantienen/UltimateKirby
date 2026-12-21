@@ -211,6 +211,25 @@ fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
 }
 
 #[test]
+fn missing_guard_clock_only_bridges_progress_from_the_same_source() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+    let own = GuardClock { status: status::GUARD, motion: 1, frame: 3., rate: 1., stopped: false };
+    let enemy = |id, frame| Some((id, GuardClock { status: status::ATTACK, frame, ..own }));
+    for id in [7, 8] {
+        let mut hold = GuardHold::new();
+        assert!(hold.sample_with_progress(true, true, own, 4., enemy(7, 1.)));
+        hold.begin_update();
+        assert!(hold.sample_with_progress(true, false, own, 4., None));
+        hold.begin_update();
+        assert_eq!(hold.sample_with_progress(true, false, own, 4., enemy(id, 6.)), id != 7);
+        if id == 7 {
+            assert_eq!(hold.clock_source(), None);
+        }
+    }
+}
+
+#[test]
 fn unknown_or_rewound_clocks_do_not_leave_a_shield_latched() {
     use kirby_assist_core::policies::autopilot_guard::GuardClock;
     use kirby_assist_core::policies::autopilot_guard::GuardHold;

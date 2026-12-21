@@ -115,6 +115,24 @@ fn guard_uses_earliest_credible_source_and_prefers_geometry_on_ties() {
 }
 
 #[test]
+fn multihit_guard_forecasts_the_next_span_without_extending_the_prior_hit() {
+    use crate::fighters::native_states::status;
+    use crate::shared::observations::projectile_geometry::BodyBounds;
+    let player = Motion { position: [0.; 2], velocity: [0.; 2], air: None };
+    let body = BodyBounds { origin: [0.; 3], dimensions: [3., 12., 3.] };
+    let strike = Strike {
+        kind: crate::fighters::fighter_kinds::YOSHI, status: status::ATTACK_AIR,
+        motion: crate::shared::timing::motion_hash("attack_air_b"),
+        frame: 12., rate: 1., facing: 1., scale: 1., z: 0.,
+        movement: Motion { position: [6., 0.], ..player },
+    };
+    assert_eq!(strike.contact(player, body, 2.), Some(2.));
+    assert_eq!(strike.contact(player, body, 1.), None);
+    assert_eq!(Strike { frame: 14., ..strike }.contact(player, body, 5.), None);
+    assert_eq!(Strike { frame: 20., ..strike }.contact(player, body, 5.), None);
+}
+
+#[test]
 fn moving_strike_can_enter_reach_midway_through_its_active_window() {
     use crate::fighters::{fighter_data, native_states::status};
     use crate::shared::observations::projectile_geometry::BodyBounds;

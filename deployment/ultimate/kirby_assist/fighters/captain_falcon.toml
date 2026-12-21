@@ -1,0 +1,120 @@
+[captain_falcon.neutral.forward_tilt]
+name = "Forward tilt"
+start_delay = 25
+timeout = 3600
+spatial_timeout = 60
+default = true
+actions = "opponent_input:a:0.6:0:1"
+
+[captain_falcon.neutral.nair]
+name = "Nair"
+start_delay = 17
+timeout = 3600
+spatial_timeout = 60
+default = false
+actions = "opponent_input:a+x:0:0:1"
+
+[captain_falcon.neutral.down_tilt]
+name = "Down tilt"
+start_delay = 22
+timeout = 3600
+spatial_timeout = 60
+default = false
+actions = "opponent_input:a:0:-0.6:1"
+
+[captain_falcon.jump.up_air]
+name = "Up Air"
+start_delay = 2
+timeout = 3600
+spatial_timeout = 60
+default = true
+actions = "opponent_input:a+x:0:1:1"
+
+[captain_falcon.roll.down_smash]
+name = "Down smash"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = true
+actions = "if_facing_opponent, opponent_input:a:0:-1:23, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+
+[captain_falcon.attack.shield_grab]
+name = "Shield > range-checked grab"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = false
+actions = "shield_until_block:90, check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
+
+[captain_falcon.attack.shield_nair]
+name = "Shield > Nair"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = true
+actions = "shield_until_block:90, opponent_input:a+x:0:0:1"
+
+[captain_falcon.drop.shield]
+name = "Shield"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = true
+actions = "shield:255"
+
+[captain_falcon.drop.down_tilt_shield]
+name = "Down tilt > shield"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = false
+actions = "down_tilt:1, wait:30, shield:255"
+
+# Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
+[captain_falcon.roll.auto_shield_grab]
+name = "Standing grab"
+reaction = "auto_shield_grab:13:24"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "input:r:0:0:4"
+
+[captain_falcon.roll.auto_shield_backup]
+name = "Neutral air"
+reaction = "auto_shield_backup:12:12"
+start_delay = 0
+timeout = 240
+ground_only = false
+actions = "opponent_input:a+x:0:0:1"
+
+[captain_falcon.roll.auto_roll]
+name = "Forward tilt"
+reaction = "auto_roll:12:12"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0.6:0:1"
+
+[captain_falcon.roll.auto_spot_dodge]
+name = "Forward tilt"
+reaction = "auto_spot_dodge:12:12"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0.6:0:1"
+
+[captain_falcon.roll.auto_air_dodge]
+name = "Up air"
+reaction = "auto_air_dodge:12:24"
+start_delay = 0
+timeout = 240
+ground_only = false
+actions = "opponent_input:a+x:0:1:1"
+
+[captain_falcon.roll.auto_grab_dodged]
+name = "Forward tilt"
+reaction = "auto_grab_dodged:12:12"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0.6:0:1"

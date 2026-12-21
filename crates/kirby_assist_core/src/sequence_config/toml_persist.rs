@@ -234,8 +234,7 @@ pub fn update_tuning(
         }
     }
     let table = table_mut(&mut document, &path)?;
-    use crate::config::fighter::{Tuning, KEYS, RETIRED_KEYS};
-    table.retain(|key, _| !RETIRED_KEYS.iter().any(|old| key.eq_ignore_ascii_case(old)));
+    use crate::config::fighter::{Tuning, KEYS};
     for (i, key) in KEYS.iter().enumerate() {
         if let Some(value) = tuning.saved_value(i)? {
             let value = if Tuning::is_bool(i) {

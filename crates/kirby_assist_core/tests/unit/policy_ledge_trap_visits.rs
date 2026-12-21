@@ -162,6 +162,18 @@ fn completed_getup_regrab_ignores_previous_option_until_a_fresh_option() {
 }
 
 #[test]
+fn unreadable_status_does_not_rearm_a_claimed_getup() {
+    let mut visits = LedgeVisits::default();
+    let mut trap = LedgeTrap::default();
+    let getup = enemy(CLIFF_CLIMB, true);
+    assert_eq!(trap.sample_with_visits(&mut visits, settings(), 0, ctx(0.), Some(getup)).requested, MAPPER_A);
+    trap.sample_with_visits(&mut visits, settings(), 1, ctx(1.), Some(getup));
+    trap.sample_with_visits(&mut visits, settings(), 2, ctx(2.), Some(enemy(-1, false)));
+    assert!(!visits.pending_response(settings(), ctx(3.), getup));
+    assert_eq!(trap.sample_with_visits(&mut visits, settings(), 3, ctx(3.), Some(getup)).owned, 0);
+}
+
+#[test]
 fn observed_hang_preserves_nonhanging_previous_option_catchup() {
     let mut visits = LedgeVisits::default();
     let mut trap = LedgeTrap::default();

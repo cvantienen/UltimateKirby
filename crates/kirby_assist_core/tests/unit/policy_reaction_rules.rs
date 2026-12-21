@@ -140,6 +140,12 @@ fn simple_tracking_retains_consumed_missing_actor_until_status_changes() {
     assert!(!engine.tracks[1].unwrap().used);
 
     engine.tracks[1].as_mut().unwrap().used = true;
+    engine.observe_statuses(&[Some((first.id, -1))]);
+    targets[1] = Some(Target { status: -1, ..first });
+    engine.observe_simple_events(&targets);
+    targets[1] = Some(first);
+    engine.observe_simple_events(&targets);
+    assert!(engine.tracks[1].unwrap().used);
     targets[1] = Some(Target { status: 0, ..first });
     engine.observe_simple_events(&targets);
     assert!(!engine.tracks.iter().flatten().any(|t| t.id == first.id));
@@ -563,6 +569,21 @@ fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
             assert!(!engine.tracks[0].unwrap().used);
         }
     }
+}
+
+#[test]
+fn completed_attack_does_not_delay_a_different_ready_button_on_a_new_target() {
+    let mut rules = resolved(sequence("auto_roll:20:12", "jab:1"));
+    rules.add(Candidate { slot: 1, index: 0, sequence: sequence("auto_spot_dodge:20:12", "up_b:4") }).unwrap();
+    let mut engine = Engine::default();
+    let first = target(1., 4.);
+    assert_ne!(sample(&mut engine, &rules, context(1.), first).requested & MAPPER_A, 0);
+    let second = Target { id: 8, status: crate::fighters::native_states::ESCAPE, ..first };
+    let c = GameplayContext { can_act: true, ..context(2.) };
+    let out = engine.sample_simple_ready(true, &rules, settings(), c,
+        [Some(second), None, None, None, None, None, None, None], Some(first.opponent(0, None)), [true; 3]);
+    assert_eq!(out.requested, MAPPER_B);
+    assert_eq!(engine.target(), Some(second.id));
 }
 
 #[test]

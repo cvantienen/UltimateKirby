@@ -79,7 +79,7 @@ fn only_explicit_supported_fighter_configuration_enables_projectile_defense() {
     }
     let mut bad = values();
     assert!(bad.set("reflect_startup", "5").is_err());
-    assert!(bad.set("reflect_max_hold", "121").is_err());
+    assert!(bad.set("reflect_max_hold", "45").is_err());
 }
 
 #[test]
@@ -615,11 +615,8 @@ fn runtime_missing_observation_retains_delivered_reflection_receipt_until_reset(
 }
 
 #[test]
-fn replay_reflect_requires_capability_and_usable_hold_time() {
-    for (reflect, hold) in [(false, 8.), (true, 0.), (true, f32::NAN)] {
-        let cfg = Config { max_hold: hold, ..config() };
-        assert!(predict(cfg, [0.; 3], [0.; 2], 1., 8, hit(12., 4., -2., 0.), reflect, false).is_none());
-    }
+fn replay_reflect_requires_projectile_capability() {
+    assert!(predict(config(), [0.; 3], [0.; 2], 1., 8, hit(12., 4., -2., 0.), false, false).is_none());
 }
 
 #[test]

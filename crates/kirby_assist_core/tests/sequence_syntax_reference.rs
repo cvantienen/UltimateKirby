@@ -171,7 +171,7 @@ fn all_recognized_universal_keys_are_documented() {
             "tech_cooldown_frames" => "40",
             "tech_lookahead_frames" => "3",
             "auto_di_survival_speed" => "3",
-            "auto_walk_ledge_percent" | "auto_walk_spacing_percent" => "35",
+            "auto_walk_ledge_percent" => "35",
             "turbo_walk_strength" => "0.35",
             "ledge_stand_distance" => "8",
             _ => "false",

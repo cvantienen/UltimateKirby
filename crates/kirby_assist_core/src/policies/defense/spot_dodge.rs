@@ -229,7 +229,7 @@ pub fn contact_with_shape(
     if !valid_lookahead(lookahead)
         || !is_grab_target(t)
         || !t.rate.is_finite()
-        || t.rate <= 0.
+        || t.rate < 0.
         || t.first == 0
         || t.last < t.first
         || t.last > 120
@@ -240,6 +240,9 @@ pub fn contact_with_shape(
     // Future contacts still need a valid remaining active window.
     if t.forecast == GrabForecast::Contact(0.) {
         return Some(0.);
+    }
+    if t.rate == 0. {
+        return None;
     }
     let last = (f32::from(t.last) + 1.0 - t.frame) / t.rate;
     match t.forecast {
@@ -534,9 +537,7 @@ impl SpotDodge {
             self.dodge_attempts.record_poll(tick);
         }
     }
-    /// A follow-up requires our own observed ESCAPE from a pending warning.
-    /// It reuses the saved spot-dodge Up-B recipe; no synthetic dodge success,
-    /// forced cancel, extra roster pass or per-frame sequence copy is needed.
+    /// Only a delivered dodge confirmed by native ESCAPE arms the saved follow-up.
     pub fn punish_automatic(
         &mut self,
         allowed: bool,

@@ -60,6 +60,17 @@ fn only_fresh_nearby_grounded_hit_confirmed_trip_during_either_tilt_arms() {
     }
 }
 #[test]
+fn unknown_target_status_cannot_establish_a_trip_baseline() {
+    let c = context(0x2c);
+    let mut before = baseline(c);
+    before.targets[0].as_mut().unwrap().status = -1;
+    let mut tool = TripFollowup::default();
+    tool.sample(true, before);
+    assert_eq!(tool.sample(true, c).owned, 0);
+    assert!(!tool.watching());
+}
+
+#[test]
 fn a_new_tilt_discards_the_previous_smash_and_requires_its_own_trip() {
     let original = context(0x2c);
     for next in [

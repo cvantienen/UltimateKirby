@@ -242,7 +242,7 @@ impl Engine {
         settings: AssistSettings,
         c: GameplayContext,
         targets: [Option<Target>; 8],
-        mut follow: Option<Opponent>,
+        follow: Option<Opponent>,
         readiness: [bool; 3],
     ) -> ControllerOutput {
         if follow.is_some_and(|enemy| {
@@ -264,19 +264,31 @@ impl Engine {
         if !c.stopped {
             self.observe_simple_events(&targets);
         }
+        let pending = self.acquisition.is_some_and(|a| a.pending.is_some());
         self.observe_acquisition(&targets);
         if !allowed {
             return self.cancel_output();
         }
-        if self.plan.is_none() && self.acquisition.is_some_and(|a| a.pending.is_some()) {
-            return ControllerOutput::default();
-        }
-        if self.plan.is_none() {
-            self.feedback = Feedback::Watching;
-            if let Some(enemy) = self.admit_simple(rules, settings.fighter_kind, c, &targets, readiness) {
-                follow = Some(enemy);
+        let mut release = ControllerOutput::NONE;
+        if self.plan.is_some() {
+            release = self.play_simple(settings, c, follow);
+            if self.plan.is_some() || self.feedback != Feedback::Finished || pending {
+                return release;
             }
+        } else if self.acquisition.is_some_and(|a| a.pending.is_some()) {
+            return ControllerOutput::NONE;
+        } else {
+            self.feedback = Feedback::Watching;
         }
+        // A completed tape may hand off this observation once. The mapper
+        // still inserts a release if the new response needs a held button.
+        let Some(enemy) = self.admit_simple(rules, settings.fighter_kind, c, &targets, readiness) else {
+            return release;
+        };
+        self.play_simple(settings, c, Some(enemy))
+    }
+
+    fn play_simple(&mut self, settings: AssistSettings, c: GameplayContext, follow: Option<Opponent>) -> ControllerOutput {
         let Some(plan) = self.plan.as_mut() else { return ControllerOutput::NONE };
         let locked = follow.filter(|enemy| Some(enemy.id) == self.target);
         let output = match sample_automatic_plan(plan, &mut self.up_b, settings, c, locked) {

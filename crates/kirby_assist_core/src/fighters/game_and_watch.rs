@@ -42,8 +42,6 @@ pub struct Config {
     pub margin: f32,
     /// Controller queue length, separate from the authored prediction margin.
     pub input_delay: u8,
-    /// Maximum frames to hold one confirmed Oil Panic request.
-    pub max_hold: f32,
     /// Estimated horizontal half-width of Game & Watch's body.
     pub half_width: f32,
     /// Estimated body height above Game & Watch's root.
@@ -65,20 +63,18 @@ impl Config {
                 .max(tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES),
             margin: values.get(tuning::REFLECT_MARGIN),
             input_delay: 0,
-            max_hold: values.get(tuning::REFLECT_MAX_HOLD),
             half_width: body.half_width,
             height: body.height,
             half_depth: body.half_depth,
         })
     }
     fn valid(self) -> bool {
-        [self.startup, self.margin, self.max_hold, self.half_width, self.height, self.half_depth]
+        [self.startup, self.margin, self.half_width, self.height, self.half_depth]
             .into_iter()
             .all(f32::is_finite)
             && self.startup >= tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES
             && self.margin >= 0.
             && self.base_horizon() <= MAX_REFLECTOR_HORIZON_FRAMES
-            && self.max_hold > 0.
             && self.half_width > 0.
             && self.height > 0.
             && self.half_depth > 0.
@@ -443,6 +439,11 @@ impl Reflector {
             return self.abort();
         }
         if c.stopped {
+            // The adapter suppresses can_special during stop. Only pause an
+            // existing receipt in a pose that still supports its request.
+            if !self.awaiting_receipt() || !input_ready(status, c.situation, self.recovery_input) {
+                return self.abort();
+            }
             return Default::default();
         }
         let recovery_input =
@@ -499,9 +500,6 @@ impl Reflector {
             self.receipt_budget.restart_phase();
         }
         let elapsed = now.saturating_sub(self.began) as f32;
-        if elapsed > config.max_hold {
-            return self.abort();
-        }
         if self.turning {
             if !movable(status, c.situation)
                 || c.situation != crate::fighters::native_states::situation::GROUND

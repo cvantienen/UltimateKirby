@@ -250,7 +250,7 @@ pub(crate) fn finite2(p: [f32; 2]) -> bool {
     p[0].is_finite() && p[1].is_finite()
 }
 fn finite_opponent(e: &Opponent) -> bool {
-    finite2(e.position) && finite2(e.velocity)
+    e.status >= 0 && finite2(e.position) && finite2(e.velocity)
 }
 /// Our own native sample is finite with a real left/right facing.
 fn usable_context(ctx: GameplayContext) -> bool {

@@ -501,14 +501,16 @@ pub fn update_tuning(
     kind: i32,
     tuning: crate::config::fighter::Tuning,
 ) -> Result<String, String> {
-    use crate::config::fighter::{Tuning, HINTS, KEYS, RETIRED_KEYS};
+    use crate::config::fighter::{Tuning, HINTS, KEYS};
     let catalog = Catalog::parse(source)?;
     validate_catalog(&catalog)?;
+    if catalog.tuning.get(&kind) == Some(&tuning) {
+        return Ok(source.to_owned());
+    }
     let profiles = FighterProfiles::default();
     let name = profiles.profile(kind).ok_or("Unknown fighter")?.name;
     let mut result = String::with_capacity(source.len() + 512);
     let mut in_settings = false;
-    let mut has_retired_settings = false;
     for raw in source.split_inclusive('\n') {
         let line = super::parser::strip_comment(raw);
         if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
@@ -517,15 +519,9 @@ pub fn update_tuning(
                 && parts.next().is_some_and(|p| words_id(p) == "settings")
                 && parts.next().is_none();
         }
-        if in_settings {
-            has_retired_settings |=
-                line.split_once('=').is_some_and(|(key, _)| RETIRED_KEYS.contains(&key.trim()));
-        } else {
+        if !in_settings {
             result.push_str(raw);
         }
-    }
-    if catalog.tuning.get(&kind) == Some(&tuning) && !has_retired_settings {
-        return Ok(source.to_owned());
     }
     if !result.ends_with('\n') {
         result.push('\n');

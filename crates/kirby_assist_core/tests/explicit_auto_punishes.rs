@@ -70,6 +70,64 @@ fn settings(kind: i32) -> AssistSettings {
     }
 }
 #[test]
+fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
+    use kirby_assist_core::fighters::{fighter_data, native_states::status};
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let profiles = FighterProfiles::default();
+    let mut missed = Vec::new();
+    for fighter in fighter_data::all() {
+        let kind = fighter.kind;
+        let profile = profiles.profile(kind).unwrap();
+        let path = format!("{}/../../deployment/ultimate/kirby_assist/fighters/{}.toml",
+            env!("CARGO_MANIFEST_DIR"), profile.name);
+        let catalog = Catalog::parse_toml(&std::fs::read_to_string(&path).expect(&path)).unwrap();
+        let mut rules = Resolved::default();
+        for (index, entry) in catalog.entries().iter().enumerate() {
+            rules.add(kirby_assist_core::policies::reaction_rules::Candidate {
+                slot: entry.slot as usize, index, sequence: entry.sequence,
+            }).unwrap();
+        }
+        let config = AutomaticConfig {
+            shield_grab: rules.automatic_sequence(AutomaticEvent::ShieldGrab),
+            backup: rules.automatic_sequence(AutomaticEvent::ShieldBackup),
+        };
+        let assist = profile.apply(AssistSettings::default());
+        let pose = GameplayContext { can_jump: true, ..lc(own(kind, status::WAIT)) };
+        for (event, label) in [(status::ESCAPE_F, "roll"), (status::ESCAPE, "spot dodge"),
+            (status::ESCAPE_AIR, "air dodge")] {
+            let mut targets = target(event, 4.);
+            if event == status::ESCAPE_AIR {
+                let enemy = targets[0].as_mut().unwrap();
+                enemy.situation = kirby_assist_core::fighters::native_states::situation::AIR;
+                enemy.air_physics = kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5);
+                enemy.position[1] = 5.;
+            }
+            let output = Engine::default().sample_simple(true, &rules, assist, pose, targets, None);
+            if output.requested & (MAPPER_A | MAPPER_B) == 0 {
+                missed.push((profile.name, label, output.requested));
+            }
+        }
+        for x in [4., -4.] {
+            let mut runtime = Runtime::new();
+            let c = own(kind, status::GUARD);
+            let mut pose = lc(c);
+            let mut targets = target(status::WALK, x);
+            targets[0].as_mut().unwrap().actionable_in = Some(0.);
+            let allowed = runtime.admit_response(true, c.status, c, &mut pose);
+            runtime.evaluate(|oos| oos.sample_automatic_configured(allowed, c, pose, targets,
+                None, true, 0., Some(f32::from(assist.fighter.grab.shield_startup)), assist, config));
+            let buttons = runtime.output().requested;
+            if x > 0. && buttons != (MAPPER_R | MAPPER_ZR) {
+                missed.push((profile.name, "front grab", buttons));
+            } else if x < 0. && (buttons & MAPPER_R != 0 || buttons & (MAPPER_A | MAPPER_B) == 0) {
+                missed.push((profile.name, "crossup", buttons));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
+#[test]
 fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_ranges_are_kept() {
     let saved = Catalog::parse(include_str!(
         "fixtures/legacy_sequences.txt"

@@ -278,7 +278,7 @@ impl Track {
         known
             .iter()
             .flatten()
-            .any(|&(id, status)| id == self.id && status != self.status)
+            .any(|&(id, status)| id == self.id && status >= 0 && status != self.status)
     }
 }
 
@@ -310,7 +310,7 @@ pub(crate) fn retain_missing(
         if tracks.iter().flatten().any(|t| t.id == previous.id)
             || observed
                 .clone()
-                .any(|(id, status)| id == previous.id && status != previous.status)
+                .any(|(id, status)| id == previous.id && status >= 0 && status != previous.status)
         {
             continue;
         }

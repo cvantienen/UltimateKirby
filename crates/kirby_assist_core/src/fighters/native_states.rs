@@ -199,10 +199,11 @@ pub fn airborne_damage_input(status: i32, situation: i32, remaining: Option<f32>
         })
 }
 
-/// Abort existing input tapes on forced states, without disabling native
+/// Abort existing input tapes on unreadable or forced states, without disabling native
 /// mash/tech safety. Do not resume an old attack after a stun/capture ends.
 pub fn sequence_interrupted(status: i32) -> bool {
-    captured_or_scripted(status)
+    status < status::WAIT
+        || captured_or_scripted(status)
         || matches!(status,
         status::REBOUND_STOP..=status::REBOUND_JUMP
         | status::DAMAGE..=status::DOWN_WAIT_CONTINUE

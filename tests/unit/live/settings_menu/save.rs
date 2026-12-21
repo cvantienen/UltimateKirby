@@ -683,23 +683,23 @@ fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
 }
 
 #[test]
-fn cleanup_only_tuning_save_commits_retired_key_removal_once() {
+fn tuning_edit_preserves_extensions_and_commits_once() {
     let directory = Directory::new();
     let path = directory.0.join("yoshi.toml");
     let temp = directory.0.join("temp");
     let backup = directory.0.join("backup");
-    let source = format!("{SOURCE}\n[yoshi.settings]\nauto_spacing_bait_interval=10\nauto_walk_spacing_percent=49\nauto_spacing_poke=2\nfuture={{value=7}}\n");
+    let source = format!("{SOURCE}\n[yoshi.settings]\nauto_spacing_poke=2\nfuture={{value=7}}\n");
     let original = Catalog::parse_toml(&source).unwrap();
-    let tuning = original.tuning[&5];
+    let mut tuning = original.tuning[&5];
+    tuning.set("auto_spacing_aerial", "1").unwrap();
     fs::write(&path, &source).unwrap();
 
     let (catalog, changed) = write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap();
     assert!(changed);
-    assert_eq!(catalog, original);
+    assert_eq!(catalog.tuning[&5], tuning);
+    assert_eq!(catalog.entries(), original.entries());
     assert_eq!(fs::read_to_string(&backup).unwrap(), source);
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(!saved.contains("auto_spacing_bait_interval"));
-    assert!(!saved.contains("auto_walk_spacing_percent"));
     let document: toml::Value = saved.parse().unwrap();
     assert_eq!(document["yoshi"]["settings"]["future"]["value"].as_integer(), Some(7));
     assert!(!temp.exists());

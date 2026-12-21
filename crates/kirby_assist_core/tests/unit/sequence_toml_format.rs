@@ -209,26 +209,20 @@ fn direct_toml_semantics_preserve_literal_names_and_extensions() {
 }
 
 #[test]
-fn unchanged_tuning_save_removes_retired_spacing_settings_without_changing_recipes() {
-    use crate::fighters::fighter_kinds::KIRBY;
-    let source = "[kirby.settings]\nauto_spacing_bait_interval=10\nauto_spacing_corner_pressure=true\nauto_spacing_aggression=80\nauto_spacing_adaptive=true\nauto_walk_spacing_percent=49\nauto_spacing_poke=2\n[kirby.neutral.test]\nstart_delay=0\nactions='a:2'\n";
-    let original = Catalog::parse_toml(source).unwrap();
-    let tuning = original.tuning[&KIRBY];
-    let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
-    for key in ["auto_spacing_bait_interval", "auto_spacing_corner_pressure", "auto_spacing_aggression",
-        "auto_spacing_adaptive", "auto_walk_spacing_percent"] {
-        assert!(!saved.contains(key), "{key}");
+fn removed_fighter_settings_are_rejected_in_both_formats() {
+    for key in ["auto_spacing_bait_interval", "auto_walk_spacing_percent", "shield_scan_x",
+        "reflect_max_hold", "reflect_height", "counter_half_width"] {
+        let source = format!("[kirby.settings]\n{key}=10\n");
+        assert!(Catalog::parse_toml(&source).is_err(), "{key}");
+        assert!(Catalog::parse(&source).is_err(), "{key}");
     }
-    let parsed = Catalog::parse_toml(&saved).unwrap();
-    assert_eq!(parsed.entries(), original.entries());
-    assert_eq!(parsed.tuning[&KIRBY], tuning);
 }
 
 #[test]
 fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    let source = "[kirby.settings]\nauto_walk_ledge_percent = 50\nshield_scan_x = 90\nauto_spacing_ground_retreat_stick = 0.25\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nlabel = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
+    let source = "[kirby.settings]\nauto_walk_ledge_percent = 50\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nlabel = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
     let mut tuning = Catalog::parse_toml(source).unwrap().tuning[&KIRBY];
     tuning.0[crate::fighters::fighter_tuning::AUTO_WALK_LEDGE_PERCENT] = Some(0.75);
     let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
@@ -240,9 +234,6 @@ fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
     let value = saved.parse::<Value>().unwrap();
     assert!(value["kirby"]["neutral"]["first"]["future"].is_datetime());
     assert!(value["kirby"]["settings"]["future"].is_table());
-    let settings = value["kirby"]["settings"].as_table().unwrap();
-    assert!(!settings.contains_key("shield_scan_x"));
-    assert!(!settings.contains_key("auto_spacing_ground_retreat_stick"));
     let saved = persist::delete(&saved, KIRBY, PresetSlot::Neutral, "first", false).unwrap();
     let saved = persist::delete(&saved, KIRBY, PresetSlot::Neutral, "second", false).unwrap();
     assert!(Catalog::parse_toml(&saved).unwrap().entries().is_empty());

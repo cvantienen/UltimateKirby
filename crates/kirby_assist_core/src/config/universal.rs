@@ -303,7 +303,6 @@ impl LiveConfig {
         "ledge_stand_distance" => assist.stand_distance: number,
         "auto_walk" => assist.auto_walk: boolean,
         "auto_walk_ledge_percent" => assist.auto_walk_ledge_percent: number,
-        "auto_walk_spacing_percent" => assist.auto_walk_spacing_percent: number,
         "turbo_walk_strength" => turbo.walk_strength: number,
         "auto_turn_tilts_active" => auto_turn_tilts_active: boolean,
         "auto_turn_tilts_c_stick_tilt_mapping" => auto_turn_tilts_c_stick_tilt_mapping: boolean,
@@ -347,7 +346,6 @@ impl LiveConfig {
         let assist = &self.assist;
         if !(2.0..=15.).contains(&assist.stand_distance)
             || !(0.0..=100.).contains(&assist.auto_walk_ledge_percent)
-            || !(0.0..=100.).contains(&assist.auto_walk_spacing_percent)
         {
             return Err("invalid ledge stop distance or Auto Walk percentage".into());
         }

@@ -140,6 +140,10 @@ pub mod combat_assist {
                 self.output = None;
                 return None;
             }
+            if self.last == Some(key) && self.output.is_some_and(|stick| stick[0] * ctx.outward < 0.) {
+                // Updated attribution may invalidate a flick, but cannot buy a second one.
+                self.output = Some([0.; 2]);
+            }
             if self.last != Some(key) {
                 // Ultimate's hit_stop_delay_flick_frame is four frames. Count the
                 // native countdown, never mapper polls; missed observations cannot

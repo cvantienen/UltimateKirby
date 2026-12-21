@@ -1,0 +1,270 @@
+[lucina.neutral.nair]
+default = false
+name = "SIDE B"
+start_delay = 18
+timeout = 3600
+spatial_timeout = 60
+actions = "controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:0:-1:0:0:1:opponent:opponent"
+
+[lucina.neutral.down_tilt]
+default = false
+name = "B"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:b:0:0:26"
+
+[lucina.neutral.forward_tilt]
+default = false
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "wait:21, opponent_input:a:0.6:0:1"
+name = "Forward tilt"
+
+[lucina.neutral.up_tilt]
+default = true
+name = "F-tilt"
+start_delay = 20
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a:0.6:0:1"
+
+[lucina.neutral.forward_smash]
+default = false
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a:1:0:20, wait:1"
+name = "f-smash"
+
+[lucina.jump.nair]
+default = false
+name = "N-air"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a+x:0:0:1"
+
+[lucina.jump.forward_air]
+default = true
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a+x:1:0:4"
+name = "F-air"
+
+[lucina.jump.up_air]
+default = false
+name = "F-TILT"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a:0.6:0:1"
+
+[lucina.jump.f_smash]
+default = false
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a:1:0:1"
+name = "F SMASH"
+
+[lucina.roll.down_smash]
+name = "Down smash"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = true
+actions = "drift:away_from_opponent:0.5:4, facing_input:a:0:-1:20"
+
+[lucina.roll.grab]
+name = "Grab"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = false
+actions = "drift:away_from_opponent:0.5:8, range:fighter_range, input:r:0:0:1"
+
+[lucina.roll.f_smash]
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "drift:away_from_opponent:1:15, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:0:0:0:0:1:opponent:opponent"
+name = "F SMASH"
+default = false
+
+[lucina.attack.shield_grab]
+name = "Shield > range-checked grab"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+default = false
+actions = "shield_until_block:90, check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
+
+[lucina.attack.shield_up_b]
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "shield_until_block:90, opponent_input:b:0.3:0.7:1"
+name = "Shield > Up-B"
+default = true
+
+[lucina.attack.shield_up_air]
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "shield_until_block:90, opponent_input:a+x:0:1:4"
+name = "Shield > Uair"
+default = false
+
+[lucina.attack.shield_fair]
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "shield_until_block:90, opponent_input:a+x:1:0:4"
+name = "Shield > Fair"
+default = false
+
+[lucina.drop.shield]
+default = false
+name = "Shield"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "shield:255"
+
+[lucina.drop.down_tilt_shield]
+default = false
+name = "Down tilt > shield"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "down_tilt:1, wait:30, shield:255"
+
+[lucina.drop.forward_air]
+default = false
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "opponent_input:a+x:1:0:4"
+name = "Hop fair (near)"
+
+[lucina.drop.short_hop_dair]
+default = true
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "facing_input:a+x:0:-1:4, drift:opponent:1:5"
+name = "Hop dair (near)"
+
+[lucina.drop.down_smash]
+default = false
+name = "Low smash (spacing)"
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+actions = "face:opponent, down_smash:1"
+
+# Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
+[lucina.roll.auto_shield_grab]
+name = "Standing grab"
+reaction = "auto_shield_grab:14.5:24"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "input:r:0:0:4"
+
+[lucina.roll.auto_shield_backup]
+name = "Up-B"
+reaction = "auto_shield_backup:10:12"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "input:b:0:1:4"
+
+[lucina.roll.auto_roll]
+name = "Down tilt"
+reaction = "auto_roll:10:10"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0:-0.6:1"
+
+[lucina.roll.auto_spot_dodge]
+name = "Up-B"
+reaction = "auto_spot_dodge:10:12"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "input:b:0:1:4"
+
+[lucina.roll.auto_air_dodge]
+name = "Up tilt"
+reaction = "auto_air_dodge:14:16"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0:0.6:1"
+
+[lucina.roll.auto_grab_dodged]
+name = "Up-B"
+reaction = "auto_grab_dodged:10:12"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "input:b:0:1:4"
+
+[lucina.y.__builtin_counter_hold]
+default = true
+name = "Built-in: Counter (hold)"
+builtin = "counter_hold"
+
+[lucina.settings]
+# Shared defense dimensions at normal fighter scale.
+shield_body_half_width = 10
+shield_body_height = 17
+shield_body_half_depth = 6
+# Maximum frames to forecast contact from active hitboxes.
+shield_forecast = 6
+# Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
+shield_hold = 3
+# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
+grab_dodge_padding = 10
+# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
+tech_half_width = 5
+# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
+tech_floor_origin = 1
+# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
+tech_wall_low = 4
+# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
+tech_wall_mid = 8
+# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
+tech_wall_high = 10
+# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
+tech_ceiling_origin = 10
+# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
+tech_floor_padding = 1.5
+# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
+tech_ceiling_padding = 10
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby, Lucina and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+tilt_turn_down = true
+# ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+tilt_turn_forward = false
+# ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+tilt_turn_up = true
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
+counter_startup = 6
+# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
+counter_margin = 10
+auto_spacing_poke = 2
+auto_spacing_aerial = 1
+# Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
+auto_di_default = false
+# Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
+auto_sdi_default = false
+auto_spacing_engagement_range = 35.5
+# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
+counter_aim_after_activation = true
+auto_spacing_engagement_height = 30

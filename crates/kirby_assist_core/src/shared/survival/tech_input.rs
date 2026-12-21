@@ -163,7 +163,7 @@ impl Delivery {
             || previous.frame.to_bits() != ctx.frame.to_bits()
             || previous.stopped != ctx.stopped
             || previous.remaining_stop != ctx.remaining_stop
-            || self.reaction != reaction;
+            || self.reaction.zip(reaction).is_some_and(|(last, now)| last != now);
         self.advances = self.advances.saturating_add(u8::from(changed));
         self.stamp = ctx;
         self.reaction = reaction;

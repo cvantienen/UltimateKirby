@@ -284,6 +284,23 @@ fn an_unconsumed_tech_receipt_survives_a_di_only_arbitration_poll() {
 }
 
 #[test]
+fn missing_reaction_clock_does_not_spend_an_unconsumed_tech_receipt() {
+    let mut input = TechInput::default();
+    let poll = |input: &mut TechInput, remaining| {
+        input.sample_with_native_delivery(true, true, 28, context(), remaining, 12, false)
+    };
+    assert!(poll(&mut input, Some(12.)).press);
+    input.mapped_press();
+    for remaining in [None, Some(12.), None, Some(12.), Some(f32::NAN), Some(12.)] {
+        assert!(poll(&mut input, remaining).press);
+    }
+    for frame in 1..=4 {
+        assert_eq!(sample(&mut input, TechContext { frame: frame as f32, ..context() }, false).press,
+            frame < 4);
+    }
+}
+
+#[test]
 fn lockout_is_synchronized_to_native_consumption_even_after_a_delayed_mapper_edge() {
     let mut input = TechInput::default();
     let c = context();

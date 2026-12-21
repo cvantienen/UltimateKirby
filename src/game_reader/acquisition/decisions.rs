@@ -367,13 +367,20 @@ pub(super) fn publish_observation(
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
 pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &EvaluationContext) {
-    // A full bucket can suppress the projectile scan on the same update
-    // that confirms Oil Panic. Release before other modes request ownership.
-    if state.combat.reflector.policy().active()
-        && kirby_assist_core::fighters::game_and_watch::bucket(context_snapshot.own.native.status)
-    {
-        state.combat.reflector.cancel();
-        state.delivery.action_owner.release(Owner::Reflect);
+    // A skipped projectile scan must not hide confirmation or a forced interruption.
+    if state.combat.reflector.policy().active() {
+        use kirby_assist_core::fighters::{game_and_watch, native_states};
+        let pose = context_snapshot.own.native;
+        let recovery = native_states::airborne_damage_input(
+            pose.status, pose.situation, context_snapshot.tech_obs.native.reaction_remaining,
+        );
+        if context_snapshot.flags.capture_link || context_snapshot.tech_obs.derived.clatter
+            || game_and_watch::bucket(pose.status)
+            || !game_and_watch::input_ready(pose.status, pose.situation, recovery)
+        {
+            state.combat.reflector.cancel();
+            state.delivery.action_owner.release(Owner::Reflect);
+        }
     }
     if !state.combat.reactions.policy().is_some_and(|engine| engine.committed()) {
         state.delivery.action_owner.release(Owner::RollRead);
@@ -410,9 +417,6 @@ pub(super) fn observe_known_statuses(state: &mut State, context_snapshot: &Evalu
         state.combat.counter.policy_mut().end_recovery();
     }
     let known_statuses = &context_snapshot.known_statuses;
-    if let Some(spot) = state.survival.spot_dodge.policy_mut() {
-        spot.observe_statuses(known_statuses);
-    }
     if let Some(engine) = state.combat.reactions.policy_mut() {
         engine.observe_statuses(known_statuses);
     }
@@ -745,6 +749,11 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
         let allowed = enabled && !tech && context_snapshot.allows_response(state, Owner::GrabDodge);
         let action_owner = &mut state.delivery.action_owner;
         state.survival.spot_dodge.evaluate(|spot| {
+            // Catch can end on the same update that confirms our dodge.
+            let confirming = context.status == kirby_assist_core::fighters::native_states::ESCAPE;
+            if !confirming {
+                spot.observe_statuses(&context_snapshot.known_statuses);
+            }
             let output = spot.sample_with_shape(
                 allowed,
                 context,
@@ -753,6 +762,9 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
                 padding,
                 height,
             );
+            if confirming {
+                spot.observe_statuses(&context_snapshot.known_statuses);
+            }
             if spot.target().is_none() {
                 if spot.punish_pending() {
                     action_owner.handoff(Owner::GrabDodge, Owner::OptionRead);
@@ -765,6 +777,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
     } else {
         if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.cancel_pending();
+            spot.observe_statuses(&context_snapshot.known_statuses);
             if !enabled || context_snapshot.tech_obs.derived.clatter || tech {
                 spot.suspend_response();
             }

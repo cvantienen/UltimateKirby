@@ -16,7 +16,7 @@ fn config() -> Config {
 fn delivered_counter_receipt_is_cancelled_before_forced_state_can_reserve_inputs() {
     use crate::fighters::native_states::situation;
     use crate::fighters::native_states::status;
-    for invalid in [status::DAMAGE, status::CAPTURE_WAIT, status::REBIRTH] {
+    for invalid in [-1, status::DAMAGE, status::CAPTURE_WAIT, status::REBIRTH] {
         let mut counter = Counter::new();
         let mut c = context();
         assert_eq!(

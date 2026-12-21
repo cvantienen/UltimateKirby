@@ -204,6 +204,20 @@ impl OutOfShield {
             return self.settle_grab(f);
         }
         if self.configured_response {
+            // A queued setup or undelivered Up-B can yield to a grab. Sent
+            // specials already took the receipt path before guard evaluation.
+            if self.configured_backup && f.shielded && !self.grab_delivery_pending()
+                && !self.response.up_b_delivery_started()
+                && (self.configured_contact.is_some() || self.response.automatic_up_b())
+            {
+                if let Some(output) = self.sample_grab(f) {
+                    if self.configured_backup {
+                        self.response.cancel();
+                        self.end_response();
+                    }
+                    return output;
+                }
+            }
             return self.continue_response(f);
         }
         if !f.shielded {
@@ -294,6 +308,7 @@ impl OutOfShield {
         }
         let valid = f.allowed
             && self.configured_shielded == f.shielded
+            && f.c.shield_ready && f.c.can_grab
             && f.c.grounded
             && f.context.situation == crate::fighters::native_states::situation::GROUND
             && super::ground_grab_state(f.c.status)
@@ -332,12 +347,19 @@ impl OutOfShield {
         if let Some(contact) = self.configured_contact {
             self.configured_clock.advance_pause(f.context, enemy, 3600);
             let (range, height) = f.limits.response(self.configured_backup);
-            if !f.allowed || f.c.threatened
-                || self.configured_clock.expired
-                || !enemy.is_some_and(|e| contact.valid(f.c, f.context, e, range, height,
-                    self.configured_clock.elapsed(), false)) {
+            if !f.allowed || f.c.threatened || self.configured_clock.expired {
                 self.cancel_pending();
                 return ControllerOutput::default();
+            }
+            if !enemy.is_some_and(|e| contact.valid(f.c, f.context, e, range, height,
+                self.configured_clock.elapsed(), false)) {
+                let replace_grab = !self.configured_backup && self.configured_grab_wait
+                    && !self.grab_delivery_pending();
+                self.cancel_pending();
+                if replace_grab {
+                    return self.sample_grab(f).unwrap_or_else(|| self.sample_backup(f));
+                }
+                return ControllerOutput::NONE;
             }
         }
         let delivered = self.simple.delivery_pending();

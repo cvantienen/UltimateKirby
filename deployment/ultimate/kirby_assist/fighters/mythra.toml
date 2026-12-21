@@ -1,0 +1,87 @@
+[mythra.neutral.custom]
+name = "Custom (edit in Training)"
+start_delay = 0
+timeout = 240
+spatial_timeout = 60
+default = true
+actions = "wait:0"
+
+[mythra.jump.custom]
+name = "Custom (edit in Training)"
+start_delay = 0
+timeout = 240
+spatial_timeout = 60
+default = true
+actions = "wait:0"
+
+[mythra.roll.custom]
+name = "Custom (edit in Training)"
+start_delay = 0
+timeout = 240
+spatial_timeout = 60
+default = true
+actions = "wait:0"
+
+[mythra.attack.custom]
+name = "Custom (edit in Training)"
+start_delay = 0
+timeout = 240
+spatial_timeout = 60
+default = true
+actions = "wait:0"
+
+[mythra.drop.custom]
+name = "Custom (edit in Training)"
+start_delay = 0
+timeout = 240
+spatial_timeout = 60
+default = true
+actions = "wait:0"
+# Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
+[mythra.roll.auto_shield_grab]
+name = "Standing grab"
+reaction = "auto_shield_grab:12:24"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "input:r:0:0:4"
+
+[mythra.roll.auto_shield_backup]
+name = "Neutral air"
+reaction = "auto_shield_backup:12:12"
+start_delay = 0
+timeout = 240
+ground_only = false
+actions = "opponent_input:a+x:0:0:1"
+
+[mythra.roll.auto_roll]
+name = "Down tilt"
+reaction = "auto_roll:12:10"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0:-0.6:1"
+
+[mythra.roll.auto_spot_dodge]
+name = "Down tilt"
+reaction = "auto_spot_dodge:12:10"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0:-0.6:1"
+
+[mythra.roll.auto_air_dodge]
+name = "Up air"
+reaction = "auto_air_dodge:12:24"
+start_delay = 0
+timeout = 240
+ground_only = false
+actions = "opponent_input:a+x:0:1:1"
+
+[mythra.roll.auto_grab_dodged]
+name = "Down tilt"
+reaction = "auto_grab_dodged:12:10"
+start_delay = 0
+timeout = 240
+ground_only = true
+actions = "opponent_input:a:0:-0.6:1"

@@ -1,4 +1,4 @@
-//! Intercept approaches and maintain tip range with supported walk inputs.
+//! Intercept reachable targets first, otherwise scale movement on supported ground.
 use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::{situation, status};
 use crate::shared::native_input::MAPPER_A;
@@ -149,12 +149,18 @@ impl Spacing {
         c: GameplayContext,
         target: Option<Opponent>,
     ) -> Output {
-        if !held || !valid_context(config, c) {
+        if !held || !c.gameplay {
             self.reset();
-            return Output::default();
+            return self.output;
         }
         if self.tick.is_some_and(|previous| tick < previous) {
             self.reset();
+        }
+        if !valid_context(config, c) {
+            // A missing pose invalidates aim, not the release owed for a mapped press.
+            self.aim = None;
+            self.output = Output::default();
+            return self.output;
         }
         let repeated_poll = self.tick == Some(tick);
         self.tick = Some(tick);
@@ -176,14 +182,14 @@ impl Spacing {
                 self.press_clock = None;
             }
         }
-        if c.stopped {
+        if c.stopped || !input_available(config.fighter_kind, c.status, c.situation, c.reaction_remaining) {
             return self.output;
         }
         let releasing = self.delivered_tick.is_some_and(|press| {
             self.release_tick.is_none_or(|release| release <= press || tick <= release)
         });
         let attack = target.filter(|_| !waiting || repeated_poll).and_then(|enemy| {
-            if releasing || c.retreat_stick.is_some() && !recovery(enemy) { return None; }
+            if releasing { return None; }
             if repeated_poll {
                 let (id, situation, direction) = previous_attack?;
                 return (enemy.id == id && c.situation == situation
@@ -220,9 +226,10 @@ impl Spacing {
             }
         } else {
             let mut output = if releasing { release_output() } else { Output::default() };
-            // Releasing A or waiting for the attack receipt blocks another
-            // poke, but the left stick can still retreat on supported ground.
-            if let Some(stick) = target.and_then(|enemy| adjust_spacing(config, c, enemy)) {
+            // Don't dash away between a poke and its release just because
+            // the opponent is closing. A new threat still permits retreat.
+            let movement = target.filter(|enemy| !(waiting || releasing) || !quiet_ground(c, *enemy));
+            if let Some(stick) = movement.and_then(|enemy| adjust_spacing(config, c, enemy)) {
                 output.dashing = walk_limit(c).is_some_and(|walk| stick[0].abs() > walk);
                 output.controller.stick = Some(stick);
                 output.controller.owned |= crate::shared::native_input::MAPPER_LEFT_STICK_HORIZONTAL;
@@ -316,10 +323,13 @@ fn walk_limit(c: GameplayContext) -> Option<f32> {
     c.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)
 }
 
-/// Escalate from walking when the opponent can close a substantial part of
-/// their reach during the delivery window. A sustained full axis requests run.
-pub fn fast_retreat(c: GameplayContext, enemy: Opponent, direction: f32) -> Option<f32> {
-    let walk = walk_limit(c)?;
+/// Interpolate within native walk limits before crossing the dash threshold.
+/// Only a verified extended floor path may admit the faster axis.
+pub fn retreat_axis(
+    c: GameplayContext, enemy: Opponent, direction: f32, limits: (f32, f32),
+) -> Option<f32> {
+    let (slow, walk) = limits;
+    if !(slow > 0. && slow <= walk && walk < 1.) { return None; }
     let reach = c.spacing_reach?;
     if !c.can_control || c.stopped || c.situation != situation::GROUND
         || !(status::WAIT..=status::TURN_RUN_BRAKE).contains(&c.status)
@@ -332,12 +342,15 @@ pub fn fast_retreat(c: GameplayContext, enemy: Opponent, direction: f32) -> Opti
     let approach = enemy.velocity[0] * direction;
     let closing = approach - c.velocity[0] * direction;
     if !closing.is_finite() || approach <= 0. || closing <= 0. { return None; }
-    let pressure = approach * (4. + c.input_delay) / reach;
-    if pressure < 0.4 { return None; }
-    // The reader supplies the fastest walk byte. The next byte crosses
-    // the native dash threshold. Increase smoothly to full deflection.
+    let pressure = closing * (4. + c.input_delay) / reach;
+    if pressure < 0.4 {
+        let gap = (enemy.position[0] - c.position[0]).abs();
+        let intrusion = ((reach - gap) / reach).clamp(0., 1.);
+        let pace = (pressure / 0.4).max(intrusion);
+        return Some(direction * (slow + (walk - slow) * pace).min(walk));
+    }
     let dash = ((walk * 127.).round() + 1.) / 127.;
-    let strength = dash + (1. - dash) * ((pressure - 0.4) / 0.4).clamp(0., 1.);
+    let strength = dash + (1. - dash) * ((pressure - 0.4) / 0.4).min(1.);
     Some(direction * strength.min(1.))
 }
 
@@ -498,7 +511,11 @@ fn attack_contact(
         inside_bounds(offset, bounds).then_some(contact)
     };
     let airborne = c.situation == situation::AIR;
-    let name = if airborne { Contact::aerial_move(direction, c.facing) } else { Contact::ground_moves(direction).0 };
+    let name = if airborne {
+        Contact::aerial_move(direction, c.facing)
+    } else {
+        Contact::first_tilt(config.fighter_kind, direction)
+    };
     let data = crate::fighters::fighter_data::named_move(config.fighter_kind, name)?;
     let hit = data.active.iter().filter_map(|span| {
         // Inclusive integer active frames occupy [first, last + 1).

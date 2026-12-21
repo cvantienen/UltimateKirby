@@ -96,7 +96,7 @@ fn sample_mapper_posture(
     };
     PostureSample { output, ..PostureSample::default() }
 }
-/// Applies the shared movement-only cap while a manual L mode is held.
+/// Caps manual ledge walking. Spacing uses the observed native walk limits.
 pub(super) fn manual_auto_walk(
     state: &State,
     frame: &OverlayFrame,

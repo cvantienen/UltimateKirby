@@ -371,7 +371,7 @@ fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() 
     }
 }
 #[test]
-fn roll_up_b_wins_before_new_shield_fallback_and_active_fallback_cannot_become_a_grab() {
+fn roll_up_b_wins_before_new_shield_fallback_and_only_delivery_locks_the_fallback() {
     let cat = Catalog::parse(
         "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
     )
@@ -394,15 +394,19 @@ fn roll_up_b_wins_before_new_shield_fallback_and_active_fallback_cannot_become_a
         sample(&mut o, reaction.owned == 0, c(0.), lc(0.), ts).owned,
         0
     );
-    let mut o = OutOfShield::new();
-    sample(&mut o, true, c(0.), lc(0.), targets(-10.));
-    let out = sample(&mut o, true, c(1.), lc(1.), targets(10.));
-    assert_eq!(
-        out.requested,
-        MAPPER_B | MAPPER_ZR,
-        "committed B pulse is not switched to a new grab"
-    );
-    assert!(!o.automatic_grab_pending());
+    for delivered in [false, true] {
+        let mut o = OutOfShield::new();
+        let proposal = sample(&mut o, true, c(0.), lc(0.), targets(-10.));
+        assert_eq!(proposal.requested, MAPPER_B | MAPPER_ZR);
+        if delivered {
+            o.mapped_up_special(0, 2);
+        }
+        let out = sample(&mut o, true, c(1.), lc(1.), targets(10.));
+        let button = if delivered { MAPPER_B } else { MAPPER_R };
+        assert_eq!(out.requested, button | MAPPER_ZR);
+        assert_eq!(o.automatic_grab_pending(), !delivered);
+        assert_eq!(o.up_b_receipt_pending(), delivered);
+    }
 }
 #[test]
 fn fallback_reaches_without_stale_grab_cstick_or_tap_jump_input() {

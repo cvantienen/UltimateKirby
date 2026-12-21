@@ -27,7 +27,6 @@ fn config() -> Config {
         startup: 6.0,
         margin: 4.0,
         input_delay: 0,
-        max_hold: 45.0,
         half_width: 5.0,
         height: 16.0,
         half_depth: 5.0,
@@ -67,6 +66,22 @@ fn projectile_requests_down_special_and_keeps_receipt_when_it_disappears() {
         context(crate::fighters::native_states::status::SPECIAL_LW, 1.0),
         None,
     );
+    assert!(!reflector.active());
+}
+
+#[test]
+fn hitstop_pauses_a_mapped_reflection_but_capture_cancels_it() {
+    use crate::fighters::native_states::status;
+    let mut reflector = Reflector::new();
+    let threat = Threat { id: 5, generation: 1, in_frames: 4., direction: 1. };
+    let mut own = context(status::WAIT, 1.);
+    assert_eq!(reflector.sample(true, Some(config()), own, Some(threat)).requested, MAPPER_B);
+    reflector.mapped(1);
+    own.stopped = true;
+    assert_eq!(reflector.sample(true, Some(config()), own, None), ControllerOutput::NONE);
+    assert!(reflector.awaiting_receipt());
+    own.animation.status = status::CAPTURE_WAIT;
+    assert_eq!(reflector.sample(true, Some(config()), own, None), ControllerOutput::NONE);
     assert!(!reflector.active());
 }
 
@@ -334,7 +349,6 @@ fn invalid_reflector_settings_never_reserve_inputs() {
     let t = Threat { id: 7, generation: 1, in_frames: 4., direction: 1. };
     for cfg in [Config { startup: f32::NAN, ..config() },
         Config { margin: f32::INFINITY, ..config() },
-        Config { max_hold: -1., ..config() },
         Config { half_width: 0., ..config() },
         Config { height: f32::NAN, ..config() }] {
         let mut reflector = Reflector::new();

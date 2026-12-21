@@ -566,7 +566,7 @@ fn commit_source_paths(
 ) -> Result<bool, String> {
     let candidate = kirby_assist_core::sequence_config::Catalog::parse_toml(updated)?;
     candidate.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())?;
-    // Catalog equality ignores retired keys; only identical TOML data is a no-op.
+    // Compare TOML data, including extension fields outside the catalog.
     let unchanged = original == Some(updated) || original.is_some_and(|source| {
         kirby_assist_core::sequence_config::toml_format::same_document(source, updated)
             .unwrap_or(false)

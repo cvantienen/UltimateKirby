@@ -518,6 +518,16 @@ fn sdi_cannot_rearm_early_when_source_or_stage_data_disappears() {
 }
 
 #[test]
+fn sdi_source_reversal_during_a_duplicate_poll_releases_the_old_direction() {
+    let mut sdi = SdiState::default();
+    let sample = |remaining| SdiContext { outward: -1., ..sdi_context(remaining) };
+    assert_eq!(sdi.sample_exclusive(true, sdi_context(12)), Some([1., 0.]));
+    assert_eq!(sdi.sample_exclusive(true, sample(12)), Some([0.; 2]));
+    assert_eq!(sdi.sample_exclusive(true, sample(11)), Some([0.; 2]));
+    assert_eq!(sdi.sample_exclusive(true, sample(8)), Some([-1., 0.]));
+}
+
+#[test]
 fn replay_sdi_waits_for_a_mapped_neutral_even_after_skipped_hitstop() {
     let mut sdi = SdiState::default();
     let geometry = Some(([0., 0.], bounds()));

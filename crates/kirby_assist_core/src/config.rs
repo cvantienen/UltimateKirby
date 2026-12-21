@@ -141,7 +141,6 @@ pub mod settings {
         pub auto_walk: bool,
         /// Requested stick magnitude as a percentage, not world-space speed.
         pub auto_walk_ledge_percent: f32,
-        pub auto_walk_spacing_percent: f32,
         /// Heuristic stage-side stance offset, not a universal optimal location.
         pub stand_distance: f32,
     }
@@ -157,7 +156,6 @@ pub mod settings {
                 drop_defense: true,
                 auto_walk: true,
                 auto_walk_ledge_percent: 35.,
-                auto_walk_spacing_percent: 49.,
                 stand_distance: 8.0,
             }
         }

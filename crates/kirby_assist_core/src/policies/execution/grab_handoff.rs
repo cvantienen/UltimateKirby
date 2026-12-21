@@ -24,7 +24,8 @@ pub struct GrabHandoff {
 fn receipt_ends(status: i32, situation: i32) -> bool {
     situation != crate::fighters::native_states::situation::GROUND
         || native_grab_active(status)
-        || sequence_interrupted(status)
+        // Missing status cannot confirm or cancel an already delivered grab.
+        || status >= 0 && sequence_interrupted(status)
 }
 impl GrabHandoff {
     pub const fn new() -> Self {

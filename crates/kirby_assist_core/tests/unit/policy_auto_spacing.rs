@@ -152,6 +152,31 @@ fn held_runtime_reserves_neutral_only_while_native_inputs_are_available() {
 }
 
 #[test]
+fn forced_or_unreadable_status_invalidates_same_tick_spacing_aim() {
+    for status in [status::CAPTURE_WAIT, status::REBIRTH, -1] {
+        let mut spacing = Spacing::default();
+        assert!(spacing.sample(1, true, config(), context(), Some(enemy())).attack);
+        let interrupted = GameplayContext { status, ..context() };
+        assert_eq!(spacing.sample(1, true, config(), interrupted, Some(enemy())), Output::default());
+        assert!(!spacing.sample(1, true, config(), context(), Some(enemy())).attack);
+    }
+}
+
+#[test]
+fn unavailable_situation_does_not_erase_a_delivered_spacing_press() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(1, config(), context(), Some(enemy()));
+    assert!(runtime.output().attack);
+    runtime.acknowledge(1, MAPPED_ATTACK);
+    let gap = GameplayContext { situation: situation::UNAVAILABLE, ..context() };
+    runtime.evaluate(2, config(), gap, Some(enemy()));
+    assert_eq!(runtime.output(), Output::default());
+    runtime.evaluate(3, config(), context(), Some(enemy()));
+    assert!(!runtime.output().attack);
+    assert_ne!(runtime.output().controller.owned & MAPPER_A, 0);
+}
+
+#[test]
 fn native_attack_recovery_relinquishes_takeover_without_forgetting_mapped_release() {
     let mut runtime = Runtime::new();
     runtime.evaluate(1, config(), context(), Some(enemy()));
@@ -246,6 +271,52 @@ fn retreat_uses_the_native_walk_axis_without_a_dash_flick() {
         assert_eq!(raw.stick, [-side * 0.7, 0.]);
         assert_eq!((raw.buttons.held | raw.buttons.pressed) & MAPPER_LEFT_STICK_HORIZONTAL, 0);
         assert_eq!(out.owned, MAPPER_LEFT_STICK_HORIZONTAL);
+    }
+}
+
+#[test]
+fn retreat_scales_from_walk_through_dash_to_run_and_tracks_relative_speed() {
+    for side in [-1., 1.] {
+        let own = GameplayContext { spacing_reach: Some(20.), safe_ground: [true; 2], ..context() };
+        let axis = |c, speed| retreat_axis(c, Opponent { position: [side * 20., 0.],
+            velocity: [-side * speed, 0.], ..enemy() }, -side, (0.25, 95. / 127.));
+        let [slow, walk, dash, run] = [0.25, 1.5, 2.5, 4.].map(|v| -side * axis(own, v).unwrap());
+        assert!(0.25 <= slow && slow < walk && walk <= 95. / 127.);
+        assert!(dash > 95. / 127. && dash < run && run == 1.);
+        assert_eq!(axis(GameplayContext { velocity: [-side * 2.5, 0.], ..own }, 4.), axis(own, 1.5));
+        assert_eq!(axis(GameplayContext { safe_ground: [false; 2], ..own }, 4.), None);
+        assert_eq!(axis(own, -1.), None);
+    }
+}
+
+#[test]
+fn reachable_crossups_and_point_blank_targets_beat_even_a_full_retreat() {
+    for side in [-1., 1.] {
+        let own = GameplayContext { walk_stick: Some(0.7), spacing_reach: Some(15.),
+            safe_ground: [true; 2], retreat_stick: Some(-side), ..context() };
+        for gap in [0., 0.1, 8., 18.] {
+            let target = Opponent { position: [side * gap, 0.], velocity: [-side * 2., 0.], ..enemy() };
+            let mut runtime = Runtime::new();
+            runtime.evaluate(1, config(), own, Some(target));
+            runtime.steer(-side);
+            let out = runtime.output();
+            assert!(out.attack && !out.dashing, "gap={gap}, side={side}");
+            assert_eq!(out.controller.stick, Some([0.; 2]));
+            runtime.acknowledge(1, MAPPED_ATTACK);
+            runtime.evaluate(2, config(), own, Some(target));
+            assert_eq!(runtime.output().controller.requested, 0);
+            assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+        }
+    }
+}
+
+#[test]
+fn spacing_uses_the_same_first_tilt_variants_as_punish_recipes() {
+    for (fighter_kind, poke) in [(fighter_kinds::SNAKE, 1), (fighter_kinds::SIMON, 2),
+        (fighter_kinds::RYU, 3), (fighter_kinds::KAZUYA, 3)] {
+        let cfg = Config { fighter_kind, poke, ..config() };
+        let target = Opponent { position: [4., 0.], velocity: [0.; 2], ..enemy() };
+        assert!(Spacing::default().sample(1, true, cfg, context(), Some(target)).attack, "{fighter_kind}");
     }
 }
 

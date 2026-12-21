@@ -183,6 +183,13 @@ fn analog_mash_composes_with_button_takeover_and_restores_fresh_physical_input()
 }
 
 #[test]
+fn removed_spacing_cap_is_rejected_in_both_formats() {
+    let legacy = "auto_walk_spacing_percent = 12";
+    assert!(LiveConfig::parse(legacy).is_err());
+    assert!(LiveConfig::from_toml_table(&legacy.parse().unwrap()).is_err());
+}
+
+#[test]
 fn bundled_config_keeps_analog_mash_and_extended_prediction() {
     let (config, _) = crate::central_config::parse(include_str!(
         "../../../../deployment/ultimate/kirby_assist/configs.toml"

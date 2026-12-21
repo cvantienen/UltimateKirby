@@ -33,16 +33,7 @@ node_modules/
 /.mod-workbench/
 /tools/logs/
 .kilo
-data/
-!/data/
-/data/*
-!/data/fighter_kinds.tsv
-!/data/fighter_states.tsv
 notes.txt
-
-deployment
-deployment/*
-deployment/ultimate/*
 
 # Retired output locations, if older tooling recreates them.
 /tools/build/

@@ -128,7 +128,6 @@ struct Parser {
     universal: Option<String>,
     universal_keys: std::collections::BTreeSet<String>,
     tuning: BTreeMap<i32, Tuning>,
-    legacy_body: Tuning,
     /// Built on first use: most fighters resolve through `fighter_data`.
     identities: Option<FighterProfiles>,
 }
@@ -151,7 +150,6 @@ impl Parser {
             universal: None,
             universal_keys: std::collections::BTreeSet::new(),
             tuning: BTreeMap::new(),
-            legacy_body: Tuning::default(),
             identities: None,
         })
     }
@@ -163,14 +161,6 @@ impl Parser {
     }
 
     fn finish_section(&mut self) -> Result<(), String> {
-        if let Body::Tuning(kind) = self.body {
-            let settings = self.tuning.get_mut(&kind).expect("registered fighter settings");
-            for (value, fallback) in
-                settings.0.iter_mut().zip(std::mem::take(&mut self.legacy_body).0)
-            {
-                *value = value.or(fallback);
-            }
-        }
         finish_entry(&mut self.current, &mut self.entries)
     }
 
@@ -289,17 +279,11 @@ impl Parser {
                     .push_str(&format!("{key} = {}\n", value.trim()));
                 Ok(())
             }
-            Body::Tuning(kind) => {
-                let result = if let Some(field) = Tuning::legacy_body_key(kind, key.trim()) {
-                    self.legacy_body.set(field, value.trim())
-                } else {
-                    self.tuning
-                        .get_mut(&kind)
-                        .expect("registered fighter settings")
-                        .set(key.trim(), value.trim())
-                };
-                result.map_err(|e| format!("line {line_number}: {e}"))
-            }
+            Body::Tuning(kind) => self.tuning
+                .get_mut(&kind)
+                .expect("registered fighter settings")
+                .set(key.trim(), value.trim())
+                .map_err(|e| format!("line {line_number}: {e}")),
             Body::Recipe => {
                 let Some((entry, _)) = self.current.as_mut() else {
                     return Err(format!("line {line_number}: name/actions must follow a section"));
@@ -539,10 +523,7 @@ impl Catalog {
                 let key = key.to_ascii_lowercase();
                 let known = match parser.body {
                     Body::Recipe => RecipeKey::from_token(&key).is_some(),
-                    Body::Tuning(_) => {
-                        use crate::config::fighter::{KEYS, RETIRED_KEYS};
-                        KEYS.contains(&key.as_str()) || RETIRED_KEYS.contains(&key.as_str())
-                    }
+                    Body::Tuning(_) => crate::config::fighter::KEYS.contains(&key.as_str()),
                     Body::Universal => true,
                 };
                 if !known {

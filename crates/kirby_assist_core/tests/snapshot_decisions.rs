@@ -597,6 +597,41 @@ fn playback_keeps_priority_observations_live_without_bypassing_capture_or_hitsto
 }
 
 #[test]
+fn simultaneous_grab_exit_and_native_dodge_preserve_only_the_delivered_punish() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::spot_dodge::{Context, Target};
+    let config = Config::default();
+    for delivered in [false, true] {
+        let (mut state, _) = ready_state();
+        let mut step = snapshot(&config);
+        step.context.policy.grab_dodge_enabled = true;
+        step.context.policy.dodge_lookahead = 6.;
+        let own = Context { object: 7, status: status::GUARD, situation: 0, motion: 1,
+            frame: 4., rate: 0., stopped: false, can_spot_dodge: true,
+            position: [0.; 2], velocity: [0.; 2] };
+        let mut targets = [None; 8];
+        targets[0] = Some(Target { id: 2, status: status::CATCH, motion: 2,
+            frame: 5., rate: 1., position: [8., 0.], velocity: [0.; 2], facing: -1.,
+            forecast: Default::default(), first: 6, last: 7, reach: 12. });
+        step.facts.spot_observation = Some(([2., 8.], own, targets));
+        decisions::sample_spot_dodge(&mut state, &step.context, &step.facts);
+        let dodge = state.survival.spot_dodge.policy_mut().unwrap();
+        assert_eq!(dodge.target(), Some(2));
+        if delivered { dodge.mapped_dodge(1, 2); }
+        step.context.own.native.status = status::ESCAPE;
+        step.context.known_statuses[0] = Some((2, status::WAIT));
+        step.facts.spot_observation = Some(([2., 8.], Context {
+            status: status::ESCAPE, can_spot_dodge: false, rate: 1., ..own
+        }, [None; 8]));
+        decisions::observe_known_statuses(&mut state, &step.context);
+        decisions::sample_spot_dodge(&mut state, &step.context, &step.facts);
+        let dodge = state.survival.spot_dodge.policy().unwrap();
+        assert_eq!(dodge.punish_pending(), delivered);
+        assert_eq!(dodge.follow_target(), delivered.then_some(2));
+    }
+}
+
+#[test]
 fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hitstop() {
     use kirby_assist_core::policies::spot_dodge::{Context, Target};
     use kirby_assist_core::shared::controller::action_owner::Intent;
@@ -1161,14 +1196,20 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
 }
 
 #[test]
-fn bucket_confirmation_releases_reflection_even_when_the_projectile_scan_is_missing() {
+fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_scan_is_missing() {
     use kirby_assist_core::fighters::{game_and_watch as gw, native_states::{fighter_status, status}};
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::timing::AnimationSample;
     let config = Config::default();
     let mut captured = snapshot(&config);
     captured.context.fighter_kind = gw::GAMEWATCH;
-    for phase in [fighter_status::GAMEWATCH_SPECIAL_LW_CATCH, fighter_status::GAMEWATCH_SPECIAL_LW_END] {
+    for phase in [
+        fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
+        fighter_status::GAMEWATCH_SPECIAL_LW_END,
+        status::CAPTURE_WAIT,
+        status::REBIRTH,
+        status::DAMAGE_FLY,
+    ] {
         let (mut state, _) = ready_state();
         let context = gw::Context {
             kind: gw::GAMEWATCH,
@@ -1187,8 +1228,11 @@ fn bucket_confirmation_releases_reflection_even_when_the_projectile_scan_is_miss
         state.combat.reflector.acknowledge(1, true, Some(1));
         assert!(state.combat.reflector.policy().awaiting_receipt());
         state.delivery.action_owner.select(true, &[Intent { owner: Owner::Reflect, present: true, committed: true }]);
-        captured.context.own.native.status = phase;
+        captured.context.own.native.status = status::WAIT;
         captured.context.own.native.stopped = true;
+        decisions::release_completed_owners(&mut state, &captured.context);
+        assert!(state.combat.reflector.policy().awaiting_receipt());
+        captured.context.own.native.status = phase;
         decisions::release_completed_owners(&mut state, &captured.context);
         assert!(!state.combat.reflector.policy().active());
         assert_eq!(state.delivery.action_owner.current_owner(), None);

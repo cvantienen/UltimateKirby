@@ -155,16 +155,7 @@ impl Contact {
                                     || stick[1].abs() == 0.6 && stick[0] == 0.) => {
                                 // A one-frame tilt starts the first hit or light variant.
                                 // Never reuse this timing for a hold or a C-stick mixup.
-                                use crate::fighters::fighter_kinds::*;
-                                let (tilt, _) = Self::ground_moves(stick);
-                                Self::named_startup(kind, match (kind, tilt) {
-                                    (SNAKE | PIRANHA_PLANT, "Forward Tilt") => "Forward Tilt 1",
-                                    (SIMON | RICHTER, "Down Tilt") => "Down Tilt 1",
-                                    (KEN | RYU, "Down Tilt") => "Down Tilt (Light)",
-                                    (KEN | RYU, "Up Tilt") => "Up Tilt (Light)",
-                                    (KAZUYA, "Up Tilt") => "Up Tilt (Twin Pistons)",
-                                    _ => tilt,
-                                })
+                                Self::named_startup(kind, Self::first_tilt(kind, stick))
                             }
                             Some(((left, right), facing)) => Self::startup(
                                 kind,
@@ -235,6 +226,19 @@ impl Contact {
         else if axis[1] < 0. { "Down Air" }
         else if axis[0] * facing < 0. { "Back Air" }
         else { "Forward Air" }
+    }
+
+    pub(crate) fn first_tilt(kind: i32, axis: [f32; 2]) -> &'static str {
+        use crate::fighters::fighter_kinds::*;
+        let (tilt, _) = Self::ground_moves(axis);
+        match (kind, tilt) {
+            (SNAKE | PIRANHA_PLANT, "Forward Tilt") => "Forward Tilt 1",
+            (SIMON | RICHTER, "Down Tilt") => "Down Tilt 1",
+            (KEN | RYU, "Down Tilt") => "Down Tilt (Light)",
+            (KEN | RYU, "Up Tilt") => "Up Tilt (Light)",
+            (KAZUYA, "Up Tilt") => "Up Tilt (Twin Pistons)",
+            _ => tilt,
+        }
     }
 
     pub(crate) fn ground_moves(axis: [f32; 2]) -> (&'static str, &'static str) {

@@ -3,20 +3,13 @@ use crate::sequence_config::{persist, Catalog};
 #[test]
 fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_margin", "1.5").unwrap();
-    tuning.set("auto_spacing_aggression", "75").unwrap();
     tuning.set("auto_spacing_poke", "2").unwrap();
     tuning.set("auto_spacing_aerial", "1").unwrap();
     for (key, invalid) in [("auto_spacing_poke", "4"), ("auto_spacing_aerial", "6"),
         ("auto_spacing_aerial", "1.5")] {
         assert!(Tuning::default().set(key, invalid).is_err());
     }
-    tuning.set("auto_spacing_corner_pressure", "0").unwrap();
-    tuning.set("auto_spacing_adaptive", "0").unwrap();
-    tuning.set("auto_spacing_bait_interval", "14").unwrap();
-    tuning.set("auto_spacing_air_retreat_stick", "0").unwrap();
     tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
-    tuning.set("auto_spacing_retreat_forecast", "6.5").unwrap();
     let saved = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::KIRBY, tuning).unwrap();
     let catalog = Catalog::parse(&saved).unwrap();
     let loaded = catalog.tuning[&crate::fighters::fighter_kinds::KIRBY];
@@ -125,7 +118,6 @@ fn removed_spacing_settings_are_rejected() {
 #[test]
 fn active_auto_spacing_overrides_roundtrip_independently() {
     let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_minimum_distance", "14.5").unwrap();
     tuning.set("auto_spacing_engagement_range", "23.5").unwrap();
     let output = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::YOSHI, tuning).unwrap();
     let loaded = Catalog::parse(&output).unwrap().tuning[&crate::fighters::fighter_kinds::YOSHI];
@@ -189,7 +181,7 @@ fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_ava
         }
         assert_eq!(Tuning::visible(kind, COUNTER_AIM_AFTER_ACTIVATION),
             crate::fighters::lucina::supports(kind));
-        for index in REFLECT_DEFAULT..=REFLECT_MAX_HOLD {
+        for index in REFLECT_DEFAULT..=REFLECT_MARGIN {
             assert_eq!(Tuning::visible(kind, index), crate::fighters::game_and_watch::supports(kind));
         }
         for index in [GRAB_RANGE, SHIELD_FORECAST, TECH_HALF_WIDTH,
@@ -204,11 +196,10 @@ fn applied_values_change_manual_caps_without_changing_recipe_inputs() {
     let base = AssistSettings::default();
     let mut tuning = Tuning::default();
     tuning.set("auto_walk_ledge_percent", "28").unwrap();
-    tuning.set("auto_walk_spacing_percent", "100").unwrap();
     tuning.set("grab_range", "14.5").unwrap();
     let settings = tuning.apply(base);
     assert_eq!(settings.auto_walk_ledge_percent, 28.);
-    assert_eq!(settings.auto_walk_spacing_percent, base.auto_walk_spacing_percent);
+    assert_eq!(settings.auto_walk, base.auto_walk);
     assert_eq!(settings.fighter.grab.standing_range, 14.5);
     assert_eq!(settings.sequence_overrides, base.sequence_overrides);
 }
@@ -220,7 +211,7 @@ fn every_tuning_row_has_unique_metadata_and_round_trips_at_its_limits() {
     for upper in [false, true] {
         let mut tuning = Tuning::default();
         for (i, key) in KEYS.iter().enumerate() {
-            assert!(!KEYS[..i].contains(key) && !RETIRED_KEYS.contains(key), "{key}");
+            assert!(!KEYS[..i].contains(key), "{key}");
             assert!(!LABELS[i].is_empty() && !HINTS[i].is_empty(), "{key}");
             assert!(Tuning::section(i) < SECTIONS.len(), "{key}");
             let (lo, hi, step) = Tuning::bounds(i);

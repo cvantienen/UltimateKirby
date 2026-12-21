@@ -13,30 +13,6 @@ fn tilt_turn_down_default(kind: i32) -> bool {
     )
 }
 
-// Accept obsolete saved keys without activating them; saves remove these fields.
-pub(crate) const RETIRED_KEYS: &[&str] = &[
-    "shield_scan_x",
-    "shield_scan_y",
-    "shield_warning_x",
-    "shield_warning_y",
-    "counter_half_width",
-    "counter_height",
-    "counter_half_depth",
-    "reflect_half_width",
-    "reflect_height",
-    "reflect_half_depth",
-    "auto_spacing_ground_retreat_stick",
-    "auto_spacing_minimum_distance",
-    "auto_spacing_retreat_forecast",
-    "auto_spacing_air_retreat_stick",
-    "auto_spacing_margin",
-    "auto_spacing_aggression",
-    "auto_spacing_bait_interval",
-    "auto_spacing_adaptive",
-    "auto_spacing_corner_pressure",
-    "auto_walk_spacing_percent",
-];
-
 // Runtime checks use the same limits as the editor.
 pub const MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES: f32 = FIELDS[REFLECT_STARTUP].bounds.0;
 pub const MIN_GRAB_DODGE_LOOKAHEAD_FRAMES: f32 = FIELDS[GRAB_DODGE_LOOKAHEAD].bounds.0;
@@ -408,29 +384,8 @@ impl Tuning {
         }
     }
 
-    /// Older specialist settings supply missing body dimensions only on
-    /// the fighter that used them. Explicit shared dimensions take priority.
-    pub(crate) fn legacy_body_key(kind: i32, key: &str) -> Option<&'static str> {
-        let suffix = if crate::fighters::lucina::supports(kind) {
-            key.strip_prefix("counter_")?
-        } else if crate::fighters::game_and_watch::supports(kind) {
-            key.strip_prefix("reflect_")?
-        } else {
-            return None;
-        };
-        match suffix {
-            "half_width" => Some(KEYS[SHIELD_BODY_HALF_WIDTH]),
-            "height" => Some(KEYS[SHIELD_BODY_HEIGHT]),
-            "half_depth" => Some(KEYS[SHIELD_BODY_HALF_DEPTH]),
-            _ => None,
-        }
-    }
-
     /// Parses and saves one named per-fighter tuning override.
     pub fn set(&mut self, key: &str, text: &str) -> Result<(), String> {
-        if RETIRED_KEYS.contains(&key) {
-            return Ok(());
-        }
         let i = KEYS
             .iter()
             .position(|&name| name == key)

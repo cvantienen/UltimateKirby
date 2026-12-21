@@ -264,13 +264,19 @@ pub(super) unsafe fn collect_spacing(
     if context.can_control && context.situation == situation::GROUND {
         context.spacing_reach = ranked.map(|(_, reach)| reach);
         let adjustment = target.and_then(|enemy| auto_spacing::walk_adjustment(spacing_config, context, enemy));
-        let short = adjustment.is_some_and(|(_, short)| short);
-        context.walk_stick = capture.reads.walk_limits(capture.object)
-            .map(|(min, max)| if short { min } else { max });
+        let limits = capture.reads.walk_limits(capture.object);
+        context.walk_stick = limits.map(|(min, max)| {
+            if adjustment.is_some_and(|(_, short)| short) { min } else { max }
+        });
         context.safe_ground = capture.reads.ground_support(capture.object, position, context.velocity[0]);
-        if let (Some(enemy), Some((direction, false))) = (target, adjustment) {
-            context.retreat_stick = auto_spacing::fast_retreat(context, enemy, direction)
-                .filter(|_| observations::supported_path(capture.object, position, direction, 16.));
+        if let (Some(enemy), Some((direction, false)), Some(limits)) = (target, adjustment, limits) {
+            if let Some(axis) = auto_spacing::retreat_axis(context, enemy, direction, limits) {
+                if axis.abs() <= limits.1 {
+                    context.walk_stick = Some(axis.abs());
+                } else if observations::supported_path(capture.object, position, direction, 16.) {
+                    context.retreat_stick = Some(axis);
+                }
+            }
         }
     }
     Some((spacing_config, context, target))
