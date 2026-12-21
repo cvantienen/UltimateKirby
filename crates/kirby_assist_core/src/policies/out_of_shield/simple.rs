@@ -201,7 +201,7 @@ impl Grab {
         super::direct_shield_input(shield.status, shield_output(MAPPER_R, [0.; 2]), [0.; 2])
     }
     /// A delivered Grab emits nothing while its bounded receipt awaits native confirmation.
-    fn settle_delivered(
+    pub(super) fn settle_delivered(
         &mut self,
         shield: super::Context,
         context: GameplayContext,

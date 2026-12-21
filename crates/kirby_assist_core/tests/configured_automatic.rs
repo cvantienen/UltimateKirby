@@ -42,6 +42,20 @@ fn own(kind: i32, status: i32, frame: f32) -> Context {
         threatened: false,
     }
 }
+fn sample_shield(
+    policy: &mut OutOfShield,
+    config: AutomaticConfig,
+    shield: Context,
+    targets: [Option<Target>; 8],
+    follow: Option<Opponent>,
+    startup: Option<f32>,
+    settings: kirby_assist_core::config::settings::AssistSettings,
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
+    policy.sample_automatic_configured(
+        true, shield, lc(shield), targets, follow, true, 20., startup, settings, config,
+    )
+}
+
 fn lc(c: Context) -> GameplayContext {
     GameplayContext {
         held: true,
@@ -254,35 +268,13 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
         ..Default::default()
     };
     let c = own(15, kirby_assist_core::fighters::native_states::GUARD, 0.);
-    let out = o.sample_automatic_configured(
-        true,
-        c,
-        lc(c),
-        targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
-        None,
-        true,
-        20.,
-        Some(12.),
-        settings(15),
-        cfg,
-    );
+    let out = sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.), None, Some(12.), settings(15));
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
     o.mapped_grab(0, 2);
     o.delivery_tick(0);
     for tick in 1..24 {
         let c = own(15, kirby_assist_core::fighters::native_states::GUARD, tick as f32);
-        let out = o.sample_automatic_configured(
-            true,
-            c,
-            lc(c),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
-            None,
-            true,
-            20.,
-            Some(12.),
-            settings(15),
-            cfg,
-        );
+        let out = sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.), None, Some(12.), settings(15));
         assert_eq!(
             out.owned, 0,
             "no queued R retry/B after the configured grab step; tick {tick}"
@@ -292,18 +284,7 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
     }
     let c = own(15, kirby_assist_core::fighters::native_states::CATCH, 24.);
     assert_eq!(
-        o.sample_automatic_configured(
-            true,
-            c,
-            lc(c),
-            targets(kirby_assist_core::fighters::native_states::CAPTURE_PULLED, 10., 0.),
-            None,
-            true,
-            20.,
-            Some(12.),
-            settings(15),
-            cfg
-        )
+        sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::CAPTURE_PULLED, 10., 0.), None, Some(12.), settings(15))
         .owned,
         0
     );
@@ -548,18 +529,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
     let mut o = OutOfShield::new();
     let c = own(15, kirby_assist_core::fighters::native_states::GUARD, 0.);
     assert_eq!(
-        o.sample_automatic_configured(
-            true,
-            c,
-            lc(c),
-            targets(0, -10., 0.),
-            Some(opponent(0, -10., 0., 0.)),
-            true,
-            20.,
-            Some(12.),
-            settings(15),
-            cfg
-        )
+        sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., 0.)), Some(12.), settings(15))
         .requested,
         MAPPER_B | MAPPER_ZR
     );
@@ -571,18 +541,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
             ..c
         };
         let x = if frame % 2 == 0 { 10. } else { -10. };
-        let out = o.sample_automatic_configured(
-            true,
-            c,
-            lc(c),
-            targets(0, x, 0.),
-            Some(opponent(0, x, 0., frame as f32)),
-            true,
-            20.,
-            Some(12.),
-            settings(15),
-            cfg,
-        );
+        let out = sample_shield(&mut o, cfg, c, targets(0, x, 0.), Some(opponent(0, x, 0., frame as f32)), Some(12.), settings(15));
         assert_eq!(out.requested, 0, "native startup releases B immediately");
         assert_eq!(out.stick, Some([x.signum() * 0.5, 0.]), "frame {frame}");
     }
@@ -593,18 +552,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
             frame: frame as f32,
             ..c
         };
-        let out = o.sample_automatic_configured(
-            true,
-            c,
-            lc(c),
-            targets(0, 10., 0.),
-            Some(opponent(0, 10., 0., frame as f32)),
-            true,
-            20.,
-            Some(12.),
-            settings(15),
-            cfg,
-        );
+        let out = sample_shield(&mut o, cfg, c, targets(0, 10., 0.), Some(opponent(0, 10., 0., frame as f32)), Some(12.), settings(15));
         if frame == 6 {
             assert_eq!(
                 out.stick,
@@ -639,18 +587,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
             },
             frame as f32,
         );
-        let out = o.sample_automatic_configured(
-            true,
-            c,
-            lc(c),
-            targets(0, -10., 0.),
-            Some(opponent(0, -10., 0., frame as f32)),
-            true,
-            20.,
-            Some(12.),
-            settings(15),
-            cfg,
-        );
+        let out = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(15));
         assert_ne!(out.owned, 0);
         if frame == 0 {
             o.mapped_up_special(0, 2);
@@ -663,19 +600,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
             kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             frame as f32,
         );
-        owned = o
-            .sample_automatic_configured(
-                true,
-                c,
-                lc(c),
-                targets(0, -10., 0.),
-                Some(opponent(0, -10., 0., frame as f32)),
-                true,
-                20.,
-                Some(12.),
-                settings(15),
-                cfg,
-            )
+        owned = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(15))
             .owned;
         if owned == 0 {
             break;
@@ -805,16 +730,14 @@ fn shield_tail_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
         let mut tool = OutOfShield::new();
         let mut c = own(kind, status::GUARD_DAMAGE, 0.);
         let config = AutomaticConfig { shield_grab: Some(&sequence), backup: None };
-        tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
-            20., startup, settings(kind), config);
+        sample_shield(&mut tool, config, c, [None; 8], None, startup, settings(kind));
         c.status = status::GUARD;
         c.frame = 1.;
         c.can_grab = ready;
         let mut enemy = opponent(status::ATTACK, 8., 0., 1.);
         enemy.actionable_in = deadline;
         enemy.vulnerable_in = Some(0.);
-        let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], Some(enemy),
-            true, 20., startup, settings(kind), config);
+        let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), startup, settings(kind));
         assert_ne!(out.requested & expected, 0, "startup {startup:?}, deadline {deadline:?}, ready {ready}");
     }
 }
@@ -827,12 +750,10 @@ fn missing_guard_clocks_release_when_native_shieldstun_ends() {
     let mut c = own(kind, status::GUARD_DAMAGE, 0.);
     c.motion = kirby_assist_core::shared::timing::NO_MOTION_KIND;
     let config = AutomaticConfig::default();
-    tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
-        20., Some(6.), settings(kind), config);
+    sample_shield(&mut tool, config, c, [None; 8], None, Some(6.), settings(kind));
     c.status = status::GUARD;
     for poll in 1..=24 {
-        let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
-            20., Some(6.), settings(kind), config);
+        let out = sample_shield(&mut tool, config, c, [None; 8], None, Some(6.), settings(kind));
         assert_eq!(out.requested & MAPPER_ZR, 0, "poll {poll}");
     }
 }
@@ -855,16 +776,14 @@ fn shield_tail_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe
         let mut tool = OutOfShield::new();
         let mut c = own(kind, status::GUARD_DAMAGE, 0.);
         c.can_grab = false;
-        tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
-            20., None, settings(kind), config);
+        sample_shield(&mut tool, config, c, [None; 8], None, None, settings(kind));
         c.status = status::GUARD;
         c.frame = 1.;
         c.can_up_special = ready;
         let mut enemy = opponent(status::ATTACK, -8., 0., 1.);
         enemy.actionable_in = Some(deadline);
         enemy.vulnerable_in = Some(0.);
-        let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], Some(enemy),
-            true, 20., None, settings(kind), config);
+        let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), None, settings(kind));
         assert_ne!(out.requested & expected, 0, "delay {delay}, deadline {deadline}, ready {ready}");
         if expected == MAPPER_ZR { assert_eq!(out.requested & MAPPER_B, 0); }
     }

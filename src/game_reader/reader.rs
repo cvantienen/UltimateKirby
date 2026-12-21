@@ -467,150 +467,77 @@ impl Drop for SampleLease {
     }
 }
 
-macro_rules! query {
-    ($($name:ident -> $ty:ty = $field:ident, $missing:expr;)*) => {$ (
-        pub unsafe fn $name(object: *mut native::Object) -> $ty {
-            let id = super::queries::admitted_object(object);
-            let found = id.and_then(current_fighter);
-            if let Some(f) = found {
-                count(stringify!($name), true);
-                return f.$field;
-            }
-            if id.is_some_and(|id| id >> 28 != 0) {
+// A baseline field missing from a fighter stays unavailable. Only other
+// object categories and keys outside the baseline may fall back to a live read.
+macro_rules! baseline_queries {
+    ($(
+        $name:ident $(($arg:ident: $argty:ty, $covered:expr))? -> $ty:ty,
+        $missing:expr, |$fighter:ident| $value:expr;
+    )*) => {$(
+        pub unsafe fn $name(object: *mut native::Object $(, $arg: $argty)?) -> $ty {
+            let Some(id) = super::queries::admitted_object(object) else {
+                unavailable();
+                return $missing;
+            };
+            if id >> 28 != 0 $(|| !($covered))? {
                 count(stringify!($name), false);
-                return super::queries::$name(object);
+                return super::queries::$name(object $(, $arg)?);
             }
-            unavailable();
-            $missing
+            match current_fighter(id).and_then(|$fighter| $value) {
+                Some(value) => {
+                    count(stringify!($name), true);
+                    value
+                }
+                None => {
+                    unavailable();
+                    $missing
+                }
+            }
         }
     )*};
 }
-query! {
-    status_kind -> i32 = status, -1;
-    situation_kind -> i32 = situation, -1;
-    motion_kind -> u64 = motion, 0;
-    motion_frame -> f32 = frame, f32::NAN;
-    motion_rate -> f32 = rate, f32::NAN;
-    facing -> f32 = facing, f32::NAN;
-    team -> u64 = team, u64::MAX;
-    is_stop -> bool = stopped, true;
-    is_damage_stop -> bool = damage_stop, false;
+
+baseline_queries! {
+    status_kind -> i32, -1, |fighter| Some(fighter.status);
+    situation_kind -> i32, -1, |fighter| Some(fighter.situation);
+    motion_kind -> u64, 0, |fighter| Some(fighter.motion);
+    motion_frame -> f32, f32::NAN, |fighter| Some(fighter.frame);
+    motion_rate -> f32, f32::NAN, |fighter| Some(fighter.rate);
+    facing -> f32, f32::NAN, |fighter| Some(fighter.facing);
+    team -> u64, u64::MAX, |fighter| Some(fighter.team);
+    is_stop -> bool, true, |fighter| Some(fighter.stopped);
+    is_damage_stop -> bool, false, |fighter| Some(fighter.damage_stop);
+    pos_x -> f32, f32::NAN, |fighter| Some(fighter.position[0]);
+    pos_y -> f32, f32::NAN, |fighter| Some(fighter.position[1]);
+    previous_status(history: u32, history == 0) -> i32, -1, |fighter| Some(fighter.previous_status);
+    damage_percent(slot: i32, slot == 0) -> f32, f32::NAN, |fighter| Some(fighter.damage);
+    speed_x(reserve: i32, reserve == native::ALL_KINETIC_ENERGY_RESERVES) -> f32, f32::NAN,
+        |fighter| Some(fighter.velocity[0]);
+    speed_y(reserve: i32, reserve == native::ALL_KINETIC_ENERGY_RESERVES) -> f32, f32::NAN,
+        |fighter| Some(fighter.velocity[1]);
+    is_link(slot: i32, matches!(slot, 0 | 2)) -> bool, true,
+        |fighter| Some(fighter.capture_links[usize::from(slot == 2)]);
+    work_float(key: i32,
+        matches!(key, SHIELD_CURRENT | SHIELD_MAXIMUM | work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)) -> f32,
+        f32::NAN, |fighter| match key {
+            SHIELD_CURRENT => fighter.additional.shield.map(|shield| shield.current),
+            SHIELD_MAXIMUM => fighter.additional.shield.map(|shield| shield.maximum),
+            _ => fighter.reaction,
+        };
+    work_int(key: i32,
+        matches!(key, JUMPS_USED | JUMPS_MAXIMUM | work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME)) -> i32,
+        i32::MAX, |fighter| match key {
+            JUMPS_USED => fighter.additional.jumps.map(|jumps| jumps.used),
+            JUMPS_MAXIMUM => fighter.additional.jumps.map(|jumps| jumps.maximum),
+            _ => fighter.shield_stun,
+        };
 }
 
-macro_rules! axis {
-    ($name:ident, $field:ident, $axis:expr) => {
-        pub unsafe fn $name(object: *mut native::Object) -> f32 {
-            let id = super::queries::admitted_object(object);
-            let found = id.and_then(current_fighter);
-            if let Some(f) = found {
-                count(stringify!($name), true);
-                return f.$field[$axis];
-            }
-            if id.is_some_and(|id| id >> 28 != 0) {
-                count(stringify!($name), false);
-                return super::queries::$name(object);
-            }
-            unavailable();
-            f32::NAN
-        }
-    };
+baseline_queries! {
+    pos_z -> f32, f32::NAN, |fighter| fighter.additional.battle.map(|battle| battle.position_z);
+    scale -> f32, f32::NAN, |fighter| fighter.additional.battle.map(|battle| battle.scale);
+    motion_end_frame -> f32, f32::NAN, |fighter| fighter.additional.battle.map(|battle| battle.motion_end);
 }
-axis!(pos_x, position, 0);
-axis!(pos_y, position, 1);
-
-macro_rules! keyed {
-    ($name:ident($arg:ident: $argty:ty), $ty:ty, $condition:expr, $value:expr, $missing:expr) => {
-        pub unsafe fn $name(object: *mut native::Object, $arg: $argty) -> $ty {
-            let Some(id) = super::queries::admitted_object(object) else {
-                unavailable();
-                return ($missing);
-            };
-            let found = current_fighter(id);
-            if let Some(f) = found {
-                if $condition {
-                    if let Some(value) = ($value)(f) {
-                        count(stringify!($name), true);
-                        return value;
-                    }
-                }
-            }
-            if $condition && id >> 28 == 0 {
-                unavailable();
-                return ($missing);
-            }
-            count(stringify!($name), false);
-            super::queries::$name(object, $arg)
-        }
-    };
-}
-keyed!(
-    previous_status(history: u32),
-    i32,
-    history == 0,
-    |f: super::sampling::FighterSample| Some(f.previous_status),
-    -1
-);
-keyed!(
-    damage_percent(slot: i32),
-    f32,
-    slot == 0,
-    |f: super::sampling::FighterSample| Some(f.damage),
-    f32::NAN
-);
-keyed!(
-    speed_x(reserve: i32),
-    f32,
-    reserve == native::ALL_KINETIC_ENERGY_RESERVES,
-    |f: super::sampling::FighterSample| Some(f.velocity[0]),
-    f32::NAN
-);
-keyed!(
-    speed_y(reserve: i32),
-    f32,
-    reserve == native::ALL_KINETIC_ENERGY_RESERVES,
-    |f: super::sampling::FighterSample| Some(f.velocity[1]),
-    f32::NAN
-);
-keyed!(work_float(key: i32), f32,
-    matches!(key, 0x6 | 0x8) || key == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
-    |f: super::sampling::FighterSample| match key {
-        0x8 => f.additional.shield.map(|shield| shield.maximum),
-        0x6 => f.additional.shield.map(|shield| shield.current),
-        _ => f.reaction,
-    }, f32::NAN);
-keyed!(work_int(key: i32), i32,
-    matches!(key, 0x10000002 | 0x10000003) || key == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME,
-    |f: super::sampling::FighterSample| match key {
-        0x10000002 => f.additional.jumps.map(|jumps| jumps.used),
-        0x10000003 => f.additional.jumps.map(|jumps| jumps.maximum),
-        _ => f.shield_stun,
-    }, i32::MAX);
-
-macro_rules! battle_float {
-    ($name:ident, $field:ident) => {
-        pub unsafe fn $name(object: *mut native::Object) -> f32 {
-            let Some(id) = super::queries::admitted_object(object) else {
-                unavailable();
-                return f32::NAN;
-            };
-            if id >> 28 == 0 {
-                let value = current_fighter(id)
-                    .and_then(|fighter| fighter.additional.battle)
-                    .map(|battle| battle.$field);
-                if let Some(value) = value {
-                    count(stringify!($name), true);
-                    return value;
-                }
-                unavailable();
-                return f32::NAN;
-            }
-            super::queries::$name(object)
-        }
-    };
-}
-battle_float!(pos_z, position_z);
-battle_float!(scale, scale);
-battle_float!(motion_end_frame, motion_end);
 
 pub unsafe fn hitstop_remaining(object: *mut native::Object) -> u64 {
     let found = super::queries::admitted_object(object).and_then(current_fighter).and_then(|f| f.hitstop);
@@ -622,14 +549,6 @@ pub unsafe fn hitstop_remaining(object: *mut native::Object) -> u64 {
         0
     }
 }
-
-keyed!(
-    is_link(slot: i32),
-    bool,
-    slot == 0 || slot == 2,
-    |f: super::sampling::FighterSample| Some(f.capture_links[usize::from(slot == 2)]),
-    true
-);
 
 pub unsafe fn fighter_kind(id: u32) -> i32 {
     let found = current_fighter(id);

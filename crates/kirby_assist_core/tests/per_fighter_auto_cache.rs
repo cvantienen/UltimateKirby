@@ -150,18 +150,11 @@ fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_ano
         menu.input(live_menu::MenuInput {
             available: true,
             gameplay: true,
-            bindings_blocked: false,
-            safety_jump: false,
             fighter_kind: Some(kind),
-            buttons: 0,
-            physical: 0,
-            layout: ControlLayout::Default,
-            base: AssistSettings::default(),
             mash_default: true,
             grab_default: true,
             tech_default: true,
-            damage_defaults: [false; 2],
-            training: false,
+            ..Default::default()
         });
         assert!(menu.for_fighter(kind).is_some());
         for other in [15, 22, 5].into_iter().filter(|other| *other != kind) {
@@ -301,18 +294,11 @@ fn production_reflector_configuration_tracks_only_the_current_fighter_and_live_s
         menu.input(live_menu::MenuInput {
             available: true,
             gameplay,
-            bindings_blocked: false,
-            safety_jump: false,
             fighter_kind: Some(kind),
-            buttons: 0,
-            physical: 0,
-            layout: ControlLayout::Default,
-            base: AssistSettings::default(),
             mash_default: true,
             grab_default: true,
             tech_default: true,
-            damage_defaults: [false; 2],
-            training: false,
+            ..Default::default()
         });
         assert_eq!(
             menu.reflect_config(kind).is_some(),
@@ -337,18 +323,11 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
         m.input(live_menu::MenuInput {
             available: true,
             gameplay: true,
-            bindings_blocked: false,
-            safety_jump: false,
             fighter_kind: Some(kind),
-            buttons: 0,
-            physical: 0,
-            layout: ControlLayout::Default,
-            base: AssistSettings::default(),
             mash_default: true,
             grab_default: true,
             tech_default: true,
-            damage_defaults: [false; 2],
-            training: false,
+            ..Default::default()
         });
     };
     for _ in 0..3 {
@@ -389,19 +368,11 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
     assert!(menu.automatic_rules().is_none());
     menu.input(live_menu::MenuInput {
         available: true,
-        gameplay: false,
         bindings_blocked: true,
-        safety_jump: false,
-        fighter_kind: None,
-        buttons: 0,
-        physical: 0,
-        layout: ControlLayout::Default,
-        base: AssistSettings::default(),
         mash_default: true,
         grab_default: true,
         tech_default: true,
-        damage_defaults: [false; 2],
-        training: false,
+        ..Default::default()
     });
     assert!(menu.for_fighter(15).is_some(), "scene polling must retain the last fighter");
     assert!(menu.for_fighter(6).is_none());

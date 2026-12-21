@@ -290,7 +290,6 @@ fn probe_delta(surface: usize, vx: f32, vy: f32, horizon: f32, body: Body) -> [f
 
 // The full ray already passed all eligibility/finite checks. Refinement only
 // changes its horizon; rebuilding all nine body probes for one slot is wasteful.
-/// Gets the refined probe result.
 fn refined_probe(
     ray: CollisionRay,
     index: usize,
@@ -300,6 +299,28 @@ fn refined_probe(
     body: Body,
 ) -> CollisionRay {
     CollisionRay { delta: probe_delta(index / 3, vx, vy, horizon, body), ..ray }
+}
+
+/// Bisect the known miss/hit interval without rebuilding other body probes.
+fn refine_contact(
+    ray: CollisionRay,
+    index: usize,
+    [vx, vy]: [f32; 2],
+    body: Body,
+    [mut low, mut high]: [f32; 2],
+    precision: f32,
+    collides: &mut impl FnMut(CollisionRay) -> bool,
+) -> f32 {
+    for _ in 0..4 {
+        if high - low <= precision { break; }
+        let mid = (low + high) * 0.5;
+        if collides(refined_probe(ray, index, vx, vy, mid, body)) {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    high
 }
 
 /// Estimate first contact using bounded ray refinement. The native query only
@@ -351,7 +372,7 @@ pub fn first_contact_with_body(
         && vy + acceleration * horizon < -APPROACH_EPSILON
         && FLOOR_ACCELERATION.contains(&acceleration);
     if curved_floor {
-        earliest = curved_floor_contact(x, y, vx, vy, horizon, acceleration, body, &mut collides);
+        earliest = curved_floor_contact([x, y], [vx, vy], horizon, acceleration, body, &mut collides);
         if earliest.is_some_and(|end| end <= 1.0) {
             return earliest;
         }
@@ -373,25 +394,8 @@ pub fn first_contact_with_body(
         if horizon <= 1.0 || !collides(ray) {
             continue;
         }
-        let (mut low, mut high) = (1.0, horizon);
-        for _ in 0..4 {
-            if high - low <= 0.25 {
-                break;
-            }
-            let mid = (low + high) * 0.5;
-            let ray = refined_probe(ray, index, vx, vy, mid, body);
-            if collides(ray) {
-                high = mid;
-            } else {
-                low = mid;
-            }
-        }
-        earliest = Some(earliest.map_or(high, |old| old.min(high)));
-        // One frame is the predictor's minimum. No later body ray can improve
-        // that result, so avoid the remaining collision queries.
-        if high <= 1.0 {
-            return earliest;
-        }
+        let contact = refine_contact(ray, index, [vx, vy], body, [1., horizon], 0.25, &mut collides);
+        earliest = Some(earliest.map_or(contact, |old| old.min(contact)));
     }
     earliest
 }
@@ -399,10 +403,8 @@ pub fn first_contact_with_body(
 /// The first one-frame floor sweep along the accelerated arc that hits, as its
 /// end time. Rising segments before an apex are excluded.
 fn curved_floor_contact(
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
+    [x, y]: [f32; 2],
+    [vx, vy]: [f32; 2],
     horizon: f32,
     acceleration: f32,
     body: Body,
@@ -419,21 +421,11 @@ fn curved_floor_contact(
         if start >= end {
             continue;
         }
+        let rise = arc_height(vy, acceleration, start);
+        let delta = [vx * (end - start), arc_height(vy, acceleration, end) - rise - body.floor_padding];
         for offset in [-body.half_width, 0.0, body.half_width] {
-            let ray = CollisionRay {
-                origin: [
-                    x + vx * start + offset,
-                    y + arc_height(vy, acceleration, start) + body.floor_origin,
-                ],
-                delta: [
-                    vx * (end - start),
-                    arc_height(vy, acceleration, end)
-                        - arc_height(vy, acceleration, start)
-                        - body.floor_padding,
-                ],
-                passable: true,
-            };
-            if collides(ray) {
+            let origin = [x + vx * start + offset, y + rise + body.floor_origin];
+            if collides(CollisionRay { origin, delta, passable: true }) {
                 return Some(end);
             }
         }
@@ -462,9 +454,6 @@ impl NativeTechMotion {
     ) -> Option<f32> {
         let [vx, vy] = prediction_velocity(self.current_velocity, self.reserved_velocity);
         let [x, y] = self.position;
-        if ![x, y, vx, vy].iter().all(|v| v.is_finite()) {
-            return None;
-        }
         first_contact_swept(
             x,
             y,
@@ -526,16 +515,8 @@ pub fn first_contact_swept(
             if !collides(ray) {
                 continue;
             }
-            let (mut low, mut high) = (0., 1.);
-            for _ in 0..3 {
-                let mid = (low + high) * 0.5;
-                let vertical = if index < 3 { dy } else { vy * duration };
-                if collides(refined_probe(ray, index, dx, vertical, mid, body)) {
-                    high = mid;
-                } else {
-                    low = mid;
-                }
-            }
+            let vertical = if index < 3 { dy } else { vy * duration };
+            let high = refine_contact(ray, index, [dx, vertical], body, [0., 1.], 0.125, &mut collides);
             let contact = (start + high * duration).max(1.);
             earliest = Some(earliest.map_or(contact, |old| old.min(contact)));
         }

@@ -109,8 +109,7 @@ thread_local!{static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true
 struct Scope{acquire:bool}
 struct Flags{scope:Scope,capture_link:bool}
 #[derive(Clone,Copy)]struct Assessment{status:i32,situation:i32}
-struct Derived{assessment:Assessment}
-struct Tech{derived:Derived}
+struct Tech{assessment:Assessment}
 struct Pose{stopped:bool,shield_stun_frames:Option<i32>}
 struct Own{native:Pose}
 struct Policy{self_shielded:bool,oos_enabled:bool,oos_target:Option<i32>,ordinary_backup:bool}
@@ -124,7 +123,7 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
  let capture=CaptureContext{
    flags:Flags{scope:Scope{acquire:false},capture_link:false},
    own:Own{native:Pose{stopped,shield_stun_frames}},
-   tech_obs:Tech{derived:Derived{assessment:Assessment{status:30,situation:0}}},
+   tech_obs:Tech{assessment:Assessment{status:30,situation:0}},
    policy:Policy{self_shielded:true,oos_enabled:true,oos_target:target.then_some(2),ordinary_backup:false},
    object:(),
  };
@@ -277,10 +276,10 @@ BODY
 
     def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
         body = section('src/game_reader/acquisition/decisions.rs',
-                       'pub(super) fn admit_automatic(', '\nimpl EvaluationContext')
+                       'pub(super) fn admit_automatic(', '\nimpl BattleSnapshot')
         harness = r'''
 #[derive(Default)] struct Policy { automatic_suspended: bool, counter_held: bool }
-#[derive(Default)] struct EvaluationContext { policy: Policy }
+#[derive(Default)] struct BattleSnapshot { policy: Policy }
 #[derive(Default)] struct LedgeTrap { complete: bool }
 impl LedgeTrap {
  fn manual_after_response(&self) -> bool { self.complete }
@@ -305,7 +304,7 @@ impl Menu { fn reserves_automatic_modes(&self) -> bool { true } }
 #[derive(Default)] struct State { combat: Combat, delivery: Delivery, presentation: Presentation }
 BODY
 #[test] fn neutral_completion_allows_reactions_but_final_input_keeps_priority() {
- let mut p = EvaluationContext::default();
+ let mut p = BattleSnapshot::default();
  let mut state = State::default();
  state.presentation.settings_menu = Some(Menu);
  state.combat.ledge_active = true;
@@ -333,7 +332,9 @@ BODY
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
-        block = section('src/game_reader/acquisition/mod.rs', '    let collected = collect_observations(&capture);', '    let incoming = collected.ledge.guard_assessment;')
+        source = 'src/game_reader/acquisition/mod.rs'
+        block = section(source, '    let cancel_if_current =', '    if !config.controls.enabled')
+        block += section(source, '    let collected = collect_observations(&capture);', '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
 use std::sync::Mutex;
 struct State { sequence:u64, cancelled:bool }
@@ -666,15 +667,14 @@ fn main(){
         harness = '''
 struct Threat(bool);
 impl Threat { fn imminent(&self, _: f32) -> bool { self.0 } }
-struct Settings { sequence_input_delay: f32 }
-struct Own { configured: Settings }
+struct Own { sequence_input_delay: f32 }
 struct Capture { own: Own }
 struct Owner(bool);
 impl Owner { fn set_guard_threat(&mut self, value: bool) { self.0 = value } }
 struct Delivery { action_owner: Owner }
 struct State { delivery: Delivery }
 fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool {
- let capture = Capture { own: Own { configured: Settings { sequence_input_delay: 0. } } };
+ let capture = Capture { own: Own { sequence_input_delay: 0. } };
  if let Some(situation) = situation {
   let airborne = situation == 1;
   let ground_threat = Threat(guard_threat);
@@ -700,7 +700,7 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool 
                         '        let guard_armed =', '        if guard_armed {')
         ready = section('src/game_reader/acquisition/collection.rs',
                         '            guard_ready =', '            guard_assessment =')
-        for original, local in [('needs.', ''), ('capture.tech_obs.derived.clatter', 'clatter'),
+        for original, local in [('needs.', ''), ('capture.tech_obs.clatter', 'clatter'),
                                 ('pose.stopped', 'stopped'), ('capture.fighter_kind', 'fighter_kind'),
                                 ('capture.reads', 'reads'), ('capture.object', 'object')]:
             armed = armed.replace(original, local)
@@ -750,8 +750,7 @@ use std::cell::Cell;
 thread_local! { static POSES: Cell<usize> = const { Cell::new(0) };
  static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
 struct Policy { counter_allowed: bool, counter_config: Option<()>, damage_geometry: Option<()> }
-struct Derived { clatter: bool, damage_stop: bool }
-struct Facts { derived: Derived }
+struct Facts { clatter: bool, damage_stop: bool }
 struct Config { auto_sdi: bool }
 struct CaptureContext {
  policy: Policy, reads: (), object: (), object_id: u32, fighter_kind: i32,
@@ -777,8 +776,8 @@ fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, per
  let capture = CaptureContext {
   policy:Policy{counter_allowed:held,counter_config:configured.then_some(()),damage_geometry:None},
   reads:(), object:(), object_id:1, fighter_kind:1, config:Config{auto_sdi:sdi},
-  tech_obs:Facts{derived:Derived{clatter,damage_stop:false}},
-  own:Facts{derived:Derived{clatter:false,damage_stop:true}},
+  tech_obs:Facts{clatter,damage_stop:false},
+  own:Facts{clatter:false,damage_stop:true},
  };
  let mut poses = [None; 16];
  let counter_observation = unsafe { collect_counter(&capture, &mut poses) };
@@ -888,8 +887,9 @@ BODY
         self.assertIn('super::record_unavailable_indexed_collision_details(fighter.id, sample.update)', details)
 
     def test_battle_floats_share_baseline_and_only_objects_use_native_fallback(self):
-        readers = section('src/game_reader/reader.rs', 'macro_rules! battle_float',
-                          'pub unsafe fn hitstop_remaining')
+        source = 'src/game_reader/reader.rs'
+        readers = section(source, 'macro_rules! baseline_queries', 'baseline_queries! {')
+        readers += section(source, 'baseline_queries! {\n    pos_z', 'pub unsafe fn hitstop_remaining')
         harness = r'''
 use std::{cell::Cell,time::Instant};
 thread_local!{static ID:Cell<Option<u32>>=const{Cell::new(Some(1))};

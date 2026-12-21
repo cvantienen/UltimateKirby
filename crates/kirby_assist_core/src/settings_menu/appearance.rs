@@ -53,20 +53,44 @@ impl Default for Appearance {
     }
 }
 
+const ANCHORS: [&str; 5] = ["Top left", "Top right", "Bottom left", "Bottom right", "Center"];
+
+/// Display, editing and validation use the same units, bounds and increments.
+struct Meter<'a> {
+    label: &'static str,
+    value: &'a mut u16,
+    min: u16,
+    max: u16,
+    step: u16,
+    unit: &'static str,
+}
+
 impl Appearance {
+    fn meter(&mut self, row: usize) -> Option<Meter<'_>> {
+        let (label, value, min, max, step, unit) = match row {
+            1 => ("UI scale", &mut self.scale, 50, 200, 5, "%"),
+            2 => ("Text size", &mut self.text_size, 12, 24, 1, " pt"),
+            3 => ("Width", &mut self.width, 240, 1200, 20, " px"),
+            4 => ("Height", &mut self.height, 360, 680, 20, " px"),
+            6 => ("Position X", &mut self.position_x, 0, 800, 10, " px"),
+            7 => ("Position Y", &mut self.position_y, 0, 360, 10, " px"),
+            8 => ("Horizontal inset", &mut self.offset_x, 0, 40, 1, "%"),
+            9 => ("Vertical inset", &mut self.offset_y, 0, 40, 1, "%"),
+            10 => ("Corner rounding", &mut self.rounding, 0, 24, 2, " px"),
+            11 => ("Background opacity", &mut self.opacity, 35, 100, 5, "%"),
+            _ => return None,
+        };
+        Some(Meter { label, value, min, max, step, unit })
+    }
+
     pub fn validated(mut self) -> Self {
         self.theme = self.theme.min(THEMES.len() as u8 - 1);
-        self.scale = self.scale.clamp(50, 200);
-        self.text_size = self.text_size.clamp(12, 24);
-        self.anchor = self.anchor.min(4);
-        self.offset_x = self.offset_x.min(40);
-        self.offset_y = self.offset_y.min(40);
-        self.opacity = self.opacity.clamp(35, 100);
-        self.width = self.width.clamp(240, 1200);
-        self.height = self.height.clamp(360, 680);
-        self.position_x = self.position_x.min(800);
-        self.position_y = self.position_y.min(360);
-        self.rounding = self.rounding.min(24);
+        self.anchor = self.anchor.min(ANCHORS.len() as u8 - 1);
+        for row in 1..12 {
+            if let Some(Meter { value, min, max, .. }) = self.meter(row) {
+                *value = (*value).clamp(min, max);
+            }
+        }
         self
     }
 
@@ -75,7 +99,7 @@ impl Appearance {
     }
 
     pub fn from_toml_value(value: toml::Value) -> Result<Self, String> {
-        let mut fields = value.as_table().ok_or("menu: expected a TOML table")?.clone();
+        let toml::Value::Table(mut fields) = value else { return Err("menu: expected a TOML table".into()) };
         // Structured extensions remain data, never appearance controls.
         fields.remove("show_help");
         fields.retain(|key, value| matches!(key, "theme" | "scale" | "text_size" | "anchor"
@@ -98,7 +122,7 @@ impl Appearance {
             ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0);
         // Opaque control surfaces keep game scenery out of the text contrast.
         let [surface, row, selected, text, muted, accent, value, success, warning, error] =
-            match self.validated().theme {
+            match self.theme.min(THEMES.len() as u8 - 1) {
                 1 => [0x121410, 0x1c1f19, 0x382331, 0xfffcef, 0xc5c9b6, 0xff83ae, 0x78e5ff, 0xb4f36b, 0xffd678, 0xff9585],
                 2 => [0x101925, 0x192535, 0x203951, 0xf5faff, 0xc1cfdf, 0x98d9ff, 0xa7f3ed, 0xc0eba1, 0xffdc99, 0xffa9b0],
                 3 => [0x001b22, 0x03272e, 0x083d42, 0xfff5dc, 0xc0d6cf, 0x5ce7ce, 0x91ccff, 0xc4e773, 0xffd372, 0xffab94],
@@ -161,70 +185,43 @@ impl MenuSelection {
     }
 
     pub fn appearance_panel(&self) -> RecipePanel {
-        let v = self.appearance.validated();
-        let themes = THEMES;
-        let anchors = ["Top left", "Top right", "Bottom left", "Bottom right", "Center"];
+        let mut appearance = self.appearance.validated();
         let mut panel = RecipePanel {
             header: vec!["Menu appearance".into()],
-            body: vec![
-                format!("Color theme: {}", themes[v.theme as usize]),
-                format!("UI scale: {}%", v.scale),
-                format!("Text size: {}", v.text_size),
-                format!("Width: {} px", v.width),
-                format!("Height: {} px", v.height),
-                format!("Location: {}", anchors[v.anchor as usize]),
-                format!("Position X: {} px", v.position_x),
-                format!("Position Y: {} px", v.position_y),
-                format!("Horizontal inset: {}%", v.offset_x),
-                format!("Vertical inset: {}%", v.offset_y),
-                format!("Corner rounding: {} px", v.rounding),
-                format!("Background opacity: {}%", v.opacity),
-                "Restore defaults".into(),
-                "Save appearance".into(),
-            ],
             focus: Some(self.appearance_row),
             ..Default::default()
         };
-        for (index, text) in panel.body.iter().enumerate() {
-            let widget = match index {
-                0 => PanelWidget::Choice {
-                    label: "Color theme".into(),
-                    value: themes[v.theme as usize].into(),
-                },
-                5 => PanelWidget::Choice { label: "Anchor".into(), value: anchors[v.anchor as usize].into() },
-                6..=9 if v.anchor == 4 => PanelWidget::Field {
-                    label: match index {
-                        6 => "Position X",
-                        7 => "Position Y",
-                        8 => "Horizontal inset",
-                        9 => "Vertical inset",
-                        _ => unreachable!(),
-                    }.into(),
-                    value: "Centered".into(),
-                },
-                12 | 13 => PanelWidget::Action { label: text.clone() },
-                _ => {
-                    let (label, value, min, max, percent) = match index {
-                        1 => ("UI scale", v.scale, 50, 200, true),
-                        2 => ("Text size", v.text_size, 12, 24, false),
-                        3 => ("Width", v.width, 240, 1200, false),
-                        4 => ("Height", v.height, 360, 680, false),
-                        6 => ("Position X", v.position_x, 0, 800, false),
-                        7 => ("Position Y", v.position_y, 0, 360, false),
-                        8 => ("Horizontal inset", v.offset_x, 0, 40, true),
-                        9 => ("Vertical inset", v.offset_y, 0, 40, true),
-                        10 => ("Corner rounding", v.rounding, 0, 24, false),
-                        11 => ("Background opacity", v.opacity, 35, 100, true),
-                        _ => unreachable!(),
+        for row in 0..Self::APPEARANCE_ROWS {
+            let (text, widget) = match row {
+                0 | 5 => {
+                    let (title, label, value) = if row == 0 {
+                        ("Color theme", "Color theme", THEMES[appearance.theme as usize])
+                    } else {
+                        ("Location", "Anchor", ANCHORS[appearance.anchor as usize])
                     };
-                    PanelWidget::Meter {
-                        label: label.into(),
-                        fraction: (value - min) as f32 / (max - min) as f32,
-                        value: format!("{value}{}", if percent { "%" } else if index == 2 { " pt" } else { " px" }),
-                    }
+                    (format!("{title}: {value}"), PanelWidget::Choice { label: label.into(), value: value.into() })
+                }
+                12 | 13 => {
+                    let label = if row == 12 { "Restore defaults" } else { "Save appearance" };
+                    (label.into(), PanelWidget::Action { label: label.into() })
+                }
+                _ => {
+                    let centered = appearance.anchor == 4 && (6..=9).contains(&row);
+                    let Meter { label, value, min, max, unit, .. } = appearance.meter(row).unwrap();
+                    let text = format!("{label}: {value}{}", if row == 2 { "" } else { unit });
+                    let widget = if centered {
+                        PanelWidget::Field { label: label.into(), value: "Centered".into() }
+                    } else {
+                        PanelWidget::Meter {
+                            label: label.into(),
+                            fraction: f32::from(*value - min) / f32::from(max - min),
+                            value: format!("{value}{unit}"),
+                        }
+                    };
+                    (text, widget)
                 }
             };
-            panel.rows.push(PanelRow { field: Some(PanelField::Appearance(index)), widget });
+            panel.push_field(text, Some(PanelField::Appearance(row)), widget);
         }
         panel
     }
@@ -274,29 +271,18 @@ impl MenuSelection {
 
     fn adjust_appearance(&mut self, forward: bool) {
         if !self.appearance_visible(self.appearance_row) { return; }
-        let adjust = |value: u16, step: u16, min: u16, max: u16| {
-            if forward {
-                value.saturating_add(step).min(max)
-            } else {
-                value.saturating_sub(step).max(min)
-            }
-        };
         let previous = self.appearance;
-        let v = &mut self.appearance;
         match self.appearance_row {
-            0 => v.theme = cycle(v.theme as usize, THEMES.len(), forward) as u8,
-            1 => v.scale = adjust(v.scale, 5, 50, 200),
-            2 => v.text_size = adjust(v.text_size, 1, 12, 24),
-            3 => v.width = adjust(v.width, 20, 240, 1200),
-            4 => v.height = adjust(v.height, 20, 360, 680),
-            5 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
-            6 => v.position_x = adjust(v.position_x, 10, 0, 800),
-            7 => v.position_y = adjust(v.position_y, 10, 0, 360),
-            8 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
-            9 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
-            10 => v.rounding = adjust(v.rounding, 2, 0, 24),
-            11 => v.opacity = adjust(v.opacity, 5, 35, 100),
-            _ => {}
+            0 => self.appearance.theme = cycle(previous.theme as usize, THEMES.len(), forward) as u8,
+            5 => self.appearance.anchor = cycle(previous.anchor as usize, ANCHORS.len(), forward) as u8,
+            row => {
+                let Some(Meter { value, step, min, max, .. }) = self.appearance.meter(row) else { return };
+                *value = if forward {
+                    value.saturating_add(step).min(max)
+                } else {
+                    value.saturating_sub(step).max(min)
+                };
+            }
         }
         if self.appearance != previous {
             self.previous_appearance = Some(previous);

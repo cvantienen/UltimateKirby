@@ -10,11 +10,11 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub(crate) fn player(c: &GameplayContext) -> Self {
+    pub(crate) fn player(context: &GameplayContext) -> Self {
         Self {
-            position: c.position,
-            velocity: c.velocity,
-            air: if c.situation == AIR { c.air_physics } else { None },
+            position: context.position,
+            velocity: context.velocity,
+            air: if context.situation == AIR { context.air_physics } else { None },
         }
     }
     pub(crate) fn target(e: &Opponent) -> Self {
@@ -26,8 +26,8 @@ impl Motion {
     }
 
     /// Timed offensive contact cannot assume linear travel for unknown air kinetics.
-    pub(crate) fn timed_player(c: &GameplayContext) -> Option<Self> {
-        Self::timed(Self::player(c), c.situation)
+    pub(crate) fn timed_player(context: &GameplayContext) -> Option<Self> {
+        Self::timed(Self::player(context), context.situation)
     }
 
     pub(crate) fn timed_target(e: &Opponent) -> Option<Self> {
@@ -36,7 +36,7 @@ impl Motion {
 
     /// A timed action must have valid air kinetics on both sides. Roll
     /// velocity is only meaningful up to the observed end of recovery.
-    pub(crate) fn contact_offset(c: &GameplayContext, enemy: &Opponent, frames: f32) -> Option<[f32; 2]> {
+    pub(crate) fn contact_offset(context: &GameplayContext, enemy: &Opponent, frames: f32) -> Option<[f32; 2]> {
         use crate::fighters::native_states::{ESCAPE_B, ESCAPE_F};
         if !(0.0..=120.).contains(&frames)
             || matches!(enemy.status, ESCAPE_F | ESCAPE_B)
@@ -44,7 +44,7 @@ impl Motion {
         {
             return None;
         }
-        Self::timed_player(c)?.offset_to(Self::timed_target(enemy)?, frames)
+        Self::timed_player(context)?.offset_to(Self::timed_target(enemy)?, frames)
     }
 
     fn timed(motion: Self, situation: i32) -> Option<Self> {
@@ -130,7 +130,6 @@ impl Motion {
         if let Some(contact) = eligible(start) {
             return Some(contact);
         }
-        let c = self;
         let own_air = self.air;
         let target_air = enemy.air;
         let terminal_time = |v: f32, air: AirPhysics| {
@@ -139,7 +138,7 @@ impl Motion {
         };
         let mut phases = [f64::from(start), f64::from(stop), 0., 0.];
         let mut phase_count = 2;
-        for (v, air) in [(c.velocity[1], own_air), (enemy.velocity[1], target_air)] {
+        for (v, air) in [(self.velocity[1], own_air), (enemy.velocity[1], target_air)] {
             if let Some(air) = air {
                 let time = terminal_time(v, air);
                 if time > f64::from(start) && time < f64::from(stop) {
@@ -163,16 +162,16 @@ impl Motion {
         };
         for phase in phases[..phase_count].windows(2) {
             let middle = (phase[0] + phase[1]) * 0.5;
-            let own = displacement(c.velocity[1], own_air, middle);
+            let own = displacement(self.velocity[1], own_air, middle);
             let target = displacement(enemy.velocity[1], target_air, middle);
             let curves = [
                 [
-                    f64::from(enemy.position[0]) - f64::from(c.position[0]),
-                    f64::from(enemy.velocity[0]) - f64::from(c.velocity[0]),
+                    f64::from(enemy.position[0]) - f64::from(self.position[0]),
+                    f64::from(enemy.velocity[0]) - f64::from(self.velocity[0]),
                     0.,
                 ],
                 [
-                    f64::from(enemy.position[1]) - f64::from(c.position[1]) + target[0] - own[0],
+                    f64::from(enemy.position[1]) - f64::from(self.position[1]) + target[0] - own[0],
                     target[1] - own[1],
                     target[2] - own[2],
                 ],

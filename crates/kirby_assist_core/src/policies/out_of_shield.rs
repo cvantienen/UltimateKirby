@@ -42,21 +42,21 @@ impl Runtime {
     /// Observe native shield damage independently of competing owners.
     /// Spend the hit once on the first safe, actionable observation, even when
     /// another owner blocks its response; never defer it into a later opening.
-    pub fn admit_hit(&mut self, allowed: bool, status: i32, c: Context) -> bool {
+    pub fn admit_hit(&mut self, allowed: bool, status: i32, shield: Context) -> bool {
         use crate::fighters::native_states::GUARD_DAMAGE;
-        if self.actor != Some((c.object, c.kind)) {
+        if self.actor != Some((shield.object, shield.kind)) {
             *self = Self::new();
-            self.actor = Some((c.object, c.kind));
+            self.actor = Some((shield.object, shield.kind));
         }
         let damage = status == GUARD_DAMAGE;
-        if !c.grounded || !shielding(status) {
+        if !shield.grounded || !shielding(status) {
             self.hit_pending = false;
         } else if damage && !self.in_damage {
             self.hit_pending = true;
         }
         self.in_damage = damage;
         let armed = self.hit_pending;
-        if armed && c.shield_ready && !c.stopped && !c.threatened {
+        if armed && shield.shield_ready && !shield.stopped && !shield.threatened {
             self.hit_pending = false;
         }
         allowed && (armed || self.policy.target().is_some() || self.policy.configured_committed())
@@ -64,13 +64,13 @@ impl Runtime {
 
     /// A shield hit is an event. A live, actionable guard is also an opportunity
     /// to grab an opponent walking into reach, even if they never attacked.
-    pub fn admit_response(&mut self, allowed: bool, status: i32, c: Context,
+    pub fn admit_response(&mut self, allowed: bool, status: i32, shield: Context,
         gameplay: &mut GameplayContext) -> bool {
-        let existing = self.admit_hit(allowed, status, c);
+        let existing = self.admit_hit(allowed, status, shield);
         gameplay.shield_hit = existing && !self.policy.configured_committed() && self.policy.target().is_none();
-        gameplay.shield_proximity = allowed && gameplay.gameplay && c.grounded && c.shield_ready
-            && ground_grab_state(c.status) && shielding(status) && !c.stopped && !gameplay.stopped
-            && !c.threatened && !gameplay.shield_threat
+        gameplay.shield_proximity = allowed && gameplay.gameplay && shield.grounded && shield.shield_ready
+            && ground_grab_state(shield.status) && shielding(status) && !shield.stopped && !gameplay.stopped
+            && !shield.threatened && !gameplay.shield_threat
             && gameplay.situation == crate::fighters::native_states::situation::GROUND
             && gameplay.shield_stun_frames.is_none_or(|frames| frames == 0);
         existing || gameplay.shield_proximity
@@ -238,10 +238,10 @@ fn can_be_vulnerable(enemy: Opponent) -> bool {
     enemy.vulnerable || enemy.vulnerable_in.is_some_and(|frames| frames > 0.)
 }
 
-fn facing_grab_target(c: Context, enemy: Opponent, shielded: bool) -> bool {
+fn facing_grab_target(shield: Context, enemy: Opponent, shielded: bool) -> bool {
     automatic_grab_target_status_with_shield(enemy.status, shielded)
-        && c.facing.is_finite() && c.facing.abs() >= 0.5
-        && (enemy.position[0] - c.position[0]) * c.facing > 0.
+        && shield.facing.is_finite() && shield.facing.abs() >= 0.5
+        && (enemy.position[0] - shield.position[0]) * shield.facing > 0.
 }
 
 /// Held guard permits direct shield grab using native standing-catch readiness.
@@ -373,8 +373,8 @@ impl OutOfShield {
         }
     }
 
-    fn bind_actor(&mut self, c: Context) {
-        let actor = Some((c.object, c.kind));
+    fn bind_actor(&mut self, shield: Context) {
+        let actor = Some((shield.object, shield.kind));
         if self.actor != actor {
             *self = Self { actor, ..Self::new() };
         }
@@ -431,43 +431,43 @@ impl OutOfShield {
     pub fn sample_standing_grab(
         &mut self,
         allowed: bool,
-        c: Context,
+        shield: Context,
         context: GameplayContext,
         targets: [Option<ObservedTarget>; 8],
         attacker: Option<Opponent>,
         range: f32,
     ) -> ControllerOutput {
-        let startup = crate::fighters::fighter_data::standing_grab_startup(c.kind);
-        self.sample_standing_grab_timed(allowed, c, context, targets, attacker, range, startup)
+        let startup = crate::fighters::fighter_data::standing_grab_startup(shield.kind);
+        self.sample_standing_grab_timed(allowed, shield, context, targets, attacker, range, startup)
     }
     /// The live adapter supplies this fighter's resolved standing/shield startup.
     /// No new delay: this only rejects projected misses before pressing Grab.
     pub fn sample_standing_grab_timed(
         &mut self,
         allowed: bool,
-        c: Context,
+        shield: Context,
         context: GameplayContext,
         targets: [Option<ObservedTarget>; 8],
         attacker: Option<Opponent>,
         range: f32,
         startup: Option<f32>,
     ) -> ControllerOutput {
-        self.bind_actor(c);
+        self.bind_actor(shield);
         self.shield_up_b.cancel();
         self.simple.sample(
             allowed,
-            c,
+            shield,
             context,
             targets,
             attacker,
-            simple::Reach { range, height: 24., startup, shielded: shielding(c.status) },
+            simple::Reach { range, height: 24., startup, shielded: shielding(shield.status) },
         )
     }
     /// Front vulnerable-target grab: direct neutral-axis R while shielding.
     pub fn sample_automatic(
         &mut self,
         allowed: bool,
-        c: Context,
+        shield: Context,
         context: GameplayContext,
         targets: [Option<ObservedTarget>; 8],
         follow: Option<Opponent>,
@@ -477,14 +477,14 @@ impl OutOfShield {
     ) -> ControllerOutput {
         self.sample_automatic_configured(
             allowed,
-            c,
+            shield,
             context,
             targets,
             follow,
             shielded,
             close,
             startup,
-            crate::config::settings::AssistSettings { fighter_kind: c.kind, ..Default::default() },
+            crate::config::settings::AssistSettings { fighter_kind: shield.kind, ..Default::default() },
             AutomaticConfig::default(),
         )
     }
@@ -544,21 +544,21 @@ impl Contact {
         (self.setup + self.startup.unwrap_or(0.)).max(0.001)
     }
 
-    pub(super) fn valid(self, c: Context, context: GameplayContext,
+    pub(super) fn valid(self, shield: Context, context: GameplayContext,
         enemy: Opponent, range: f32, height: f32, elapsed: f32, emitting: bool) -> bool {
         let Some([first, last]) = self.contact_times(context.input_delay, elapsed, emitting) else {
             return false;
         };
         if !can_be_vulnerable(enemy) || !automatic_shield_target_status(enemy.status)
-            || self.grab && !facing_grab_target(c, enemy, true)
+            || self.grab && !facing_grab_target(shield, enemy, true)
         {
             return false;
         }
         let reachable = |frames| {
             simple::response_timing(context, enemy, Some(frames))
-                && simple::projected_offset(c, context, enemy, frames).is_some_and(|offset| {
+                && simple::projected_offset(shield, context, enemy, frames).is_some_and(|offset| {
                     target_within_range([0.; 2], offset, range, height)
-                        && (!self.grab || offset[0] * c.facing > 0.)
+                        && (!self.grab || offset[0] * shield.facing > 0.)
                 })
         };
         reachable(last) && (first == last || reachable(first))

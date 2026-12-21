@@ -405,29 +405,29 @@ impl Counter {
         &mut self,
         allowed: bool,
         config: Option<Config>,
-        c: Context,
+        context: Context,
         threat: Option<Threat>,
     ) -> ControllerOutput {
-        let Some(config) = config.filter(|config| allowed && supports(c.kind) && config.valid()) else {
+        let Some(config) = config.filter(|config| allowed && supports(context.kind) && config.valid()) else {
             self.cancel();
             return ControllerOutput::default();
         };
-        if self.finished(c.animation.status, c.animation.frame) {
+        if self.finished(context.animation.status, context.animation.frame) {
             return ControllerOutput::default();
         }
-        if self.confirmed_target.is_some() && c.animation.status == status::SPECIAL_LW {
+        if self.confirmed_target.is_some() && context.animation.status == status::SPECIAL_LW {
             return ControllerOutput::NONE;
         }
         self.confirmed_target = None;
-        let recovery_input = c.recovery_input
-            && native_states::airborne_damage(c.animation.status, c.situation);
-        if !input_ready(c.animation.status, c.situation, recovery_input)
-            || !recovery_input && native_states::fighter_sequence_interrupted(c.kind, c.animation.status)
+        let recovery_input = context.recovery_input
+            && native_states::airborne_damage(context.animation.status, context.situation);
+        if !input_ready(context.animation.status, context.situation, recovery_input)
+            || !recovery_input && native_states::fighter_sequence_interrupted(context.kind, context.animation.status)
         {
             self.cancel();
             return ControllerOutput::default();
         }
-        if c.stopped {
+        if context.stopped {
             // Stop pauses a mapped receipt or its clean release, not ownership
             // of an undelivered proposal.
             if !self.receipt && !self.release_pending {
@@ -451,7 +451,7 @@ impl Counter {
                 && t.frame >= 0.0
                 && t.motion != 0
         });
-        let mut animation = c.animation;
+        let mut animation = context.animation;
         // Another source's progress is not elapsed time for a delivered pulse.
         if let Some(threat) = threat.filter(|t| !self.receipt || self.target == Some((t.id, t.motion))) {
             self.threat_progress = if threat.frame > 0.0 { threat.frame } else { threat.in_frames };
@@ -466,7 +466,7 @@ impl Counter {
             return Self::release_output();
         }
         if self.receipt {
-            if c.animation.status == status::SPECIAL_LW {
+            if context.animation.status == status::SPECIAL_LW {
                 return ControllerOutput::default();
             }
             if self.receipt_budget.reached(2)
@@ -493,14 +493,14 @@ impl Counter {
             self.cancel();
         }
         if self.target.is_none() {
-            if !c.can_special || (self.last == Some(key) && self.attempts == u8::MAX) {
+            if !context.can_special || (self.last == Some(key) && self.attempts == u8::MAX) {
                 return ControllerOutput::default();
             }
             self.target = Some(key);
             self.began = now;
             self.poll_limit = 24 + config.input_delay.ceil() as u8;
         }
-        if now.saturating_sub(self.began) > 12 || !c.can_special {
+        if now.saturating_sub(self.began) > 12 || !context.can_special {
             self.cancel();
             return ControllerOutput::default();
         }

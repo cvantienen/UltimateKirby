@@ -21,36 +21,6 @@ pub(super) struct FighterObservation {
     pub(super) tick: i64,
 }
 
-/// Freshness fence carried from observation setup through state publication.
-pub(super) struct ObservationPublication {
-    pub(super) snapshot: kirby_assist_core::shared::observations::observation::SnapshotId,
-    /// Session-generation ticket associated with the observation.
-    pub(super) session_ticket: SessionTicket,
-    /// Controller index associated with the observation.
-    pub(super) index: i32,
-    /// Input tick associated with the observation.
-    pub(super) tick: i64,
-    /// Sequence number captured before native reads.
-    pub(super) setup_sequence: u64,
-}
-impl ObservationPublication {
-    /// Checks whether this pass still matches the active session and object.
-    pub(super) fn is_current(&self, state: &State) -> bool {
-        self.accepts_at(state, self.setup_sequence)
-    }
-    /// Validates the session plus observation-sequence fence before publication.
-    pub(super) fn accepts_at(&self, state: &State, sequence: u64) -> bool {
-        state.session_route.session.accepts(self.session_ticket)
-            && state.session_route.mapping_index == Some(self.index)
-            && kirby_assist_core::shared::observations::observation::observation_inputs_current(
-                sequence,
-                state.session_route.observation_sequence,
-                self.tick,
-                state.delivery.raw_tick,
-            )
-            && RUNTIME_ENABLED.load(Ordering::Acquire)
-    }
-}
 /// Refreshes the observation roster if necessary, based on the requested state, active consumer status, and the current publication.
 pub(super) unsafe fn refresh_observation_roster(
     discover_roster: bool,
@@ -71,7 +41,7 @@ pub(super) unsafe fn refresh_observation_roster(
     let active_consumer = needs.observe_ledge
         || needs.observe_spacing
         || flags.trip_watch
-        || own.derived.damage_stop
+        || own.damage_stop
         || roll_read
         || policy.posture_modes.1
         || policy.posture_modes.0

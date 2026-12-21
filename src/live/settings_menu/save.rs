@@ -7,7 +7,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
         Mutex,
     },
 };
@@ -65,6 +65,14 @@ struct Identity {
     tuning: Option<kirby_assist_core::config::fighter::Tuning>,
 }
 impl Job {
+    pub(super) fn tuning(kind: i32, value: kirby_assist_core::config::fighter::Tuning) -> Self {
+        Self {
+            kind, slot: PresetSlot::Neutral, index: 0, choice: String::new(), name: None,
+            delete: false, make_default: false, allow_new: false, sequence: Sequence::default(),
+            tuning: Some(value),
+        }
+    }
+
     /// Copies the fields needed to correlate an eventual completion.
     fn identity(&self) -> Identity {
         Identity {
@@ -117,39 +125,35 @@ impl ResultMessage {
 // worker immediately. Retain its handle until exit; never detach a live
 // Switch worker. A second save waits until completion is consumed.
 /// Serializes explicit save requests across worker creation and result consumption.
-static BUSY: AtomicBool = AtomicBool::new(false);
+static ACTIVE_SAVE: AtomicU8 = AtomicU8::new(IDLE);
+const IDLE: u8 = 0;
+const FIGHTER: u8 = 1;
+const APPEARANCE: u8 = 2;
 /// Join handle and request identity retained until worker teardown.
 struct Worker {
     /// Join handle used to confirm worker termination without blocking on active work.
-    handle: std::thread::JoinHandle<()>,
+    handle: std::thread::JoinHandle<ResultMessage>,
     /// Request identity used if the worker exits without publishing a result.
     identity: Identity,
 }
 /// Owns the sole current save worker until its join completes.
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 // Only explicit saves and cached-text replacement use this gate; never inputs,
-// detection or drawing. Check BUSY under the gate to close the start/rebuild race.
+// detection or drawing. Check the active save under the gate to close the start/rebuild race.
 /// Serializes explicit saves with cached-view replacement.
 static UI_SAVE_GATE: Mutex<()> = Mutex::new(());
-static APPEARANCE_BUSY: AtomicBool = AtomicBool::new(false);
-static SAVE_CLAIM: Mutex<()> = Mutex::new(());
 
 pub(super) fn claim_appearance() -> Result<(), &'static str> {
-    let _claim = SAVE_CLAIM
-        .try_lock()
-        .map_err(|_| "Save busy; retry Save appearance")?;
     let _gate = UI_SAVE_GATE
         .try_lock()
         .map_err(|_| "Menu update busy; retry Save appearance")?;
-    if busy() {
-        return Err("Save in progress; retry when it finishes");
-    }
-    APPEARANCE_BUSY.store(true, Ordering::Release);
-    Ok(())
+    ACTIVE_SAVE.compare_exchange(IDLE, APPEARANCE, Ordering::AcqRel, Ordering::Acquire)
+        .map(|_| ())
+        .map_err(|_| "Save in progress; retry when it finishes")
 }
 
 pub(super) fn finish_appearance() {
-    APPEARANCE_BUSY.store(false, Ordering::Release);
+    let _ = ACTIVE_SAVE.compare_exchange(APPEARANCE, IDLE, Ordering::AcqRel, Ordering::Acquire);
 }
 
 /// Acquires the short cached-UI edit gate only while no save is active.
@@ -166,24 +170,16 @@ pub(super) fn try_ui_edit() -> Option<std::sync::MutexGuard<'static, ()>> {
 }
 /// Reads the save-in-progress flag with acquire ordering.
 pub(super) fn busy() -> bool {
-    BUSY.load(Ordering::Acquire) || APPEARANCE_BUSY.load(Ordering::Acquire)
+    ACTIVE_SAVE.load(Ordering::Acquire) != IDLE
 }
-/// Signals that a result is available in [`RESULT`].
-static RESULT_READY: AtomicBool = AtomicBool::new(false);
-/// Holds the single published completion message for the UI thread.
-static RESULT: Mutex<Option<ResultMessage>> = Mutex::new(None);
 #[cfg(test)]
 /// Serializes tests that access the process-wide worker state.
 pub(super) static WORKER_TEST: Mutex<()> = Mutex::new(());
-/// Checks for a published result or an exited worker requiring synthesis.
 pub(super) fn has_result() -> bool {
-    RESULT_READY.load(Ordering::Acquire)
-        || busy()
-            && WORKER.try_lock().is_ok_and(|worker| {
-                worker
-                    .as_ref()
-                    .is_some_and(|worker| worker.handle.is_finished())
-            })
+    ACTIVE_SAVE.load(Ordering::Acquire) == FIGHTER
+        && try_worker_lock(&WORKER).is_some_and(|slot| {
+            slot.as_ref().is_some_and(|worker| worker.handle.is_finished())
+        })
 }
 // A panicking worker may leave a poisoned slot. Recover it without ever waiting.
 fn try_worker_lock<T>(slot: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
@@ -196,50 +192,32 @@ fn try_worker_lock<T>(slot: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
 
 /// Joins only a finished worker, consumes its result, and releases the save gate.
 pub(super) fn poll() -> Option<ResultMessage> {
-    if !has_result() {
+    if ACTIVE_SAVE.load(Ordering::Acquire) != FIGHTER {
         return None;
     }
-    // A posted result precedes thread-local/closure teardown. Keep the worker
-    // and cached UI alive until the thread has actually exited.
-    let mut result_slot = try_worker_lock(&RESULT)?;
-    let handle = {
-        let mut worker = try_worker_lock(&WORKER)?;
-        if worker.as_ref().is_some_and(|worker| !worker.handle.is_finished()) {
-            return None;
-        }
-        worker.take()
+    // Keep the gate through teardown. Only one poller can take the finished worker.
+    let worker = {
+        let mut slot = try_worker_lock(&WORKER)?;
+        slot.take_if(|worker| worker.handle.is_finished())?
     };
-    let exited = handle.map(|worker| {
-        let failed = worker.handle.join().is_err(); // Already finished: no I/O wait.
-        (worker.identity, failed)
-    });
-    let mut result = result_slot.take();
-    if let Some((identity, failed)) = exited {
-        if failed || result.is_none() {
-            result = Some(ResultMessage::failure(
-                identity,
-                "Save worker stopped unexpectedly; save not confirmed. Retry Save".into(),
-            ));
-        }
-    }
-    if result.is_some() {
-        RESULT_READY.store(false, Ordering::Release);
-        BUSY.store(false, Ordering::Release);
-    }
-    result
+    let result = worker.handle.join().unwrap_or_else(|_| ResultMessage::failure(
+        worker.identity,
+        "Save worker stopped unexpectedly; save not confirmed. Retry Save".into(),
+    ));
+    ACTIVE_SAVE.store(IDLE, Ordering::Release);
+    Some(result)
 }
 /// Claims the exclusive save state only for a connected menu controller.
 fn claim_worker(available: bool) -> Result<(), &'static str> {
     if !available {
         return Err("Menu controller unavailable; reopen the menu to save");
     }
-    let _claim = SAVE_CLAIM.try_lock().map_err(|_| "Save busy; retry Save")?;
-    if APPEARANCE_BUSY.load(Ordering::Acquire) {
-        return Err("Appearance save in progress; retry when it finishes");
-    }
-    BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+    ACTIVE_SAVE.compare_exchange(IDLE, FIGHTER, Ordering::AcqRel, Ordering::Acquire)
         .map(|_| ())
-        .map_err(|_| "Save in progress; retry when it finishes")
+        .map_err(|active| match active {
+            APPEARANCE => "Appearance save in progress; retry when it finishes",
+            _ => "Save in progress; retry when it finishes",
+        })
 }
 /// Validates and starts one explicit save, returning immediate status text.
 pub(super) fn request(job: Job, available: bool) -> String {
@@ -275,7 +253,7 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
     // Keep native thread ownership through completion. Detaching immediately
     // after creation overlapped the cached-menu destruction in crash reports.
     let Some(mut worker) = try_worker_lock(&WORKER) else {
-        BUSY.store(false, Ordering::Release);
+        ACTIVE_SAVE.store(IDLE, Ordering::Release);
         return Err("Save busy; retry Save".into());
     };
     let identity = job.identity();
@@ -285,16 +263,10 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
             Ok(())
         }
         Err(error) => {
-            BUSY.store(false, Ordering::Release);
+            ACTIVE_SAVE.store(IDLE, Ordering::Release);
             Err(error)
         }
     }
-}
-/// Replaces the result slot before publishing readiness with release ordering.
-fn publish(result: ResultMessage) {
-    let mut slot = RESULT.lock().unwrap_or_else(|error| error.into_inner());
-    *slot = Some(result);
-    RESULT_READY.store(true, Ordering::Release);
 }
 /// Maps the operation outcome and request flags to stable user-facing text.
 fn completion_message(job: &Job, outcome: &Result<bool, String>) -> String {
@@ -310,7 +282,7 @@ fn completion_message(job: &Job, outcome: &Result<bool, String>) -> String {
 fn spawn_worker(
     job: Job,
     operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static,
-) -> Result<std::thread::JoinHandle<()>, String> {
+) -> Result<std::thread::JoinHandle<ResultMessage>, String> {
     std::thread::Builder::new()
         .name("recipe-save".into())
         .stack_size(WORKER_STACK_BYTES)
@@ -322,7 +294,7 @@ fn spawn_worker(
             drop(ui_gate);
             let outcome = operation(&job);
             let success = outcome.is_ok();
-            publish(ResultMessage {
+            ResultMessage {
                 message: completion_message(&job, &outcome),
                 success,
                 snapshot: (success && !job.delete && job.tuning.is_none())
@@ -333,7 +305,7 @@ fn spawn_worker(
                 index: job.index,
                 deleted: job.delete,
                 tuning: job.tuning,
-            });
+            }
         })
         .map_err(|error| format!("Cannot start save worker: {error}"))
 }
@@ -382,7 +354,7 @@ fn write_tuning_paths(
     temp: &Path,
     backup: &Path,
 ) -> Result<(Catalog, bool), String> {
-    write_updated(path, temp, backup, |original| persist::update_tuning(original, kind, tuning))
+    write_recipe_paths(&Job::tuning(kind, tuning), path, temp, backup)
 }
 
 fn write_updated(

@@ -57,47 +57,6 @@ pub struct MatchResult {
     pub winners: u8,
 }
 
-/// Worker-facing owner; moving it to a pending writer transfers the single buffer.
-pub struct Recording(RecordingBuffer);
-
-impl Recording {
-    pub fn new(max_bytes: usize) -> Result<Self, RecordingError> {
-        RecordingBuffer::new(max_bytes, DEFAULT_MAX_RECORDS).map(Self)
-    }
-    pub(super) fn record_tick(&mut self, tick: Option<u32>) {
-        if self.metrics.records == 0 { return; }
-        let offset = self.last_record;
-        self.bytes[offset + 32] = (self.bytes[offset + 32] & !16) | (u8::from(tick.is_some()) << 4);
-        self.bytes[offset + 37..offset + 41].copy_from_slice(&tick.unwrap_or(0).to_le_bytes());
-    }
-
-    pub(super) fn set_quality(&mut self, counters: [u64; 16]) {
-        write_counters(&mut self.bytes[128..HEADER_LEN], counters);
-    }
-    pub fn begin(&mut self, sample: &MatchSample) -> Result<(), RecordingError> {
-        self.0.begin(sample.generation, sample.captured)
-    }
-    pub fn bytes(&self) -> &[u8] {
-        self.0.as_bytes()
-    }
-    pub fn truncated(&self) -> bool {
-        self.0.finish_reason() == Some(FinishReason::Truncated)
-    }
-
-}
-
-impl std::ops::Deref for Recording {
-    type Target = RecordingBuffer;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-impl std::ops::DerefMut for Recording {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
 #[derive(Debug)]
 pub enum RecordingError {
     InvalidLimit,
@@ -357,7 +316,7 @@ pub struct RecordingMetrics {
 /// finish never reserve, allocate, perform I/O, or touch native state.
 /// Move this object to a writer, then call begin/reset to recycle its allocation.
 /// `into_bytes` alternatively transfers the allocation to a caller.
-pub struct RecordingBuffer {
+pub struct Recording {
     bytes: Vec<u8>,
     payload_limit: usize,
     max_records: u64,
@@ -379,8 +338,28 @@ pub struct RecordingBuffer {
     loss_count: u8,
 }
 
-impl RecordingBuffer {
-    pub fn new(payload_limit: usize, max_records: u64) -> Result<Self, RecordingError> {
+impl Recording {
+    pub fn new(max_bytes: usize) -> Result<Self, RecordingError> {
+        Self::with_limits(max_bytes, DEFAULT_MAX_RECORDS)
+    }
+    pub(super) fn record_tick(&mut self, tick: Option<u32>) {
+        if self.metrics.records == 0 { return; }
+        let offset = self.last_record;
+        self.bytes[offset + 32] = (self.bytes[offset + 32] & !16) | (u8::from(tick.is_some()) << 4);
+        self.bytes[offset + 37..offset + 41].copy_from_slice(&tick.unwrap_or(0).to_le_bytes());
+    }
+
+    pub(super) fn set_quality(&mut self, counters: [u64; 16]) {
+        write_counters(&mut self.bytes[128..HEADER_LEN], counters);
+    }
+    pub fn begin(&mut self, sample: &MatchSample) -> Result<(), RecordingError> {
+        self.begin_at(sample.generation, sample.captured)
+    }
+    pub fn truncated(&self) -> bool {
+        self.finish_reason() == Some(FinishReason::Truncated)
+    }
+
+    pub fn with_limits(payload_limit: usize, max_records: u64) -> Result<Self, RecordingError> {
         if payload_limit < HEADER_LEN || payload_limit > MAX_PAYLOAD_LIMIT || max_records == 0 {
             return Err(RecordingError::InvalidLimit);
         }
@@ -416,7 +395,7 @@ impl RecordingBuffer {
     }
 
     /// Starts a recording, replacing previous finalized bytes without reallocating.
-    pub fn begin(&mut self, generation: u64, origin: Instant) -> Result<(), RecordingError> {
+    pub fn begin_at(&mut self, generation: u64, origin: Instant) -> Result<(), RecordingError> {
         if self.is_active() {
             return Err(RecordingError::Active);
         }

@@ -33,15 +33,15 @@ impl Resolved {
 /// only for an in-range candidate. All native queries happen before STATE locks.
 pub fn simple_readiness(
     starts: [Option<SimpleStart>; 3],
-    c: GameplayContext,
+    context: GameplayContext,
     targets: &[Option<Target>; 8],
     mut shield_ready: impl FnMut() -> bool,
 ) -> [bool; 3] {
     let mut result = [false; 3];
-    let airborne = airborne_ready(c);
-    if !c.gameplay
-        || !c.position.iter().all(|v| v.is_finite())
-        || !(automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne)
+    let airborne = airborne_ready(context);
+    if !context.gameplay
+        || !context.position.iter().all(|v| v.is_finite())
+        || !(automatic_start_allowed(context.status, context.situation, context.stopped, false) || airborne)
         || starts.iter().all(Option::is_none)
     {
         return result;
@@ -58,18 +58,18 @@ pub fn simple_readiness(
             continue;
         }
         let reach = [start.distance, start.height];
-        let inside = (target.position[0] - c.position[0]).abs() <= start.distance
-            && (target.position[1] - c.position[1]).abs() <= start.height;
+        let inside = (target.position[0] - context.position[0]).abs() <= start.distance
+            && (target.position[1] - context.position[1]).abs() <= start.height;
         if !inside && !target.actionable_in.is_some_and(|time| {
             crate::policies::auto_spacing::proximity_entry(
-                c, target.opponent(target.situation, Some(time)), time, reach,
+                context, target.opponent(target.situation, Some(time)), time, reach,
             ).is_some()
         }) {
             continue;
         }
         result[event] = if start.up_special {
-            c.can_act || airborne
-        } else if crate::policies::out_of_shield::ground_grab_state(c.status) {
+            context.can_act || airborne
+        } else if crate::policies::out_of_shield::ground_grab_state(context.status) {
             *shield.get_or_insert_with(&mut shield_ready)
         } else {
             true
@@ -85,7 +85,7 @@ pub fn sample_optional_simple(
     allowed: bool,
     rules: Option<&Resolved>,
     settings: AssistSettings,
-    c: GameplayContext,
+    context: GameplayContext,
     targets: [Option<Target>; 8],
     follow: Option<Opponent>,
     readiness: [bool; 3],
@@ -102,7 +102,7 @@ pub fn sample_optional_simple(
     }
     engine
         .get_or_insert_with(Box::<Engine>::default)
-        .sample_simple_ready(allowed, rules, settings, c, targets, follow, readiness)
+        .sample_simple_ready(allowed, rules, settings, context, targets, follow, readiness)
 }
 
 /// Maps a native status to the roll, spot dodge, or air dodge recipe slot.
@@ -127,12 +127,12 @@ pub fn airborne_sequence(sequence: &Sequence) -> bool {
         })
 }
 
-fn airborne_ready(c: GameplayContext) -> bool {
-    c.can_air_attack
-        && !c.stopped
-        && c.situation == situation::AIR
-        && (native_states::jump_or_fall(c.status)
-            || native_states::airborne_damage_input(c.status, c.situation, c.reaction_remaining))
+fn airborne_ready(context: GameplayContext) -> bool {
+    context.can_air_attack
+        && !context.stopped
+        && context.situation == situation::AIR
+        && (native_states::jump_or_fall(context.status)
+            || native_states::airborne_damage_input(context.status, context.situation, context.reaction_remaining))
 }
 
 /// Whether a sequence begins with an immediate upward special input.
@@ -152,12 +152,12 @@ impl Engine {
         &mut self,
         rules: &'a Resolved,
         kind: i32,
-        c: GameplayContext,
+        context: GameplayContext,
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
     ) -> Option<(Target, &'a Sequence)> {
-        let ready = c.gameplay
-            && (automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne_ready(c));
+        let ready = context.gameplay
+            && (automatic_start_allowed(context.status, context.situation, context.stopped, false) || airborne_ready(context));
         for &target in targets.iter().flatten() {
             let Some(index) = event(target.status) else { continue };
             let Some(recipe) = rules.events[index] else { continue };
@@ -165,7 +165,7 @@ impl Engine {
                 self.feedback = Feedback::Readiness;
                 continue;
             }
-            if !ready || !valid_event(&target) || c.situation == situation::AIR && !recipe.airborne {
+            if !ready || !valid_event(&target) || context.situation == situation::AIR && !recipe.airborne {
                 continue;
             }
             let consumed = self.tracks.iter().flatten().any(|t| t.used && t.continues(&target));
@@ -177,13 +177,13 @@ impl Engine {
             }
             let sequence = rules.simple_sequence(index)?;
             if recipe.offensive {
-                if let Some(reason) = Self::simple_rejection(kind, c, &target, sequence) {
+                if let Some(reason) = Self::simple_rejection(kind, context, &target, sequence) {
                     self.feedback = reason;
                     continue;
                 }
             } else {
-                let dx = (target.position[0] - c.position[0]).abs();
-                let dy = (target.position[1] - c.position[1]).abs();
+                let dx = (target.position[0] - context.position[0]).abs();
+                let dy = (target.position[1] - context.position[1]).abs();
                 if !(dx.is_finite() && dx <= sequence.reaction.max && dy <= sequence.reaction.height) {
                     continue;
                 }
@@ -199,11 +199,11 @@ impl Engine {
         allowed: bool,
         rules: &Resolved,
         settings: AssistSettings,
-        c: GameplayContext,
+        context: GameplayContext,
         targets: [Option<Target>; 8],
         follow: Option<Opponent>,
     ) -> ControllerOutput {
-        self.sample_simple_ready(allowed, rules, settings, c, targets, follow, [c.can_act; 3])
+        self.sample_simple_ready(allowed, rules, settings, context, targets, follow, [context.can_act; 3])
     }
 
     /// Preemption ends committed playback, not fresh events that never acquired it.
@@ -218,7 +218,7 @@ impl Engine {
         allowed: bool,
         rules: &Resolved,
         settings: AssistSettings,
-        c: GameplayContext,
+        context: GameplayContext,
         targets: [Option<Target>; 8],
         follow: Option<Opponent>,
         readiness: [bool; 3],
@@ -232,13 +232,13 @@ impl Engine {
             self.feedback = Feedback::MissingTarget;
             return ControllerOutput::default();
         }
-        if !c.gameplay {
+        if !context.gameplay {
             self.cancel();
             self.tracks = [None; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
             return ControllerOutput::default();
         }
         // A live event can become usable after shieldstun or recovery.
-        if !c.stopped {
+        if !context.stopped {
             self.observe_simple_events(&targets);
         }
         let pending = self.acquisition.is_some_and(|a| a.pending.is_some());
@@ -248,7 +248,7 @@ impl Engine {
         }
         let mut release = ControllerOutput::NONE;
         if self.plan.is_some() {
-            release = self.play_simple(settings, c, follow);
+            release = self.play_simple(settings, context, follow);
             if self.plan.is_some() || self.feedback != Feedback::Finished || pending {
                 return release;
             }
@@ -259,16 +259,16 @@ impl Engine {
         }
         // A completed tape may hand off this observation once. The mapper
         // still inserts a release if the new response needs a held button.
-        let Some(enemy) = self.admit_simple(rules, settings.fighter_kind, c, &targets, readiness) else {
+        let Some(enemy) = self.admit_simple(rules, settings.fighter_kind, context, &targets, readiness) else {
             return release;
         };
-        self.play_simple(settings, c, Some(enemy))
+        self.play_simple(settings, context, Some(enemy))
     }
 
-    fn play_simple(&mut self, settings: AssistSettings, c: GameplayContext, follow: Option<Opponent>) -> ControllerOutput {
+    fn play_simple(&mut self, settings: AssistSettings, context: GameplayContext, follow: Option<Opponent>) -> ControllerOutput {
         let Some(plan) = self.plan.as_mut() else { return ControllerOutput::NONE };
         let locked = follow.filter(|enemy| Some(enemy.id) == self.target);
-        let output = match sample_automatic_plan(plan, &mut self.up_b, settings, c, locked) {
+        let output = match sample_automatic_plan(plan, &mut self.up_b, settings, context, locked) {
             PlaybackStep::Output(output) => output,
             PlaybackStep::Waiting => return ControllerOutput::NONE,
             PlaybackStep::Cancelled => {
@@ -295,26 +295,26 @@ impl Engine {
         output
     }
 
-    fn simple_rejection(kind: i32, c: GameplayContext, t: &Target, sequence: &Sequence) -> Option<Feedback> {
+    fn simple_rejection(kind: i32, context: GameplayContext, t: &Target, sequence: &Sequence) -> Option<Feedback> {
         let enemy = t.opponent(t.situation, t.actionable_in);
         let contact = crate::policies::opening::Contact::reaction_recipe(
-            sequence, kind, crate::fighters::fighter_data::standing_grab_startup(kind), c, enemy,
+            sequence, kind, crate::fighters::fighter_data::standing_grab_startup(kind), context, enemy,
         );
         // A frozen pose can still have a known recovery window. Do not
         // extrapolate stale travel through that pose.
         if t.rate == 0. && t.velocity != [0.; 2] {
             Some(Feedback::UnknownTiming)
-        } else if c.shield_threat {
+        } else if context.shield_threat {
             Some(Feedback::IncomingThreat)
         } else if contact.startup.is_none() {
             Some(Feedback::UnknownTiming)
-        } else if !contact.opportunity(enemy, c.input_delay, 0., false).is_some_and(|mut opportunity| {
-            opportunity.cancel_unless_current(enemy, c.gameplay);
+        } else if !contact.opportunity(enemy, context.input_delay, 0., false).is_some_and(|mut opportunity| {
+            opportunity.cancel_unless_current(enemy, context.gameplay);
             opportunity.within_known_opening()
         }) {
             Some(Feedback::Opening)
-        } else if !contact.projected_range(&c, enemy,
-            sequence.reaction.max, sequence.reaction.height, c.input_delay) {
+        } else if !contact.projected_range(&context, enemy,
+            sequence.reaction.max, sequence.reaction.height, context.input_delay) {
             Some(Feedback::Range)
         } else { None }
     }
@@ -324,11 +324,11 @@ impl Engine {
         &mut self,
         rules: &Resolved,
         kind: i32,
-        c: GameplayContext,
+        context: GameplayContext,
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
     ) -> Option<Opponent> {
-        let (t, sequence) = self.simple_candidate(rules, kind, c, targets, readiness)?;
+        let (t, sequence) = self.simple_candidate(rules, kind, context, targets, readiness)?;
         let mut sequence = *sequence;
         if let Some(track) = self.tracks.iter_mut().flatten().find(|track| track.id == t.id) {
             track.used = true;
@@ -343,9 +343,9 @@ impl Engine {
         });
         // Grounded is an admission condition, not a reason to release
         // ownership halfway through a special move.
-        if starts_direct_up_b(&sequence) && c.situation == situation::GROUND {
+        if starts_direct_up_b(&sequence) && context.situation == situation::GROUND {
             sequence.ground_only = false;
-            self.up_b.arm(c, false);
+            self.up_b.arm(context, false);
         } else {
             self.up_b.disarm();
         }
@@ -360,7 +360,7 @@ impl Engine {
         let enemy = t.opponent(situation, None);
         self.target = Some(t.id);
         let mut plan = automatic_plan(sequence, enemy);
-        if airborne_ready(c) {
+        if airborne_ready(context) {
             plan.allow_airborne_recovery();
         }
         self.plan = Some(plan);

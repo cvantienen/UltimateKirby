@@ -1,22 +1,23 @@
 //! Direct edits of the parsed TOML document at explicit save time.
 use super::*;
+use crate::sequence_config::persist as recipes;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::sequence_config::{parse_slot, slot_name, words_id, Sequence};
 
 fn validate(source: &str) -> Result<Catalog, String> {
     let catalog = Catalog::parse_toml(source)?;
-    super::super::persist::validate_catalog(&catalog)?;
+    recipes::validate_catalog(&catalog)?;
     Ok(catalog)
 }
 
-fn finish(source: &str, document: Value) -> Result<String, String> {
+fn serialize(source: &str, document: Value) -> Result<(String, Catalog), String> {
     let output = toml::to_string(&document).map_err(|error| error.to_string())?;
-    validate(&output)?;
+    let catalog = validate(&output)?;
     // A semantic no-op must not trigger disk writes or conflict recovery.
     if document == super::document(source)? {
-        Ok(source.to_owned())
+        Ok((source.to_owned(), catalog))
     } else {
-        Ok(output)
+        Ok((output, catalog))
     }
 }
 
@@ -87,12 +88,9 @@ pub fn update_named(
     allow_new: bool,
     name: Option<&str>,
 ) -> Result<String, String> {
-    super::super::persist::validate_recipe(choice, &sequence)?;
+    recipes::validate_recipe(choice, &sequence)?;
     let catalog = Catalog::parse_toml(source)?;
-    let existing = catalog
-        .entries()
-        .iter()
-        .find(|entry| entry.fighter_kind == kind && entry.slot == slot && entry.choice == choice);
+    let existing = catalog.entry(kind, slot, choice);
     if existing.is_none() && !allow_new {
         return Err("This section was removed from fighter TOML; reload before saving".into());
     }
@@ -111,10 +109,10 @@ pub fn update_named(
     let path = recipe_path(&document, &fighter, slot, choice);
     let table = table_mut(&mut document, &path)?;
     if !unchanged {
-        let properties = super::super::persist::recipe_properties(kind, slot, &sequence)?;
+        let properties = recipes::recipe_properties(kind, slot, &sequence)?;
         let mut generated = toml::Table::new();
         for (key, value) in properties {
-            use super::super::persist::PropertyValue;
+            use recipes::PropertyValue;
             let value = match value {
                 PropertyValue::Text(value) => Value::String(value),
                 PropertyValue::Bool(value) => Value::Boolean(value),
@@ -147,22 +145,21 @@ pub fn update_named(
             .map_err(|_| "Name must be 1–64 bytes without control characters")?;
         replace_property(table, "name", Value::String(name.into()), &["label"]);
     }
-    let output = finish(source, document)?;
-    let parsed = Catalog::parse_toml(&output)?;
-    super::super::persist::verify_recipe(&parsed, kind, slot, choice, &sequence)?;
+    let (output, parsed) = serialize(source, document)?;
+    recipes::verify_recipe(&parsed, kind, slot, choice, &sequence)?;
     Ok(output)
 }
 
 pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> Result<String, String> {
     let catalog = Catalog::parse_toml(source)?;
-    let row = super::super::persist::default_choices(&catalog, kind, slot, choice)?;
+    let row = recipes::default_choices(&catalog, kind, slot, choice)?;
     let mut document = super::document(source)?;
     for entry in row {
         let path = recipe_path(&document, &entry.fighter, slot, &entry.choice);
         let selected = entry.choice == choice;
         replace_property(table_mut(&mut document, &path)?, "default", Value::Boolean(selected), &[]);
     }
-    finish(source, document)
+    serialize(source, document).map(|(text, _)| text)
 }
 
 pub fn delete(
@@ -173,13 +170,10 @@ pub fn delete(
     allow_missing: bool,
 ) -> Result<String, String> {
     let catalog = Catalog::parse_toml(source)?;
-    let Some(entry) = catalog
-        .entries()
-        .iter()
-        .find(|entry| entry.fighter_kind == kind && entry.slot == slot && entry.choice == choice)
+    let Some(entry) = catalog.entry(kind, slot, choice)
     else {
         if allow_missing {
-            validate(source)?;
+            recipes::validate_catalog(&catalog)?;
             return Ok(source.into());
         }
         return Err("Section already removed; reload before deleting".into());
@@ -195,7 +189,7 @@ pub fn delete(
     if document[&path[0]].as_table().is_some_and(toml::Table::is_empty) {
         document.as_table_mut().ok_or("Expected document")?.remove(&path[0]);
     }
-    finish(source, document)
+    serialize(source, document).map(|(text, _)| text)
 }
 
 pub fn update_tuning(
@@ -234,5 +228,5 @@ pub fn update_tuning(
             table.retain(|candidate, _| !candidate.eq_ignore_ascii_case(key));
         }
     }
-    finish(source, document)
+    serialize(source, document).map(|(text, _)| text)
 }

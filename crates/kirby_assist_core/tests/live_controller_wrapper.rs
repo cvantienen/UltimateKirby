@@ -59,11 +59,11 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     assert!(snapshot.contains("observe_spacing: state.spacing_allowed()"));
     assert!(snapshot.contains("spacing_allowed: current && state.spacing_allowed()"));
     assert!(collection.contains("if !capture.policy.spacing_allowed"));
-    assert!(sampling.contains("let held = context_snapshot.policy.spacing_allowed"));
+    assert!(sampling.contains("let held = snapshot.policy.spacing_allowed"));
     assert!(sampling.contains("state.spacing_allowed()"));
     assert!(lifecycle.contains("action_owner.allows(Owner::Spacing)"));
     assert!(lifecycle.contains("!self.combat.grab_handoff.pending()"));
-    assert!(sampling.contains("let allowed = context_snapshot.policy.counter_held"));
+    assert!(sampling.contains("let allowed = snapshot.policy.counter_held"));
     let counter_sampling = sampling.split("fn sample_counter(").nth(1).unwrap()
         .split("fn ").next().unwrap();
     assert!(!counter_sampling.contains(".settings_menu"));

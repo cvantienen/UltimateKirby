@@ -584,13 +584,14 @@ impl Catalog {
         Ok(())
     }
 
-    pub fn find(&self, fighter_kind: i32, slot: PresetSlot, choice: &str) -> Option<Sequence> {
-        self.entries
-            .iter()
-            .find(|entry| {
-                entry.fighter_kind == fighter_kind && entry.slot == slot && entry.choice == choice
-            })
-            .map(|entry| entry.sequence)
+    pub fn find(&self, kind: i32, slot: PresetSlot, choice: &str) -> Option<Sequence> {
+        self.entry(kind, slot, choice).map(|entry| entry.sequence)
+    }
+
+    pub(super) fn entry(&self, kind: i32, slot: PresetSlot, choice: &str) -> Option<&Entry> {
+        self.entries.iter().find(|entry| {
+            entry.fighter_kind == kind && entry.slot == slot && entry.choice == choice
+        })
     }
 
     /// Returns the number of stored elements.

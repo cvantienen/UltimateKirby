@@ -74,76 +74,7 @@ impl Menu {
         self.selection_state = 0;
     }
 }
-struct State {
-    combat: CombatState,
-    session_route: SessionRouteState,
-    delivery: DeliveryState,
-    presentation: PresentationState,
-    requested: u32,
-    owned: u32,
-    pending_track: Option<u32>,
-}
-struct CombatState {
-    reactions: kirby_assist_core::policies::reaction_rules::Runtime,
-}
-struct SessionRouteState {
-    session: MatchSession,
-    mapping_index: Option<i32>,
-    human_routes: [Option<(u32, Instant)>; 8],
-    observed_object: Option<u32>,
-    associated_object: Option<u32>,
-    fighter_kind: Option<i32>,
-    observation_sequence: u64,
-}
-struct DeliveryState {
-    raw_tick: i64,
-}
-struct PresentationState {
-    settings_menu: Option<Menu>,
-    menu_fighter_kind: Option<i32>,
-    menu_battle_active: bool,
-}
-impl State {
-    fn reset_reusing_reactions(&mut self) {
-        let mut reactions = std::mem::replace(
-            &mut self.combat.reactions,
-            kirby_assist_core::policies::reaction_rules::Runtime::new(),
-        );
-        reactions.reset();
-        *self = Self::new();
-        self.combat.reactions = reactions;
-    }
-    fn cancel(&mut self) {
-        self.requested = 0;
-        self.owned = 0;
-        self.pending_track = None;
-    }
-    const fn new() -> Self {
-        Self {
-            combat: CombatState {
-                reactions: kirby_assist_core::policies::reaction_rules::Runtime::new(),
-            },
-            session_route: SessionRouteState {
-                session: MatchSession::new(),
-                mapping_index: None,
-                human_routes: [None; 8],
-                observed_object: None,
-                associated_object: None,
-                fighter_kind: None,
-                observation_sequence: 0,
-            },
-            delivery: DeliveryState { raw_tick: 0 },
-            presentation: PresentationState {
-                settings_menu: None,
-                menu_fighter_kind: None,
-                menu_battle_active: false,
-            },
-            requested: 0,
-            owned: 0,
-            pending_track: None,
-        }
-    }
-}
+use callback_state::State;
 static STATE: Mutex<State> = Mutex::new(State::new());
 mod attack_sources {
     pub fn clear() {
@@ -182,11 +113,12 @@ fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
     state.session_route.fighter_kind = Some(15);
     state.session_route.associated_object = Some(7);
     state.presentation.menu_battle_active = true;
+    state.presentation.menu_intro_object = Some(7);
     state.session_route.mapping_index = Some(0);
     state.session_route.human_routes[0] = Some((7, Instant::now()));
-    state.requested = u32::MAX;
-    state.owned = u32::MAX;
-    state.pending_track = Some(7);
+    state.survival.guard_output.requested = u32::MAX;
+    state.survival.guard_output.owned = u32::MAX;
+    state.session_route.observed_object = Some(7);
     state.session_route.session.ticket().unwrap()
 }
 
@@ -211,13 +143,14 @@ fn assert_clean(old: kirby_assist_core::runtime::session::SessionTicket) {
     assert!(state.session_route.associated_object.is_none());
     assert!(!state.presentation.menu_battle_active && state.session_route.mapping_index.is_none());
     assert_eq!(state.session_route.human_routes, [None; 8]);
-    assert_eq!((state.requested, state.owned), (0, 0));
-    assert!(state.pending_track.is_none());
+    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert!(state.session_route.observed_object.is_none());
+    assert!(state.presentation.menu_intro_object.is_none());
 }
 
 #[test]
 fn prepared_reactions_survive_match_and_full_resets_in_place() {
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     state.combat.reactions.prepare();
     let engine = state.combat.reactions.policy().unwrap() as *const _;
     for ready in [true, false, false, true] {
@@ -343,8 +276,9 @@ fn stale_established_route_retains_discovery_but_revokes_old_policy_and_session(
     assert!(!state.session_route.session.accepts(old));
     assert!(state.session_route.associated_object.is_none());
     assert_eq!(state.session_route.human_routes, [None; 8]);
-    assert_eq!((state.requested, state.owned), (0, 0));
-    assert!(state.pending_track.is_none());
+    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert!(state.session_route.observed_object.is_none());
+    assert!(state.presentation.menu_intro_object.is_none());
     assert!(state
         .presentation
         .settings_menu
@@ -406,7 +340,7 @@ fn native_route_admission_skips_busy_state_without_blocking_or_authorizing_work(
     let state = STATE.lock().unwrap();
     assert!(!state.session_route.session.accepts(old));
     assert!(state.presentation.menu_battle_active);
-    assert_eq!((state.requested, state.owned), (0, 0));
+    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
 }
 
 #[test]
@@ -495,7 +429,7 @@ fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() 
     MASTER_IN_MATCH.store(true, Ordering::Release);
     runtime::set_runtime_enabled(true);
     assert!(runtime::feature_activity_allowed());
-    assert_eq!(STATE.lock().unwrap().requested, u32::MAX);
+    assert_eq!(STATE.lock().unwrap().survival.guard_output.requested, u32::MAX);
     assert_eq!(CLEANUPS.load(Ordering::Relaxed), 0);
     MASTER_IN_MATCH.store(false, Ordering::Release);
 }
@@ -505,7 +439,7 @@ fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
     use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
     use kirby_assist_core::policies::counter::{Config, Context, Threat};
     use kirby_assist_core::shared::timing::AnimationSample;
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
     let context = Context {
         kind: fighter_kinds::LUCINA, situation: 0, recovery_input: false,
@@ -530,7 +464,7 @@ fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
 
 #[test]
 fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() {
-    const INITIAL: callback_state::State = callback_state::State::new();
+    const INITIAL: State = State::new();
     let mut state = INITIAL;
     state.session_route.mapping_index = Some(2);
     let ticket = state.update_match(true).unwrap();
@@ -786,7 +720,7 @@ fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() 
     use kirby_assist_core::shared::controller::action_owner::Intent;
     for owner in [Owner::Reflect, Owner::Trip, Owner::Fair, Owner::RollRead,
                   Owner::GrabDodge, Owner::OutOfShield, Owner::OptionRead] {
-        let mut state = callback_state::State::new();
+        let mut state = State::new();
         let intent = Intent { owner, present: true, committed: true };
         assert_eq!(state.delivery.action_owner.select(true, &[intent]), Some(owner));
         state.suspend_automatic_punishes();
@@ -801,7 +735,7 @@ fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() 
 #[test]
 fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
     let roll = Intent { owner: Owner::RollRead, present: true, committed: true };
     let spacing = Intent { owner: Owner::Spacing, present: true, committed: false };
@@ -822,7 +756,7 @@ fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
 
 #[test]
 fn rejected_sequence_discards_playback_without_resetting_session() {
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     let ticket = state.update_match(true).unwrap();
     state.combat.ledge.preview(kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Neutral);
     assert!(state.combat.ledge.policy().is_some());
@@ -835,7 +769,7 @@ fn rejected_sequence_discards_playback_without_resetting_session() {
 
 #[test]
 fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_tickets() {
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     state.session_route.mapping_index = Some(0);
     let old = state.update_match(true).unwrap();
     assert!(state.publish_reader_route(0, old, 7, 6, Instant::now()));
@@ -862,7 +796,7 @@ fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_ticket
 
 #[test]
 fn rejected_followup_clears_only_its_output_and_keeps_session() {
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     let ticket = state.update_match(true).unwrap();
     state.combat.kirby.trip_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
     state.combat.kirby.fair_output = ControllerOutput { requested: 2, owned: 2, ..ControllerOutput::NONE };
@@ -876,7 +810,7 @@ fn rejected_followup_clears_only_its_output_and_keeps_session() {
 
 #[test]
 fn guard_clear_preserves_other_survival_state() {
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     state.survival.autopilot_guarding = true;
     state.survival.guard_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
     state.survival.tech_input = Some(TechInput::default());
@@ -923,7 +857,7 @@ fn contended_delivery_is_applied_once_after_the_lock_is_released() {
 
 #[test]
 fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
     let packet = ControllerOutput { owned: 1, requested: 1, stick: Some([1., 0.]), ..ControllerOutput::NONE };
     for winner in [Owner::Spacing, Owner::Defense, Owner::GrabDodge, Owner::Safety] {
@@ -975,7 +909,7 @@ fn missing_sample_revokes_only_the_configured_controller() {
 #[test]
 fn same_object_fighter_kind_change_clears_kirby_state_and_proposals() {
     use kirby_assist_core::fighters::fighter_kinds::{KIRBY, YOSHI};
-    let mut state = callback_state::State::new();
+    let mut state = State::new();
     let ticket = state.update_match(true).unwrap();
     assert!(state.publish_reader_route(0, ticket, 7, KIRBY, Instant::now()));
     state.combat.kirby.fair_followup = Some(Default::default());

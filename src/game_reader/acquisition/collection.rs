@@ -1,7 +1,7 @@
 //! Ordered native collection and bounded spacing, rule, and readiness queries.
 use super::*;
 use kirby_assist_core::fighters::native_states::{situation, transition_terms};
-use kirby_assist_core::fighters::{game_and_watch, kirby, native_states};
+use kirby_assist_core::fighters::native_states;
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
 use kirby_assist_core::policies::out_of_shield::{shield_action_status, shielding, ShieldReadiness};
 use kirby_assist_core::policies::{
@@ -14,7 +14,7 @@ use kirby_assist_core::shared::survival::auto_di;
 impl CaptureContext<'_> {
     /// Use the same verified shield-stun boundary for dodge, reaction and grab decisions.
     fn shield_action_status(&self) -> i32 {
-        shield_action_status(self.tech_obs.derived.assessment.status, self.own.native.shield_stun_frames)
+        shield_action_status(self.tech_obs.assessment.status, self.own.native.shield_stun_frames)
     }
 }
 
@@ -43,52 +43,11 @@ pub(super) fn rule_needs_ground_observation(
             .is_some_and(|enemy| observations::within_observation_range(position, enemy.position, limits))
 }
 
-/// Copied fighter observations shared by the combat policies.
-#[derive(Clone, Copy)]
-pub(super) struct CapturedFacts {
-    /// Optional reaction-rule context and candidate targets.
-    pub(super) rule_observation: Option<RuleObservation>,
-    /// Per-event readiness results for simple rules.
-    pub(super) simple_readiness: [bool; 3],
-    /// Ledge, trump, and defensive guard facts.
-    pub(super) ledge: LedgeFacts,
-    /// Trip, aerial follow-up, and attacker-direction facts.
-    pub(super) combat: CombatFacts,
-    /// Posture target and floor-safety facts.
-    pub(super) posture: PostureFacts,
-    /// Validated gameplay context for manual actions.
-    pub(super) manual_context: ManualContext,
-    /// Vertical velocity copied for combo decisions.
-    pub(super) combo_velocity_y: f32,
-    /// Whether dodge-response conditions were satisfied.
-    pub(super) dodge_response_ready: bool,
-    /// Spot-dodge context and bounded candidate target array.
-    pub(super) spot_observation: Option<([f32; 2], spot_dodge::Context, spot_dodge::GrabTargets)>,
-    /// Damage-stop, launch, and survival geometry facts.
-    pub(super) damage: DamageFacts,
-    /// Optional out-of-shield response context.
-    pub(super) oos_context: Option<out_of_shield::Context>,
-    /// Optional projectile-reflection mode, context, and threat.
-    pub(super) reflect_observation: Option<ReflectObservation>,
-    /// Optional configured melee counter.
-    pub(super) counter_observation: Option<CounterObservation>,
-    pub(super) counter_attacker_poses: counter::AttackerPoses,
-    pub(super) spacing_observation: Option<(auto_spacing::Config, GameplayContext, Option<Opponent>)>,
-    pub(super) counter_aim_direction: Option<f32>,
-}
-/// Own context, nearby roll-read targets and the followed actor of the rule pass.
-pub(super) type RuleObservation = (GameplayContext, [Option<ObservedOpponent>; 8], Option<Opponent>);
-/// The configured reflector mode, its context and the best incoming projectile threat.
-pub(super) type ReflectObservation =
-    (game_and_watch::Config, game_and_watch::Context, Option<game_and_watch::Threat>);
-pub(super) type CounterObservation =
-    (counter_policy::Config, counter_policy::Context, Option<counter_policy::Threat>);
-
 /// Collects every native fact the policies need, in the order the native reads
 /// must happen. No `STATE` lock is held across a native read.
 pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedFacts {
     let CaptureContext { reads, object, object_id, own, .. } = *capture;
-    let DerivedTechFacts { assessment, clatter, .. } = capture.tech_obs.derived;
+    let TechObservation { assessment, clatter, .. } = capture.tech_obs;
     let scope = capture.flags.scope;
     // Read native data outside STATE's mutex to avoid re-entrant deadlocks.
     // One bounded roster pass, only while custom rules are enabled. Follow the
@@ -112,7 +71,7 @@ pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedF
             capture.policy.analysis_settings.defense_envelope(capture.fighter_kind),
         );
     }
-    let shield_threat = ledge.guard_assessment.imminent(capture.own.configured.sequence_input_delay);
+    let shield_threat = ledge.guard_assessment.imminent(capture.own.sequence_input_delay);
     if let Some((context, _, _)) = rule_observation.as_mut() {
         context.shield_threat = shield_threat;
     }
@@ -171,7 +130,6 @@ fn airborne_reaction_remaining(capture: &CaptureContext) -> Option<f32> {
     let pose = capture.own.native;
     capture
         .tech_obs
-        .native
         .reaction_remaining
         .filter(|_| native_states::airborne_damage(pose.status, pose.situation))
 }
@@ -196,7 +154,7 @@ pub(super) unsafe fn collect_spacing(
     let recovery_remaining = airborne_reaction_remaining(capture);
     let recovering = airborne_damage_input(pose.status, pose.situation, recovery_remaining);
     let available = !pose.stopped
-        && !capture.tech_obs.derived.clatter
+        && !capture.tech_obs.clatter
         && !capture.reads.capture_link(capture.object)
         && auto_spacing::input_available(
             capture.fighter_kind,
@@ -215,7 +173,7 @@ pub(super) unsafe fn collect_spacing(
     let ground_transition = |term| ground_ready && game::transition_enabled(capture.object, term);
     let mut context = GameplayContext {
         held: true,
-        shield_threat: !airborne && ground_threat.imminent(capture.own.configured.sequence_input_delay),
+        shield_threat: !airborne && ground_threat.imminent(capture.own.sequence_input_delay),
         reaction_remaining: recovery_remaining,
         air_physics: if available && airborne {
             capture.reads.air_physics(capture.object, false)
@@ -255,7 +213,7 @@ pub(super) unsafe fn collect_spacing(
         capture.reads,
         capture.object,
         capture.object_id,
-        4. + capture.own.configured.sequence_input_delay,
+        4. + capture.own.sequence_input_delay,
         spacing_config.engagement_range,
         spacing_config.engagement_height,
         source,
@@ -287,7 +245,7 @@ pub(super) unsafe fn collect_rule_observation(capture: &CaptureContext) -> Optio
     let CaptureContext { reads, object, object_id, own, .. } = *capture;
     let policy = &capture.policy;
     let scope = capture.flags.scope;
-    let DerivedTechFacts { clatter, assessment, .. } = capture.tech_obs.derived;
+    let TechObservation { clatter, assessment, .. } = capture.tech_obs;
     let available = !own.native.stopped && !clatter;
     let grounded = assessment.situation == situation::GROUND;
     let ground_action = available && grounded && !capture.flags.capture_link;
@@ -413,7 +371,7 @@ unsafe fn collect_oos_readiness(
 ) -> ShieldReadiness {
     let object = capture.object;
     let policy = &capture.policy;
-    let assessment = capture.tech_obs.derived.assessment;
+    let assessment = capture.tech_obs.assessment;
     let grab_status = capture.shield_action_status();
     let shield_recovered = policy.self_shielded && grab_status != assessment.status;
     if !policy.oos_enabled
@@ -444,21 +402,6 @@ unsafe fn collect_oos_readiness(
     ShieldReadiness { no_target: !has_target, can_grab, can_jump, can_up_special }
 }
 
-/// Own-fighter and opponent facts for the ledge, trump and defensive-guard policies.
-#[derive(Clone, Copy)]
-pub(super) struct LedgeFacts {
-    /// Optional copied context for ledge/trump/ground rules.
-    pub(super) observation: Option<LedgeObservation>,
-    /// Whether native guard input is available for a ledge response.
-    pub(super) guard_ready: bool,
-    /// Whether an incoming threat requires defensive guard.
-    pub(super) guard_threat: bool,
-    pub(super) guard_assessment: autopilot_guard::IncomingAssessment,
-    pub(super) guard_context: Option<GameplayContext>,
-}
-/// Own context, the ledge opponent and the trump edge.
-pub(super) type LedgeObservation = (GameplayContext, Option<Opponent>, Option<[f32; 2]>);
-
 // Observation stage: build ordinary Rust values from read-only game calls.
 // Startup/cancel/hit-status queries describe the real game; they do not
 // make an input legal. The core uses these values to decide what to request.
@@ -470,7 +413,7 @@ pub(super) type LedgeObservation = (GameplayContext, Option<Opponent>, Option<[f
 pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
     let needs = &capture.needs;
     let pose = &capture.own.native;
-    let assessment = &capture.tech_obs.derived.assessment;
+    let assessment = &capture.tech_obs.assessment;
     let mut guard_threat = false;
     let mut guard_assessment = autopilot_guard::IncomingAssessment::Clear;
     let mut guard_ready = false;
@@ -506,7 +449,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                 && !needs.file_ledge_timeline
                 && assessment.situation == situation::GROUND
                 && !native_states::fighter_sequence_interrupted(capture.fighter_kind, assessment.status)
-                && !capture.tech_obs.derived.clatter;
+                && !capture.tech_obs.clatter;
             if guard_armed {
                 // CONT_GUARD_ON, verified in pinned skyline-smash lua_const.rs.
                 // Existing guard/shieldstun can retain ZR even during hitstop.
@@ -525,7 +468,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                     velocity,
                     capture.policy.analysis_settings.defense_envelope(capture.fighter_kind),
                 );
-                guard_threat = guard_assessment.imminent(capture.own.configured.sequence_input_delay);
+                guard_threat = guard_assessment.imminent(capture.own.sequence_input_delay);
             }
             // File actions are literal inputs; do not query move startup/readiness.
             let context = GameplayContext {
@@ -551,7 +494,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
             // opponent roster or Y acquisition range. Query native rays outside STATE.
             let edge = if needs.find_trump_edge
                 && turbo_movement_allowed(context.status, context.situation, pose.stopped)
-                && !capture.tech_obs.derived.clatter
+                && !capture.tech_obs.clatter
             {
                 let budget = game::queries::OptionalProbeLease::acquire();
                 let edge = nearest_floor_edge(position, context.facing, |probe| {
@@ -577,34 +520,19 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
 }
 
 /// Kirby follow-up contexts and the attacker direction used by SDI/DI.
-/// Copied target and movement facts for combat and launch policies.
-#[derive(Clone, Copy)]
-pub(super) struct CombatFacts {
-    /// Native-compatible Kirby trip target context.
-    pub(super) trip_context: kirby::TripContext,
-    /// Native-compatible fair follow-up context.
-    pub(super) fair_context: kirby::FairContext,
-    /// Whether a fair follow-up request is pending.
-    pub(super) fair_pending: bool,
-    /// Whether a fair hit window is currently active.
-    pub(super) fair_hit_window: bool,
-    /// Signed attacker direction used for outward DI.
-    pub(super) outward: f32,
-}
-
 /// Builds copied combat-target and attack-threat facts from the pass.
 /// # Safety
 /// Native object references in the pass must remain valid during this synchronous collection.
 pub(super) unsafe fn collect_combat(capture: &CaptureContext) -> CombatFacts {
     let pose = &capture.own.native;
-    let assessment = &capture.tech_obs.derived.assessment;
-    let (trip_targets, outward) = if capture.flags.trip_watch || capture.own.derived.damage_stop {
+    let assessment = &capture.tech_obs.assessment;
+    let (trip_targets, outward) = if capture.flags.trip_watch || capture.own.damage_stop {
         combat_targets(
             capture.reads,
             capture.object,
             capture.object_id,
             capture.flags.trip_watch,
-            capture.own.derived.damage_stop,
+            capture.own.damage_stop,
         )
     } else {
         (Default::default(), 0.0)
@@ -639,34 +567,25 @@ pub(super) unsafe fn collect_combat(capture: &CaptureContext) -> CombatFacts {
 }
 
 /// Opponent side and platform safety for the automatic posture assists.
-/// Captures the selected facing target and platform safety result.
-#[derive(Clone, Copy)]
-pub(super) struct PostureFacts {
-    /// Opponent-relative target side, if an opponent was observed.
-    pub(super) target: Option<f32>,
-    /// Whether the proposed posture movement is safe on the current floor.
-    pub(super) floor_safe: bool,
-}
-
 /// Collects posture, floor-safety, and manual movement observations.
 /// # Safety
 /// The pass must contain current validated native object references.
 pub(super) unsafe fn collect_posture(capture: &CaptureContext) -> PostureFacts {
-    let assessment = &capture.tech_obs.derived.assessment;
+    let assessment = &capture.tech_obs.assessment;
     // Capture the target before the first eligible tilt input reaches the mapper.
     let observe_posture_target = (capture.policy.posture_modes.0
         || capture.policy.posture_modes.1 && assessment.situation == situation::GROUND)
         && posture::Posture::needs_configured_target(
             assessment.status,
             assessment.situation,
-            capture.own.native.stopped || capture.tech_obs.derived.clatter,
+            capture.own.native.stopped || capture.tech_obs.clatter,
         );
     let posture_opponent = if observe_posture_target {
         observations::posture_opponent(
             capture.reads,
             capture.object,
             capture.object_id,
-            capture.own.configured.sequence_input_delay,
+            capture.own.sequence_input_delay,
         )
     } else {
         None
@@ -693,7 +612,7 @@ pub(super) unsafe fn collect_spot_dodge(
     capture: &CaptureContext,
 ) -> Option<([f32; 2], spot_dodge::Context, spot_dodge::GrabTargets)> {
     let pose = &capture.own.native;
-    let assessment = &capture.tech_obs.derived.assessment;
+    let assessment = &capture.tech_obs.assessment;
     // A confirmed zero-stun frame can accept escape before GUARD_DAMAGE ends.
     let action_status = capture.shield_action_status();
     // Observe pending ground dodges through hitstop without acquiring another request.
@@ -729,7 +648,7 @@ pub(super) unsafe fn collect_spot_dodge(
                 frame: pose.motion_frame,
                 rate: pose.motion_rate,
                 stopped: pose.stopped,
-                can_spot_dodge: incoming && !capture.tech_obs.derived.clatter && !pose.stopped && {
+                can_spot_dodge: incoming && !capture.tech_obs.clatter && !pose.stopped && {
                     let escape = game::transition_enabled(capture.object, transition_terms::CONT_ESCAPE);
                     spot_dodge::native_ready(action_status, escape)
                 },
@@ -743,54 +662,39 @@ pub(super) unsafe fn collect_spot_dodge(
     }
 }
 
-/// Copied launch and environment inputs for damage survival policies.
-#[derive(Clone, Copy)]
-pub(super) struct DamageFacts {
-    /// SDI context derived from the current damage-stop observation.
-    pub(super) sdi_context: SdiContext,
-    /// Optional DI context for the current launch.
-    pub(super) di_context: Option<auto_di::Context>,
-    /// Cached blast-zone bounds used for trajectory analysis.
-    pub(super) geometry: Option<damage::GeometryCache>,
-    /// Copied position and blast bounds for SDI safety.
-    pub(super) safety: Option<damage::SafetyContext>,
-    /// Optional predicted launch trajectory.
-    pub(super) trajectory: Option<auto_di::Trajectory>,
-}
-
 /// Collects copied damage-stop, launch, and survival geometry facts.
 /// # Safety
 /// `capture` must refer to the current validated fighter observation.
 pub(super) unsafe fn collect_damage(capture: &CaptureContext, outward: f32) -> DamageFacts {
     let sdi_context = SdiContext {
         object: capture.object_id,
-        damage_stop: capture.own.derived.damage_stop,
-        damage_percent: if capture.own.derived.damage_stop {
+        damage_stop: capture.own.damage_stop,
+        damage_percent: if capture.own.damage_stop {
             game::damage_percent(capture.object, 0)
         } else {
             0.0
         },
-        input_delay: capture.own.configured.sequence_input_delay,
-        remaining: if capture.own.derived.damage_stop { game::hitstop_remaining(capture.object) } else { 0 },
+        input_delay: capture.own.sequence_input_delay,
+        remaining: if capture.own.damage_stop { game::hitstop_remaining(capture.object) } else { 0 },
         outward,
     };
     // Read reserved launch velocity only for the damage victim during hitstop.
     // Pinned FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X/Y.
     let launch_window = kirby_assist_core::shared::survival::launch_di_window(sdi_context.input_delay);
     let di_context = (capture.config.auto_di.enabled
-        && capture.own.derived.damage_stop
+        && capture.own.damage_stop
         && launch_window.is_some_and(|window| sdi_context.remaining <= window)
         && (native_states::status::DAMAGE_FLY..=native_states::status::DAMAGE_FALL)
             .contains(&capture.own.native.status))
     .then(|| auto_di::Context {
         object: capture.object_id,
-        damage_stop: capture.own.derived.damage_stop,
+        damage_stop: capture.own.damage_stop,
         remaining: sdi_context.remaining,
         launch: capture.reads.damage_launch(capture.object),
         outward,
     });
     let sdi_enabled = capture.config.auto_sdi
-        && capture.own.derived.damage_stop
+        && capture.own.damage_stop
         && launch_window.is_some_and(|window| sdi_context.remaining > window)
         && (0.0..=60.0).contains(&sdi_context.damage_percent);
     let (damage_geometry, damage_safety, damage_trajectory) = if di_context.is_some() || sdi_enabled {
@@ -822,7 +726,7 @@ unsafe fn collect_oos_context(
     guard_threat: bool,
 ) -> Option<out_of_shield::Context> {
     let pose = &capture.own.native;
-    let assessment = &capture.tech_obs.derived.assessment;
+    let assessment = &capture.tech_obs.assessment;
     let guarding = shielding(assessment.status);
     ((capture.policy.oos_enabled && (capture.flags.scope.acquire || guarding))
         || capture.policy.oos_target.is_some())
@@ -856,7 +760,7 @@ pub(super) unsafe fn collect_reflect(capture: &CaptureContext) -> Option<Reflect
     let configured = capture.policy.reflect_config;
     let allowed = capture.policy.reflect_allowed
         && !capture.policy.automatic_suspended
-        && !capture.tech_obs.derived.clatter;
+        && !capture.tech_obs.clatter;
     reflect::observe(
         capture.reads,
         capture.object,
@@ -901,7 +805,7 @@ pub(super) unsafe fn collect_counter_aim(capture: &CaptureContext) -> Option<f32
     {
         return None;
     }
-    let delay = capture.own.configured.sequence_input_delay;
+    let delay = capture.own.sequence_input_delay;
     let speed = |actor| {
         if delay == 0. || capture.reads.is_stop(actor) {
             0.
@@ -921,7 +825,7 @@ unsafe fn collect_counter(
     poses: &mut counter::AttackerPoses,
 ) -> Option<CounterObservation> {
     let configured = capture.policy.counter_config;
-    let allowed = capture.policy.counter_allowed && !capture.tech_obs.derived.clatter;
+    let allowed = capture.policy.counter_allowed && !capture.tech_obs.clatter;
     counter::observe_tracked(
         capture.reads,
         capture.object,

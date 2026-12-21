@@ -59,22 +59,16 @@ pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
 /// Reset runtime policy while retaining session identity, observation sequence,
 /// and the settings menu's presentation/selection state.
 pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
-    let mut session = state.session_route.session;
-    session.update(false);
+    state.session_route.session.update(false);
+    // Fence in-flight work even if the next session reuses the same object ID.
     let sequence = state.session_route.observation_sequence.wrapping_add(1);
-    let settings_menu = state.presentation.settings_menu.take();
-    let menu_fighter_kind =
-        retain_battle_presentation.then_some(state.presentation.menu_fighter_kind).flatten();
-    let menu_battle_active = retain_battle_presentation && state.presentation.menu_battle_active;
-    // Reset every policy, latch, handoff, pending input and discovered route.
-    // Preserve monotonic fences so an in-flight old observation cannot publish
-    // into a later enabled session with a coincidentally reused object ID.
     state.reset_reusing_reactions();
-    state.session_route.session = session;
     state.session_route.observation_sequence = sequence;
-    state.presentation.settings_menu = settings_menu;
-    state.presentation.menu_fighter_kind = menu_fighter_kind;
-    state.presentation.menu_battle_active = menu_battle_active;
+    state.presentation.menu_intro_object = None;
+    if !retain_battle_presentation {
+        state.presentation.menu_fighter_kind = None;
+        state.presentation.menu_battle_active = false;
+    }
     if let Some(menu) = state.presentation.settings_menu.as_mut() {
         if retain_battle_presentation {
             menu.invalidate();

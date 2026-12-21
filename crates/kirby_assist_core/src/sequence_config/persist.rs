@@ -121,72 +121,35 @@ pub fn update(
     sequence: Sequence,
     allow_new: bool,
 ) -> Result<String, String> {
-    validate_recipe(choice, &sequence)?;
-    let catalog = Catalog::parse(source)?;
-    let existing =
-        catalog.entries().iter().find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice);
-    if existing.is_none() && !allow_new {
-        return Err("This section was removed from sequences.txt; reload before saving".into());
-    }
-    if existing.is_some_and(|entry| entry.sequence == sequence) {
-        validate_catalog(&catalog)?;
-        return Ok(source.to_owned());
-    }
-    let fighter = existing
-        .or_else(|| catalog.entries().iter().find(|e| e.fighter_kind == kind))
-        .map(|e| e.fighter.clone())
-        .or_else(|| FighterProfiles::default().profile(kind).map(|p| words_id(p.name)))
-        .ok_or("Unknown fighter; cannot safely choose a header")?;
-    // Only the small owned fighter identity is needed while rewriting. Release
-    // the full input catalog before parsing/validating the output catalog.
-    drop(catalog);
-    let properties = recipe_properties(kind, slot, &sequence)?
-        .into_iter()
-        .map(|(key, value)| format!("{key} = {value}\n"))
-        .collect::<String>();
-    let mut output = String::with_capacity(source.len() + properties.len());
-    let mut inside = false;
-    let mut replaced = false;
-    for line in source.split_inclusive('\n') {
-        let clean = super::parser::strip_comment(line);
-        if clean.starts_with('[') && clean.ends_with(']') {
-            inside = matches_section(clean, &fighter, slot, choice);
-            output.push_str(line);
-            if inside {
-                if !line.ends_with('\n') {
-                    output.push('\n');
-                }
+    update_named(source, kind, slot, choice, sequence, allow_new, None)
+}
+
+/// Walk the text once. Only selected headers get new properties, and
+/// untouched lines (including comments and line endings) pass through verbatim.
+fn rewrite_sections(
+    source: &str,
+    mut replacement: impl FnMut(&str) -> Option<String>,
+    remove_key: impl Fn(&str) -> bool,
+) -> (String, bool) {
+    let mut output = String::with_capacity(source.len());
+    let mut selected = false;
+    let mut found = false;
+    for raw in source.split_inclusive('\n') {
+        let line = parser::strip_comment(raw);
+        if line.starts_with('[') && line.ends_with(']') {
+            output.push_str(raw);
+            let properties = replacement(line);
+            selected = properties.is_some();
+            if let Some(properties) = properties {
+                found = true;
+                if !raw.ends_with('\n') { output.push('\n'); }
                 output.push_str(&properties);
-                replaced = true;
             }
-            continue;
+        } else if !selected || !line.split_once('=').is_some_and(|(key, _)| remove_key(key.trim())) {
+            output.push_str(raw);
         }
-        if inside
-            && clean.split_once('=').is_some_and(|(key, _)| {
-                let key = key.trim().to_ascii_lowercase();
-                key == "tilt_turn" || super::parser::playback_key(&key).is_some()
-            })
-        {
-            continue;
-        }
-        output.push_str(line);
     }
-    if !replaced {
-        if !allow_new {
-            return Err("Could not locate original section".into());
-        }
-        output.push_str(&format!(
-            "\n[{fighter}.{}.{}]\n{properties}name = Custom (saved)\ndefault = false\n",
-            slot_name(slot),
-            choice
-        ));
-    }
-    // Reject invalid values, oversized catalogs and expanded-menu overflow.
-    let parsed = Catalog::parse(&output)?;
-    validate_catalog(&parsed)?;
-    verify_recipe(&parsed, kind, slot, choice, &sequence)?;
-    drop(parsed);
-    super::layout::for_save(source, output)
+    (output, found)
 }
 
 pub(super) fn validate_recipe(choice: &str, sequence: &Sequence) -> Result<(), String> {
@@ -211,16 +174,7 @@ pub(super) fn verify_recipe(
     sequence: &Sequence,
 ) -> Result<(), String> {
     let saved = parsed.find(kind, slot, choice).ok_or("Saved recipe not found after validation")?;
-    if saved.mode != sequence.mode
-        || saved.builtin != sequence.builtin
-        || saved.ground_only != sequence.ground_only
-        || saved.reaction != sequence.reaction
-        || saved.while_held != sequence.while_held
-        || saved.actions() != sequence.actions()
-        || saved.start_delay != sequence.start_delay
-        || saved.timeout != sequence.timeout
-        || saved.spatial_timeout != sequence.spatial_timeout
-    {
+    if saved.with_actions(saved.actions()) != sequence.with_actions(sequence.actions()) {
         return Err("Saved recipe did not round-trip exactly".into());
     }
     Ok(())
@@ -318,28 +272,10 @@ pub(super) fn default_choices<'a>(
 pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> Result<String, String> {
     let catalog = Catalog::parse(source)?;
     let row = default_choices(&catalog, kind, slot, choice)?;
-    let fighter = &row[0].fighter;
-    let mut output = String::with_capacity(source.len() + 64);
-    let mut selected_row = false;
-    for line in source.split_inclusive('\n') {
-        let clean = super::parser::strip_comment(line);
-        if clean.starts_with('[') && clean.ends_with(']') {
-            selected_row = row.iter().any(|e| matches_section(clean, fighter, slot, &e.choice));
-            output.push_str(line);
-            if selected_row {
-                if !line.ends_with('\n') {
-                    output.push('\n');
-                }
-                output.push_str(if matches_section(clean, fighter, slot, choice) {
-                    "default = true\n"
-                } else {
-                    "default = false\n"
-                });
-            }
-        } else if !(selected_row && clean.split_once('=').is_some_and(|(k, _)| words_id(k) == "default")) {
-            output.push_str(line);
-        }
-    }
+    let (output, _) = rewrite_sections(source, |header| {
+        let id = section_choice(header, &row[0].fighter, slot)?;
+        row.iter().any(|entry| entry.choice == id).then(|| format!("default = {}\n", id == choice))
+    }, |key| words_id(key) == "default");
     // The row borrows source entries. Release both before the second complete
     // parse, so default saves use the same bounded peak as ordinary saves.
     drop(row);
@@ -348,14 +284,15 @@ pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> R
     super::layout::for_save(source, output)
 }
 
-/// Persist an explicit selected binding without enabling any other row.
-fn matches_section(clean: &str, fighter: &str, slot: PresetSlot, choice: &str) -> bool {
-    if !clean.starts_with('[') || !clean.ends_with(']') {
-        return false;
+fn section_choice(header: &str, fighter: &str, slot: PresetSlot) -> Option<String> {
+    let mut parts = header.strip_prefix('[')?.strip_suffix(']')?.split('.');
+    if words_id(parts.next()?) != fighter || parse_slot(&words_id(parts.next()?)) != Some(slot) {
+        return None;
     }
-    let parts = clean[1..clean.len() - 1].split('.').map(words_id).collect::<Vec<_>>();
-    parts.len() == 3 && parts[0] == fighter && parse_slot(&parts[1]) == Some(slot) && parts[2] == choice
+    let choice = words_id(parts.next()?);
+    parts.next().is_none().then_some(choice)
 }
+
 /// Parses and validates replacement text without publishing runtime menus.
 ///
 /// This checks all recipes against default fighter profiles. It
@@ -386,47 +323,63 @@ pub fn update_named(
     allow_new: bool,
     name: Option<&str>,
 ) -> Result<String, String> {
-    let updated = update(source, kind, slot, choice, sequence, allow_new)?;
-    let Some(name) = name else {
-        return Ok(updated);
+    validate_recipe(choice, &sequence)?;
+    let catalog = Catalog::parse(source)?;
+    let existing = catalog.entry(kind, slot, choice);
+    if existing.is_none() && !allow_new {
+        return Err("This section was removed from sequences.txt; reload before saving".into());
+    }
+    let rename = if let Some(name) = name {
+        let error = "Name must be 1–64 bytes without quotes, # or control characters";
+        let name = parser::validate_name(name.trim()).map_err(|_| error)?;
+        if name.contains(['#', '"']) { return Err(error.into()); }
+        let current = existing.map(|entry| entry.name.clone().unwrap_or_else(|| choice.replace('_', " ")));
+        (current.as_deref() != Some(name)).then_some(name)
+    } else {
+        None
     };
-    let name = super::parser::validate_name(name.trim())
-        .map_err(|_| "Name must be 1–64 bytes without quotes, # or control characters")?;
-    if name.contains(['#', '"']) {
-        return Err("Name must be 1–64 bytes without quotes, # or control characters".into());
+    let replace_actions = existing.is_none_or(|entry| entry.sequence != sequence);
+    if !replace_actions && rename.is_none() {
+        validate_catalog(&catalog)?;
+        return Ok(source.to_owned());
     }
-    let catalog = Catalog::parse(&updated)?;
-    let entry = catalog
-        .entries()
-        .iter()
-        .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
-        .ok_or("Cannot find renamed recipe")?;
-    let current_name = entry.name.clone().unwrap_or_else(|| entry.choice.replace('_', " "));
-    if current_name == name {
-        return Ok(updated);
+    let fighter = existing.or_else(|| catalog.entries().iter().find(|entry| entry.fighter_kind == kind))
+        .map(|entry| entry.fighter.clone())
+        .or_else(|| FighterProfiles::default().profile(kind).map(|profile| words_id(profile.name)))
+        .ok_or("Unknown fighter; cannot safely choose a header")?;
+    drop(catalog);
+
+    use std::fmt::Write;
+    let mut properties = String::new();
+    if let Some(name) = rename {
+        writeln!(properties, "name = {name}").unwrap();
     }
-    let mut inside = false;
-    let mut output = String::with_capacity(updated.len() + name.len() + 8);
-    for line in updated.split_inclusive('\n') {
-        let clean = super::parser::strip_comment(line);
-        if clean.starts_with('[') && clean.ends_with(']') {
-            inside = matches_section(clean, &entry.fighter, slot, choice);
-            output.push_str(line);
-            if inside {
-                output.push_str(&format!("name = {name}\n"));
-            }
-        } else if !(inside
-            && clean.split_once('=').is_some_and(|(k, _)| {
-                matches!(k.trim().to_ascii_lowercase().as_str(), "name" | "label")
-            }))
-        {
-            output.push_str(line);
+    if replace_actions {
+        for (key, value) in recipe_properties(kind, slot, &sequence)? {
+            writeln!(properties, "{key} = {value}").unwrap();
         }
     }
-    drop(catalog);
-    validate_output(&output)?;
+    let (mut output, found) = rewrite_sections(source, |header| {
+        (section_choice(header, &fighter, slot).as_deref() == Some(choice)).then(|| properties.clone())
+    }, |key| {
+        let key = key.to_ascii_lowercase();
+        rename.is_some() && matches!(key.as_str(), "name" | "label")
+            || replace_actions && (key == "tilt_turn" || parser::playback_key(&key).is_some())
+    });
+    if !found {
+        if !allow_new { return Err("Could not locate original section".into()); }
+        writeln!(output, "\n[{fighter}.{}.{choice}]", slot_name(slot)).unwrap();
+        output.push_str(&properties);
+        if rename.is_none() { output.push_str("name = Custom (saved)\n"); }
+        output.push_str("default = false\n");
+    }
+    let parsed = Catalog::parse(&output)?;
+    validate_catalog(&parsed)?;
+    verify_recipe(&parsed, kind, slot, choice, &sequence)?;
+    drop(parsed);
     super::layout::for_save(source, output)
 }
+
 pub fn delete(
     source: &str,
     kind: i32,
@@ -435,9 +388,7 @@ pub fn delete(
     allow_missing: bool,
 ) -> Result<String, String> {
     let catalog = Catalog::parse(source)?;
-    let Some(entry) =
-        catalog.entries().iter().find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
-    else {
+    let Some(entry) = catalog.entry(kind, slot, choice) else {
         if allow_missing {
             validate_catalog(&catalog)?;
             return Ok(source.into());
@@ -449,7 +400,7 @@ pub fn delete(
     for line in source.split_inclusive('\n') {
         let clean = super::parser::strip_comment(line);
         if clean.starts_with('[') && clean.ends_with(']') {
-            inside = matches_section(clean, &entry.fighter, slot, choice);
+            inside = section_choice(clean, &entry.fighter, slot).as_deref() == Some(choice);
         }
         if !inside || clean.is_empty() {
             output.push_str(line);

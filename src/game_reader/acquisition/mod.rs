@@ -107,12 +107,15 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     else {
         return;
     };
-    if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.native.status) {
+    let cancel_if_current = || {
         if let Ok(mut state) = STATE.try_lock() {
             if publication.accepts_at(&state, observation_sequence) {
                 state.cancel();
             }
         }
+    };
+    if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.native.status) {
+        cancel_if_current();
         return;
     }
     let tech_obs = observe_tech_state(
@@ -139,16 +142,12 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     };
     let collected = collect_observations(&capture);
     if !game::complete() {
-        if let Ok(mut state) = STATE.try_lock() {
-            if publication.accepts_at(&state, observation_sequence) {
-                state.cancel();
-            }
-        }
+        cancel_if_current();
         return;
     }
     let incoming = collected.ledge.guard_assessment;
     let guard_clock_source = incoming.source()
-        .filter(|id| incoming.imminent(capture.own.configured.sequence_input_delay)
+        .filter(|id| incoming.imminent(capture.own.sequence_input_delay)
             && id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER)
         .or(capture.policy.guard_clock_source);
     let known_statuses = reads.known_statuses();
@@ -166,7 +165,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     if current != baseline {
         return;
     }
-    let snapshot = decisions::EvaluationContext {
+    let snapshot = decisions::BattleSnapshot {
         config: capture.config,
         object_id: capture.object_id,
         fighter_kind: capture.fighter_kind,
@@ -177,17 +176,13 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         known_statuses,
         grab_clock_opponent,
         guard_clock,
-    };
-    let completed = Instant::now();
-    let snapshot = decisions::BattleSnapshot {
         provenance: decisions::SnapshotProvenance {
             id: baseline.id,
             baseline_captured: baseline.captured,
-            completed,
+            completed: Instant::now(),
             input_tick: tick,
             observation_sequence,
         },
-        context: snapshot,
         facts: collected,
     };
     let _snapshot_only = game::queries::SnapshotOnlyLease::acquire();
@@ -196,61 +191,9 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     }
 }
 
-/// Values returned by native clatter/control/work queries, before policy interpretation.
-#[derive(Clone, Copy)]
-pub(super) struct NativeTechFacts {
-    pub(super) clatter_remaining: f32,
-    pub(super) native_guard: bool,
-    pub(super) reaction_remaining: Option<f32>,
-}
+use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
 
-#[derive(Clone, Copy)]
-pub(super) struct TechConfig {
-    pub(super) auto_tech_enabled: bool,
-}
-
-/// Collision assessment combines native eligibility with program forecasts.
-#[derive(Clone, Copy)]
-pub(super) struct DerivedTechFacts {
-    pub(super) assessment: tech::TechAssessment,
-    pub(super) clatter: bool,
-    pub(super) tech: bool,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct TechObservation {
-    pub(super) native: NativeTechFacts,
-    pub(super) configured: TechConfig,
-    pub(super) derived: DerivedTechFacts,
-}
-
-pub(super) use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct ObservationConfig {
-    pub(super) sequence_input_delay: f32,
-}
-
-/// Policy-gated classification, not the raw StopModule damage-stop result.
-#[derive(Clone, Copy, Default)]
-pub(super) struct DerivedFighterState {
-    pub(super) damage_stop: bool,
-}
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct NativeObservationBasics {
-    pub(super) native: NativeFighterPose,
-    pub(super) configured: ObservationConfig,
-    pub(super) derived: DerivedFighterState,
-}
-
-impl NativeObservationBasics {
-    pub(super) fn gameplay_context(&self) -> GameplayContext {
-        self.native.gameplay_context(self.configured.sequence_input_delay)
-    }
-}
-
-pub(super) unsafe fn observe_native_basics(
+unsafe fn observe_native_basics(
     reads: &frame::FrameReads,
     object: *mut game::Object,
     config: &Config,
@@ -278,12 +221,12 @@ pub(super) unsafe fn observe_native_basics(
         && game::is_damage_stop(object);
     NativeObservationBasics {
         native,
-        configured: ObservationConfig { sequence_input_delay: f32::from(config.sequence_input_delay_frames) },
-        derived: DerivedFighterState { damage_stop },
+        sequence_input_delay: f32::from(config.sequence_input_delay_frames),
+        damage_stop,
     }
 }
 /// Observes native auto-tech eligibility and clatter state.
-pub(super) unsafe fn observe_tech_state(
+unsafe fn observe_tech_state(
     reads: &frame::FrameReads,
     object: *mut game::Object,
     stopped: bool,
@@ -296,13 +239,13 @@ pub(super) unsafe fn observe_tech_state(
     // keep remembered cooldowns/plans while withholding new mash/tech requests.
     let clatter_remaining = game::clatter_time(object, 0);
     let clatter = clatter_remaining.is_finite() && clatter_remaining > 0.0;
+    let input_delay = f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES);
     let assessment = assess_tech(
         reads,
         object,
         auto_tech_enabled,
-        (config.lookahead + f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES))
-            .min(120.0),
-        f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES),
+        (config.lookahead + input_delay).min(120.0),
+        input_delay,
         stopped,
         tuning.tech_body(),
         floor_history,
@@ -310,8 +253,7 @@ pub(super) unsafe fn observe_tech_state(
     let tech = !clatter && assessment.contact_in.is_some();
     let (native_guard, reaction_remaining) = tech::input_feedback(object, assessment.status);
     TechObservation {
-        native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining },
-        configured: TechConfig { auto_tech_enabled },
-        derived: DerivedTechFacts { assessment, clatter, tech },
+        assessment, clatter_remaining, native_guard, reaction_remaining,
+        clatter, tech, auto_tech_enabled,
     }
 }

@@ -1,8 +1,8 @@
 //! Snapshot-only evaluation for the acquisition transaction. Capture completes
 //! before this module runs; it consumes copied facts, never native accessors.
 use super::{
-    AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts, LedgeFacts, NativeObservationBasics,
-    NativeTechFacts, ObservationPolicySnapshot, ObservationPublication, TechObservation,
+    AutomaticFlags, CapturedFacts, LedgeFacts, NativeObservationBasics,
+    ObservationPolicySnapshot, ObservationPublication, TechObservation,
 };
 use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
@@ -17,7 +17,9 @@ use kirby_assist_core::shared::timing::{AnimationClock, AnimationSample};
 use std::time::Instant;
 
 #[derive(Clone, Copy)]
-pub(super) struct EvaluationContext<'a> {
+pub(super) struct BattleSnapshot<'a> {
+    pub(super) provenance: SnapshotProvenance,
+    pub(super) facts: CapturedFacts,
     pub(super) config: &'a Config,
     pub(super) object_id: u32,
     pub(super) fighter_kind: i32,
@@ -39,64 +41,36 @@ pub(super) struct SnapshotProvenance {
     pub(super) observation_sequence: u64,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct BattleSnapshot<'a> {
-    pub(super) provenance: SnapshotProvenance,
-    pub(super) context: EvaluationContext<'a>,
-    pub(super) facts: CapturedFacts,
-}
-
-pub(super) fn evaluate(
-    state: &mut State,
-    snapshot: &BattleSnapshot,
-    publication: &ObservationPublication,
-    observation_sequence: u64,
-    now: Instant,
-) {
-    if snapshot.provenance.id != publication.snapshot
-        || snapshot.provenance.id.local != snapshot.context.object_id
-        || snapshot.provenance.input_tick != publication.tick
-        || snapshot.provenance.observation_sequence != observation_sequence
-        || snapshot.provenance.completed < snapshot.provenance.baseline_captured
-        || now.checked_duration_since(snapshot.provenance.baseline_captured)
-            .is_none_or(|age| age > kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME)
-        || snapshot.provenance.completed > now
-    {
-        return;
-    }
-    publish_observation(state, &snapshot.context, &snapshot.facts, publication, observation_sequence, now);
-}
-
-pub(super) fn sample_spacing(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
+pub(super) fn sample_spacing(state: &mut State, snapshot: &BattleSnapshot, tick: i64) {
     // Only this snapshot's guard decision may suppress a spacing report.
-    let held = context_snapshot.policy.spacing_allowed
+    let held = snapshot.policy.spacing_allowed
         && state.spacing_allowed()
         && !state.survival.autopilot_guarding;
-    if let Some((config, context, target)) = observations.spacing_observation.filter(|_| held) {
+    if let Some((config, context, target)) = snapshot.facts.spacing_observation.filter(|_| held) {
         state.combat.spacing.evaluate(tick, config, context, target);
     } else {
-        state.suspend_spacing(context_snapshot.policy.spacing_held);
+        state.suspend_spacing(snapshot.policy.spacing_held);
     }
 }
 
-pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    if context_snapshot.policy.counter_held
+pub(super) fn sample_counter(state: &mut State, snapshot: &BattleSnapshot) {
+    if snapshot.policy.counter_held
         && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge)
     {
         state.combat.counter.clear_output();
         return;
     }
-    for pose in observations.counter_attacker_poses.into_iter().flatten() {
+    for pose in snapshot.facts.counter_attacker_poses.into_iter().flatten() {
         state.combat.counter.policy_mut().observe_attacker_pose(pose);
     }
-    let allowed = context_snapshot.policy.counter_held
-        && context_snapshot.allows_response(state, Owner::Counter);
-    if let Some((config, context, threat)) = observations.counter_observation {
+    let allowed = snapshot.policy.counter_held
+        && snapshot.allows_response(state, Owner::Counter);
+    if let Some((config, context, threat)) = snapshot.facts.counter_observation {
         state.combat.counter.evaluate(|counter| {
             let output = counter.sample(allowed, Some(config), context, threat);
-            let aim = observations.counter_aim_direction.map_or(ControllerOutput::NONE, |direction| {
+            let aim = snapshot.facts.counter_aim_direction.map_or(ControllerOutput::NONE, |direction| {
                 kirby_assist_core::fighters::lucina::aim_confirmed(
-                    context_snapshot.fighter_kind,
+                    snapshot.fighter_kind,
                     context.animation.status,
                     context.animation.kind,
                     counter.confirmed_target().is_some(),
@@ -112,7 +86,7 @@ pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationCon
     } else {
         state.combat.counter.cancel();
     }
-    let reserved = context_snapshot.policy.counter_held
+    let reserved = snapshot.policy.counter_held
         && (state.combat.counter.policy().active() || state.combat.counter.output().owned != 0);
     state.delivery.action_owner.set_counter_hold(reserved);
     if !reserved {
@@ -121,9 +95,9 @@ pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationCon
 }
 
 /// Other new proposals compete with reflection at the shared selector.
-pub(super) fn sample_reflect(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    if let Some((configured, context, threat)) = observations.reflect_observation {
-        let allowed = context_snapshot.allows_response(state, Owner::Reflect)
+pub(super) fn sample_reflect(state: &mut State, snapshot: &BattleSnapshot) {
+    if let Some((configured, context, threat)) = snapshot.facts.reflect_observation {
+        let allowed = snapshot.allows_response(state, Owner::Reflect)
             && !state.combat.grab_handoff.pending();
         state
             .combat
@@ -139,15 +113,14 @@ pub(super) fn sample_reflect(state: &mut State, context_snapshot: &EvaluationCon
 
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
-pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &EvaluationContext) -> Option<i64> {
-    let config = context_snapshot.config;
-    let object_id = context_snapshot.object_id;
-    let pose = context_snapshot.own.native;
+pub(super) fn sample_tech_and_mash(state: &mut State, snapshot: &BattleSnapshot) -> Option<i64> {
+    let config = snapshot.config;
+    let object_id = snapshot.object_id;
+    let pose = snapshot.own.native;
     let stopped = pose.stopped;
-    let tech_observation = context_snapshot.tech_obs;
-    let DerivedTechFacts { clatter, assessment, tech, .. } = tech_observation.derived;
-    let NativeTechFacts { clatter_remaining, native_guard, reaction_remaining, .. } = tech_observation.native;
-    let auto_tech_enabled = tech_observation.configured.auto_tech_enabled;
+    let TechObservation {
+        clatter, assessment, tech, clatter_remaining, native_guard, reaction_remaining, auto_tech_enabled,
+    } = snapshot.tech_obs;
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
     let policy_tick = state.delivery.animation_clock.get_or_insert_with(AnimationClock::default).observe(
@@ -179,7 +152,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
             clatter,
         )
     }
-    state.survival.floor_history = context_snapshot.policy.floor_history;
+    state.survival.floor_history = snapshot.policy.floor_history;
     let guard_held = state.delivery.last_mapped_guard;
     let prepare_guard = !clatter && tech;
     state.survival.tech_output =
@@ -196,10 +169,8 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
                 stopped,
                 remaining_stop: assessment.remaining_stop,
                 contact_in: if prepare_guard { assessment.contact_in } else { None },
-                input_delay: context_snapshot
-                    .own
-                    .configured
-                    .sequence_input_delay
+                input_delay: snapshot
+                    .own.sequence_input_delay
                     .max(crate::live::tech::TECH_INPUT_DELAY_FRAMES),
                 previous_guard: guard_held,
                 prepare_guard,
@@ -218,15 +189,26 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
 // The caller holds STATE and the native-query seal. Only copied snapshot facts
 // are available below; no native reader or accessor is part of the context.
 /// Publishes collected facts only after validating session and observation fences.
-pub(super) fn publish_observation(
+pub(super) fn evaluate(
     state: &mut State,
-    context_snapshot: &EvaluationContext,
-    observations: &CapturedFacts,
+    snapshot: &BattleSnapshot,
     publication: &ObservationPublication,
     observation_sequence: u64,
     now: Instant,
 ) {
-    let object_id = context_snapshot.object_id;
+    let stamp = snapshot.provenance;
+    if stamp.id != publication.snapshot
+        || stamp.id.local != snapshot.object_id
+        || stamp.input_tick != publication.tick
+        || stamp.observation_sequence != observation_sequence
+        || stamp.completed < stamp.baseline_captured
+        || now.checked_duration_since(stamp.baseline_captured)
+            .is_none_or(|age| age > kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME)
+        || stamp.completed > now
+    {
+        return;
+    }
+    let object_id = snapshot.object_id;
     let tick = publication.tick;
     // Queries belong to the controller sample captured before observation.
     // Never relabel a late result as a newer sample: buttons/ledge priority
@@ -262,8 +244,8 @@ pub(super) fn publish_observation(
         state.cancel();
         return;
     }
-    state.delivery.trace.observe_startup(publication.snapshot, context_snapshot.fighter_kind, context_snapshot.own.native.status);
-    observe_known_statuses(state, context_snapshot);
+    state.delivery.trace.observe_startup(publication.snapshot, snapshot.fighter_kind, snapshot.own.native.status);
+    observe_known_statuses(state, snapshot);
     // Only new, current observations can expire a stalled shield tail.
     if let Some(guard) = state.survival.guard_hold.as_mut() {
         guard.begin_update();
@@ -271,32 +253,32 @@ pub(super) fn publish_observation(
     state.survival.oos.begin_guard_update();
     // Expire interrupted grabs before admitting any new policy. The mapper
     // must see the same reservation that the policy sampler saw.
-    let mut context = context_snapshot.own.gameplay_context();
-    context.stopped |= context_snapshot.tech_obs.derived.clatter;
+    let mut context = snapshot.own.gameplay_context();
+    context.stopped |= snapshot.tech_obs.clatter;
     let handoff = &mut state.combat.grab_handoff;
     handoff.observe_native(true, Some(context));
-    handoff.observe_enemy_progress(context, context_snapshot.grab_clock_opponent);
-    release_completed_owners(state, context_snapshot);
+    handoff.observe_enemy_progress(context, snapshot.grab_clock_opponent);
+    release_completed_owners(state, snapshot);
     state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
-    publish_damage_contexts(state, context_snapshot, observations, tick);
-    let policy_tick = sample_tech_and_mash(state, context_snapshot);
-    publish_manual_context(state, context_snapshot, observations);
-    sample_ledge(state, context_snapshot, observations, tick);
-    admit_automatic(state, context_snapshot);
-    sample_reactions(state, context_snapshot, observations);
+    publish_damage_contexts(state, snapshot, tick);
+    let policy_tick = sample_tech_and_mash(state, snapshot);
+    publish_manual_context(state, snapshot);
+    sample_ledge(state, snapshot, tick);
+    admit_automatic(state, snapshot);
+    sample_reactions(state, snapshot);
     let combo_enabled = state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist());
     state.combat.kirby.sample(
-        context_snapshot.fighter_kind,
+        snapshot.fighter_kind,
         combo_enabled,
-        context_snapshot.config.kirby_fair1_smash,
-        context_snapshot.flags.trip_kirby,
+        snapshot.config.kirby_fair1_smash,
+        snapshot.flags.trip_kirby,
         [
-            context_snapshot.allows_response(state, Owner::Fair),
-            context_snapshot.allows_response(state, Owner::Trip),
+            snapshot.allows_response(state, Owner::Fair),
+            snapshot.allows_response(state, Owner::Trip),
         ],
-        observations.combat.fair_context,
-        observations.combo_velocity_y,
-        observations.combat.trip_context,
+        snapshot.facts.combat.fair_context,
+        snapshot.facts.combo_velocity_y,
+        snapshot.facts.combat.trip_context,
     );
     if state.combat.kirby.fair_output.owned == 0 {
         state.delivery.action_owner.release(Owner::Fair);
@@ -304,21 +286,21 @@ pub(super) fn publish_observation(
     if state.combat.kirby.trip_output.owned == 0 {
         state.delivery.action_owner.release(Owner::Trip);
     }
-    if let Some(context) = observations.ledge.guard_context {
+    if let Some(context) = snapshot.facts.ledge.guard_context {
         let ledge_active = state.combat.ledge_active;
-        sample_defensive_guard(state, context_snapshot, observations, &context, ledge_active);
+        sample_defensive_guard(state, snapshot, &context, ledge_active);
     } else {
         state.delivery.action_owner.set_guard_threat(false);
         state.survival.clear_guard();
     }
     if state.survival.oos.passive_guard()
-        && observations.oos_context.is_some_and(|shield| shield.threatened || !shield.shield_ready)
+        && snapshot.facts.oos_context.is_some_and(|shield| shield.threatened || !shield.shield_ready)
     {
         state.delivery.action_owner.set_guard_threat(true);
     }
-    sample_spacing(state, context_snapshot, observations, tick);
-    sample_reflect(state, context_snapshot, observations);
-    sample_counter(state, context_snapshot, observations);
+    sample_spacing(state, snapshot, tick);
+    sample_reflect(state, snapshot);
+    sample_counter(state, snapshot);
     state.delivery.mash_stick = if policy_tick.is_none() {
         None
     } else {
@@ -330,15 +312,15 @@ pub(super) fn publish_observation(
 
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
-pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &EvaluationContext) {
+pub(super) fn release_completed_owners(state: &mut State, snapshot: &BattleSnapshot) {
     // A skipped projectile scan must not hide confirmation or a forced interruption.
     if state.combat.reflector.policy().active() {
         use kirby_assist_core::fighters::{game_and_watch, native_states};
-        let pose = context_snapshot.own.native;
+        let pose = snapshot.own.native;
         let recovery = native_states::airborne_damage_input(
-            pose.status, pose.situation, context_snapshot.tech_obs.native.reaction_remaining,
+            pose.status, pose.situation, snapshot.tech_obs.reaction_remaining,
         );
-        if context_snapshot.flags.capture_link || context_snapshot.tech_obs.derived.clatter
+        if snapshot.flags.capture_link || snapshot.tech_obs.clatter
             || game_and_watch::bucket(pose.status)
             || !game_and_watch::input_ready(pose.status, pose.situation, recovery)
         {
@@ -353,8 +335,8 @@ pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &Eva
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
     if state.combat.counter.policy_mut().finished(
-        context_snapshot.tech_obs.derived.assessment.status,
-        context_snapshot.own.native.motion_frame,
+        snapshot.tech_obs.assessment.status,
+        snapshot.own.native.motion_frame,
     ) {
         state.combat.counter.clear_output();
         state.delivery.action_owner.release(Owner::Counter);
@@ -365,48 +347,42 @@ pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &Eva
 // evidence of a new event; a known native status change is. This adds
 // no roster pass or native queries and prevents duplicate/stale reads.
 /// Feeds cached status transitions into policies without repeating native reads.
-pub(super) fn observe_known_statuses(state: &mut State, context_snapshot: &EvaluationContext) {
+pub(super) fn observe_known_statuses(state: &mut State, snapshot: &BattleSnapshot) {
     use kirby_assist_core::fighters::native_states::{airborne_damage, DAMAGE_INPUT_BUFFER_FRAMES};
     // A missing threat or lost arbitration can cancel a proposal in the same
     // recovery. Only observed fighter progress can rearm the next recovery.
-    let pose = context_snapshot.own.native;
+    let pose = snapshot.own.native;
     if !airborne_damage(pose.status, pose.situation)
-        || context_snapshot.tech_obs.native.reaction_remaining.is_some_and(|frames| {
+        || snapshot.tech_obs.reaction_remaining.is_some_and(|frames| {
             frames.is_finite() && frames > DAMAGE_INPUT_BUFFER_FRAMES
         })
     {
         state.combat.reflector.end_recovery();
         state.combat.counter.policy_mut().end_recovery();
     }
-    let known_statuses = &context_snapshot.known_statuses;
+    let known_statuses = &snapshot.known_statuses;
     if let Some(engine) = state.combat.reactions.policy_mut() {
         engine.observe_statuses(known_statuses);
     }
 }
 
 /// Publishes the hitstop SDI/DI contexts and marks this input update as evaluated.
-pub(super) fn publish_damage_contexts(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
-    let object_id = context_snapshot.object_id;
-    let DamageFacts {
-        sdi_context,
-        di_context,
-        geometry: damage_geometry,
-        safety: damage_safety,
-        trajectory: damage_trajectory,
-    } = observations.damage;
-    state.survival.sdi_context = Some(sdi_context);
-    state.survival.di_context = di_context;
-    state.survival.damage_geometry = damage_geometry;
-    state.survival.damage_safety = damage_safety;
-    state.survival.damage_trajectory = damage_trajectory;
+pub(super) fn publish_damage_contexts(state: &mut State, snapshot: &BattleSnapshot, tick: i64) {
+    let object_id = snapshot.object_id;
+    let damage = &snapshot.facts.damage;
+    state.survival.sdi_context = Some(damage.sdi_context);
+    state.survival.di_context = damage.di_context;
+    state.survival.damage_geometry = damage.geometry;
+    state.survival.damage_safety = damage.safety;
+    state.survival.damage_trajectory = damage.trajectory;
     state.session_route.observed_object = Some(object_id);
     state.delivery.evaluated_tick = Some(tick);
 }
 
 /// Publishes the current manual-control context and input epoch.
-pub(super) fn publish_manual_context(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let stopped = context_snapshot.own.native.stopped;
-    let DerivedTechFacts { clatter, assessment, .. } = context_snapshot.tech_obs.derived;
+pub(super) fn publish_manual_context(state: &mut State, snapshot: &BattleSnapshot) {
+    let stopped = snapshot.own.native.stopped;
+    let TechObservation { clatter, assessment, .. } = snapshot.tech_obs;
     // Cap grounded physical inputs during recovery too, preventing a held
     // full stick from buffering a dash as the attack finishes. Damage/air
     // movement and higher-priority mash/tech keep their physical inputs.
@@ -414,16 +390,16 @@ pub(super) fn publish_manual_context(state: &mut State, context_snapshot: &Evalu
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && (0..=kirby_assist_core::fighters::native_states::THROW).contains(&assessment.status);
 
-    state.combat.manual_context = Some(observations.manual_context);
-    state.combat.posture_target = observations.posture.target;
-    state.combat.posture_floor_safe = observations.posture.floor_safe;
+    state.combat.manual_context = Some(snapshot.facts.manual_context);
+    state.combat.posture_target = snapshot.facts.posture.target;
+    state.combat.posture_floor_safe = snapshot.facts.posture.floor_safe;
     state.combat.turbo_ready =
         !clatter && turbo_movement_allowed(assessment.status, assessment.situation, stopped);
 }
 
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
-pub(super) fn sample_ledge(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
-    let Some((mut context, opponent, edge)) = observations.ledge.observation else {
+pub(super) fn sample_ledge(state: &mut State, snapshot: &BattleSnapshot, tick: i64) {
+    let Some((mut context, opponent, edge)) = snapshot.facts.ledge.observation else {
         reset_ledge_outputs(state);
         return;
     };
@@ -437,8 +413,8 @@ pub(super) fn sample_ledge(state: &mut State, context_snapshot: &EvaluationConte
         .as_ref()
         .is_some_and(|m| m.preview_slot().is_some());
     context.can_act = state.combat.turbo_ready;
-    sample_trump(state, context_snapshot, context, edge, tick);
-    sample_ledge_response(state, context_snapshot, &mut context, opponent, previewing, tick);
+    sample_trump(state, snapshot, context, edge, tick);
+    sample_ledge_response(state, snapshot, &mut context, opponent, previewing, tick);
 }
 
 /// Discard stale movement and trump input while preserving ledge visit history.
@@ -453,15 +429,15 @@ pub(super) fn reset_ledge_outputs(state: &mut State) {
     state.combat.trump = None; // Clear released Down history without native reads.
 }
 
-/// Updates ledge-trump timing from the current ledge and edge observations.
+/// Updates ledge-trump timing from the current ledge and edge snapshot.facts.
 pub(super) fn sample_trump(
     state: &mut State,
-    context_snapshot: &EvaluationContext,
+    snapshot: &BattleSnapshot,
     context: GameplayContext,
     edge: Option<[f32; 2]>,
     tick: i64,
 ) {
-    let clatter = context_snapshot.tech_obs.derived.clatter;
+    let clatter = snapshot.tech_obs.clatter;
     let trump_held = state
         .presentation
         .settings_menu
@@ -483,15 +459,15 @@ pub(super) fn sample_trump(
 /// Samples ledge responses after checking outstanding delivery receipts.
 pub(super) fn sample_ledge_response(
     state: &mut State,
-    context_snapshot: &EvaluationContext,
+    snapshot: &BattleSnapshot,
     context: &mut GameplayContext,
     opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     previewing: bool,
     tick: i64,
 ) {
-    let stopped = context_snapshot.own.native.stopped;
-    let DerivedTechFacts { clatter, assessment, .. } = context_snapshot.tech_obs.derived;
-    let config = context_snapshot.config;
+    let stopped = snapshot.own.native.stopped;
+    let TechObservation { clatter, assessment, .. } = snapshot.tech_obs;
+    let config = snapshot.config;
     let receipt_pending = state.combat.grab_handoff.pending()
         || state.survival.oos.policy().grab_delivery_pending()
         || state.survival.oos.policy().up_b_receipt_pending()
@@ -567,14 +543,13 @@ pub(super) fn sample_ledge_response(
 /// Advances defensive guard state using admitted threat and action facts.
 pub(super) fn sample_defensive_guard(
     state: &mut State,
-    context_snapshot: &EvaluationContext,
-    observations: &CapturedFacts,
+    snapshot: &BattleSnapshot,
     context: &GameplayContext,
     held: bool,
 ) {
-    let stopped = context_snapshot.own.native.stopped;
-    let clatter = context_snapshot.tech_obs.derived.clatter;
-    let LedgeFacts { guard_ready, guard_threat, .. } = observations.ledge;
+    let stopped = snapshot.own.native.stopped;
+    let clatter = snapshot.tech_obs.clatter;
+    let LedgeFacts { guard_ready, guard_threat, .. } = snapshot.facts.ledge;
     // Guard all incoming options while watching/after a response.
     // Committed authored timelines keep their literal controls.
     // Never replace a requested punish input, committed move, capture
@@ -585,7 +560,7 @@ pub(super) fn sample_defensive_guard(
             .presentation
             .settings_menu
             .as_ref()
-            .is_some_and(|m| m.auto_shield_active(held, context_snapshot.config.autopilot_shield))
+            .is_some_and(|m| m.auto_shield_active(held, snapshot.config.autopilot_shield))
         && passive_plan
         && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && !clatter
@@ -617,7 +592,7 @@ pub(super) fn sample_defensive_guard(
                 rate: context.motion_rate,
                 stopped,
             },
-            context_snapshot.policy.analysis_settings.get(kirby_assist_core::config::fighter::SHIELD_HOLD),
+            snapshot.policy.analysis_settings.get(kirby_assist_core::config::fighter::SHIELD_HOLD),
             if guard_eligible
                 && matches!(
                     guard_status,
@@ -625,7 +600,7 @@ pub(super) fn sample_defensive_guard(
                         | kirby_assist_core::fighters::native_states::GUARD
                 )
             {
-                context_snapshot.guard_clock
+                snapshot.guard_clock
             } else {
                 None
             },
@@ -647,11 +622,11 @@ pub(super) fn sample_defensive_guard(
 
 /// Refresh reservations once per native snapshot. A final ledge release
 /// still owns its packet. Idle watches alone never reserve an action.
-pub(super) fn admit_automatic(state: &mut State, context_snapshot: &EvaluationContext) {
+pub(super) fn admit_automatic(state: &mut State, snapshot: &BattleSnapshot) {
     let ledge = &state.combat.ledge;
     let reserved = state.combat.ledge_active && (ledge.output().owned != 0
         || ledge.policy().is_some_and(LedgeTrap::committed_input_pending));
-    let finished = state.combat.ledge_active && !reserved && !context_snapshot.policy.counter_held
+    let finished = state.combat.ledge_active && !reserved && !snapshot.policy.counter_held
         && ledge.policy().is_some_and(LedgeTrap::manual_after_response)
         && ledge.output().requested == 0
         && ledge.output().stick.is_none_or(|stick| stick == [0.; 2]);
@@ -659,55 +634,55 @@ pub(super) fn admit_automatic(state: &mut State, context_snapshot: &EvaluationCo
         .is_some_and(|menu| menu.reserves_automatic_modes());
     let owner = &mut state.delivery.action_owner;
     owner.set_ledge_priority(reserved);
-    owner.set_automatic_suspended(reserved || !finished && (context_snapshot.policy.automatic_suspended || preview));
+    owner.set_automatic_suspended(reserved || !finished && (snapshot.policy.automatic_suspended || preview));
 }
 
-impl EvaluationContext<'_> {
+impl BattleSnapshot<'_> {
     /// Capture and mash take precedence over all automatic reactions.
     fn allows_response(&self, state: &State, owner: Owner) -> bool {
         !self.flags.capture_link
-            && !self.tech_obs.derived.clatter
+            && !self.tech_obs.clatter
             && state.delivery.action_owner.allows(owner)
     }
 }
 
 /// Each policy samples once. A confirmed dodge can start its follow-up,
 /// and a failed shield fallback may produce a new, unsubmitted grab.
-pub(super) fn sample_reactions(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    sample_spot_dodge(state, context_snapshot, observations);
-    sample_grab_dodge_followup(state, context_snapshot, observations);
+pub(super) fn sample_reactions(state: &mut State, snapshot: &BattleSnapshot) {
+    sample_spot_dodge(state, snapshot);
+    sample_grab_dodge_followup(state, snapshot);
     let fallback = state.survival.oos.policy().shield_up_b_pending();
-    sample_grab(state, context_snapshot, observations);
+    sample_grab(state, snapshot);
     if fallback && state.survival.oos.policy().automatic_grab_pending() {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
-    sample_roll_read(state, context_snapshot, observations);
+    sample_roll_read(state, snapshot);
 }
 
 /// An incoming-grab defense is sampled once before new offensive
 /// choices. Existing committed owners remain protected by allows().
-pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let enabled = context_snapshot.policy.grab_dodge_enabled;
-    let tech = context_snapshot.tech_obs.derived.tech;
-    if let Some(([padding, height], context, targets)) = observations.spot_observation {
-        let allowed = enabled && !tech && context_snapshot.allows_response(state, Owner::GrabDodge);
+pub(super) fn sample_spot_dodge(state: &mut State, snapshot: &BattleSnapshot) {
+    let enabled = snapshot.policy.grab_dodge_enabled;
+    let tech = snapshot.tech_obs.tech;
+    if let Some(([padding, height], context, targets)) = snapshot.facts.spot_observation {
+        let allowed = enabled && !tech && snapshot.allows_response(state, Owner::GrabDodge);
         let action_owner = &mut state.delivery.action_owner;
         state.survival.spot_dodge.evaluate(|spot| {
             // Catch can end on the same update that confirms our dodge.
             let confirming = context.status == kirby_assist_core::fighters::native_states::ESCAPE;
             if !confirming {
-                spot.observe_statuses(&context_snapshot.known_statuses);
+                spot.observe_statuses(&snapshot.known_statuses);
             }
             let output = spot.sample_with_shape(
                 allowed,
                 context,
                 targets,
-                context_snapshot.policy.dodge_lookahead,
+                snapshot.policy.dodge_lookahead,
                 padding,
                 height,
             );
             if confirming {
-                spot.observe_statuses(&context_snapshot.known_statuses);
+                spot.observe_statuses(&snapshot.known_statuses);
             }
             if spot.target().is_none() {
                 if spot.punish_pending() {
@@ -721,8 +696,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
     } else {
         if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.cancel_pending();
-            spot.observe_statuses(&context_snapshot.known_statuses);
-            if !enabled || context_snapshot.tech_obs.derived.clatter || tech {
+            spot.observe_statuses(&snapshot.known_statuses);
+            if !enabled || snapshot.tech_obs.clatter || tech {
                 spot.suspend_response();
             }
         }
@@ -732,13 +707,13 @@ pub(super) fn sample_spot_dodge(state: &mut State, context_snapshot: &Evaluation
 }
 
 /// Advances the spot-dodge punish policy from current target and action facts.
-pub(super) fn sample_grab_dodge_followup(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let punish_allowed = context_snapshot.policy.grab_dodge_enabled
-        && context_snapshot.allows_response(state, Owner::OptionRead)
+pub(super) fn sample_grab_dodge_followup(state: &mut State, snapshot: &BattleSnapshot) {
+    let punish_allowed = snapshot.policy.grab_dodge_enabled
+        && snapshot.allows_response(state, Owner::OptionRead)
         && !state.survival.oos.policy().grab_delivery_pending();
-    if let Some((mut context, _, follow)) = observations.rule_observation {
-        if !context_snapshot.policy.dodge_direct_up_b {
-            context.can_act = observations.dodge_response_ready;
+    if let Some((mut context, _, follow)) = snapshot.facts.rule_observation {
+        if !snapshot.policy.dodge_direct_up_b {
+            context.can_act = snapshot.facts.dodge_response_ready;
         }
         let spot_dodge = &mut state.survival.spot_dodge;
         let settings_menu = &state.presentation.settings_menu;
@@ -746,7 +721,7 @@ pub(super) fn sample_grab_dodge_followup(state: &mut State, context_snapshot: &E
         spot_dodge.evaluate_punish(|spot| {
             let sequence = settings_menu.as_ref().and_then(|m| m.grab_dodge_sequence());
             let punish = spot.punish_automatic(
-                punish_allowed, sequence, context_snapshot.config.assist, context, follow,
+                punish_allowed, sequence, snapshot.config.assist, context, follow,
             );
             if !spot.punish_pending() && punish.owned == 0 {
                 action_owner.release(Owner::OptionRead);
@@ -762,22 +737,22 @@ pub(super) fn sample_grab_dodge_followup(state: &mut State, context_snapshot: &E
 }
 
 /// Samples grab eligibility and handoff state using the current admitted facts.
-pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    let policy = &context_snapshot.policy;
-    let status = context_snapshot.own.native.status;
-    let assist = context_snapshot.config.assist;
+pub(super) fn sample_grab(state: &mut State, snapshot: &BattleSnapshot) {
+    let policy = &snapshot.policy;
+    let status = snapshot.own.native.status;
+    let assist = snapshot.config.assist;
     let watching_shield = policy.self_shielded
         && kirby_assist_core::policies::out_of_shield::shielding(status);
     let eligible = policy.oos_enabled
-        && context_snapshot.allows_response(state, Owner::OutOfShield)
-        && (context_snapshot.flags.scope.observe_targets()
+        && snapshot.allows_response(state, Owner::OutOfShield)
+        && (snapshot.flags.scope.observe_targets()
             || state.survival.oos.policy().configured_committed()
             || watching_shield);
-    if let Some(context) = observations.oos_context {
+    if let Some(context) = snapshot.facts.oos_context {
         // Target scans pause during shieldstun. The local pose still carries
         // the hitstop and stun clocks needed to keep an existing shield up.
-        let (mut gameplay_context, targets, oos_follow) = observations.rule_observation
-            .unwrap_or_else(|| (context_snapshot.own.gameplay_context(), [None; 8], None));
+        let (mut gameplay_context, targets, oos_follow) = snapshot.facts.rule_observation
+            .unwrap_or_else(|| (snapshot.own.gameplay_context(), [None; 8], None));
         let settings_menu = &state.presentation.settings_menu;
         let oos_allowed = state.survival.oos.admit_response(eligible, status, context, &mut gameplay_context);
         let sequences = settings_menu.as_ref()
@@ -789,7 +764,7 @@ pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContex
             targets,
             oos_follow,
             policy.self_shielded,
-            context_snapshot.flags.limits.fallback_grab_range,
+            snapshot.flags.fallback_grab_range,
             Some(f32::from(assist.fighter.grab.shield_startup)),
             assist,
             sequences,
@@ -802,24 +777,24 @@ pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContex
     }
 }
 
-/// Advances the roll-read policy from target escape and follow-up observations.
-pub(super) fn sample_roll_read(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts) {
-    if !context_snapshot.policy.rules_on {
+/// Advances the roll-read policy from target escape and follow-up snapshot.facts.
+pub(super) fn sample_roll_read(state: &mut State, snapshot: &BattleSnapshot) {
+    if !snapshot.policy.rules_on {
         state.combat.reactions.reset();
-    } else if let Some((context, targets, follow)) = observations.rule_observation {
+    } else if let Some((context, targets, follow)) = snapshot.facts.rule_observation {
         let shield = &state.survival.oos;
-        let allowed = context_snapshot.allows_response(state, Owner::RollRead)
+        let allowed = snapshot.allows_response(state, Owner::RollRead)
             && (!shield.policy().reserves_input(shield.output()) || shield.passive_guard());
         let rules = state.presentation.settings_menu.as_ref().and_then(|m| m.rule_config());
         state.combat.reactions.evaluate(|engine| kirby_assist_core::policies::reaction_rules::sample_optional_simple(
             engine,
             allowed,
             rules,
-            context_snapshot.config.assist,
+            snapshot.config.assist,
             context,
             targets,
             follow,
-            observations.simple_readiness,
+            snapshot.facts.simple_readiness,
         ));
     } else {
         state.combat.reactions.cancel();

@@ -160,6 +160,7 @@ pub(super) struct SurvivalState {
     pub(super) spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime,
 }
 
+#[derive(Default)]
 pub(super) struct PresentationState {
     /// Lazily created menu state for the selected fighter.
     pub(super) settings_menu: Option<settings_menu::SettingsMenu>,
@@ -176,6 +177,32 @@ pub(super) struct PresentationState {
 }
 
 impl CombatState {
+    const fn new() -> Self {
+        Self {
+            manual_jump_fence: kirby_assist_core::manual_controls::ManualJumpFence::new(),
+            grab_handoff: kirby_assist_core::policies::grab_handoff::GrabHandoff::new(),
+            turbo: None,
+            dash_pivot: None,
+            manual_context: None,
+            posture_target: None,
+            posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
+            posture_floor_safe: false,
+            turbo_ready: false,
+            kirby: kirby_followups::Runtime::new(),
+            ledge_walk_ready: false,
+            ledge_walk_motion: None,
+            ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
+            ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
+            ledge_active: false,
+            reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
+            counter: kirby_assist_core::policies::counter::Runtime::new(),
+            trump: None,
+            trump_output: ControllerOutput::NONE,
+            spacing: kirby_assist_core::policies::auto_spacing::Runtime::new(),
+            reactions: kirby_assist_core::policies::reaction_rules::Runtime::new(),
+        }
+    }
+
     fn cancel_trump(&mut self) {
         if let Some(tool) = self.trump.as_mut() {
             tool.cancel_pending();
@@ -185,6 +212,26 @@ impl CombatState {
 }
 
 impl SurvivalState {
+    const fn new() -> Self {
+        Self {
+            tech_input: None,
+            floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory::new(),
+            tech_output: TechOutput { press: false, owns_guard: false },
+            sdi: None,
+            sdi_context: None,
+            di: None,
+            di_context: None,
+            damage_safety: None,
+            damage_trajectory: None,
+            damage_geometry: None,
+            oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
+            autopilot_guarding: false,
+            guard_output: ControllerOutput::NONE,
+            guard_hold: None,
+            spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime::new(),
+        }
+    }
+
     pub(super) fn clear_guard(&mut self) {
         self.autopilot_guarding = false;
         self.guard_output = ControllerOutput::NONE;
@@ -408,47 +455,8 @@ impl State {
                 evaluated_snapshot: None,
                 manual_overlay: None,
             },
-            combat: CombatState {
-                manual_jump_fence: kirby_assist_core::manual_controls::ManualJumpFence::new(),
-                grab_handoff: kirby_assist_core::policies::grab_handoff::GrabHandoff::new(),
-                turbo: None,
-                dash_pivot: None,
-                manual_context: None,
-                posture_target: None,
-                posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
-                posture_floor_safe: false,
-                turbo_ready: false,
-                kirby: kirby_followups::Runtime::new(),
-                ledge_walk_ready: false,
-                ledge_walk_motion: None,
-                ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
-                ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
-                ledge_active: false,
-                reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
-                counter: kirby_assist_core::policies::counter::Runtime::new(),
-                trump: None,
-                trump_output: ControllerOutput::NONE,
-                spacing: kirby_assist_core::policies::auto_spacing::Runtime::new(),
-                reactions: kirby_assist_core::policies::reaction_rules::Runtime::new(),
-            },
-            survival: SurvivalState {
-                tech_input: None,
-                floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory::new(
-                ),
-                tech_output: TechOutput { press: false, owns_guard: false },
-                sdi: None,
-                sdi_context: None,
-                di: None,
-                di_context: None,
-                damage_safety: None,
-                damage_trajectory: None,
-                damage_geometry: None,
-                oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
-                autopilot_guarding: false,
-                guard_output: ControllerOutput::NONE,
-                guard_hold: None,
-                spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime::new(),
-            },
+            combat: CombatState::new(),
+            survival: SurvivalState::new(),
             presentation: PresentationState {
                 settings_menu: None,
                 menu_fighter_kind: None,
@@ -457,25 +465,27 @@ impl State {
             },
         }
     }
-    /// Shared cleanup for menu changes and full cancellation. Preserve reflector
-    /// history and prepared reaction storage; callers handle additional resets.
-    fn clear_tool_proposals(&mut self) {
+    fn invalidate_proposals(&mut self) {
         self.delivery.trace.cancel_pending();
-        self.combat.reflector.cancel();
-        self.combat.counter.cancel();
         // Native facts/settings already being read are no longer current, so the
         // old observation must not publish after the new state takes effect.
         self.session_route.observation_sequence = self.session_route.observation_sequence.wrapping_add(1);
         self.delivery.mash_stick = None;
         self.delivery.request_seen = None;
+        self.delivery.action_owner = ActionOwnership::new();
+    }
+
+    /// Menu edits invalidate proposals while retaining native observations and history.
+    pub(super) fn cancel_manual_tools(&mut self) {
+        self.invalidate_proposals();
+        self.combat.reflector.cancel();
+        self.combat.counter.cancel();
         self.survival.oos.reset();
         self.survival.floor_history = Default::default();
         self.survival.tech_output = TechOutput::default();
         self.combat.posture_target = None;
         self.combat.posture_side_aliases = Default::default();
         self.combat.posture_floor_safe = false;
-        self.delivery.action_owner = ActionOwnership::new();
-
         self.survival.spot_dodge.reset();
         self.combat.reactions.reset();
         self.survival.clear_guard();
@@ -486,46 +496,34 @@ impl State {
         self.combat.kirby = kirby_followups::Runtime::new();
         self.combat.turbo = None;
         self.combat.dash_pivot = None;
-    }
-    // Menu choices replace settings; do not let a previous configuration keep
-    // an old punish/movement proposal queued. Navigation alone never calls this.
-    /// Clears manual-control overlays and their pending ownership/outputs.
-    pub(super) fn cancel_manual_tools(&mut self) {
-        self.clear_tool_proposals();
         // Clear the current pulse; the next observation reapplies native state.
         if let Some(tech) = self.survival.tech_input.as_mut() {
             tech.cancel_request();
         }
     }
-    /// Reset callback state while reusing the prepared reaction engine allocation.
+    /// The menu and session identity outlive gameplay. Keep the preallocated rule engine.
     pub(super) fn reset_reusing_reactions(&mut self) {
         let mut reactions = std::mem::take(&mut self.combat.reactions);
         reactions.reset();
+        let presentation = std::mem::take(&mut self.presentation);
+        let session = self.session_route.session;
         *self = Self::new();
         self.combat.reactions = reactions;
+        self.presentation = presentation;
+        self.session_route.session = session;
     }
 
     /// Advances match-session state and yields its current publication ticket.
     pub(super) fn update_match(&mut self, ready: bool) -> Option<SessionTicket> {
         let changed = self.session_route.session.update(ready);
         if changed || !ready {
-            let session = self.session_route.session;
-            let mut settings_menu = self.presentation.settings_menu.take();
-            if let Some(settings_menu) = settings_menu.as_mut() {
-                settings_menu.invalidate();
+            if let Some(menu) = self.presentation.settings_menu.as_mut() {
+                menu.invalidate();
             }
-            let menu_fighter_kind = self.presentation.menu_fighter_kind;
-            let menu_battle_active = self.presentation.menu_battle_active;
-            let menu_intro_object = self.presentation.menu_intro_object;
             // Physical mapper selection is discovery, not session ownership.
             // Keep it so a fresh human callback can establish the new session.
             let mapping_index = self.session_route.mapping_index;
             self.reset_reusing_reactions();
-            self.session_route.session = session;
-            self.presentation.settings_menu = settings_menu;
-            self.presentation.menu_fighter_kind = menu_fighter_kind;
-            self.presentation.menu_battle_active = menu_battle_active;
-            self.presentation.menu_intro_object = menu_intro_object;
             self.session_route.mapping_index = mapping_index;
         }
         self.session_route.session.ticket()
@@ -559,9 +557,11 @@ impl State {
     // session; its next native observation decides whether pulsing continues.
     /// Cancels all pending tool proposals and resets transient assistance state.
     pub(super) fn cancel(&mut self) {
-        self.clear_tool_proposals();
-        self.combat.reflector.reset();
-        self.combat.counter.reset();
+        self.invalidate_proposals();
+        let mut reactions = std::mem::take(&mut self.combat.reactions);
+        reactions.reset();
+        self.combat = CombatState { reactions, ..CombatState::new() };
+        self.survival = SurvivalState::new();
 
         if let Some(menu) = self.presentation.settings_menu.as_mut() {
             menu.invalidate();
@@ -574,26 +574,10 @@ impl State {
         self.session_route.observation_setup.clear();
         self.delivery.policy = None;
         self.delivery.animation_clock = None;
-        self.survival.tech_input = None;
         self.delivery.last_mapped_guard = false;
         self.delivery.last_mapped_stick = None;
         self.delivery.policy_tick = None;
-        self.combat.manual_context = None;
         self.delivery.manual_overlay = None;
-        self.combat.manual_jump_fence = kirby_assist_core::manual_controls::ManualJumpFence::new();
-        self.combat.grab_handoff = Default::default();
-        self.combat.turbo_ready = false;
-        self.survival.sdi = None;
-        self.survival.sdi_context = None;
-        self.survival.di = None;
-        self.survival.di_context = None;
-        self.survival.damage_safety = None;
-        self.survival.damage_trajectory = None;
-        self.survival.damage_geometry = None;
-        self.combat.ledge_walk_ready = false;
-        self.combat.ledge_walk_motion = None;
-        self.combat.ledge_active = false;
-        self.combat.ledge_visits = Default::default();
     }
 }
 

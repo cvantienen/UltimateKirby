@@ -127,6 +127,16 @@ impl Posture {
         Self::needs_target(status, situation, stopped)
             || situation == situation::GROUND && matches!(status, status::ATTACK_S3 | status::ATTACK_HI3)
     }
+    fn tilt_direction(context: ManualContext, left: [f32; 2], target: Option<f32>) -> Option<f32> {
+        if !Self::needs_configured_target(context.status, context.situation, context.stopped)
+            || !crate::fighters::valid_facing(context.facing)
+            || !left.iter().all(|axis| axis.is_finite())
+        {
+            return None;
+        }
+        target.filter(|offset| offset.is_finite() && offset.abs() > 0.5).map(f32::signum)
+    }
+
     /// Up and forward are explicitly opted in for a C-stick mapped to Tilt Attack.
     /// Require real analog input, not a stale digital direction alias.
     pub fn configured_c_stick(
@@ -135,17 +145,14 @@ impl Posture {
         left: [f32; 2],
         right: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> Option<([f32; 2], [f32; 2])> {
-        if !Self::needs_configured_target(c.status, c.situation, c.stopped)
-            || !left.iter().all(|v| v.is_finite())
-            || !right.iter().all(|v| v.is_finite())
-            || !crate::fighters::valid_facing(c.facing)
-            || buttons & !(MAPPER_L | RIGHT_STICK_DIRECTIONS | LEFT_STICK_DIRECTIONS) != 0
+        if buttons & !(MAPPER_L | RIGHT_STICK_DIRECTIONS | LEFT_STICK_DIRECTIONS) != 0
+            || !right.iter().all(|axis| axis.is_finite())
         {
             return None;
         }
-        let toward = target.filter(|v| v.is_finite() && v.abs() > 0.5)?.signum();
+        let toward = Self::tilt_direction(context, left, target)?;
         let x = toward * 0.2;
         if settings.up && right[1] > 0.5 && right[1].abs() > right[0].abs() {
             Some(([x, left[1]], [x, 0.8]))
@@ -161,11 +168,11 @@ impl Posture {
         c_stick_tilt_mapping: bool,
         trace: ButtonTrace,
         right: [f32; 2],
-        c: ManualContext,
+        context: ManualContext,
     ) -> bool {
         (c_stick_tilt_mapping
             || right.iter().all(|v| v.abs() <= 0.08) && trace.held & RIGHT_STICK_DIRECTIONS == 0)
-            && (trace.held & MAPPER_A == 0 || Self::tilt_active(c.status) || Self::stable_a_direction(trace))
+            && (trace.held & MAPPER_A == 0 || Self::tilt_active(context.status) || Self::stable_a_direction(trace))
     }
     pub fn stable_a_direction(trace: ButtonTrace) -> bool {
         let direction = trace.held & LEFT_STICK_DIRECTIONS;
@@ -183,12 +190,12 @@ impl Posture {
         left: [f32; 2],
         right: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> Option<TiltInput> {
-        if !settings.any() || !Self::physical_tilt_allowed(c_stick_tilt_mapping, buttons, right, c) {
+        if !settings.any() || !Self::physical_tilt_allowed(c_stick_tilt_mapping, buttons, right, context) {
             return None;
         }
-        Self::configured_tilt(settings, buttons.held, left, right, target, c)
+        Self::configured_tilt(settings, buttons.held, left, right, target, context)
     }
 
     fn configured_tilt(
@@ -197,12 +204,12 @@ impl Posture {
         left: [f32; 2],
         right: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> Option<TiltInput> {
-        if let Some((left, right)) = Self::configured_c_stick(settings, buttons, left, right, target, c) {
+        if let Some((left, right)) = Self::configured_c_stick(settings, buttons, left, right, target, context) {
             return Some(TiltInput { left, right: Some(right) });
         }
-        Self::configured_a_stick(settings, buttons, left, right, target, c)
+        Self::configured_a_stick(settings, buttons, left, right, target, context)
             .map(|left| TiltInput { left, right: None })
     }
 
@@ -212,18 +219,12 @@ impl Posture {
         stick: [f32; 2],
         right: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> Option<[f32; 2]> {
-        if !Self::needs_configured_target(c.status, c.situation, c.stopped)
-            || buttons & MAPPER_A == 0
-            || buttons & !(MAPPER_A | LEFT_STICK_DIRECTIONS) != 0
-            || !stick.iter().all(|v| v.is_finite())
-            || !right.iter().all(|v| v.abs() <= 0.08)
-            || !crate::fighters::valid_facing(c.facing)
-        {
+        if buttons & !LEFT_STICK_DIRECTIONS != MAPPER_A || !right.iter().all(|axis| axis.abs() <= 0.08) {
             return None;
         }
-        let toward = target.filter(|v| v.is_finite() && v.abs() > 0.5)?.signum();
+        let toward = Self::tilt_direction(context, stick, target)?;
         let vertical = stick[1].abs() > stick[0].abs();
         let (enabled, tilt_status) = if vertical && stick[1] < -0.5 {
             (settings.down, status::ATTACK_LW3)
@@ -237,10 +238,10 @@ impl Posture {
         if !enabled {
             return None;
         }
-        let confirmed = c.status == tilt_status;
+        let confirmed = context.status == tilt_status;
         // Full deflection may be a smash; without native flick history only
         // moderate analog input is eligible before a matching tilt is observed.
-        if !confirmed && (Self::tilt_active(c.status) || stick.iter().any(|v| v.abs() > 0.65)) {
+        if !confirmed && (Self::tilt_active(context.status) || stick.iter().any(|v| v.abs() > 0.65)) {
             return None;
         }
         Some([toward * if vertical { 0.2 } else { stick[0].abs() }, stick[1]])
@@ -255,15 +256,15 @@ impl Posture {
         stick: [f32; 2],
         right: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> ControllerOutput {
         if enabled && turn {
-            if let Some(tilt) = Self::configured_tilt(settings, buttons, stick, right, target, c) {
+            if let Some(tilt) = Self::configured_tilt(settings, buttons, stick, right, target, context) {
                 return ControllerOutput { stick: Some(tilt.left), ..ControllerOutput::default() };
             }
         }
         if enabled && crouch {
-            Self::idle_crouch(buttons, stick, right, c)
+            Self::idle_crouch(buttons, stick, right, context)
         } else {
             ControllerOutput::default()
         }
@@ -288,9 +289,9 @@ impl Posture {
         buttons: u32,
         stick: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> ControllerOutput {
-        self.sample_controls(enabled, crouch, turn, buttons, stick, [0.0; 2], target, c)
+        self.sample_controls(enabled, crouch, turn, buttons, stick, [0.0; 2], target, context)
     }
     /// Samples the controls.
     pub fn sample_controls(
@@ -302,30 +303,30 @@ impl Posture {
         stick: [f32; 2],
         right: [f32; 2],
         target: Option<f32>,
-        c: ManualContext,
+        context: ManualContext,
     ) -> ControllerOutput {
         if !enabled {
             return ControllerOutput::default();
         }
-        if turn && Self::needs_target(c.status, c.situation, c.stopped) {
+        if turn && Self::needs_target(context.status, context.situation, context.stopped) {
             let settings = TiltSettings { down: true, ..TiltSettings::default() };
-            if let Some((left, _)) = Self::configured_c_stick(settings, buttons, stick, right, target, c) {
+            if let Some((left, _)) = Self::configured_c_stick(settings, buttons, stick, right, target, context) {
                 return ControllerOutput { stick: Some(left), ..ControllerOutput::default() };
             }
         }
         if crouch {
-            Self::idle_crouch(buttons, stick, right, c)
+            Self::idle_crouch(buttons, stick, right, context)
         } else {
             ControllerOutput::default()
         }
     }
 
-    pub fn idle_crouch(buttons: u32, stick: [f32; 2], right: [f32; 2], c: ManualContext) -> ControllerOutput {
+    pub fn idle_crouch(buttons: u32, stick: [f32; 2], right: [f32; 2], context: ManualContext) -> ControllerOutput {
         // Hold through crouch animation loops; no animation timer can release it.
-        if c.situation == situation::GROUND
-            && !c.stopped
-            && Self::grounded_locomotion(c.status)
-            && c.facing.is_finite() && c.facing.abs() >= 0.5
+        if context.situation == situation::GROUND
+            && !context.stopped
+            && Self::grounded_locomotion(context.status)
+            && crate::fighters::valid_facing(context.facing)
             && buttons == 0
             && right.iter().all(|v| v.abs() <= 0.08)
             && stick[0].abs() <= 0.08

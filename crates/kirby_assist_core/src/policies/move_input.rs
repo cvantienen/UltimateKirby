@@ -115,11 +115,11 @@ impl UpBFlow {
             receipt: UpBReceipt::new(),
         }
     }
-    pub fn arm(&mut self, c: gameplay::GameplayContext, defense: bool) {
+    pub fn arm(&mut self, context: gameplay::GameplayContext, defense: bool) {
         *self = Self {
             armed: true,
             defense,
-            started_from_dodge: defense && c.status == crate::fighters::native_states::ESCAPE,
+            started_from_dodge: defense && context.status == crate::fighters::native_states::ESCAPE,
             ..Self::new()
         };
     }
@@ -154,16 +154,16 @@ impl UpBFlow {
         }
     }
     /// Native confirmation and lifecycle checks before the tape is sampled.
-    pub fn advance(&mut self, c: gameplay::GameplayContext, kind: i32) -> UpBVerdict {
+    pub fn advance(&mut self, context: gameplay::GameplayContext, kind: i32) -> UpBVerdict {
         use crate::fighters::native_states::{status, ESCAPE, ESCAPE_AIR_SLIDE, ESCAPE_F, GUARD_DAMAGE};
         let native =
-            crate::policies::reaction_rules::automatic_up_b_status(kind, c.status, c.previous_status);
+            crate::policies::reaction_rules::automatic_up_b_status(kind, context.status, context.previous_status);
         let confirm = match up_b_receipt::evaluate(
             self.seen,
             native,
             self.waiting,
             self.started_from_dodge,
-            c,
+            context,
             &self.receipt,
             &self.delivery,
         ) {
@@ -180,23 +180,23 @@ impl UpBFlow {
         // Confirmed Up-B drift also ends once ordinary control resumes.
         let first_escape = if self.defense { ESCAPE_F } else { ESCAPE };
         let wrong = matches!(
-            c.status,
+            context.status,
             status::JUMP..=status::FALL_AERIAL
                 | crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
                 | status::SPECIAL_N
                 | status::SPECIAL_S
                 | status::SPECIAL_LW
-        ) || (first_escape..=ESCAPE_AIR_SLIDE).contains(&c.status)
-            || self.defense && c.status == ESCAPE && (!c.can_act || self.seen);
+        ) || (first_escape..=ESCAPE_AIR_SLIDE).contains(&context.status)
+            || self.defense && context.status == ESCAPE && (!context.can_act || self.seen);
         let ended = self.seen
             && (!native
-                || matches!(c.status,status::WAIT..=status::TURN_RUN_BRAKE|status::FALL_SPECIAL|status::LANDING..=GUARD_DAMAGE));
+                || matches!(context.status,status::WAIT..=status::TURN_RUN_BRAKE|status::FALL_SPECIAL|status::LANDING..=GUARD_DAMAGE));
         let cannot_start = !self.seen
-            && (c.situation != crate::fighters::native_states::situation::GROUND
-                || c.stopped
-                || !c.can_act
-                || !(crate::policies::reaction_rules::automatic_start_status(c.status)
-                    || self.defense && c.status == ESCAPE)
+            && (context.situation != crate::fighters::native_states::situation::GROUND
+                || context.stopped
+                || !context.can_act
+                || !(crate::policies::reaction_rules::automatic_start_status(context.status)
+                    || self.defense && context.status == ESCAPE)
                 || self.delivery.exhausted());
         if wrong || ended || cannot_start {
             UpBVerdict::Cancel

@@ -6,7 +6,7 @@ pub mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 pub mod sampling;
 
-use recording::{AppendOutcome, EndReason, Recording, RecordingBuffer, RecordingError, HEADER_LEN};
+use recording::{AppendOutcome, EndReason, Recording, RecordingError, HEADER_LEN};
 use sampling::{
     AdditionalFighterFacts, FighterSample, JumpCounts, MatchSample, ShieldHealth, CAPACITY,
 };
@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 fn malformed_base_packet_details_are_rejected_without_mutating_recording() {
     let now = Instant::now();
     let first = sample(now);
-    let mut buffer = RecordingBuffer::new(4096, 10).unwrap();
-    buffer.begin(first.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(4096, 10).unwrap();
+    buffer.begin_at(first.generation, now).unwrap();
     let before = buffer.as_bytes().to_vec();
     let object = sampling::ObjectSample { id: 0x10000001, ..Default::default() };
     assert!(matches!(buffer.append_with_objects(&first, &[object; 33]), Err(RecordingError::InvalidLimit)));
@@ -77,8 +77,8 @@ fn detached_controller_timestamps_do_not_claim_sample_identity() {
     use std::process::{Command, Stdio};
     let origin = Instant::now() - Duration::from_millis(20);
     let first = sample(origin);
-    let mut buffer = RecordingBuffer::new(4096, 10).unwrap();
-    buffer.begin(first.generation, origin).unwrap();
+    let mut buffer = Recording::with_limits(4096, 10).unwrap();
+    buffer.begin_at(first.generation, origin).unwrap();
     buffer.append(&first).unwrap();
     let mut next = first;
     next.update += 1;
@@ -366,7 +366,7 @@ assert any(event['type'] == 'loss' for event in parsed['events'])
         .stdin
         .take()
         .unwrap()
-        .write_all(recording.bytes())
+        .write_all(recording.as_bytes())
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(
@@ -382,8 +382,8 @@ fn every_query_schema_entry_round_trips_through_the_portable_decoder() {
     use std::process::{Command, Stdio};
     let now = Instant::now();
     let first = sample(now);
-    let mut buffer = RecordingBuffer::new(8192, 1).unwrap();
-    buffer.begin(first.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(8192, 1).unwrap();
+    buffer.begin_at(first.generation, now).unwrap();
     buffer.append(&first).unwrap();
     let queries: Vec<_> = (1..=50).map(|query| recording::QueryObservation {
         object: first.local, update: first.update, captured: now, query,
@@ -434,7 +434,7 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
     recording.note_gap(Duration::from_micros(4_321), 3).unwrap();
     recording.append(&first).unwrap();
     recording.finish(EndReason::Interrupted).unwrap();
-    let bytes = recording.bytes();
+    let bytes = recording.as_bytes();
     assert_eq!(&bytes[..8], b"KBRYREC\0");
     assert_eq!(u16_at(bytes, 8), 9);
     assert_eq!(u16_at(bytes, 10), HEADER_LEN as u16);
@@ -458,9 +458,9 @@ fn bounded_saturation_is_atomic_and_recycles_the_same_allocation() {
     let mut first = sample(Instant::now());
     let record_len = 41 + 4 + 74;
     let limit = HEADER_LEN + record_len;
-    let mut recording = RecordingBuffer::new(limit, 10).unwrap();
+    let mut recording = Recording::with_limits(limit, 10).unwrap();
     let capacity = recording.allocated_capacity();
-    recording.begin(first.generation, first.captured).unwrap();
+    recording.begin_at(first.generation, first.captured).unwrap();
     assert_eq!(recording.append(&first).unwrap(), AppendOutcome::Recorded);
     first.update += 1;
     assert_eq!(recording.append(&first).unwrap(), AppendOutcome::Truncated);
@@ -476,7 +476,7 @@ fn bounded_saturation_is_atomic_and_recycles_the_same_allocation() {
         Err(RecordingError::Inactive)
     ));
     recording.reset();
-    recording.begin(first.generation, first.captured).unwrap();
+    recording.begin_at(first.generation, first.captured).unwrap();
     recording.append(&first).unwrap();
     recording.finish(EndReason::Ended).unwrap();
     assert_eq!(recording.allocated_capacity(), capacity);
@@ -487,8 +487,8 @@ fn bounded_saturation_is_atomic_and_recycles_the_same_allocation() {
 #[test]
 fn record_count_limit_is_independent_of_byte_limit() {
     let mut first = sample(Instant::now());
-    let mut recording = RecordingBuffer::new(4096, 1).unwrap();
-    recording.begin(first.generation, first.captured).unwrap();
+    let mut recording = Recording::with_limits(4096, 1).unwrap();
+    recording.begin_at(first.generation, first.captured).unwrap();
     recording.append(&first).unwrap();
     first.update += 1;
     assert_eq!(recording.append(&first).unwrap(), AppendOutcome::Truncated);
@@ -504,7 +504,7 @@ fn missing_values_preserve_roster_slots_without_inventing_facts() {
     recording.begin(&first).unwrap();
     recording.append(&first).unwrap();
     recording.finish(EndReason::Gap).unwrap();
-    let bytes = recording.bytes();
+    let bytes = recording.as_bytes();
     let record = &bytes[HEADER_LEN..];
     assert_eq!(record[32], 0); // Neither stage nor input metadata.
     assert_eq!(u16_at(record, 33), (1 << 2) | (1 << 9));
@@ -552,7 +552,7 @@ fn all_raw_fighter_fields_and_optional_controller_values_are_encoded() {
     recording.begin(&first).unwrap();
     recording.append_with_input(&first, Some(&input)).unwrap();
     recording.finish(EndReason::Ended).unwrap();
-    let record = &recording.bytes()[HEADER_LEN..];
+    let record = &recording.as_bytes()[HEADER_LEN..];
     assert_eq!(record[32], 3);
     assert_eq!(u32_at(record, 41) as i32, -9);
     let fighter = &record[49..];
@@ -617,7 +617,7 @@ fn input_controller_bytes_preserve_presence_order_and_float_bits() {
                 expected.extend_from_slice(&bits.to_le_bytes());
             }
         }
-        let record = &recording.bytes()[HEADER_LEN..];
+        let record = &recording.as_bytes()[HEADER_LEN..];
         assert_eq!(&record[41 + 4 + 74..], expected);
         assert_eq!(u32_at(record, 0) as usize, record.len());
     }
@@ -648,7 +648,7 @@ fn battle_context_preserves_attack_slots_links_and_stage_contact() {
         recording.begin(&first).unwrap();
         recording.append(&first).unwrap();
         recording.finish(EndReason::Ended).unwrap();
-        let record = &recording.bytes()[HEADER_LEN..];
+        let record = &recording.as_bytes()[HEADER_LEN..];
         let fighter = &record[45..];
         assert_eq!(u16_at(fighter, 72), 0x80);
         let context = &fighter[74..];
@@ -694,7 +694,7 @@ fn surface_contacts_and_projectile_states_are_saved_in_slot_order() {
     recording.begin(&first).unwrap();
     recording.append_with_objects(&first, &[object]).unwrap();
     recording.finish(EndReason::Ended).unwrap();
-    let record = &recording.bytes()[HEADER_LEN..];
+    let record = &recording.as_bytes()[HEADER_LEN..];
     assert_eq!(record[32], 4);
     let fighter = &record[45..];
     assert_eq!(u16_at(fighter, 72), 0x100);
@@ -714,13 +714,13 @@ fn surface_contacts_and_projectile_states_are_saved_in_slot_order() {
     }
     assert_eq!(u16_at(objects, 44), 3);
     assert_eq!(u32_at(record, 0) as usize, record.len());
-    let mut bounded = Recording::new(recording.bytes().len() - 1).unwrap();
+    let mut bounded = Recording::new(recording.as_bytes().len() - 1).unwrap();
     bounded.begin(&first).unwrap();
     assert_eq!(
         bounded.append_with_objects(&first, &[object]).unwrap(),
         AppendOutcome::Truncated
     );
-    assert_eq!(bounded.bytes().len(), HEADER_LEN);
+    assert_eq!(bounded.as_bytes().len(), HEADER_LEN);
 }
 
 #[test]
@@ -732,7 +732,7 @@ fn stale_samples_are_rejected_using_monotonic_age() {
         recording.append(&stale),
         Err(RecordingError::StaleSample)
     ));
-    assert_eq!(recording.bytes().len(), HEADER_LEN);
+    assert_eq!(recording.as_bytes().len(), HEADER_LEN);
     assert_eq!(recording.metrics().records, 0);
 }
 
@@ -742,7 +742,7 @@ fn generation_and_backwards_callbacks_are_rejected_without_partial_records() {
     let mut recording = Recording::new(4096).unwrap();
     recording.begin(&first).unwrap();
     recording.append(&first).unwrap();
-    let length = recording.bytes().len();
+    let length = recording.as_bytes().len();
     first.generation += 1;
     assert!(matches!(
         recording.append(&first),
@@ -759,7 +759,7 @@ fn generation_and_backwards_callbacks_are_rejected_without_partial_records() {
         recording.append(&first),
         Err(RecordingError::TimestampOutOfOrder)
     ));
-    assert_eq!(recording.bytes().len(), length);
+    assert_eq!(recording.as_bytes().len(), length);
     assert_eq!(recording.metrics().records, 1);
 }
 
@@ -799,8 +799,8 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
             triggers: [0.; 2],
         }),
     };
-    let mut recording = RecordingBuffer::new(2048, 10).unwrap();
-    recording.begin(sample.generation, now).unwrap();
+    let mut recording = Recording::with_limits(2048, 10).unwrap();
+    recording.begin_at(sample.generation, now).unwrap();
     recording.append(&sample).unwrap();
     let capacity = recording.allocated_capacity();
     recording
@@ -850,8 +850,8 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
         Err(RecordingError::InvalidLimit)
     ));
 
-    let mut limited = RecordingBuffer::new(HEADER_LEN + 41 + 4 + 22, 10).unwrap();
-    limited.begin(sample.generation, now).unwrap();
+    let mut limited = Recording::with_limits(HEADER_LEN + 41 + 4 + 22, 10).unwrap();
+    limited.begin_at(sample.generation, now).unwrap();
     limited.append(&sample).unwrap();
     let before = limited.as_bytes()[HEADER_LEN..].to_vec();
     assert_eq!(
@@ -869,7 +869,7 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
     assert_eq!(&limited.as_bytes()[HEADER_LEN..], before);
     assert_eq!(limited.metrics().dropped_on_full, 1);
     assert!(matches!(
-        RecordingBuffer::new(recording::MAX_PAYLOAD_LIMIT + 1, 1),
+        Recording::with_limits(recording::MAX_PAYLOAD_LIMIT + 1, 1),
         Err(RecordingError::InvalidLimit)
     ));
 }
@@ -879,8 +879,8 @@ fn v4_rejects_bad_provenance_and_type_before_mutating_packet() {
     use recording::{Coverage, QueryObservation};
     let now = Instant::now();
     let sample = sample(now);
-    let mut recording = RecordingBuffer::new(2048, 10).unwrap();
-    recording.begin(sample.generation, now).unwrap();
+    let mut recording = Recording::with_limits(2048, 10).unwrap();
+    recording.begin_at(sample.generation, now).unwrap();
     recording.append(&sample).unwrap();
     let mut query = QueryObservation {
         object: 71,
@@ -958,8 +958,8 @@ fn v4_rejects_nonfinite_channels_and_preserves_omissions_after_truncation() {
     // The valid query below is 13 µs after this sample, even on a fast host.
     let now = Instant::now() - Duration::from_micros(13);
     let sample = sample(now);
-    let mut recording = RecordingBuffer::new(2048, 10).unwrap();
-    recording.begin(sample.generation, now).unwrap();
+    let mut recording = Recording::with_limits(2048, 10).unwrap();
+    recording.begin_at(sample.generation, now).unwrap();
     recording.append(&sample).unwrap();
     let mut query = QueryObservation {
         object: 71,
@@ -1071,8 +1071,8 @@ fn v5_loss_ranges_are_optional_and_can_precede_observations() {
         roster_ids: [None; CAPACITY],
         ..sample(now)
     };
-    let mut buffer = RecordingBuffer::new(2048, 10).unwrap();
-    buffer.begin(sample.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(2048, 10).unwrap();
+    buffer.begin_at(sample.generation, now).unwrap();
     buffer.append(&sample).unwrap();
     let capacity = buffer.allocated_capacity();
     buffer.note_loss(LossObservation {
@@ -1122,8 +1122,8 @@ fn v5_exhaustion_retains_header_reason_without_appending_or_inventing_times() {
         roster_ids: [None; CAPACITY],
         ..sample(now)
     };
-    let mut buffer = RecordingBuffer::new(HEADER_LEN + 41, 10).unwrap();
-    buffer.begin(sample.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(HEADER_LEN + 41, 10).unwrap();
+    buffer.begin_at(sample.generation, now).unwrap();
     buffer.append(&sample).unwrap();
     let packet = buffer.as_bytes()[HEADER_LEN..].to_vec();
     buffer.finish(EndReason::Truncated).unwrap();
@@ -1154,8 +1154,8 @@ fn v5_loss_detail_limit_keeps_counter_fallback_and_stale_auxiliary_is_rejected()
         roster_ids: [None; CAPACITY],
         ..sample(now)
     };
-    let mut buffer = RecordingBuffer::new(8192, 10).unwrap();
-    buffer.begin(sample.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(8192, 10).unwrap();
+    buffer.begin_at(sample.generation, now).unwrap();
     buffer.append(&sample).unwrap();
     for _ in 0..64 {
         buffer.sample_loss(&sample, LossReason::Invalid, (23, 23), true);
@@ -1192,8 +1192,8 @@ fn geometry_details_are_bounded_provenanced_and_atomically_encoded() {
     use recording::{GeometryCoverage, GeometryObservation, Coverage};
     let now = Instant::now();
     let sample = sample(now);
-    let mut buffer = RecordingBuffer::new(4096, 10).unwrap();
-    buffer.begin(sample.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(4096, 10).unwrap();
+    buffer.begin_at(sample.generation, now).unwrap();
     buffer.append(&sample).unwrap();
     let mut detail = GeometryObservation { object: 71, update: sample.update, captured: now,
         kind: 3, availability: 1, args: [0; 2], node: 0,
@@ -1233,8 +1233,8 @@ fn workbench_accepts_loss_only_record_when_enrichment_was_skipped() {
     use std::process::{Command, Stdio};
     let now = Instant::now();
     let first = sample(now);
-    let mut buffer = RecordingBuffer::new(4096, 2).unwrap();
-    buffer.begin(first.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(4096, 2).unwrap();
+    buffer.begin_at(first.generation, now).unwrap();
     buffer.append(&first).unwrap();
     buffer.sample_loss(&first, recording::LossReason::Contention, (first.update, first.update), false);
     let second = MatchSample { update: first.update + 1, ..first };
@@ -1265,8 +1265,8 @@ assert parsed['summary']['coverage']['capture_records'] == 1
 fn effective_input_selectors_must_be_decodable_before_attachment() {
     let now = Instant::now();
     let first = sample(now);
-    let mut buffer = RecordingBuffer::new(4096, 1).unwrap();
-    buffer.begin(first.generation, now).unwrap();
+    let mut buffer = Recording::with_limits(4096, 1).unwrap();
+    buffer.begin_at(first.generation, now).unwrap();
     buffer.append(&first).unwrap();
     let original = buffer.as_bytes().to_vec();
     for (query, selector) in [(42, 4), (43, 1), (44, 1), (45, 4)] {

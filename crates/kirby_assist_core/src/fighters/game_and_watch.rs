@@ -409,33 +409,33 @@ impl Reflector {
         &mut self,
         allowed: bool,
         config: Option<Config>,
-        c: Context,
+        context: Context,
         threat: Option<Threat>,
     ) -> ControllerOutput {
         let Some(config) = config.filter(|config| {
             config.valid()
                 && allowed
-                && supports(c.kind)
-                && c.gauge.is_finite()
-                && (0.0..3.0).contains(&c.gauge)
-                && super::valid_facing(c.facing)
+                && supports(context.kind)
+                && context.gauge.is_finite()
+                && (0.0..3.0).contains(&context.gauge)
+                && super::valid_facing(context.facing)
         }) else {
             return self.abort();
         };
-        let status = c.animation.status;
+        let status = context.animation.status;
         if bucket(status) {
             self.recovery_input = false;
             return self.abort();
         }
-        if c.stopped {
+        if context.stopped {
             // The adapter suppresses can_special during stop. Only pause an
             // existing receipt in a pose that still supports its request.
-            if !self.awaiting_receipt() || !input_ready(status, c.situation, self.recovery_input) {
+            if !self.awaiting_receipt() || !input_ready(status, context.situation, self.recovery_input) {
                 return self.abort();
             }
             return Default::default();
         }
-        let recovery_input = c.can_special && native_states::airborne_damage(status, c.situation);
+        let recovery_input = context.can_special && native_states::airborne_damage(status, context.situation);
         if recovery_input && !self.recovery_input {
             // A new damage episode needs a fresh defense, even against the
             // same lingering projectile generation attempted before the hit.
@@ -444,12 +444,12 @@ impl Reflector {
             self.next = 0;
         }
         self.recovery_input = recovery_input;
-        let Some(now) = self.clock.observe(c.animation, false) else {
+        let Some(now) = self.clock.observe(context.animation, false) else {
             return self.abort();
         };
         let elapsed = now.saturating_sub(self.began) as f32;
         if self.delivery.started() {
-            if !input_ready(status, c.situation, recovery_input)
+            if !input_ready(status, context.situation, recovery_input)
                 || elapsed >= MAX_UNCONFIRMED_REFLECT_FRAMES
                 || self.delivery.exhausted()
             {
@@ -460,7 +460,7 @@ impl Reflector {
             return Default::default();
         }
         let Some(threat) = threat.filter(|t| {
-            let lead = if t.direction * c.facing < 0. { config.turn_horizon() } else { config.horizon() };
+            let lead = if t.direction * context.facing < 0. { config.turn_horizon() } else { config.horizon() };
             (0. ..=lead).contains(&t.in_frames) && t.direction.is_finite() && t.direction.abs() == 1.
         }) else {
             return self.abort();
@@ -468,9 +468,9 @@ impl Reflector {
         if self.target.is_some() && self.target != Some(threat.key()) {
             return self.abort();
         }
-        let facing = threat.direction * c.facing > 0.;
+        let facing = threat.direction * context.facing > 0.;
         if self.target.is_none() {
-            if !self.admissible(c, threat, facing) {
+            if !self.admissible(context, threat, facing) {
                 return Default::default();
             }
             self.target = Some(threat.key());
@@ -486,8 +486,8 @@ impl Reflector {
         }
         let elapsed = now.saturating_sub(self.began) as f32;
         if self.turning {
-            if !movable(status, c.situation)
-                || c.situation != situation::GROUND
+            if !movable(status, context.situation)
+                || context.situation != situation::GROUND
                 || elapsed >= MAX_TURNING_FRAMES + f32::from(config.input_delay)
             {
                 return self.abort_polled();
@@ -495,8 +495,8 @@ impl Reflector {
             return crate::policies::move_input::output([threat.direction * 0.6, 0.], 0);
         }
         if !facing
-            || !input_ready(status, c.situation, recovery_input)
-            || !c.can_special
+            || !input_ready(status, context.situation, recovery_input)
+            || !context.can_special
             || elapsed >= MAX_UNSENT_REFLECT_FRAMES
             || self.delivery.exhausted()
         {
@@ -511,11 +511,11 @@ impl Reflector {
     }
     /// Start on an observed incoming shot even if the estimated contact is
     /// sooner than startup; delaying cannot improve a late defense.
-    fn admissible(&self, c: Context, threat: Threat, facing: bool) -> bool {
-        input_ready(c.animation.status, c.situation, c.can_special)
-            && c.can_special
+    fn admissible(&self, context: Context, threat: Threat, facing: bool) -> bool {
+        input_ready(context.animation.status, context.situation, context.can_special)
+            && context.can_special
             && !self.attempted.contains(&Some(threat.key()))
-            && (facing || c.situation == situation::GROUND)
+            && (facing || context.situation == situation::GROUND)
     }
 }
 

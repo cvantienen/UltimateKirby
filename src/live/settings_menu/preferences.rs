@@ -32,19 +32,14 @@ pub(super) fn update_appearance(
     }
 }
 
-struct SaveRequest {
-    value: Appearance,
-    path: String,
+enum SaveState {
+    Idle,
+    Pending { value: Appearance, path: String },
+    Running,
+    Complete(Result<Appearance, String>),
 }
 
-#[derive(Default)]
-struct SaveState {
-    pending: Option<SaveRequest>,
-    running: bool,
-    result: Option<Result<Appearance, String>>,
-}
-
-static SAVE: Mutex<SaveState> = Mutex::new(SaveState { pending: None, running: false, result: None });
+static SAVE: Mutex<SaveState> = Mutex::new(SaveState::Idle);
 
 /// Restore the shared file before either gameplay or appearance is read.
 pub(super) fn recover(path: &str) -> Result<(), String> {
@@ -86,43 +81,41 @@ fn request_to(value: Appearance, path: String) -> String {
     let Ok(mut state) = SAVE.try_lock() else {
         return "Appearance save busy; retry".into();
     };
-    if state.pending.is_some() || state.running || state.result.is_some() {
+    if !matches!(*state, SaveState::Idle) {
         return "Appearance save pending; retry after completion".into();
     }
     if let Err(message) = super::save::claim_appearance() {
         return message.into();
     }
-    state.pending = Some(SaveRequest { value: value.validated(), path });
+    *state = SaveState::Pending { value: value.validated(), path };
     "Saving appearance…".into()
 }
 
 /// Runs only on the existing menu worker, outside game callbacks and STATE.
 pub(super) fn process_pending() {
-    let request = {
-        let Ok(mut state) = SAVE.try_lock() else {
-            return;
-        };
-        if state.running {
-            return;
-        }
-        let Some(request) = state.pending.take() else {
-            return;
-        };
-        state.running = true;
+    let (value, path) = {
+        let Ok(mut state) = SAVE.try_lock() else { return };
+        let SaveState::Pending { value, path } = &mut *state else { return };
+        let request = (*value, std::mem::take(path));
+        *state = SaveState::Running;
         request
     };
-    let result = save_value(&request.path, request.value);
-    let mut state = SAVE.lock().unwrap_or_else(|error| error.into_inner());
-    state.result = Some(result);
-    state.running = false;
+    let result = save_value(&path, value);
+    *SAVE.lock().unwrap_or_else(|error| error.into_inner()) = SaveState::Complete(result);
 }
 
 pub(super) fn has_result() -> bool {
-    SAVE.try_lock().is_ok_and(|state| state.result.is_some())
+    SAVE.try_lock().is_ok_and(|state| matches!(*state, SaveState::Complete(_)))
 }
 
 pub(super) fn poll(current: Appearance) -> Option<String> {
-    let result = SAVE.try_lock().ok()?.result.take()?;
+    let mut state = SAVE.try_lock().ok()?;
+    if !matches!(*state, SaveState::Complete(_)) {
+        return None;
+    }
+    let SaveState::Complete(result) = std::mem::replace(&mut *state, SaveState::Idle) else {
+        unreachable!()
+    };
     super::save::finish_appearance();
     Some(match result {
         Ok(saved) if saved == current => "Appearance saved".into(),

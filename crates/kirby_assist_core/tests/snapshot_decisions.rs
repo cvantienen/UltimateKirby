@@ -70,9 +70,7 @@ mod tech {
 }
 #[path = "../../../src/game_reader/acquisition/snapshot.rs"]
 mod captured_policy;
-use captured_policy::{
-    AutoGrabLimits, AutomaticFlags, ObservationNeeds, ObservationPolicySnapshot,
-};
+use captured_policy::*;
 mod game {
     pub(crate) struct Object;
 }
@@ -87,153 +85,10 @@ mod frame {
         }
     }
 }
-// Remaining carriers belong to native collection modules, not evaluation.
-#[derive(Clone, Copy)]
-pub(crate) struct NativeTechFacts {
-    pub(crate) clatter_remaining: f32,
-    pub(crate) native_guard: bool,
-    pub(crate) reaction_remaining: Option<f32>,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct TechConfig {
-    pub(crate) auto_tech_enabled: bool,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct DerivedTechFacts {
-    pub(crate) assessment: tech::TechAssessment,
-    pub(crate) clatter: bool,
-    pub(crate) tech: bool,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct TechObservation {
-    pub(crate) native: NativeTechFacts,
-    pub(crate) configured: TechConfig,
-    pub(crate) derived: DerivedTechFacts,
-}
-#[derive(Clone, Copy, Default)]
-pub(crate) struct ObservationConfig {
-    pub(crate) sequence_input_delay: f32,
-}
-#[derive(Clone, Copy, Default)]
-pub(crate) struct DerivedFighterState {
-    pub(crate) damage_stop: bool,
-}
-#[derive(Clone, Copy, Default)]
-pub(crate) struct NativeObservationBasics {
-    pub(crate) native: NativeFighterPose,
-    pub(crate) configured: ObservationConfig,
-    pub(crate) derived: DerivedFighterState,
-}
-impl NativeObservationBasics {
-    pub(crate) fn gameplay_context(&self) -> GameplayContext {
-        self.native
-            .gameplay_context(self.configured.sequence_input_delay)
-    }
-}
-#[derive(Clone, Copy)]
-pub(crate) struct CombatFacts {
-    pub(crate) trip_context: kirby_assist_core::fighters::kirby::TripContext,
-    pub(crate) fair_context: kirby_assist_core::fighters::kirby::FairContext,
-    pub(crate) fair_pending: bool,
-    pub(crate) fair_hit_window: bool,
-    pub(crate) outward: f32,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct PostureFacts {
-    pub(crate) target: Option<f32>,
-    pub(crate) floor_safe: bool,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct LedgeFacts {
-    pub(crate) observation: Option<LedgeObservation>,
-    pub(crate) guard_ready: bool,
-    pub(crate) guard_threat: bool,
-    pub(crate) guard_assessment: kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
-    pub(crate) guard_context: Option<GameplayContext>,
-}
-type LedgeObservation = (
-    GameplayContext,
-    Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-    Option<[f32; 2]>,
-);
-#[derive(Clone, Copy)]
-pub(crate) struct DamageFacts {
-    pub(crate) sdi_context: SdiContext,
-    pub(crate) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
-    pub(crate) geometry: Option<damage::GeometryCache>,
-    pub(crate) safety: Option<([f32; 2], kirby_assist_core::shared::survival::auto_di::BlastZone)>,
-    pub(crate) trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct CapturedFacts {
-    pub(crate) rule_observation: Option<RuleObservation>,
-    pub(crate) simple_readiness: [bool; 3],
-    pub(crate) ledge: LedgeFacts,
-    pub(crate) combat: CombatFacts,
-    pub(crate) posture: PostureFacts,
-    pub(crate) manual_context: ManualContext,
-    pub(crate) combo_velocity_y: f32,
-    pub(crate) dodge_response_ready: bool,
-    pub(crate) spot_observation: Option<(
-        [f32; 2],
-        kirby_assist_core::policies::spot_dodge::Context,
-        [Option<kirby_assist_core::policies::spot_dodge::Target>; 8],
-    )>,
-    pub(crate) damage: DamageFacts,
-    pub(crate) oos_context: Option<kirby_assist_core::policies::out_of_shield::Context>,
-    pub(crate) reflect_observation: Option<ReflectObservation>,
-    pub(crate) counter_observation: Option<CounterObservation>,
-    pub(crate) counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
-    pub(crate) spacing_observation: Option<(
-        kirby_assist_core::policies::auto_spacing::Config,
-        GameplayContext,
-        Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-    )>,
-    pub(crate) counter_aim_direction: Option<f32>,
-}
-pub(crate) type RuleObservation = (
-    GameplayContext,
-    [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8],
-    Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-);
-pub(crate) type ReflectObservation = (
-    kirby_assist_core::fighters::game_and_watch::Config,
-    kirby_assist_core::fighters::game_and_watch::Context,
-    Option<kirby_assist_core::fighters::game_and_watch::Threat>,
-);
-pub(crate) type CounterObservation = (
-    kirby_assist_core::policies::counter::Config,
-    kirby_assist_core::policies::counter::Context,
-    Option<kirby_assist_core::policies::counter::Threat>,
-);
-
 use kirby_assist_core::shared::observations::observation::SnapshotId;
 
 const BASELINE: SnapshotId = SnapshotId { generation: 1, update: 1, local: 7 };
 
-pub(crate) struct ObservationPublication {
-    pub(crate) snapshot: SnapshotId,
-    pub(crate) session_ticket: SessionTicket,
-    pub(crate) index: i32,
-    pub(crate) tick: i64,
-    pub(crate) setup_sequence: u64,
-}
-impl ObservationPublication {
-    pub(crate) fn is_current(&self, state: &State) -> bool {
-        self.accepts_at(state, self.setup_sequence)
-    }
-    pub(crate) fn accepts_at(&self, state: &State, sequence: u64) -> bool {
-        state.session_route.session.accepts(self.session_ticket)
-            && state.session_route.mapping_index == Some(self.index)
-            && kirby_assist_core::shared::observations::observation::observation_inputs_current(
-                sequence,
-                state.session_route.observation_sequence,
-                self.tick,
-                state.delivery.raw_tick,
-            )
-            && RUNTIME_ENABLED.load(Ordering::Acquire)
-    }
-}
 #[path = "../../../src/game_reader/acquisition/decisions.rs"]
 mod decisions;
 
@@ -256,54 +111,44 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             baseline_captured: Instant::now(), completed: Instant::now(),
             input_tick: 5, observation_sequence: 11,
         },
-        context: decisions::EvaluationContext {
-            config,
-            object_id,
-            fighter_kind: 6,
-            policy: ObservationPolicySnapshot::default(),
-            flags: AutomaticFlags {
-                capture_link: false,
-                scope: Default::default(),
-                trip_kirby: false,
-                trip_watch: false,
-                limits: AutoGrabLimits {
-                    fallback_grab_range: 10.,
-                },
-            },
-            own: NativeObservationBasics {
-                native: NativeFighterPose {
-                    motion_kind: 1,
-                    motion_frame: 4.,
-                    motion_rate: 1.,
-                    ..Default::default()
-                },
+        config,
+        object_id,
+        fighter_kind: 6,
+        policy: ObservationPolicySnapshot::default(),
+        flags: AutomaticFlags {
+            capture_link: false,
+            scope: Default::default(),
+            trip_kirby: false,
+            trip_watch: false,
+            fallback_grab_range: 10.,
+        },
+        own: NativeObservationBasics {
+            native: NativeFighterPose {
+                motion_kind: 1,
+                motion_frame: 4.,
+                motion_rate: 1.,
                 ..Default::default()
             },
-            tech_obs: TechObservation {
-                native: NativeTechFacts {
-                    clatter_remaining: 0.,
-                    native_guard: false,
-                    reaction_remaining: None,
-                },
-                configured: TechConfig {
-                    auto_tech_enabled: false,
-                },
-                derived: DerivedTechFacts {
-                    assessment: tech::TechAssessment {
-                        status: 0,
-                        situation: 0,
-                        contact_in: None,
-                        remaining_stop: 0,
-                        reason: "host",
-                    },
-                    clatter: false,
-                    tech: false,
-                },
-            },
-            known_statuses: [None; 16],
-            grab_clock_opponent: None,
-            guard_clock: None,
+            ..Default::default()
         },
+        tech_obs: TechObservation {
+            clatter_remaining: 0.,
+            native_guard: false,
+            reaction_remaining: None,
+            auto_tech_enabled: false,
+            assessment: tech::TechAssessment {
+                status: 0,
+                situation: 0,
+                contact_in: None,
+                remaining_stop: 0,
+                reason: "host",
+            },
+            clatter: false,
+            tech: false,
+        },
+        known_statuses: [None; 16],
+        grab_clock_opponent: None,
+        guard_clock: None,
         facts: CapturedFacts {
             rule_observation: None,
             simple_readiness: [false; 3],
@@ -407,7 +252,7 @@ fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
         state.combat.ledge_active = owner != Owner::Spacing;
         state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
         let mut captured = snapshot(&config);
-        captured.context.policy.spacing_held = owner == Owner::Spacing;
+        captured.policy.spacing_held = owner == Owner::Spacing;
         captured.facts.ledge.observation = Some((GameplayContext {
             gameplay: true, held: true, can_act: true, can_control: true,
             facing: 1., motion_kind: 1, motion_rate: 1., ..Default::default()
@@ -434,22 +279,22 @@ fn mash_hitstop_preserves_cadence_even_when_clatter_is_temporarily_unknown() {
         captured.provenance.id = publication.snapshot;
         decisions::evaluate(state, captured, &publication, 11, Instant::now());
     };
-    captured.context.tech_obs.derived.clatter = true;
-    captured.context.tech_obs.native.clatter_remaining = 30.;
+    captured.tech_obs.clatter = true;
+    captured.tech_obs.clatter_remaining = 30.;
     sample(&mut state, &mut captured);
     let first = state.delivery.policy.as_ref().unwrap().mash_stick().unwrap();
-    captured.context.own.native.stopped = true;
-    captured.context.tech_obs.derived.clatter = false;
-    captured.context.tech_obs.native.clatter_remaining = f32::NAN;
+    captured.own.native.stopped = true;
+    captured.tech_obs.clatter = false;
+    captured.tech_obs.clatter_remaining = f32::NAN;
     sample(&mut state, &mut captured);
     assert_eq!(state.delivery.policy.as_ref().unwrap().mash_stick(), None);
-    captured.context.own.native.stopped = false;
-    captured.context.own.native.motion_frame += 1.;
-    captured.context.tech_obs.derived.clatter = true;
-    captured.context.tech_obs.native.clatter_remaining = 29.;
+    captured.own.native.stopped = false;
+    captured.own.native.motion_frame += 1.;
+    captured.tech_obs.clatter = true;
+    captured.tech_obs.clatter_remaining = 29.;
     sample(&mut state, &mut captured);
     assert_ne!(state.delivery.policy.as_ref().unwrap().mash_stick().unwrap(), first);
-    captured.context.tech_obs.derived.clatter = false;
+    captured.tech_obs.clatter = false;
     sample(&mut state, &mut captured);
     assert_eq!(state.delivery.policy.as_ref().unwrap().mash_stick(), None);
 }
@@ -459,18 +304,26 @@ fn hold_spacing(state: &mut State, config: &Config) {
     PROFILES.get_or_init(FighterProfiles::default);
     let menu = state.presentation.settings_menu.as_mut().unwrap();
     menu.input(settings_menu::MenuInput {
-        available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-        fighter_kind: Some(6), buttons: 0, physical: 0, layout: config.control_layout,
-        base: config.assist, mash_default: false, grab_default: false, tech_default: false,
-        damage_defaults: [false; 2], training: true,
+        available: true,
+        gameplay: true,
+        fighter_kind: Some(6),
+        layout: config.control_layout,
+        base: config.assist,
+        training: true,
+        ..Default::default()
     });
     menu.load_replay_bindings(6, "[kirby.dpad_up.spacing]\nbuiltin='l_mode_swap'\ndefault=true\n");
     for buttons in [0, MAPPER_DPAD_UP, 0, MAPPER_L] {
         menu.input(settings_menu::MenuInput {
-            available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-            fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
-            base: config.assist, mash_default: false, grab_default: false, tech_default: false,
-            damage_defaults: [false; 2], training: true,
+            available: true,
+            gameplay: true,
+            fighter_kind: Some(6),
+            buttons,
+            physical: buttons,
+            layout: config.control_layout,
+            base: config.assist,
+            training: true,
+            ..Default::default()
         });
     }
     assert!(menu.auto_spacing_held());
@@ -502,13 +355,13 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     hold_spacing(&mut state, &config);
     state.delivery.action_owner.observe_manual(0, [0.; 4]);
     let mut captured = snapshot(&config);
-    captured.context.fighter_kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
-    captured.context.policy.spacing_held = true;
-    captured.context.policy.spacing_allowed = state.spacing_allowed();
-    captured.context.policy.analysis_settings.0[
+    captured.fighter_kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
+    captured.policy.spacing_held = true;
+    captured.policy.spacing_allowed = state.spacing_allowed();
+    captured.policy.analysis_settings.0[
         kirby_assist_core::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE
     ] = Some(20.);
-    let spacing = captured.context.policy.analysis_settings.live_spacing(captured.context.fighter_kind, 1.).unwrap();
+    let spacing = captured.policy.analysis_settings.live_spacing(captured.fighter_kind, 1.).unwrap();
     let context = GameplayContext { gameplay: true, held: true, can_air_attack: true,
         can_control: true, facing: 1., situation: 2,
         air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.08, 2.),
@@ -573,14 +426,14 @@ fn playback_keeps_priority_observations_live_without_bypassing_capture_or_hitsto
     let config = Config::default();
     for mode in 0..3 {
         let mut step = snapshot(&config);
-        let policy = &mut step.context.policy;
+        let policy = &mut step.policy;
         policy.automatic_suspended = true;
         policy.rules_on = mode == 0;
         policy.grab_dodge_enabled = mode == 1;
         policy.oos_enabled = mode == 2;
         policy.automatic_limits[1] = Some((12., 8.));
         for (linked, stopped) in [(false, false), (true, false), (false, true)] {
-            let own = &mut step.context.own;
+            let own = &mut step.own;
             own.native.status = status::GUARD;
             own.native.situation = GROUND;
             own.native.stopped = stopped;
@@ -604,27 +457,27 @@ fn simultaneous_grab_exit_and_native_dodge_preserve_only_the_delivered_punish() 
     for delivered in [false, true] {
         let (mut state, _) = ready_state();
         let mut step = snapshot(&config);
-        step.context.policy.grab_dodge_enabled = true;
-        step.context.policy.dodge_lookahead = 6.;
+        step.policy.grab_dodge_enabled = true;
+        step.policy.dodge_lookahead = 6.;
         let own = Context { object: 7, status: status::GUARD, situation: 0, motion: 1,
             frame: 4., rate: 0., stopped: false, can_spot_dodge: true,
             position: [0.; 2], velocity: [0.; 2] };
-        let mut targets = [None; 8];
+        let mut targets = kirby_assist_core::policies::spot_dodge::GrabTargets::default();
         targets[0] = Some(Target { id: 2, status: status::CATCH, motion: 2,
             frame: 5., rate: 1., position: [8., 0.], velocity: [0.; 2], facing: -1.,
             forecast: Default::default(), first: 6, last: 7, reach: 12. });
         step.facts.spot_observation = Some(([2., 8.], own, targets));
-        decisions::sample_spot_dodge(&mut state, &step.context, &step.facts);
+        decisions::sample_spot_dodge(&mut state, &step);
         let dodge = state.survival.spot_dodge.policy_mut().unwrap();
         assert_eq!(dodge.target(), Some(2));
         if delivered { dodge.mapped_dodge(1, 2); }
-        step.context.own.native.status = status::ESCAPE;
-        step.context.known_statuses[0] = Some((2, status::WAIT));
+        step.own.native.status = status::ESCAPE;
+        step.known_statuses[0] = Some((2, status::WAIT));
         step.facts.spot_observation = Some(([2., 8.], Context {
             status: status::ESCAPE, can_spot_dodge: false, rate: 1., ..own
-        }, [None; 8]));
-        decisions::observe_known_statuses(&mut state, &step.context);
-        decisions::sample_spot_dodge(&mut state, &step.context, &step.facts);
+        }, Default::default()));
+        decisions::observe_known_statuses(&mut state, &step);
+        decisions::sample_spot_dodge(&mut state, &step);
         let dodge = state.survival.spot_dodge.policy().unwrap();
         assert_eq!(dodge.punish_pending(), delivered);
         assert_eq!(dodge.follow_target(), delivered.then_some(2));
@@ -640,14 +493,14 @@ fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hi
     for blocked in 0..5 {
         let (mut state, mut publication) = ready_state();
         let mut captured = snapshot(&config);
-        captured.context.policy.grab_dodge_enabled = true;
-        captured.context.policy.dodge_lookahead = 6.;
-        captured.context.tech_obs.derived.tech = blocked == 1;
+        captured.policy.grab_dodge_enabled = true;
+        captured.policy.dodge_lookahead = 6.;
+        captured.tech_obs.tech = blocked == 1;
         let own = Context {
             object: 7, status: 0, situation: 0, motion: 1, frame: 4., rate: 1.,
             stopped: false, can_spot_dodge: true, position: [0.; 2], velocity: [0.; 2],
         };
-        let mut targets = [None; 8];
+        let mut targets = kirby_assist_core::policies::spot_dodge::GrabTargets::default();
         targets[0] = Some(Target {
             id: 2, status: kirby_assist_core::fighters::native_states::CATCH,
             motion: 2, frame: 2., rate: 1., position: [10., 0.], velocity: [0.; 2],
@@ -655,14 +508,14 @@ fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hi
         });
         captured.facts.spot_observation = Some(([2., 8.], own, targets));
         if blocked == 3 {
-            captured.context.policy.spacing_held = true;
+            captured.policy.spacing_held = true;
             state.delivery.action_owner.set_l_mode_hold(Some(Owner::Spacing));
             state.delivery.action_owner.select(true, &[Intent {
                 owner: Owner::Spacing, present: true, committed: true,
             }]);
         }
         if blocked == 4 {
-            captured.context.policy.automatic_suspended = true;
+            captured.policy.automatic_suspended = true;
             state.delivery.action_owner.select(true, &[Intent {
                 owner: Owner::Ledge, present: true, committed: true,
             }]);
@@ -730,18 +583,10 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
         .input(settings_menu::MenuInput {
             available: true,
             gameplay: true,
-            bindings_blocked: false,
-            safety_jump: false,
             fighter_kind: Some(6),
-            buttons: 0,
-            physical: 0,
             layout: config.control_layout,
             base: config.assist,
-            mash_default: false,
-            grab_default: false,
-            tech_default: false,
-            damage_defaults: [false; 2],
-            training: false,
+            ..Default::default()
         });
     state.combat.ledge_active = true;
     (state, publication)
@@ -758,12 +603,12 @@ fn shield_hit_during_button_playback_beats_manual_attack_on_first_ready_frame() 
     state.delivery.action_owner.observe_manual(MAPPER_A, [1., 0., 0., 0.]);
     state.delivery.action_owner.select(true, &[Intent::input_sequence(Owner::Ledge, 1)]);
     let mut step = snapshot(&config);
-    step.context.policy.automatic_suspended = true;
-    step.context.policy.oos_enabled = true;
-    step.context.policy.self_shielded = true;
-    step.context.own.native.status = status::GUARD_DAMAGE;
-    step.context.tech_obs.derived.assessment.status = status::GUARD_DAMAGE;
-    step.context.flags.limits.fallback_grab_range = 20.;
+    step.policy.automatic_suspended = true;
+    step.policy.oos_enabled = true;
+    step.policy.self_shielded = true;
+    step.own.native.status = status::GUARD_DAMAGE;
+    step.tech_obs.assessment.status = status::GUARD_DAMAGE;
+    step.flags.fallback_grab_range = 20.;
     // Zero remaining stun can coincide with the first observed damage frame.
     let own = GameplayContext { gameplay: true, held: true, status: status::GUARD,
         situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
@@ -792,9 +637,9 @@ fn spacing_never_grabs_a_shield_or_repeats_an_out_of_shield_receipt() {
     hold_spacing(&mut state, &config);
     state.delivery.action_owner.observe_manual(0, [0.; 4]);
     let mut step = snapshot(&config);
-    step.context.policy.spacing_held = true;
-    step.context.policy.spacing_allowed = state.spacing_allowed();
-    let cfg = step.context.policy.analysis_settings.live_spacing(6, 1.).unwrap();
+    step.policy.spacing_held = true;
+    step.policy.spacing_allowed = state.spacing_allowed();
+    let cfg = step.policy.analysis_settings.live_spacing(6, 1.).unwrap();
     let own = GameplayContext { gameplay: true, can_grab: true, can_control: true,
         facing: 1., situation: situation::GROUND, status: status::WAIT, ..Default::default() };
     let foe = Opponent { id: 8, position: [8., 0.], status: status::GUARD,
@@ -808,7 +653,7 @@ fn spacing_never_grabs_a_shield_or_repeats_an_out_of_shield_receipt() {
         if pending && !state.combat.grab_handoff.pending() {
             state.combat.grab_handoff.mapped(publication.tick, Some(Owner::OutOfShield), true, true, true);
         }
-        step.context.policy.spacing_held = held;
+        step.policy.spacing_held = held;
         publication.tick += 1;
         state.delivery.raw_tick = publication.tick;
         step.provenance.input_tick = publication.tick;
@@ -829,7 +674,7 @@ fn native_interruption_releases_grab_wait_before_policy_admission() {
         let (mut state, publication) = ready_state();
         state.combat.grab_handoff.mapped(4, None, false, true, true);
         let mut step = snapshot(&config);
-        step.context.own.native.situation = situation;
+        step.own.native.situation = situation;
         step.facts.manual_context.situation = situation;
         decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
         assert_eq!(state.combat.grab_handoff.pending(), pending);
@@ -846,10 +691,10 @@ fn pending_grab_expires_in_a_duel_with_no_target_watches() {
     let (mut state, mut publication) = ready_state();
     state.combat.grab_handoff.mapped(4, None, false, true, true);
     let mut step = snapshot(&config);
-    step.context.own.native.status = status::GUARD;
-    step.context.own.native.situation = GROUND;
-    step.context.own.native.motion_rate = 0.;
-    step.context.tech_obs.derived.assessment.status = status::GUARD;
+    step.own.native.status = status::GUARD;
+    step.own.native.situation = GROUND;
+    step.own.native.motion_rate = 0.;
+    step.tech_obs.assessment.status = status::GUARD;
     assert!(step.facts.rule_observation.is_none());
 
     // A watch on another player and a paused grab must both be ignored.
@@ -873,8 +718,8 @@ fn pending_grab_expires_in_a_duel_with_no_target_watches() {
         });
         step.facts.rule_observation = (frame < 25)
             .then_some((GameplayContext::default(), [None; 8], opponent));
-        step.context.tech_obs.derived.clatter = (25..50).contains(&frame);
-        step.context.grab_clock_opponent = if frame < 25 { None } else { opponent };
+        step.tech_obs.clatter = (25..50).contains(&frame);
+        step.grab_clock_opponent = if frame < 25 { None } else { opponent };
         decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
         assert_eq!(state.combat.grab_handoff.pending(), frame < 74, "frame {frame}");
     }
@@ -890,9 +735,9 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     };
     let mut snapshot = snapshot(&config);
     let (mut state, mut publication) = guard_state(&config);
-    snapshot.context.own.native.status = GUARD;
-    snapshot.context.tech_obs.derived.assessment.status = GUARD;
-    snapshot.context.tech_obs.derived.assessment.situation = GROUND;
+    snapshot.own.native.status = GUARD;
+    snapshot.tech_obs.assessment.status = GUARD;
+    snapshot.tech_obs.assessment.situation = GROUND;
     snapshot.facts.ledge.guard_context = Some(GameplayContext {
         status: GUARD,
         situation: GROUND,
@@ -903,10 +748,10 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     });
     // Switching to spacing while its optional sample is unavailable must
     // not drop the existing shared shield or start a second hold clock.
-    snapshot.context.policy.spacing_held = true;
+    snapshot.policy.spacing_held = true;
     snapshot.facts.ledge.guard_ready = true;
     snapshot.facts.ledge.guard_threat = true;
-    snapshot.context.guard_clock = Some((
+    snapshot.guard_clock = Some((
         8,
         GuardClock {
             status: ATTACK,
@@ -920,7 +765,7 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     assert!(state.survival.autopilot_guarding);
     assert_ne!(state.survival.guard_output.requested, 0);
     snapshot.facts.ledge.guard_threat = false;
-    snapshot.context.guard_clock.as_mut().unwrap().1.frame = 2.;
+    snapshot.guard_clock.as_mut().unwrap().1.frame = 2.;
     publication.tick += 1;
     state.delivery.raw_tick = publication.tick;
     snapshot.provenance.input_tick = publication.tick;
@@ -931,7 +776,7 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
         state.survival.autopilot_guarding,
         "one copied native frame preserves the shield tail"
     );
-    snapshot.context.guard_clock.as_mut().unwrap().1.frame = 7.;
+    snapshot.guard_clock.as_mut().unwrap().1.frame = 7.;
     publication.tick += 1;
     state.delivery.raw_tick = publication.tick;
     snapshot.provenance.input_tick = publication.tick;
@@ -1006,9 +851,9 @@ fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
     let config = Config { autopilot_shield: true, ..Config::default() };
     let origin = Instant::now();
     let mut captured = snapshot(&config);
-    captured.context.own.native.status = GUARD;
-    captured.context.tech_obs.derived.assessment.status = GUARD;
-    captured.context.tech_obs.derived.assessment.situation = GROUND;
+    captured.own.native.status = GUARD;
+    captured.tech_obs.assessment.status = GUARD;
+    captured.tech_obs.assessment.situation = GROUND;
     captured.facts.ledge.guard_context = Some(GameplayContext {
         status: GUARD, situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
         ..Default::default()
@@ -1035,7 +880,7 @@ fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
             step.provenance.baseline_captured = if update == 1 { origin } else { now };
             step.provenance.completed = now;
             step.facts.ledge.guard_threat = threat;
-            step.context.guard_clock = Some((8, GuardClock {
+            step.guard_clock = Some((8, GuardClock {
                 status: ATTACK, motion: 2, frame, rate: 1., stopped,
             }));
             decisions::evaluate(&mut state, &step, &publication, 11, now);
@@ -1072,8 +917,8 @@ fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
         step.provenance.input_tick = publication.tick;
         step.provenance.baseline_captured = now;
         step.provenance.completed = now;
-        step.context.own.native.motion_frame = frame;
-        step.context.own.native.stopped = stopped;
+        step.own.native.motion_frame = frame;
+        step.own.native.stopped = stopped;
         state.delivery.raw_tick = publication.tick;
         state.delivery.raw_seen = Some(now);
         decisions::evaluate(&mut state, &step, &publication, 11, now);
@@ -1107,10 +952,15 @@ fn replay_auto_shield_holds_through_imminent_contact() {
     let menu = state.presentation.settings_menu.as_mut().unwrap();
     let mut sample = |buttons| {
         menu.input(settings_menu::MenuInput {
-            available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-            fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
-            base: config.assist, mash_default: false, grab_default: false, tech_default: false,
-            damage_defaults: [false; 2], training: true,
+            available: true,
+            gameplay: true,
+            fighter_kind: Some(6),
+            buttons,
+            physical: buttons,
+            layout: config.control_layout,
+            base: config.assist,
+            training: true,
+            ..Default::default()
         });
     };
     sample(MAPPER_MINUS);
@@ -1134,9 +984,9 @@ fn replay_auto_shield_holds_through_imminent_contact() {
     assert!(menu.auto_shield_active(false, false));
 
     let mut step = snapshot(&config);
-    step.context.own.native.status = GUARD;
-    step.context.tech_obs.derived.assessment.status = GUARD;
-    step.context.tech_obs.derived.assessment.situation = GROUND;
+    step.own.native.status = GUARD;
+    step.tech_obs.assessment.status = GUARD;
+    step.tech_obs.assessment.situation = GROUND;
     step.facts.ledge.guard_context = Some(GameplayContext {
         status: GUARD, situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
         ..Default::default()
@@ -1163,15 +1013,15 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
         (MAPPER_ZR, [1., 0., 0., 0.])] {
         let (mut state, mut publication) = guard_state(&config);
         let mut step = snapshot(&config);
-        step.context.own.native.status = status::GUARD;
-        step.context.tech_obs.derived.assessment.status = status::GUARD;
-        step.context.tech_obs.derived.assessment.situation = GROUND;
+        step.own.native.status = status::GUARD;
+        step.tech_obs.assessment.status = status::GUARD;
+        step.tech_obs.assessment.situation = GROUND;
         step.facts.ledge.guard_context = Some(GameplayContext {
             status: status::GUARD, situation: GROUND, motion_kind: 1,
             motion_frame: 4., motion_rate: 0., ..Default::default()
         });
         step.facts.ledge.guard_ready = true;
-        step.context.guard_clock = Some((8, GuardClock { status: status::WAIT, motion: 2,
+        step.guard_clock = Some((8, GuardClock { status: status::WAIT, motion: 2,
             frame: 1., rate: 1., stopped: false }));
         for update in 0..=24 {
             step.facts.ledge.guard_threat = update == 0 || update == 24;
@@ -1202,7 +1052,7 @@ fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_sca
     use kirby_assist_core::shared::timing::AnimationSample;
     let config = Config::default();
     let mut captured = snapshot(&config);
-    captured.context.fighter_kind = gw::GAMEWATCH;
+    captured.fighter_kind = gw::GAMEWATCH;
     for phase in [
         fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
         fighter_status::GAMEWATCH_SPECIAL_LW_END,
@@ -1228,12 +1078,12 @@ fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_sca
         state.combat.reflector.acknowledge(1, true, Some(1));
         assert!(state.combat.reflector.policy().awaiting_receipt());
         state.delivery.action_owner.select(true, &[Intent { owner: Owner::Reflect, present: true, committed: true }]);
-        captured.context.own.native.status = status::WAIT;
-        captured.context.own.native.stopped = true;
-        decisions::release_completed_owners(&mut state, &captured.context);
+        captured.own.native.status = status::WAIT;
+        captured.own.native.stopped = true;
+        decisions::release_completed_owners(&mut state, &captured);
         assert!(state.combat.reflector.policy().awaiting_receipt());
-        captured.context.own.native.status = phase;
-        decisions::release_completed_owners(&mut state, &captured.context);
+        captured.own.native.status = phase;
+        decisions::release_completed_owners(&mut state, &captured);
         assert!(!state.combat.reflector.policy().active());
         assert_eq!(state.delivery.action_owner.current_owner(), None);
     }
@@ -1272,8 +1122,8 @@ fn held_spacing_ignores_manual_jump_fence_until_native_takeoff() {
         let (mut state, publication) = ready_state();
         hold_spacing(&mut state, &config);
         let mut captured = snapshot(&config);
-        captured.context.policy.spacing_held = true;
-        captured.context.policy.spacing_allowed = state.spacing_allowed();
+        captured.policy.spacing_held = true;
+        captured.policy.spacing_allowed = state.spacing_allowed();
         captured.facts.spacing_observation = Some((Default::default(), GameplayContext {
             gameplay: true, facing: 1., can_control: true, walk_stick: Some(0.6),
             safe_ground: [true; 2], ..Default::default()
@@ -1289,7 +1139,7 @@ fn held_spacing_ignores_manual_jump_fence_until_native_takeoff() {
         state.observe_manual_jump(false, 0);
         assert!(!state.combat.manual_jump_fence.pending());
         captured.facts.spacing_observation.as_mut().unwrap().1.status = status::JUMP_SQUAT;
-        decisions::sample_spacing(&mut state, &captured.context, &captured.facts, 6);
+        decisions::sample_spacing(&mut state, &captured, 6);
         assert_eq!(state.combat.spacing.output(), Default::default());
     }
 }
@@ -1610,8 +1460,8 @@ mod mapper_replay {
             let (mut state, _) = ready_state();
             hold_spacing(&mut state, config);
             let mut captured = snapshot(config);
-            captured.context.policy.spacing_held = true;
-            captured.context.policy.spacing_allowed = state.spacing_allowed();
+            captured.policy.spacing_held = true;
+            captured.policy.spacing_allowed = state.spacing_allowed();
             let own = if busy {
                 GameplayContext { status: status::ATTACK, can_control: false, ..context }
             } else { context };
@@ -1623,7 +1473,7 @@ mod mapper_replay {
             let physical = MAPPER_L | MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR
                 | MAPPER_LEFT_STICK_RIGHT | MAPPER_LEFT_STICK_UP | MAPPER_RIGHT_STICK_DOWN;
             state.delivery.action_owner.observe_manual(physical, [1., 1., 0., -1.]);
-            decisions::sample_spacing(&mut state, &captured.context, &captured.facts, 5);
+            decisions::sample_spacing(&mut state, &captured, 5);
             let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
             pad.current_buttons = physical;
             pad.left_stick_x = 1.;
@@ -1704,10 +1554,17 @@ mod mapper_replay {
             ] {
                 let menu = state.presentation.settings_menu.as_mut().unwrap();
                 menu.input(settings_menu::MenuInput {
-                    available: true, gameplay: true, bindings_blocked: true, safety_jump: true,
-                    fighter_kind: Some(6), buttons: held, physical: held, layout: config.control_layout,
-                    base: config.assist, mash_default: false, grab_default: false, tech_default: false,
-                    damage_defaults: [false; 2], training: true,
+                    available: true,
+                    gameplay: true,
+                    bindings_blocked: true,
+                    safety_jump: true,
+                    fighter_kind: Some(6),
+                    buttons: held,
+                    physical: held,
+                    layout: config.control_layout,
+                    base: config.assist,
+                    training: true,
+                    ..Default::default()
                 });
                 let mut prep = MapperPreparation {
                     menu_consumed: menu_button_reservation(true, menu.consumed, menu.builtin_consumed),
@@ -1804,7 +1661,7 @@ fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
         };
         step.facts.ledge.guard_ready = ready;
         step.facts.ledge.guard_threat = frame == 1.;
-        decisions::sample_defensive_guard(&mut state, &step.context, &step.facts, &own, true);
+        decisions::sample_defensive_guard(&mut state, &step, &own, true);
         assert_eq!(state.survival.guard_output.requested == MAPPER_ZR, ready);
         if !ready {
             state.cancel_non_owner(None);
@@ -1819,18 +1676,18 @@ fn shieldstun_preserves_guard_without_a_target_scan() {
     let config = Config::default();
     let (mut state, _) = guard_state(&config);
     let mut step = snapshot(&config);
-    step.context.policy.oos_enabled = true;
-    step.context.policy.self_shielded = true;
-    step.context.own.native.status = status::GUARD_DAMAGE;
-    step.context.own.native.situation = GROUND;
-    step.context.own.native.shield_stun_frames = Some(2);
+    step.policy.oos_enabled = true;
+    step.policy.self_shielded = true;
+    step.own.native.status = status::GUARD_DAMAGE;
+    step.own.native.situation = GROUND;
+    step.own.native.shield_stun_frames = Some(2);
     step.facts.rule_observation = None;
     step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
         object: 7, kind: 6, status: status::GUARD_DAMAGE, motion: 1, frame: 4., rate: 1.,
         grounded: true, stopped: false, position: [0.; 2], facing: 1., shield_ready: false,
         can_grab: false, can_jump: false, can_up_special: false, threatened: false,
     });
-    decisions::sample_grab(&mut state, &step.context, &step.facts);
+    decisions::sample_grab(&mut state, &step);
     assert_eq!(state.survival.oos.output().requested, MAPPER_ZR);
     assert!(state.survival.oos.passive_guard());
 }

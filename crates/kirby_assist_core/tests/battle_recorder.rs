@@ -43,7 +43,7 @@ fn configured_buffer_is_recycled_after_saving() {
         let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
         assert_eq!(buffer.generation(), Some(generation));
         assert_eq!(buffer.payload_limit(), capacity);
-        assert_eq!(u64::from_le_bytes(buffer.bytes()[16..24].try_into().unwrap()), capacity as u64);
+        assert_eq!(u64::from_le_bytes(buffer.as_bytes()[16..24].try_into().unwrap()), capacity as u64);
         state.complete(buffer, Ok(()));
     }
 }
@@ -64,10 +64,10 @@ fn pending_recording_is_preserved_instead_of_overwritten_by_next_match() {
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(first.generation(), Some(1));
     assert_eq!(first.metrics().records, 1);
-    let bytes = first.bytes().to_vec();
+    let bytes = first.as_bytes().to_vec();
     state.complete(first, Err(SaveError::Active));
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(first.bytes(), bytes);
+    assert_eq!(first.as_bytes(), bytes);
     state.complete(first, Ok(()));
     assert_eq!(state.status().saved, 1);
     state.observe(sample(now, 2, 3), now);
@@ -83,7 +83,7 @@ fn new_match_during_writer_retry_preserves_only_existing_recording() {
     state.observe(sample(now, 1, 1), now);
     state.ended(now);
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    let bytes = first.bytes().to_vec();
+    let bytes = first.as_bytes().to_vec();
     state.phase(true, now);
     state.observe(sample(now, 2, 2), now);
     state.complete(first, Err(SaveError::Active));
@@ -92,7 +92,7 @@ fn new_match_during_writer_retry_preserves_only_existing_recording() {
     state.observe(sample(now, 2, 3), now);
     state.ended(now);
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(first.bytes(), bytes);
+    assert_eq!(first.as_bytes(), bytes);
     state.complete(first, Ok(()));
     assert!(state.take_job(now + Duration::from_secs(1), false).is_none());
 }
@@ -129,7 +129,7 @@ fn update_holes_and_post_truncation_callbacks_are_counted_once() {
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(buffer.metrics().omitted_callbacks, 4);
     assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
-    assert_eq!(u64::from_le_bytes(buffer.bytes()[56..64].try_into().unwrap()), 4);
+    assert_eq!(u64::from_le_bytes(buffer.as_bytes()[56..64].try_into().unwrap()), 4);
 }
 
 #[test]
@@ -142,14 +142,14 @@ fn authoritative_result_is_saved_with_ties_even_after_truncation() {
     state.ended(now);
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
-    assert_eq!(buffer.bytes()[13] & 16, 16);
-    assert_eq!(buffer.bytes()[120], 0b10000100);
+    assert_eq!(buffer.as_bytes()[13] & 16, 16);
+    assert_eq!(buffer.as_bytes()[120], 0b10000100);
     state.complete(buffer, Ok(()));
     state.observe(sample(now, 2, 3), now);
     state.ended(now);
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(buffer.bytes()[13] & 16, 0);
-    assert_eq!(buffer.bytes()[120], 0);
+    assert_eq!(buffer.as_bytes()[13] & 16, 0);
+    assert_eq!(buffer.as_bytes()[120], 0);
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn skipped_match_result_cannot_contaminate_pending_recording() {
     state.ended(now);
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(buffer.generation(), Some(1));
-    assert_eq!(buffer.bytes()[120], 1);
+    assert_eq!(buffer.as_bytes()[120], 1);
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn skipped_battle_cannot_finalize_an_earlier_interrupted_match() {
     state.ended(now);
     let saved = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(saved.finish_reason(), Some(EndReason::Interrupted));
-    assert_eq!(saved.bytes()[13] & 16, 0);
+    assert_eq!(saved.as_bytes()[13] & 16, 0);
     state.complete(saved, Ok(()));
     assert_eq!(state.capture_action(&skipped), recorder::CaptureAction::Suspended);
     let next = sample(now, 3, 1);
@@ -276,7 +276,7 @@ fn pending_and_writing_skip_callbacks_and_reuse_single_allocation() {
     state.observe(sample(now, 2, 1), now);
     state.phase(false, now);
     let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
-    let pointer = buffer.bytes().as_ptr();
+    let pointer = buffer.as_bytes().as_ptr();
     let capacity = buffer.allocated_capacity();
     state.observe(sample(now, 2, 2), now);
     assert_eq!(state.status().skipped, 2);
@@ -284,13 +284,13 @@ fn pending_and_writing_skip_callbacks_and_reuse_single_allocation() {
     state.complete(buffer, Err(SaveError::Active));
     assert!(state.status().pending);
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(buffer.bytes().as_ptr(), pointer);
+    assert_eq!(buffer.as_bytes().as_ptr(), pointer);
     state.complete(buffer, Ok(()));
     assert_eq!(state.status().saved, 1);
     state.observe(sample(now, 3, 1), now);
     state.end(now, EndReason::Interrupted);
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(buffer.bytes().as_ptr(), pointer);
+    assert_eq!(buffer.as_bytes().as_ptr(), pointer);
     assert_eq!(buffer.allocated_capacity(), capacity);
     assert_eq!(buffer.generation(), Some(3));
     state.complete(buffer, Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "test failure"))));
@@ -493,13 +493,13 @@ fn failed_sd_save_preserves_bytes_and_retries_only_after_backoff() {
     state.end(now, EndReason::Ended);
     state.phase(false, now);
     let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
-    let bytes = buffer.bytes().to_vec();
+    let bytes = buffer.as_bytes().to_vec();
     state.complete(buffer, Err(SaveError::Io(std::io::Error::from_raw_os_error(514))));
     assert!(state.status().pending);
     assert_eq!(state.status().last_os_error, Some(514));
     assert!(state.take_job(Instant::now(), false).is_none());
     let buffer = state.take_job(Instant::now() + Duration::from_secs(6), false).unwrap();
-    assert_eq!(buffer.bytes(), bytes);
+    assert_eq!(buffer.as_bytes(), bytes);
     state.complete(buffer, Ok(()));
     assert_eq!(state.status().saved, 1);
     assert!(state.status().last_error.is_none());
@@ -599,15 +599,15 @@ fn retained_capture_saves_self_contained_binary() {
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
     let quality = state.status().quality.unwrap();
     assert_eq!(quality.stage, Some(42));
-    assert_eq!(quality.used_bytes, buffer.bytes().len());
+    assert_eq!(quality.used_bytes, buffer.as_bytes().len());
     assert_eq!(quality.capacity, 4096);
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(format!("kirby-descriptive-save-{}", std::process::id()));
-    let name = recorder::save_files(directory.to_str().unwrap(), buffer.bytes(), Some(quality),
+    let name = recorder::save_files(directory.to_str().unwrap(), buffer.as_bytes(), Some(quality),
         &mut Vec::new(), || false, Duration::ZERO).map_err(|_| "save failed").unwrap();
     assert_eq!(&*name, "battle_1970-01-01_00-00-00_UTC_match-12_stage-42_0m00s_ended.bin");
-    assert_eq!(std::fs::read(directory.join(&*name)).unwrap(), buffer.bytes());
+    assert_eq!(std::fs::read(directory.join(&*name)).unwrap(), buffer.as_bytes());
     assert!(!directory.join(format!("{name}.quality.txt")).exists());
-    assert_eq!(u64::from_le_bytes(buffer.bytes()[128..136].try_into().unwrap()), 1);
+    assert_eq!(u64::from_le_bytes(buffer.as_bytes()[128..136].try_into().unwrap()), 1);
     std::fs::remove_dir_all(directory).unwrap();
 }
 

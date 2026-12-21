@@ -110,11 +110,12 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     });
     let mut menu = live_menu::SettingsMenu::default();
     let mut input = live_menu::MenuInput {
-        available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
-        fighter_kind: None, buttons: 0, physical: 0,
-        layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
-        base: AssistSettings::default(), mash_default: true, grab_default: true,
-        tech_default: true, damage_defaults: [false; 2], training: false,
+        available: true,
+        bindings_blocked: true,
+        mash_default: true,
+        grab_default: true,
+        tech_default: true,
+        ..Default::default()
     };
     menu.input(input);
     assert!(menu.test_view_revision().is_some());
@@ -205,11 +206,14 @@ fn inherited_damage_defaults_invalidate_content_only_when_changed() {
     });
     let mut menu = live_menu::SettingsMenu::default();
     let mut input = live_menu::MenuInput {
-        available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-        fighter_kind: Some(6), buttons: 0, physical: 0,
-        layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
-        base: AssistSettings::default(), mash_default: true, grab_default: true,
-        tech_default: true, damage_defaults: [false; 2], training: true,
+        available: true,
+        gameplay: true,
+        fighter_kind: Some(6),
+        mash_default: true,
+        grab_default: true,
+        tech_default: true,
+        training: true,
+        ..Default::default()
     };
     menu.input(input);
     let initial = menu.test_view_revision();

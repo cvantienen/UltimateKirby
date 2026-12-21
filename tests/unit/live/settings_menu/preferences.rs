@@ -23,7 +23,7 @@ fn completion_does_not_claim_newer_appearance_edits_were_saved() {
     let saved = Appearance::default();
     let mut current = saved;
     current.scale = 125;
-    SAVE.lock().unwrap().result = Some(Ok(saved));
+    *SAVE.lock().unwrap() = SaveState::Complete(Ok(saved));
     assert!(poll(current).unwrap().contains("newer changes unsaved"));
     assert!(poll(current).is_none());
 }
@@ -33,7 +33,7 @@ fn maintenance_consumes_appearance_completion_without_an_active_selection_or_own
     let _guard = super::super::save_test_guard();
     for owner_present in [true, false] {
         super::super::save::claim_appearance().unwrap();
-        SAVE.lock().unwrap().result = Some(Ok(Appearance::default()));
+        *SAVE.lock().unwrap() = SaveState::Complete(Ok(Appearance::default()));
         super::super::super::STATE.lock().unwrap().presentation.settings_menu =
             owner_present.then(super::super::SettingsMenu::default);
         super::super::poll_maintenance();
@@ -118,7 +118,7 @@ fn appearance_save_without_a_menu_worker_does_not_claim_the_save_gate() {
     assert!(message.contains("unavailable"));
     assert!(!super::super::save::busy());
     let state = SAVE.lock().unwrap();
-    assert!(state.pending.is_none() && !state.running && state.result.is_none());
+    assert!(matches!(*state, SaveState::Idle));
 }
 
 #[test]

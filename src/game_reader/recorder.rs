@@ -294,7 +294,7 @@ impl State {
         let rematch = self.pending() && buffer.generation() != Some(sample.generation)
             && self.skipped_generation != Some(sample.generation);
         let rotate = streaming && self.generation == Some(sample.generation)
-            && (buffer.truncated() || buffer.bytes().len() >= buffer.payload_limit() * 3 / 4);
+            && (buffer.truncated() || buffer.as_bytes().len() >= buffer.payload_limit() * 3 / 4);
         if !rematch && !rotate { return; }
 
         let Some(quality) = self.match_quality() else { return };
@@ -438,7 +438,7 @@ impl State {
         let mut quality = self.quality?;
         if let Some(buffer) = self.buffer.as_ref().filter(|b| b.generation() == Some(quality.generation)) {
             quality.duration = buffer.captured_duration();
-            quality.used_bytes = buffer.bytes().len();
+            quality.used_bytes = buffer.as_bytes().len();
             quality.capacity = buffer.payload_limit();
             quality.metrics = buffer.metrics();
             quality.end_reason = buffer.finish_reason();
@@ -826,7 +826,7 @@ impl From<std::io::Error> for SaveError {
 
 fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
     // The callback publishes battle activity; the worker never reads native state.
-    let bytes = buffer.bytes();
+    let bytes = buffer.as_bytes();
     save_files(LOG_DIRECTORY, bytes, quality, unfinished,
         || !STREAM.load(Ordering::Acquire) && SERVICE.get().is_some_and(Service::active),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())

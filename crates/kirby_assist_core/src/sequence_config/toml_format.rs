@@ -229,6 +229,8 @@ mod tests;
 pub mod layout {
     //! Bounded, save-time presentation only. Never used by input/frame processing.
     use super::super::MAX_FILE_BYTES;
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    use crate::policies::reaction_rules::Trigger;
     const BORDER: &str = "# ========================================================================";
 
     /// Builds a catalog suitable for persistence from the current catalog state.
@@ -245,10 +247,11 @@ pub mod layout {
         if source.len() as u64 > MAX_FILE_BYTES {
             return Err("sequence file exceeds 512 KiB".into());
         }
+        let mut preamble = String::new();
+        let mut sections = Vec::new();
         let lines: Vec<_> = source.lines().collect();
-        let mut clean = String::new();
-        for (i, line) in lines.iter().enumerate() {
-            if *line == BORDER
+        for (i, &line) in lines.iter().enumerate() {
+            if line == BORDER
                 || (line.starts_with("# ---- ") && line.ends_with(" ----"))
                 || (line.starts_with('#')
                     && i > 0
@@ -258,64 +261,64 @@ pub mod layout {
             {
                 continue;
             }
-            clean.push_str(line);
-            clean.push('\n');
-        }
-        let mut preamble = String::new();
-        let mut sections: Vec<(String, String)> = Vec::new();
-        for line in clean.lines() {
             let header = line.split('#').next().unwrap_or("").trim();
-            if header.starts_with('[') && header.ends_with(']') {
-                sections.push((header[1..header.len() - 1].to_owned(), String::new()));
+            if let Some(header) = header.strip_prefix('[').and_then(|name| name.strip_suffix(']')) {
+                sections.push((header, String::new()));
             }
-            if let Some((_, body)) = sections.last_mut() {
-                body.push_str(line);
-                body.push('\n');
-            } else {
-                preamble.push_str(line);
-                preamble.push('\n');
-            }
+            let body = sections.last_mut().map_or(&mut preamble, |(_, body)| body);
+            body.push_str(line);
+            body.push('\n');
         }
-        let mut fighters = Vec::new();
-        for (header, _) in &sections {
-            let fighter = header.split('.').next().unwrap_or("");
-            if fighter != "universal" && fighter != "template" && !fighters.iter().any(|f| f == fighter) {
-                fighters.push(fighter.to_owned());
-            }
-        }
-        let mut output = String::new();
+
+        let mut output = String::with_capacity(source.len());
         if !preamble.trim().is_empty() {
             output.push_str(preamble.trim());
             output.push_str("\n\n");
         }
-        for (header, body) in &sections {
-            if header.starts_with("universal.") || header.starts_with("template.") {
-                output.push_str("# ---- UNIVERSAL SETTINGS ----\n");
-                output.push_str(body.trim());
-                output.push_str("\n\n");
+        // Index each fighter once. Preserve first appearance and the implicit
+        // default within each category, including unrecognized extension slots.
+        let mut groups = std::collections::HashMap::new();
+        let mut fighters = Vec::new();
+        for (header, body) in sections {
+            let mut parts = header.split('.');
+            let fighter = parts.next().unwrap_or("");
+            let slot = parts.next();
+            if matches!(fighter, "universal" | "template") {
+                if slot.is_some() {
+                    output.push_str("# ---- UNIVERSAL SETTINGS ----\n");
+                    output.push_str(body.trim());
+                    output.push_str("\n\n");
+                }
+                continue;
             }
+            let blocks = groups.entry(fighter).or_insert_with(|| {
+                fighters.push(fighter);
+                Vec::new()
+            });
+            let slot = slot.unwrap_or("");
+            let automatic = is_automatic(&body);
+            let rank = match slot {
+                _ if automatic => 100,
+                "settings" => 0,
+                // Only canonical slots through D-pad Right have a fixed legacy rank.
+                _ => PresetSlot::ALL[..=PresetSlot::DpadRight as usize].iter()
+                    .position(|preset| preset.token() == slot).map_or(99, |i| i + 1),
+            };
+            blocks.push((rank, slot, header, body));
         }
+
         for fighter in fighters {
             let title = format!("# {:^70}", fighter.replace('_', " ").to_uppercase());
             output.push_str(&format!("{BORDER}\n{}\n{BORDER}\n\n", title.trim_end()));
-            let mut blocks: Vec<_> =
-                sections.iter().filter(|(h, _)| h.split('.').next() == Some(fighter.as_str())).collect();
-            // Stable sort preserves each category's menu order and implicit default.
-            blocks.sort_by_key(|(h, body)| {
-                assist_group(body).map_or(rank(h.split('.').nth(1).unwrap_or("")), |(n, _)| 100 + n)
-            });
+            let mut blocks = groups.remove(fighter).unwrap();
+            blocks.sort_by_key(|block| block.0);
             let mut previous = String::new();
-            for (header, body) in blocks {
-                let slot = header.split('.').nth(1).unwrap_or("");
-                let mode = assist_group(body);
-                let group = if slot == "settings" {
-                    "FIGHTER SETTINGS".to_owned()
-                } else if let Some((_, name)) = mode {
-                    format!("ASSIST RULES: {name}")
-                } else if ["neutral", "jump", "roll", "attack", "drop"].contains(&slot) {
-                    format!("LEDGE TRAPS: {}", slot.to_uppercase())
-                } else {
-                    format!("BUTTON SEQUENCES: {}", slot.to_uppercase())
+            for (rank, slot, header, body) in blocks {
+                let group = match slot {
+                    "settings" => "FIGHTER SETTINGS".to_owned(),
+                    _ if rank == 100 => "ASSIST RULES: AUTO REACT".to_owned(),
+                    _ if rank <= PresetSlot::Drop as usize + 1 => format!("LEDGE TRAPS: {}", slot.to_uppercase()),
+                    _ => format!("BUTTON SEQUENCES: {}", slot.to_uppercase()),
                 };
                 if group != previous {
                     output.push_str(&format!("# ---- {group} ----\n"));
@@ -338,47 +341,17 @@ pub mod layout {
             }
         }
         if output.len() as u64 > MAX_FILE_BYTES {
-            // Presentation must not reject an otherwise valid explicit save. A
-            // dense roster can fit on disk while generated name/ID banners do not.
-            // Keep the edited source verbatim rather than discard authored comments
-            // or increase the parser/file limits merely for decorative formatting.
-            if source.len() as u64 <= MAX_FILE_BYTES {
-                return Ok(source.to_owned());
-            }
-            return Err("sequence file exceeds 512 KiB".into());
+            // Decorative banners must never force a valid save over its byte limit.
+            return Ok(source.to_owned());
         }
         Ok(output)
     }
-    fn assist_group(body: &str) -> Option<(usize, &'static str)> {
+    fn is_automatic(body: &str) -> bool {
         let token = body.lines().find_map(|line| {
             let (key, value) = line.split('#').next()?.split_once('=')?;
             (key.trim() == "reaction").then(|| value.trim().split(':').next().unwrap_or(""))
-        })?;
-        match token {
-            "auto_roll" | "auto_spot_dodge" | "auto_air_dodge" | "auto_shield_grab"
-            | "auto_grab_dodged" | "auto_shield_backup" => Some((6, "AUTO REACT")),
-            _ => None,
-        }
-    }
-    /// Returns the ordering rank used to sort the value.
-    fn rank(slot: &str) -> usize {
-        [
-            "settings",
-            "neutral",
-            "jump",
-            "roll",
-            "attack",
-            "drop",
-            "x",
-            "y",
-            "dpad_up",
-            "dpad_down",
-            "dpad_left",
-            "dpad_right",
-        ]
-        .iter()
-        .position(|s| *s == slot)
-        .unwrap_or(99)
+        });
+        token.and_then(Trigger::from_token).is_some_and(|trigger| trigger != Trigger::Off)
     }
 
     #[cfg(test)]

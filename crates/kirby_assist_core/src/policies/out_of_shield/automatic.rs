@@ -37,20 +37,20 @@ impl AutomaticLimits {
 }
 impl AutomaticConfig<'_> {
     pub fn limits(self, close: f32) -> AutomaticLimits {
-        let close = self.shield_grab.map_or(close, |s| s.reaction.max);
+        let close = self.shield_grab.map_or(close, |sequence| sequence.reaction.max);
         AutomaticLimits {
             close,
-            shield_height: self.shield_grab.map_or(24., |s| s.reaction.height),
-            backup: self.backup.map_or(close, |s| s.reaction.max),
-            backup_height: self.backup.map_or(24., |s| s.reaction.height),
+            shield_height: self.shield_grab.map_or(24., |sequence| sequence.reaction.height),
+            backup: self.backup.map_or(close, |sequence| sequence.reaction.max),
+            backup_height: self.backup.map_or(24., |sequence| sequence.reaction.height),
         }
     }
 }
-fn backup_timing(s: &Sequence) -> Option<simple::Timing> {
-    let [action] = s.actions() else { return None };
+fn backup_timing(sequence: &Sequence) -> Option<simple::Timing> {
+    let [action] = sequence.actions() else { return None };
     let (buttons, stick, right, frames) = action.held_input()?;
-    if s.start_delay != 0
-        || s.timeout < 24
+    if sequence.start_delay != 0
+        || sequence.timeout < 24
         || frames == 0
         || buttons != MAPPER_B
         || stick != [0., 1.]
@@ -58,7 +58,7 @@ fn backup_timing(s: &Sequence) -> Option<simple::Timing> {
     {
         return None;
     }
-    Some(simple::Timing { delivery: frames, timeout: s.timeout, startup: None })
+    Some(simple::Timing { delivery: frames, timeout: sequence.timeout, startup: None })
 }
 
 /// One automatic sample's facts, shared by the steps below.
@@ -67,7 +67,7 @@ struct Sample<'a> {
     allowed: bool,
     shield: Context,
     context: GameplayContext,
-    targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
+    targets: [Option<ObservedTarget>; 8],
     follow: Option<Opponent>,
     shielded: bool,
     limits: AutomaticLimits,
@@ -81,9 +81,7 @@ impl Sample<'_> {
             return self.limits.reach(self.shielded, self.startup);
         };
         let contact = match nearest_enemy(self.shield.position[0], &self.targets, self.follow, |_| true) {
-            Some(enemy) => {
-                Contact::reaction_recipe(sequence, self.shield.kind, self.startup, self.context, enemy)
-            }
+            Some(enemy) => self.contact(sequence, enemy),
             None => {
                 Contact::recipe(sequence, self.shield.kind, self.startup, self.context.sequence_input_delay)
             }
@@ -93,8 +91,17 @@ impl Sample<'_> {
         self.limits.reach(self.shielded, Some(contact.horizon().min(budget)))
     }
 
-    fn backup_timing(&self) -> Option<simple::Timing> {
-        self.config.backup.and_then(backup_timing)
+    fn locked(&self, id: Option<u32>) -> Option<Opponent> {
+        locked_enemy(id, self.follow, &self.targets)
+    }
+
+    fn contact(&self, sequence: &Sequence, enemy: Opponent) -> Contact {
+        Contact::reaction_recipe(sequence, self.shield.kind, self.startup, self.context, enemy)
+    }
+
+    fn reachable(&self, contact: Contact, enemy: Opponent, backup: bool, elapsed: f32, emitting: bool) -> bool {
+        let (range, height) = self.limits.response(backup);
+        contact.valid(self.shield, self.context, enemy, range, height, elapsed, emitting)
     }
 }
 
@@ -105,7 +112,7 @@ impl OutOfShield {
         allowed: bool,
         shield: Context,
         context: GameplayContext,
-        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
+        targets: [Option<ObservedTarget>; 8],
         follow: Option<Opponent>,
         shielded: bool,
         close: f32,
@@ -143,7 +150,7 @@ impl OutOfShield {
             return self.continue_response(&facts);
         }
         if self.shield_up_b.receipt_pending() {
-            return self.run_backup(&facts, facts.allowed, facts.shield);
+            return self.sample_backup(&facts);
         }
         if let Some(output) = self.sample_guard_tail(&facts) {
             return output;
@@ -224,10 +231,6 @@ impl OutOfShield {
         None
     }
 
-    pub(crate) fn up_b_startup(kind: i32) -> Option<f32> {
-        crate::policies::opening::up_b_startup(kind)
-    }
-
     fn sample_response_or_grab(&mut self, facts: &Sample) -> ControllerOutput {
         if self.configured_settling {
             return self.settle_grab(facts);
@@ -270,11 +273,7 @@ impl OutOfShield {
             return None;
         }
         let sequence = (if backup { facts.config.backup } else { facts.config.shield_grab })?;
-        let (range, height) = facts.limits.response(backup);
-        let valid = |opponent| {
-            Contact::reaction_recipe(sequence, facts.shield.kind, facts.startup, facts.context, opponent)
-                .valid(facts.shield, facts.context, opponent, range, height, 0., false)
-        };
+        let valid = |enemy| facts.reachable(facts.contact(sequence, enemy), enemy, backup, 0., false);
         let follow = facts.follow.filter(|opponent| valid(*opponent));
         let targets = facts.targets.map(|target| {
             target.filter(|opponent| {
@@ -303,29 +302,6 @@ impl OutOfShield {
         )
     }
 
-    fn run_backup(&mut self, facts: &Sample, allowed: bool, shield: Context) -> ControllerOutput {
-        let filtered = Self::recipe_admission(facts, self.shield_up_b.receipt_pending(), true);
-        let facts = filtered.as_ref().unwrap_or(facts);
-        let mut timing = facts.backup_timing().unwrap_or_else(simple::Timing::fallback);
-        timing.startup = if let Some(sequence) = facts.config.backup {
-            let contact =
-                Contact::recipe(sequence, shield.kind, facts.startup, facts.context.sequence_input_delay);
-            contact.startup.map(|startup| contact.setup + startup)
-        } else {
-            Self::up_b_startup(shield.kind)
-        };
-        self.shield_up_b.sample(
-            allowed,
-            shield,
-            facts.context,
-            facts.targets,
-            facts.follow,
-            facts.limits.backup,
-            facts.limits.backup_height,
-            timing,
-        )
-    }
-
     /// A configured response waiting for its Grab to be mapped must still match
     /// the current shield/target; otherwise no R was delivered and the stale
     /// response yields to a fresh evaluation.
@@ -344,7 +320,7 @@ impl OutOfShield {
             && facts.shield.grounded
             && facts.context.situation == crate::fighters::native_states::situation::GROUND
             && super::ground_grab_state(facts.shield.status)
-            && super::locked_enemy(self.response.target(), facts.follow, &facts.targets).is_some_and(
+            && facts.locked(self.response.target()).is_some_and(
                 |opponent| {
                     if self.configured_contact.is_some() {
                         super::facing_grab_target(facts.shield, opponent, facts.shielded)
@@ -373,7 +349,7 @@ impl OutOfShield {
     fn settle_grab(&mut self, facts: &Sample) -> ControllerOutput {
         let _ = self.response.sample(false, facts.settings, facts.context, facts.follow);
         self.configured_response = self.response.grab_delivery_pending();
-        let _ = self.sample_configured_grab(facts);
+        self.simple.settle_delivered(facts.shield, facts.context, facts.follow);
         if !self.simple.delivery_pending() {
             self.configured_settling = false;
             self.simple.cancel();
@@ -382,25 +358,15 @@ impl OutOfShield {
     }
 
     fn continue_response(&mut self, facts: &Sample) -> ControllerOutput {
-        let enemy = super::locked_enemy(self.response.target(), facts.follow, &facts.targets);
+        let enemy = facts.locked(self.response.target());
         if let Some(contact) = self.configured_contact {
             self.configured_clock.advance_pause(facts.context, enemy, 3600);
-            let (range, height) = facts.limits.response(self.configured_backup);
             if !facts.allowed || facts.shield.threatened || self.configured_clock.expired {
                 self.cancel_pending();
                 return ControllerOutput::NONE;
             }
-            if !enemy.is_some_and(|opponent| {
-                contact.valid(
-                    facts.shield,
-                    facts.context,
-                    opponent,
-                    range,
-                    height,
-                    self.configured_clock.elapsed(),
-                    false,
-                )
-            }) {
+            let elapsed = self.configured_clock.elapsed();
+            if !enemy.is_some_and(|enemy| facts.reachable(contact, enemy, self.configured_backup, elapsed, false)) {
                 let replace_grab =
                     !self.configured_backup && self.configured_grab_wait && !self.grab_delivery_pending();
                 self.cancel_pending();
@@ -410,22 +376,14 @@ impl OutOfShield {
                 return ControllerOutput::NONE;
             }
         }
-        let delivered = self.simple.delivery_pending();
-        if delivered {
-            let receipt = self.sample_configured_grab(facts);
-            if receipt.owned == 0 {
-                self.response.cancel();
-                self.end_response();
-                return ControllerOutput::NONE;
-            }
-        }
-        let output = self.sample_response(facts, facts.context, enemy);
-        if delivered {
-            // A delivered Grab is a receipt, not another tape input or punish.
+        // A mapped grab only advances the receipt clock. It cannot emit another input.
+        if self.simple.delivery_pending() {
+            self.simple.settle_delivered(facts.shield, facts.context, facts.follow);
             self.response.cancel();
             self.end_response();
             return ControllerOutput::NONE;
         }
+        let output = self.sample_response(facts, facts.context, enemy);
         if self.response.target().is_none() {
             self.end_response();
             if !self.simple.delivery_pending() {
@@ -440,52 +398,55 @@ impl OutOfShield {
     fn sample_grab(&mut self, facts: &Sample) -> Option<ControllerOutput> {
         let delivered = self.simple.delivery_pending();
         let grab = self.sample_configured_grab(facts);
-        if grab.owned == 0 && !delivered && !self.simple.delivery_pending() {
+        if grab.owned == 0 && !delivered {
             return None;
         }
         if grab.requested & SEQUENCE_GRAB_BUTTONS != 0 {
-            if let Some(s) = facts.config.shield_grab {
-                return Some(self.commit_configured(*s, facts, false));
+            if let Some(sequence) = facts.config.shield_grab {
+                return Some(self.commit_configured(*sequence, facts, false));
             }
         }
         Some(grab)
     }
 
-    /// Samples the backup.
     fn sample_backup(&mut self, facts: &Sample) -> ControllerOutput {
-        // Reuse only the fallback's target/range admission for a custom
-        // ordinary recipe. Its placeholder B is replaced below and never
-        // delivered; Up-B availability must gate only an actual Up-B start.
-        let shield =
-            if facts.config.backup.is_some_and(|s| !crate::policies::reaction_rules::starts_direct_up_b(s)) {
-                Context {
-                    can_up_special: facts.shield.shield_ready
-                        && (facts.shield.can_grab || facts.shield.can_jump || facts.shield.can_up_special),
-                    ..facts.shield
-                }
-            } else {
-                facts.shield
-            };
-        let output =
-            self.run_backup(facts, facts.allowed && facts.shielded && facts.config.backup.is_some(), shield);
-        if output.requested & MAPPER_B != 0 {
-            if let Some(s) = facts.config.backup.filter(|_| facts.backup_timing().is_none()) {
-                return self.commit_configured(*s, facts, true);
-            }
+        let Some(sequence) = facts.config.backup else { return ControllerOutput::NONE };
+        let pending = self.shield_up_b.receipt_pending();
+        let filtered = Self::recipe_admission(facts, pending, true);
+        let facts = filtered.as_ref().unwrap_or(facts);
+        let mut shield = facts.shield;
+        // For an ordinary recipe, use the special's target checks but never send the placeholder B.
+        if !pending && !crate::policies::reaction_rules::starts_direct_up_b(sequence) {
+            shield.can_up_special = shield.shield_ready && (shield.can_grab || shield.can_jump || shield.can_up_special);
+        }
+        let direct = backup_timing(sequence);
+        let mut timing = direct.unwrap_or_else(simple::Timing::fallback);
+        let contact = Contact::recipe(sequence, shield.kind, facts.startup, facts.context.sequence_input_delay);
+        timing.startup = contact.startup.map(|startup| contact.setup + startup);
+        let output = self.shield_up_b.sample(
+            facts.allowed && (pending || facts.shielded),
+            shield,
+            facts.context,
+            facts.targets,
+            facts.follow,
+            facts.limits.backup,
+            facts.limits.backup_height,
+            timing,
+        );
+        if !pending && direct.is_none() && output.requested & MAPPER_B != 0 {
+            return self.commit_configured(*sequence, facts, true);
         }
         output
     }
 
     fn commit_configured(&mut self, sequence: Sequence, facts: &Sample, backup: bool) -> ControllerOutput {
         let id = if backup { self.shield_up_b.target() } else { self.simple.target() };
-        let Some(enemy) = super::locked_enemy(id, facts.follow, &facts.targets) else {
+        let Some(enemy) = facts.locked(id) else {
             self.cancel_pending();
             return ControllerOutput::NONE;
         };
-        let contact =
-            Contact::reaction_recipe(&sequence, facts.shield.kind, facts.startup, facts.context, enemy);
-        let (range, height) = facts.limits.response(backup);
-        if !contact.valid(facts.shield, facts.context, enemy, range, height, 0., false) {
+        let contact = facts.contact(&sequence, enemy);
+        if !facts.reachable(contact, enemy, backup, 0., false) {
             self.cancel_pending();
             return ControllerOutput::NONE;
         }
@@ -543,10 +504,7 @@ impl OutOfShield {
         let Some(contact) = self.configured_contact else {
             return true;
         };
-        let (range, height) = facts.limits.response(self.configured_backup);
-        if !enemy.is_some_and(|opponent| {
-            contact.valid(facts.shield, facts.context, opponent, range, height, 0., true)
-        }) {
+        if !enemy.is_some_and(|enemy| facts.reachable(contact, enemy, self.configured_backup, 0., true)) {
             return false;
         }
         // Input emission is not native confirmation. Subsequent delivery and

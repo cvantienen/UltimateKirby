@@ -372,35 +372,35 @@ impl Tuning {
         Ok(())
     }
     /// Returns the resolved tuning values.
-    pub fn values(s: AssistSettings) -> Values {
+    pub fn values(settings: AssistSettings) -> Values {
         let mut values = DEFAULTS;
-        let body = Self::default().defense_envelope(s.fighter_kind);
+        let body = Self::default().defense_envelope(settings.fighter_kind);
         values[SHIELD_BODY_HALF_WIDTH] = body.half_width;
         values[SHIELD_BODY_HEIGHT] = body.height;
         values[SHIELD_BODY_HALF_DEPTH] = body.half_depth;
-        values[GRAB_RANGE] = s.fighter.grab.standing_range;
-        values[STAND_DISTANCE] = s.stand_distance;
-        values[AUTO_GRAB_CLOSE] = s.fighter.grab.standing_range;
-        values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(s.fighter_kind));
-        values[AUTO_WALK_DEFAULT] = f32::from(s.auto_walk);
-        values[AUTO_WALK_LEDGE_PERCENT] = s.auto_walk_ledge_percent;
+        values[GRAB_RANGE] = settings.fighter.grab.standing_range;
+        values[STAND_DISTANCE] = settings.stand_distance;
+        values[AUTO_GRAB_CLOSE] = settings.fighter.grab.standing_range;
+        values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(settings.fighter_kind));
+        values[AUTO_WALK_DEFAULT] = f32::from(settings.auto_walk);
+        values[AUTO_WALK_LEDGE_PERCENT] = settings.auto_walk_ledge_percent;
         Values(values)
     }
     /// Applies saved per-fighter overrides to the runtime assistance settings.
-    pub fn apply(self, mut s: AssistSettings) -> AssistSettings {
+    pub fn apply(self, mut settings: AssistSettings) -> AssistSettings {
         if let Some(value) = self.0[GRAB_RANGE] {
-            s.fighter.grab.standing_range = value;
+            settings.fighter.grab.standing_range = value;
         }
         if let Some(value) = self.0[STAND_DISTANCE] {
-            s.stand_distance = value;
+            settings.stand_distance = value;
         }
         if let Some(value) = self.0[AUTO_WALK_DEFAULT] {
-            s.auto_walk = value == 1.;
+            settings.auto_walk = value == 1.;
         }
         if let Some(value) = self.0[AUTO_WALK_LEDGE_PERCENT] {
-            s.auto_walk_ledge_percent = value;
+            settings.auto_walk_ledge_percent = value;
         }
-        s
+        settings
     }
 }
 

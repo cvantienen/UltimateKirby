@@ -120,11 +120,11 @@ pub(super) fn group(action: Action) -> usize {
         _ => 5,
     }
 }
-pub(super) fn candidates(r: &Recipe, category: usize) -> Vec<usize> {
-    let ledge_free = |action: Action| !r.sequence.reaction.active() || !action.needs_ledge();
+pub(super) fn candidates(recipe: &Recipe, category: usize) -> Vec<usize> {
+    let ledge_free = |action: Action| !recipe.sequence.reaction.active() || !action.needs_ledge();
     if category == SAVED_INPUTS_GROUP {
-        return (PRESETS.len()..PRESETS.len() + r.imported.len())
-            .filter(|kind| ledge_free(r.action_for(*kind)))
+        return (PRESETS.len()..PRESETS.len() + recipe.imported.len())
+            .filter(|kind| ledge_free(recipe.action_for(*kind)))
             .collect();
     }
     PRESETS
@@ -232,8 +232,8 @@ impl RecipeEditor {
         self.modal.is_some()
     }
     pub(super) fn focused_field(&self, key: (usize, usize)) -> Option<Field> {
-        let r = self.recipes.get(&key)?;
-        Some(focus(&fields(r), self.cursor))
+        let recipe = self.recipes.get(&key)?;
+        Some(focus(&fields(recipe), self.cursor))
     }
     fn selected_slot(&self, key: (usize, usize)) -> Option<usize> {
         field_slot(self.focused_field(key)?)
@@ -249,17 +249,17 @@ impl RecipeEditor {
         self.return_modal = None;
     }
     fn open_picker(&mut self, key: (usize, usize), slot: usize) {
-        let Some(r) = self.recipes.get(&key) else {
+        let Some(recipe) = self.recipes.get(&key) else {
             return;
         };
-        let kind = current_preset(r, slot).unwrap_or(r.kinds[slot]);
+        let kind = current_preset(recipe, slot).unwrap_or(recipe.kinds[slot]);
         let category = if kind >= PRESETS.len() { SAVED_INPUTS_GROUP } else { group(PRESETS[kind].1) };
-        let item = candidates(r, category).iter().position(|k| *k == kind).unwrap_or(0);
+        let item = candidates(recipe, category).iter().position(|k| *k == kind).unwrap_or(0);
         self.open(Modal::Picker { slot, group: category, item });
     }
     fn field_index(&self, key: (usize, usize), target: Field) -> Option<usize> {
-        let r = self.recipes.get(&key)?;
-        fields(r).iter().position(|f| *f == target)
+        let recipe = self.recipes.get(&key)?;
+        fields(recipe).iter().position(|f| *f == target)
     }
     fn focus_slot(&mut self, key: (usize, usize), slot: usize) {
         if self.recipes.contains_key(&key) {
@@ -473,9 +473,9 @@ impl RecipeEditor {
     }
     /// From a sequence-level row, jump to the first or last step.
     pub fn jump_step(&mut self, key: (usize, usize), forward: bool) -> Option<()> {
-        let r = self.recipes.get(&key)?;
-        let len = usize::from(r.sequence.len);
-        let next = match (field_slot(focus(&fields(r), self.cursor)), forward) {
+        let recipe = self.recipes.get(&key)?;
+        let len = usize::from(recipe.sequence.len);
+        let next = match (field_slot(focus(&fields(recipe), self.cursor)), forward) {
             (None, true) => 0,
             (None, false) => len - 1,
             (Some(slot), true) => (slot + 1).min(len - 1),
@@ -584,16 +584,16 @@ impl RecipeEditor {
         self.modal = Some(Modal::Copy { group, item });
         Some((true, false))
     }
-    fn picker_items(&self, r: &Recipe, group: usize) -> Vec<usize> {
+    fn picker_items(&self, recipe: &Recipe, group: usize) -> Vec<usize> {
         let items = match group {
             FAVORITES => &self.favorites,
             RECENT => &self.recent,
-            _ => return candidates(r, group),
+            _ => return candidates(recipe, group),
         };
         items
             .iter()
             .copied()
-            .filter(|&i| !r.sequence.reaction.active() || !PRESETS[i].1.needs_ledge())
+            .filter(|&i| !recipe.sequence.reaction.active() || !PRESETS[i].1.needs_ledge())
             .collect()
     }
 
@@ -633,38 +633,38 @@ impl RecipeEditor {
         confirm: bool,
         nav: u32,
     ) -> Option<(bool, bool)> {
-        let r = self.recipes.get(&key)?;
-        let available = self.picker_items(r, group);
+        let recipe = self.recipes.get(&key)?;
+        let available = self.picker_items(recipe, group);
         if confirm && !available.is_empty() {
             let kind = available[item.min(available.len() - 1)];
             return self.apply_kind(key, slot, kind);
         }
         let (group, item) = navigate_group(group, item, GROUPS.len(), available.len(), nav, |g| {
-            !self.picker_items(r, g).is_empty()
+            !self.picker_items(recipe, g).is_empty()
         });
         self.modal = Some(Modal::Picker { slot, group, item });
         Some((true, false))
     }
     fn apply_kind(&mut self, key: (usize, usize), slot: usize, kind: usize) -> Option<(bool, bool)> {
-        let r = self.recipes.get(&key)?;
+        let recipe = self.recipes.get(&key)?;
         if kind < PRESETS.len() {
             self.recent.retain(|&i| i != kind);
             self.recent.insert(0, kind);
             self.recent.truncate(8);
         }
-        let previous = r.sequence.actions[slot];
-        let mut action = r.action_for(kind);
+        let previous = recipe.sequence.actions[slot];
+        let mut action = recipe.action_for(kind);
         if previous == action
-            || current_preset(r, slot) == Some(kind)
-            || (r.kinds[slot] == kind && matches!(previous, Action::Controller { .. }))
+            || current_preset(recipe, slot) == Some(kind)
+            || (recipe.kinds[slot] == kind && matches!(previous, Action::Controller { .. }))
         {
             self.dismiss();
             return Some((true, false));
         }
         if kind < PRESETS.len() && !matches!(action, Action::Input { buttons: MAPPER_X, .. }) {
-            carry_hold(r.sequence.actions[slot], &mut action);
+            carry_hold(recipe.sequence.actions[slot], &mut action);
         }
-        let mut next = r.clone();
+        let mut next = recipe.clone();
         next.kinds[slot] = kind;
         next.sequence.actions[slot] = action;
         let changed = self.commit_command(key, next, slot, "Changed action; kept its delay");
@@ -675,18 +675,18 @@ impl RecipeEditor {
     }
     pub fn command_panel(&self, key: (usize, usize)) -> Option<RecipePanel> {
         let modal = self.modal?;
-        let r = self.recipes.get(&key)?;
+        let recipe = self.recipes.get(&key)?;
         let mut panel = RecipePanel::default();
         match modal {
             Modal::Delete { slot } => {
-                panel.body.push(format!("Delete step {}: {}?", slot + 1, action_name(r, slot)));
+                panel.body.push(format!("Delete step {}: {}?", slot + 1, action_name(recipe, slot)));
             }
-            Modal::Buttons { slot, item } => buttons_panel(&mut panel, r, slot, item),
+            Modal::Buttons { slot, item } => buttons_panel(&mut panel, recipe, slot, item),
             Modal::Copy { group, item } => self.copy_panel(&mut panel, group, item),
             #[cfg(test)]
-            Modal::Tools { slot, item } => tools_panel(&mut panel, r, slot, item),
+            Modal::Tools { slot, item } => tools_panel(&mut panel, recipe, slot, item),
             Modal::Picker { slot, group, item } => {
-                picker_panel(&mut panel, r, slot, group, item, self.picker_items(r, group))
+                picker_panel(&mut panel, recipe, slot, group, item, self.picker_items(recipe, group))
             }
         }
         if let Some(message) = &self.last_edit {
@@ -730,9 +730,9 @@ fn numbered_row(panel: &mut RecipePanel, i: usize, item: usize, text: impl std::
         super::super::PanelWidget::Action { label: text.to_string() },
     );
 }
-fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
+fn buttons_panel(panel: &mut RecipePanel, recipe: &Recipe, slot: usize, item: usize) {
     panel.header.push(format!("STEP {:02} | BUTTON COMBINATION", slot + 1));
-    let mask = input_buttons(r.sequence.actions[slot]).unwrap_or(0);
+    let mask = input_buttons(recipe.sequence.actions[slot]).unwrap_or(0);
     for (i, (bit, name)) in INPUT_BUTTONS.iter().enumerate() {
         panel.push_body(
             format!(
@@ -750,8 +750,8 @@ fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) 
     ]);
 }
 #[cfg(test)]
-fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
-    panel.header.push(format!("STEP {:02} | {}", slot + 1, action_name(r, slot)));
+fn tools_panel(panel: &mut RecipePanel, recipe: &Recipe, slot: usize, item: usize) {
+    panel.header.push(format!("STEP {:02} | {}", slot + 1, action_name(recipe, slot)));
     panel.header.push("STEP TOOLS".into());
     for (i, tool) in Tool::ALL.into_iter().enumerate() {
         let name = tool.token();
@@ -765,7 +765,7 @@ fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
 }
 fn picker_panel(
     panel: &mut RecipePanel,
-    r: &Recipe,
+    recipe: &Recipe,
     slot: usize,
     group: usize,
     item: usize,
@@ -790,7 +790,7 @@ fn picker_panel(
                 panel,
                 i,
                 item,
-                format_args!("Saved: {}", describe_action(r.action_for(kind))),
+                format_args!("Saved: {}", describe_action(recipe.action_for(kind))),
             ),
         }
     }

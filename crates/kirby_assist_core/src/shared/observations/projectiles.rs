@@ -63,12 +63,7 @@ impl<const N: usize> ProjectileSnapshot<N> {
         &self,
         read: impl FnOnce() -> [Option<ProjectileKey>; SOURCE_CAPACITY],
     ) -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
-        if let Some(value) = self.sources.get() {
-            return value;
-        }
-        let value = read();
-        self.sources.set(Some(value));
-        value
+        super::cached(&self.sources, read)
     }
     pub fn read(
         &self,

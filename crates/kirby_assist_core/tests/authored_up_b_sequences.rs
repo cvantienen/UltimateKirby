@@ -264,84 +264,32 @@ fn shield(c: GameplayContext) -> ShieldContext {
         stopped: c.stopped,
     }
 }
+fn sample_backup(
+    policy: &mut OutOfShield,
+    config: AutomaticConfig,
+    frame: GameplayContext,
+    targets: [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8],
+    follow: Option<Opponent>,
+    shielded: bool,
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
+    policy.sample_automatic_configured(
+        true, shield(frame), frame, targets, follow, shielded, 22., Some(8.), settings(), config,
+    )
+}
+
 #[test]
 fn authored_shield_backup_runs_its_configured_drift() {
     let b = recipe("auto_shield_backup");
-    let config = AutomaticConfig {
-        backup: Some(&b),
-        ..Default::default()
-    };
-    let mut o = OutOfShield::new();
+    let mut o = check_shield_drift(&b, 1);
+    let config = AutomaticConfig { backup: Some(&b), ..Default::default() };
     let h = history();
-    let c = context(0, &h);
-    let mut e = enemy(0);
-    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
-    e.vulnerable = true;
-    assert_ne!(
-        o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            target(e),
-            Some(e),
-            true,
-            22.,
-            Some(8.),
-            settings(),
-            config
-        )
-        .requested
-            & MAPPER_B,
-        0
-    );
-    for frame in 1..60 {
-        let c = context(frame, &h);
-        let e = enemy(frame);
-        let out = o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            [None; 8],
-            Some(e),
-            false,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        );
-        assert_eq!(out.owned, SEQUENCE_BUTTONS, "frame {frame}");
-        assert_eq!(out.requested & MAPPER_B, 0);
-        assert_eq!(out.stick, Some([e.position[0].signum(), 0.]));
-    }
     for frame in 60..=81 {
         let c = context(frame, &h);
-        o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            [None; 8],
-            Some(enemy(frame)),
-            false,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        );
+        sample_backup(&mut o, config, c, [None; 8], Some(enemy(frame)), false);
     }
     let c = context(81, &h);
     assert_eq!(
-        o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            [None; 8],
-            Some(enemy(81)),
-            false,
-            22.,
-            Some(8.),
-            settings(),
-            config
-        )
+        sample_backup(&mut o, config, c, [None; 8], Some(enemy(81)), false)
         .owned,
         0
     );
@@ -456,8 +404,12 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
 fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
     let catalog=Catalog::parse("[bowser.roll.backup]\nstart_delay=0\ntimeout=240\nreaction=auto_shield_backup:30:12\nactions=facing_input:b:0:1:4,drift:opponent:1:30,drift:opponent:1:39\n").unwrap();
     let b = catalog.entries()[0].sequence;
+    check_shield_drift(&b, 4);
+}
+
+fn check_shield_drift(backup: &Sequence, drift_start: u32) -> OutOfShield {
     let config = AutomaticConfig {
-        backup: Some(&b),
+        backup: Some(backup),
         ..Default::default()
     };
     let mut o = OutOfShield::new();
@@ -467,18 +419,7 @@ fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
     e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     assert_ne!(
-        o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            target(e),
-            Some(e),
-            true,
-            22.,
-            Some(8.),
-            settings(),
-            config
-        )
+        sample_backup(&mut o, config, c, target(e), Some(e), true)
         .requested
             & MAPPER_B,
         0
@@ -486,24 +427,14 @@ fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
     for frame in 1..60 {
         let c = context(frame, &h);
         let e = enemy(frame);
-        let out = o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            [None; 8],
-            Some(e),
-            false,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        );
+        let out = sample_backup(&mut o, config, c, [None; 8], Some(e), false);
         assert_eq!(out.owned, SEQUENCE_BUTTONS, "frame {frame}");
-        if frame >= 4 {
+        if frame >= drift_start {
             assert_eq!(out.requested & MAPPER_B, 0);
             assert_eq!(out.stick, Some([e.position[0].signum(), 0.]));
         }
     }
+    o
 }
 
 #[test]
@@ -583,18 +514,7 @@ fn fresh_startup_input_prevents_unrequested_follow_through() {
             Some(enemy(0)),
         );
         let dodge = response.sample(true, settings(), c, Some(enemy(0)));
-        let backup = o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            target(e),
-            Some(e),
-            true,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        );
+        let backup = sample_backup(&mut o, config, c, target(e), Some(e), true);
         for out in [roll, dodge, backup] {
             assert_ne!(out.requested & MAPPER_B, 0, "startup frame {frame}");
         }
@@ -604,18 +524,7 @@ fn fresh_startup_input_prevents_unrequested_follow_through() {
     for out in [
         engine.sample_simple(true, &rules, settings(), c, [None; 8], Some(e)),
         response.sample(true, settings(), c, Some(e)),
-        o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            [None; 8],
-            Some(e),
-            false,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        ),
+        sample_backup(&mut o, config, c, [None; 8], Some(e), false),
     ] {
         assert_ne!(out.owned, 0);
         assert!(out.stick.is_some());
@@ -636,18 +545,7 @@ fn delivered_shield_up_b_receipt_survives_shield_hitstop_until_native_confirmati
     e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     assert_ne!(
-        o.sample_automatic_configured(
-            true,
-            shield(start),
-            start,
-            target(e),
-            Some(e),
-            true,
-            22.,
-            Some(8.),
-            settings(),
-            cfg
-        )
+        sample_backup(&mut o, cfg, start, target(e), Some(e), true)
         .requested
             & MAPPER_B,
         0
@@ -659,18 +557,7 @@ fn delivered_shield_up_b_receipt_survives_shield_hitstop_until_native_confirmati
         can_act: false,
         ..context(1, &h)
     };
-    let out = o.sample_automatic_configured(
-        true,
-        shield(pause),
-        pause,
-        [None; 8],
-        Some(e),
-        true,
-        22.,
-        Some(8.),
-        settings(),
-        cfg,
-    );
+    let out = sample_backup(&mut o, cfg, pause, [None; 8], Some(e), true);
     assert_eq!(
         out.owned, 0,
         "receipt observation must not hold inputs through shield recovery"
@@ -680,18 +567,7 @@ fn delivered_shield_up_b_receipt_survives_shield_hitstop_until_native_confirmati
         "keep the already delivered packet's target until confirmation"
     );
     let c = context(2, &h);
-    let out = o.sample_automatic_configured(
-        true,
-        shield(c),
-        c,
-        [None; 8],
-        Some(enemy(2)),
-        true,
-        22.,
-        Some(8.),
-        settings(),
-        cfg,
-    );
+    let out = sample_backup(&mut o, cfg, c, [None; 8], Some(enemy(2)), true);
     assert_eq!(out.requested, 0);
     assert_eq!(out.stick, Some([-1., 0.]));
     assert_eq!(out.owned, SEQUENCE_BUTTONS);
@@ -774,18 +650,7 @@ fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
             ..context(frame, &h)
         };
         assert_ne!(
-            o.sample_automatic_configured(
-                true,
-                shield(c),
-                c,
-                target(e),
-                Some(e),
-                true,
-                22.,
-                Some(8.),
-                settings(),
-                cfg
-            )
+            sample_backup(&mut o, cfg, c, target(e), Some(e), true)
             .requested
                 & MAPPER_B,
             0
@@ -797,18 +662,7 @@ fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
         can_act: false,
         ..context(4, &h)
     };
-    let out = o.sample_automatic_configured(
-        true,
-        shield(c),
-        c,
-        target(e),
-        Some(e),
-        false,
-        22.,
-        Some(8.),
-        settings(),
-        cfg,
-    );
+    let out = sample_backup(&mut o, cfg, c, target(e), Some(e), false);
     assert_eq!(out.owned, 0);
     assert_eq!(out.requested, 0);
     assert_eq!(out.stick, None);
@@ -891,18 +745,7 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
         let mut e = enemy(0);
         e.status = kirby_assist_core::fighters::native_states::status::WAIT;
         e.vulnerable = true;
-        o.sample_automatic_configured(
-            true,
-            shield(c),
-            c,
-            target(e),
-            Some(e),
-            true,
-            22.,
-            Some(8.),
-            settings(),
-            cfg,
-        );
+        sample_backup(&mut o, cfg, c, target(e), Some(e), true);
         o.mapped_up_special(0, 2);
         let mut c = GameplayContext {
             status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
@@ -938,18 +781,7 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
         assert!(!o.shield_up_b_pending(), "case {case}");
         let c = context(2, &h);
         assert_eq!(
-            o.sample_automatic_configured(
-                true,
-                shield(c),
-                c,
-                [None; 8],
-                Some(enemy(2)),
-                false,
-                22.,
-                Some(8.),
-                settings(),
-                cfg
-            )
+            sample_backup(&mut o, cfg, c, [None; 8], Some(enemy(2)), false)
             .owned,
             0,
             "no stale tracking can restart"
@@ -1056,18 +888,7 @@ fn rejected_mapper_packets_never_arm_late_tracking_and_wrong_target_receipts_are
     let mut e = enemy(0);
     e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
-    o.sample_automatic_configured(
-        true,
-        shield(context(0, &h)),
-        context(0, &h),
-        target(e),
-        Some(e),
-        true,
-        22.,
-        Some(8.),
-        settings(),
-        cfg,
-    );
+    sample_backup(&mut o, cfg, context(0, &h), target(e), Some(e), true);
     engine.attempted_up_special(0, 2);
     response.attempted_up_special(0, 2);
     o.attempted_up_special(0, 2);
@@ -1087,18 +908,7 @@ fn rejected_mapper_packets_never_arm_late_tracking_and_wrong_target_receipts_are
     };
     engine.sample_simple(true, &r, settings(), c, [None; 8], Some(e));
     response.sample(true, settings(), c, Some(e));
-    o.sample_automatic_configured(
-        true,
-        shield(c),
-        c,
-        [None; 8],
-        Some(e),
-        true,
-        22.,
-        Some(8.),
-        settings(),
-        cfg,
-    );
+    sample_backup(&mut o, cfg, c, [None; 8], Some(e), true);
     assert!(!engine.committed() && response.target().is_none() && o.target().is_none());
 }
 #[test]
@@ -1218,18 +1028,7 @@ fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
             target(enemy(0)),
             Some(enemy(0)),
         );
-        oos.sample_automatic_configured(
-            true,
-            shield(start),
-            start,
-            target(shield_enemy),
-            Some(shield_enemy),
-            true,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        );
+        sample_backup(&mut oos, config, start, target(shield_enemy), Some(shield_enemy), true);
         let confirmed = context(1, &h);
         engine.sample_simple(
             true,
@@ -1240,18 +1039,7 @@ fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
             Some(enemy(1)),
         );
         response.sample(true, settings(), confirmed, Some(enemy(1)));
-        oos.sample_automatic_configured(
-            true,
-            shield(confirmed),
-            confirmed,
-            [None; 8],
-            Some(enemy(1)),
-            false,
-            22.,
-            Some(8.),
-            settings(),
-            config,
-        );
+        sample_backup(&mut oos, config, confirmed, [None; 8], Some(enemy(1)), false);
         let changed = GameplayContext {
             status,
             previous_status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
@@ -1260,18 +1048,7 @@ fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
         for output in [
             engine.sample_simple(true, &rules, settings(), changed, [None; 8], Some(enemy(5))),
             response.sample(true, settings(), changed, Some(enemy(5))),
-            oos.sample_automatic_configured(
-                true,
-                shield(changed),
-                changed,
-                [None; 8],
-                Some(enemy(5)),
-                false,
-                22.,
-                Some(8.),
-                settings(),
-                config,
-            ),
+            sample_backup(&mut oos, config, changed, [None; 8], Some(enemy(5)), false),
         ] {
             assert_eq!(output.owned, 0, "status {status:#x}");
             assert_eq!(output.requested, 0);

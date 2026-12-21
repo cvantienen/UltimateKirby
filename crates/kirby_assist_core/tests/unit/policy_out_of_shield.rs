@@ -682,7 +682,7 @@ fn configured_backup_validates_its_attack_and_rechecks_moving_target() {
     let lc = GameplayContext { gameplay: true, can_act: true, status: c.status,
         motion_kind: 1, motion_rate: 1., facing: 1.,
         situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
-    let startup = OutOfShield::up_b_startup(c.kind).unwrap();
+    let startup = crate::policies::opening::up_b_startup(c.kind).unwrap();
     let e = Opponent { id: 2, vulnerable: true, vulnerable_in: Some(0.), position: [5., 0.],
         status: crate::fighters::native_states::status::ATTACK,
         actionable_in: Some(startup + 3.), ..Default::default() };
@@ -780,7 +780,7 @@ fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
     assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(), 3. + startup);
     let sequence = configured_recipe("wait:3,up_b:4", 0);
     assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(),
-        3. + OutOfShield::up_b_startup(kind).unwrap());
+        3. + crate::policies::opening::up_b_startup(kind).unwrap());
 }
 
 #[test]

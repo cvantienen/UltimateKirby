@@ -31,23 +31,12 @@ pub(super) fn request_single_save(
         return;
     }
     if tuning_save {
-        let job = save::Job {
-            kind,
-            slot: PresetSlot::Neutral,
-            index: 0,
-            choice: String::new(),
-            name: None,
-            delete: false,
-            make_default: false,
-            allow_new: false,
-            sequence: kirby_assist_core::sequence_config::Sequence::default(),
-            tuning: Some(selection.tuning),
-        };
+        let job = save::Job::tuning(kind, selection.tuning);
         selection.save_status = Some(save::request(job, available));
         selection.default_requested = false;
         selection.view_changed();
     }
-    if !(selection.save_requested || selection.delete_requested) {
+    if !recipe_save {
         return;
     }
     if let Some(slot) = selection.row.slot() {
@@ -110,11 +99,7 @@ pub(super) fn save_all(
             jobs.push(job);
         }
         if selection.tuning.0 != selection.saved_tuning.0 {
-            jobs.push(save::Job {
-                kind, slot: PresetSlot::Neutral, index: 0, choice: String::new(), name: None,
-                delete: false, make_default: false, allow_new: false, sequence: Default::default(),
-                tuning: Some(selection.tuning),
-            });
+            jobs.push(save::Job::tuning(kind, selection.tuning));
         }
         let jobs = std::sync::Arc::new(jobs);
         save::request_batch(jobs.clone(), available)?;
@@ -189,8 +174,8 @@ impl SettingsMenu {
                 .map(|profile| &profile.menu_options)
                 .filter(|options| {
                     saved
-                        .choice(options, result.slot, result.index)
-                        .is_some_and(|choice| result.choice.as_deref() == Some(choice.id))
+                        .choice_labels(options, result.slot, result.index)
+                        .is_some_and(|(id, _)| result.choice.as_deref() == Some(id))
                 });
             let Some(options) = options else {
                 saved.save_status = Some(result.message);
@@ -212,8 +197,8 @@ impl SettingsMenu {
                 );
             }
             if active_fighter {
-                self.resolved.invalidate();
-                self.rules.invalidate();
+                self.resolved.revision = None;
+                self.resolved.playback = None;
                 self.view_revision = None;
             }
         }

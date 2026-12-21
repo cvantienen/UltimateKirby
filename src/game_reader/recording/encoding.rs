@@ -24,12 +24,12 @@ pub(super) fn validate_details(batch: Details<'_>) -> Result<(), RecordingError>
     if coverage.scope & !7 != 0 {
         return Err(RecordingError::InvalidObservation);
     }
-    for c in controllers {
-        if c.index as usize >= CONTROLLER_LIMIT
-            || (c.detached && (c.update != 0 || c.object != 0 || c.current || c.physical.is_none()))
-            || c.mapped_captured
-                .is_some_and(|time| c.mapped.is_none() || time < c.captured)
-            || [c.physical, c.mapped].into_iter().flatten().any(|state| {
+    for controller in controllers {
+        if controller.index as usize >= CONTROLLER_LIMIT
+            || (controller.detached && (controller.update != 0 || controller.object != 0 || controller.current || controller.physical.is_none()))
+            || controller.mapped_captured
+                .is_some_and(|time| controller.mapped.is_none() || time < controller.captured)
+            || [controller.physical, controller.mapped].into_iter().flatten().any(|state| {
                 state.sticks.into_iter().chain(state.triggers).any(|v| !v.is_finite())
             })
         {
@@ -63,10 +63,10 @@ fn valid_geometry(g: &GeometryObservation) -> bool {
     }
 }
 
-pub(super) fn controller_extra(c: &ControllerObservation) -> usize {
-    usize::from(c.mapped_captured.is_some()) * 8
-        + usize::from(c.physical.is_some()) * 32
-        + usize::from(c.mapped.is_some()) * 32
+pub(super) fn controller_extra(controller: &ControllerObservation) -> usize {
+    usize::from(controller.mapped_captured.is_some()) * 8
+        + usize::from(controller.physical.is_some()) * 32
+        + usize::from(controller.mapped.is_some()) * 32
 }
 
 pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'_>) {
@@ -74,12 +74,12 @@ pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'
     for q in batch.queries {
         wire::write_query(out, q.object, q.update, elapsed(q.captured), q.query, q.value_type, 1, q.args, q.value);
     }
-    for c in batch.controllers {
-        let flags = bool_mask(&[c.physical.is_some(), c.mapped.is_some(), c.current,
-            c.mapped.is_some(), c.detached, c.mapped_captured.is_some()]) as u8;
-        wire::write_controller(out, c.index, c.object, c.update, elapsed(c.captured), flags, controller_extra(c));
-        write_optional(out, c.mapped_captured.map(|time| elapsed(time).to_le_bytes()));
-        write_states(out, c.physical, c.mapped);
+    for controller in batch.controllers {
+        let flags = bool_mask(&[controller.physical.is_some(), controller.mapped.is_some(), controller.current,
+            controller.mapped.is_some(), controller.detached, controller.mapped_captured.is_some()]) as u8;
+        wire::write_controller(out, controller.index, controller.object, controller.update, elapsed(controller.captured), flags, controller_extra(controller));
+        write_optional(out, controller.mapped_captured.map(|time| elapsed(time).to_le_bytes()));
+        write_states(out, controller.physical, controller.mapped);
     }
     let coverage = batch.coverage;
     wire::write_coverage(out, coverage.scope, coverage.query_dropped,

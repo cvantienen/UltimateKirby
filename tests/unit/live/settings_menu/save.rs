@@ -24,7 +24,14 @@ impl Drop for Directory {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-/// Builds a representative recipe-save request fixture.
+fn wait_for_result() {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !has_result() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+}
+
 fn job() -> Job {
     let catalog=Catalog::parse("[yoshi.roll.grab]\nstart_delay=4\nactions=walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range").unwrap();
     Job {
@@ -55,16 +62,15 @@ fn save_request_and_completion_defer_contended_worker_slots() {
     assert!(message.unwrap().contains("retry"));
     assert!(!busy());
 
-    let handle = spawn_worker(job(), |_| Ok(true)).unwrap();
-    handle.join().unwrap();
-    BUSY.store(true, Ordering::Release);
-    let result_slot = RESULT.lock().unwrap();
+    start_worker(job(), true, |_| Ok(true)).unwrap();
+    wait_for_result();
+    let worker_slot = WORKER.lock().unwrap();
     let (done, completion) = std::sync::mpsc::channel();
     let poller = std::thread::spawn(move || {
         done.send(poll().is_none()).unwrap();
     });
     let deferred = completion.recv_timeout(std::time::Duration::from_secs(2));
-    drop(result_slot);
+    drop(worker_slot);
     poller.join().unwrap();
     assert!(deferred.unwrap());
     assert!(busy());
@@ -223,7 +229,7 @@ fn appearance_and_recipe_saves_cannot_overlap_or_release_each_others_gate() {
     finish_appearance();
     claim_worker(true).unwrap();
     assert!(claim_appearance().is_err());
-    BUSY.store(false, Ordering::Release);
+    ACTIVE_SAVE.store(IDLE, Ordering::Release);
     assert!(try_ui_edit().is_some());
 }
 
@@ -260,7 +266,7 @@ fn first_save_survives_a_concurrent_menu_refresh_without_blocking_input() {
     assert_eq!(WRITES.load(Ordering::SeqCst), 1);
     assert!(!busy());
     assert!(WORKER.lock().unwrap().is_none());
-    assert!(RESULT.lock().unwrap().is_none());
+    assert!(!has_result());
 }
 
 #[test]
@@ -273,7 +279,7 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
     let release = std::sync::Arc::new(std::sync::Barrier::new(2));
     let (a, b) = (posted.clone(), release.clone());
     let handle = std::thread::spawn(move || {
-        publish(ResultMessage {
+        let result = ResultMessage {
             choice: Some("grab".into()),
             kind: kirby_assist_core::fighters::fighter_kinds::YOSHI,
             slot: PresetSlot::Roll,
@@ -283,9 +289,10 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
             deleted: false,
             snapshot: None,
             tuning: None,
-        });
+        };
         a.wait();
-        b.wait(); // Simulate post-publication closure/thread-local teardown.
+        b.wait(); // The result cannot be consumed before teardown.
+        result
     });
     *WORKER.lock().unwrap() = Some(Worker {
         handle,
@@ -298,7 +305,7 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
         .identity(),
     });
     posted.wait();
-    assert!(has_result());
+    assert!(!has_result());
     assert!(poll().is_none());
     assert!(busy());
     assert!(try_ui_edit().is_none());
@@ -322,19 +329,19 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
 /// Verifies save admission requires a connected menu and rejects overlapping work.
 fn save_is_training_only_and_busy_requests_do_not_accumulate() {
     let _guard = WORKER_TEST.lock().unwrap();
-    assert!(!BUSY.load(Ordering::Acquire));
+    assert!(!busy());
     assert!(request(job(), false).contains("Menu controller unavailable"));
-    assert!(!BUSY.load(Ordering::Acquire));
-    claim_worker(true).unwrap();
+    assert!(!busy());
+    start_worker(job(), true, |_| Ok(true)).unwrap();
     assert!(request(job(), true).contains("retry"));
-    spawn_worker(job(), |_| Ok(true)).unwrap().join().unwrap();
+    wait_for_result();
     assert!(has_result());
     assert!(
         request(job(), true).contains("retry"),
         "completion must be consumed first"
     );
     assert!(poll().unwrap().success);
-    assert!(!BUSY.load(Ordering::Acquire));
+    assert!(!busy());
 }
 
 #[test]
@@ -386,12 +393,11 @@ fn worker_exits_after_one_job_on_success_and_error_and_allows_the_next_save() {
         (|_: &Job| Ok(true)) as fn(&Job) -> Result<bool, String>,
         (|_: &Job| Err("test I/O failure".into())) as fn(&Job) -> Result<bool, String>,
     ] {
-        claim_worker(true).unwrap();
-        let handle = spawn_worker(job(), operation).unwrap();
-        handle.join().unwrap(); // A persistent recv-loop would never finish.
+        start_worker(job(), true, operation).unwrap();
+        wait_for_result();
         let result = poll().unwrap();
         assert!(result.message.contains("Saved") || result.message.contains("test I/O failure"));
-        assert!(!BUSY.load(Ordering::Acquire));
+        assert!(!busy());
     }
 }
 #[test]
@@ -878,7 +884,7 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
     // so completion routing does not mistake a settings failure for a recipe.
     for (tuning, delete) in [(None, false), (None, true), (Some(settings), false)] {
         claim_worker(true).unwrap();
-        let handle = std::thread::spawn(|| {});
+        let handle = std::thread::spawn(|| panic!("worker exited before returning a result"));
         while !handle.is_finished() {
             std::thread::yield_now();
         }

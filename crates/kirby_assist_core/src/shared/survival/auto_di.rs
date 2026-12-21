@@ -139,33 +139,33 @@ mod trajectory {
     }
 
     /// Chooses the trajectory.
-    pub fn choose_trajectory(settings: Settings, c: Context, trajectory: Trajectory) -> Option<Decision> {
+    pub fn choose_trajectory(settings: Settings, context: Context, trajectory: Trajectory) -> Option<Decision> {
         if !trajectory.valid() {
             return None;
         }
         if settings.mode == Mode::Escape {
-            let escape = super::choose(settings, c)?;
-            let projected = trajectory.score(predicted_launch(c.launch, escape.stick));
+            let escape = super::choose(settings, context)?;
+            let projected = trajectory.score(predicted_launch(context.launch, escape.stick));
             // Never select separation into a predicted KO or spend the last
             // eight units of clearance when neutral has more room.
-            if projected >= trajectory.score(c.launch).min(1008.) && projected >= 1000. {
+            if projected >= trajectory.score(context.launch).min(1008.) && projected >= 1000. {
                 return Some(escape);
             }
         }
-        if !super::usable(settings, c.launch) {
+        if !super::usable(settings, context.launch) {
             return None;
         }
         let mut best = [0.; 2];
-        let mut score = trajectory.score(c.launch);
+        let mut score = trajectory.score(context.launch);
         let toward_center = |v: [f32; 2]| {
             let b = trajectory.blast;
             v[0] * ((b.left + b.right) * 0.5 - trajectory.position[0]) / (b.right - b.left)
                 + v[1] * ((b.bottom + b.top) * 0.5 - trajectory.position[1]) / (b.top - b.bottom)
         };
-        let mut tie = toward_center(c.launch);
+        let mut tie = toward_center(context.launch);
         // Include neutral, full circle, and exact perpendicular directions rather
         // than quantizing survival choices to eight controller directions.
-        let perpendicular = c.launch[0].atan2(-c.launch[1]);
+        let perpendicular = context.launch[0].atan2(-context.launch[1]);
         for i in 0..66 {
             let angle = if i < 64 {
                 i as f32 * std::f32::consts::TAU / 64.
@@ -174,7 +174,7 @@ mod trajectory {
             };
             let (y, x) = angle.sin_cos();
             let stick = [x, y];
-            let result = predicted_launch(c.launch, stick);
+            let result = predicted_launch(context.launch, stick);
             let candidate = trajectory.score(result);
             let candidate_tie = toward_center(result);
             if candidate > score + 0.0001
@@ -286,12 +286,12 @@ fn usable(settings: Settings, launch: [f32; 2]) -> bool {
         && (0.1..=30.0).contains(&settings.survival_speed)
 }
 /// Gets choose if it is available.
-pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
-    if !usable(settings, c.launch) || !c.outward.is_finite() {
+pub fn choose(settings: Settings, context: Context) -> Option<Decision> {
+    if !usable(settings, context.launch) || !context.outward.is_finite() {
         return None;
     }
-    let speed = c.launch[0].hypot(c.launch[1]);
-    let away = if c.outward.abs() > 0.5 { c.outward.signum() } else { 0.0 };
+    let speed = context.launch[0].hypot(context.launch[1]);
+    let away = if context.outward.abs() > 0.5 { context.outward.signum() } else { 0.0 };
     // Launch speed alone cannot tell whether separating from an attacker is
     // safe near a blast zone. Legacy Adaptive now uses survival behavior too;
     // aggressive separation requires the explicit Escape setting.
@@ -301,28 +301,28 @@ pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
     }
     // For nearly vertical launches either horizontal direction may be equally
     // good. Without an attacker direction, abstain rather than guess a side.
-    if !escape && c.launch[0].abs() < 0.01 && away == 0.0 {
+    if !escape && context.launch[0].abs() < 0.01 && away == 0.0 {
         return None;
     }
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
     const STICKS: [[f32; 2]; 9] =
         [[0.0, 0.0], [-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0], [-D, -D], [D, -D], [-D, D], [D, D]];
-    let side = c.launch[0].abs() >= c.launch[1].abs();
+    let side = context.launch[0].abs() >= context.launch[1].abs();
     let axis = usize::from(!side);
     let mut best = [0.0; 2];
     let mut best_score = f32::NEG_INFINITY;
     for stick in STICKS {
-        let result = predicted_launch(c.launch, stick);
+        let result = predicted_launch(context.launch, stick);
         // Survival must not trade angle for a higher launch speed from LSI.
         if !escape
             && (result[0].hypot(result[1]) > speed + 0.00001
-                || result[axis].abs() > c.launch[axis].abs() + 0.00001)
+                || result[axis].abs() > context.launch[axis].abs() + 0.00001)
         {
             continue;
         }
         // Escape DI favors horizontal separation, not increasing upward speed.
         let score = if escape {
-            result[0] * away - (result[1] - c.launch[1]).max(0.0) * 0.1
+            result[0] * away - (result[1] - context.launch[1]).max(0.0) * 0.1
         } else if side {
             -result[0].abs()
         } else {
@@ -364,19 +364,19 @@ impl AutoDi {
     }
     /// An automated damage response owns its stick through the launch phase.
     /// Physical intent is handled by the shared owner, never by a second veto.
-    pub fn sample_exclusive(&mut self, settings: Settings, c: Context) -> Option<[f32; 2]> {
+    pub fn sample_exclusive(&mut self, settings: Settings, context: Context) -> Option<[f32; 2]> {
         self.manual = false;
-        self.sample(settings, c, [0.; 2])
+        self.sample(settings, context, [0.; 2])
     }
     fn cached_trajectory_decision(
         &mut self,
         settings: Settings,
-        c: Context,
+        context: Context,
         trajectory: Trajectory,
     ) -> Option<Decision> {
-        let key = (c.launch, c.outward, settings, trajectory);
+        let key = (context.launch, context.outward, settings, trajectory);
         if self.stage_key != Some(key) {
-            self.stage_decision = choose_trajectory(settings, c, trajectory);
+            self.stage_decision = choose_trajectory(settings, context, trajectory);
             self.stage_key = Some(key);
         }
         self.stage_decision
@@ -394,10 +394,10 @@ impl AutoDi {
     pub fn sample_exclusive_with_trajectory(
         &mut self,
         settings: Settings,
-        c: Context,
+        context: Context,
         trajectory: Option<Trajectory>,
     ) -> Option<[f32; 2]> {
-        self.sample_launch(settings, c, trajectory, 0.)
+        self.sample_launch(settings, context, trajectory, 0.)
     }
 
     /// Use the same hitstop boundary as SDI. Skip the fallback direction
@@ -405,12 +405,12 @@ impl AutoDi {
     pub fn sample_launch(
         &mut self,
         settings: Settings,
-        c: Context,
+        context: Context,
         trajectory: Option<Trajectory>,
         input_delay: f32,
     ) -> Option<[f32; 2]> {
-        if !settings.enabled || !c.damage_stop
-            || super::launch_di_window(input_delay).is_none_or(|window| c.remaining > window)
+        if !settings.enabled || !context.damage_stop
+            || super::launch_di_window(input_delay).is_none_or(|window| context.remaining > window)
         {
             *self = Self::default();
             return None;
@@ -419,37 +419,37 @@ impl AutoDi {
             *self = Self::default();
             return None;
         };
-        self.observe_hit(c);
+        self.observe_hit(context);
         self.manual = false;
         self.key = None;
-        self.decision = self.cached_trajectory_decision(settings, c, trajectory);
+        self.decision = self.cached_trajectory_decision(settings, context, trajectory);
         self.decision.map(|d| d.stick)
     }
-    pub fn sample(&mut self, settings: Settings, c: Context, physical: [f32; 2]) -> Option<[f32; 2]> {
+    pub fn sample(&mut self, settings: Settings, context: Context, physical: [f32; 2]) -> Option<[f32; 2]> {
         if !settings.enabled
-            || !c.damage_stop
-            || c.remaining > MAX_DAMAGE_STOP_DI_FRAMES
+            || !context.damage_stop
+            || context.remaining > MAX_DAMAGE_STOP_DI_FRAMES
             || !physical.iter().all(|v| v.is_finite())
         {
             *self = Self::default();
             return None;
         }
-        self.observe_hit(c);
+        self.observe_hit(context);
         // A direction already held when the hit connects is still the player's
         // input. Never require a release/re-flick before handing DI back.
         self.manual |= stick_engaged(physical);
         if self.manual {
             return None;
         }
-        let key = (c.launch, c.outward, settings);
+        let key = (context.launch, context.outward, settings);
         if self.key != Some(key) {
-            self.decision = choose(settings, c);
+            self.decision = choose(settings, context);
             self.key = Some(key);
         }
         // Earlier hitstop belongs to SDI. Hold through the zero-count native
         // damage-stop release observation too: dropping the stick there can
         // erase DI immediately before native damage-vector correction.
-        if c.remaining <= LAUNCH_DI_FRAMES {
+        if context.remaining <= LAUNCH_DI_FRAMES {
             self.decision.map(|d| d.stick)
         } else {
             None

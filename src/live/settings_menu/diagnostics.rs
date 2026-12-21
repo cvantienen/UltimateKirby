@@ -130,8 +130,8 @@ fn build_report(section: usize) -> LogReport {
     let (headline, tint): (String, fn() -> ImVec4_c) = if assist {
         match report {
             None => ("Reading assist status".to_owned(), palette::muted),
-            Some(r) if !r.enabled && r.latency.samples == 0 => ("Decision tracing inactive".to_owned(), palette::muted),
-            Some(r) if r.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted),
+            Some(report) if !report.enabled && report.latency.samples == 0 => ("Decision tracing inactive".to_owned(), palette::muted),
+            Some(report) if report.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted),
             Some(_) => ("Assist decisions".to_owned(), palette::action),
         }
     } else if let Some(error) = status.startup_error {
@@ -171,19 +171,19 @@ fn build_report(section: usize) -> LogReport {
     };
     let note = match section {
         4 => {
-            if let Some(r) = report {
-                let time = r.latency;
-                if let Some(status) = r.binding_status {
+            if let Some(report) = report {
+                let time = report.latency;
+                if let Some(status) = report.binding_status {
                     add(c"Custom buttons", status.into(), status.starts_with("Waiting") || status == "New presses blocked");
                 }
-                add(c"Committed owner", assist_name(r.active_owner).into(), false);
-                if let Some(age) = r.sample_age_ms {
+                add(c"Committed owner", assist_name(report.active_owner).into(), false);
+                if let Some(age) = report.sample_age_ms {
                     add(c"Request age", format!("{age} ms"), false);
                 }
-                if let Some(action) = r.pending_action {
+                if let Some(action) = report.pending_action {
                     add(c"Awaiting startup", format!("{action:?}"), false);
                 }
-                if let Some(last) = r.last {
+                if let Some(last) = report.last {
                     let owner = assist_name(last.owner);
                     add(c"Last proposal", format!("{owner} / {:?}", last.phase), false);
                     add(c"Tick / target", format!("{} / {}", last.input_tick,
@@ -198,24 +198,24 @@ fn build_report(section: usize) -> LogReport {
                     }
                     add(c"Input masks", format!("{:X} / {:X}", last.requested, last.observed), false);
                 }
-                if let Some(reason) = r.rejected {
+                if let Some(reason) = report.rejected {
                     add(c"Recent rejection", format!("{reason:?}"), true);
                 }
-                if let Some(reason) = r.last_skip {
-                    add(c"Skipped / last reason", format!("{} / {reason:?}", r.skipped), true);
+                if let Some(reason) = report.last_skip {
+                    add(c"Skipped / last reason", format!("{} / {reason:?}", report.skipped), true);
                 }
-                if let Some((reason, count)) = r.common_rejection {
+                if let Some((reason, count)) = report.common_rejection {
                     add(c"Frequent rejection", format!("{reason:?} ({count})"), true);
                 }
-                if r.last_outcome.is_some() {
-                    let [confirmed, rejected, cancelled] = r.outcomes;
+                if report.last_outcome.is_some() {
+                    let [confirmed, rejected, cancelled] = report.outcomes;
                     add(c"Confirmed / rejected / cancelled", format!("{confirmed} / {rejected} / {cancelled}"), false);
-                    for event in r.recent.iter().flatten() {
+                    for event in report.recent.iter().flatten() {
                         add(c"Recent outcome", format!("{} · {} · {:?}", event.input_tick,
                             assist_name(event.owner), event.phase), false);
                     }
                 }
-                add(c"Polls / overwrites", format!("{} / {}", time.samples, r.overwritten), false);
+                add(c"Polls / overwrites", format!("{} / {}", time.samples, report.overwritten), false);
                 if time.samples > 0 {
                     add(c"Mean / max (us)", format!("{} / {}", time.total_us / time.samples, time.maximum_us), false);
                     add(c"Over 250 / 750 us", format!("{} / {}", time.over_250_us, time.over_750_us),

@@ -177,44 +177,44 @@ impl MenuSelection {
         self.hold.reset();
     }
 
-    pub(super) fn toolbar_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        let shoulders = s.buttons & (MAPPER_ZL | MAPPER_ZR);
+    pub(super) fn toolbar_input(&mut self, presets: &MenuPresets, sample: &Sample) -> Option<u32> {
+        let shoulders = sample.buttons & (MAPPER_ZL | MAPPER_ZR);
         // A click interrupted by navigation cannot confirm the new selection.
-        if shoulders != 0 || s.buttons & MAPPER_DPAD_BUTTONS != 0 {
+        if shoulders != 0 || sample.buttons & MAPPER_DPAD_BUTTONS != 0 {
             self.select_pending = false;
         }
         if shoulders != 0 {
-            if shoulders.count_ones() == 1 && s.pressed & shoulders != 0 {
+            if shoulders.count_ones() == 1 && sample.pressed & shoulders != 0 {
                 self.open_category(Self::adjacent_page(self.current_page(), shoulders == MAPPER_ZR));
             }
-            return Some(s.consume(MAPPER_L | MAPPER_ZL | MAPPER_ZR));
+            return Some(sample.consume(MAPPER_L | MAPPER_ZL | MAPPER_ZR));
         }
-        let select = s.buttons & MENU_STICK_CLICK == 0 && std::mem::take(&mut self.select_pending) && s.pad == 0;
-        if s.buttons & MENU_STICK_CLICK != 0 && s.pad == 0 {
-            if s.pressed & MENU_STICK_CLICK != 0 {
+        let select = sample.buttons & MENU_STICK_CLICK == 0 && std::mem::take(&mut self.select_pending) && sample.pad == 0;
+        if sample.buttons & MENU_STICK_CLICK != 0 && sample.pad == 0 {
+            if sample.pressed & MENU_STICK_CLICK != 0 {
                 self.select_pending = true;
             }
-            return Some(s.consume(MAPPER_L));
+            return Some(sample.consume(MAPPER_L));
         }
         if let Some(cursor) = self.menu_action_cursor {
-            let vertical = matches!(s.pad, DPAD_UP | DPAD_DOWN);
-            let repeat = self.hold.step(if vertical { s.pad } else { 0 });
+            let vertical = matches!(sample.pad, DPAD_UP | DPAD_DOWN);
+            let repeat = self.hold.step(if vertical { sample.pad } else { 0 });
             if select {
                 if self.choose_dropdown(cursor) {
-                    return Some(s.consume(MAPPER_L));
+                    return Some(sample.consume(MAPPER_L));
                 }
                 let action = self.menu_actions().get(cursor).copied();
                 self.close_toolbar();
                 match action {
                     Some("Dismiss") | None => (),
-                    Some(name) => self.activate_menu_action(presets, s, name),
+                    Some(name) => self.activate_menu_action(presets, sample, name),
                 }
-            } else if vertical && (s.pad_pressed() || repeat) {
-                self.menu_action_cursor = Some(cycle(cursor, self.action_count(), s.pad == DPAD_DOWN));
-            } else if s.pad_pressed() && matches!(s.pad, DPAD_LEFT | DPAD_RIGHT) {
+            } else if vertical && (sample.pad_pressed() || repeat) {
+                self.menu_action_cursor = Some(cycle(cursor, self.action_count(), sample.pad == DPAD_DOWN));
+            } else if sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
                 self.close_toolbar();
             } else {
-                return Some(s.consume(MAPPER_L));
+                return Some(sample.consume(MAPPER_L));
             }
         } else if select {
             if self.tuning_page && self.tuning_row >= crate::config::fighter::COUNT {
@@ -229,19 +229,19 @@ impl MenuSelection {
             return None;
         }
         self.content_changed();
-        Some(s.consume(MAPPER_L))
+        Some(sample.consume(MAPPER_L))
     }
 
-    pub(super) fn navigation_command_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        if !s.editing || !s.navigation || s.toggled {
+    pub(super) fn navigation_command_input(&mut self, presets: &MenuPresets, sample: &Sample) -> Option<u32> {
+        if !sample.editing || !sample.navigation || sample.toggled {
             return None;
         }
         if self.battle_logs_page() {
-            let vertical = matches!(s.pad, DPAD_UP | DPAD_DOWN);
-            let repeat = self.hold.step(if vertical { s.pad } else { 0 });
-            if vertical && (s.pad_pressed() || repeat) {
+            let vertical = matches!(sample.pad, DPAD_UP | DPAD_DOWN);
+            let repeat = self.hold.step(if vertical { sample.pad } else { 0 });
+            if vertical && (sample.pad_pressed() || repeat) {
                 let previous = self.battle_log_scroll;
-                self.battle_log_scroll = if s.pad == DPAD_DOWN {
+                self.battle_log_scroll = if sample.pad == DPAD_DOWN {
                     previous.saturating_add(1).min(Self::BATTLE_LOG_SCROLL_STEPS)
                 } else {
                     previous.saturating_sub(1)
@@ -250,33 +250,33 @@ impl MenuSelection {
                     self.content_changed();
                 }
             }
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
+            return Some(sample.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
         }
-        if !s.allow_editing {
+        if !sample.allow_editing {
             return None;
         }
         let confirmation = self.catalog.as_ref().is_some_and(|c| matches!(c.mode, catalog::Mode::Delete))
             || self.editor_tool_title() == Some("Delete step?");
-        if confirmation && matches!(s.pad, DPAD_UP | DPAD_DOWN) {
-            if s.pad_pressed() || self.hold.step(s.pad) {
-                self.popup_scroll = if s.pad == DPAD_DOWN { (self.popup_scroll + 1).min(8) }
+        if confirmation && matches!(sample.pad, DPAD_UP | DPAD_DOWN) {
+            if sample.pad_pressed() || self.hold.step(sample.pad) {
+                self.popup_scroll = if sample.pad == DPAD_DOWN { (self.popup_scroll + 1).min(8) }
                     else { self.popup_scroll.saturating_sub(1) };
                 self.content_changed();
             }
-            return Some(s.consume(MAPPER_L));
+            return Some(sample.consume(MAPPER_L));
         }
         if self.managing() {
-            return Some(self.manage_page_input(presets, s));
+            return Some(self.manage_page_input(presets, sample));
         }
         if self.recipe_editing && self.editor.as_ref().is_some_and(|editor| editor.command_active()) {
-            return self.editor_command_input(presets, s);
+            return self.editor_command_input(presets, sample);
         }
         None
     }
 
-    pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, s: &Sample, action: &str) {
+    pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, sample: &Sample, action: &str) {
         self.popup_scroll = 0;
-        self.navigation_blocked |= s.buttons & MAPPER_DPAD_BUTTONS;
+        self.navigation_blocked |= sample.buttons & MAPPER_DPAD_BUTTONS;
         if self.battle_logs_page() {
             if let Some(section) = Self::BATTLE_LOG_SECTIONS.iter().position(|&name| action == name) {
                 self.battle_log_section = section;
@@ -318,7 +318,7 @@ impl MenuSelection {
             }
             return;
         }
-        let mut command = *s;
+        let mut command = *sample;
         command.pad = 0;
         let button = match action {
             "Back" => MAPPER_B,
@@ -356,7 +356,7 @@ impl MenuSelection {
                 self.show_quick();
             }
             "Back" => self.set_training_category(self.training_category),
-            "Save all fighter edits" if s.allow_editing => {
+            "Save all fighter edits" if sample.allow_editing => {
                 self.save_all_requested = true;
                 self.changed();
             }
@@ -376,7 +376,7 @@ impl MenuSelection {
             "Test / stop sequence" if self.preview_allowed() => {
                 self.toggle_recipe_test(presets);
             }
-            "Edit sequence" | "Save sequence" if s.allow_editing => {
+            "Edit sequence" | "Save sequence" if sample.allow_editing => {
                 let Some(slot) = self.row.slot() else { return };
                 if !self.recipe_editing {
                     self.open_editor(presets, slot);
@@ -388,7 +388,7 @@ impl MenuSelection {
             }
             "Rename rule" => self.open_rule_rename(presets),
             "Delete rule" => self.open_rule_delete(),
-            name if s.allow_editing && SEQUENCE_ACTIONS.contains(&name) => {
+            name if sample.allow_editing && SEQUENCE_ACTIONS.contains(&name) => {
                 let Some(slot) = self.row.slot() else { return };
                 if self.assist_rule_page() { return; }
                 let index = SEQUENCE_ACTIONS.iter().position(|&a| a == name).unwrap();
@@ -402,7 +402,7 @@ impl MenuSelection {
                     self.manage_page_input(presets, &command);
                 }
             }
-            name if s.allow_editing && self.recipe_editing && !self.managing() => {
+            name if sample.allow_editing && self.recipe_editing && !self.managing() => {
                 let Some(slot) = self.row.slot() else { return };
                 let key = (slot as usize, self.choices[slot as usize]);
                 let Some(editor) = self.editor.as_mut() else { return };
@@ -449,12 +449,12 @@ impl MenuSelection {
         self.pad_quarantine &= !EDITOR_OWNED_BUTTONS;
     }
     /// Assist rule lists and their menu-action commands.
-    pub(super) fn mode_rule_command_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        if !(s.editing && s.navigation && s.allow_editing && !s.toggled) {
+    pub(super) fn mode_rule_command_input(&mut self, presets: &MenuPresets, sample: &Sample) -> Option<u32> {
+        if !(sample.editing && sample.navigation && sample.allow_editing && !sample.toggled) {
             return None;
         }
-        if self.mode_list_input(presets, s.pad, s.pressed) {
-            return Some(s.consume(MAPPER_L | s.quarantined | self.pad_quarantine));
+        if self.mode_list_input(presets, sample.pad, sample.pressed) {
+            return Some(sample.consume(MAPPER_L | sample.quarantined | self.pad_quarantine));
         }
         None
     }

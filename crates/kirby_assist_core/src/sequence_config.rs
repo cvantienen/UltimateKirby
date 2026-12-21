@@ -18,58 +18,11 @@ pub use toml_format::layout;
 mod library {
     //! Compact dormant recipe definitions. Only the selected fighter is expanded
     //! into owned live menus; no per-fighter static timeline allocations are leaked.
-    use super::{Action, Catalog, Entry, Sequence, Template};
-    use crate::config::button_bindings::{Builtin, ModeBinding};
+    use super::{Action, Catalog, Entry, Sequence, Template, MAX_ACTIONS};
     use crate::fighters::fighter_profiles::presets::PresetSlot;
     use crate::config::fighter::Tuning;
-    use crate::policies::reaction_rules::Rule;
     use std::collections::BTreeMap;
 
-    #[derive(Debug)]
-    struct PackedSequence {
-        actions: Box<[Action]>,
-        start_delay: u16,
-        timeout: u16,
-        spatial_timeout: u16,
-        mode: Option<ModeBinding>,
-        builtin: Option<Builtin>,
-        while_held: bool,
-        ground_only: bool,
-        reaction: Rule,
-    }
-    impl PackedSequence {
-        /// Encodes the value into its compact packed representation.
-        fn pack(sequence: Sequence) -> Self {
-            Self {
-                actions: sequence.actions().into(),
-                start_delay: sequence.start_delay,
-                timeout: sequence.timeout,
-                spatial_timeout: sequence.spatial_timeout,
-                mode: sequence.mode,
-                builtin: sequence.builtin,
-                while_held: sequence.while_held,
-                ground_only: sequence.ground_only,
-                reaction: sequence.reaction,
-            }
-        }
-        /// Expands the compact representation into its component values.
-        fn expand(&self) -> Sequence {
-            let mut sequence = Sequence {
-                len: self.actions.len() as u8,
-                start_delay: self.start_delay,
-                timeout: self.timeout,
-                spatial_timeout: self.spatial_timeout,
-                mode: self.mode,
-                builtin: self.builtin,
-                while_held: self.while_held,
-                ground_only: self.ground_only,
-                reaction: self.reaction,
-                ..Sequence::default()
-            };
-            sequence.actions[..self.actions.len()].copy_from_slice(&self.actions);
-            sequence
-        }
-    }
     #[derive(Debug)]
     struct PackedEntry {
         slot: PresetSlot,
@@ -78,7 +31,7 @@ mod library {
         name: Option<String>,
         default: bool,
         explicit_start: bool,
-        sequence: PackedSequence,
+        sequence: Sequence<Box<[Action]>>,
     }
     #[derive(Debug, Default)]
     struct Fighter {
@@ -97,7 +50,6 @@ mod library {
         pub templates: Vec<Template>,
     }
     impl SequenceLibrary {
-        /// Constructs a value from the catalog.
         pub fn from_catalog(catalog: Catalog) -> Self {
             let mut library = Self {
                 entries: catalog.entries.len(),
@@ -116,7 +68,10 @@ mod library {
                     name: entry.name,
                     default: entry.default,
                     explicit_start: entry.explicit_start,
-                    sequence: PackedSequence::pack(entry.sequence),
+                    sequence: Sequence {
+                        len: entry.sequence.actions().len() as u8,
+                        ..entry.sequence.with_actions(entry.sequence.actions().into())
+                    },
                 });
             }
             // Do not retain geometric spare capacity from grouping the startup Vec.
@@ -140,7 +95,6 @@ mod library {
             }
             self.tuning.extend(replacement.tuning);
         }
-        /// Returns the number of stored elements.
         pub fn len(&self) -> usize {
             self.entries
         }
@@ -165,7 +119,11 @@ mod library {
                         name: entry.name.clone(),
                         default: entry.default,
                         explicit_start: entry.explicit_start,
-                        sequence: entry.sequence.expand(),
+                        sequence: {
+                            let mut actions = [Action::Empty; MAX_ACTIONS];
+                            actions[..entry.sequence.actions.len()].copy_from_slice(&entry.sequence.actions);
+                            entry.sequence.with_actions(actions)
+                        },
                     })
                     .collect()
             });
@@ -458,9 +416,9 @@ impl Action {
 /// not attack startup or wall-clock milliseconds. A default value is empty and
 /// is not, by itself, a valid executable text recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sequence {
+pub struct Sequence<Storage = [Action; MAX_ACTIONS]> {
     /// Fixed storage; trailing unused elements remain `Action::Empty`.
-    pub actions: [Action; MAX_ACTIONS],
+    pub actions: Storage,
     /// Number of initialized actions, bounded by `MAX_ACTIONS`.
     pub len: u8,
     /// Neutral input frames before the first action; text range 0–3600.
@@ -476,6 +434,16 @@ pub struct Sequence {
     pub ground_only: bool,
     pub reaction: crate::policies::reaction_rules::Rule,
 }
+impl<Storage> Sequence<Storage> {
+    /// Dormant entries store only the used prefix. Live tapes keep fixed capacity.
+    fn with_actions<T>(&self, actions: T) -> Sequence<T> {
+        let Self { actions: _, len, start_delay, timeout, spatial_timeout, mode, builtin,
+            while_held, ground_only, reaction } = *self;
+        Sequence { actions, len, start_delay, timeout, spatial_timeout, mode, builtin,
+            while_held, ground_only, reaction }
+    }
+}
+
 impl Default for Sequence {
     fn default() -> Self {
         Self {

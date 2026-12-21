@@ -1,5 +1,167 @@
-//! Copied policy settings and demand flags resolved before feature collection.
+//! Shared observation types, publication fences, and policy demand for a single callback.
 use super::*;
+use kirby_assist_core::fighters::{game_and_watch, kirby};
+use kirby_assist_core::policies::{auto_spacing, autopilot_guard, counter as counter_policy, out_of_shield, spot_dodge};
+use kirby_assist_core::shared::observations::gameplay::{ObservedOpponent, Opponent};
+use kirby_assist_core::shared::survival::auto_di;
+
+#[derive(Clone, Copy)]
+pub(super) struct TechObservation {
+    pub(super) assessment: tech::TechAssessment,
+    pub(super) clatter_remaining: f32,
+    pub(super) native_guard: bool,
+    pub(super) reaction_remaining: Option<f32>,
+    pub(super) clatter: bool,
+    pub(super) tech: bool,
+    pub(super) auto_tech_enabled: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct NativeObservationBasics {
+    pub(super) native: NativeFighterPose,
+    pub(super) sequence_input_delay: f32,
+    /// Gated by DI/SDI settings, distinct from ordinary hitstop.
+    pub(super) damage_stop: bool,
+}
+
+impl NativeObservationBasics {
+    pub(super) fn gameplay_context(&self) -> GameplayContext {
+        self.native.gameplay_context(self.sequence_input_delay)
+    }
+}
+
+/// Freshness fence carried from observation setup through state publication.
+pub(super) struct ObservationPublication {
+    pub(super) snapshot: kirby_assist_core::shared::observations::observation::SnapshotId,
+    /// Session-generation ticket associated with the observation.
+    pub(super) session_ticket: SessionTicket,
+    /// Controller index associated with the observation.
+    pub(super) index: i32,
+    /// Input tick associated with the observation.
+    pub(super) tick: i64,
+    /// Sequence number captured before native reads.
+    pub(super) setup_sequence: u64,
+}
+impl ObservationPublication {
+    /// Checks whether this pass still matches the active session and object.
+    pub(super) fn is_current(&self, state: &State) -> bool {
+        self.accepts_at(state, self.setup_sequence)
+    }
+    /// Validates the session plus observation-sequence fence before publication.
+    pub(super) fn accepts_at(&self, state: &State, sequence: u64) -> bool {
+        state.session_route.session.accepts(self.session_ticket)
+            && state.session_route.mapping_index == Some(self.index)
+            && kirby_assist_core::shared::observations::observation::observation_inputs_current(
+                sequence,
+                state.session_route.observation_sequence,
+                self.tick,
+                state.delivery.raw_tick,
+            )
+            && RUNTIME_ENABLED.load(Ordering::Acquire)
+    }
+}
+
+/// Copied fighter observations shared by the combat policies.
+#[derive(Clone, Copy)]
+pub(super) struct CapturedFacts {
+    /// Optional reaction-rule context and candidate targets.
+    pub(super) rule_observation: Option<RuleObservation>,
+    /// Per-event readiness results for simple rules.
+    pub(super) simple_readiness: [bool; 3],
+    /// Ledge, trump, and defensive guard facts.
+    pub(super) ledge: LedgeFacts,
+    /// Trip, aerial follow-up, and attacker-direction facts.
+    pub(super) combat: CombatFacts,
+    /// Posture target and floor-safety facts.
+    pub(super) posture: PostureFacts,
+    /// Validated gameplay context for manual actions.
+    pub(super) manual_context: ManualContext,
+    /// Vertical velocity copied for combo decisions.
+    pub(super) combo_velocity_y: f32,
+    /// Whether dodge-response conditions were satisfied.
+    pub(super) dodge_response_ready: bool,
+    /// Spot-dodge context and bounded candidate target array.
+    pub(super) spot_observation: Option<([f32; 2], spot_dodge::Context, spot_dodge::GrabTargets)>,
+    /// Damage-stop, launch, and survival geometry facts.
+    pub(super) damage: DamageFacts,
+    /// Optional out-of-shield response context.
+    pub(super) oos_context: Option<out_of_shield::Context>,
+    /// Optional projectile-reflection mode, context, and threat.
+    pub(super) reflect_observation: Option<ReflectObservation>,
+    /// Optional configured melee counter.
+    pub(super) counter_observation: Option<CounterObservation>,
+    pub(super) counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
+    pub(super) spacing_observation: Option<(auto_spacing::Config, GameplayContext, Option<Opponent>)>,
+    pub(super) counter_aim_direction: Option<f32>,
+}
+/// Own context, nearby roll-read targets and the followed actor of the rule pass.
+pub(super) type RuleObservation = (GameplayContext, [Option<ObservedOpponent>; 8], Option<Opponent>);
+/// The configured reflector mode, its context and the best incoming projectile threat.
+pub(super) type ReflectObservation =
+    (game_and_watch::Config, game_and_watch::Context, Option<game_and_watch::Threat>);
+pub(super) type CounterObservation =
+    (counter_policy::Config, counter_policy::Context, Option<counter_policy::Threat>);
+
+
+/// Own-fighter and opponent facts for the ledge, trump and defensive-guard policies.
+#[derive(Clone, Copy)]
+pub(super) struct LedgeFacts {
+    /// Optional copied context for ledge/trump/ground rules.
+    pub(super) observation: Option<LedgeObservation>,
+    /// Whether native guard input is available for a ledge response.
+    pub(super) guard_ready: bool,
+    /// Whether an incoming threat requires defensive guard.
+    pub(super) guard_threat: bool,
+    pub(super) guard_assessment: autopilot_guard::IncomingAssessment,
+    pub(super) guard_context: Option<GameplayContext>,
+}
+/// Own context, the ledge opponent and the trump edge.
+pub(super) type LedgeObservation = (GameplayContext, Option<Opponent>, Option<[f32; 2]>);
+
+
+/// Copied target and movement facts for combat and launch policies.
+#[derive(Clone, Copy)]
+pub(super) struct CombatFacts {
+    /// Native-compatible Kirby trip target context.
+    pub(super) trip_context: kirby::TripContext,
+    /// Native-compatible fair follow-up context.
+    pub(super) fair_context: kirby::FairContext,
+    /// Whether a fair follow-up request is pending.
+    pub(super) fair_pending: bool,
+    /// Whether a fair hit window is currently active.
+    pub(super) fair_hit_window: bool,
+    /// Signed attacker direction used for outward DI.
+    pub(super) outward: f32,
+}
+
+
+/// Captures the selected facing target and platform safety result.
+#[derive(Clone, Copy)]
+pub(super) struct PostureFacts {
+    /// Opponent-relative target side, if an opponent was observed.
+    pub(super) target: Option<f32>,
+    /// Whether the proposed posture movement is safe on the current floor.
+    pub(super) floor_safe: bool,
+}
+
+
+/// Copied launch and environment inputs for damage survival policies.
+#[derive(Clone, Copy)]
+pub(super) struct DamageFacts {
+    /// SDI context derived from the current damage-stop observation.
+    pub(super) sdi_context: SdiContext,
+    /// Optional DI context for the current launch.
+    pub(super) di_context: Option<auto_di::Context>,
+    /// Cached blast-zone bounds used for trajectory analysis.
+    pub(super) geometry: Option<damage::GeometryCache>,
+    /// Copied position and blast bounds for SDI safety.
+    pub(super) safety: Option<([f32; 2], auto_di::BlastZone)>,
+    /// Optional predicted launch trajectory.
+    pub(super) trajectory: Option<auto_di::Trajectory>,
+}
+
+
+
 
 #[derive(Clone, Copy)]
 pub(super) struct ObservationNeeds {
@@ -96,39 +258,24 @@ pub(super) struct ObservationPolicySnapshot {
 
 /// Determines the observation needs based on the current state and configuration.
 pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNeeds {
-    let trump_held = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .is_some_and(|menu| menu.ledge_trump_held());
-    let preview_selected = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .is_some_and(|m| m.preview_slot().is_some());
-    let file_ledge_timeline = state
-        .combat
-        .ledge
-        .policy()
-        .is_some_and(LedgeTrap::file_timeline_active);
+    let menu = state.presentation.settings_menu.as_ref();
+    let trump = state.combat.trump.as_ref();
+    let ledge = state.combat.ledge.policy();
+    let trump_held = menu.is_some_and(|menu| menu.ledge_trump_held());
+    let file_ledge_timeline = ledge.is_some_and(LedgeTrap::file_timeline_active);
 
     ObservationNeeds {
-        find_trump_edge: state.combat.trump.as_ref().is_none_or(|trump| trump.needs_edge(trump_held))
-            && trump_held,
+        find_trump_edge: trump_held && trump.is_none_or(|trump| trump.needs_edge(trump_held)),
         observe_ledge: config.assist.enabled && state.combat.ledge_active,
-        preview_start: preview_selected && !file_ledge_timeline,
-        continue_ledge_response: state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::needs_response_observation),
-        literal_ledge_timeline: state.combat.ledge.policy().is_some_and(LedgeTrap::file_inputs_only),
+        preview_start: !file_ledge_timeline && menu.and_then(|menu| menu.preview_slot()).is_some(),
+        continue_ledge_response: ledge.is_some_and(LedgeTrap::needs_response_observation),
+        literal_ledge_timeline: ledge.is_some_and(LedgeTrap::file_inputs_only),
         file_ledge_timeline,
-        ground_ledge_timeline: state.combat.ledge.policy().is_some_and(LedgeTrap::file_needs_ground),
-        observe_trump: trump_held || state.combat.trump.as_ref().is_some_and(LedgeTrump::active),
+        ground_ledge_timeline: ledge.is_some_and(LedgeTrap::file_needs_ground),
+        observe_trump: trump_held || trump.is_some_and(LedgeTrump::active),
         observe_spacing: state.spacing_allowed(),
-        observe_guard: state.presentation.settings_menu.as_ref().is_some_and(|m| {
-            m.auto_shield_active(state.combat.ledge_active, config.autopilot_shield)
+        observe_guard: menu.is_some_and(|menu| {
+            menu.auto_shield_active(state.combat.ledge_active, config.autopilot_shield)
         }),
     }
 }
@@ -193,7 +340,8 @@ fn snapshot_observation_policy(
     let rules = reactions.and_then(|menu| menu.rule_config());
     let dodge_enabled = reactions.is_some_and(|menu| menu.grab_dodge_enabled());
     let grabs_enabled = reactions.is_some_and(|menu| menu.out_of_shield_enabled());
-    let event_mask = kirby_assist_core::policies::reaction_rules::AutomaticEvent::enabled_mask(
+    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    let event_mask = AutomaticEvent::enabled_mask(
         rules.is_some(),
         grabs_enabled,
         dodge_enabled,
@@ -204,10 +352,10 @@ fn snapshot_observation_policy(
     let ordinary_backup = grabs_enabled
         && cached_rules.is_some_and(|rules| {
             rules
-                .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup)
+                .automatic_sequence(AutomaticEvent::ShieldBackup)
                 .is_some()
                 && !rules.automatic_needs_up_special(
-                    1 << kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup.index(),
+                    1 << AutomaticEvent::ShieldBackup.index(),
                 )
         });
     let engine = state.combat.reactions.policy().filter(|_| rules.is_some());
@@ -296,12 +444,6 @@ fn snapshot_observation_policy(
             || kirby_assist_core::policies::out_of_shield::shielding(native_status),
     }
 }
-/// Grab reach limits for the automatic modes; saved per-mode limits override tuning.
-#[derive(Clone, Copy)]
-pub(super) struct AutoGrabLimits {
-    /// Range used when no configured shield-grab recipe supplies one.
-    pub(super) fallback_grab_range: f32,
-}
 /// Automatic-mode scope and follow-up watches derived from the policy snapshot.
 #[derive(Clone, Copy)]
 pub(super) struct AutomaticFlags {
@@ -313,8 +455,8 @@ pub(super) struct AutomaticFlags {
     pub(super) trip_kirby: bool,
     /// Whether trip-target watches are active.
     pub(super) trip_watch: bool,
-    /// Resolved automatic grab ranges.
-    pub(super) limits: AutoGrabLimits,
+    /// Used only when the configured shield-grab recipe supplies no range.
+    pub(super) fallback_grab_range: f32,
 }
 /// Derives the automatic-mode scope, Kirby follow-up watches and grab limits
 /// from the policy snapshot and the fighter's own pose.
@@ -343,29 +485,25 @@ pub(super) unsafe fn derive_automatic_flags(
     // Both acquisition and receipt tracking use the same scope. A held
     // mode may suspend ordinary helpers while a response remains enabled.
     let watch_responses = rules_on || oos_enabled || grab_dodge_enabled;
-    let own_capture_link = if watch_responses
+    let capture_link = watch_responses
         && (kirby_assist_core::policies::reaction_rules::automatic_start_status(native_status)
             || native_status == kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE
             || grab_dodge_enabled && kirby_assist_core::policies::spot_dodge::ground_status(native_status)
             || automatic_sequence_committed
             || native_status == kirby_assist_core::fighters::native_states::ESCAPE && dodge_follow.is_some())
-    {
-        reads.capture_link(object)
-    } else {
-        false
-    };
+        && reads.capture_link(object);
     let automatic_scope = kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
         !watch_responses,
         native_status,
         situation,
         stopped,
-        own_capture_link,
+        capture_link,
         dodge_follow.is_some(),
         automatic_sequence_committed,
     )
     .with_up_b_receipt(
         !watch_responses,
-        own_capture_link,
+        capture_link,
         up_b_receipt,
         native_status,
         situation,
@@ -385,10 +523,10 @@ pub(super) unsafe fn derive_automatic_flags(
     };
     let trip_watch = kirby_followups::trip_watch(trip_kirby, native_status, trip_queued);
     AutomaticFlags {
-        capture_link: own_capture_link,
+        capture_link,
         scope: automatic_scope,
         trip_kirby,
         trip_watch,
-        limits: AutoGrabLimits { fallback_grab_range },
+        fallback_grab_range,
     }
 }

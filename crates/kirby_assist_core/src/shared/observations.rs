@@ -107,6 +107,16 @@ pub mod battle_objects {
     }
 }
 
+// Read outside any borrow. A nested read of another field or fighter is valid.
+fn cached<T: Copy>(slot: &std::cell::Cell<Option<T>>, read: impl FnOnce() -> T) -> T {
+    if let Some(value) = slot.get() {
+        return value;
+    }
+    let value = read();
+    slot.set(Some(value));
+    value
+}
+
 pub mod projectiles;
 pub mod gameplay;
 pub mod trajectory;
@@ -263,51 +273,30 @@ pub mod observation {
     }
     /// Number of distinct [`Field`] values cached per fighter.
     const FIELDS: usize = Field::Kind as usize + 1;
-    /// Available `Fact` choices for the Smash assistance menu.
+    /// A copied value in the per-fighter cache.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub enum Fact {
-        /// Presence or failure of a native air-parameter pair.
         AirPhysics(Option<super::gameplay::AirPhysics>),
-        Int(
-            /// Carries the observed int fact value in `Fact`.
-            i32,
-        ),
-        Motion(
-            /// Carries the observed motion fact value in `Fact`.
-            u64,
-        ),
-        Float(
-            /// Carries the observed float fact value in `Fact`.
-            f32,
-        ),
-        Bool(
-            /// Carries the observed bool fact value in `Fact`.
-            bool,
-        ),
+        Int(i32),
+        Motion(u64),
+        Float(f32),
+        Bool(bool),
     }
-    impl Fact {
-        fn int(self) -> Option<i32> {
-            match self {
-                Self::Int(value) => Some(value),
-                _ => None,
-            }
-        }
-        /// Returns the motion value when the observation contains one.
-        fn motion(self) -> Option<u64> {
-            match self {
-                Self::Motion(value) => Some(value),
-                _ => None,
-            }
-        }
-        /// Returns the floating-point value when the fact contains one.
-        fn float(self) -> Option<f32> {
-            match self {
-                Self::Float(value) => Some(value),
-                _ => None,
-            }
-        }
+
+    pub type ProgressClock = (u32, i32, u64, f32, f32);
+
+    /// A guard tail needs an advancing opponent clock from the tracked source.
+    pub fn progress_clock(own: u32, source: Option<u32>, clock: ProgressClock) -> Option<ProgressClock> {
+        use crate::fighters::native_states::status;
+        let (id, status, motion, frame, rate) = clock;
+        (id != own && source.is_none_or(|source| source == id)
+            && !matches!(status, status::GUARD_ON | status::GUARD
+                | status::CLIFF_WAIT | status::OTTOTTO | status::OTTOTTO_WAIT)
+            && crate::shared::timing::clock_known(motion, frame, rate))
+            .then_some(clock)
     }
-    /// A fighter in the observation snapshot, storing its identity and copied facts.
+
+    #[derive(Default)]
     struct Fighter {
         // Cache facts lazily so sharing a snapshot does not force unrelated
         // policies to perform every possible native observation.
@@ -325,22 +314,14 @@ pub mod observation {
         last: Cell<Option<usize>>,
     }
     impl<const N: usize> Default for ObservationSnapshotSized<N> {
-        /// Observation snapshot for a fixed number of fighters. Stores copied facts and identities for passive analysis.
         fn default() -> Self {
-            Self {
-                last: Cell::new(None),
-                fighters: std::array::from_fn(|_| Fighter {
-                    id: Cell::new(None),
-                    facts: std::array::from_fn(|_| Cell::new(None)),
-                    opponent: Cell::new(None),
-                }),
-            }
+            Self { last: Cell::new(None), fighters: std::array::from_fn(|_| Fighter::default()) }
         }
     }
     impl<const N: usize> ObservationSnapshotSized<N> {
         /// A copied motion clock from an already observed other fighter. No native
         /// calls or additional roster scan; passive frozen poses cannot time a tail.
-        pub fn known_progress_clock(&self, own: u32) -> Option<(u32, i32, u64, f32, f32)> {
+        pub fn known_progress_clock(&self, own: u32) -> Option<ProgressClock> {
             self.known_progress_clock_for(own, None)
         }
 
@@ -349,30 +330,16 @@ pub mod observation {
             &self,
             own: u32,
             source: Option<u32>,
-        ) -> Option<(u32, i32, u64, f32, f32)> {
-            self.fighters.iter().find_map(|f| {
-                let id = f.id.get().filter(|id| *id != own)?;
-                if source.is_some_and(|source| source != id) {
-                    return None;
-                }
-                let fact = |field: Field| f.facts[field as usize].get();
-                let status = fact(Field::Status)?.int()?;
-                if matches!(
-                    status,
-                    crate::fighters::native_states::GUARD_ON
-                        | crate::fighters::native_states::GUARD
-                        | crate::fighters::native_states::status::CLIFF_WAIT
-                        | crate::fighters::native_states::status::OTTOTTO
-                        | crate::fighters::native_states::status::OTTOTTO_WAIT
-                ) || fact(Field::Stop) != Some(Fact::Bool(false))
-                {
-                    return None;
-                }
-                let motion = fact(Field::Motion)?.motion()?;
-                let frame = fact(Field::Frame)?.float()?;
-                let rate = fact(Field::Rate)?.float()?;
-                crate::shared::timing::clock_known(motion, frame, rate)
-                    .then_some((id, status, motion, frame, rate))
+        ) -> Option<ProgressClock> {
+            self.fighters.iter().find_map(|fighter| {
+                let id = fighter.id.get()?;
+                let fact = |field: Field| fighter.facts[field as usize].get();
+                let Fact::Bool(false) = fact(Field::Stop)? else { return None };
+                let Fact::Int(status) = fact(Field::Status)? else { return None };
+                let Fact::Motion(motion) = fact(Field::Motion)? else { return None };
+                let Fact::Float(frame) = fact(Field::Frame)? else { return None };
+                let Fact::Float(rate) = fact(Field::Rate)? else { return None };
+                progress_clock(own, source, (id, status, motion, frame, rate))
             })
         }
         /// Already-read statuses only: no native calls, eager reads or allocation.
@@ -381,7 +348,8 @@ pub mod observation {
             std::array::from_fn(|i| {
                 let entry = &self.fighters[i];
                 let id = entry.id.get()?;
-                Some((id, entry.facts[Field::Status as usize].get()?.int()?))
+                let Fact::Int(status) = entry.facts[Field::Status as usize].get()? else { return None };
+                Some((id, status))
             })
         }
         /// Most consumers read several fields from the same fighter in a row.
@@ -391,8 +359,8 @@ pub mod observation {
                 .last
                 .get()
                 .filter(|i| self.fighters[*i].id.get() == Some(id))
-                .or_else(|| self.fighters.iter().position(|e| e.id.get() == Some(id)))
-                .or_else(|| self.fighters.iter().position(|e| e.id.get().is_none()))?;
+                // Slots are filled from the front and never evicted.
+                .or_else(|| self.fighters.iter().position(|entry| entry.id.get().is_none_or(|stored| stored == id)))?;
             self.last.set(Some(index));
             let entry = &self.fighters[index];
             entry.id.set(Some(id));
@@ -407,42 +375,24 @@ pub mod observation {
             read: impl FnOnce() -> OpponentInformation,
         ) -> OpponentInformation {
             let Some(entry) = self.fighter(id) else { return read(); };
-            if let Some(value) = entry.opponent.get() { return value; }
-            let value = read();
-            entry.opponent.set(Some(value));
-            value
+            super::cached(&entry.opponent, read)
         }
 
         pub fn read(&self, id: u32, field: Field, read: impl FnOnce() -> Fact) -> Fact {
             let Some(entry) = self.fighter(id) else { return read(); };
-            let fact = &entry.facts[field as usize];
-            if let Some(value) = fact.get() {
-                return value;
-            }
-            let value = read();
-            fact.set(Some(value));
-            value
+            super::cached(&entry.facts[field as usize], read)
         }
     }
 
     /// One synchronous observation's roster IDs. Empty/unavailable is cached too.
     /// No native pointers, allocation, frame throttling, or cross-frame lifetime.
+    #[derive(Default)]
     pub struct RosterSnapshot<const N: usize = 8> {
         value: Cell<Option<Option<[Option<u32>; N]>>>,
     }
-    impl<const N: usize> Default for RosterSnapshot<N> {
-        fn default() -> Self {
-            Self { value: Cell::new(None) }
-        }
-    }
     impl<const N: usize> RosterSnapshot<N> {
         pub fn read(&self, query: impl FnOnce() -> Option<[Option<u32>; N]>) -> Option<[Option<u32>; N]> {
-            if let Some(value) = self.value.get() {
-                return value;
-            }
-            let value = query();
-            self.value.set(Some(value));
-            value
+            super::cached(&self.value, query)
         }
     }
 }

@@ -221,20 +221,13 @@ impl FrameReads {
         own: u32,
         source: Option<u32>,
     ) -> Option<(u32, autopilot_guard::GuardClock)> {
-        use kirby_assist_core::fighters::native_states::status;
         let clock = game::with_current(|sample, _| {
             sample.fighters.iter().flatten().find_map(|fighter| {
-                if fighter.id == own || source.is_some_and(|id| id != fighter.id)
-                    || !fighter.has_combat_state() || fighter.stopped
-                    || matches!(fighter.status, status::GUARD_ON | status::GUARD
-                        | status::CLIFF_WAIT | status::OTTOTTO | status::OTTOTTO_WAIT)
-                    || !kirby_assist_core::shared::timing::clock_known(
-                        fighter.motion, fighter.frame, fighter.rate,
-                    )
-                {
+                if !fighter.has_combat_state() || fighter.stopped {
                     return None;
                 }
-                Some((fighter.id, fighter.status, fighter.motion, fighter.frame, fighter.rate))
+                observation::progress_clock(own, source,
+                    (fighter.id, fighter.status, fighter.motion, fighter.frame, fighter.rate))
             })
         }).unwrap_or_else(|| self.facts.known_progress_clock_for(own, source));
         clock.map(|(id, status, motion, frame, rate)| (id,
@@ -333,16 +326,11 @@ impl FrameReads {
         if let Some((_, velocity)) = self.damage_launch.get().filter(|(cached, _)| *cached == id) {
             return velocity;
         }
+        use kirby_assist_core::fighters::native_states::work_ids::*;
         let velocity = [
-            game::work_float(
-                object,
-                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X,
-            ),
-            game::work_float(
-                object,
-                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y,
-            ),
-        ];
+            FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X,
+            FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y,
+        ].map(|axis| game::work_float(object, axis));
         self.damage_launch.set(Some((id, velocity)));
         velocity
     }
