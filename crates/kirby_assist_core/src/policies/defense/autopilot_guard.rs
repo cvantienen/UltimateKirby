@@ -564,14 +564,17 @@ impl GuardHold {
         {
             if let Some(delta) = enemy_elapsed {
                 elapsed = delta;
-            } else if !threat {
+            } else if !threat && self.stalled_updates == 0 {
+                // A caller without an update clock cannot bound a frozen hold.
+                // Live snapshots use the stalled-update deadline below when
+                // the last projectile disappears or its fighter clock is lost.
                 self.remaining = 0.;
             }
         }
         self.previous = Some(c);
         if elapsed > 0. {
             self.stalled_updates = 0;
-        } else if !threat && !c.stopped && f32::from(self.stalled_updates) >= hold.max(1.) {
+        } else if !threat && !c.stopped && f32::from(self.stalled_updates) >= self.remaining.max(1.) {
             self.remaining = 0.;
         }
         self.remaining = if threat {

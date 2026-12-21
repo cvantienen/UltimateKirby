@@ -249,10 +249,21 @@ CONTEXT
             subprocess.run([str(binary)], check=True)
 
     def test_optional_native_readiness_preserves_unknown_and_gates_next_status(self):
-        body = section('src/game_reader/queries.rs',
+        body = section('src/game_reader/sampling.rs',
                        '#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct NativeReadiness',
-                       '/// Native kinetic mode')
+                       'impl NativeReadiness')
+        body += section('src/game_reader/queries.rs', 'pub unsafe fn readiness(', '/// Raw native slow-rate scalar.')
         harness = r'''
+fn collecting_recording() -> bool { false }
+fn admitted_object(_: *mut native::Object) -> Option<u32> {
+    ADMITTED.with(std::cell::Cell::get).then_some(1)
+}
+mod reader {
+    pub struct Fighter { pub additional: Facts }
+    pub struct Facts { pub readiness: super::NativeReadiness }
+    pub fn current_fighter(_: u32) -> Option<Fighter> { None }
+    pub fn unavailable() {}
+}
 #[derive(Clone,Copy)] enum Query { StatusChanging, NextStatusKind, PreviousSituationKind, MotionEnded }
 struct OptionalProbeLease;
 impl OptionalProbeLease {fn acquire()->Self{Self}}
@@ -470,7 +481,7 @@ TRAVERSAL
             subprocess.run([str(binary)], check=True)
 
     def test_capture_budget_bounds_reads_and_preserves_nested_windows(self):
-        budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\nstruct CaptureBudget', '#[derive(Clone, Copy)]\nstruct CopiedAttackEntry')
+        budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\npub(crate) struct CaptureBudget', '#[derive(Clone, Copy)]\nstruct CopiedAttackEntry')
         lease = section('src/game_reader/queries.rs', 'pub(crate) struct OptionalProbeLease', '/// Prevents auxiliary native acquisition')
         limits = section('src/game_reader/queries.rs', 'pub(crate) const AUXILIARY_READ_LIMIT', 'const CAPACITY:')
         harness = r'''
@@ -1004,7 +1015,9 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertIn('enrich_state(&mut state', enrich)
         self.assertLess(enrich.index('buffer.generation() != Some(sample.generation)'),
                         enrich.index('packets.drain('))
-        self.assertIn('buffer.note_geometry_loss(sample.generation, geometry_coverage)', enrich)
+        self.assertIn('buffer.reject_details(sample.generation, sample.update, batch,', enrich)
+        reject = section('src/game_reader/recording.rs', 'pub(crate) fn reject_details(', 'fn extension_fits(')
+        self.assertIn('self.note_geometry_loss(generation, geometry_coverage)', reject)
 
     def test_ko_samples_skip_native_stock_reads_and_mapper_skips_extra_capture(self):
         mapper = (ROOT / 'src/game_reader/controller_capture.rs').read_text().split('impl Drop for RecordingLease', 1)[1]
@@ -1270,119 +1283,6 @@ BODY
         with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-mode-test-') as directory:
             source = Path(directory) / 'mode.rs'
             binary = Path(directory) / 'mode-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary), '--test-threads=1'], check=True)
-
-    def test_streaming_rotation_preserves_updates_and_respects_fixed_queue(self):
-        rotate = section('src/game_reader/recorder.rs', '    fn rotate_chunk(', '    fn record_tick(')
-        harness = r'''
-use std::{time::Instant,sync::atomic::{AtomicBool,Ordering}};
-static STREAM:AtomicBool=AtomicBool::new(true);
-#[derive(Clone,Copy,Debug,PartialEq)]enum EndReason{Interrupted}
-#[derive(Clone,Copy,Default)]struct MatchQuality{generation:u64,end_reason:Option<EndReason>}
-#[derive(Clone,Copy)]struct MatchSample{generation:u64,update:u64}
-struct Recording{bytes:Vec<u8>,limit:usize,generation:Option<u64>,finished:bool}
-impl Recording{
- fn bytes(&self)->&[u8]{&self.bytes} fn payload_limit(&self)->usize{self.limit}
- fn truncated(&self)->bool{self.finished}
- fn begin(&mut self,s:&MatchSample)->Result<(),()>{self.generation=Some(s.generation);Ok(())}
- fn finish(&mut self,_:EndReason)->Result<(),()>{self.finished=true;Ok(())}
-}
-struct State{queued:Option<(Recording,MatchQuality)>,spare:Option<Recording>,generation:Option<u64>,
- buffer:Option<Recording>,quality:Option<MatchQuality>,last_capture:Option<Instant>,
- capture_error:Option<&'static str>,last_observed_update:Option<u64>,counted_contention:[Option<u64>;8]}
-impl State{fn match_quality(&self)->Option<MatchQuality>{self.quality} ROTATE}
-fn state()->State{State{queued:None,spare:Some(Recording{bytes:vec![],limit:100,generation:None,finished:false}),
- generation:Some(7),buffer:Some(Recording{bytes:vec![0;75],limit:100,generation:Some(7),finished:false}),
- quality:Some(MatchQuality{generation:7,end_reason:None}),last_capture:Some(Instant::now()),capture_error:None,
- last_observed_update:Some(40),counted_contention:[None;8]}}
-#[test]fn rotation_keeps_generation_and_next_update_without_losing_base(){
- let mut s=state();s.rotate_chunk(&MatchSample{generation:7,update:41});
- let (old,q)=s.queued.as_ref().unwrap();assert!(old.finished);assert_eq!(old.bytes.len(),75);
- assert_eq!(q.end_reason,Some(EndReason::Interrupted));assert_eq!(q.generation,7);
- assert_eq!(s.buffer.as_ref().unwrap().generation,Some(7));assert_eq!(s.last_observed_update,Some(40));
- assert!(s.spare.is_none());assert!(s.last_capture.is_none());
- s.rotate_chunk(&MatchSample{generation:7,update:42});assert_eq!(s.last_observed_update,Some(40));
-}
-#[test]fn rotation_rejects_other_generation_and_under_budget(){
- let mut s=state();s.rotate_chunk(&MatchSample{generation:8,update:41});assert!(s.queued.is_none());
- s.buffer.as_mut().unwrap().bytes.truncate(74);s.rotate_chunk(&MatchSample{generation:7,update:41});assert!(s.queued.is_none());
-}
-'''.replace('ROTATE', rotate)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-stream-test-') as directory:
-            source = Path(directory) / 'stream.rs'
-            binary = Path(directory) / 'stream-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary), '--test-threads=1'], check=True)
-
-    def test_idle_finalizes_and_drains_packets_before_next_match(self):
-        end = section('src/game_reader/recorder.rs', '    pub(super) fn end(',
-                      '    pub(super) fn result(')
-        phase = section('src/game_reader/recorder.rs', '    pub(super) fn phase(',
-                        '    pub(super) fn timeout(')
-        job = section('src/game_reader/recorder.rs', '    pub(super) fn take_job(',
-                      '    pub(super) fn complete(')
-        packets = (ROOT / 'src/game_reader/local_packets.rs').read_text()
-        harness = r'''
-#![allow(dead_code)]
-use std::{time::{Instant,Duration},sync::{Mutex,atomic::{AtomicBool,AtomicU64,Ordering}}};
-mod recording {
-    use super::*;
-    #[derive(Clone,Copy)]pub struct ControllerObservation{pub index:i32,pub captured:Instant}
-}
-mod local_packets { PACKETS }
-static LOCAL_PACKETS:Mutex<local_packets::Packets>=Mutex::new(local_packets::Packets::new());
-static PACKET_CONTENTION:AtomicU64=AtomicU64::new(0);
-static PACKET_RESET:AtomicBool=AtomicBool::new(false);
-fn reset_packets(p:&mut local_packets::Packets){
- if PACKET_RESET.swap(false,Ordering::AcqRel){p.discard();PACKET_CONTENTION.swap(0,Ordering::Relaxed);}
-}
-fn seal_quality(_: &mut Recording,_:()){}
-enum LossReason{Contention}
-struct LossObservation{reason:LossReason,domain:u8,count:u64,generation:Option<u64>,
- updates:Option<(u64,u64)>,captured:Option<(Instant,Instant)>,queries:u32,controllers:u32,lower_bound:bool}
-static STREAM:AtomicBool=AtomicBool::new(false);
-const SAVE_GRACE:Duration=Duration::from_millis(100);
-#[derive(Clone,Copy,Debug,PartialEq)]enum EndReason{Interrupted,Ended}
-#[derive(Default)]struct Recording{active:bool,reason:Option<EndReason>,dropped:u64}
-impl Recording{
- fn note_observation_omissions(&mut self,_:u64,d:u64,_:()){self.dropped+=d;}
- fn note_loss(&mut self,_:LossObservation){}
- fn finish(&mut self,r:EndReason)->Result<(),()>{self.active=false;self.reason=Some(r);Ok(())}
-}
-struct State{quality:Option<()>,spare:Option<Recording>,queued:Option<(Recording,())>,writing_quality:Option<()>,
- capture_error:Option<&'static str>,phase_active:bool,inactive_since:Instant,last_sample:Option<Instant>,
- generation:Option<u64>,buffer:Option<Recording>,pending:bool,writing:bool,retry_after:Option<Instant>}
-impl State { fn match_quality(&self)->Option<()>{self.quality} END PHASE JOB }
-#[test]fn idle_closes_recording_drains_packets_and_respects_save_grace(){
- let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,capture_error:Some("prior warning"),phase_active:true,inactive_since:now,last_sample:Some(now),
- generation:Some(1),buffer:Some(Recording{active:true,..Default::default()}),pending:false,writing:false,retry_after:None};
- LOCAL_PACKETS.lock().unwrap().push(local_packets::Packet{fence:(1,0),observation:recording::ControllerObservation{index:0,captured:now}});
- s.phase(false,now);assert!(!s.buffer.as_ref().unwrap().active);assert!(s.pending);assert!(s.capture_error.is_none());
- assert_eq!(s.buffer.as_ref().unwrap().dropped,1);assert_eq!(s.generation,None);
- assert!(LOCAL_PACKETS.lock().unwrap().drain(Some((2,0)),now).0.iter().all(Option::is_none));
- assert!(s.take_job(now,false).is_none());assert!(s.take_job(now+SAVE_GRACE,true).is_none());
- s.phase(false,now+SAVE_GRACE);assert!(s.take_job(now+SAVE_GRACE,false).is_some());
-}
-#[test]fn streaming_only_saves_sealed_queued_chunks_during_battle(){
- let now=Instant::now();let mut s=State{quality:None,spare:None,queued:Some((Recording::default(),())),writing_quality:None,capture_error:None,phase_active:true,inactive_since:now,last_sample:None,
- generation:Some(1),buffer:Some(Recording{active:true,..Default::default()}),pending:false,writing:false,retry_after:None};
- assert!(s.take_job(now,true).is_none());STREAM.store(true,Ordering::Release);
- assert!(s.take_job(now,true).is_some());assert!(s.buffer.as_ref().unwrap().active);
- assert!(s.take_job(now,true).is_none());STREAM.store(false,Ordering::Release);
-}
-#[test]fn pre_go_idle_has_no_recording_or_save_job(){
- let now=Instant::now();let mut s=State{quality:None,spare:None,queued:None,writing_quality:None,capture_error:None,phase_active:true,inactive_since:now,last_sample:None,
- generation:None,buffer:Some(Recording::default()),pending:false,writing:false,retry_after:None};
- s.phase(false,now);assert!(!s.pending);assert!(s.take_job(now+SAVE_GRACE,false).is_none());
-}
-'''
-        harness = harness.replace('mod local_packets { PACKETS }', 'mod local_packets {' + packets + '}').replace('END PHASE JOB', (end + phase + job).replace('pub(super)', 'pub(crate)'))
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-recorder-idle-') as directory:
-            source = Path(directory) / 'idle.rs'
-            binary = Path(directory) / 'idle-tests'
             source.write_text(harness)
             subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
             subprocess.run([str(binary), '--test-threads=1'], check=True)

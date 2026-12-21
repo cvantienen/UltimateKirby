@@ -345,24 +345,11 @@ fn row_value(
         return Some(slot_value(profile, selection, slot));
     }
     let toggle = match row {
-        MenuRow::IdleCrouch => selection.idle_crouch,
-        MenuRow::TiltTurn => selection.tilt_turn,
         MenuRow::AutoReflect if selection.reflect_unavailable || !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE => {
             return Some(("Unavailable".to_owned(), 0, 0));
         }
-        MenuRow::AutoReflect => selection.auto_reflect,
-        MenuRow::AutoShield => selection.auto_shield,
-        MenuRow::HeldLedge => !selection.held_ledge_disabled,
-        MenuRow::AutoSpacing => !selection.spacing_disabled,
-        MenuRow::AutoCounter => !selection.counter_disabled,
-        MenuRow::ComboAssist => selection.combo_assist,
-        MenuRow::ManualAssist => selection.manual_assist,
-        MenuRow::OutOfShield => selection.out_of_shield,
-        MenuRow::GrabDodge => selection.grab_dodge,
-        MenuRow::AutoTech => selection.auto_tech,
-        MenuRow::RollRules => selection.roll_rules,
         MenuRow::AutoMash => auto_mash,
-        _ => selection.tuning_toggle(row)?,
+        _ => selection.mode_enabled(row)?,
     };
     Some(toggle_value(toggle))
 }
@@ -374,19 +361,13 @@ fn build_values(
     selection: &MenuSelection,
     auto_mash: bool,
 ) -> Result<Vec<SavedChoice>, &'static str> {
-    let rows: &[MenuRow] = if selection.assist_rule_page() || selection.recipe_editing || selection.managing() {
-        &[]
-    } else {
-        selection.display_rows()
-    };
+    if selection.assist_rule_page() || selection.recipe_editing || selection.managing() {
+        return Ok(Vec::new());
+    }
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(rows.iter().filter(|r| selection.row_visible(**r)).count())
+    values.try_reserve_exact(selection.display_rows().len())
         .map_err(|_| "Not enough memory for menu rows")?;
-    for &row in rows {
-        if !selection.row_visible(row) {
-            continue;
-        }
+    for row in selection.visible_rows() {
         let Some((name, index, count)) = row_value(profile, selection, row, auto_mash) else {
             continue;
         };
@@ -399,12 +380,7 @@ fn build_values(
         #[cfg(test)]
         let line = text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
             .ok_or("Invalid menu row text")?;
-        let enabled = match name.as_str() {
-            _ if row.slot().is_some() => None,
-            "ON" => Some(true),
-            "OFF" => Some(false),
-            _ => None,
-        };
+        let enabled = (row.slot().is_none() && count == 2).then_some(index == 1);
         let label = text_cache::copy_text(row.label())?.ok_or("Invalid row label")?;
         let value = text_cache::copy_text(&format!("{name}{position_label}"))?
             .ok_or("Invalid row value")?;

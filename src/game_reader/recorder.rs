@@ -6,7 +6,7 @@
 #[cfg(test)]
 use super::frame_clock;
 use super::recording::{
-    AppendOutcome, ControllerObservation, Coverage, EndReason, GeometryCoverage, GeometryObservation,
+    AppendOutcome, ControllerObservation, Coverage, Details, EndReason, GeometryCoverage, GeometryObservation,
     LocalPacket, LocalPackets, LossObservation, LossReason, MatchResult, QueryObservation, Recording,
     RecordingError, CONTROLLER_LIMIT, OBSERVATION_TIMEOUT,
 };
@@ -35,25 +35,51 @@ const WAS_ACTIVE: u64 = 1 << 12;
 const WINNERS: u64 = 0xff;
 static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
-static LOCAL_PACKETS: Mutex<LocalPackets> = Mutex::new(LocalPackets::new());
-static PACKET_CONTENTION: AtomicU64 = AtomicU64::new(0);
-static PACKET_RESET: AtomicBool = AtomicBool::new(false);
 
-fn reset_packets(packets: &mut LocalPackets) {
-    if PACKET_RESET.swap(false, Ordering::AcqRel) {
-        packets.discard();
-        PACKET_CONTENTION.swap(0, Ordering::Relaxed);
+// Shared only by the mapper and its recorder. The mapper must never wait
+// on the writer's state lock. Both handles are created once at installation.
+struct PacketQueue {
+    packets: Mutex<LocalPackets>,
+    contention: AtomicU64,
+    reset: AtomicBool,
+}
+
+impl PacketQueue {
+    fn new() -> Self {
+        Self {
+            packets: Mutex::new(LocalPackets::new()),
+            contention: AtomicU64::new(0),
+            reset: AtomicBool::new(false),
+        }
+    }
+
+    fn try_packets(&self) -> Option<std::sync::MutexGuard<'_, LocalPackets>> {
+        let mut packets = self.packets.try_lock().ok()?;
+        if self.reset.swap(false, Ordering::AcqRel) {
+            packets.discard();
+            self.take_drops();
+        }
+        Some(packets)
+    }
+
+    fn take_drops(&self) -> u64 {
+        self.contention.swap(0, Ordering::Relaxed)
     }
 }
 
-pub(crate) fn local_packet_dropped() { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
+pub(crate) fn local_packet_dropped() {
+    if let Some(service) = SERVICE.get() {
+        service.queue.contention.fetch_add(1, Ordering::Relaxed);
+    }
+}
 
 pub(crate) fn local_packet(packet: LocalPacket) {
-    if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
-        reset_packets(&mut packets);
+    let Some(service) = SERVICE.get() else { return };
+    if let Some(mut packets) = service.queue.try_packets() {
         packets.push(packet);
+    } else {
+        local_packet_dropped();
     }
-    else { local_packet_dropped(); }
 }
 
 fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
@@ -88,7 +114,29 @@ pub struct MatchQuality {
     pub longest_interval_us: u64,
 }
 
+impl MatchQuality {
+    fn observe(&mut self, sample: &MatchSample, previous: Option<Instant>, unresolved: u64, from_mapper: bool) {
+        let add = |counter: &mut u64, n| *counter = counter.saturating_add(n);
+        self.stage = sample.stage_id.or(self.stage);
+        add(&mut self.fighter_callback_observations, u64::from(!from_mapper));
+        add(&mut self.unresolved_roster_entries, unresolved);
+        add(&mut self.missing_roster_observations, u64::from(sample.roster_ids.iter().all(Option::is_none)));
+        add(&mut self.missing_stage_observations, u64::from(sample.stage_id.is_none()));
+        if let Some(last) = previous {
+            let micros = sample.captured.saturating_duration_since(last).as_micros();
+            self.longest_interval_us = self.longest_interval_us.max(micros.min(u64::MAX as u128) as u64);
+        }
+        let incomplete = sample.fighters.iter().flatten().filter(|f| {
+            let extra = &f.additional;
+            !super::sampling::is_lifecycle_status(f.status) && (!f.has_combat_state() || f.stocks.is_none()
+                || extra.battle.is_none() || extra.jumps.is_none() || extra.shield.is_none() || extra.hit_status.is_none())
+        });
+        add(&mut self.incomplete_fighters, incomplete.count() as u64);
+    }
+}
+
 pub(super) struct State {
+    queue: Arc<PacketQueue>,
     quality: Option<MatchQuality>,
     last_capture: Option<Instant>,
     buffer: Option<Recording>,
@@ -96,10 +144,8 @@ pub(super) struct State {
     queued: Option<(Recording, MatchQuality)>,
     writing_quality: Option<MatchQuality>,
     last_observed_update: Option<u64>,
-    pending: bool,
     generation: Option<u64>,
     skipped_generation: Option<u64>,
-    writing: bool,
     last_sample: Option<Instant>,
     inactive_since: Instant,
     phase_active: bool,
@@ -117,15 +163,22 @@ pub(super) struct State {
 impl State {
     pub(super) fn new(buffer: Recording, now: Instant) -> Self {
         Self {
+            queue: Arc::new(PacketQueue::new()),
             quality: None, last_capture: None,
             spare: None, queued: None, writing_quality: None,
             buffer: Some(buffer), last_observed_update: None,
-            pending: false, generation: None, skipped_generation: None, writing: false,
+            generation: None, skipped_generation: None,
             last_sample: None, inactive_since: now, phase_active: true,
             last_filename: None, saved: 0, failed: 0, skipped: 0, retry_after: None,
             last_error: None, last_os_error: None, samples: 0, capture_error: None,
             counted_contention: [None; 8],
         }
+    }
+
+    // A full buffer is sealed immediately but remains owned by the match
+    // until its generation ends. The writer must not take it early.
+    fn pending(&self) -> bool {
+        self.generation.is_none() && self.buffer.as_ref().is_some_and(|b| b.finish_reason().is_some())
     }
 
     #[cfg(test)]
@@ -144,32 +197,19 @@ impl State {
             self.capture_error = None;
         }
         self.samples = self.samples.saturating_add(1);
-        if let Some(previous) = self.last_sample {
+        if let Some(previous) = self.last_sample.replace(now) {
             let gap = now.saturating_duration_since(previous);
-            if gap >= OBSERVATION_TIMEOUT {
-                if let Some(buffer) = self.buffer.as_mut() {
-                    if buffer.is_active() { let _ = buffer.note_gap(gap, 0); }
-                }
+            if let Some(buffer) = self.buffer.as_mut().filter(|b| b.is_active() && gap >= OBSERVATION_TIMEOUT) {
+                let _ = buffer.note_gap(gap, 0);
             }
         }
-        self.last_sample = Some(now);
         self.rotate_chunk(&sample, STREAM.load(Ordering::Acquire));
-        // A rematch can start before the idle grace expires. Keep the sealed
-        // match first in the writer queue and use the preallocated spare.
-        if self.pending && self.queued.is_none() && self.skipped_generation != Some(sample.generation) {
-            if let Some(quality) = self.match_quality().filter(|q| q.generation != sample.generation) {
-                if let (Some(current), Some(spare)) = (self.buffer.as_mut(), self.spare.take()) {
-                    self.queued = Some((std::mem::replace(current, spare), quality));
-                    self.pending = false;
-                }
-            }
-        }
-        if self.pending || self.buffer.is_none() || self.skipped_generation == Some(sample.generation) {
+        if self.pending() || self.buffer.is_none() || self.skipped_generation == Some(sample.generation) {
             self.skipped_generation = Some(sample.generation);
             self.skipped = self.skipped.saturating_add(1);
             return;
         }
-        let Some(buffer) = self.buffer.as_mut() else { return; };
+        let Some(buffer) = self.buffer.as_mut() else { return };
         if self.generation.is_none() {
             self.skipped_generation = None;
             if buffer.begin(&sample).is_err() {
@@ -183,16 +223,16 @@ impl State {
             self.counted_contention = [None; 8];
         }
         let previous_update = self.last_observed_update;
-        let initial_missed = if previous_update.is_none() && sample.local == super::recording::NO_LOCAL_FIGHTER {
-            sample.update.saturating_sub(1)
-        } else { 0 };
-        buffer.note_omissions(initial_missed);
-        if let Some(previous) = previous_update {
-            if sample.update > previous.saturating_add(1) {
-                let overlap = self.counted_contention.iter().flatten()
-                    .filter(|&&update| update > previous && update < sample.update).count() as u64;
-                buffer.note_omissions((sample.update - previous - 1).saturating_sub(overlap));
-            }
+        let first_missing = match previous_update {
+            Some(last) => last.saturating_add(1),
+            None if sample.local == super::recording::NO_LOCAL_FIGHTER => 1,
+            None => sample.update,
+        };
+        let missing = sample.update.saturating_sub(first_missing);
+        if missing != 0 {
+            let counted = self.counted_contention.iter().flatten()
+                .filter(|&&id| (first_missing..sample.update).contains(&id)).count() as u64;
+            buffer.note_omissions(missing.saturating_sub(counted));
         }
         if self.last_observed_update.is_none_or(|previous| sample.update > previous) {
             self.last_observed_update = Some(sample.update);
@@ -200,46 +240,19 @@ impl State {
         for update in &mut self.counted_contention {
             if update.is_some_and(|update| update <= sample.update) { *update = None; }
         }
-        match buffer.append_with_objects(&sample, objects) {
+        let result = buffer.append_with_objects(&sample, objects);
+        let recorded = matches!(result, Ok(AppendOutcome::Recorded));
+        match result {
             Ok(AppendOutcome::Truncated) => {
                 self.capture_error = Some("recording full");
                 self.skipped = self.skipped.saturating_add(1);
             }
             Ok(AppendOutcome::Recorded) => {
-                if let Some(q) = self.quality.as_mut() {
-                    q.stage = sample.stage_id.or(q.stage);
-                    if !from_mapper {
-                        q.fighter_callback_observations = q.fighter_callback_observations.saturating_add(1);
-                    }
-                    q.unresolved_roster_entries = q.unresolved_roster_entries.saturating_add(unresolved_entries);
-                    if sample.roster_ids.iter().all(Option::is_none) {
-                        q.missing_roster_observations = q.missing_roster_observations.saturating_add(1);
-                    }
-                    if sample.stage_id.is_none() {
-                        q.missing_stage_observations = q.missing_stage_observations.saturating_add(1);
-                    }
-                    if let Some(last) = self.last_capture.replace(sample.captured) {
-                        let interval = sample.captured.saturating_duration_since(last);
-                        q.longest_interval_us = q.longest_interval_us.max(interval.as_micros().min(u64::MAX as u128) as u64);
-                    }
-                    for fighter in sample.fighters.iter().flatten() {
-                        if !super::sampling::is_lifecycle_status(fighter.status)
-                            && (!fighter.has_combat_state() || fighter.additional.battle.is_none()
-                                || fighter.additional.jumps.is_none()
-                                || fighter.additional.shield.is_none() || fighter.additional.hit_status.is_none()
-                                || fighter.stocks.is_none())
-                        {
-                            q.incomplete_fighters = q.incomplete_fighters.saturating_add(1);
-                        }
-                    }
+                if let Some(quality) = self.quality.as_mut() {
+                    let previous = self.last_capture.replace(sample.captured);
+                    quality.observe(&sample, previous, unresolved_entries, from_mapper);
                 }
                 self.capture_error = None;
-                if let Some(previous) = previous_update {
-                    if sample.update > previous.saturating_add(1) {
-                        buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, sample.update - previous - 1,
-                            Some((previous + 1, sample.update - 1)), false, 0, 0);
-                    }
-                }
             },
             Err(error) => {
                 if let Some(q) = self.quality.as_mut() {
@@ -263,40 +276,38 @@ impl State {
                 });
                 buffer.note_omissions(1);
                 let reason = loss_reason(&error, buffer.truncated());
-                buffer.sample_loss(&sample, reason, 1, Some((sample.update, sample.update)),
-                    !matches!(error, RecordingError::TimestampOutOfOrder), 0, 0);
+                buffer.sample_loss(&sample, reason, (sample.update, sample.update),
+                    !matches!(error, RecordingError::TimestampOutOfOrder));
                 if reason == LossReason::BufferExhaustion {
                     buffer.note_full_drop();
                 }
                 self.skipped = self.skipped.saturating_add(1);
             }
         }
-        if initial_missed != 0 {
-            buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, initial_missed,
-                Some((1, initial_missed)), false, 0, 0);
+        // A rejected first sample still establishes its initial missing range.
+        if missing != 0 && (previous_update.is_none() || recorded) {
+            buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, (first_missing, sample.update - 1), false);
         }
     }
 
     fn rotate_chunk(&mut self, sample: &MatchSample, streaming: bool) {
-        if !streaming || self.queued.is_some() || self.spare.is_none()
-            || self.generation != Some(sample.generation) {
-            return;
-        }
-        let Some(buffer) = self.buffer.as_ref() else { return; };
-        // Rotate before the next base/detail packet can exhaust the chunk.
-        if !buffer.truncated() && buffer.bytes().len() < buffer.payload_limit() * 3 / 4 {
-            return;
-        }
-        let Some(quality) = self.match_quality() else { return; };
-        let mut next = self.spare.take().expect("checked spare");
-        if next.begin(sample).is_err() {
-            self.spare = Some(next);
-            return;
-        }
-        let mut sealed = self.buffer.replace(next).expect("checked buffer");
-        let _ = sealed.finish(EndReason::Interrupted);
+        if self.queued.is_some() { return; }
+        let Some(buffer) = self.buffer.as_ref() else { return };
+        let rematch = self.pending() && buffer.generation() != Some(sample.generation)
+            && self.skipped_generation != Some(sample.generation);
+        let rotate = streaming && self.generation == Some(sample.generation)
+            && (buffer.truncated() || buffer.bytes().len() >= buffer.payload_limit() * 3 / 4);
+        if !rematch && !rotate { return; }
+
+        let Some(quality) = self.match_quality() else { return };
+        // Only streaming continuations inherit the previous tick and update.
+        let Some(next) = self.spare.as_mut() else { return };
+        if rotate && next.begin(sample).is_err() { return; }
+        let Some(mut sealed) = std::mem::replace(&mut self.buffer, self.spare.take()) else { return };
+        if rotate { let _ = sealed.finish(EndReason::Interrupted); }
         let quality = MatchQuality { end_reason: sealed.finish_reason(), ..quality };
         self.queued = Some((sealed, quality));
+        if rematch { return; }
         // Count the interval across the seam once, in the receiving chunk.
         self.quality = Some(MatchQuality {
             generation: sample.generation,
@@ -304,7 +315,6 @@ impl State {
             ..Default::default()
         });
         self.capture_error = None;
-        // Update continuity and already-counted contention span chunk boundaries.
     }
 
     fn record_tick(&mut self, tick: Option<u32>) {
@@ -321,43 +331,34 @@ impl State {
 
     pub(super) fn end(&mut self, now: Instant, reason: EndReason) {
         if self.last_sample.take().is_some() { self.inactive_since = now; }
-        if let Some(generation) = self.generation.take() {
-            // A sealed recording keeps its reason in MatchQuality. A live
-            // capture warning must not obscure saving or the next match.
-            self.capture_error = None;
-            if let Some(buffer) = self.buffer.as_mut() {
-                // Charge unflushed packets to their ending session, never the
-                // next match. No synthetic terminal sample is introduced.
-                let contended = PACKET_CONTENTION.swap(0, Ordering::Relaxed);
-                let dropped = if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
-                    reset_packets(&mut packets);
-                    u64::from(packets.drain(None, now).1)
-                } else {
-                    // Discard the old queue at its next lock acquisition. Its
-                    // unknown contents belong only to this ending session.
-                    PACKET_RESET.store(true, Ordering::Release);
-                    buffer.note_loss(LossObservation { reason: LossReason::Contention, domain: 4,
-                        count: 1, generation: Some(generation), updates: None, captured: None,
-                        queries: 0, controllers: 0, lower_bound: true });
-                    0
-                };
-                buffer.note_observation_omissions(0, dropped.saturating_add(contended), Default::default());
-                let _ = buffer.finish(reason);
-                self.pending = true;
-            }
-        }
+        let Some(generation) = self.generation.take() else { return };
+        self.capture_error = None;
+        let Some(buffer) = self.buffer.as_mut() else { return };
+        // Unflushed packets belong to the ending session, even if the queue is busy.
+        let contended = self.queue.take_drops();
+        let dropped = if let Some(mut packets) = self.queue.try_packets() {
+            u64::from(packets.drain(None, now).1)
+        } else {
+            self.queue.reset.store(true, Ordering::Release);
+            buffer.note_loss(LossObservation { reason: LossReason::Contention, domain: 4,
+                count: 1, generation: Some(generation), updates: None, captured: None,
+                queries: 0, controllers: 0, lower_bound: true });
+            0
+        };
+        buffer.note_observation_omissions(0, dropped.saturating_add(contended), Default::default());
+        let _ = buffer.finish(reason);
     }
 
     pub(super) fn result(&mut self, result: MatchResult) {
         // Never attach a later match's result to an older pending recording.
-        if self.skipped_generation.is_none() && (self.generation.is_some() || self.pending) {
+        if self.skipped_generation.is_none() && (self.generation.is_some() || self.pending()) {
             if let Some(buffer) = self.buffer.as_mut() { buffer.set_result(result); }
         }
     }
 
     pub(super) fn ended(&mut self, now: Instant) {
         self.end(now, EndReason::Ended);
-        if self.pending && self.skipped_generation.is_none() {
+        if self.pending() && self.skipped_generation.is_none() {
             if let Some(buffer) = self.buffer.as_mut() { let _ = buffer.finish(EndReason::Ended); }
         }
         self.phase(false, now);
@@ -380,30 +381,35 @@ impl State {
     }
 
     pub(super) fn take_job(&mut self, now: Instant, active: bool) -> Option<Recording> {
-        let streaming_chunk = STREAM.load(Ordering::Acquire) && self.queued.is_some();
-        if (!streaming_chunk && (active || self.phase_active
-            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE))
-            || self.writing || self.retry_after.is_some_and(|deadline| now < deadline) { return None; }
-        if let Some((buffer, quality)) = self.queued.take() {
-            self.writing = true;
-            self.writing_quality = Some(quality);
-            let mut buffer = buffer;
-            seal_quality(&mut buffer, quality);
-            return Some(buffer);
+        self.take_ready_job(now, active, STREAM.load(Ordering::Acquire))
+    }
+
+    fn take_ready_job(&mut self, now: Instant, active: bool, streaming: bool) -> Option<Recording> {
+        if self.writing_quality.is_some() || self.retry_after.is_some_and(|deadline| now < deadline) {
+            return None;
         }
-        if !self.pending { return None; }
-        self.quality = self.match_quality();
-        let mut buffer = self.buffer.take()?;
-        if let Some(quality) = self.quality { seal_quality(&mut buffer, quality); }
-        self.buffer = self.spare.take();
-        self.writing_quality = self.quality;
-        self.pending = false;
-        self.writing = true;
+        let idle = !active && !self.phase_active
+            && now.saturating_duration_since(self.inactive_since) >= SAVE_GRACE;
+        if !(idle || streaming && self.queued.is_some()) {
+            return None;
+        }
+        // Only a sealed chunk may be handed off while the match is active.
+        let (mut buffer, quality) = if let Some(job) = self.queued.take() {
+            job
+        } else {
+            if !self.pending() { return None; }
+            let quality = self.match_quality()?;
+            self.quality = Some(quality);
+            let buffer = std::mem::replace(&mut self.buffer, self.spare.take())?;
+            (buffer, quality)
+        };
+        seal_quality(&mut buffer, quality);
+        self.writing_quality = Some(quality);
         Some(buffer)
     }
 
     pub(super) fn complete(&mut self, mut buffer: Recording, outcome: Result<(), SaveError>) {
-        self.writing = false;
+        let Some(quality) = self.writing_quality.take() else { return };
         let retry = outcome.is_err();
         match outcome {
             Ok(()) => {
@@ -421,12 +427,10 @@ impl State {
                 self.retry_after = Some(Instant::now() + Duration::from_secs(5));
             }
         }
-        let quality = self.writing_quality.take();
         if self.buffer.is_none() {
-            self.pending = retry;
             self.buffer = Some(buffer);
         } else if retry {
-            self.queued = Some((buffer, quality.expect("saved recording has quality")));
+            self.queued = Some((buffer, quality));
         } else {
             self.spare = Some(buffer);
         }
@@ -445,11 +449,14 @@ impl State {
     }
 
     pub(super) fn status(&self) -> Status {
-        Status { last_filename: self.last_filename.clone(), busy: false, quality: self.match_quality(), enabled: self.buffer.is_some() || self.writing,
+        let waiting = self.pending() || self.queued.is_some();
+        Status {
+            last_filename: self.last_filename.clone(), busy: false, quality: self.match_quality(),
+            enabled: self.buffer.is_some() || self.writing_quality.is_some(),
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
-            pending: self.pending || self.writing || self.queued.is_some(), saved: self.saved,
+            pending: waiting || self.writing_quality.is_some(), saved: self.saved,
             failed: self.failed, skipped: self.skipped,
-            waiting_for_idle: (self.pending || self.queued.is_some()) && self.phase_active,
+            waiting_for_idle: waiting && self.phase_active,
             last_error: self.last_error, last_os_error: self.last_os_error,
             samples: self.samples,
             records: self.buffer.as_ref().map_or(0, |buffer| buffer.metrics().records),
@@ -464,28 +471,33 @@ pub fn phase(active: bool) {
     }
 }
 
-#[derive(Default)]
-struct LossSlot {
-    state: AtomicU64,
-    generation: AtomicU64,
-    update: AtomicU64,
-    queries: AtomicU64,
-    controllers: AtomicU64,
-    domain: AtomicU64,
-    query_dropped: AtomicU64,
-    controller_dropped: AtomicU64,
-    unavailable: AtomicU64,
-    geometry: AtomicU64,
-    geometry_dropped: AtomicU64,
-    geometry_unavailable: AtomicU64,
+// Copy only counts. No borrowed samples or controller packets outlive the poll.
+struct DeferredLoss {
+    generation: u64,
+    update: u64,
+    domain: u8,
+    queries: u64,
+    controllers: u64,
+    geometry: u64,
+    coverage: Coverage,
+    geometry_coverage: GeometryCoverage,
 }
-struct Service { lifecycle: AtomicU64, state: Mutex<State>, losses: [LossSlot; 8], unlocated: AtomicU64 }
+struct Service {
+    lifecycle: AtomicU64,
+    queue: Arc<PacketQueue>,
+    state: Mutex<State>,
+    losses: [Mutex<Option<DeferredLoss>>; 8],
+    has_losses: AtomicBool,
+    unlocated: AtomicU64,
+}
 impl Service {
     fn new(state: State) -> Self {
         Self {
             lifecycle: AtomicU64::new(ACTIVE),
+            queue: Arc::clone(&state.queue),
             state: Mutex::new(state),
             losses: Default::default(),
+            has_losses: AtomicBool::new(false),
             unlocated: AtomicU64::new(0),
         }
     }
@@ -495,23 +507,19 @@ impl Service {
     fn publish_event(&self, event: u64) {
         if event == ACTIVE {
             self.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
-        } else {
-            let mut old = self.lifecycle.load(Ordering::Acquire);
-            loop {
-                let next = if event & IDLE != 0 {
-                    let grace = if old & ACTIVE != 0 { WAS_ACTIVE } else { 0 };
-                    let clear = if event & WINNERS != 0 { ACTIVE | WINNERS } else { ACTIVE };
-                    (old & !clear) | event | grace
-                } else if event & WINNERS != 0 {
-                    // Each verified mask already includes ties. Never combine results.
-                    (old & !WINNERS) | event
-                } else {
-                    old | event
-                };
-                match self.lifecycle.compare_exchange_weak(old, next, Ordering::AcqRel, Ordering::Acquire) {
-                    Ok(_) => break,
-                    Err(current) => old = current,
-                }
+            return;
+        }
+        let mut old = self.lifecycle.load(Ordering::Acquire);
+        loop {
+            // Each verified mask already includes ties. Never combine results.
+            let mut next = old;
+            if event & WINNERS != 0 { next &= !WINNERS; }
+            if event & IDLE != 0 && old & ACTIVE != 0 {
+                next = (next & !ACTIVE) | WAS_ACTIVE;
+            }
+            match self.lifecycle.compare_exchange_weak(old, next | event, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return,
+                Err(current) => old = current,
             }
         }
     }
@@ -546,73 +554,60 @@ impl Service {
         if events & ACTIVE != 0 { state.phase(true, now); }
     }
 
-    fn contend(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8) {
-        self.contend_details_inner(sample, queries, controllers, domain, Default::default(), 0, Default::default());
-    }
-    fn contend_details(&self, sample: &MatchSample, queries: usize, controllers: usize,
-        coverage: Coverage, geometry: usize, geometry_coverage: GeometryCoverage) {
-        let domain = 2 | 4 | if geometry != 0 || geometry_coverage.dropped != 0 || geometry_coverage.unavailable != 0 { 8 } else { 0 };
-        self.contend_details_inner(sample, queries, controllers, domain, coverage, geometry, geometry_coverage);
-    }
-    fn contend_details_inner(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8,
-        coverage: Coverage, geometry: usize, geometry_coverage: GeometryCoverage) {
+    fn contend(&self, sample: &MatchSample, batch: Option<Details<'_>>) {
         CONTENDED_SAMPLES.fetch_add(1, Ordering::Relaxed);
+        let Details { queries, controllers, coverage, geometry, geometry_coverage } = batch.unwrap_or_default();
+        let has_geometry = !geometry.is_empty() || geometry_coverage.dropped != 0 || geometry_coverage.unavailable != 0;
+        let domain = if batch.is_none() { 1 } else if has_geometry { 2 | 4 | 8 } else { 2 | 4 };
+        // Independent, bounded slots let concurrent producers skip busy entries.
         for slot in &self.losses {
-            if slot.state.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() { continue; }
-            slot.generation.store(sample.generation, Ordering::Relaxed);
-            slot.update.store(sample.update, Ordering::Relaxed);
-            slot.queries.store(queries as u64, Ordering::Relaxed);
-            slot.controllers.store(controllers as u64, Ordering::Relaxed);
-            slot.domain.store(domain as u64, Ordering::Relaxed);
-            slot.query_dropped.store(coverage.query_dropped as u64, Ordering::Relaxed);
-            slot.controller_dropped.store(coverage.controller_dropped as u64, Ordering::Relaxed);
-            slot.unavailable.store(coverage.unavailable_queries as u64, Ordering::Relaxed);
-            slot.geometry.store(geometry as u64, Ordering::Relaxed);
-            slot.geometry_dropped.store(geometry_coverage.dropped as u64, Ordering::Relaxed);
-            slot.geometry_unavailable.store(geometry_coverage.unavailable as u64, Ordering::Relaxed);
-            slot.state.store(2, Ordering::Release);
+            let Ok(mut entry) = slot.try_lock() else { continue };
+            if entry.is_some() { continue; }
+            *entry = Some(DeferredLoss {
+                generation: sample.generation, update: sample.update, domain,
+                queries: queries.len() as u64, controllers: controllers.len() as u64,
+                geometry: geometry.len() as u64, coverage, geometry_coverage,
+            });
+            drop(entry);
+            self.has_losses.store(true, Ordering::Release);
             return;
         }
         self.unlocated.fetch_add(1, Ordering::Relaxed);
+        self.has_losses.store(true, Ordering::Release);
     }
+
     fn drain(&self, state: &mut State) {
-        let Some(buffer) = state.buffer.as_mut() else { return; };
-        let Some(generation) = buffer.generation() else { return; };
+        if !self.has_losses.load(Ordering::Acquire) { return; }
+        let Some(buffer) = state.buffer.as_mut() else { return };
+        let Some(generation) = buffer.generation() else { return };
+        self.has_losses.swap(false, Ordering::AcqRel);
         for slot in &self.losses {
-            if slot.state.load(Ordering::Acquire) != 2 { continue; }
-            if slot.generation.load(Ordering::Relaxed) == generation {
-                let update = slot.update.load(Ordering::Relaxed);
-                let queries = slot.queries.load(Ordering::Relaxed);
-                let controllers = slot.controllers.load(Ordering::Relaxed);
-                let domain = slot.domain.load(Ordering::Relaxed) as u8;
-                if domain & 1 != 0 {
-                    if state.last_observed_update.map_or(true, |last| update > last)
-                        && !state.counted_contention.contains(&Some(update)) {
-                        buffer.note_omissions(1);
-                        if let Some(entry) = state.counted_contention.iter_mut().find(|entry| entry.is_none()) {
-                            *entry = Some(update);
-                        }
-                    }
-                } else { buffer.note_omissions(1); }
-                let coverage = Coverage { scope: 0,
-                    query_dropped: slot.query_dropped.load(Ordering::Relaxed) as u32,
-                    controller_dropped: slot.controller_dropped.load(Ordering::Relaxed) as u32,
-                    unavailable_queries: slot.unavailable.load(Ordering::Relaxed) as u32 };
-                buffer.note_observation_omissions(queries, controllers, coverage);
-                buffer.note_loss(LossObservation { reason: LossReason::Contention,
-                    domain,
-                    count: if domain & 1 != 0 { 1 }
-                        else { (queries + controllers + slot.geometry.load(Ordering::Relaxed)).max(1) },
-                    generation: Some(generation),
-                    updates: Some((update, update)), captured: None,
-                    queries: queries.min(u32::MAX as u64) as u32, controllers: controllers.min(u32::MAX as u64) as u32,
-                    lower_bound: false });
-                buffer.note_coverage_loss(generation, coverage);
-                buffer.note_geometry_loss(generation, GeometryCoverage {
-                    dropped: slot.geometry_dropped.load(Ordering::Relaxed) as u32,
-                    unavailable: slot.geometry_unavailable.load(Ordering::Relaxed) as u32, deduplicated: 0 });
+            let Ok(mut entry) = slot.try_lock() else {
+                self.has_losses.store(true, Ordering::Release);
+                continue;
+            };
+            let Some(loss) = entry.take() else { continue };
+            drop(entry);
+            if loss.generation != generation { continue; }
+            let DeferredLoss { update, queries, controllers, geometry, domain, coverage, geometry_coverage, .. } = loss;
+            if domain != 1 {
+                buffer.note_omissions(1);
+            } else if state.last_observed_update.is_none_or(|last| update > last)
+                && !state.counted_contention.contains(&Some(update)) {
+                buffer.note_omissions(1);
+                if let Some(entry) = state.counted_contention.iter_mut().find(|entry| entry.is_none()) {
+                    *entry = Some(update);
+                }
             }
-            slot.state.store(0, Ordering::Release);
+            buffer.note_observation_omissions(queries, controllers, coverage);
+            buffer.note_loss(LossObservation {
+                reason: LossReason::Contention, domain, count: (queries + controllers + geometry).max(1),
+                generation: Some(generation), updates: Some((update, update)), captured: None,
+                queries: queries.min(u32::MAX as u64) as u32, controllers: controllers.min(u32::MAX as u64) as u32,
+                lower_bound: false,
+            });
+            buffer.note_coverage_loss(generation, coverage);
+            buffer.note_geometry_loss(generation, geometry_coverage);
         }
         let unlocated = self.unlocated.swap(0, Ordering::Relaxed);
         if unlocated != 0 {
@@ -701,9 +696,9 @@ impl State {
 
 pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool, tick: Option<u32>) -> CaptureAction {
     let Some(service) = SERVICE.get() else { return CaptureAction::Retry; };
-    service.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
+    service.publish_event(ACTIVE);
     let Ok(mut state) = service.state.try_lock() else {
-        service.contend(&sample, 0, 0, 1);
+        service.contend(&sample, None);
         return CaptureAction::Retry;
     };
     service.apply_events(&mut state);
@@ -721,77 +716,60 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
 pub(crate) fn enrich(sample: MatchSample, queries: &[QueryObservation], controllers: &[ControllerObservation], coverage: Coverage,
     geometry: &[GeometryObservation], geometry_coverage: GeometryCoverage) {
     let Some(service) = SERVICE.get() else { return; };
+    let batch = Details { queries, controllers, coverage, geometry, geometry_coverage };
     let Ok(mut state) = service.state.try_lock() else {
-        service.contend_details(&sample, queries.len(), controllers.len(), coverage, geometry.len(), geometry_coverage);
+        service.contend(&sample, Some(batch));
         return;
     };
     service.drain(&mut state);
-    enrich_state(&mut state, sample, queries, controllers, coverage, geometry, geometry_coverage);
+    enrich_state(&mut state, sample, batch);
 }
 
-fn enrich_state(state: &mut State, sample: MatchSample, queries: &[QueryObservation],
-    controllers: &[ControllerObservation], mut coverage: Coverage,
-    geometry: &[GeometryObservation], geometry_coverage: GeometryCoverage) {
+fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
+    let mut coverage = batch.coverage;
     let Some(buffer) = state.buffer.as_mut() else { return; };
     // Never charge a newer match's observations to a previous pending recording.
     if buffer.generation() != Some(sample.generation) { return; }
-    let mut combined = [None; CONTROLLER_LIMIT];
+    let empty = ControllerObservation {
+        detached: false, mapped_captured: None, index: 0, object: 0, update: sample.update,
+        captured: sample.captured, current: false, physical: None, mapped: None,
+    };
+    let mut combined = [empty; CONTROLLER_LIMIT];
     let mut len = 0;
     let fence = super::battle_capture::packet_fence()
         .filter(|(generation, _)| *generation == sample.generation);
-    if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
-        reset_packets(&mut packets);
+    if let Some(mut packets) = state.queue.try_packets() {
         let now = Instant::now();
         let (packets, dropped) = packets.drain(fence, now);
         coverage.controller_dropped = coverage.controller_dropped.saturating_add(dropped);
         for packet in packets.into_iter().flatten() {
             if buffer.accepts_local_packet(&packet, now) {
-                combined[len] = Some(packet); len += 1;
+                combined[len] = packet; len += 1;
             } else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
         }
     }
-    coverage.controller_dropped = coverage.controller_dropped.saturating_add(PACKET_CONTENTION.swap(0, Ordering::Relaxed).min(u32::MAX as u64) as u32);
+    coverage.controller_dropped = coverage.controller_dropped.saturating_add(state.queue.take_drops().min(u32::MAX as u64) as u32);
     // The detached packet owns exact pre/post timestamps. Do not overwrite it
     // with assistance-path observations taken later in the same mapper poll.
-    for controller in controllers {
-        if !combined[..len].iter().flatten().any(|packet| packet.index == controller.index) {
-            if len < combined.len() { combined[len] = Some(*controller); len += 1; }
+    for controller in batch.controllers {
+        if !combined[..len].iter().any(|packet| packet.index == controller.index) {
+            if len < combined.len() { combined[len] = *controller; len += 1; }
             else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
         }
     }
     if len != 0 { coverage.scope |= 2; }
-    let combined = combined.map(|packet| packet.unwrap_or(ControllerObservation {
-        detached: false, mapped_captured: None, index: 0, object: 0, update: sample.update,
-        captured: sample.captured, current: false, physical: None, mapped: None,
-    }));
-    let controllers = &combined[..len];
-    if buffer.details_attached(sample.generation, sample.update)
-        && queries.is_empty() && controllers.is_empty() && geometry.is_empty()
-        && coverage.query_dropped == 0 && coverage.controller_dropped == 0 && coverage.unavailable_queries == 0
-        && geometry_coverage.dropped == 0 && geometry_coverage.unavailable == 0 && geometry_coverage.deduplicated == 0 {
+    let batch = Details { controllers: &combined[..len], coverage, ..batch };
+    if buffer.details_attached(sample.generation, sample.update) && batch.is_empty() {
         return;
     }
-    let attached = buffer.attach_details(sample.generation, sample.update, queries, controllers, coverage, geometry, geometry_coverage);
-    if matches!(attached, Ok(AppendOutcome::Truncated)) {
-        state.capture_error = Some("recording full");
-    }
-    if let Err(error) = attached {
-        buffer.note_omissions(1);
-        buffer.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
-        let reason = loss_reason(&error, buffer.truncated());
-        let updates_match = queries.iter().all(|q| q.update == sample.update)
-            && controllers.iter().filter(|c| !c.detached).all(|c| c.update == sample.update)
-            && geometry.iter().all(|g| g.update == sample.update);
-        buffer.note_loss(LossObservation { reason,
-            domain: 2 | 4 | if geometry.is_empty() { 0 } else { 8 },
-            count: (queries.len() + controllers.len() + geometry.len()).max(1) as u64,
-            generation: Some(sample.generation), updates: updates_match.then_some((sample.update, sample.update)),
-            captured: if matches!(error, RecordingError::TimestampOutOfOrder) { None }
-                else { super::recording::detail_range(queries, controllers, geometry) },
-            queries: queries.len() as u32, controllers: controllers.len() as u32, lower_bound: false });
-        buffer.note_coverage_loss(sample.generation, coverage);
-        buffer.note_geometry_loss(sample.generation, geometry_coverage);
-        if reason == LossReason::BufferExhaustion { buffer.note_full_drop(); }
+    match buffer.attach_batch(sample.generation, sample.update, batch) {
+        Ok(AppendOutcome::Truncated) => state.capture_error = Some("recording full"),
+        Ok(_) => {}
+        Err(error) => {
+            let reason = loss_reason(&error, buffer.truncated());
+            let timestamps_valid = !matches!(error, RecordingError::TimestampOutOfOrder);
+            buffer.reject_details(sample.generation, sample.update, batch, reason, timestamps_valid);
+        }
     }
 }
 
@@ -843,6 +821,11 @@ fn writer() {
 mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
+
+impl From<std::io::Error> for SaveError {
+    fn from(error: std::io::Error) -> Self { Self::Io(error) }
+}
+
 fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
     // The callback publishes battle activity; the worker never reads native state.
     let bytes = buffer.bytes();
@@ -904,7 +887,7 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         unfinished.pop();
     }
     idle()?;
-    fs::create_dir_all(directory).map_err(SaveError::Io)?;
+    fs::create_dir_all(directory)?;
     let descriptor = details.map(|q| {
         let stage = q.stage.map_or_else(|| "unknown".to_owned(), |id| id.to_string());
         let seconds = q.duration.as_secs();
@@ -936,43 +919,40 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             Err(error) => return Err(SaveError::Io(error)),
         };
         unfinished.push(temporary.clone());
-        if !std::path::Path::new(&path).try_exists().map_err(SaveError::Io)? {
+        if !std::path::Path::new(&path).try_exists()? {
             break (path, temporary, file);
         }
         drop(file);
         idle()?;
-        fs::remove_file(temporary).map_err(SaveError::Io)?;
+        fs::remove_file(temporary)?;
         unfinished.pop();
     };
-    let result = (|| {
+    idle()?;
+    // Skyline's filesystem rejects writes beyond EOF, unlike the host filesystem.
+    file.set_len(bytes.len() as u64)?;
+    for chunk in bytes.chunks(64 * 1024) {
         idle()?;
-        // Skyline's filesystem rejects writes beyond EOF, unlike the host filesystem.
-        file.set_len(bytes.len() as u64).map_err(SaveError::Io)?;
-        for chunk in bytes.chunks(64 * 1024) {
-            idle()?;
-            file.write_all(chunk).map_err(SaveError::Io)?;
+        file.write_all(chunk)?;
+    }
+    idle()?;
+    file.sync_all()?;
+    drop(file);
+    idle()?;
+    let mut verification = fs::File::open(&temporary)?;
+    if verification.metadata()?.len() != bytes.len() as u64 {
+        return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log length mismatch")));
+    }
+    let mut scratch = [0u8; 4096];
+    for expected in bytes.chunks(scratch.len()) {
+        idle()?;
+        verification.read_exact(&mut scratch[..expected.len()])?;
+        if &scratch[..expected.len()] != expected {
+            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log verification failed")));
         }
-        idle()?;
-        file.sync_all().map_err(SaveError::Io)?;
-        drop(file);
-        idle()?;
-        let mut verification = fs::File::open(&temporary).map_err(SaveError::Io)?;
-        if verification.metadata().map_err(SaveError::Io)?.len() != bytes.len() as u64 {
-            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log length mismatch")));
-        }
-        let mut scratch = [0u8; 4096];
-        for expected in bytes.chunks(scratch.len()) {
-            idle()?;
-            verification.read_exact(&mut scratch[..expected.len()]).map_err(SaveError::Io)?;
-            if &scratch[..expected.len()] != expected {
-                return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log verification failed")));
-            }
-        }
-        drop(verification);
-        idle()?;
-        fs::rename(&temporary, &path).map_err(SaveError::Io)
-    })();
-    result?;
+    }
+    drop(verification);
+    idle()?;
+    fs::rename(&temporary, &path)?;
     unfinished.clear();
     Ok(Arc::from(path.rsplit('/').next().unwrap_or(&path)))
 }

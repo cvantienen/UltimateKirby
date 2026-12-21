@@ -203,16 +203,8 @@ mod navigation {
             if self.preview_slot.is_some() && s.pressed & manual != 0 && !self.binding_starts_blocked {
                 self.changed();
             }
-            if let Some(pad) = self.compact_direction(s) {
-                if pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                    self.page_direction(presets, s);
-                } else if let Some(slot) = self.row.slot() {
-                    let before = self.choices[slot as usize];
-                    self.choices[slot as usize] = self.cycle_quick_choice(presets, slot, pad == DPAD_RIGHT);
-                    if self.choices[slot as usize] != before {
-                        self.changed();
-                    }
-                }
+            if self.compact_direction(s).is_some() {
+                self.page_direction(presets, s);
             }
             // Compact selection must preserve held-L autopilot, including
             // resuming after navigation. Y remains separate from this page.
@@ -277,18 +269,24 @@ mod navigation {
         }
         /// Every selector uses Up/Down for rows and Left/Right for values.
         pub(super) fn page_direction(&mut self, presets: &MenuPresets, s: &Sample) {
-            let cursor_only = s.pad & (DPAD_UP | DPAD_DOWN) != 0;
-            let positive = s.pad & (DPAD_DOWN | DPAD_RIGHT) != 0;
-            if cursor_only {
-                self.navigate_row(positive);
-            } else if let Some(slot) = self.row.slot() {
-                self.choices[slot as usize] = self.cycle_choice(presets, slot, positive);
-            }
-            if cursor_only {
+            let forward = s.pad & (DPAD_DOWN | DPAD_RIGHT) != 0;
+            if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
+                self.navigate_row(forward);
                 self.view_changed();
-            } else {
-                self.changed();
+                return;
             }
+            if let Some(slot) = self.row.slot() {
+                let next = if self.quick_menu {
+                    self.cycle_quick_choice(presets, slot, forward)
+                } else {
+                    self.cycle_choice(presets, slot, forward)
+                };
+                if self.quick_menu && self.choices[slot as usize] == next { return; }
+                self.choices[slot as usize] = next;
+            } else if self.quick_menu {
+                return;
+            }
+            self.changed();
         }
         /// Buttons the page consumes after all phases declined the sample.
         pub(super) fn page_mask(&mut self, s: &Sample, bound: u32) -> u32 {

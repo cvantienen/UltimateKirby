@@ -456,6 +456,11 @@ pub fn prepare_grab_references() -> Result<(), &'static str> {
     Ok(())
 }
 
+/// First active frame of a standing grab, before any shield-specific timing.
+pub(crate) fn standing_grab_startup(kind: i32) -> Option<f32> {
+    ordinary_grab(kind, STATUS_GRAB).map(|grab| f32::from(grab.first))
+}
+
 /// Exact standing, dash, or pivot grab facts for any fighter-data row.
 pub fn ordinary_grab(kind: i32, status: i32) -> Option<GrabReference> {
     let slot = GRAB_STATUSES.iter().position(|&known| known == status)?;

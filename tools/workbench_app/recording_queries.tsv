@@ -1,89 +1,89 @@
-id	variant	name	type	since	arguments
-1	MotionEndFrame	motion_end_frame	4	4	-
-2	NormalHitFrame	normal_hit_frame	4	4	motion_hash:u64,alternate:bool
-3	CancelFrame	cancel_frame	4	4	motion_hash:u64,alternate:bool
-4	ParamFloat	param_float	4	4	parameter_table_hash:u64,parameter_hash:u64
-5	IsFlag	is_flag	1	4	flag:i32
-6	TransitionEnabled	transition_enabled	1	4	transition_term:i32
-7	CheckButtonOn	check_button_on	1	4	button:i32
-8	AttackInflictionNow	attack_infliction_now	1	4	collision_mask:i32
-9	AttackActive	attack_active	1	4	attack_slot:i32,alternate:bool
-10	HitStatus	hit_status	3	4	hit_status_index:i32
-11	Scale	scale	4	4	-
-12	PosZ	pos_z	4	4	-
-13	PassableGround	passable_ground	1	4	-
-14	ClatterTime	clatter_time	4	4	clatter_kind:i32
-15	LinkNodeObjectId	link_node_object_id	3	4	link_kind:i32
-16	TeamOwnerId	team_owner_id	3	4	-
-17	CancelEnabled	cancel_enabled	1	4	-
-18	RayCheck	ray_check	3	4	origin_x:f32,origin_y:f32,displacement_x:f32,displacement_y:f32,passable:bool
-19	CheckDeadArea	check_dead_area	2	4	x:f32,y:f32,z:f32
-20	WorkFloat	work_float	4	4	work_id:i32
-21	WorkInt	work_int	2	4	work_id:i32
-22	PreviousStatus	previous_status	2	4	history_index:u32
-23	DamagePercent	damage_percent	4	4	damage_slot:i32
-24	SpeedX	speed_x	4	4	reserve_type:i32
-25	SpeedY	speed_y	4	4	reserve_type:i32
-26	IsLink	is_link	1	4	link_kind:i32
-27	StatusKind	status_kind	2	4	-
-28	SituationKind	situation_kind	2	4	-
-29	MotionKind	motion_kind	3	4	-
-30	MotionFrame	motion_frame	4	4	-
-31	MotionRate	motion_rate	4	4	-
-32	Facing	facing	4	4	-
-33	Team	team	3	4	-
-34	IsStop	is_stop	1	4	-
-35	IsDamageStop	is_damage_stop	1	4	-
-36	PosX	pos_x	4	4	-
-37	PosY	pos_y	4	4	-
-38	ReservedLaunchX	reserved_launch_x	4	5	work_id:i32
-39	ReservedLaunchY	reserved_launch_y	4	5	work_id:i32
-40	TotalHitStatus	total_hit_status	3	5	hit_status_index:i32
-41	AttackerEntry	attacker_entry	2	5	work_id:i32
-42	EffectiveButtonOn	effective_button_on	1	7	button:i32
-43	EffectiveStickX	effective_stick_x	4	7	-
-44	EffectiveStickY	effective_stick_y	4	7	-
-45	EffectiveCommandFlags	effective_command_flags	2	7	category:i32
-46	KineticType	kinetic_type	2	8	-
-47	SlowRate	slow_rate	4	8	-
-48	WorldMoveSeed	world_move_seed	3	8	-
-49	AttackContactMask	attack_contact_mask	2	8	-
-50	AttackStatusContactMask	attack_status_contact_mask	2	8	-
-51	AttackCheckType	attack_check_type	3	8	attack_slot:i32,alternate:bool
-52	AttackSituation	attack_situation	3	8	attack_slot:i32,alternate:bool
-53	TrainingMode	training_mode	1	8	-
-54	FighterIsCpu	fighter_is_cpu	1	8	-
-55	ManagerEntryCount	manager_entry_count	2	8	-
-56	StatusChanging	status_changing	1	8	-
-57	NextStatusKind	next_status_kind	2	8	-
-58	PreviousSituationKind	previous_situation_kind	2	8	-
-59	MotionEnded	motion_ended	1	8	-
-60	FighterHitPoint	fighter_hit_point	4	8	-
-61	FighterHitPointMax	fighter_hit_point_max	4	8	alternate:bool
-62	AttackPartSize	attack_part_size	3	8	-
-63	ShieldGroupCount	shield_group_count	3	8	-
-64	ReflectorGroupCount	reflector_group_count	3	8	-
-65	AbsorberGroupCount	absorber_group_count	3	8	-
-66	SearchActivePartCount	search_active_part_count	3	8	-
-67	ManagerTotalFighterCount	manager_total_fighter_count	2	8	-
-68	NativeModeInitialized	native_mode_initialized	1	8	-
-69	NativeMeleeFlag	native_melee_flag	3	8	-
-70	NativeModeWord	native_mode_word	3	8	-
-71	HurtboxGroupZeroCount	hurtbox_group_zero_count	3	8	-
-72	HurtboxReadError	hurtbox_read_error	3	8	-
-73	HurtboxGuardFailure	hurtbox_guard_failure	3	8	-
-74	RosterEntryDiagnostic	roster_entry_diagnostic	3	9	ordinal:u64,entry_id:u64,current_body:u64
-75	HurtboxSourceParts	hurtbox_source_parts	3	9	-
-76	CollisionSourceAccessor	collision_source_accessor	3	9	-
-77	CollisionGetterAddress	collision_getter_address	3	9	module:u64
-78	GrabReadError	grab_read_error	3	9	-
-79	GrabSlotState	grab_slot_state	3	9	slot:u64,target_status:u32,situation_mask:u32,bone:u64
-80	GrabSourceCollision	grab_source_collision	3	9	slot:u64
-81	DiagnosticCollisionStride	diagnostic_collision_stride	3	9	-
-82	NativeFrameDelta	native_frame_delta	4	9	-
-83	RemainingMatchFrames	remaining_match_frames	3	9	-
-84	StageGimmick	stage_gimmick	1	9	-
-85	StageScrollX	stage_scroll_x	4	9	-
-86	ActiveItemIdentity	active_item_identity	3	9	index:u64
-87	ActiveItemReadError	active_item_read_error	3	9	-
-88	ActiveItemCount	active_item_count	3	9	-
+id	variant	name	type	since	arguments	reader_fallback
+1	MotionEndFrame	motion_end_frame	4	4	-	nan
+2	NormalHitFrame	normal_hit_frame	4	4	motion_hash:u64,alternate:bool	nan
+3	CancelFrame	cancel_frame	4	4	motion_hash:u64,alternate:bool	nan
+4	ParamFloat	param_float	4	4	parameter_table_hash:u64,parameter_hash:u64	nan
+5	IsFlag	is_flag	1	4	flag:i32	true
+6	TransitionEnabled	transition_enabled	1	4	transition_term:i32	-
+7	CheckButtonOn	check_button_on	1	4	button:i32	false
+8	AttackInflictionNow	attack_infliction_now	1	4	collision_mask:i32	false
+9	AttackActive	attack_active	1	4	attack_slot:i32,alternate:bool	true
+10	HitStatus	hit_status	3	4	hit_status_index:i32	-
+11	Scale	scale	4	4	-	nan
+12	PosZ	pos_z	4	4	-	nan
+13	PassableGround	passable_ground	1	4	-	true
+14	ClatterTime	clatter_time	4	4	clatter_kind:i32	nan
+15	LinkNodeObjectId	link_node_object_id	3	4	link_kind:i32	-
+16	TeamOwnerId	team_owner_id	3	4	-	max
+17	CancelEnabled	cancel_enabled	1	4	-	false
+18	RayCheck	ray_check	3	4	origin_x:f32,origin_y:f32,displacement_x:f32,displacement_y:f32,passable:bool	-
+19	CheckDeadArea	check_dead_area	2	4	x:f32,y:f32,z:f32	-
+20	WorkFloat	work_float	4	4	work_id:i32	-
+21	WorkInt	work_int	2	4	work_id:i32	-
+22	PreviousStatus	previous_status	2	4	history_index:u32	-1
+23	DamagePercent	damage_percent	4	4	damage_slot:i32	nan
+24	SpeedX	speed_x	4	4	reserve_type:i32	nan
+25	SpeedY	speed_y	4	4	reserve_type:i32	nan
+26	IsLink	is_link	1	4	link_kind:i32	true
+27	StatusKind	status_kind	2	4	-	-1
+28	SituationKind	situation_kind	2	4	-	-1
+29	MotionKind	motion_kind	3	4	-	max
+30	MotionFrame	motion_frame	4	4	-	nan
+31	MotionRate	motion_rate	4	4	-	nan
+32	Facing	facing	4	4	-	nan
+33	Team	team	3	4	-	max
+34	IsStop	is_stop	1	4	-	true
+35	IsDamageStop	is_damage_stop	1	4	-	true
+36	PosX	pos_x	4	4	-	nan
+37	PosY	pos_y	4	4	-	nan
+38	ReservedLaunchX	reserved_launch_x	4	5	work_id:i32	-
+39	ReservedLaunchY	reserved_launch_y	4	5	work_id:i32	-
+40	TotalHitStatus	total_hit_status	3	5	hit_status_index:i32	-
+41	AttackerEntry	attacker_entry	2	5	work_id:i32	-
+42	EffectiveButtonOn	effective_button_on	1	7	button:i32	-
+43	EffectiveStickX	effective_stick_x	4	7	-	-
+44	EffectiveStickY	effective_stick_y	4	7	-	-
+45	EffectiveCommandFlags	effective_command_flags	2	7	category:i32	-
+46	KineticType	kinetic_type	2	8	-	-1
+47	SlowRate	slow_rate	4	8	-	-
+48	WorldMoveSeed	world_move_seed	3	8	-	-
+49	AttackContactMask	attack_contact_mask	2	8	-	0
+50	AttackStatusContactMask	attack_status_contact_mask	2	8	-	0
+51	AttackCheckType	attack_check_type	3	8	attack_slot:i32,alternate:bool	-
+52	AttackSituation	attack_situation	3	8	attack_slot:i32,alternate:bool	-
+53	TrainingMode	training_mode	1	8	-	-
+54	FighterIsCpu	fighter_is_cpu	1	8	-	-
+55	ManagerEntryCount	manager_entry_count	2	8	-	-
+56	StatusChanging	status_changing	1	8	-	-
+57	NextStatusKind	next_status_kind	2	8	-	-
+58	PreviousSituationKind	previous_situation_kind	2	8	-	-
+59	MotionEnded	motion_ended	1	8	-	-
+60	FighterHitPoint	fighter_hit_point	4	8	-	-
+61	FighterHitPointMax	fighter_hit_point_max	4	8	alternate:bool	-
+62	AttackPartSize	attack_part_size	3	8	-	max
+63	ShieldGroupCount	shield_group_count	3	8	-	max
+64	ReflectorGroupCount	reflector_group_count	3	8	-	max
+65	AbsorberGroupCount	absorber_group_count	3	8	-	max
+66	SearchActivePartCount	search_active_part_count	3	8	-	max
+67	ManagerTotalFighterCount	manager_total_fighter_count	2	8	-	-
+68	NativeModeInitialized	native_mode_initialized	1	8	-	-
+69	NativeMeleeFlag	native_melee_flag	3	8	-	-
+70	NativeModeWord	native_mode_word	3	8	-	-
+71	HurtboxGroupZeroCount	hurtbox_group_zero_count	3	8	-	-
+72	HurtboxReadError	hurtbox_read_error	3	8	-	-
+73	HurtboxGuardFailure	hurtbox_guard_failure	3	8	-	-
+74	RosterEntryDiagnostic	roster_entry_diagnostic	3	9	ordinal:u64,entry_id:u64,current_body:u64	-
+75	HurtboxSourceParts	hurtbox_source_parts	3	9	-	-
+76	CollisionSourceAccessor	collision_source_accessor	3	9	-	-
+77	CollisionGetterAddress	collision_getter_address	3	9	module:u64	-
+78	GrabReadError	grab_read_error	3	9	-	-
+79	GrabSlotState	grab_slot_state	3	9	slot:u64,target_status:u32,situation_mask:u32,bone:u64	-
+80	GrabSourceCollision	grab_source_collision	3	9	slot:u64	-
+81	DiagnosticCollisionStride	diagnostic_collision_stride	3	9	-	-
+82	NativeFrameDelta	native_frame_delta	4	9	-	-
+83	RemainingMatchFrames	remaining_match_frames	3	9	-	-
+84	StageGimmick	stage_gimmick	1	9	-	-
+85	StageScrollX	stage_scroll_x	4	9	-	-
+86	ActiveItemIdentity	active_item_identity	3	9	index:u64	-
+87	ActiveItemReadError	active_item_read_error	3	9	-	-
+88	ActiveItemCount	active_item_count	3	9	-	-

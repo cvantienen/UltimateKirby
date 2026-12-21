@@ -355,17 +355,7 @@ struct Cache {
 }
 
 #[derive(Clone, Copy, Default)]
-struct CaptureBudget {
-    reads: usize,
-    rays: usize,
-    geometry: usize,
-    joints: usize,
-    exhausted: usize,
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct CaptureMetrics {
+pub(crate) struct CaptureBudget {
     pub reads: usize,
     pub rays: usize,
     pub geometry: usize,
@@ -374,12 +364,10 @@ pub(crate) struct CaptureMetrics {
 }
 
 #[cfg(test)]
-pub(crate) fn capture_metrics() -> CaptureMetrics {
-    CAPTURE_BUDGET.with(|budget| budget.get().map_or(CaptureMetrics::default(), |b| CaptureMetrics {
-        reads: b.reads, rays: b.rays, geometry: b.geometry, joints: b.joints,
-        exhausted: b.exhausted,
-    }))
+pub(crate) fn capture_metrics() -> CaptureBudget {
+    CAPTURE_BUDGET.with(|budget| budget.get().unwrap_or_default())
 }
+
 #[derive(Clone, Copy)]
 struct CopiedAttackEntry {
     id: u32,
@@ -461,58 +449,43 @@ impl Drop for CaptureLease {
     }
 }
 
-// Recorder traversal is bounded by the roster and verified selectors rather
-// than assistance budgets. Fixed output buffers still account for overflow.
+enum ReadKind { Scalar, Ray, Geometry, Joint }
+
 fn acquire_read(query: Option<Query>) -> bool {
+    acquire(if query == Some(Query::RayCheck) { ReadKind::Ray } else { ReadKind::Scalar })
+}
+
+fn acquire_geometry(joint: bool) -> bool {
+    acquire(if joint { ReadKind::Joint } else { ReadKind::Geometry })
+}
+
+// Every probe spends one shared read. Optional scans must leave room for
+// required reads and rays. Recording has its own bounded output buffers.
+fn acquire(kind: ReadKind) -> bool {
     if RECORDING_CAPTURE.with(std::cell::Cell::get) {
         return true;
     }
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
         let optional = OPTIONAL_PROBE.with(std::cell::Cell::get);
-        let read_limit = AUXILIARY_READ_LIMIT as usize
-            - if optional { REQUIRED_READ_RESERVE as usize } else { 0 };
-        let ray_limit = RAY_PROBE_LIMIT as usize
-            - if optional { REQUIRED_RAY_RESERVE as usize } else { 0 };
-        let exhausted = current.reads >= read_limit
-            || query == Some(Query::RayCheck) && current.rays >= ray_limit;
-        if exhausted {
-            current.exhausted += 1;
-            budget.set(Some(current));
-            return false;
-        }
-        current.reads += 1;
-        if query == Some(Query::RayCheck) { current.rays += 1; }
-        budget.set(Some(current));
-        true
-    })
-}
-fn acquire_geometry(joint: bool) -> bool {
-    if RECORDING_CAPTURE.with(std::cell::Cell::get) {
-        return true;
-    }
-    CAPTURE_BUDGET.with(|budget| {
-        let Some(mut current) = budget.get() else { return true; };
-        let reserve = if OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            REQUIRED_READ_RESERVE as usize
-        } else {
-            0
+        let read_limit = AUXILIARY_READ_LIMIT - if optional { REQUIRED_READ_RESERVE } else { 0 };
+        let ray_limit = RAY_PROBE_LIMIT - if optional { REQUIRED_RAY_RESERVE } else { 0 };
+        let counter = match kind {
+            ReadKind::Scalar => None,
+            ReadKind::Ray => Some((&mut current.rays, ray_limit)),
+            ReadKind::Geometry => Some((&mut current.geometry, ATTACK_GEOMETRY_LIMIT)),
+            ReadKind::Joint => Some((&mut current.joints, JOINT_PROBE_LIMIT)),
         };
-        if current.reads >= AUXILIARY_READ_LIMIT as usize - reserve
-            || if joint {
-                current.joints >= JOINT_PROBE_LIMIT as usize
-            } else {
-                current.geometry >= ATTACK_GEOMETRY_LIMIT as usize
-            }
-        {
+        let allowed = current.reads < read_limit as usize
+            && counter.as_ref().is_none_or(|(used, limit)| **used < *limit as usize);
+        if allowed {
+            current.reads += 1;
+            if let Some((used, _)) = counter { *used += 1; }
+        } else {
             current.exhausted += 1;
-            budget.set(Some(current));
-            return false;
         }
-        current.reads += 1;
-        if joint { current.joints += 1; } else { current.geometry += 1; }
         budget.set(Some(current));
-        true
+        allowed
     })
 }
 
@@ -748,13 +721,9 @@ macro_rules! signed_query {
     };
 }
 
-signed_query!(status_kind, StatusKind, -1);
-signed_query!(situation_kind, SituationKind, -1);
-signed_query!(previous_status, PreviousStatus, -1, history_index: u32);
-signed_query!(kinetic_type, KineticType, -1);
-// Contact masks are latches, not new-hit confirmations or target identities.
-signed_query!(attack_contact_mask, AttackContactMask, 0);
-signed_query!(attack_status_contact_mask, AttackStatusContactMask, 0);
+// The schema supplies argument types and explicit fallbacks. Reads with
+// special admission, native aliases or different recording IDs stay local.
+kirby_assist_core::standard_recording_queries!();
 
 pub use super::sampling::NativeReadiness;
 
@@ -803,24 +772,6 @@ pub unsafe fn slow_rate() -> f32 {
         f32::NAN.to_bits() as u64, || native::slow_rate().to_bits() as u64) as u32)
 }
 
-
-float_query!(motion_frame, MotionFrame);
-float_query!(motion_rate, MotionRate);
-float_query!(facing, Facing);
-float_query!(pos_x, PosX);
-float_query!(pos_y, PosY);
-integer_query!(motion_kind, MotionKind);
-integer_query!(team, Team);
-bool_query!(is_stop, IsStop, true);
-bool_query!(is_damage_stop, IsDamageStop, true);
-
-float_query!(motion_end_frame, MotionEndFrame);
-float_query!(normal_hit_frame, NormalHitFrame, motion_hash: u64, alternate: bool);
-float_query!(cancel_frame, CancelFrame, motion_hash: u64, alternate: bool);
-float_query!(param_float, ParamFloat, parameter_table_hash: u64, parameter_hash: u64);
-float_query!(scale, Scale);
-float_query!(pos_z, PosZ);
-float_query!(clatter_time, ClatterTime, clatter_kind: i32);
 pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
     use kirby_assist_core::fighters::native_states::work_ids::*;
     let query = match work_id {
@@ -831,9 +782,6 @@ pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
     f32::from_bits(scalar(object, query, arguments!(work_id), f32::NAN.to_bits() as u64,
         || native::work_float(object, work_id).to_bits() as u64) as u32)
 }
-float_query!(damage_percent, DamagePercent, damage_slot: i32);
-float_query!(speed_x, SpeedX, reserve_type: i32);
-float_query!(speed_y, SpeedY, reserve_type: i32);
 
 pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
     let query = if work_id == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID {
@@ -843,7 +791,6 @@ pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
         || native::work_int(object, work_id) as u64) as i32
 }
 
-bool_query!(is_flag, IsFlag, true, flag: i32);
 pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i32) -> bool {
     let Some(id) = admitted_object(object) else {
         reader::unavailable();
@@ -877,19 +824,7 @@ unsafe fn effective_command_flags(object: *mut native::Object, category: i32) {
         || native::game_command_flags(object, category) as u64);
 }
 
-bool_query!(check_button_on, CheckButtonOn, false, button: i32);
-bool_query!(attack_infliction_now, AttackInflictionNow, false, collision_mask: i32);
-bool_query!(attack_active, AttackActive, true, attack_slot: i32, alternate: bool);
-bool_query!(passable_ground, PassableGround, true);
-bool_query!(cancel_enabled, CancelEnabled, false);
-bool_query!(is_link, IsLink, true, link_kind: i32);
-
 integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
-integer_query!(attack_part_size, AttackPartSize);
-integer_query!(shield_group_count, ShieldGroupCount);
-integer_query!(reflector_group_count, ReflectorGroupCount);
-integer_query!(absorber_group_count, AbsorberGroupCount);
-integer_query!(search_active_part_count, SearchActivePartCount);
 /// Paired whole-body and total status from the current fighter observation.
 pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
@@ -907,7 +842,6 @@ pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Optio
 
 #[cfg(test)]
 integer_query!(link_node_object_id, LinkNodeObjectId, link_kind: i32);
-integer_query!(team_owner_id, TeamOwnerId);
 
 #[cfg(test)]
 pub unsafe fn ground_touch(object: *mut native::Object, mask: u32) -> bool {

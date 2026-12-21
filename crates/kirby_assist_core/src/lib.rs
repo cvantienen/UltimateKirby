@@ -58,6 +58,11 @@ pub mod recording_schema {
 
     impl Section {
         pub const fn encoded_len(self) -> usize { 6 + self.payload }
+
+        fn write_header(self, out: &mut Vec<u8>, extra: usize) {
+            out.extend_from_slice(&self.id.to_le_bytes());
+            out.extend_from_slice(&((self.payload + extra) as u32).to_le_bytes());
+        }
     }
 
     include!(concat!(env!("OUT_DIR"), "/recording_schema.rs"));

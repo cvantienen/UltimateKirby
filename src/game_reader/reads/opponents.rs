@@ -1,5 +1,25 @@
 //! Opponent acquisition and interpreted timing.
 use super::*;
+use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
+
+/// Preserve the occupied roster slot for grab tracking. Filter a known source
+/// before accessing any other fighter's native object.
+unsafe fn opponents(
+    reads: &super::super::frame::FrameReads,
+    roster: FightersInGame,
+    own: *mut game::Object,
+    own_id: u32,
+    source: Option<u32>,
+) -> impl Iterator<Item = (usize, u32, *mut game::Object)> + '_ {
+    let team = reads.team(own);
+    roster.into_iter().flatten().enumerate().filter_map(move |(slot, id)| {
+        if source.is_some_and(|target| target != id) {
+            return None;
+        }
+        let enemy = reads.hostile_fighter(id, own_id, team)?;
+        Some((slot, id, enemy))
+    })
+}
 
 unsafe fn observed_cliff_position(
     reads: &super::super::frame::FrameReads,
@@ -40,12 +60,8 @@ pub(in super::super) unsafe fn posture_opponent(
         }
     };
     let player = movement(own);
-    let team = reads.team(own);
     let mut nearest: Option<(f32, u32, [f32; 2])> = None;
-    for id in roster.into_iter().flatten() {
-        let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
-            continue;
-        };
+    for (_, id, enemy) in opponents(reads, roster, own, own_id, None) {
         let status = reads.status_kind(enemy);
         if !kirby_assist_core::policies::reaction_rules::automatic_target_available(status)
             || status >= kirby_assist_core::fighters::native_states::status::FINAL
@@ -191,15 +207,8 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
     if ![horizon, range, height].iter().all(|v| v.is_finite() && *v >= 0.) {
         return None;
     }
-    let team = reads.team(own);
     let mut nearest: Option<((bool, f32, f32), Opponent, f32)> = None;
-    for id in roster.into_iter().flatten() {
-        if incoming_source.is_some_and(|source| source != id) {
-            continue;
-        }
-        let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
-            continue;
-        };
+    for (_, id, enemy) in opponents(reads, roster, own, own_id, incoming_source) {
         let status = reads.status_kind(enemy);
         let situation = reads.situation_kind(enemy);
         if !matches!(
@@ -311,11 +320,7 @@ pub(in super::super) unsafe fn combat_targets(
     } else {
         -1
     };
-    let own_team = reads.team(own);
-    for id in roster.into_iter().flatten() {
-        let Some(enemy) = reads.hostile_fighter(id, own_id, own_team) else {
-            continue;
-        };
+    for (_, id, enemy) in opponents(reads, roster, own, own_id, None) {
         if watch_sdi {
             let dx = own_x - reads.pos_x(enemy);
             let direction = if dx.is_finite() && dx.abs() > 0.5 {
@@ -382,27 +387,19 @@ pub(in super::super) unsafe fn rule_targets(
     } = query;
     let mut targets = [None; 8];
     let mut following = None;
-    // A committed response follows only its locked actor during recovery.
-    // It never searches other fighters for a fresh punish in that state.
-    if !watch_events && !watch_shield_punish {
-        return (
-            targets,
-            follow.and_then(|id| rule_follow(reads, own, own_id, id, sequence_follow)),
-        );
+    // During recovery, only visit the locked fighter. No new event can
+    // claim the response and no local position or event timing is needed.
+    let follow_only = !watch_events && !watch_shield_punish;
+    if follow_only && follow.is_none() {
+        return (targets, None);
     }
-
-    let Some(roster) = reads.roster() else {
-        return (targets, following);
-    };
-    let team = reads.team(own);
-    let own_position = reads.position(own);
-    for id in roster.into_iter().flatten() {
-        let Some(e) = reads.hostile_fighter(id, own_id, team) else {
-            continue;
-        };
-        let status = reads.status_kind(e);
+    let Some(roster) = reads.roster() else { return (targets, None) };
+    let source = if follow_only { follow } else { None };
+    let own_position = (!follow_only).then(|| reads.position(own));
+    for (_, id, enemy) in opponents(reads, roster, own, own_id, source) {
+        let status = reads.status_kind(enemy);
         if status >= kirby_assist_core::fighters::native_states::status::FINAL
-            && kirby_assist_core::fighters::native_states::fighter_noncombat(reads.fighter_kind(e), status)
+            && kirby_assist_core::fighters::native_states::fighter_noncombat(reads.fighter_kind(enemy), status)
         {
             continue;
         }
@@ -418,13 +415,13 @@ pub(in super::super) unsafe fn rule_targets(
         let watch_event = available && watch_events && event.is_some();
         let grab = available && watch_shield_punish
             && kirby_assist_core::policies::out_of_shield::automatic_shield_target_status(status);
-        if (!grab && !watch_event && follow != Some(id)) || reads.capture_link(e) {
+        if (!grab && !watch_event && follow != Some(id)) || reads.capture_link(enemy) {
             continue;
         }
-        let situation = reads.situation_kind(e);
-        let from_ledge = event.is_some()
+        let situation = reads.situation_kind(enemy);
+        let from_ledge = (watch_event || grab) && event.is_some()
             && (statuses::CLIFF_CATCH_MOVE..=statuses::CLIFF_JUMP3)
-                .contains(&reads.previous_status(e, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX));
+                .contains(&reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX));
         let eligible_event = watch_event && !from_ledge && if matches!(status, statuses::ESCAPE_AIR | statuses::ESCAPE_AIR_SLIDE) {
             situation == situations::AIR
         } else {
@@ -435,15 +432,14 @@ pub(in super::super) unsafe fn rule_targets(
         if !eligible_event && !watch_punish && follow != Some(id) {
             continue;
         }
-        let position = reads.target_position(e);
-        let stopped = reads.is_stop(e);
+        let position = reads.target_position(enemy);
+        let stopped = reads.is_stop(enemy);
         let tracked = follow == Some(id);
-        let information = opponent_information(reads, e, status, situation);
+        let information = opponent_information(reads, enemy, status, situation);
         let vulnerability = information.vulnerability;
         let predictions = information.predictions;
         let eligible_grab = watch_punish && predictions.vulnerable_in.is_some();
-        let motion = predictions.motion.unwrap_or_else(|| opponent_motion(reads, e, stopped));
-        let velocity = reads.movement_velocity(e, stopped);
+        let velocity = reads.movement_velocity(enemy, stopped);
         if tracked {
             following = Some(Opponent {
                 id,
@@ -455,9 +451,11 @@ pub(in super::super) unsafe fn rule_targets(
                 ..Default::default()
             }.with_predictions(predictions));
         }
+        let Some(own_position) = own_position else { break };
         if !eligible_event && !eligible_grab {
             continue;
         }
+        let motion = predictions.motion.unwrap_or_else(|| opponent_motion(reads, enemy, stopped));
         kirby_assist_core::shared::observations::battle_objects::insert_nearest(
             &mut targets,
             kirby_assist_core::shared::observations::gameplay::ObservedOpponent {
@@ -481,49 +479,6 @@ pub(in super::super) unsafe fn rule_targets(
     (targets, following)
 }
 
-/// Updates observation state for a configured reaction-rule follow-up.
-/// # Safety
-/// Any native objects read by the function must remain valid for this observation.
-unsafe fn rule_follow(
-    reads: &super::super::frame::FrameReads,
-    own: *mut game::Object,
-    own_id: u32,
-    id: u32,
-    sequence_follow: bool,
-) -> Option<Opponent> {
-    if !reads.roster()?.contains(&Some(id)) {
-        return None;
-    }
-    let e = reads.hostile_fighter(id, own_id, reads.team(own))?;
-    let status = reads.status_kind(e);
-    if status >= kirby_assist_core::fighters::native_states::status::FINAL
-        && kirby_assist_core::fighters::native_states::fighter_noncombat(reads.fighter_kind(e), status)
-    {
-        return None;
-    }
-    if !(kirby_assist_core::policies::reaction_rules::automatic_target_available(status)
-        || sequence_follow
-            && kirby_assist_core::policies::reaction_rules::automatic_follow_target_available(status))
-        || reads.capture_link(e)
-    {
-        return None;
-    }
-    let situation = reads.situation_kind(e);
-    let information = opponent_information(reads, e, status, situation);
-    let vulnerable = information.vulnerability == Some(true);
-    Some(Opponent {
-        id,
-        status,
-        situation,
-        vulnerable,
-        position: reads.target_position(e),
-        velocity: reads.movement_velocity(e, reads.is_stop(e)),
-        ..Default::default()
-    }.with_predictions(information.predictions))
-}
-
-// Prefer the tracked opponent through its get-up; selection uses the existing
-// bounded follow box. All stage preparation queries are ground-only.
 /// Clock-only observation for a committed literal tape whose own pose has zero
 /// motion rate or a held edge-balancing pose. Read the already locked actor; no roster scan, hitbox/physics
 /// lookup, ray query or action-readiness query. Never retain its native pointer.
@@ -593,12 +548,8 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
     };
     let roster = reads.roster()?;
     let position = reads.position(object);
-    let team = reads.team(object);
     let mut nearest: Option<(f32, Opponent)> = None;
-    for id in roster.into_iter().flatten() {
-        let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
-            continue;
-        };
+    for (_, id, enemy) in opponents(reads, roster, object, own_id, None) {
         let status = reads.status_kind(enemy);
         let previous_status =
             reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX);
@@ -770,11 +721,7 @@ pub(in super::super) unsafe fn grab_targets(
     let Some(roster) = reads.roster() else {
         return targets;
     };
-    let team = reads.team(own);
-    for (slot, id) in targets.iter_mut().zip(roster.into_iter().flatten()) {
-        let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
-            continue;
-        };
+    for (slot, id, enemy) in opponents(reads, roster, own, own_id, None) {
         let status = reads.status_kind(enemy);
         if !matches!(
             status,
@@ -821,7 +768,7 @@ pub(in super::super) unsafe fn grab_targets(
             if !(0.01..=10.).contains(&scale) { continue; }
             reach * scale
         } else { 0. };
-        *slot = Some(kirby_assist_core::policies::spot_dodge::Target {
+        targets[slot] = Some(kirby_assist_core::policies::spot_dodge::Target {
             id,
             status,
             motion: reads.motion_kind(enemy),

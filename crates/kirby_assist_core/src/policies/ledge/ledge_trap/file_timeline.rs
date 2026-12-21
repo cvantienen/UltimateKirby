@@ -458,61 +458,28 @@ impl Timeline {
         if stable_rate && before < start && now <= start {
             return true;
         }
-        let current = self.current();
-        let hold_end = |frames: u8, start: f32| start + f32::from(frames);
-        // Constant reports, including neutral waits, have no internal edges.
-        // A strict tape must still abort if the next edge is already past.
-        let inside_hold = stable_rate && self.entered
-            && matches!(
-                current,
-                Some(Action::Input { frames, .. } | Action::OpponentInput { frames, .. }
-                    | Action::Controller { frames, .. } | Action::Wait(frames))
-                    if now <= hold_end(frames, self.step_start)
-            );
-        // Native startup ended the B press. A gap wholly inside the
-        // following drift has no button boundary to replay or reschedule.
-        let inside_confirmed_drift = self.up_b_confirmed && stable_rate && self.entered
-            && matches!(current, Some(Action::Drift { frames, .. })
-                if now <= hold_end(frames, self.step_start));
-        let inside_continuous = self.continuous_progress
-            && self.entered
-            && matches!(
-                current,
-                Some(Action::Drift { frames, .. } | Action::Wait(frames))
-                    if now < hold_end(frames, self.step_start)
-            );
-        let resume_boundary = self.continuous_progress
-            && self.entered
-            && !self.clock.expired
-            && match current {
-                Some(
-                    Action::Input { frames, .. }
-                    | Action::OpponentInput { frames, .. }
-                    | Action::Controller { frames, .. }
-                    | Action::Drift { frames, .. }
-                    | Action::Wait(frames),
-                ) if frames > 0
-                    && before < hold_end(frames, self.step_start)
-                    && now >= hold_end(frames, self.step_start) =>
-                {
-                    // The previous hold was already delivered. End it on this
-                    // observation, rather than spending/skipping the next tap.
-                    self.step_start = now - f32::from(frames);
-                    true
-                }
-                _ => false,
-            };
-        // Shield-release recovery does not spend the pending action's duration.
-        // A gap here cannot skip an input boundary; all sequence consumers must
-        // preserve the handoff until the native shield-drop state ends.
-        let waiting_handoff = self.shield_handoff;
-        // Waiting predicates have no scheduled input boundary to miss. Evaluate
-        // current native facts after a short gap; a successful check starts the
-        // next action NOW, with its entire configured duration intact.
-        let waiting_predicate = self.entered && current.is_some_and(is_waiting_predicate);
-        inside_hold || inside_confirmed_drift || inside_continuous
-            || resume_boundary || waiting_handoff || waiting_predicate
+        let Some(action) = self.current().filter(|_| self.entered) else {
+            return self.shield_handoff;
+        };
+        let frames = match action {
+            Action::Wait(frames) | Action::Drift { frames, .. } => frames,
+            _ => match action.held_input() {
+                Some((.., frames)) => frames,
+                None => return self.shield_handoff || is_waiting_predicate(action),
+            },
+        };
+        let end = self.step_start + f32::from(frames);
+        if self.continuous_progress && frames > 0 && !self.clock.expired && before < end && now >= end {
+            // End the delivered hold here so the next tap gets its full duration.
+            self.step_start = now - f32::from(frames);
+            return true;
+        }
+        let confirmed = !matches!(action, Action::Drift { .. }) || self.up_b_confirmed;
+        self.shield_handoff
+            || stable_rate && confirmed && now <= end
+            || self.continuous_progress && now < end && matches!(action, Action::Drift { .. } | Action::Wait(_))
     }
+
     // A hit confirmed by the deadline stays valid through hitstop and shield stun.
     fn observe_block(&mut self, status: i32, elapsed: f32, limit: u8) {
         self.blocked |= status == GUARD_DAMAGE && elapsed <= f32::from(limit);

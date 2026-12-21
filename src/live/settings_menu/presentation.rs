@@ -691,8 +691,8 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
     if view.values.is_empty() {
         return;
     }
-    let scroll_rows = view.mode == 0;
-    let visible = !scroll_rows
+    let browsing = view.mode == 0;
+    let visible = !browsing
         || begin_child(
             c"##menu_values",
             ImVec2_c {
@@ -702,7 +702,6 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             true,
         );
     if visible {
-        let browsing = view.mode == 0;
         let wide = browsing && view.training_category == 2
             && igGetContentRegionAvail().x >= igGetTextLineHeight() * 23.0;
         for group in view.values.chunk_by(|previous, next| {
@@ -723,7 +722,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                     igTableSetupColumn(label.as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 1.0, 0);
                 }
             }
-            for (index, value) in group.iter().enumerate().filter(|(_, v)| view.mode == 0 || v.row == view.row) {
+            for (index, value) in group.iter().enumerate().filter(|(_, v)| browsing || v.row == view.row) {
                 if grid {
                     if index % 2 == 0 { igTableNextRow(0 as _, 0.0); }
                     igTableNextColumn();
@@ -742,7 +741,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             igPopID();
         }
     }
-    if scroll_rows {
+    if browsing {
         igEndChild();
     }
 }
@@ -757,8 +756,6 @@ unsafe fn widget_inset(view: &Snapshot, index: usize, scale: f32) -> f32 {
 
 unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
     match view.body_widgets.get(index) {
-        Some(view::PanelWidget::Choice { label, value } | view::PanelWidget::Field { label, value }) =>
-            return style::choice_height(label, value, width, scale),
         Some(view::PanelWidget::Action { label }) =>
             return style::button_height(label, width, scale),
         Some(view::PanelWidget::Toggle { label, .. }) =>
@@ -814,42 +811,18 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
                     palette::text()
                 },
             );
-            let action = matches!(
-                view.body_widgets.get(index),
-                Some(view::PanelWidget::Action { .. })
-            );
+            let widget = view.body_widgets.get(index);
             let inset = widget_inset(view, index, scale);
             let width = (igGetContentRegionAvail().x - inset).max(1.0);
-            let row_height = body_row_height(view, index, width, scale);
-            if !matches!(
-                view.body_widgets.get(index),
-                Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })
-            ) {
-                style::surface(
-                    row_height,
-                    scale,
-                    if action {
-                        palette::action()
-                    } else {
-                        palette::action()
-                    },
-                    focused,
-                );
+            if !matches!(widget, Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })) {
+                style::surface(body_row_height(view, index, width, scale), scale, palette::action(), focused);
             }
             if inset > 0.0 { igIndent(6.0 * scale); }
-            if action {
-                draw_icon(
-                    action_icon(line),
-                    scale,
-                    if focused {
-                        palette::action()
-                    } else {
-                        palette::action()
-                    },
-                );
+            if matches!(widget, Some(view::PanelWidget::Action { .. })) {
+                draw_icon(action_icon(line), scale, palette::action());
                 igIndent(inset - 6.0 * scale);
             }
-            match view.body_widgets.get(index) {
+            match widget {
                 Some(
                     view::PanelWidget::Choice { label, value }
                     | view::PanelWidget::Field { label, value },

@@ -2,7 +2,8 @@
 use crate::config::fighter as fighter_tuning;
 use crate::fighters::native_states::{self as states, situation};
 use crate::policies::move_input::{self, DeliveryBudget};
-use crate::policies::reaction_rules::{forget_ended, retain_missing, Track, Tracks};
+use crate::policies::defense_response::Response;
+use crate::policies::reaction_rules::{automatic_target_available, forget_ended, retain_missing, Track, Tracks};
 use crate::shared::native_input::MAPPER_ZR;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::motion_elapsed;
@@ -182,18 +183,9 @@ fn track_grabs(
         if !is_grab_target(target) {
             continue;
         }
-        let used = old.iter().flatten().any(|previous| {
-            previous.used && previous.matches(target.id, target.status, target.motion, target.frame)
-        });
-        tracks[slot] = Some(Track {
-            id: target.id,
-            status: target.status,
-            motion: target.motion,
-            frame: target.frame,
-            rate: target.rate,
-            used,
-        });
-        if !used && request_ready {
+        let track = Track::observe(&old, target.id, target.status, target.motion, target.frame, target.rate);
+        tracks[slot] = Some(track);
+        if !track.used && request_ready {
             if let Some(contact) =
                 contact_with_shape(context, target, window.lookahead, window.padding, window.height)
             {
@@ -257,24 +249,12 @@ pub fn contact_with_shape(
         GrabForecast::NoContact => return None,
         GrabForecast::Estimate => {}
     }
-    if !padding.is_finite()
-        || !(0.0..=fighter_tuning::MAX_GRAB_DODGE_PADDING).contains(&padding)
-        || !height.is_finite()
+    // Authored reach is bounded before native scaling. The interval checks
+    // below reject nonfinite relative positions and velocities, including overflow.
+    if !(0.0..=fighter_tuning::MAX_GRAB_DODGE_PADDING).contains(&padding)
         || !(0.0..=fighter_tuning::MAX_GRAB_DODGE_HEIGHT).contains(&height)
-    {
-        return None;
-    }
-    if !t.facing.is_finite() || t.facing.abs() < 0.5
-        || !t.reach.is_finite()
-        // Authored grab estimates are bounded in fighter units before native scale.
+        || !t.facing.is_finite() || t.facing.abs() < 0.5
         || !(0.01..=600.0).contains(&t.reach)
-        || !c
-            .position
-            .iter()
-            .chain(c.velocity.iter())
-            .chain(t.position.iter())
-            .chain(t.velocity.iter())
-            .all(|v| v.is_finite())
     {
         return None;
     }
@@ -290,32 +270,26 @@ pub fn contact_with_shape(
         [(c.position[0] - t.position[0]) * t.facing.signum(), c.position[1] - t.position[1]];
     let velocity =
         [(c.velocity[0] - t.velocity[0]) * t.facing.signum(), c.velocity[1] - t.velocity[1]];
-    for (position, speed, low, high) in [
-        (relative[0], velocity[0], -padding, t.reach + padding),
-        (relative[1], velocity[1], -height, height),
-    ] {
-        if !position.is_finite() || !speed.is_finite() {
-            return None;
-        }
-        if speed == 0.0 {
-            if !(low..=high).contains(&position) {
-                return None;
-            }
-        } else {
-            let a = (low - position) / speed;
-            let b = (high - position) / speed;
-            interval[0] = interval[0].max(a.min(b));
-            interval[1] = interval[1].min(a.max(b));
-            if interval[0] > interval[1] {
-                return None;
-            }
-        }
-    }
+    interval = clip_axis(interval, relative[0], velocity[0], -padding, t.reach + padding)?;
+    interval = clip_axis(interval, relative[1], velocity[1], -height, height)?;
     // The catalog supplies reach, not native catch/hurtbox geometry. Round
     // the padded root/reach corners instead of treating every slab corner as
     // contact; this remains a conservative, root-space capsule estimate.
     let contact = capsule_contact(interval, relative, velocity, t.reach, padding, height)?;
     (contact < last).then_some(contact)
+}
+
+/// Intersect the active window with the time spent inside one spatial interval.
+fn clip_axis([start, end]: [f32; 2], position: f32, speed: f32, low: f32, high: f32) -> Option<[f32; 2]> {
+    if !position.is_finite() || !speed.is_finite() { return None; }
+    if speed == 0. {
+        return (low..=high).contains(&position).then_some([start, end]);
+    }
+    let a = (low - position) / speed;
+    let b = (high - position) / speed;
+    let enter = start.max(a.min(b));
+    let leave = end.min(a.max(b));
+    (enter <= leave).then_some([enter, leave])
 }
 
 fn capsule_contact(
@@ -334,20 +308,7 @@ fn capsule_contact(
     for (low, high, center) in
         [(0.0, reach, None), (-padding, 0.0, Some(0.0)), (reach, reach + padding, Some(reach))]
     {
-        let mut time = interval;
-        if velocity[0] == 0.0 {
-            if !(low..=high).contains(&position[0]) {
-                continue;
-            }
-        } else {
-            let a = (low - position[0]) / velocity[0];
-            let b = (high - position[0]) / velocity[0];
-            time[0] = time[0].max(a.min(b));
-            time[1] = time[1].min(a.max(b));
-        }
-        if time[0] > time[1] {
-            continue;
-        }
+        let Some(mut time) = clip_axis(interval, position[0], velocity[0], low, high) else { continue };
         if let Some(center) = center {
             let x = f64::from(position[0] - center) / f64::from(padding);
             let y = f64::from(position[1]) / f64::from(height);
@@ -440,11 +401,11 @@ impl Runtime {
             }
             policy.delivery_tick(tick);
             if let Some((tick, target)) = dodge {
-                policy.attempted_dodge(tick, target);
                 if guard_down && policy.target() == Some(target) {
                     policy.mapped_dodge(tick, target);
-                    // A duplicate mapper poll can precede the next observation.
                     self.output = policy.output;
+                } else {
+                    policy.attempted_dodge(tick, target);
                 }
             }
         }
@@ -452,10 +413,7 @@ impl Runtime {
 
     pub fn acknowledge_up_special(&mut self, tick: i64, target: u32, delivered: bool) {
         if let Some(policy) = self.policy.as_mut() {
-            policy.attempted_up_special(tick, target);
-            if delivered {
-                policy.mapped_up_special(tick, target);
-            }
+            policy.response.acknowledge_up_special(tick, target, delivered);
         }
     }
 
@@ -482,7 +440,7 @@ pub struct SpotDodge {
     target: Option<u32>,
     age: f32,
     output: ControllerOutput,
-    response: crate::policies::defense_response::Response,
+    response: Response,
     punish_target: Option<u32>,
     dodge_attempts: DeliveryBudget,
     dodge_delivered: bool,
@@ -497,12 +455,7 @@ impl SpotDodge {
     /// Missing samples retain consumption; a positively observed end rearms the
     /// next native grab even when its first observed animation frame is later.
     pub fn observe_statuses<const N: usize>(&mut self, known: &[Option<(u32, i32)>; N]) {
-        if self
-            .tracks
-            .iter()
-            .flatten()
-            .any(|track| Some(track.id) == self.target && track.ended(known))
-        {
+        if self.tracks.iter().flatten().any(|track| Some(track.id) == self.target && track.ended(known)) {
             self.cancel_pending();
         }
         forget_ended(&mut self.tracks, known);
@@ -592,28 +545,19 @@ impl SpotDodge {
         context: crate::shared::observations::gameplay::GameplayContext,
         follow: Option<crate::shared::observations::gameplay::Opponent>,
     ) -> ControllerOutput {
-        if !allowed
-            || sequence.is_none()
-            || !context.gameplay
-            || crate::policies::ledge_trap::sequence_interrupted(context.status)
-        {
+        let Some(sequence) = sequence.filter(|_| allowed && context.gameplay
+            && !crate::policies::ledge_trap::sequence_interrupted(context.status)) else {
             self.suspend_response();
             return self.response.sample(false, settings, context, follow);
-        }
+        };
         if self.target.is_some() {
             return ControllerOutput::default();
         }
         if self.response.target().is_some() {
             return self.response.sample(true, settings, context, follow);
         }
-        let Some(id) = self.punish_target else {
-            return ControllerOutput::default();
-        };
-        let Some(enemy) = follow.filter(|e| {
-            e.id == id
-                && e.position.iter().chain(context.position.iter()).all(|v| v.is_finite())
-                && crate::policies::reaction_rules::automatic_target_available(e.status)
-        }) else {
+        if self.punish_target.is_none() { return ControllerOutput::NONE; }
+        let Some(enemy) = Response::locked_target(self.punish_target, context, follow, automatic_target_available) else {
             self.cancel_response();
             return ControllerOutput::default();
         };
@@ -626,7 +570,6 @@ impl SpotDodge {
             return ControllerOutput::default();
         }
         // This is the first recovery opportunity, not a queued future attack.
-        let sequence = sequence.unwrap();
         let r = sequence.reaction;
         self.punish_target = None;
         if !context.can_act {
@@ -635,11 +578,7 @@ impl SpotDodge {
         let contact = crate::policies::opening::Contact::reaction_recipe(
             sequence,
             settings.fighter_kind,
-            crate::fighters::fighter_data::ordinary_grab(
-                settings.fighter_kind,
-                states::status::CATCH,
-            )
-            .map(|grab| f32::from(grab.first)),
+            crate::fighters::fighter_data::standing_grab_startup(settings.fighter_kind),
             context,
             enemy,
         );
@@ -651,10 +590,7 @@ impl SpotDodge {
             (enemy.position[0] - context.position[0]).abs() <= r.max
                 && (enemy.position[1] - context.position[1]).abs() <= r.height
         };
-        if !in_range {
-            return ControllerOutput::default();
-        }
-        if !self.response.start_sequence(*sequence, context, enemy) {
+        if !in_range || !self.response.start_sequence(*sequence, context, enemy) {
             return ControllerOutput::default();
         }
         self.response.sample(true, settings, context, Some(enemy))
@@ -721,16 +657,14 @@ impl SpotDodge {
             *self = Self::default();
             self.object = Some(c.object);
         }
-        if let Some(id) = self.target {
-            if let (Some(previous), Some(current)) = (
-                self.tracks.iter().flatten().find(|track| track.id == id),
-                targets.iter().flatten().find(|target| target.id == id),
-            ) {
-                if !previous.matches(current.id, current.status, current.motion, current.frame) {
-                    // A receipt belongs to one observed grab, not the fighter ID.
-                    self.cancel_pending();
-                }
-            }
+        // A receipt belongs to one observed grab, not just the fighter ID.
+        let tracked = self.target.and_then(|id| {
+            let previous = self.tracks.iter().flatten().find(|track| track.id == id)?;
+            let current = targets.iter().flatten().find(|target| target.id == id)?;
+            Some((*previous, *current))
+        });
+        if tracked.is_some_and(|(p, t)| !p.matches(t.id, t.status, t.motion, t.frame)) {
+            self.cancel_pending();
         }
         // Frozen native progress must not bypass the real delivery budget.
         // An observed ESCAPE still takes the acceptance path below.
@@ -748,7 +682,6 @@ impl SpotDodge {
                 if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
             return self.output;
         }
-        let old = self.tracks;
         // Still observe identity/progress for existing releases, but avoid
         // collision forecasts when this sample cannot request a dodge.
         let request_ready = enabled
@@ -758,7 +691,7 @@ impl SpotDodge {
             && c.can_spot_dodge
             && !self.grab_delivery_pending();
         let (tracks, threat) = track_grabs(
-            old,
+            self.tracks,
             self.target,
             &targets,
             c,
@@ -791,24 +724,11 @@ impl SpotDodge {
         let stamp = (c.status, c.motion, c.frame, rate);
         let mut elapsed = motion_elapsed(self.previous, stamp, 0.0);
         if self.previous.is_some() && elapsed == 0.0 {
-            if let Some(t) = targets
-                .iter()
-                .flatten()
-                .find(|t| Some(t.id) == self.target && t.rate.is_finite() && t.rate > 0.)
-            {
-                if let Some(p) = old.iter().flatten().find(|p| {
-                    p.id == t.id
-                        && p.status == t.status
-                        && p.motion == t.motion
-                        && p.rate.is_finite()
-                        && p.rate > 0.
-                }) {
-                    elapsed = motion_elapsed(
-                        Some((p.status, p.motion, p.frame, p.rate)),
-                        (t.status, t.motion, t.frame, t.rate),
-                        0.0,
-                    );
-                }
+            if let Some((p, t)) = tracked.filter(|(p, t)| {
+                p.rate.is_finite() && p.rate > 0. && t.rate.is_finite() && t.rate > 0.
+            }) {
+                elapsed = motion_elapsed(Some((p.status, p.motion, p.frame, p.rate)),
+                    (t.status, t.motion, t.frame, t.rate), 0.);
             }
         }
         if !c.can_spot_dodge && !self.dodge_delivered {

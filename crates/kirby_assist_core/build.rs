@@ -3,6 +3,7 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
     fighter_tables();
+    fighter_settings();
     recording_queries();
 }
 
@@ -25,10 +26,8 @@ fn identifier(name: &str) -> bool {
 
 // Pinned skyline-smash d2ca90d constants. No parsing or allocation in battle.
 fn fighter_tables() {
-    let roster = table(
-        "../../data/fighter_kinds.tsv",
-        "kind\tid\tprofile_module\tsave_key\tdescription",
-    );
+    let roster =
+        table("../../data/fighter_kinds.tsv", "kind\tid\tprofile_module\tsave_key\tdescription");
     let mut kinds = BTreeSet::new();
     let mut ids = BTreeSet::new();
     let mut keys = BTreeSet::new();
@@ -37,15 +36,8 @@ fn fighter_tables() {
     for row in roster.lines().skip(1) {
         let [name, value, module, key, description] = fields(row);
         let id = hex(value);
-        assert!(
-            identifier(name) && kinds.insert(name) && ids.insert(id),
-            "invalid fighter: {row}"
-        );
-        writeln!(
-            constants,
-            "#[doc = {description:?}] pub const {name}: i32 = {id};"
-        )
-        .unwrap();
+        assert!(identifier(name) && kinds.insert(name) && ids.insert(id), "invalid fighter: {row}");
+        writeln!(constants, "#[doc = {description:?}] pub const {name}: i32 = {id};").unwrap();
         if module != "-" || key != "-" {
             assert!(
                 identifier(module) && identifier(key) && keys.insert(key),
@@ -58,10 +50,7 @@ fn fighter_tables() {
     write_generated("fighter_kinds.rs", constants);
     write_generated("fighter_profiles.rs", profiles);
 
-    let states = table(
-        "../../data/fighter_states.tsv",
-        "state\tid\trole\tfighters\tdescription",
-    );
+    let states = table("../../data/fighter_states.tsv", "state\tid\trole\tfighters\tdescription");
     let mut shared = String::new();
     let mut special = String::new();
     let mut groups = BTreeMap::<(&str, &str), Vec<&str>>::new();
@@ -70,24 +59,13 @@ fn fighter_tables() {
         let [name, value, role, owners, description] = fields(row);
         let id = hex(value);
         assert!(identifier(name), "invalid state: {row}");
-        let target = if role == "shared" {
-            &mut shared
-        } else {
-            &mut special
-        };
-        writeln!(
-            target,
-            "#[doc = {description:?}] pub const {name}: i32 = {id};"
-        )
-        .unwrap();
+        let target = if role == "shared" { &mut shared } else { &mut special };
+        writeln!(target, "#[doc = {description:?}] pub const {name}: i32 = {id};").unwrap();
         if matches!(role, "shared" | "constant") {
             assert_eq!(owners, "-", "{row}");
             continue;
         }
-        assert!(
-            matches!(role, "inactive" | "forced" | "recovery"),
-            "unknown role: {row}"
-        );
+        assert!(matches!(role, "inactive" | "forced" | "recovery"), "unknown role: {row}");
         for owner in owners.split(',') {
             assert!(
                 kinds.contains(owner) && seen.insert((owner, id, role)),
@@ -136,37 +114,109 @@ fn hex(value: &str) -> i32 {
     i32::from_str_radix(value.trim_start_matches("0x"), 16).expect("native hexadecimal ID")
 }
 
+// Menu IDs are persistent. New settings append to the table.
+fn fighter_settings() {
+    let source = table(
+        "../../data/fighter_settings.tsv",
+        "index\tfield\tkey\tsection\tscope\tformat\tdefault\tmin\tmax\tstep\tlabel\thint",
+    );
+    let mut keys = BTreeSet::new();
+    let mut settings = String::from("fields! {\n");
+    for (index, row) in source.lines().skip(1).enumerate() {
+        let [id, field, key, section, scope, format, default, min, max, step, label, hint] =
+            fields(row);
+        assert_eq!(id.parse::<usize>().unwrap(), index, "unstable setting ID: {row}");
+        assert!(
+            [field, key, section, scope, format].into_iter().all(identifier)
+                && keys.insert(key)
+                && !label.is_empty()
+                && !hint.is_empty(),
+            "{row}"
+        );
+        let [min, max, step] = [min, max, step].map(|v| v.parse::<f32>().expect("setting bound"));
+        assert!(
+            [min, max, step].into_iter().all(f32::is_finite) && min < max && step > 0.,
+            "{row}"
+        );
+        if format == "Switch" {
+            assert_eq!((min, max, step), (0., 1., 1.), "{row}");
+        }
+        let value = if default == "policy" {
+            format!("base::{field}")
+        } else {
+            let value = default.parse::<f32>().expect("setting default");
+            if matches!(format, "Switch" | "Choice") {
+                assert!(value.fract() == 0., "non-integral default: {row}");
+            }
+            // Zero selects the fighter-specific fallback for reach and ledge distance.
+            assert!(
+                (min..=max).contains(&value)
+                    || value == 0. && matches!(key, "grab_range" | "stand_distance"),
+                "{row}"
+            );
+            format!("{value:?}")
+        };
+        writeln!(settings, "{field}: {key:?}, {section}, {scope}, {format}, {value}, ({min:?}, {max:?}, {step:?}) => ({label:?}, {hint:?}),").unwrap();
+    }
+    settings.push_str("}\n");
+    write_generated("fighter_settings.rs", settings);
+}
+
 fn recording_queries() {
     let source = table(
         "../../tools/workbench_app/recording_queries.tsv",
-        "id\tvariant\tname\ttype\tsince\targuments",
+        "id\tvariant\tname\ttype\tsince\targuments\treader_fallback",
     );
     let mut variants = String::new();
+    let mut readers = String::new();
     let mut value_types = vec![0u8]; // Zero is an invalid wire ID.
     for line in source.lines().skip(1) {
-        let fields = fields::<6>(line);
-        let id: u16 = fields[0].parse().expect("query ID");
-        let kind: u8 = fields[3].parse().expect("query value type");
-        assert_eq!(
-            usize::from(id),
-            value_types.len(),
-            "query IDs must be contiguous"
-        );
+        let [id, variant, name, kind, _, args, fallback] = fields(line);
+        let id: u16 = id.parse().expect("query ID");
+        let kind: u8 = kind.parse().expect("query value type");
+        assert_eq!(usize::from(id), value_types.len(), "query IDs must be contiguous");
         assert!((1..=4).contains(&kind));
-        writeln!(variants, "    {} = {id},", fields[1]).unwrap();
+        assert!(identifier(name) && identifier(variant), "{line}");
+        writeln!(variants, "    {variant} = {id},").unwrap();
         value_types.push(kind);
+        // Only generate direct scalar reads. A dash leaves the query to its adapter.
+        let reader = match (kind, fallback) {
+            (_, "-") => continue,
+            (1, "true" | "false") => "bool",
+            (2, "-1" | "0") => "signed",
+            (3, "max") => "integer",
+            (4, "nan") => "float",
+            _ => panic!("invalid reader fallback: {line}"),
+        };
+        write!(readers, "{reader}_query!({name}, {variant}").unwrap();
+        if kind <= 2 {
+            write!(readers, ", {fallback}").unwrap();
+        }
+        if args != "-" {
+            for arg in args.split(',') {
+                let (key, ty) = arg.split_once(':').expect("query argument");
+                assert!(identifier(key) && matches!(ty, "bool" | "u32" | "u64" | "i32"), "{line}");
+                write!(readers, ", {key}: {ty}").unwrap();
+            }
+        }
+        readers.push_str(");\n");
     }
     assert!(value_types.len() > 1);
     let mut generated = format!(
         "#[derive(Clone, Copy, PartialEq, Eq)]\n#[repr(u16)]\npub enum Query {{\n{variants}}}\n\
          const TYPES: &[u8] = &{value_types:?};\n"
     );
+    writeln!(
+        generated,
+        "#[macro_export] macro_rules! standard_recording_queries {{ () => {{ {readers} }} }}"
+    )
+    .unwrap();
     let sections = table(
         "../../tools/workbench_app/recording_sections.tsv",
-        "id\tsection\tpayload_bytes\tlimit",
+        "id\tsection\tpayload_bytes\tlimit\tfixed_fields",
     );
     for (index, row) in sections.lines().skip(1).enumerate() {
-        let [id, name, payload, limit] = fields(row);
+        let [id, name, payload, limit, layout] = fields(row);
         let id = id.parse::<u16>().expect("section ID");
         let payload = payload.parse::<usize>().expect("payload length");
         let limit = limit.parse::<usize>().expect("section limit");
@@ -174,7 +224,41 @@ fn recording_queries() {
             identifier(name) && usize::from(id) == index + 1 && payload > 0 && limit > 0,
             "{row}"
         );
+        section_writer(&mut generated, name, payload, layout);
         writeln!(generated, "pub const {name}: Section = Section {{ id: {id}, payload: {payload}, limit: {limit} }};").unwrap();
     }
     write_generated("recording_schema.rs", generated);
+}
+
+// The table describes only the fixed prefix. Controller reports append optional
+// timestamps and axes, so their writer also accepts the exact extra byte count.
+fn section_writer(out: &mut String, name: &str, payload: usize, layout: &str) {
+    let function = name.to_ascii_lowercase();
+    let mut bytes = 0;
+    let mut body = String::new();
+    write!(out, "pub fn write_{function}(out: &mut Vec<u8>").unwrap();
+    for field in layout.split_whitespace() {
+        let (key, ty) = field.split_once(':').expect("section field");
+        assert!(identifier(key), "{field}");
+        let (scalar, count) = match ty.split_once('[') {
+            None => (ty, 1),
+            Some((scalar, n)) => (scalar, n.strip_suffix(']').unwrap().parse::<usize>().unwrap()),
+        };
+        let width = match scalar {
+            "u8" => 1, "u16" => 2, "u32" | "i32" | "f32" => 4, "u64" => 8,
+            _ => panic!("unknown field type: {field}"),
+        };
+        assert!(count > 0 && count <= payload, "{field}");
+        bytes += count * width;
+        if scalar == ty {
+            write!(out, ", {key}: {scalar}").unwrap();
+            writeln!(body, "out.extend_from_slice(&{key}.to_le_bytes());").unwrap();
+        } else {
+            write!(out, ", {key}: [{scalar}; {count}]").unwrap();
+            writeln!(body, "for v in {key} {{ out.extend_from_slice(&v.to_le_bytes()); }}").unwrap();
+        }
+    }
+    assert_eq!(bytes, payload, "wrong fixed length for {name}");
+    let (extra, length) = if name == "CONTROLLER" { (", extra: usize", "extra") } else { ("", "0") };
+    writeln!(out, "{extra}) {{ {name}.write_header(out, {length});\n{body}}}").unwrap();
 }

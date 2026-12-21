@@ -142,13 +142,9 @@ pub fn event(status: i32) -> Option<usize> {
 pub fn airborne_sequence(sequence: &Sequence) -> bool {
     use crate::sequence_config::Action;
     !sequence.ground_only
-        && sequence.actions().iter().all(|action| match action {
-            Action::Input { buttons, .. }
-            | Action::OpponentInput { buttons, .. }
-            | Action::Controller { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & crate::shared::native_input::SEQUENCE_GRAB_BUTTONS == 0,
-            Action::Wait(_) | Action::CStick { .. } | Action::Empty => true,
-            _ => false,
+        && sequence.actions().iter().all(|action| {
+            matches!(action, Action::Wait(_) | Action::Empty)
+                || action.literal_input().is_some() && !action.requests_grab()
         })
 }
 
@@ -162,11 +158,8 @@ fn airborne_ready(c: GameplayContext) -> bool {
 
 /// Whether a sequence begins with an immediate upward special input.
 pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
-    matches!(sequence.actions().first(),
-        Some(crate::sequence_config::Action::Input{buttons,stick,..}
-            |crate::sequence_config::Action::OpponentInput{buttons,stick,..}
-            |crate::sequence_config::Action::Controller{buttons,stick,..})
-            if *buttons==crate::shared::native_input::MAPPER_B && stick[1]>0.5)
+    sequence.actions().first().and_then(|a| a.held_input())
+        .is_some_and(|(buttons, stick, ..)| buttons == crate::shared::native_input::MAPPER_B && stick[1] > 0.5)
 }
 
 impl Engine {
@@ -316,9 +309,7 @@ impl Engine {
     fn simple_rejection(kind: i32, c: GameplayContext, t: &Target, sequence: &Sequence) -> Option<Feedback> {
         let enemy = t.opponent(t.situation, t.actionable_in);
         let contact = crate::policies::opening::Contact::reaction_recipe(
-            sequence, kind, crate::fighters::fighter_data::ordinary_grab(
-                kind, crate::fighters::native_states::status::CATCH,
-            ).map(|grab| f32::from(grab.first)), c, enemy,
+            sequence, kind, crate::fighters::fighter_data::standing_grab_startup(kind), c, enemy,
         );
         // A frozen pose can still have a known recovery window. Do not
         // extrapolate stale travel through that pose.

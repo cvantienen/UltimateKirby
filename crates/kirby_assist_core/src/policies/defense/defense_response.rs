@@ -6,6 +6,7 @@ use crate::policies::reaction_rules::{
     automatic_follow_target_available, automatic_plan, sample_automatic_plan, starts_direct_up_b, PlaybackStep,
 };
 use crate::sequence_config::Sequence;
+use crate::shared::controller::action_owner::native_grab_active;
 use crate::config::settings::AssistSettings;
 
 pub fn native_allowed(kind: i32, status: i32, situation: i32, captured: bool, allowed: bool) -> bool {
@@ -56,6 +57,12 @@ pub fn scaled_body(
 #[path = "../../../tests/unit/policy_defense_response.rs"]
 mod defense_helper_tests;
 
+/// A mapped grab can wait through hitstop, but ends on native catch or interruption.
+pub(super) fn can_wait_for_grab(c: GameplayContext, status: i32) -> bool {
+    c.gameplay && c.situation == crate::fighters::native_states::situation::GROUND
+        && !native_grab_active(status) && !crate::policies::ledge_trap::sequence_interrupted(status)
+}
+
 #[derive(Default)]
 pub struct Response {
     plan: Option<InputTimeline>,
@@ -72,37 +79,8 @@ impl Response {
             grab_delivery: DeliveryBudget::new(),
         }
     }
-    pub fn target(&self) -> Option<u32> {
-        self.target
-    }
-    pub fn needs_ground(&self) -> bool {
-        self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
-    }
-    pub fn attack_hold(&self) -> bool {
-        self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
-    }
-    pub fn right_stick(&self) -> Option<[f32; 2]> {
-        self.plan.as_ref().map(InputTimeline::right_stick)
-    }
-    pub fn walking(&self) -> bool {
-        self.plan.as_ref().is_some_and(InputTimeline::walking)
-    }
-    pub fn automatic_up_b(&self) -> bool {
-        self.up_b.armed() && self.plan.is_some()
-    }
-    pub fn up_b_delivery_started(&self) -> bool {
-        self.automatic_up_b() && self.up_b.started()
-    }
-    pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
-        if self.automatic_up_b() && self.target == Some(target) {
-            self.up_b.attempted(tick);
-        }
-    }
-    pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
-        if self.automatic_up_b() && self.target == Some(target) {
-            self.up_b.mapped(tick);
-        }
-    }
+    crate::policies::reaction_rules::playback_accessors!(automatic_up_b);
+
     pub fn configured_committed(&self) -> bool {
         self.target.is_some()
     }
@@ -113,12 +91,6 @@ impl Response {
         if self.target == Some(target) {
             self.grab_delivery.record_poll(tick);
         }
-    }
-    pub fn up_b_receipt_pending(&self) -> bool {
-        self.automatic_up_b() && self.up_b.receipt_pending()
-    }
-    pub fn awaiting_up_b(&self) -> bool {
-        self.automatic_up_b() && self.up_b.awaiting()
     }
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.grab_delivery_pending() {
@@ -140,6 +112,13 @@ impl Response {
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
+    /// Admission and ongoing playback have different status rules, but both
+    /// require the same actor and a usable position on each side.
+    pub(super) fn locked_target(id: Option<u32>, c: GameplayContext, enemy: Option<Opponent>,
+        available: impl FnOnce(i32) -> bool) -> Option<Opponent> {
+        enemy.filter(|e| Some(e.id) == id && finite_positions(e.position, c.position) && available(e.status))
+    }
+
     /// Common admission for an explicitly configured automatic response: native
     /// control now, an available target and no grab already in progress.
     fn can_begin(c: GameplayContext, enemy: Opponent) -> bool {
@@ -150,7 +129,7 @@ impl Response {
             && (crate::policies::reaction_rules::automatic_start_status(c.status)
                 || c.status == crate::fighters::native_states::ESCAPE)
             && crate::policies::reaction_rules::automatic_target_available(enemy.status)
-            && !crate::shared::controller::action_owner::native_grab_active(c.status)
+            && !native_grab_active(c.status)
     }
     /// A direct special must be the first input and immediately available.
     pub fn start_up_b(&mut self, sequence: Sequence, c: GameplayContext, enemy: Opponent) -> bool {
@@ -188,12 +167,7 @@ impl Response {
         enemy: Option<Opponent>,
     ) -> ControllerOutput {
         if self.grab_delivery_pending() {
-            if !c.gameplay
-                || c.situation != crate::fighters::native_states::situation::GROUND
-                || crate::shared::controller::action_owner::native_grab_active(c.status)
-                || crate::policies::ledge_trap::sequence_interrupted(c.status)
-                || self.grab_delivery.exhausted()
-            {
+            if !can_wait_for_grab(c, c.status) || self.grab_delivery.exhausted() {
                 self.cancel();
                 return ControllerOutput::default();
             }
@@ -202,11 +176,7 @@ impl Response {
                 return ControllerOutput::default();
             }
         }
-        let locked = enemy.filter(|e| {
-            Some(e.id) == self.target
-                && finite_positions(e.position, c.position)
-                && automatic_follow_target_available(e.status)
-        });
+        let locked = Self::locked_target(self.target, c, enemy, automatic_follow_target_available);
         if !allowed || locked.is_none() {
             self.suspend();
             return ControllerOutput::NONE;

@@ -182,7 +182,7 @@ fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
         assert_eq!(backup.sample(true, c, lc, [None; 8], Some(rejected), 10., 10., timing).owned, 0);
     }
     assert_ne!(backup.sample(true, c, lc, [None; 8], Some(e), 10., 10., timing).requested & MAPPER_B, 0);
-    backup.mapped(1, e.id);
+    backup.acknowledge(1, e.id, true);
     assert_eq!(backup.sample(true, c, lc, [None; 8], Some(Opponent { actionable_in: Some(0.), ..e }), 10., 10., timing).owned, 0);
     assert!(backup.receipt_pending());
 }
@@ -218,7 +218,7 @@ fn immediate_responses_share_readiness_but_preserve_takeover_receipts() {
     assert_ne!(grab.sample(true, c, lc, [None; 8], Some(enemy), reach).owned, 0);
     assert_ne!(up_b.sample(true, c, lc, [None; 8], Some(enemy), 10., 10., timing).owned, 0);
     grab.mapped_grab(enemy.id);
-    up_b.mapped(1, enemy.id);
+    up_b.acknowledge(1, enemy.id, true);
     assert_eq!(grab.sample(false, c, lc, [None; 8], Some(enemy), reach).owned, 0);
     assert!(grab.delivery_pending());
     assert_eq!(up_b.sample(false, c, lc, [None; 8], Some(enemy), 10., 10., timing).owned, 0);

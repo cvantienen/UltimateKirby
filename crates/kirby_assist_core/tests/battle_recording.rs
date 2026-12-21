@@ -1129,15 +1129,7 @@ fn v5_exhaustion_retains_header_reason_without_appending_or_inventing_times() {
     buffer.finish(EndReason::Truncated).unwrap();
     buffer.note_omissions(1);
     buffer.note_full_drop();
-    buffer.sample_loss(
-        &sample,
-        LossReason::BufferExhaustion,
-        1,
-        Some((23, 23)),
-        true,
-        0,
-        0,
-    );
+    buffer.sample_loss(&sample, LossReason::BufferExhaustion, (23, 23), true);
     buffer.note_coverage_loss(
         sample.generation,
         Coverage {
@@ -1166,11 +1158,11 @@ fn v5_loss_detail_limit_keeps_counter_fallback_and_stale_auxiliary_is_rejected()
     buffer.begin(sample.generation, now).unwrap();
     buffer.append(&sample).unwrap();
     for _ in 0..64 {
-        buffer.sample_loss(&sample, LossReason::Invalid, 1, Some((23, 23)), true, 0, 0);
+        buffer.sample_loss(&sample, LossReason::Invalid, (23, 23), true);
     }
     let length = buffer.as_bytes().len();
     buffer.note_omissions(1);
-    buffer.sample_loss(&sample, LossReason::Invalid, 1, Some((23, 23)), true, 0, 0);
+    buffer.sample_loss(&sample, LossReason::Invalid, (23, 23), true);
     assert_eq!(buffer.as_bytes().len(), length);
     assert_ne!(buffer.as_bytes()[13] & 64, 0);
     let query = QueryObservation {
@@ -1244,8 +1236,7 @@ fn workbench_accepts_loss_only_record_when_enrichment_was_skipped() {
     let mut buffer = RecordingBuffer::new(4096, 2).unwrap();
     buffer.begin(first.generation, now).unwrap();
     buffer.append(&first).unwrap();
-    buffer.sample_loss(&first, recording::LossReason::Contention, 1,
-        Some((first.update, first.update)), false, 0, 0);
+    buffer.sample_loss(&first, recording::LossReason::Contention, (first.update, first.update), false);
     let second = MatchSample { update: first.update + 1, ..first };
     buffer.append(&second).unwrap();
     buffer.attach_observations(second.generation, second.update, &[], &[], Default::default()).unwrap();

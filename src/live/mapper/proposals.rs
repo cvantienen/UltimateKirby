@@ -163,7 +163,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
             let spacing = state.combat.spacing.output();
             metadata.right_stick = (spacing.controller.owned & MAPPER_A != 0)
                 .then_some(spacing.right_stick);
-            metadata.walking = spacing.controller.stick.is_some_and(|s| s[0] != 0.);
+            metadata.walking = !spacing.dashing && spacing.controller.stick.is_some_and(|s| s[0] != 0.);
             receipts.spacing = true;
             spacing.controller
         }

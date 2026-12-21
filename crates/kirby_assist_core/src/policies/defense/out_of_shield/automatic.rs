@@ -2,7 +2,7 @@
 use super::*;
 use crate::shared::observations::gameplay::{GameplayContext, Opponent};
 use crate::shared::native_input::{MAPPER_B, SEQUENCE_GRAB_BUTTONS, MAPPER_ZR};
-use crate::sequence_config::{Action, Sequence};
+use crate::sequence_config::Sequence;
 use crate::config::settings::AssistSettings;
 
 /// Optional file-authored shield-grab and backup responses for one fighter.
@@ -48,50 +48,14 @@ impl AutomaticConfig<'_> {
         }
     }
 }
-fn literal_input(action: &Action, buttons: u32, stick: [f32; 2], frames: u8) -> bool {
-    match action {
-        Action::Input {
-            buttons: b,
-            stick: s,
-            frames: f,
-            ..
-        }
-        | Action::OpponentInput {
-            buttons: b,
-            stick: s,
-            frames: f,
-        } => *b == buttons && *s == stick && *f == frames,
-        Action::Controller {
-            buttons: b,
-            stick: s,
-            cstick,
-            frames: f,
-            ..
-        } => *b == buttons && *s == stick && *f == frames && *cstick == [0.; 2],
-        _ => false,
-    }
-}
 fn backup_timing(s: &Sequence) -> Option<simple::Timing> {
-    if s.start_delay != 0 || s.timeout < 24 {
+    let [action] = s.actions() else { return None };
+    let (buttons, stick, right, frames) = action.held_input()?;
+    if s.start_delay != 0 || s.timeout < 24 || frames == 0
+        || buttons != MAPPER_B || stick != [0., 1.] || right != [0.; 2] {
         return None;
     }
-    let frames = match s.actions().first()? {
-        Action::Input { frames, .. }
-        | Action::OpponentInput { frames, .. }
-        | Action::Controller { frames, .. } => *frames,
-        _ => return None,
-    };
-    if frames == 0 || !literal_input(&s.actions()[0], MAPPER_B, [0., 1.], frames) {
-        return None;
-    }
-    if s.actions().len() != 1 {
-        return None;
-    }
-    Some(simple::Timing {
-        delivery: frames,
-        timeout: s.timeout,
-        startup: None,
-    })
+    Some(simple::Timing { delivery: frames, timeout: s.timeout, startup: None })
 }
 
 /// One automatic sample's facts, shared by the steps below.
@@ -168,7 +132,12 @@ impl OutOfShield {
         self.sample_response_or_grab(&f)
     }
 
+    fn simple_receipt_pending(&self) -> bool {
+        self.simple.delivery_pending() || self.shield_up_b.receipt_pending()
+    }
+
     fn sample_guard_tail(&mut self, f: &Sample) -> Option<ControllerOutput> {
+        use crate::policies::autopilot_guard::GuardClock;
         let guard_status = super::shield_action_status(f.c.status, f.context.shield_stun_frames);
         let threatened = f.c.threatened
             || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
@@ -178,40 +147,25 @@ impl OutOfShield {
             && f.c.grounded
             && f.context.situation == crate::fighters::native_states::situation::GROUND
             && super::shielding(f.c.status);
-        if eligible
-            && threatened
-            && self.configured_response
-            && !self.simple.delivery_pending()
-            && !self.shield_up_b.receipt_pending()
-        {
-            self.cancel_pending();
-        }
-        let enemy = f
-            .follow
-            .or_else(|| nearest_enemy(f.c.position[0], &f.targets, None, |_| true))
-            .and_then(|e| {
-                e.motion.map(|m| {
-                    (
-                        e.id,
-                        crate::policies::autopilot_guard::GuardClock {
-                            status: e.status,
-                            motion: m.kind,
-                            frame: m.frame,
-                            rate: m.rate,
-                            stopped: false,
-                        },
-                    )
-                })
-            });
         if eligible && threatened {
+            if self.configured_response && !self.simple_receipt_pending() {
+                self.cancel_pending();
+            }
             self.guard_tail_armed = true;
         }
+        let enemy = f.follow.or_else(|| nearest_enemy(f.c.position[0], &f.targets, None, |_| true))
+            .and_then(|e| {
+                let m = e.motion?;
+                Some((e.id, GuardClock {
+                    status: e.status, motion: m.kind, frame: m.frame, rate: m.rate, stopped: false,
+                }))
+            });
         let native_locked = f.c.stopped || f.context.stopped
             || f.context.shield_stun_frames.is_some_and(|frames| frames > 0);
         let holding = self.guard_hold.sample_with_progress(
             eligible,
             f.c.threatened,
-            crate::policies::autopilot_guard::GuardClock {
+            GuardClock {
                 status: guard_status,
                 motion: f.c.motion,
                 frame: f.c.frame,
@@ -229,25 +183,14 @@ impl OutOfShield {
             // The tail is a safety fallback once the incoming attack is clear.
             // Run the normal timing/range checks for every configured option.
             let output = self.sample_response_or_grab(f);
-            if output.owned != 0 || self.configured_response
-                || self.simple.delivery_pending() || self.shield_up_b.receipt_pending()
-            {
+            if output.owned != 0 || self.configured_response || self.simple_receipt_pending() {
                 return Some(output);
             }
         }
-        if holding
-            && !self.simple.delivery_pending()
-            && !self.shield_up_b.receipt_pending()
-            && !self.configured_response
-        {
+        if holding && !self.simple_receipt_pending() && !self.configured_response {
             self.simple.cancel();
             self.shield_up_b.cancel();
-            return Some(ControllerOutput {
-                owned: crate::policies::ledge_trap::SEQUENCE_BUTTONS,
-                requested: MAPPER_ZR,
-                stick: Some([0.; 2]),
-                ..Default::default()
-            });
+            return Some(simple::shield_output(MAPPER_ZR, [0.; 2]));
         }
         None
     }
@@ -267,39 +210,29 @@ impl OutOfShield {
             self.simple.cancel();
             return ControllerOutput::default();
         }
-        let mut fallback_ended = false;
-        if self.shield_up_b.active() {
-            self.simple.cancel();
-            let output = self.run_backup(f, f.allowed, f.c);
-            if output.owned != 0 || self.shield_up_b.active() {
-                return output;
-            }
-            fallback_ended = true;
-        }
-        if let Some(output) = self.sample_grab(f, fallback_ended) {
+        // Sent specials were handled above as receipts. Until delivery a
+        // newly reachable front target wins over an earlier backup proposal.
+        if let Some(output) = self.sample_grab(f) {
+            self.shield_up_b.cancel();
             return output;
         }
         self.sample_backup(f)
     }
 
-    fn recipe_sample<'a>(f: &Sample<'a>, sequence: &Sequence, range: f32, height: f32) -> Sample<'a> {
-        let valid = |e| super::Contact::reaction_recipe(sequence, f.c.kind, f.startup, f.context, e)
-            .valid(f.c, f.context, e, range, height, 0., false);
-        let mut filtered = *f;
-        filtered.targets = f.targets.map(|target| target.filter(|e| {
-            valid(super::locked_enemy(Some(e.id), f.follow, &f.targets).unwrap_or_else(|| super::copied_target(e)))
-        }));
-        filtered.follow = f.follow.filter(|e| valid(*e));
-        filtered
-    }
-
-    /// Delivery receipts keep their locked target even when a fresh recipe
-    /// would no longer admit it; only unsent inputs use filtered observations.
+    /// Filter fresh admissions only. Delivery receipts retain their locked target.
     fn recipe_admission<'a>(f: &Sample<'a>, pending: bool, backup: bool) -> Option<Sample<'a>> {
         if pending { return None; }
         let sequence = (if backup { f.config.backup } else { f.config.shield_grab })?;
         let (range, height) = f.limits.response(backup);
-        Some(Self::recipe_sample(f, sequence, range, height))
+        let valid = |e| super::Contact::reaction_recipe(sequence, f.c.kind, f.startup, f.context, e)
+            .valid(f.c, f.context, e, range, height, 0., false);
+        let follow = f.follow.filter(|e| valid(*e));
+        let targets = f.targets.map(|target| target.filter(|e| {
+            // A rejected live observation must also exclude its older snapshot.
+            if f.follow.is_some_and(|live| live.id == e.id) { follow.is_some() }
+            else { valid(super::copied_target(e)) }
+        }));
+        Some(Sample { targets, follow, ..*f })
     }
 
     /// Samples the configured grab.
@@ -365,8 +298,11 @@ impl OutOfShield {
             && f.context.situation == crate::fighters::native_states::situation::GROUND
             && super::ground_grab_state(f.c.status)
             && super::locked_enemy(self.response.target(), f.follow, &f.targets).is_some_and(|e| {
-                self.configured_contact.is_some()
-                    || simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
+                if self.configured_contact.is_some() {
+                    super::facing_grab_target(f.c, e, f.shielded)
+                } else {
+                    simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
+                }
             });
         if !valid {
             self.cancel_pending();
@@ -413,21 +349,12 @@ impl OutOfShield {
                 return ControllerOutput::default();
             }
         }
-        let output = self
-            .response
-            .sample(f.allowed, f.settings, f.context, enemy);
-        if !self.validate_attack_output(f, enemy, output) {
-            self.cancel_pending();
-            return ControllerOutput::default();
-        }
+        let output = self.sample_response(f, f.context, enemy);
         if delivered {
             // A delivered Grab is a receipt, not another tape input or punish.
             self.response.cancel();
             self.end_response();
             return ControllerOutput::default();
-        }
-        if !self.simple.delivery_pending() && output.requested & SEQUENCE_GRAB_BUTTONS != 0 {
-            self.simple.rebase_custom_delivery();
         }
         if self.response.target().is_none() {
             self.end_response();
@@ -440,13 +367,10 @@ impl OutOfShield {
 
     /// The shielded ordinary Grab path. `None` when it neither owns inputs nor
     /// awaits a delivered request, so the backup may be considered.
-    fn sample_grab(&mut self, f: &Sample, fallback_ended: bool) -> Option<ControllerOutput> {
-        if !f.shielded {
-            return None;
-        }
+    fn sample_grab(&mut self, f: &Sample) -> Option<ControllerOutput> {
         let delivered = self.simple.delivery_pending();
         let grab = self.sample_configured_grab(f);
-        if grab.owned == 0 && !fallback_ended && !delivered && !self.simple.delivery_pending() {
+        if grab.owned == 0 && !delivered && !self.simple.delivery_pending() {
             return None;
         }
         if grab.requested & SEQUENCE_GRAB_BUTTONS != 0 {
@@ -523,19 +447,16 @@ impl OutOfShield {
         self.configured_response = true;
         self.configured_backup = backup;
         self.configured_shielded = f.shielded;
-        self.configured_grab_wait = sequence.actions().iter().any(|a| match a {
-            Action::Input { buttons, .. }
-            | Action::OpponentInput { buttons, .. }
-            | Action::Controller { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & SEQUENCE_GRAB_BUTTONS != 0,
-            _ => false,
-        });
-        let output = self
-            .response
-            .sample(f.allowed, f.settings, context, Some(enemy));
-        if !self.validate_attack_output(f, Some(enemy), output) {
+        self.configured_grab_wait = sequence.actions().iter().any(|a| a.requests_grab());
+        self.sample_response(f, context, Some(enemy))
+    }
+
+    /// Both the first press and subsequent tape steps must still reach the locked target.
+    fn sample_response(&mut self, f: &Sample, context: GameplayContext, enemy: Option<Opponent>) -> ControllerOutput {
+        let output = self.response.sample(f.allowed, f.settings, context, enemy);
+        if !self.validate_attack_output(f, enemy, output) {
             self.cancel_pending();
-            return ControllerOutput::default();
+            return ControllerOutput::NONE;
         }
         if output.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             self.simple.rebase_custom_delivery();

@@ -1,7 +1,7 @@
-id	section	payload_bytes	limit
-1	QUERY	72	1024
-2	CONTROLLER	25	8
-3	COVERAGE	16	1
-4	LOSS	64	64
-5	GEOMETRY	112	256
-6	GEOMETRY_COVERAGE	12	1
+id	section	payload_bytes	limit	fixed_fields
+1	QUERY	72	1024	object:u32 update:u64 elapsed:u64 query:u16 value_type:u8 available:u8 args:u64[5] value:u64
+2	CONTROLLER	25	8	index:i32 object:u32 update:u64 elapsed:u64 flags:u8
+3	COVERAGE	16	1	scope:u32 query_dropped:u32 controller_dropped:u32 unavailable_queries:u32
+4	LOSS	64	64	reason:u8 domain:u8 known:u16 reserved:u32 count:u64 generation:u64 updates:u64[2] elapsed:u64[2] queries:u32 controllers:u32
+5	GEOMETRY	112	256	object:u32 update:u64 elapsed:u64 kind:u8 availability:u8 version:u8 reserved:u8 args:u64[2] node:u64 floats:f32[11] ints:i32[4] padding:u32
+6	GEOMETRY_COVERAGE	12	1	dropped:u32 deduplicated:u32 unavailable:u32

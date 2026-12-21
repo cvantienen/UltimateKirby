@@ -1255,6 +1255,7 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
             }
             let visible: Vec<_> = m.display_rows().iter().copied()
                 .filter(|&row| m.row_visible(row)).collect();
+            assert_eq!(m.visible_rows().collect::<Vec<_>>(), visible);
             if training {
                 assert_eq!(visible, legacy_order, "fighter {kind}");
             } else {
@@ -1265,8 +1266,13 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
                 assert!(!visible[..i].contains(&row));
                 assert_eq!(m.row, row);
                 if let Some(before) = value(&mut m, row) {
+                    let displayed = if matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing | MenuRow::AutoCounter) {
+                        !before
+                    } else { before };
+                    assert_eq!(m.mode_enabled(row), Some(displayed));
                     tap_menu(&mut m, &presets, MAPPER_L | DPAD_RIGHT);
                     assert_eq!(value(&mut m, row), Some(!before), "{row:?}");
+                    assert_eq!(m.mode_enabled(row), Some(!displayed));
                     tap_menu(&mut m, &presets, MAPPER_L | DPAD_LEFT);
                     assert_eq!(value(&mut m, row), Some(before), "{row:?}");
                 } else if row != MenuRow::AutoMash {

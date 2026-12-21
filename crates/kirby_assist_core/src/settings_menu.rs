@@ -96,13 +96,11 @@ impl HoldRepeat {
 }
 
 /// Checks whether the monitor-button chord is present in the input sample.
-/// Checks whether the monitor buttons are pressed together.
 pub fn monitor_chord(buttons: u32) -> bool {
     let mask = MAPPER_L | DPAD_DOWN | MENU_STICK_CLICK;
     buttons & mask == mask
 }
 /// Checks whether the configured menu-toggle chord was newly pressed.
-/// Checks whether the menu-toggle buttons were just pressed.
 pub fn menu_toggle_pressed(held: u32, pressed: u32) -> bool {
     held & MAPPER_PLUS == 0 && pressed & MAPPER_MINUS != 0
 }
@@ -117,11 +115,28 @@ pub fn observation_buttons(physical: u32, consumed: u32) -> u32 {
 // PresetSlot::ALL. The label belongs to the slot and is also used by the editor.
 macro_rules! menu_rows {
     (recipes { $($row:ident = $id:literal => $slot:ident),+ $(,)? }
-     settings { $($setting:ident = $number:literal => $label:literal),+ $(,)? }) => {
+     settings { $($setting:ident = $number:literal => $label:literal $(: $flag:ident)?),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum MenuRow { $($row = $id,)+ $($setting = $number),+ }
 
         impl MenuSelection {
+            fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
+                match row {
+                    $($(MenuRow::$setting => Some(&mut self.$flag),)?)+
+                    _ => None,
+                }
+            }
+
+            // The three opt-out flags store the inverse of the displayed value.
+            pub fn mode_enabled(&self, row: MenuRow) -> Option<bool> {
+                let stored = match row {
+                    $($(MenuRow::$setting => self.$flag,)?)+
+                    _ => return self.tuning_toggle(row),
+                };
+                let inverted = matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing | MenuRow::AutoCounter);
+                Some(stored != inverted)
+            }
+
             pub const QUICK_ROWS: [MenuRow; PresetSlot::COUNT] = [$(MenuRow::$row),+];
         }
         impl MenuRow {
@@ -156,24 +171,24 @@ menu_rows! {
     }
     settings {
         AutoMash = 11 => "Auto-mash",
-        IdleCrouch = 12 => "Idle crouch",
-        TiltTurn = 13 => "Auto Tilt",
-        GrabDodge = 14 => "Dodge incoming grabs",
-        AutoTech = 15 => "Auto-tech",
-        OutOfShield = 20 => "Out of shield",
-        RollRules = 30 => "Auto react / roll read",
+        IdleCrouch = 12 => "Idle crouch": idle_crouch,
+        TiltTurn = 13 => "Auto Tilt": tilt_turn,
+        GrabDodge = 14 => "Dodge incoming grabs": grab_dodge,
+        AutoTech = 15 => "Auto-tech": auto_tech,
+        OutOfShield = 20 => "Out of shield": out_of_shield,
+        RollRules = 30 => "Auto react / roll read": roll_rules,
         FighterSettings = 31 => "Fighter settings",
-        AutoReflect = 34 => "Auto-reflect",
+        AutoReflect = 34 => "Auto-reflect": auto_reflect,
         AutoWalk = 35 => "Auto Walk",
         AutoDi = 36 => "Auto DI (experimental)",
         AutoSdi = 37 => "Auto SDI (experimental)",
-        AutoShield = 38 => "Auto-shield",
+        AutoShield = 38 => "Auto-shield": auto_shield,
         CounterAim = 42 => "Aim confirmed counter",
-        HeldLedge = 43 => "Ledge trap (hold L)",
-        AutoSpacing = 44 => "Spacing (hold L)",
-        AutoCounter = 45 => "Counter bindings",
-        ComboAssist = 48 => "Combo follow-ups",
-        ManualAssist = 49 => "Manual tools",
+        HeldLedge = 43 => "Ledge trap (hold L)": held_ledge_disabled,
+        AutoSpacing = 44 => "Spacing (hold L)": spacing_disabled,
+        AutoCounter = 45 => "Counter bindings": counter_disabled,
+        ComboAssist = 48 => "Combo follow-ups": combo_assist,
+        ManualAssist = 49 => "Manual tools": manual_assist,
     }
 }
 
@@ -408,25 +423,6 @@ impl MenuSelection {
             training_category: u8::MAX,
             ..Self::default()
         }
-    }
-    /// The on/off setting a mode row toggles; Auto-mash is an event, not a flag.
-    fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
-        Some(match row {
-            MenuRow::RollRules => &mut self.roll_rules,
-            MenuRow::HeldLedge => &mut self.held_ledge_disabled,
-            MenuRow::AutoSpacing => &mut self.spacing_disabled,
-            MenuRow::AutoCounter => &mut self.counter_disabled,
-            MenuRow::ComboAssist => &mut self.combo_assist,
-            MenuRow::ManualAssist => &mut self.manual_assist,
-            MenuRow::AutoTech => &mut self.auto_tech,
-            MenuRow::AutoReflect => &mut self.auto_reflect,
-            MenuRow::AutoShield => &mut self.auto_shield,
-            MenuRow::IdleCrouch => &mut self.idle_crouch,
-            MenuRow::TiltTurn => &mut self.tilt_turn,
-            MenuRow::OutOfShield => &mut self.out_of_shield,
-            MenuRow::GrabDodge => &mut self.grab_dodge,
-            _ => return None,
-        })
     }
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
         self.auto_shield || ledge_active && ledge_shield

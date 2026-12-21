@@ -44,6 +44,8 @@ pub(super) fn context() -> GameplayContext {
         shield_stun_frames: None,
         shield_threat: false,
         shield_hit: false,
+        shield_proximity: false,
+        retreat_stick: None,
         shield_attacker: None,
         reaction_remaining: None,
         hit_confirmed: false,

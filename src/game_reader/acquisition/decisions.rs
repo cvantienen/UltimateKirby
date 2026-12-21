@@ -819,18 +819,16 @@ pub(super) fn sample_grab(state: &mut State, context_snapshot: &EvaluationContex
     if let Some(context) = observations.oos_context {
         // Target scans pause during shieldstun. The local pose still carries
         // the hitstop and stun clocks needed to keep an existing shield up.
-        let (gameplay_context, targets, oos_follow) = observations.rule_observation
+        let (mut gameplay_context, targets, oos_follow) = observations.rule_observation
             .unwrap_or_else(|| (context_snapshot.own.gameplay_context(), [None; 8], None));
-        // Only a real shield hit arms this response. Movement or a manual
-        // button on the first actionable frame must not spend that hit.
         let settings_menu = &state.presentation.settings_menu;
-        let oos_allowed = state.survival.oos.admit_hit(eligible, status, context);
+        let oos_allowed = state.survival.oos.admit_response(eligible, status, context, &mut gameplay_context);
         let sequences = settings_menu.as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());
         state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
             oos_allowed,
             context,
-            GameplayContext { shield_hit: oos_allowed, ..gameplay_context },
+            gameplay_context,
             targets,
             oos_follow,
             policy.self_shielded,

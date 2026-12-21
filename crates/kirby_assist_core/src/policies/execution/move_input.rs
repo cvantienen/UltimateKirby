@@ -142,16 +142,13 @@ impl UpBFlow {
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
     }
-    /// A mapped packet the game rejected still spends the delivery budget.
-    pub fn attempted(&mut self, tick: i64) {
+    /// A rejected packet spends one attempt but cannot start a receipt.
+    pub fn acknowledge(&mut self, tick: i64, delivered: bool) {
         if self.armed && !self.seen {
             self.delivery.record_poll(tick);
-        }
-    }
-    pub fn mapped(&mut self, tick: i64) {
-        if self.armed && !self.seen {
-            self.delivery.record_poll(tick);
-            self.receipt.mapped(tick);
+            if delivered {
+                self.receipt.mapped(tick);
+            }
         }
     }
     pub fn tick(&mut self, tick: i64) {

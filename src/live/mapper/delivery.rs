@@ -89,24 +89,9 @@ fn record_mapped_up_special(
         mapped.left_y,
     );
     match owner {
-        Owner::OutOfShield => {
-            state
-                .survival
-                .oos
-                .acknowledge_up_special(tick, target, delivered);
-        }
-        Owner::RollRead => {
-            state
-                .combat
-                .reactions
-                .acknowledge_up_special(tick, target, delivered);
-        }
-        Owner::OptionRead => {
-            state
-                .survival
-                .spot_dodge
-                .acknowledge_up_special(tick, target, delivered);
-        }
+        Owner::OutOfShield => state.survival.oos.acknowledge_up_special(tick, target, delivered),
+        Owner::RollRead => state.combat.reactions.acknowledge_up_special(tick, target, delivered),
+        Owner::OptionRead => state.survival.spot_dodge.acknowledge_up_special(tick, target, delivered),
         _ => return None,
     }
     Some(delivered)

@@ -367,6 +367,8 @@ pub struct GameplayContext {
     pub ground_brake: Option<f32>,
     /// Selected walk input within the observed native walk and dash thresholds.
     pub walk_stick: Option<f32>,
+    /// Signed fast-retreat axis after checking the extended floor path.
+    pub retreat_stick: Option<f32>,
     /// Scaled reach of the selected spacing opponent.
     pub spacing_reach: Option<f32>,
     /// Facing uses its sign (+right/-left); position/velocity remain absolute
@@ -411,6 +413,8 @@ pub struct GameplayContext {
     pub shield_threat: bool,
     /// This response follows observed native shield damage.
     pub shield_hit: bool,
+    /// A ready native guard permits a fresh response to a currently vulnerable target.
+    pub shield_proximity: bool,
     /// The ID of the attacker causing the shield stun, if applicable.
     pub shield_attacker: Option<u32>,
     /// Native hit infliction during Kirby's current assisted attack.

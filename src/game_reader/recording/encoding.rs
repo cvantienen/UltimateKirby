@@ -1,12 +1,8 @@
 //! Wire format, record sizes and validation. No callback state or native reads.
 use super::*;
 
-pub(super) fn validate_details(
-    queries: &[QueryObservation],
-    controllers: &[ControllerObservation],
-    coverage: Coverage,
-    geometry: &[GeometryObservation],
-) -> Result<(), RecordingError> {
+pub(super) fn validate_details(batch: Details<'_>) -> Result<(), RecordingError> {
+    let Details { queries, controllers, coverage, geometry, .. } = batch;
     for q in queries {
         let valid_args = match q.query {
             id if id == Query::EffectiveButtonOn as u16 =>
@@ -34,43 +30,37 @@ pub(super) fn validate_details(
             || c.mapped_captured
                 .is_some_and(|time| c.mapped.is_none() || time < c.captured)
             || [c.physical, c.mapped].into_iter().flatten().any(|state| {
-                state
-                    .sticks
-                    .into_iter()
-                    .chain(state.triggers)
-                    .any(|v| !v.is_finite())
+                state.sticks.into_iter().chain(state.triggers).any(|v| !v.is_finite())
             })
         {
             return Err(RecordingError::InvalidObservation);
         }
     }
-    for g in geometry {
-        if !(1..=7).contains(&g.kind)
-            || !(1..=4).contains(&g.availability)
-            || g.floats.iter().any(|v| !v.is_finite())
-            || (g.kind == 7 && (g.args[0] >= 16 || g.args[1] != 0 || (g.availability == 1 && g.floats[6] <= 0.)
-                || g.floats[7..].iter().any(|v| *v != 0.) || !(0..=65535).contains(&g.ints[0])
-                || !(0..=255).contains(&g.ints[1]) || g.ints[2..] != [0; 2]))
-            || (g.kind == 6 && (g.args[0] != 0 || g.args[1] >= 64
-                || g.floats[6] < 0. || g.floats[7..].iter().any(|v| *v != 0.)
-                || !(0..=3).contains(&g.ints[0]) || !(g.ints[0]..=3).contains(&g.ints[1])
-                || g.ints[2..] != [0; 2]))
-            || ((4..=5).contains(&g.kind)
-                && (g.args != [0; 2]
-                    || g.floats.iter().any(|v| *v != 0.)
-                    || g.ints[1..].iter().any(|v| *v != 0)
-                    || (g.kind == 4 && !(0..=1).contains(&g.ints[0]))
-                    || (g.kind == 4 && g.ints[0] == 0 && g.node != 0)
-                    || (g.kind == 5 && (g.node != 0 || !(0..=3).contains(&g.ints[0])))))
-            || (g.availability != 1
-                && (g.floats.iter().any(|v| *v != 0.)
-                    || g.ints.iter().any(|v| *v != 0)
-                    || g.node != 0))
-        {
-            return Err(RecordingError::InvalidObservation);
-        }
+    if geometry.iter().all(valid_geometry) { Ok(()) } else { Err(RecordingError::InvalidObservation) }
+}
+
+fn valid_geometry(g: &GeometryObservation) -> bool {
+    if !(1..=4).contains(&g.availability) || !g.floats.iter().all(|x| x.is_finite()) {
+        return false;
     }
-    Ok(())
+    let available = g.availability == 1;
+    if !available && (g.floats != [0.; 11] || g.ints != [0; 4] || g.node != 0) {
+        return false;
+    }
+    let [first, second] = g.args;
+    let [a, b, _, _] = g.ints;
+    match g.kind {
+        1..=3 => true,
+        4 | 5 => g.args == [0; 2] && g.floats == [0.; 11] && g.ints[1..] == [0; 3]
+            && if g.kind == 4 { a == 1 || a == 0 && g.node == 0 } else { g.node == 0 && (0..=3).contains(&a) },
+        6 | 7 => g.floats[7..] == [0.; 4] && g.ints[2..] == [0; 2] && if g.kind == 6 {
+            first == 0 && second < 64 && g.floats[6] >= 0. && (0..=3).contains(&a) && (a..=3).contains(&b)
+        } else {
+            first < 16 && second == 0 && (!available || g.floats[6] > 0.)
+                && (0..=65535).contains(&a) && (0..=255).contains(&b)
+        },
+        _ => false,
+    }
 }
 
 pub(super) fn controller_extra(c: &ControllerObservation) -> usize {
@@ -79,91 +69,33 @@ pub(super) fn controller_extra(c: &ControllerObservation) -> usize {
         + usize::from(c.mapped.is_some()) * 32
 }
 
-pub(super) fn write_details(
-    out: &mut Vec<u8>,
-    origin: Instant,
-    queries: &[QueryObservation],
-    controllers: &[ControllerObservation],
-    coverage: Coverage,
-    geometry: &[GeometryObservation],
-    geometry_coverage: GeometryCoverage,
-) {
-    for q in queries {
-        write_tlv(out, wire::QUERY, 0);
-        write_le!(
-            out,
-            q.object,
-            q.update,
-            micros(q.captured.duration_since(origin)),
-            q.query
-        );
-        out.extend_from_slice(&[q.value_type, 1]);
-        for arg in q.args {
-            out.extend_from_slice(&arg.to_le_bytes());
-        }
-        out.extend_from_slice(&q.value.to_le_bytes());
+pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'_>) {
+    let elapsed = |time: Instant| micros(time.duration_since(origin));
+    for q in batch.queries {
+        wire::write_query(out, q.object, q.update, elapsed(q.captured), q.query, q.value_type, 1, q.args, q.value);
     }
-    for c in controllers {
-        write_tlv(out, wire::CONTROLLER, controller_extra(c));
-        write_le!(
-            out,
-            c.index,
-            c.object,
-            c.update,
-            micros(c.captured.duration_since(origin))
-        );
-        out.push(
-            u8::from(c.physical.is_some())
-                | (u8::from(c.mapped.is_some()) << 1)
-                | (u8::from(c.current) << 2)
-                | (u8::from(c.mapped.is_some()) << 3)
-                | (u8::from(c.detached) << 4)
-                | (u8::from(c.mapped_captured.is_some()) << 5),
-        );
-        if let Some(time) = c.mapped_captured {
-            out.extend_from_slice(&micros(time.duration_since(origin)).to_le_bytes());
-        }
-        for state in [c.physical, c.mapped].into_iter().flatten() {
-            write_controller(out, state);
-        }
+    for c in batch.controllers {
+        let flags = bool_mask(&[c.physical.is_some(), c.mapped.is_some(), c.current,
+            c.mapped.is_some(), c.detached, c.mapped_captured.is_some()]) as u8;
+        wire::write_controller(out, c.index, c.object, c.update, elapsed(c.captured), flags, controller_extra(c));
+        write_optional(out, c.mapped_captured.map(|time| elapsed(time).to_le_bytes()));
+        write_states(out, c.physical, c.mapped);
     }
-    write_tlv(out, wire::COVERAGE, 0);
-    for value in [
-        coverage.scope,
-        coverage.query_dropped,
-        coverage.controller_dropped,
-        coverage.unavailable_queries,
-    ] {
-        out.extend_from_slice(&value.to_le_bytes());
+    let coverage = batch.coverage;
+    wire::write_coverage(out, coverage.scope, coverage.query_dropped,
+        coverage.controller_dropped, coverage.unavailable_queries);
+    for g in batch.geometry {
+        wire::write_geometry(out, g.object, g.update, elapsed(g.captured), g.kind, g.availability,
+            1, 0, g.args, g.node, g.floats, g.ints, 0);
     }
-    for g in geometry {
-        write_tlv(out, wire::GEOMETRY, 0);
-        write_le!(
-            out,
-            g.object,
-            g.update,
-            micros(g.captured.duration_since(origin))
-        );
-        out.extend_from_slice(&[g.kind, g.availability, 1, 0]);
-        for arg in g.args {
-            out.extend_from_slice(&arg.to_le_bytes());
-        }
-        out.extend_from_slice(&g.node.to_le_bytes());
-        for value in g.floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        for value in g.ints {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.extend_from_slice(&0u32.to_le_bytes());
-    }
-    write_tlv(out, wire::GEOMETRY_COVERAGE, 0);
-    for value in [
-        geometry_coverage.dropped,
-        geometry_coverage.deduplicated,
-        geometry_coverage.unavailable,
-    ] {
-        out.extend_from_slice(&value.to_le_bytes());
+    let geometry = batch.geometry_coverage;
+    wire::write_geometry_coverage(out, geometry.dropped, geometry.deduplicated, geometry.unavailable);
+}
+
+pub(super) fn write_counters<const N: usize>(bytes: &mut [u8], counters: [u64; N]) {
+    debug_assert_eq!(bytes.len(), N * 8);
+    for (field, value) in bytes.chunks_exact_mut(8).zip(counters) {
+        field.copy_from_slice(&value.to_le_bytes());
     }
 }
 
@@ -182,62 +114,30 @@ fn bool_mask<const N: usize>(values: &[bool; N]) -> u16 {
         .enumerate()
         .fold(0, |mask, (i, value)| mask | (u16::from(*value) << i))
 }
-fn fighter_options(f: &FighterSample) -> u16 {
-    u16::from(f.hitstop.is_some())
-        | (u16::from(f.reaction.is_some()) << 1)
-        | (u16::from(f.shield_stun.is_some()) << 2)
-        | (u16::from(f.additional.shield.is_some()) << 3)
-        | (u16::from(f.additional.jumps.is_some()) << 4)
-        | (u16::from(f.additional.hit_status.is_some()) << 5)
-        | (u16::from(f.stocks.is_some()) << 6)
-        | (u16::from(f.additional.battle.is_some()) << 7)
-        | (u16::from(f.additional.surfaces.iter().any(Option::is_some)) << 8)
+/// Each optional field contributes both its presence bit and its byte count.
+pub(super) fn fighter_layout(f: &FighterSample) -> (u16, usize) {
+    let extra = &f.additional;
+    let surfaces = extra.surfaces.iter().flatten().count();
+    let sizes = [
+        f.hitstop.map_or(0, |_| 8),
+        f.reaction.map_or(0, |_| 4),
+        f.shield_stun.map_or(0, |_| 4),
+        extra.shield.map_or(0, |_| 8),
+        extra.jumps.map_or(0, |_| 8),
+        extra.hit_status.map_or(0, |_| 4),
+        f.stocks.map_or(0, |_| 8),
+        extra.battle.map_or(0, |b| 24 + b.capture_targets.iter().flatten().count() * 4),
+        if surfaces == 0 { 0 } else { 1 + surfaces * 24 },
+    ];
+    (bool_mask(&sizes.map(|size| size != 0)), FIGHTER_BASE_LEN + sizes.iter().sum::<usize>())
 }
-pub(super) fn fighter_len(f: &FighterSample) -> usize {
-    FIGHTER_BASE_LEN
-        + usize::from(f.hitstop.is_some()) * 8
-        + usize::from(f.reaction.is_some()) * 4
-        + usize::from(f.shield_stun.is_some()) * 4
-        + usize::from(f.additional.shield.is_some()) * 8
-        + usize::from(f.additional.jumps.is_some()) * 8
-        + usize::from(f.additional.hit_status.is_some()) * 4
-        + usize::from(f.stocks.is_some()) * 8
-        + f.additional.battle.map_or(0, |battle| {
-            24 + battle.capture_targets.iter().flatten().count() * 4
-        })
-        + if f.additional.surfaces.iter().any(Option::is_some) {
-            1 + f.additional.surfaces.iter().flatten().count() * 24
-        } else {
-            0
-        }
-}
-pub(super) fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
+
+pub(super) fn write_fighter(out: &mut Vec<u8>, f: &FighterSample, options: u16) {
     write_le!(out, f.id, f.kind, f.team, f.status, f.previous_status, f.situation, f.motion);
-    for value in [
-        f.frame,
-        f.rate,
-        f.position[0],
-        f.position[1],
-        f.facing,
-        f.velocity[0],
-        f.velocity[1],
-        f.damage,
-    ] {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    out.push(bool_mask(&[
-        f.stopped,
-        f.damage_stop,
-        f.capture,
-        f.capture_links[0],
-        f.capture_links[1],
-    ]) as u8);
+    write_le!(out, f.frame, f.rate, f.position[0], f.position[1], f.facing, f.velocity[0], f.velocity[1], f.damage);
+    out.push(bool_mask(&[f.stopped, f.damage_stop, f.capture, f.capture_links[0], f.capture_links[1]]) as u8);
     out.push(bool_mask(&f.additional.ground_contact) as u8);
-    write_le!(
-        out,
-        bool_mask(&f.additional.transitions),
-        fighter_options(f)
-    );
+    write_le!(out, bool_mask(&f.additional.transitions), options);
     write_optional(out, f.hitstop.map(u64::to_le_bytes));
     write_optional(out, f.reaction.map(f32::to_le_bytes));
     write_optional(out, f.shield_stun.map(i32::to_le_bytes));
@@ -250,15 +150,8 @@ pub(super) fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
     write_optional(out, f.additional.hit_status.map(i32::to_le_bytes));
     write_optional(out, f.stocks.map(u64::to_le_bytes));
     if let Some(battle) = f.additional.battle {
-        out.extend_from_slice(&battle.entry_id.to_le_bytes());
-        for value in [battle.position_z, battle.scale, battle.motion_end] {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.push(bool_mask(&[
-            battle.cancel_enabled,
-            battle.passable_ground,
-            battle.infliction_hit,
-        ]) as u8);
+        write_le!(out, battle.entry_id, battle.position_z, battle.scale, battle.motion_end);
+        out.push(bool_mask(&[battle.cancel_enabled, battle.passable_ground, battle.infliction_hit]) as u8);
         out.extend_from_slice(&battle.active_attacks.to_le_bytes());
         out.push(slot_mask(&battle.capture_targets) as u8);
         for target in battle.capture_targets.into_iter().flatten() {
@@ -282,9 +175,7 @@ pub(super) fn input_len(input: &InputMetadata) -> usize {
 pub(super) fn write_input(out: &mut Vec<u8>, input: &InputMetadata) {
     out.extend_from_slice(&input.controller_id.to_le_bytes());
     out.push(u8::from(input.physical.is_some()) | (u8::from(input.mapped.is_some()) << 1));
-    for state in [input.physical, input.mapped].into_iter().flatten() {
-        write_controller(out, state);
-    }
+    write_states(out, input.physical, input.mapped);
 }
 
 fn write_optional<const N: usize>(out: &mut Vec<u8>, bytes: Option<[u8; N]>) {
@@ -293,12 +184,11 @@ fn write_optional<const N: usize>(out: &mut Vec<u8>, bytes: Option<[u8; N]>) {
     }
 }
 
-pub(super) fn write_tlv(out: &mut Vec<u8>, section: wire::Section, extra: usize) {
-    write_le!(out, section.id, ((section.payload + extra) as u32));
-}
-fn write_controller(out: &mut Vec<u8>, state: ControllerState) {
-    out.extend_from_slice(&state.buttons.to_le_bytes());
-    for value in state.sticks.into_iter().chain(state.triggers) {
-        out.extend_from_slice(&value.to_le_bytes());
+fn write_states(out: &mut Vec<u8>, physical: Option<ControllerState>, mapped: Option<ControllerState>) {
+    for state in [physical, mapped].into_iter().flatten() {
+        write_le!(out, state.buttons);
+        for value in state.sticks.into_iter().chain(state.triggers) {
+            write_le!(out, value);
+        }
     }
 }

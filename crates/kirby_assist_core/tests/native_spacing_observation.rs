@@ -123,6 +123,32 @@ fn spacing_and_rule_follow_share_base_predictions_without_sharing_spacing_filter
 }
 
 #[test]
+fn follow_only_never_substitutes_a_closer_opponent_for_a_missing_target() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    let mut nearby = Box::new(Actor::new(2));
+    nearby.position = [1., 0., 0.];
+    let mut locked = Box::new(Actor::new(3));
+    locked.position = [30., 0., 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![nearby, locked]);
+    let mut roster = [None; 16];
+    roster[0] = Some(2);
+    roster[5] = Some(3);
+    STATE.lock().unwrap().session_route.ledge_roster = Some((roster, 0));
+    for follow in [Some(3), Some(4), None] {
+        let (targets, enemy) = unsafe {
+            observations::rule_targets(&frame::FrameReads::default(), own.object(), 1,
+                observations::RuleTargetQuery { follow, watch_shield_punish: false,
+                    watch_events: false, sequence_follow: true })
+        };
+        assert!(targets.iter().all(Option::is_none));
+        assert_eq!(enemy.map(|e| e.id), follow.filter(|&id| id == 3));
+    }
+    STATE.lock().unwrap().session_route.ledge_roster = None;
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
 fn missing_vulnerability_does_not_become_a_known_contact_deadline() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);

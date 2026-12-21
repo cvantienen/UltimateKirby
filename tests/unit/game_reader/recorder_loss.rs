@@ -4,13 +4,13 @@ fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
         roster_ids: [None; 16], fighters: [None; 16] }
 }
 #[test]
-fn atomic_contention_retains_update_once_and_never_crosses_generation() {
+fn contention_retains_update_once_and_never_crosses_generation() {
     let now = Instant::now();
     let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
-    service.contend(&sample(now, 1, 2), 0, 0, 1);
-    service.contend(&sample(now, 2, 9), 5, 1, 2 | 4);
+    service.contend(&sample(now, 1, 2), None);
+    service.contend(&sample(now, 2, 9), Some(Details { queries: &[query(now, 9); 5], ..Default::default() }));
     service.drain(&mut state);
     state.observe(sample(now, 1, 3), now);
     state.ended(now);
@@ -22,6 +22,24 @@ fn atomic_contention_retains_update_once_and_never_crosses_generation() {
     assert_eq!(u16::from_le_bytes(packet[53..55].try_into().unwrap()), 3);
     assert_eq!(u64::from_le_bytes(packet[75..83].try_into().unwrap()), 2);
 }
+#[test]
+fn busy_loss_slot_is_retried_once_without_blocking_other_updates() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    state.observe(sample(now, 1, 1), now);
+    service.contend(&sample(now, 1, 2), None);
+    let busy = service.losses[0].lock().unwrap();
+    service.contend(&sample(now, 1, 3), None);
+    service.drain(&mut state);
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_callbacks, 1);
+    drop(busy);
+    service.drain(&mut state);
+    service.drain(&mut state);
+    state.observe(sample(now, 1, 4), now);
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_callbacks, 2);
+}
+
 #[test]
 fn rejected_and_missing_updates_have_distinct_ranges_without_inferred_times() {
     let now = Instant::now();
@@ -44,10 +62,10 @@ fn rejected_and_missing_updates_have_distinct_ranges_without_inferred_times() {
     assert_eq!(u64::from_le_bytes(second[91..99].try_into().unwrap()), 0);
 }
 #[test]
-fn atomic_queue_exhaustion_reports_unlocated_lower_bound() {
+fn queue_exhaustion_reports_unlocated_lower_bound() {
     let now = Instant::now();
     let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
-    for update in 1..=9 { service.contend(&sample(now, 2, update), 0, 0, 1); }
+    for update in 1..=9 { service.contend(&sample(now, 2, update), None); }
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
     service.drain(&mut state);
@@ -86,11 +104,11 @@ fn reused_poll_details_are_reported_without_replacing_retained_details() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
     state.observe(sample(now, 1, 1), now);
-    enrich_state(&mut state, sample(now, 1, 1), &[query(now, 1)], &[], Default::default(), &[], Default::default());
+    enrich_state(&mut state, sample(now, 1, 1), Details { queries: &[query(now, 1)], ..Default::default() });
     let retained = state.buffer.as_ref().unwrap().bytes().to_vec();
-    enrich_state(&mut state, sample(now, 1, 1), &[], &[], Default::default(), &[], Default::default());
+    enrich_state(&mut state, sample(now, 1, 1), Details::default());
     assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_callbacks, 0);
-    enrich_state(&mut state, sample(now, 1, 1), &[query(now, 1)], &[], Default::default(), &[geometry(now, 1)], Default::default());
+    enrich_state(&mut state, sample(now, 1, 1), Details { queries: &[query(now, 1)], geometry: &[geometry(now, 1)], ..Default::default() });
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.metrics().omitted_callbacks, 1);
     assert_eq!(buffer.metrics().omitted_queries, 1);
@@ -109,8 +127,10 @@ fn rejected_geometry_reports_count_time_and_coverage_without_wrong_update() {
     state.observe(sample(now, 1, 1), now);
     let mut detail = geometry(now, 2);
     detail.availability = 0;
-    enrich_state(&mut state, sample(now, 1, 1), &[], &[], Default::default(), &[detail],
-        super::super::recording::GeometryCoverage { dropped: 3, unavailable: 2, deduplicated: 0 });
+    enrich_state(&mut state, sample(now, 1, 1), Details {
+        geometry: &[detail], geometry_coverage: GeometryCoverage { dropped: 3, unavailable: 2, deduplicated: 0 },
+        ..Default::default()
+    });
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.bytes()[121] & 8, 8);
     let packet = &buffer.bytes()[super::super::recording::HEADER_LEN..];
@@ -128,8 +148,10 @@ fn retained_geometry_reports_dropped_and_unavailable_details() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
     state.observe(sample(now, 1, 1), now);
-    enrich_state(&mut state, sample(now, 1, 1), &[], &[], Default::default(), &[geometry(now, 1)],
-        super::super::recording::GeometryCoverage { dropped: 2, unavailable: 1, deduplicated: 0 });
+    enrich_state(&mut state, sample(now, 1, 1), Details {
+        geometry: &[geometry(now, 1)], geometry_coverage: GeometryCoverage { dropped: 2, unavailable: 1, deduplicated: 0 },
+        ..Default::default()
+    });
     let buffer = state.buffer.as_ref().unwrap();
     assert!(buffer.details_attached(1, 1));
     let reasons = (1 << (LossReason::QueueOverflow as u8 - 1)) | (1 << (LossReason::Invalid as u8 - 1));
@@ -159,8 +181,11 @@ fn contended_geometry_preserves_detail_and_overflow_counts() {
     let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
-    service.contend_details(&sample(now, 1, 1), 0, 0, Default::default(), 2,
-        super::super::recording::GeometryCoverage { dropped: 3, unavailable: 1, deduplicated: 0 });
+    service.contend(&sample(now, 1, 1), Some(Details {
+        geometry: &[geometry(now, 1); 2],
+        geometry_coverage: GeometryCoverage { dropped: 3, unavailable: 1, deduplicated: 0 },
+        ..Default::default()
+    }));
     service.drain(&mut state);
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.bytes()[121] & 8, 8);
@@ -173,12 +198,13 @@ fn contended_end_discards_old_packets_and_losses_before_new_match() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
     state.observe(sample(now, 1, 1), now);
-    let mut packets = LOCAL_PACKETS.lock().unwrap();
+    let queue = Arc::clone(&state.queue);
+    let mut packets = queue.packets.lock().unwrap();
     packets.push(super::LocalPacket { fence: (1, 1),
         observation: super::super::recording::ControllerObservation {
             detached: false, mapped_captured: None, index: 0, object: 1, update: 1,
             captured: now, current: false, physical: None, mapped: None } });
-    PACKET_CONTENTION.store(3, Ordering::Relaxed);
+    queue.contention.store(3, Ordering::Relaxed);
     state.ended(now);
     assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_controllers, 3);
     assert_eq!(state.buffer.as_ref().unwrap().bytes()[13] & 64, 64);
@@ -186,10 +212,26 @@ fn contended_end_discards_old_packets_and_losses_before_new_match() {
     let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
     state.complete(buffer, Ok(()));
     state.observe(sample(now, 2, 1), now);
-    enrich_state(&mut state, sample(now, 2, 1), &[], &[], Default::default(), &[], Default::default());
+    enrich_state(&mut state, sample(now, 2, 1), Details::default());
     assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_controllers, 0);
-    assert!(LOCAL_PACKETS.lock().unwrap().drain(None, now).0.iter().all(Option::is_none));
-    assert_eq!(PACKET_CONTENTION.load(Ordering::Relaxed), 0);
+    assert!(queue.packets.lock().unwrap().drain(None, now).0.iter().all(Option::is_none));
+    assert_eq!(queue.contention.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn ending_a_different_recorder_cannot_steal_mapper_losses() {
+    let now = Instant::now();
+    let make = || State::new(Recording::new(4096).unwrap(), now);
+    let service = Service::new(make());
+    let mut other = make();
+    other.observe(sample(now, 1, 1), now);
+    let _busy = service.queue.packets.lock().unwrap();
+    service.queue.contention.store(3, Ordering::Relaxed);
+    other.ended(now);
+    let buffer = other.buffer.as_ref().unwrap();
+    assert_eq!(buffer.metrics().omitted_controllers, 0);
+    assert_eq!(buffer.bytes()[15], 0);
+    assert_eq!(service.state.lock().unwrap().queue.take_drops(), 3);
 }
 
 #[test]
@@ -424,6 +466,66 @@ fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
 }
 
 #[test]
+fn idle_closes_the_match_and_drains_packets_before_the_save_grace() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.phase(false, now);
+    assert!(!state.pending());
+    assert!(state.take_job(now + SAVE_GRACE, false).is_none());
+
+    state.phase(true, now);
+    state.observe(sample(now, 1, 1), now);
+    state.capture_error = Some("prior warning");
+    state.queue.try_packets().unwrap().push(LocalPacket {
+        fence: (1, 0),
+        observation: ControllerObservation {
+            index: 0, captured: now, object: 1, update: 1, detached: true,
+            current: false, mapped_captured: None, physical: None, mapped: None,
+        },
+    });
+    state.phase(false, now);
+    assert!(!state.buffer.as_ref().unwrap().is_active());
+    assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_controllers, 1);
+    assert!(state.pending() && state.capture_error.is_none() && state.generation.is_none());
+    let (packets, dropped) = state.queue.try_packets().unwrap().drain(Some((2, 0)), now);
+    assert!(packets.iter().all(Option::is_none));
+    assert_eq!(dropped, 0);
+    assert!(state.take_job(now, false).is_none());
+    assert!(state.take_job(now + SAVE_GRACE, true).is_none());
+    state.phase(false, now + SAVE_GRACE);
+    assert!(state.take_job(now + SAVE_GRACE, false).is_some());
+}
+
+#[test]
+fn streaming_hands_off_only_one_sealed_chunk_and_preserves_the_active_match() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    state.spare = Some(Recording::new(512).unwrap());
+    state.observe(sample(now, 7, 1), now);
+    state.rotate_chunk(&sample(now, 7, 2), true);
+    assert!(state.queued.is_none(), "below the rotation threshold");
+    for update in 2..=4 { state.observe(sample(now, 7, update), now); }
+    state.rotate_chunk(&sample(now, 8, 5), true);
+    assert!(state.queued.is_none(), "generation changed");
+
+    let bytes = state.buffer.as_ref().unwrap().bytes().len();
+    state.rotate_chunk(&sample(now, 7, 5), true);
+    state.rotate_chunk(&sample(now, 7, 6), true);
+    assert_eq!(state.last_observed_update, Some(4));
+    assert_eq!(state.last_capture, Some(now));
+    assert!(state.spare.is_none());
+    assert!(state.take_ready_job(now, true, false).is_none());
+    let sealed = state.take_ready_job(now, true, true).unwrap();
+    assert_eq!(sealed.finish_reason(), Some(EndReason::Interrupted));
+    assert_eq!(sealed.generation(), Some(7));
+    assert_eq!(sealed.bytes().len(), bytes);
+    assert_eq!(state.writing_quality.unwrap().generation, 7);
+    assert_eq!(state.buffer.as_ref().unwrap().generation(), Some(7));
+    assert!(state.buffer.as_ref().unwrap().is_active());
+    assert!(state.take_ready_job(now, true, true).is_none());
+}
+
+#[test]
 fn rotation_preserves_missing_updates_across_chunks() {
     let now = Instant::now();
     let first = now - Duration::from_millis(5);
@@ -469,8 +571,7 @@ fn unavailable_kind_seven_geometry_retains_the_detail_batch() {
         let mut unavailable = geometry(now, 1);
         unavailable.kind = 7;
         unavailable.availability = availability;
-        enrich_state(&mut state, sample(now, 1, 1), &[query(now, 1)], &[],
-            Default::default(), &[unavailable], Default::default());
+        enrich_state(&mut state, sample(now, 1, 1), Details { queries: &[query(now, 1)], geometry: &[unavailable], ..Default::default() });
         let buffer = state.buffer.as_ref().unwrap();
         assert!(buffer.details_attached(1, 1));
         assert_eq!(buffer.metrics().omitted_queries, 0);

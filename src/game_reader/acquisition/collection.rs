@@ -209,11 +209,8 @@ pub(super) unsafe fn collect_spacing(
     let ground_ready = available
         && pose.situation == situation::GROUND
         && !matches!(pose.status, status::JUMP_SQUAT | status::GUARD_ON..=status::GUARD_DAMAGE)
-        && (matches!(
-            pose.status,
-            status::WAIT | status::WALK | status::WALK_BRAKE | status::TURN | status::SQUAT
-                ..=status::SQUAT_RV
-        ) || game::cancel_enabled(capture.object));
+        && (turbo_movement_allowed(pose.status, pose.situation, pose.stopped)
+            || game::cancel_enabled(capture.object));
     let air_ready = available && airborne && (air_movement || game::cancel_enabled(capture.object));
     let ground_transition = |term| ground_ready && game::transition_enabled(capture.object, term);
     let mut context = GameplayContext {
@@ -266,12 +263,15 @@ pub(super) unsafe fn collect_spacing(
     let target = ranked.map(|(enemy, _)| enemy);
     if context.can_control && context.situation == situation::GROUND {
         context.spacing_reach = ranked.map(|(_, reach)| reach);
-        let short = target
-            .and_then(|enemy| auto_spacing::walk_adjustment(spacing_config, context, enemy))
-            .is_some_and(|(_, short)| short);
-        context.walk_stick =
-            capture.reads.walk_limits(capture.object).map(|(min, max)| if short { min } else { max });
+        let adjustment = target.and_then(|enemy| auto_spacing::walk_adjustment(spacing_config, context, enemy));
+        let short = adjustment.is_some_and(|(_, short)| short);
+        context.walk_stick = capture.reads.walk_limits(capture.object)
+            .map(|(min, max)| if short { min } else { max });
         context.safe_ground = capture.reads.ground_support(capture.object, position, context.velocity[0]);
+        if let (Some(enemy), Some((direction, false))) = (target, adjustment) {
+            context.retreat_stick = auto_spacing::fast_retreat(context, enemy, direction)
+                .filter(|_| observations::supported_path(capture.object, position, direction, 16.));
+        }
     }
     Some((spacing_config, context, target))
 }

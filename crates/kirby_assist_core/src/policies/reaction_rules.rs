@@ -141,6 +141,52 @@ pub use scope::{
     automatic_start_status, automatic_target_available, automatic_up_b_receipt_status,
     automatic_up_b_status, AutomaticObservationScope,
 };
+/// Reactions and defensive follow-ups expose the same timeline and receipt
+/// state. Admission, cancellation and any pending grab stay with each mode.
+macro_rules! playback_accessors {
+    ($direct:ident) => {
+        pub fn target(&self) -> Option<u32> {
+            self.target
+        }
+        pub fn needs_ground(&self) -> bool {
+            self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
+        }
+        pub fn attack_hold(&self) -> bool {
+            self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
+        }
+        pub fn right_stick(&self) -> Option<[f32; 2]> {
+            self.plan.as_ref().map(InputTimeline::right_stick)
+        }
+        pub fn walking(&self) -> bool {
+            self.plan.as_ref().is_some_and(InputTimeline::walking)
+        }
+        pub fn $direct(&self) -> bool {
+            self.up_b.armed() && self.plan.is_some()
+        }
+        pub fn up_b_delivery_started(&self) -> bool {
+            self.$direct() && self.up_b.started()
+        }
+        pub fn up_b_receipt_pending(&self) -> bool {
+            self.$direct() && self.up_b.receipt_pending()
+        }
+        pub fn awaiting_up_b(&self) -> bool {
+            self.$direct() && self.up_b.awaiting()
+        }
+        pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
+            self.acknowledge_up_special(tick, target, false);
+        }
+        pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
+            self.acknowledge_up_special(tick, target, true);
+        }
+        pub(crate) fn acknowledge_up_special(&mut self, tick: i64, target: u32, delivered: bool) {
+            if self.$direct() && self.target == Some(target) {
+                self.up_b.acknowledge(tick, delivered);
+            }
+        }
+    };
+}
+pub(crate) use playback_accessors;
+
 /// An automatic reaction tape: gaps inside delivered holds are safe, but missed
 /// boundaries abort without replaying or retiming authored inputs.
 pub(crate) fn automatic_plan(mut sequence: Sequence, enemy: Opponent) -> InputTimeline {
@@ -212,6 +258,11 @@ pub(crate) type Tracks =
     [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 
 impl Track {
+    pub fn observe(history: &Tracks, id: u32, status: i32, motion: u64, frame: f32, rate: f32) -> Self {
+        let used = history.iter().flatten().any(|p| p.used && p.matches(id, status, motion, frame));
+        Self { id, status, motion, frame, rate, used }
+    }
+
     pub fn matches(&self, id: u32, status: i32, motion: u64, frame: f32) -> bool {
         crate::shared::timing::same_motion_event(
             (self.id, self.status, self.motion, self.frame),
@@ -496,10 +547,7 @@ impl Runtime {
 
     pub fn acknowledge_up_special(&mut self, tick: i64, target: u32, delivered: bool) {
         if let Some(engine) = self.engine.as_mut() {
-            engine.attempted_up_special(tick, target);
-            if delivered {
-                engine.mapped_up_special(tick, target);
-            }
+            engine.acknowledge_up_special(tick, target, delivered);
         }
     }
 }
@@ -581,52 +629,18 @@ impl Engine {
             self.acquisition = None;
         }
     }
-    pub fn target(&self) -> Option<u32> {
-        self.target
-    }
-    /// Checks whether an input owner has committed the action.
+    playback_accessors!(direct_up_b);
+
     pub fn committed(&self) -> bool {
         self.plan.is_some()
     }
-    pub fn direct_up_b(&self) -> bool {
-        self.up_b.armed() && self.plan.is_some()
-    }
-    pub fn up_b_delivery_started(&self) -> bool {
-        self.direct_up_b() && self.up_b.started()
-    }
-    pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
-        if self.direct_up_b() && self.target == Some(target) {
-            self.up_b.attempted(tick);
-        }
-    }
-    pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
-        if self.direct_up_b() && self.target == Some(target) {
-            self.up_b.mapped(tick);
-        }
-    }
-    pub fn up_b_receipt_pending(&self) -> bool {
-        self.direct_up_b() && self.up_b.receipt_pending()
-    }
-    pub fn awaiting_up_b(&self) -> bool {
-        self.direct_up_b() && self.up_b.awaiting()
-    }
+
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.direct_up_b() {
             self.up_b.tick(tick);
         }
     }
-    pub fn needs_ground(&self) -> bool {
-        self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
-    }
-    pub fn right_stick(&self) -> Option<[f32; 2]> {
-        self.plan.as_ref().map(InputTimeline::right_stick)
-    }
-    pub fn walking(&self) -> bool {
-        self.plan.as_ref().is_some_and(InputTimeline::walking)
-    }
-    pub fn attack_hold(&self) -> bool {
-        self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
-    }
+
     pub fn cancel(&mut self) {
         self.plan = None;
         self.target = None;
@@ -651,15 +665,7 @@ impl Engine {
         self.tracks = std::array::from_fn(|i| {
             // History has spare slots for actors missing from this bounded scan.
             let t = targets.get(i).copied().flatten().filter(|t| tracked(t) && valid_event(t))?;
-            let prev = old.iter().flatten().find(|p| p.continues(&t));
-            Some(Track {
-                id: t.id,
-                status: t.status,
-                motion: t.motion,
-                frame: t.frame,
-                rate: t.rate,
-                used: prev.is_some_and(|p| p.used),
-            })
+            Some(Track::observe(&old, t.id, t.status, t.motion, t.frame, t.rate))
         });
         retain_missing(
             &mut self.tracks,

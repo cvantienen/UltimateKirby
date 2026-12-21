@@ -129,7 +129,7 @@ impl MenuSelection {
         let mut index = rows.iter().position(|r| *r == self.row).unwrap_or(0);
         for _ in 0..rows.len() {
             index = cycle(index, rows.len(), forward);
-            if self.row_visible(rows[index]) {
+            if !self.tuning_page && self.row_available(rows[index]) {
                 self.row = rows[index];
                 break;
             }
@@ -206,18 +206,20 @@ impl MenuSelection {
         };
         if self.tuning_page {
             self.tuning_row = self.tuning_visible_index(self.page_tuning_row);
-        } else if let Some(row) =
-            self.display_rows().iter().copied().find(|row| self.row_visible(*row))
-        {
-            self.row = row;
-        }
-        if let Some(row) = self.page_rows[self.training_category as usize] {
-            if self.row_visible(row) {
-                self.row = row;
-            }
+        } else {
+            let saved = self.page_rows[self.training_category as usize];
+            self.row = saved.filter(|&row| self.row_visible(row))
+                .or_else(|| self.visible_rows().next())
+                .unwrap_or(self.row);
         }
         self.content_changed();
     }
+    /// These rows already belong to the current page, so avoid a membership scan per row.
+    pub fn visible_rows(&self) -> impl Iterator<Item = MenuRow> + '_ {
+        self.display_rows().iter().copied()
+            .filter(|&row| !self.tuning_page && self.row_available(row))
+    }
+
     /// Checks whether the row is visible in the current viewport.
     pub fn row_visible(&self, row: MenuRow) -> bool {
         !self.tuning_page && self.display_rows().contains(&row) && self.row_available(row)

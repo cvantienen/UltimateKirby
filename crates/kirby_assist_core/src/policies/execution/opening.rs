@@ -198,15 +198,6 @@ impl Contact {
             setup += match *action {
                 Action::Wait(frames) | Action::Drift { frames, .. } => f32::from(frames),
                 Action::Chase { frames, .. } | Action::Approach { frames, .. } => f32::from(frames),
-                Action::Walk { .. }
-                | Action::Run { .. }
-                | Action::Face(_)
-                | Action::LedgePosition { .. } => {
-                    return Self {
-                        setup,
-                        ..Self::default()
-                    }
-                }
                 Action::Empty | Action::EndFacing | Action::Range(_) => 0.,
                 _ => {
                     return Self {
@@ -223,15 +214,10 @@ impl Contact {
     }
 
     pub(crate) fn offensive(sequence: &Sequence) -> bool {
-        sequence.actions().iter().any(|action| match action {
-            Action::Input { buttons, .. }
-            | Action::OpponentInput { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0,
-            Action::Controller {
-                buttons, cstick, ..
-            } => buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0 || *cstick != [0.; 2],
-            Action::CStick { .. } => true,
-            _ => false,
+        sequence.actions().iter().any(|action| {
+            matches!(action, Action::CStick { .. }) || action.literal_input().is_some_and(|(buttons, _, right, _)| {
+                buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0 || right != [0.; 2]
+            })
         })
     }
 
@@ -243,7 +229,15 @@ impl Contact {
             .min_by(f32::total_cmp)
     }
 
-    fn ground_moves(axis: [f32; 2]) -> (&'static str, &'static str) {
+    pub(crate) fn aerial_move(axis: [f32; 2], facing: f32) -> &'static str {
+        if axis == [0.; 2] { "Neutral Air" }
+        else if axis[1] > 0. { "Up Air" }
+        else if axis[1] < 0. { "Down Air" }
+        else if axis[0] * facing < 0. { "Back Air" }
+        else { "Forward Air" }
+    }
+
+    pub(crate) fn ground_moves(axis: [f32; 2]) -> (&'static str, &'static str) {
         if axis[1] > 0. {
             ("Up Tilt", "Up Smash")
         } else if axis[1] < 0. {
@@ -279,17 +273,7 @@ impl Contact {
                 return None;
             }
             if airborne {
-                return named(if axis == [0.; 2] {
-                    "Neutral Air"
-                } else if axis[1] > 0. {
-                    "Up Air"
-                } else if axis[1] < 0. {
-                    "Down Air"
-                } else if axis[0] * facing < 0. {
-                    "Back Air"
-                } else {
-                    "Forward Air"
-                });
+                return named(Self::aerial_move(axis, facing));
             }
             if axis == [0.; 2] {
                 return named("Jab 1");

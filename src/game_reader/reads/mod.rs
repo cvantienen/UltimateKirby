@@ -82,9 +82,7 @@ pub(super) use opponents::{
     combat_targets, grab_targets, nearest_ledge_opponent, posture_opponent, rule_targets,
     spacing_opponent_ranked, tracked_ledge_clock, RuleTargetQuery,
 };
-pub(super) use stage::ground_support;
-#[cfg(test)]
-pub(super) use stage::supported_path;
+pub(super) use stage::{ground_support, supported_path};
 pub(super) use threats::incoming_fighter_assessment;
 #[cfg(test)]
 pub(super) use threats::incoming_fighter_attack;
