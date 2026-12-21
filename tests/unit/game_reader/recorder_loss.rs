@@ -79,14 +79,14 @@ fn queue_exhaustion_reports_unlocated_lower_bound() {
 #[test]
 fn configured_budget_is_the_reserved_payload_limit() {
     for mib in [1, 18, 24] {
-        let (buffer, spare) = configured_buffers(mib).unwrap();
+        let (buffer, spares) = configured_buffers(mib, true).unwrap();
         let bytes = mib as usize * 1024 * 1024;
-        assert_eq!(buffer.payload_limit() + spare.payload_limit(), bytes);
+        assert_eq!(buffer.payload_limit() + spares.iter().map(Recording::payload_limit).sum::<usize>(), bytes);
         assert!(buffer.allocated_capacity() >= buffer.payload_limit());
         assert!(buffer.allocated_capacity() <= buffer.payload_limit() + 4096);
     }
-    assert!(configured_buffers(0).is_err());
-    assert!(configured_buffers(25).is_err());
+    assert!(configured_buffers(0, true).is_err());
+    assert!(configured_buffers(25, true).is_err());
 }
 
 fn query(now: Instant, update: u64) -> super::super::recording::QueryObservation {
@@ -319,7 +319,7 @@ fn identity_only_fighters_count_as_incomplete_only_during_combat() {
 fn full_recording_stops_capture_and_waits_for_match_end_before_saving() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(512).unwrap(), now);
-    state.spare = Some(Recording::new(512).unwrap());
+    state.spares.push(Recording::new(512).unwrap());
     let mut update = 1;
     loop {
         let observation = sample(now, 7, update);
@@ -334,7 +334,7 @@ fn full_recording_stops_capture_and_waits_for_match_end_before_saving() {
     let header = super::super::recording::HEADER_LEN;
     assert_eq!(&state.buffer.as_ref().unwrap().as_bytes()[header..], &bytes[header..]);
     assert_eq!(state.buffer.as_ref().unwrap().metrics().records, 6);
-    assert!(state.queued.is_none());
+    assert!(state.queued.is_empty());
     assert!(state.take_job(now + Duration::from_secs(1), false).is_none());
     state.ended(now);
     assert!(state.take_job(now + SAVE_GRACE, true).is_none());
@@ -347,7 +347,7 @@ fn full_recording_stops_capture_and_waits_for_match_end_before_saving() {
 fn failed_save_retry_cannot_run_during_the_next_match() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
-    state.spare = Some(Recording::new(4096).unwrap());
+    state.spares.push(Recording::new(4096).unwrap());
     state.observe(sample(now, 1, 1), now);
     state.ended(now);
     let first = state.take_job(now + SAVE_GRACE, false).unwrap();
@@ -360,6 +360,96 @@ fn failed_save_retry_cannot_run_during_the_next_match() {
     assert!(state.take_job(later, true).is_none());
     let retry = state.take_job(later, false).unwrap();
     assert_eq!(retry.as_bytes(), bytes);
+}
+
+#[test]
+fn delayed_exit_rejects_late_polls_and_other_generations() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.observe(sample(now, 7, 1), now);
+    state.buffer.as_mut().unwrap().attach_observations(7, 1, &[], &[], Coverage::default()).unwrap();
+    for (generation, physical_ms, mapped_ms) in [(7, 250, 250), (7, 251, 251), (7, 240, 251), (8, 10, 11)] {
+        let observation = ControllerObservation {
+            index: 0, detached: true, object: 0, update: 0, current: false,
+            captured: now + Duration::from_millis(physical_ms),
+            mapped_captured: Some(now + Duration::from_millis(mapped_ms)),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+        };
+        state.queue.try_packets().unwrap().push(LocalPacket { fence: (generation, 0), observation });
+    }
+    state.phase(false, now + Duration::from_secs(2));
+    let buffer = state.buffer.as_ref().unwrap();
+    assert_eq!(buffer.metrics().omitted_controllers, 3);
+    assert_eq!(buffer.captured_duration(), Duration::from_millis(250));
+}
+
+#[test]
+fn slow_mapper_polls_and_final_detached_inputs_survive_the_binary_round_trip() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let now = Instant::now();
+    let origin = now - Duration::from_millis(100);
+    let mut state = State::new(Recording::new(8192).unwrap(), now);
+    let mut observation = sample(now, 7, 1);
+    state.buffer.as_mut().unwrap().begin_at(7, origin).unwrap();
+    state.generation = Some(7);
+    state.quality = Some(MatchQuality { generation: 7, ..Default::default() });
+    state.observe(observation, now);
+    state.record_tick(None);
+    let buffer = state.buffer.as_mut().unwrap();
+    buffer.record_raw_tick(0);
+    let packet = |index, ms| ControllerObservation {
+        index, detached: true, captured: origin + Duration::from_millis(ms),
+        mapped_captured: Some(origin + Duration::from_millis(ms + 1)),
+        physical: Some(Default::default()), mapped: Some(Default::default()),
+        current: false, object: 0, update: 0,
+    };
+    // These timestamps predate the callback by 53 and 62 ms. They are
+    // historical controller readings and cannot authorize a fighter action.
+    let slow = [packet(0, 38), packet(1, 47)];
+    buffer.attach_observations(7, 1, &[], &slow, Coverage { scope: 2, ..Default::default() }).unwrap();
+    assert!(!buffer.accepts_local_packet(&slow[0], now + Duration::from_millis(250)));
+    observation.update = 2;
+    observation.captured = Instant::now();
+    state.observe(observation, observation.captured);
+    state.record_tick(Some(1));
+    let buffer = state.buffer.as_mut().unwrap();
+    buffer.attach_observations(7, 2, &[], &[], Coverage::default()).unwrap();
+    for index in [0, 1] {
+        let captured = Instant::now();
+        let observation = ControllerObservation {
+            captured, mapped_captured: Some(captured), ..packet(index, 0)
+        };
+        state.queue.try_packets().unwrap().push(LocalPacket { fence: (7, 0), observation });
+    }
+    // Training may not signal the end until after the final mapper poll ages out.
+    state.ended(Instant::now() + Duration::from_secs(2));
+    let quality = state.match_quality().unwrap();
+    assert_eq!(quality.metrics.omitted_controllers, 0);
+    let buffer = state.buffer.as_mut().unwrap();
+    seal_quality(buffer, quality);
+    let decoder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/workbench_app");
+    let mut child = Command::new("python3").args(["-B", "-c", r#"
+import sys
+sys.path.insert(0,sys.argv[1])
+from workbench_battle import decode
+result = decode(sys.stdin.buffer.read())
+first, last = result['records']
+assert [(r['global_counter'], r['counter_source']) for r in (first,last)] == [(0,'raw'),(1,'validated')]
+q = result['summary']['quality']
+assert q['raw_counter_records'] == '1' and q['missing_counter_records'] == '0'
+assert q['fallback_records'] == '1' and q['observation_coverage_complete'] == 'false'
+assert result['summary']['coverage']['controller_observations'] == 4
+for row in (first,last):
+    assert [c['index'] for c in row['controllers']] == [0,1]
+    assert row['capture_coverage']['scope'] & 2
+    assert all(c['update'] is None and not c['verified_current'] for c in row['controllers'])
+assert first['controllers'][0]['time_us'] == '38000'
+assert first['controllers'][1]['mapped_time_us'] == '48000'
+"#]).arg(decoder).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
 #[test]
@@ -413,14 +503,14 @@ fn counter_index_keeps_fallback_gaps_and_resets_with_buffer() {
 fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
-    state.spare = Some(Recording::new(4096).unwrap());
+    state.spares.push(Recording::new(4096).unwrap());
     // Wrap, lose the counter, then reset it backwards and resume normally.
     let ticks = [Some(u32::MAX), Some(2), None, Some(100), Some(1), Some(2)];
     for (i, tick) in ticks.into_iter().enumerate() {
         state.observe(sample(now, 1, i as u64 + 1), now);
         state.record_tick(tick);
     }
-    assert!(state.queued.is_none());
+    assert!(state.queued.is_empty());
     let last = state.buffer.as_ref().unwrap();
     assert_eq!(tick_values(last.as_bytes()), ticks);
     assert_eq!(state.match_quality().unwrap().skipped_ticks, 2);
@@ -432,7 +522,7 @@ fn counter_gap_is_charged_once_and_fallback_breaks_continuity() {
 fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(4096).unwrap(), now);
-    state.spare = Some(Recording::new(4096).unwrap());
+    state.spares.push(Recording::new(4096).unwrap());
     for generation in 1..=2 {
         state.phase(true, now);
         let first = sample(now, generation, 1);
@@ -462,7 +552,7 @@ fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
     }
     assert_eq!(state.status().saved, 2);
     assert!(!state.status().pending);
-    assert!(state.spare.is_some());
+    assert!(!state.spares.is_empty());
 }
 
 #[test]
@@ -500,23 +590,26 @@ fn idle_closes_the_match_and_drains_packets_before_the_save_grace() {
 fn streaming_hands_off_only_one_sealed_chunk_and_preserves_the_active_match() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(512).unwrap(), now);
-    state.spare = Some(Recording::new(512).unwrap());
+    state.spares.push(Recording::new(512).unwrap());
     state.observe(sample(now, 7, 1), now);
-    state.rotate_chunk(&sample(now, 7, 2), true);
-    assert!(state.queued.is_none(), "below the rotation threshold");
+    state.rotate_chunk(&sample(now, 7, 2), &[], true);
+    assert!(state.queued.is_empty(), "below the rotation threshold");
     for update in 2..=4 { state.observe(sample(now, 7, update), now); }
-    state.rotate_chunk(&sample(now, 8, 5), true);
-    assert!(state.queued.is_none(), "generation changed");
+    state.rotate_chunk(&sample(now, 8, 5), &[], true);
+    assert!(state.queued.is_empty(), "generation changed");
 
     let bytes = state.buffer.as_ref().unwrap().as_bytes().len();
-    state.rotate_chunk(&sample(now, 7, 5), true);
-    state.rotate_chunk(&sample(now, 7, 6), true);
+    state.rotate_chunk(&sample(now, 7, 5), &[], true);
+    state.rotate_chunk(&sample(now, 7, 6), &[], true);
     assert_eq!(state.last_observed_update, Some(4));
     assert_eq!(state.last_capture, Some(now));
-    assert!(state.spare.is_none());
+    assert!(state.spares.is_empty());
     assert!(state.take_ready_job(now, true, false).is_none());
     let sealed = state.take_ready_job(now, true, true).unwrap();
-    assert_eq!(sealed.finish_reason(), Some(EndReason::Interrupted));
+    assert_eq!(sealed.finish_reason(), Some(EndReason::Continued));
+    assert_eq!(sealed.as_bytes()[14], 6);
+    assert_eq!(state.writing_quality.unwrap().chunk_index, 0);
+    assert_eq!(state.match_quality().unwrap().chunk_index, 1);
     assert_eq!(sealed.generation(), Some(7));
     assert_eq!(sealed.as_bytes().len(), bytes);
     assert_eq!(state.writing_quality.unwrap().generation, 7);
@@ -526,16 +619,274 @@ fn streaming_hands_off_only_one_sealed_chunk_and_preserves_the_active_match() {
 }
 
 #[test]
+fn rotation_rejects_replayed_and_invalid_updates_before_sealing() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    state.spares.push(Recording::new(512).unwrap());
+    for update in 1..=4 { state.observe(sample(now, 1, update), now); }
+    let mut invalid = sample(now, 1, 5);
+    invalid.roster_ids[0] = Some(1);
+    invalid.fighters[0] = Some(super::super::sampling::FighterSample::identity_only(2, 0, 0));
+    for frame in [sample(now, 1, 4), sample(now, 1, 3), invalid] {
+        state.observe_objects(frame, now, &[], 0, true, true);
+        assert!(state.queued.is_empty());
+    }
+    state.observe_objects(sample(now, 1, 6), now, &[], 0, true, true);
+    assert_eq!(state.queued.len(), 1);
+    assert_eq!(state.match_quality().unwrap().metrics.records, 1);
+    let full = state.status().quality.unwrap();
+    assert_eq!(full.metrics.records, 5);
+    assert_eq!(full.duplicate_updates, 1);
+    assert_eq!(full.out_of_order, 1);
+    assert_eq!(full.metrics.omitted_callbacks, 3);
+}
+
+#[test]
+fn final_poll_survives_contended_enrichment_and_delayed_idle() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    let frame = sample(now, 7, 1);
+    state.observe(frame, now);
+    service.contend(&frame, Some(Details { queries: &[query(now, 1)], ..Default::default() }));
+    service.drain(&mut state);
+    let observation = ControllerObservation {
+        index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
+        physical: Some(Default::default()), mapped: Some(Default::default()),
+        detached: true, current: false,
+    };
+    state.queue.try_packets().unwrap().push(LocalPacket { fence: (7, 0), observation });
+    state.ended(now + Duration::from_secs(2));
+    let buffer = state.take_job(now + Duration::from_secs(3), false).unwrap();
+    assert_eq!(buffer.metrics().omitted_controllers, 0);
+    assert_eq!(buffer.metrics().omitted_queries, 1);
+    assert!(buffer.details_attached(7, 1));
+    assert_eq!(buffer.as_bytes()[13] & 1, 1);
+}
+
+#[test]
+fn streaming_pressure_keeps_the_controller_timeline_and_reports_skipped_details() {
+    let mut state = State::new(Recording::new(1280).unwrap(), Instant::now());
+    for update in 1..=3 {
+        let now = Instant::now();
+        let mut frame = sample(now, 7, update);
+        frame.roster_ids[0] = Some(1);
+        frame.fighters[0] = Some(super::super::sampling::FighterSample::identity_only(1, 0, 0));
+        state.observe_objects(frame, now, &[], 0, true, true);
+        state.record_tick(Some(update as u32));
+        let poll = ControllerObservation {
+            index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+            detached: true, current: false,
+        };
+        let details = Details {
+            controllers: &[poll], queries: &[query(now, update); 32],
+            geometry: &[geometry(now, update); 5],
+            coverage: Coverage { scope: 3, ..Default::default() }, ..Default::default()
+        };
+        let buffer = state.buffer.as_mut().unwrap();
+        assert!(matches!(buffer.attach_batch_with_policy(7, update, details, true),
+            Ok(AppendOutcome::Recorded)));
+    }
+    state.spares.push(Recording::new(1280).unwrap());
+    let now = Instant::now();
+    state.observe_objects(sample(now, 7, 4), now, &[], 0, true, true);
+    let part = state.take_ready_job(now, true, true).unwrap();
+    assert!(part.as_bytes().len() <= 1280);
+    assert_eq!(part.metrics().dropped_on_full, 3);
+    assert_eq!(part.metrics().omitted_callbacks, 0);
+    assert_eq!(part.metrics().omitted_controllers, 0);
+    assert_eq!(part.metrics().omitted_queries, 96);
+    assert_eq!(state.status().records, 4);
+    assert_eq!(state.status().quality.unwrap().metrics.dropped_on_full, 3);
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("python3").args(["-B", "-c", r#"
+import sys
+from workbench_battle import decode
+data = decode(sys.stdin.buffer.read())
+assert [r['global_counter'] for r in data['records']] == [1, 2, 3]
+assert all(len(r['controllers']) == len(r['fighters']) == 1 for r in data['records'])
+coverage = data['summary']['coverage']
+assert coverage['query_dropped'] == 96 and coverage['geometry_dropped'] == 15
+assert data['summary']['quality']['observation_coverage_complete'] == 'false'
+"#]).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
+        .stdin(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(part.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn streamed_duel_saves_and_decodes_every_update_beyond_the_ram_budget() {
+    use super::super::sampling::FighterSample;
+    let now = Instant::now();
+    let (buffer, spares) = configured_buffers(1, true).unwrap();
+    let mut state = State::new(buffer, now);
+    state.spares = spares;
+    let dir = std::env::temp_dir().join(format!("kirby-stream-{}-{}",
+        std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+    fs::create_dir(&dir).unwrap();
+    let mut total = 0;
+    let mut publish = |state: &mut State, part: Recording| {
+        let q = state.writing_quality.unwrap();
+        let name = save_files(dir.to_str().unwrap(), part.as_bytes(), Some(q),
+            &mut Vec::new(), || false, Duration::from_secs(1)).ok().unwrap();
+        assert!(name.contains(&format!("_match-7_stage-3_part-{:04}_", q.chunk_index + 1)));
+        let bytes = fs::read(dir.join(name.as_ref())).unwrap();
+        assert_eq!(bytes.len(), q.used_bytes);
+        assert!(bytes.len() <= 512 * 1024);
+        assert!(bytes == part.as_bytes());
+        total += bytes.len();
+        state.complete(part, Ok(()));
+    };
+    for update in 1..=120 {
+        let now = Instant::now();
+        let mut frame = sample(now, 7, update);
+        frame.stage_id = Some(3);
+        for slot in 0..2 {
+            let id = slot as u32 + 1;
+            frame.roster_ids[slot] = Some(id);
+            let mut fighter = FighterSample::identity_only(id, 0, 0);
+            fighter.motion = 1;
+            fighter.situation = 0;
+            fighter.rate = 1.;
+            fighter.facing = if slot == 0 { 1. } else { -1. };
+            fighter.damage = update as f32;
+            frame.fighters[slot] = Some(fighter);
+        }
+        state.observe_objects(frame, now, &[], 0, true, true);
+        state.record_tick(Some(update as u32));
+        let controller = ControllerObservation {
+            index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+            detached: true, current: false,
+        };
+        enrich_state(&mut state, frame, Details {
+            queries: &[query(now, update); 256], geometry: &[geometry(now, update); 24],
+            controllers: &[controller], coverage: Coverage { scope: 3, ..Default::default() },
+            ..Default::default()
+        });
+        if let Some(part) = state.take_ready_job(now, true, true) {
+            assert_eq!(part.finish_reason(), Some(EndReason::Continued));
+            publish(&mut state, part);
+        }
+    }
+    let end = Instant::now();
+    state.result(MatchResult { winners: 1 });
+    state.ended(end);
+    assert!(state.take_ready_job(end, false, true).is_none());
+    let tail = state.take_ready_job(end + SAVE_GRACE, false, true).unwrap();
+    assert_eq!(tail.finish_reason(), Some(EndReason::Ended));
+    assert_eq!(tail.as_bytes()[120], 1);
+    publish(&mut state, tail);
+    assert!(total > 1024 * 1024);
+    assert_eq!(state.status().records, 120);
+    assert_eq!(state.status().quality.unwrap().metrics.omitted_callbacks, 0);
+    assert!(!state.status().pending);
+    assert!(state.saved >= 3);
+    let decoded = std::process::Command::new("python3").args(["-B", "-c", r#"
+from pathlib import Path
+from workbench_battle import decode
+import sys
+files = sorted(Path(sys.argv[1]).iterdir())
+assert files[-1].name.endswith('_ended.bin')
+assert all(f.name.endswith('_continued.bin') for f in files[:-1])
+rows = [row for f in files for row in decode(f.read_bytes())['records']]
+assert len(rows) == 120
+for i, row in enumerate(rows, 1):
+    assert int(row['update']) == row['global_counter'] == i
+    assert [f['damage'] for f in row['fighters']] == [i, i]
+    assert [len(row[k]) for k in ('controllers','queries','geometry')] == [1,256,24]
+"#]).arg(&dir).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
+        .status().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(decoded.success());
+    state.phase(true, end);
+    state.observe(sample(Instant::now(), 8, 1), Instant::now());
+    assert_eq!(state.status().records, 1);
+}
+
+#[test]
+fn large_stream_preserves_updates_while_the_sd_writer_holds_the_first_part() {
+    let now = Instant::now();
+    let (buffer, spares) = configured_buffers(24, true).unwrap();
+    let mut state = State::new(buffer, now);
+    state.spares = spares;
+    let mut writing = None;
+    // Fill all six buffers with the same 640 queries and 68 shapes per update.
+    // This used to fill them after only 346 updates.
+    for update in 1..=750 {
+        let now = Instant::now();
+        let observation = sample(now, 1, update);
+        state.observe_objects(observation, now, &[], 0, true, true);
+        let active = state.buffer.as_mut().unwrap();
+        active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
+            &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
+        assert!(active.is_active());
+        if writing.is_none() {
+            writing = state.take_ready_job(now, true, true);
+        }
+    }
+    let first = writing.unwrap();
+    assert_eq!(first.finish_reason(), Some(EndReason::Continued));
+    assert_eq!(first.payload_limit(), 4 * 1024 * 1024);
+    assert_eq!(state.queued.len(), 4);
+    assert!(state.spares.is_empty());
+    // A delayed first part must remain first even after a retry.
+    state.complete(first, Err(SaveError::Active));
+    let mut count = 0;
+    for index in 0..5 {
+        let next = state.take_ready_job(Instant::now(), true, true).unwrap();
+        assert_eq!(state.writing_quality.unwrap().chunk_index, index);
+        assert_eq!(next.finish_reason(), Some(EndReason::Continued));
+        assert_eq!(next.metrics().omitted_callbacks, 0);
+        count += next.metrics().records;
+        state.complete(next, Ok(()));
+    }
+    assert_eq!(count + state.buffer.as_ref().unwrap().metrics().records, 750);
+    assert_eq!(state.match_quality().unwrap().chunk_index, 5);
+    assert_eq!(state.spares.len(), 5);
+    assert_eq!(configured_buffers(24, false).unwrap().0.payload_limit(), 12 * 1024 * 1024);
+    assert_eq!(state.skipped, 0);
+}
+
+#[test]
+fn streaming_resumes_a_rematch_after_the_writer_returns_a_spare() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    state.spares.push(Recording::new(512).unwrap());
+    let observe = |state: &mut State, generation, update| {
+        let mut frame = sample(now, generation, update);
+        frame.local = super::super::recording::NO_LOCAL_FIGHTER;
+        state.observe_objects(frame, now, &[], 0, true, true);
+    };
+    for update in 1..=5 { observe(&mut state, 1, update); }
+    let writing = state.take_ready_job(now, true, true).unwrap();
+    state.ended(now);
+    state.phase(true, now);
+    observe(&mut state, 2, 1);
+    assert_eq!(state.skipped, 1);
+    state.complete(writing, Ok(()));
+    observe(&mut state, 2, 2);
+    let previous = state.take_ready_job(now, true, true).unwrap();
+    assert_eq!(previous.generation(), Some(1));
+    assert_eq!(previous.finish_reason(), Some(EndReason::Ended));
+    let resumed = state.buffer.as_ref().unwrap();
+    assert_eq!(resumed.generation(), Some(2));
+    assert_eq!(resumed.metrics().records, 1);
+    assert_eq!(resumed.metrics().omitted_callbacks, 1);
+}
+
+#[test]
 fn rotation_preserves_missing_updates_across_chunks() {
     let now = Instant::now();
     let first = now - Duration::from_millis(5);
     let mut state = State::new(Recording::new(512).unwrap(), first);
     for update in 1..=4 { state.observe(sample(first, 1, update), first); }
-    state.spare = Some(Recording::new(512).unwrap());
+    state.spares.push(Recording::new(512).unwrap());
     state.record_tick(Some(u32::MAX));
     let next = sample(now, 1, 9);
-    state.rotate_chunk(&next, true);
-    assert_eq!(state.queued.as_ref().unwrap().1.end_reason, Some(EndReason::Interrupted));
+    state.rotate_chunk(&next, &[], true);
+    assert_eq!(state.queued.front().unwrap().1.end_reason, Some(EndReason::Continued));
     state.observe(next, now);
     state.record_tick(Some(2));
     let quality = state.match_quality().unwrap();
@@ -547,6 +898,37 @@ fn rotation_preserves_missing_updates_across_chunks() {
     assert_eq!(packet[51], LossReason::UpdateDiscontinuity as u8);
     assert_eq!(u64::from_le_bytes(packet[75..83].try_into().unwrap()), 5);
     assert_eq!(u64::from_le_bytes(packet[83..91].try_into().unwrap()), 8);
+    let packet = ControllerObservation {
+        detached: true, captured: now - Duration::from_millis(2), mapped_captured: Some(now),
+        index: 0, object: 0, update: 0, current: false,
+        physical: Some(Default::default()), mapped: Some(Default::default()),
+    };
+    assert!(buffer.accepts_local_packet(&packet, now));
+    assert!(!buffer.accepts_local_packet(&ControllerObservation {
+        captured: first - Duration::from_millis(1), ..packet
+    }, now));
+    state.observe(sample(now, 1, 10), now);
+    state.record_tick(Some(5));
+    state.ended(now);
+    let quality = state.match_quality().unwrap();
+    assert_eq!(quality.skipped_ticks, 4);
+    let buffer = state.buffer.as_mut().unwrap();
+    seal_quality(buffer, quality);
+    assert_eq!(tick_values(buffer.as_bytes()), [Some(2), Some(5)]);
+    assert_eq!(buffer.metrics().gaps, 1);
+    assert_eq!(u64::from_le_bytes(buffer.as_bytes()[136..144].try_into().unwrap()), 2);
+    // A continuation must be independently decodable without its predecessor.
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("python3").args(["-B", "-c", r#"
+import sys
+from workbench_battle import decode
+summary = decode(sys.stdin.buffer.read())['summary']
+assert summary['quality']['global_counter_skipped'] == '2'
+assert summary['quality']['observation_coverage_complete'] == 'false'
+"#]).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
+        .stdin(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]
@@ -555,9 +937,9 @@ fn rotation_preserves_truncated_quality() {
     let mut state = State::new(Recording::new(512).unwrap(), now);
     for update in 1..=7 { state.observe(sample(now, 1, update), now); }
     assert!(state.buffer.as_ref().unwrap().truncated());
-    state.spare = Some(Recording::new(512).unwrap());
-    state.rotate_chunk(&sample(now, 1, 8), true);
-    let (buffer, quality) = state.queued.as_ref().unwrap();
+    state.spares.push(Recording::new(512).unwrap());
+    state.rotate_chunk(&sample(now, 1, 8), &[], true);
+    let (buffer, quality) = state.queued.front().unwrap();
     assert_eq!(quality.end_reason, buffer.finish_reason());
     assert_eq!(quality.end_reason, Some(EndReason::Truncated));
 }

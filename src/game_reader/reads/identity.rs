@@ -112,6 +112,7 @@ pub(crate) unsafe fn fighter_resources(id: u32) -> FighterResources {
     read_fighter_information(id, |information| {
         let current = game::hit_point(information);
         let maximum = game::hit_point_max(information, false);
+        let stocks = game::stock_count(information);
         FighterResources {
             #[cfg(not(test))]
             info: Some(game::sampling::FighterInfo {
@@ -122,7 +123,7 @@ pub(crate) unsafe fn fighter_resources(id: u32) -> FighterResources {
                 reflector: game::equipped_reflector(information),
                 backshield: game::equipped_backshield(information),
             }),
-            stocks: Some(game::stock_count(information)),
+            stocks: (stocks != u64::MAX && stocks != u64::from(u32::MAX)).then_some(stocks),
             cpu: Some(game::is_cpu(information)),
             hp: (current.is_finite() && maximum.is_finite() && current >= 0. && maximum > 0.)
                 .then_some((current, maximum)),

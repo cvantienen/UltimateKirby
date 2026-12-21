@@ -21,7 +21,7 @@ fn fighter() -> HurtboxSnapshot {
     parts[0] = Some(arm);
     parts[1] = Some(Hurtbox { part: 1, bone: 8, ..arm });
     parts[2] = Some(Hurtbox { part: 2, bone: 9, effective_status: 2, ..arm });
-    HurtboxSnapshot { object: 1, parts, count: 3, source_parts: 0 }
+    HurtboxSnapshot { object: 1, whole_status: -1, global_status: 0, parts, count: 3, source_parts: 0 }
 }
 
 #[test]

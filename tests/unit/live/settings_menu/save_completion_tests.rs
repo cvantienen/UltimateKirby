@@ -327,6 +327,41 @@ fn match_entry_selection_and_reset_fit_the_native_callback_stack() {
 }
 
 #[test]
+fn defensive_switches_round_trip_between_live_fighter_selections() {
+    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, MR_GAME_AND_WATCH};
+    use kirby_assist_core::sequence_config::SequenceLibrary;
+    let profiles = FighterProfiles::default();
+    let saved = std::sync::Mutex::new(SequenceLibrary::default());
+    let mut menu = SettingsMenu::default();
+    let kind = MR_GAME_AND_WATCH;
+    let mut values = kirby_assist_core::config::fighter::Tuning::default();
+    values.set("grab_dodge_default", "false").unwrap();
+    values.set("out_of_shield_default", "false").unwrap();
+    values.set("reflect_default", "true").unwrap();
+    saved.lock().unwrap().tuning.insert(kind, values);
+    for id in [kind, KIRBY, kind] {
+        let selection = new_selection_from_library(
+            profiles.profile(id).unwrap(), id, &AssistSettings::default(), true, true, Some(&saved),
+        ).unwrap();
+        menu.kind = Some(id);
+        menu.scope = true;
+        menu.selections.insert(id, selection);
+        assert_eq!(menu.grab_dodge_enabled(), id == KIRBY);
+        assert_eq!(menu.out_of_shield_enabled(), id == KIRBY);
+        assert_eq!(menu.reflect_config(kind).is_some(), id == kind);
+        if id == kind {
+            let selection = menu.current_mut().unwrap();
+            selection.tuning = Default::default();
+            assert!(menu.grab_dodge_enabled() && menu.out_of_shield_enabled());
+            assert!(menu.reflect_config(kind).is_none());
+            let selection = menu.current_mut().unwrap();
+            selection.tuning = selection.saved_tuning;
+            assert!(menu.reflect_config(kind).is_some());
+        }
+    }
+}
+
+#[test]
 fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
     let profiles = FighterProfiles::default();
     let kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;

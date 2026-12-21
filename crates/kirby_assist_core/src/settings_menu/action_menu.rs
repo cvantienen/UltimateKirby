@@ -92,7 +92,7 @@ impl MenuSelection {
                 actions.push("Open rule list");
             }
         }
-        if self.modes_menu && Self::tuning_toggle_index(self.row).is_some() {
+        if self.modes_menu && self.focused_assistance_editable() && Self::tuning_toggle_index(self.row).is_some() {
             actions.push("Save fighter settings");
         }
         if self.tuning_page {
@@ -237,6 +237,13 @@ impl MenuSelection {
             return None;
         }
         if self.battle_logs_page() {
+            if sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
+                let count = Self::BATTLE_LOG_SECTIONS.len();
+                let step = if sample.pad == DPAD_RIGHT { 1 } else { count - 1 };
+                self.battle_log_section = (self.battle_log_section + step) % count;
+                self.battle_log_scroll = 0;
+                self.content_changed();
+            }
             let vertical = matches!(sample.pad, DPAD_UP | DPAD_DOWN);
             let repeat = self.hold.step(if vertical { sample.pad } else { 0 });
             if vertical && (sample.pad_pressed() || repeat) {

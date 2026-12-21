@@ -10,6 +10,10 @@ thread_local! {
     static PREDICTION_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 include!("support/native_observation.rs");
+#[path = "../../../src/game_reader/memory.rs"]
+mod memory;
+#[path = "../../../src/game_reader/grabs.rs"]
+mod grabs;
 #[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
 #[path = "../../../src/game_reader/recording.rs"]
@@ -120,6 +124,47 @@ fn spacing_and_rule_follow_share_base_predictions_without_sharing_spacing_filter
     unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) };
     PREDICTION_READS.with(|n| assert_eq!(n.get(), 2, "next observation must refresh"));
     SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
+fn partial_hurtbox_reads_never_grant_a_spacing_opening() {
+    use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (body, vulnerable) in [
+        (Body::Measured(BodyBounds { origin: [3., 0., 0.], dimensions: [1., 7., 1.] }), true),
+        (Body::Unknown, false), (Body::Inactive, false),
+    ] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.active = false;
+        enemy.body = body;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let observed = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) };
+        if body == Body::Unknown {
+            assert!(observed.is_none());
+            continue;
+        }
+        let observed = observed.unwrap();
+        assert_eq!(observed.vulnerable, vulnerable);
+        if vulnerable { assert_eq!(observed.position[0], 3.); }
+    }
+}
+
+#[test]
+fn search_activity_withholds_animation_based_recovery_without_creating_an_attack() {
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (searches, expected) in [(0, Some(29.)), (1, None), (u64::MAX, None)] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.status = kirby_assist_core::fighters::native_states::status::ATTACK_LW3;
+        enemy.active = false;
+        enemy.searches = searches;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let follow = unsafe { observations::rule_targets(&source_reads(), own.object(), 1,
+            observations::RuleTargetQuery { follow: Some(2), watch_shield_punish: false,
+                watch_events: false, sequence_follow: true }) }.1.unwrap();
+        assert_eq!(follow.actionable_in, expected);
+    }
 }
 
 #[test]

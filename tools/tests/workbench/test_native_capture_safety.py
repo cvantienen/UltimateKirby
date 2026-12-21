@@ -230,57 +230,41 @@ CONTEXT
 '''.replace('HP', hp).replace('CONTEXT', context)
         run_harness(harness)
 
-    def test_optional_native_readiness_preserves_unknown_and_gates_next_status(self):
-        body = section('src/game_reader/sampling.rs',
-                       '#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct NativeReadiness',
-                       'impl NativeReadiness')
-        body += section('src/game_reader/queries.rs', 'pub unsafe fn readiness(', '/// Raw native slow-rate scalar.')
-        harness = r'''
-fn collecting_recording() -> bool { false }
-fn admitted_object(_: *mut native::Object) -> Option<u32> {
-    ADMITTED.with(std::cell::Cell::get).then_some(1)
+    def test_sampled_readiness_preserves_unknown_and_gates_next_status(self):
+        facts = section('src/game_reader/sampling.rs',
+                        '#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct NativeReadiness',
+                        '/// Values consumed by the game')
+        reads = section('src/game_reader/reader.rs', 'let status_changing = read!', 'let position =')
+        fields = section('src/game_reader/reader.rs', 'readiness: super::sampling::NativeReadiness {',
+                         'shield: (shield_current').split('NativeReadiness', 1)[1].rstrip().rstrip(',')
+        run_harness(r'''
+FACTS
+mod situation { pub const GROUND:i32=0; pub const ODD:i32=7; }
+fn sample(changing:bool, next:i32, previous:i32) -> NativeReadiness {
+    macro_rules! read {
+        (status_changing, object) => { changing };
+        (next_status_kind, object) => {{assert!(changing); next}};
+        (previous_situation_kind, object) => { previous };
+        (motion_ended, object) => { false };
+    }
+    READS
+    NativeReadiness FIELDS
 }
-mod reader {
-    pub struct Fighter { pub additional: Facts }
-    pub struct Facts { pub readiness: super::NativeReadiness }
-    pub fn current_fighter(_: u32) -> Option<Fighter> { None }
-    pub fn unavailable() {}
+#[test] fn transitions_and_unknowns() {
+    let stable = sample(false, 42, 2);
+    assert!(stable.stable());
+    assert_eq!(stable.next_status,None);
+    assert_eq!(stable.previous_situation,Some(2));
+    assert_eq!(stable.motion_ended,Some(false));
+    assert_eq!(sample(true,42,7).next_status,Some(42));
+    assert_eq!(sample(true,-1,7).previous_situation,Some(7));
+    let invalid = sample(true,-1,8);
+    assert_eq!(invalid.next_status,None);
+    assert_eq!(invalid.previous_situation,None);
+    assert!(!invalid.stable());
+    assert!(!NativeReadiness::default().stable());
 }
-#[derive(Clone,Copy)] enum Query { StatusChanging, NextStatusKind, PreviousSituationKind, MotionEnded }
-struct OptionalProbeLease;
-impl OptionalProbeLease {fn acquire()->Self{Self}}
-mod native {
- pub type Object = ();
- pub unsafe fn status_changing(_: *mut Object)->bool{crate::CHANGING.with(std::cell::Cell::get)}
- pub unsafe fn next_status_kind(_: *mut Object)->i32{crate::NEXT_READS.with(|v|v.set(v.get()+1));crate::NEXT.with(std::cell::Cell::get)}
- pub unsafe fn previous_situation_kind(_: *mut Object)->i32{crate::PREVIOUS.with(std::cell::Cell::get)}
- pub unsafe fn motion_ended(_: *mut Object)->bool{false}
-}
-thread_local! {
- static CHANGING:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
- static NEXT:std::cell::Cell<i32>=const{std::cell::Cell::new(42)};
- static PREVIOUS:std::cell::Cell<i32>=const{std::cell::Cell::new(2)};
- static NEXT_READS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
- static ADMITTED:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};
-}
-unsafe fn scalar(_: *mut native::Object,_:Query,_:[u64;5],missing:u64,read:impl FnOnce()->u64)->u64 {
- if ADMITTED.with(std::cell::Cell::get){read()}else{missing}
-}
-BODY
-#[test]fn next_status_requires_native_transition(){unsafe{
- let mut object=();let p=&mut object;
- let facts=readiness(p);assert_eq!(facts.status_changing,Some(false));assert_eq!(facts.next_status,None);
- assert_eq!(NEXT_READS.with(std::cell::Cell::get),0);assert_eq!(facts.previous_situation,Some(2));assert_eq!(facts.motion_ended,Some(false));
- CHANGING.with(|v|v.set(true));assert_eq!(readiness(p).next_status,Some(42));
- NEXT.with(|v|v.set(-1));PREVIOUS.with(|v|v.set(3));
- let facts=readiness(p);assert_eq!(facts.next_status,None);assert_eq!(facts.previous_situation,None);
-}}
-#[test]fn unavailable_lease_is_not_false_readiness(){unsafe{
- ADMITTED.with(|v|v.set(false));let mut object=();
- assert_eq!(readiness(&mut object),NativeReadiness::default());assert_eq!(NEXT_READS.with(std::cell::Cell::get),0);
-}}
-'''.replace('BODY', body)
-        run_harness(harness)
+'''.replace('FACTS', facts).replace('READS', reads).replace('FIELDS', fields))
 
     def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
         body = section('src/game_reader/acquisition/decisions.rs',
@@ -695,21 +679,25 @@ mod kirby_assist_core { pub mod fighters { pub mod native_states {
 use kirby_assist_core::fighters::native_states::{self,situation,transition_terms};
 fn shielding(_:i32)->bool{false}
 mod game { pub fn transition_enabled(_: (), _: i32) -> bool { true } }
-struct Reads; impl Reads { fn capture_link(&self, _: ()) -> bool { false } }
+struct Reads(bool); impl Reads {
+ fn capture_link(&self, _: ()) -> bool { false }
+ fn shield_available(&self, _: u32) -> bool { self.0 }
+}
 struct Assessment { situation: i32, status: i32 }
-fn collect(observe_spacing: bool, observe_guard: bool) -> (bool, bool) {
+fn collect(observe_spacing: bool, observe_guard: bool, shield_available: bool) -> (bool, bool) {
  let (file_ledge_timeline, clatter, stopped) = (false, false, false);
  let fighter_kind = 0; let assessment = Assessment { situation: 0, status: 0 };
- let object = (); let reads = Reads; let mut guard_ready;
+ let object = (); let object_id = 1; let reads = Reads(shield_available); let mut guard_ready;
  ARMED
  READY
  (guard_armed, guard_ready)
 }
 #[test] fn spacing_and_shield_demands_are_independent() {
- assert_eq!(collect(false, false), (false, false));
- assert_eq!(collect(true, false), (true, false));
- assert_eq!(collect(false, true), (true, true));
- assert_eq!(collect(true, true), (true, true));
+ assert_eq!(collect(false, false, true), (false, false));
+ assert_eq!(collect(true, false, true), (true, false));
+ assert_eq!(collect(false, true, true), (true, true));
+ assert_eq!(collect(true, true, true), (true, true));
+ assert_eq!(collect(true, true, false), (true, false));
 }
 '''.replace('ARMED', armed).replace('READY', ready)
         run_harness(harness)
@@ -909,14 +897,87 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         reject = section('src/game_reader/recording.rs', 'pub(crate) fn reject_details(', 'fn extension_fits(')
         self.assertIn('self.note_geometry_loss(generation, geometry_coverage)', reject)
 
-    def test_ko_samples_skip_native_stock_reads_and_mapper_skips_extra_capture(self):
+    def test_ko_stock_reads_are_recorder_only_and_mapper_skips_extra_capture(self):
         mapper = (ROOT / 'src/game_reader/controller_capture.rs').read_text().split('impl Drop for RecordingLease', 1)[1]
         self.assertNotIn('capture_battle_facts(', mapper)
         self.assertIn('super::local_packet(', mapper)
         recording = section('src/game_reader/battle_capture.rs', 'pub(crate) unsafe fn pulse(', 'pub(super) unsafe fn current(')
         self.assertLess(recording.index('capture_recording_details('), recording.index('queries::finish(sample)'))
         fields = section('src/game_reader/reader.rs', 'pub(crate) unsafe fn read_fighter(', '/// Equal motion frames')
-        self.assertLess(fields.index('if is_lifecycle_status(status)'), fields.index('fighter_resources('))
+        self.assertLess(fields.index('if is_lifecycle_status(status)'), fields.index('copy_entry_resources('))
+        lifecycle = section('src/game_reader/reader.rs', '        if index.is_none() {',
+                            '        let active = observations::recording_active()')
+        self.assertIn('status::DEAD | status::REBIRTH', lifecycle)
+        self.assertLess(lifecycle.index('timing_matches(fighter)'), lifecycle.index('copy_entry_resources(fighter)'))
+
+    def test_guard_and_bucket_require_the_current_native_groups_and_pose(self):
+        selectors = section('src/game_reader/queries/volumes.rs', '#[derive(Clone, Copy)]',
+                            'pub(super) unsafe fn defense(').replace('#[cfg(not(test))]', '')
+        run_harness(r'''
+extern crate self as kirby_assist_core;
+pub mod shared {pub mod observations {pub mod projectile_geometry {pub type GuardBubble = i32;}}}
+mod native {
+    pub struct Object {pub active: [Option<(i32,i32)>;3], pub parts:u64, pub valid:bool, pub count:u64}
+    macro_rules! module {
+        ($part:ident,$active:ident,$n:expr) => {
+            pub unsafe fn $part(p:*mut Object,_:i32)->u64 { (*p).parts }
+            pub unsafe fn $active(p:*mut Object,part:i32,group:i32)->bool {
+                assert!(part < 2 && group < 5);
+                (*p).active[$n] == Some((group,part))
+            }
+        }
+    }
+    module!(shield_parts,shield_active,0);
+    module!(reflector_parts,reflector_active,1);
+    module!(absorber_parts,absorber_active,2);
+}
+mod game_reader {pub mod native_volumes {
+    pub const PARTS:usize=64;
+    #[derive(Default)]pub struct Evidence;
+    pub struct World;
+    pub struct Snapshot {pub world: Result<World,()>}
+    impl World {pub fn bubble(self)->Option<i32> {Some(7)}}
+    pub unsafe fn capacity(_:usize,_:usize)->Option<usize>{Some(5)}
+    pub unsafe fn snapshot(_:usize,module:usize,group:usize,part:usize,_:&mut Evidence)->Result<Snapshot,()>{
+        assert_eq!((module,group,part),(0,0,1));
+        Ok(Snapshot{world:Ok(World)})
+    }
+}}
+mod geometry {
+    pub unsafe fn collision_sample<T>(p:*mut super::native::Object,read:impl FnOnce(u32)->T)->Option<T>{
+        let result=read(1);
+        (*p).valid.then_some(result)
+    }
+}
+unsafe fn admitted_object(_: *mut native::Object)->Option<u32>{Some(1)}
+unsafe fn shield_group_count(p:*mut native::Object)->u64{(*p).count}
+use shield_group_count as reflector_group_count;
+use shield_group_count as absorber_group_count;
+mod volumes {use super::native;
+SELECTORS
+}
+#[test] fn sparse_modules_and_invalid_evidence(){unsafe{
+    let mut f=native::Object{active:[Some((3,0)),None,None],parts:2,valid:true,count:5};
+    assert_eq!(volumes::guard_bubble(&mut f),None);
+    f.active[0]=Some((0,1));
+    assert_eq!(volumes::guard_bubble(&mut f),Some(7));
+    assert!(volumes::bucket_inactive(&mut f));
+    for module in [1,2] {
+        f.active[module]=Some((3,0));
+        assert!(!volumes::bucket_inactive(&mut f));
+        f.active[module]=None;
+    }
+    f.count=4;
+    assert!(!volumes::bucket_inactive(&mut f));
+    f.count=5;
+    f.parts=65;
+    assert!(!volumes::bucket_inactive(&mut f));
+    f.parts=2;
+    f.valid=false;
+    assert!(!volumes::bucket_inactive(&mut f));
+    assert_eq!(volumes::guard_bubble(&mut f),None);
+}}
+'''.replace('SELECTORS', selectors))
 
     def test_collision_and_scalar_details_follow_every_accepted_capture(self):
         capture = (ROOT / 'src/game_reader/battle_capture.rs').read_text()
@@ -981,37 +1042,77 @@ fn fixture(active:bool)->Vec<u8>{
  let mut m=vec![0;0x80000];
  for (a,v) in [(0x10158,0x20000usize),(0x20018,0x30000),(0x20070,0x40000),(0x40030,0x50000)]{
   m[a..a+8].copy_from_slice(&v.to_le_bytes());}
+ m[0x20000..0x20008].copy_from_slice(&GRAB_VTABLE.to_le_bytes());
+ m[0x50000..0x50008].copy_from_slice(&CAPSULE_VTABLE.to_le_bytes());
+ m[0x4000c]=1;m[0x50084]=1;
  m[0x20010..0x20018].copy_from_slice(&1u64.to_le_bytes());
  m[0x30040..0x30044].copy_from_slice(&u32::from(active).to_le_bytes());
  m[0x30030..0x30032].copy_from_slice(&123u16.to_le_bytes());m[0x30034]=3;
- for (o,v) in [(0x10,1f32),(0x14,2.),(0x18,3.),(0xa0,2.5),(0xb0,4.),(0xb4,5.),(0xb8,6.)]{
+ for (o,v) in [(0x10,999f32),(0x90,1f32),(0x94,2.),(0x98,3.),(0xa0,2.5),(0xb0,4.),(0xb4,5.),(0xb8,6.)]{
  m[0x50000+o..0x50004+o].copy_from_slice(&v.to_le_bytes());}m
 }
 fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.copy_from_slice(s);true}else{false}}
 #[test]fn active_and_inactive(){
- for active in [false,true]{let m=fixture(active);let s=collect(0,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
+ for active in [false,true]{let m=fixture(active);let s=collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).unwrap();
  let g=s.slots[0].unwrap();assert_eq!(g.active,active);assert_eq!(g.target_status,123);assert_eq!(g.situation_mask,3);
  assert_eq!(g.geometry,active.then_some(([1.,2.,3.],[5.,7.,9.],2.5)));}
+}
+#[test]fn kirby_standing_grab_ground_and_air(){
+ let mut m=fixture(true);m[0x20010]=4;m[0x4000c]=2;
+ for (slot,mask,rad,delta) in [(0,1,3.1f32,-5.4f32),(1,2,1.55,-8.5)]{
+  let entry=0x30000+slot*80;let ptr=0x50000usize+slot*0x200;let link=0x40030+slot*8;
+  m[link..link+8].copy_from_slice(&ptr.to_le_bytes());
+  m[entry+0x40]=2;m[entry+0x34]=mask;m[entry+0x30]=65;
+  m[entry+0x28..entry+0x30].copy_from_slice(&0x31ed91fcau64.to_le_bytes());
+  m[ptr..ptr+8].copy_from_slice(&CAPSULE_VTABLE.to_le_bytes());m[ptr+132]=1;
+  for (off,val) in [(0x90,-34.079),(0x94,5.51),(0xa0,rad),(0xb0,delta)]{
+   m[ptr+off..ptr+off+4].copy_from_slice(&val.to_le_bytes());}
+ }
+ let s=collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).unwrap();
+ assert_eq!(s.count,4);
+ for (i,r) in [(0,3.1),(1,1.55)]{
+  let g=s.slots[i].unwrap();assert_eq!(g.situation_mask,1<<i);assert_eq!(g.bone,0x31ed91fca);
+  assert_eq!(g.geometry.unwrap().2,r);assert_eq!(g.target_status,65);
+ }
+ assert!(!s.slots[2].unwrap().active);
+}
+#[test]fn inhale_sphere_uses_center_only_when_verified_for_recording(){
+ let mut m=fixture(true);
+ m[0x50000..0x50008].copy_from_slice(&SPHERE_VTABLE.to_le_bytes());
+ for (o,v) in [(0x10,3f32),(0x14,4.),(0x18,5.),(0x90,f32::NAN),(0xb0,f32::NAN)]{
+  m[0x50000+o..0x50004+o].copy_from_slice(&v.to_le_bytes());}
+ assert_eq!(collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::UnsupportedLayout));
+ let s=collect(0,0x10000,0,true,&mut|a,o|read(&m,a,o)).unwrap();
+ assert_eq!(s.slots[0].unwrap().geometry,Some(([3.,4.,5.],[3.,4.,5.],2.5)));
+ m[0x50010..0x50014].copy_from_slice(&f32::NAN.to_le_bytes());
+ assert_eq!(collect(0,0x10000,0,true,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidGeometry));
+}
+#[test]fn reject_wrong_module_shape_or_stale_geometry(){
+ for (at,err) in [(0x20000,ReadError::UnsupportedLayout),(0x50000,ReadError::UnsupportedLayout),
+                  (0x4000c,ReadError::InvalidLayout),(0x50084,ReadError::Changed)]{
+  let mut m=fixture(true);m[at]=0;
+  assert_eq!(collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).err(),Some(err));
+ }
 }
 #[test]fn empty_snapshot_rechecks_suppression(){
  let mut m=fixture(false);m[0x20010..0x20018].copy_from_slice(&0u64.to_le_bytes());
  let mut seen=false;
- assert_eq!(collect(0,0x10000,&mut|a,o|{let ok=read(&m,a,o);if a==0x2036f {
+ assert_eq!(collect(0,0x10000,0,false,&mut|a,o|{let ok=read(&m,a,o);if a==0x2036f {
  if seen{o[0]=1;}seen=true;}ok}).err(),Some(ReadError::Changed));
 }
 #[test]fn suppressed_and_changed_slots_fail_conservatively(){
  let mut m=fixture(true);m[0x2036f]=1;
- let s=collect(0,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
+ let s=collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).unwrap();
  assert!(s.slots[0].unwrap().suppressed);assert_eq!(s.slots[0].unwrap().geometry,None);
  let m=fixture(true);let mut seen=false;
- assert_eq!(collect(0,0x10000,&mut|a,o|{let ok=read(&m,a,o);if a==0x30000 {
+ assert_eq!(collect(0,0x10000,0,false,&mut|a,o|{let ok=read(&m,a,o);if a==0x30000 {
  if seen{o[0x40]=0;}seen=true;}ok}).err(),Some(ReadError::Changed));
 }
 #[test]fn rejects_bad_geometry_and_overflow(){
  let mut m=fixture(true);m[0x500a0..0x500a4].copy_from_slice(&f32::NAN.to_le_bytes());
- assert_eq!(collect(0,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidGeometry));
+ assert_eq!(collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidGeometry));
  let mut m=fixture(false);m[0x20010..0x20018].copy_from_slice(&17u64.to_le_bytes());
- assert_eq!(collect(0,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
+ assert_eq!(collect(0,0x10000,0,false,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
 }
 '''
         run_harness(harness)
@@ -1062,6 +1163,7 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
   m[0x30020..0x30024].copy_from_slice(&global.to_le_bytes());
   let s=collect(7,0x10000,&mut|a,o|read(&m,a,o)).unwrap();
   assert_eq!(s.count,1);let h=s.parts[0].unwrap();
+  assert_eq!((s.whole_status,s.global_status),(whole,global));
   assert_eq!(h.raw_status,part);assert_eq!(h.effective_status,part.max(whole.max(0)).max(global));
  }}}
 }
@@ -1072,6 +1174,8 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
  }).err(),Some(ReadError::Changed));
 }
 #[test]fn rejects_unmapped_counts_nonfinite_and_changed_records(){
+ let mut m=fixture();m[0x3001c..0x30020].copy_from_slice(&(-2i32).to_le_bytes());
+ assert_eq!(collect(7,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
  let mut m=fixture();assert_eq!(collect(7,0x10000,&mut|_,_|false).err(),Some(ReadError::Unreadable));
  m[0x30006..0x30008].copy_from_slice(&65i16.to_le_bytes());
  assert_eq!(collect(7,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
@@ -1179,6 +1283,7 @@ fn read(name:&'static str) { READS.with(|r|r.borrow_mut().push(name));
 }
 mod sampling {
     use super::*;
+    pub const BUTTON_COUNT:i32=18;
     #[derive(Clone,Copy)] pub struct Additional {pub battle:Option<()>}
     #[derive(Clone,Copy)] pub struct FighterSample {pub id:u32,pub status:i32,pub motion:u64,pub additional:Additional}
     #[derive(Clone,Copy)] pub struct MatchSample {pub local:u32,pub generation:u64,pub update:u64,

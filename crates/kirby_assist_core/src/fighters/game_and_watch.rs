@@ -54,7 +54,7 @@ impl Config {
     /// Builds Oil Panic timing and body estimates for supported Game & Watch settings.
     pub fn for_fighter(kind: i32, values: Tuning) -> Option<Self> {
         // Explicit saved configuration, never a global/cross-fighter fallback.
-        if !supports(kind) || values.0[tuning::REFLECT_DEFAULT].is_none() {
+        if !supports(kind) || values.0[tuning::REFLECT_DEFAULT] != Some(1.) {
             return None;
         }
         let body = values.defense_envelope(kind);

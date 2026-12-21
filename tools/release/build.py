@@ -192,7 +192,9 @@ when you intend to replace device configuration.
 Standard defers its live command hook until common loads, then restores
 the GUI/master workers and configuration-controlled battle recorder. Requires NRO
 Hook and ONE matching libimgui_smash.nro host; neither host is bundled here.
-Recording is enabled only by your configuration, not automatically by this build.
+New configurations stream recordings to SD while playing. Monitor free space; set
+battle_log_stream_enabled = false for idle-only saves or battle_log_enabled = false to disable.
+Existing nonempty configurations without the streaming key retain idle-only saves.
 The current native plugin does not implement UDP telemetry transport.
 Existing configuration and explicit sequence saves are retained.
 Upload with tools/release/upload_switch.py IP -v {RELEASE_VERSION}.
@@ -208,7 +210,10 @@ Diagnostic uses the same configs.toml settings and native reader as Standard.\nR
 Look for [diag] [kirby_assist] and compare requested and active systems.
 After common loads, check interval_ms for the reporting window. Timing excludes the native mapper.
 Set decision_trace_enabled = true for the latest decisions and rejection details.
-Recording uses battle_log_enabled and battle_log_max_mib. Full detail can fill the buffer quickly.
+Recording uses battle_log_enabled and battle_log_max_mib (total RAM split between two buffers).
+New configs stream chunks to SD during play. Check free space; set battle_log_stream_enabled = false
+for bounded capture saved after battle. Older settings files without this key remain bounded.
+Compare mapper stage times and priority_lost (eligible runners-up) separately from blocked inputs.
 Command hook waits for common. Requires NRO Hook and matching ImGui host for menu.
 Saved-file recovery may occur; explicit saves can start temporary workers.
 Close Smash fully and retain verified configuration backups before testing.

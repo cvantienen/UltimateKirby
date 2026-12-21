@@ -44,8 +44,10 @@ impl MenuSelection {
 
     pub const BATTLE_LOG_CATEGORY: u8 = 5;
     pub const BATTLE_LOG_SCROLL_STEPS: u8 = 8;
-    pub const BATTLE_LOG_SECTIONS: [&'static str; 5] =
-        ["Overview", "Capture quality", "Recording losses", "Match and buffer", "Assist decisions"];
+    pub const BATTLE_LOG_SECTIONS: [&'static str; 6] = [
+        "Overview", "Capture quality", "Recording losses", "Match and buffer",
+        "Assist decisions", "Training diagnostics",
+    ];
 
     pub fn battle_logs_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
@@ -237,11 +239,6 @@ impl MenuSelection {
                 supports(self.y_fighter_kind, Capability::FairFollowup)
                     || supports(self.y_fighter_kind, Capability::TripFollowup)
             }
-            MenuRow::AutoReflect => crate::fighters::game_and_watch::Config::for_fighter(
-                self.y_fighter_kind,
-                self.tuning,
-            )
-            .is_some(),
             _ => true,
         }
     }

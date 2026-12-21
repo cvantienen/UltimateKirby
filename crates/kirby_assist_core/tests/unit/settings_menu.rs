@@ -286,7 +286,7 @@ fn assist_rows_preserve_navigation_and_defaults() {
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::AutoMash);
     assert!(menu.row_visible(MenuRow::GrabDodge));
-    assert!(menu.grab_dodge && menu.out_of_shield);
+    assert!(menu.tuning_toggle(MenuRow::GrabDodge).unwrap() && menu.tuning_toggle(MenuRow::OutOfShield).unwrap());
     assert!(!menu.auto_tech);
     menu.input_with_editing(0, presets, false);
 }
@@ -301,15 +301,15 @@ fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::OutOfShield);
-    assert!(menu.out_of_shield);
+    assert!(menu.tuning_toggle(MenuRow::OutOfShield).unwrap());
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, presets);
-    assert!(!menu.out_of_shield);
+    assert!(!menu.tuning_toggle(MenuRow::OutOfShield).unwrap());
     menu.input(0, presets);
     run_menu_action(&mut menu, presets, "Open rule list");
     assert!(menu.mode_rule_list);
     menu.cancel_actions();
-    assert!(!menu.out_of_shield);
+    assert!(!menu.tuning_toggle(MenuRow::OutOfShield).unwrap());
 }
 
 #[test]
@@ -963,11 +963,28 @@ fn fighter_settings_navigation_wraps_visible_rows() {
 }
 
 #[test]
-fn reflector_meters_require_both_a_fighter_config_and_native_support() {
+fn measured_body_hides_only_the_fallback_dimensions_and_preserves_overrides() {
+    use crate::fighters::fighter_tuning::*;
+    let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
+    menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
+    menu.tuning.0[SHIELD_BODY_HALF_WIDTH] = Some(7.);
+    for available in [false, true, false] {
+        menu.native_body_available = available;
+        for index in [SHIELD_BODY_HALF_WIDTH, SHIELD_BODY_HEIGHT, SHIELD_BODY_HALF_DEPTH] {
+            assert_eq!(menu.tuning_visible(index), !available);
+        }
+        assert!(menu.tuning_visible(SHIELD_FORECAST));
+        assert!(menu.tuning_visible(TECH_HALF_WIDTH));
+        assert_eq!(menu.tuning.0[SHIELD_BODY_HALF_WIDTH], Some(7.));
+    }
+}
+
+#[test]
+fn reflector_settings_are_available_before_opt_in_and_preserved_on_unsupported_layouts() {
     use crate::fighters::fighter_tuning::*;
     let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
     menu.y_fighter_kind = crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
-    assert!(!menu.tuning_visible(REFLECT_STARTUP));
+    assert!(menu.tuning_visible(REFLECT_STARTUP));
     menu.tuning.0[REFLECT_DEFAULT] = Some(0.);
     menu.tuning.0[REFLECT_MARGIN] = Some(4.);
     assert!(menu.tuning_visible(REFLECT_STARTUP));

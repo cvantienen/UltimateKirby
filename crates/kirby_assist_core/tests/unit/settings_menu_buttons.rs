@@ -267,7 +267,14 @@ fn fighter_sections_toggle_on_release_and_preserve_focus_across_pages() {
     let section = header - COUNT;
     let collapsed = m.tuning_rows().count();
     let revision = m.recipe_revision;
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    for direction in [DPAD_RIGHT, DPAD_RIGHT, DPAD_LEFT, DPAD_LEFT] {
+        for _ in 0..32 {
+            m.input(MAPPER_L | direction, &p);
+            assert_eq!(m.tuning_section_expanded(section), direction == DPAD_RIGHT);
+            assert_eq!(m.tuning_row, header);
+        }
+        m.input(0, &p);
+    }
     assert_eq!(m.recipe_revision, revision, "headers never edit fighter tuning");
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
@@ -289,6 +296,98 @@ fn fighter_sections_toggle_on_release_and_preserve_focus_across_pages() {
     assert!(!m.tuning_section_expanded(section));
     assert_eq!(m.tuning_rows().count(), collapsed);
     assert_eq!(m.recipe_revision, revision);
+}
+
+#[test]
+fn reverting_saved_kirby_grab_reach_clears_the_warning_only_after_the_last_edit() {
+    use crate::config::fighter::{GRAB_RANGE, SHIELD_HOLD};
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.input(0, &p);
+    m.open_category(3);
+    m.tuning_expanded = u8::MAX;
+    m.tuning.0[GRAB_RANGE] = Some(15.0);
+    m.tuning.0[SHIELD_HOLD] = Some(4.0);
+    m.saved_tuning = m.tuning;
+    for (row, button, dirty) in [
+        (GRAB_RANGE, DPAD_RIGHT, true),
+        (SHIELD_HOLD, DPAD_RIGHT, true),
+        (GRAB_RANGE, DPAD_LEFT, true),
+        (SHIELD_HOLD, DPAD_LEFT, false),
+    ] {
+        m.tuning_row = row;
+        m.input(MAPPER_L | button, &p);
+        m.input(0, &p);
+        assert_eq!(m.has_edits(), dirty);
+        assert_eq!(m.save_status.as_deref(), dirty.then_some("Unsaved fighter settings"));
+    }
+}
+
+#[test]
+fn kirby_controller_reaches_every_visible_fighter_setting_and_assist() {
+    use crate::config::fighter::{Tuning, COUNT, LABELS};
+    let p = configured();
+    let press = |m: &mut MenuSelection, direction| {
+        let consumed = m.input(MAPPER_L | direction, &p);
+        assert_eq!(consumed & direction, direction);
+        m.input(0, &p);
+    };
+    for native in [false, true] {
+        let mut m = MenuSelection::new(&p);
+        m.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
+        m.native_body_available = native;
+        m.tuning_values = Tuning::values(AssistSettings {
+            fighter_kind: m.y_fighter_kind, ..Default::default()
+        });
+        m.input(0, &p);
+        m.open_category(3);
+        let start = m.tuning_row;
+        let mut seen = [false; COUNT];
+        for _ in 0..COUNT + MenuSelection::TUNING_SECTIONS.len() {
+            let i = m.tuning_row;
+            if i >= COUNT {
+                press(&mut m, DPAD_RIGHT);
+                assert!(m.tuning_section_expanded(i - COUNT));
+            } else {
+                assert!(!seen[i], "duplicate {}", LABELS[i]);
+                seen[i] = true;
+                let panel = m.recipe_panel(&p);
+                assert!(panel.body[panel.focus.unwrap()].contains(LABELS[i]));
+                let before = m.tuning.0;
+                let initial = m.resolved_tuning_value(i);
+                let (_, max, _) = Tuning::bounds(i);
+                press(&mut m, if initial < max { DPAD_RIGHT } else { DPAD_LEFT });
+                assert_ne!(m.resolved_tuning_value(i), initial, "{}", LABELS[i]);
+                m.tuning.0[i] = before[i];
+                assert_eq!(m.tuning.0, before, "unrelated edit from {}", LABELS[i]);
+            }
+            press(&mut m, DPAD_DOWN);
+            if m.tuning_row == start { break; }
+        }
+        assert_eq!(m.tuning_row, start);
+        for i in 0..COUNT {
+            assert_eq!(seen[i], m.tuning_visible(i), "{}", LABELS[i]);
+            if native && Tuning::body_dimension(i) { assert!(!seen[i]); }
+        }
+        m.open_category(2);
+        let rows: Vec<_> = m.visible_rows().collect();
+        assert!(!rows.is_empty());
+        for row in rows {
+            assert_eq!(m.row, row);
+            let initial = m.mode_enabled(row);
+            m.input(MAPPER_L | DPAD_RIGHT, &p);
+            if row == MenuRow::AutoMash {
+                assert!(m.toggle_mash);
+            } else {
+                assert_eq!(m.mode_enabled(row), Some(!initial.unwrap()), "{row:?}");
+                m.input(0, &p);
+                press(&mut m, DPAD_LEFT);
+                assert_eq!(m.mode_enabled(row), initial);
+            }
+            m.input(0, &p);
+            press(&mut m, DPAD_DOWN);
+        }
+    }
 }
 
 #[test]
@@ -1181,7 +1280,7 @@ fn builtin_manage_add_opens_a_blank_button_editor() {
 #[test]
 fn saved_builtin_choices_are_not_duplicated_and_legacy_default_names_are_normalized() {
     use crate::config::button_bindings::Builtin;
-    let text = "[kirby.y.first]\nbuiltin=counter_hold\ndefault=true\n[kirby.y.second]\nbuiltin=counter_hold\n[kirby.x.normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n";
+    let text = "[kirby.y.first]\nbuiltin=ledge_trump\ndefault=true\n[kirby.y.second]\nbuiltin=ledge_trump\n[kirby.x.normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n";
     let p = presets(text);
     let mut m = MenuSelection::new(&p);
     m.load_saved_recipes(&p, &Catalog::parse(text).unwrap(), 6);
@@ -1189,7 +1288,7 @@ fn saved_builtin_choices_are_not_duplicated_and_legacy_default_names_are_normali
         let builtin = if slot == PresetSlot::X {
             Builtin::Normal
         } else {
-            Builtin::Counter
+            Builtin::LedgeTrump
         };
         let choices = m.visible_choices(&p, slot);
         assert_eq!(

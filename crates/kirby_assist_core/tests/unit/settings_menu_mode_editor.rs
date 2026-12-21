@@ -207,7 +207,7 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
     tap(&mut m, &p, MENU_STICK_CLICK);
     assert!(m.mode_rule_list);
     tap(&mut m, &p, MAPPER_X);
-    assert!(m.recipe_editing && m.out_of_shield);
+    assert!(m.recipe_editing && m.tuning_toggle(MenuRow::OutOfShield).unwrap());
     let slot = m.row.slot().unwrap();
     let c = m.choice(&p, slot, m.choices[slot as usize]).unwrap();
     assert!(c.allow_new);

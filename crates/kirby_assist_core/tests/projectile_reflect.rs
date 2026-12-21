@@ -73,7 +73,8 @@ fn only_explicit_supported_fighter_configuration_enables_projectile_defense() {
         let mut menu = MenuSelection::new(&MenuPresets::default());
         menu.y_fighter_kind = kind;
         menu.show_modes();
-        assert!(!menu.row_visible(MenuRow::AutoReflect));
+        assert_eq!(menu.row_visible(MenuRow::AutoReflect), kind == GAMEWATCH);
+        assert_eq!(menu.tuning_toggle(MenuRow::AutoReflect), Some(false));
         menu.tuning = values();
         assert_eq!(menu.row_visible(MenuRow::AutoReflect), kind == GAMEWATCH);
     }
@@ -91,13 +92,13 @@ fn unavailable_reflector_has_no_toggle_action() {
     menu.show_modes();
     menu.row = MenuRow::AutoReflect;
     menu.reflect_unavailable = true;
-    let was_enabled = menu.auto_reflect;
+    let was_enabled = menu.tuning_toggle(MenuRow::AutoReflect).unwrap();
 
     assert!(menu.row_visible(menu.row));
     assert!(!menu.menu_actions().contains(&"Change focused field"));
     menu.input(0, &presets);
     menu.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, &presets);
-    assert_eq!(menu.auto_reflect, was_enabled);
+    assert_eq!(menu.tuning_toggle(MenuRow::AutoReflect).unwrap(), was_enabled);
     assert!(!menu.cancel_pending);
 }
 
@@ -106,27 +107,29 @@ fn training_assist_toggle_operates_without_changing_other_punishes() {
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);
     menu.y_fighter_kind = GAMEWATCH;
-    menu.tuning = values();
     menu.show_modes();
     menu.row = MenuRow::AutoReflect;
     let other = (
-        menu.out_of_shield,
-        menu.grab_dodge,
+        menu.tuning_toggle(MenuRow::OutOfShield).unwrap(),
+        menu.tuning_toggle(MenuRow::GrabDodge).unwrap(),
         menu.roll_rules,
         menu.auto_tech,
     );
     menu.input(MAPPER_L, &presets);
     menu.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, &presets);
     menu.input(MAPPER_L, &presets);
-    assert!(menu.auto_reflect);
+    assert!(menu.tuning_toggle(MenuRow::AutoReflect).unwrap());
+    assert!(Config::for_fighter(GAMEWATCH, menu.tuning).is_some());
+    assert!(menu.menu_actions().contains(&"Save fighter settings"));
     menu.input(MAPPER_L, &presets);
     menu.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, &presets);
     menu.input(MAPPER_L, &presets);
-    assert!(!menu.auto_reflect);
+    assert!(!menu.tuning_toggle(MenuRow::AutoReflect).unwrap());
+    assert!(Config::for_fighter(GAMEWATCH, menu.tuning).is_none());
     assert_eq!(
         (
-            menu.out_of_shield,
-            menu.grab_dodge,
+            menu.tuning_toggle(MenuRow::OutOfShield).unwrap(),
+            menu.tuning_toggle(MenuRow::GrabDodge).unwrap(),
             menu.roll_rules,
             menu.auto_tech
         ),

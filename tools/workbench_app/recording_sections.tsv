@@ -5,3 +5,4 @@ id	section	payload_bytes	limit	fixed_fields
 4	LOSS	64	64	reason:u8 domain:u8 known:u16 reserved:u32 count:u64 generation:u64 updates:u64[2] elapsed:u64[2] queries:u32 controllers:u32
 5	GEOMETRY	112	213269	object:u32 update:u64 elapsed:u64 kind:u8 availability:u8 version:u8 reserved:u8 args:u64[2] node:u64 floats:f32[11] ints:i32[4] padding:u32
 6	GEOMETRY_COVERAGE	12	1	dropped:u32 deduplicated:u32 unavailable:u32
+7	COMPACT_QUERY	24	322638	object:u32 elapsed:u64 query:u16 value_type:u8 available:u8 value:u64

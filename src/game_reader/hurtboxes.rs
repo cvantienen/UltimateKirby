@@ -8,6 +8,11 @@ pub const CAPACITY: usize = 64;
 static VERIFIED: AtomicBool = AtomicBool::new(false);
 static GUARD_FAILURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+#[cfg(not(test))]
+pub(crate) fn verified() -> bool {
+    VERIFIED.load(Ordering::Acquire)
+}
+
 pub fn guard_failure() -> u64 {
     GUARD_FAILURE.load(Ordering::Acquire)
 }
@@ -45,6 +50,8 @@ use super::memory::{bytes, pointer};
 
 pub struct HurtboxSnapshot {
     pub object: u32,
+    pub whole_status: i32,
+    pub global_status: i32,
     /// Disabled parts remain present with their status, never omitted as missing.
     pub parts: [Option<Hurtbox>; CAPACITY],
     pub count: usize,
@@ -89,13 +96,16 @@ fn collect(
     {
         return Err(ReadError::InvalidLayout);
     }
-    let whole = i32::from_le_bytes(group[0x1c..0x20].try_into().unwrap()).max(0);
+    // -1 denotes no whole-group override. Other negative values are unknown.
+    let whole = i32::from_le_bytes(group[0x1c..0x20].try_into().unwrap());
     let global = i32::from_le_bytes(group[0x20..0x24].try_into().unwrap());
-    if !(0..=3).contains(&whole) || !(0..=3).contains(&global) {
+    if !(-1..=3).contains(&whole) || !(0..=3).contains(&global) {
         return Err(ReadError::InvalidLayout);
     }
-    let mut snapshot =
-        HurtboxSnapshot { object, parts: [None; CAPACITY], count: count as usize, source_parts: parts };
+    let mut snapshot = HurtboxSnapshot {
+        object, whole_status: whole, global_status: global,
+        parts: [None; CAPACITY], count: count as usize, source_parts: parts,
+    };
     for index in 0..count as usize {
         let part = first as usize + index;
         let offset = part.checked_mul(0x50).ok_or(ReadError::InvalidLayout)?;
@@ -153,7 +163,7 @@ fn native_read(address: usize, out: &mut [u8]) -> bool {
 /// Caller must exclude native teardown throughout the read, as for other game queries.
 #[cfg(not(test))]
 pub unsafe fn read(object: u32) -> Result<HurtboxSnapshot, ReadError> {
-    super::memory::fighter_snapshot(object, VERIFIED.load(Ordering::Acquire), |accessor| {
+    super::memory::fighter_snapshot(object, verified(), |accessor| {
         collect(object, accessor, &mut super::memory::snapshot_reader())
     })
 }

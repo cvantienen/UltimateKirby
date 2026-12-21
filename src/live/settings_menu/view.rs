@@ -314,7 +314,7 @@ fn row_value(
         return Some(slot_value(profile, selection, slot));
     }
     let toggle = match row {
-        MenuRow::AutoReflect if selection.reflect_unavailable || !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE => {
+        MenuRow::AutoReflect if selection.reflect_unavailable => {
             return Some(("Unavailable".to_owned(), 0, 0));
         }
         MenuRow::AutoMash => auto_mash,
@@ -595,7 +595,9 @@ pub(super) fn build(
         format!("{} / {name}{tool}", profile.name)
     } else {
         let page = MenuSelection::TRAINING_CATEGORIES[selection.current_page() as usize];
-        if section == page { format!("{} / {page}", profile.name) }
+        if selection.battle_logs_page() && section == "Training diagnostics" {
+            format!("{} / Diagnostics", profile.name)
+        } else if section == page { format!("{} / {page}", profile.name) }
         else { format!("{} / {page} / {section}", profile.name) }
     };
     let location = text_cache::copy_text(&heading)?.ok_or("Invalid menu location")?;
@@ -633,13 +635,13 @@ pub(super) fn build(
     let controls_strip = if actions_open {
         c"L   Up/Down Select    R3 Confirm    Left/Right Back"
     } else if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
-        c"L   Up/Down Section    R3 Expand/collapse    ZL/ZR Pages"
+        c"Hold L   Left Close   Right Open   R3 Toggle   ZL/ZR Pages"
     } else if selection.tuning_page {
         c"L   Up/Down Row    Left/Right Adjust    R3 Actions"
     } else if selection.editor_tool_title().is_some() {
         c"L   Up/Down Item    Left/Right Group    R3 Actions"
     } else if selection.battle_logs_page() {
-        c"L   Up/Down Scroll    R3 Sections    ZL/ZR Pages"
+        c"L   Up/Down Scroll    Left/Right Report    R3 List"
     } else if selection.appearance_page() && selection.appearance_row >= 12 {
         c"L   Up/Down Row    R3 Apply    ZL/ZR Pages"
     } else {

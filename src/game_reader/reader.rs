@@ -61,8 +61,15 @@ impl Reader {
     /// Both consumers run in synchronous game callbacks. A controller index
     /// requests the human player's view. A recorder requests the entire roster.
     pub unsafe fn read(&mut self, index: Option<i32>) -> Option<(MatchSample, u64)> {
-        if (self.tick.is_some() && super::frame_clock::counter() != self.tick)
-            || observations::recording_active() != Some(true) {
+        if self.tick.is_some() && super::frame_clock::counter() != self.tick {
+            #[cfg(feature = "diagnostic")]
+            if index.is_some() { diagnostic::READ_TICK.fetch_add(1, Relaxed); }
+            Self::clear();
+            return None;
+        }
+        if observations::recording_active() != Some(true) {
+            #[cfg(feature = "diagnostic")]
+            if index.is_some() { diagnostic::READ_PHASE.fetch_add(1, Relaxed); }
             Self::clear();
             return None;
         }
@@ -70,14 +77,21 @@ impl Reader {
         let stage = game::stage_id();
         let stage_id = (stage >= 0).then_some(stage);
         let Some((ids, missing)) = observations::roster_with_missing_entries() else {
+            #[cfg(feature = "diagnostic")]
+            if index.is_some() { diagnostic::READ_ROSTER.fetch_add(1, Relaxed); }
             Self::clear();
             return None;
         };
         let local = if let Some(index) = index {
             let mut matches = ids.iter().flatten().copied().filter(|id| observations::valid_local_route(*id, index));
-            let id = matches.next()?;
-            if matches.next().is_some() { return None; }
-            Some(id)
+            match matches.next() {
+                Some(id) if matches.next().is_none() => Some(id),
+                _ => {
+                    #[cfg(feature = "diagnostic")]
+                    diagnostic::READ_ROUTE.fetch_add(1, Relaxed);
+                    return None;
+                }
+            }
         } else { None };
 
         let previous = RECENT.with(|slot| {
@@ -92,8 +106,7 @@ impl Reader {
             for (id, fighter) in ids.iter().zip(&mut frame.sample.fighters) {
                 if id.is_none() { continue; }
                 if fighter.as_ref().is_none_or(|f| {
-                    !timing_matches(f) || frame.callback != self.callback
-                        && !f.has_combat_state() && !is_lifecycle_status(f.status)
+                    !timing_matches(f) || (frame.callback != self.callback && !can_reuse_pose(f))
                 }) {
                     Self::clear();
                     // A later poll can read a fresh, coherent roster on this tick.
@@ -131,17 +144,42 @@ impl Reader {
                     .chain((0..CAPACITY).filter(|&i| ids[i] != local));
                 for slot in slots {
                     let Some(id) = ids[slot] else { continue };
-                    if observations::recording_active() != Some(true) { return None; }
+                    if observations::recording_active() != Some(true) {
+                        #[cfg(feature = "diagnostic")]
+                        if index.is_some() { diagnostic::READ_PHASE.fetch_add(1, Relaxed); }
+                        return None;
+                    }
                     sample.fighters[slot] = read_fighter(id);
                     if Some(id) == local && !sample.fighters[slot].is_some_and(|f| f.has_combat_state()) {
+                        #[cfg(feature = "diagnostic")]
+                        diagnostic::READ_LOCAL.fetch_add(1, Relaxed);
                         return None;
                     }
                 }
                 sample
             }
         };
-        if observations::recording_active() != Some(true) || game::stage_id() != stage
-            || self.tick.is_some() && super::frame_clock::counter() != self.tick {
+        if index.is_none() {
+            // KO/rebirth can change the stock count while pose modules are
+            // unavailable. Only the recorder needs the validated entry facts.
+            for fighter in sample.fighters.iter_mut().flatten() {
+                if matches!(fighter.status, status::DEAD | status::REBIRTH)
+                    && fighter.additional.entry_id.is_some() && timing_matches(fighter)
+                {
+                    copy_entry_resources(fighter);
+                }
+            }
+        }
+        let active = observations::recording_active() == Some(true);
+        let same_stage = active && game::stage_id() == stage;
+        if !same_stage || self.tick.is_some() && super::frame_clock::counter() != self.tick {
+            #[cfg(feature = "diagnostic")]
+            if index.is_some() {
+                let reason = if !active { &diagnostic::READ_PHASE } else if !same_stage {
+                    &diagnostic::READ_STAGE
+                } else { &diagnostic::READ_TICK };
+                reason.fetch_add(1, Relaxed);
+            }
             Self::clear();
             return None;
         }
@@ -163,9 +201,17 @@ impl Reader {
             }));
         }
         if let Some(local) = local {
-            if !sample.fighter(local, now).is_some_and(|f| f.has_combat_state()) { return None; }
+            if !sample.fighter_ref(local, now).is_some_and(|f| f.has_combat_state()) {
+                #[cfg(feature = "diagnostic")]
+                diagnostic::READ_LOCAL.fetch_add(1, Relaxed);
+                return None;
+            }
             sample.local = local;
-            if stage_id.is_none() { return None; }
+            if stage_id.is_none() {
+                #[cfg(feature = "diagnostic")]
+                diagnostic::READ_STAGE.fetch_add(1, Relaxed);
+                return None;
+            }
             for slot in &mut sample.fighters {
                 *slot = slot.filter(|f| f.has_combat_state() || matches!(f.status, status::DEAD | status::REBIRTH));
             }
@@ -185,6 +231,14 @@ pub(super) unsafe fn work_bits(object: *mut game::Object, key: i32) -> u32 {
     }
 }
 
+unsafe fn copy_entry_resources(fighter: &mut FighterSample) {
+    let resources = observations::fighter_resources(fighter.id);
+    fighter.stocks = resources.stocks;
+    fighter.additional.info = resources.info;
+    fighter.additional.hit_points = resources.hp;
+    fighter.additional.is_cpu = resources.cpu;
+}
+
 pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     if id >> 28 != 0 || !game::is_active(id) {
         return None;
@@ -196,19 +250,29 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     let status = read!(status_kind, object);
     let same_object = || game::is_active(id) && game::module_accessor(id) == object
         && game::battle_object_id(object) == id;
-    let identity_only = || {
-        let kind = read!(fighter_kind, id);
-        (same_object() && read!(status_kind, object) == status)
-            .then(|| FighterSample::identity_only(id, kind, status))
-    };
     if status < 0 {
         return None;
     }
+    let kind = read!(fighter_kind, id);
+    let entry_id = read!(game_entry_id, id);
+    let valid_identity = || same_object() && read!(fighter_kind, id) == kind
+        && read!(game_entry_id, id) == entry_id && read!(status_kind, object) == status;
+    let mut identity = FighterSample::identity_only(id, kind, status);
+    identity.additional.entry_id = (0..8).contains(&entry_id).then_some(entry_id);
     if is_lifecycle_status(status) {
-        return identity_only();
+        return valid_identity().then_some(identity);
     }
+    use native_states::situation;
     let situation = read!(situation_kind, object);
-    if !matches!(situation, native_states::situation::GROUND | native_states::situation::AIR | native_states::situation::CLIFF) { return identity_only(); }
+    identity.additional.native_situation = (situation::GROUND..=situation::ODD)
+        .contains(&situation).then_some(situation);
+    let stable = || valid_identity() && read!(situation_kind, object) == situation;
+    copy_entry_resources(&mut identity);
+    if !stable() { return None; }
+    // Outfield and odd situations have no verified pose/module contract.
+    if !super::sampling::recordable_situation(situation) {
+        return Some(identity);
+    }
     let stopped = read!(is_stop, object);
     let damage_stop = stopped && read!(is_damage_stop, object);
     let damage_status = (status::DAMAGE..=status::DAMAGE_FALL).contains(&status);
@@ -222,7 +286,6 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     let status_changing = read!(status_changing, object);
     let next_status = status_changing.then(|| read!(next_status_kind, object));
     let previous_situation = read!(previous_situation_kind, object);
-    let kind = read!(fighter_kind, id);
     let position = [read!(pos_x, object), read!(pos_y, object)];
     let position_z = read!(pos_z, object);
     let scale = read!(scale, object);
@@ -241,13 +304,13 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     for (index, &(_, key)) in fields::character(kind).iter().enumerate() {
         character[index] = work_bits(object, key);
     }
-    let resources = observations::fighter_resources(id);
     let inputs = super::sampling::InputHistory {
         buttons: read!(input_buttons, object),
         previous_buttons: read!(input_previous_buttons, object),
         triggers: read!(input_triggers, object),
         releases: read!(input_releases, object),
         pad_flags: read!(input_pad_flags, object),
+        stick: [read!(get_stick_x, object), read!(get_stick_y, object)],
         previous_stick: [read!(previous_stick_x, object), read!(previous_stick_y, object)],
         sub_stick: [read!(sub_stick_x, object), read!(sub_stick_y, object)],
         previous_sub_stick: [read!(previous_sub_stick_x, object), read!(previous_sub_stick_y, object)],
@@ -258,13 +321,10 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     };
     let mut additional = AdditionalFighterFacts {
         inputs: Some(inputs),
-        info: resources.info,
         position_z: position_z.is_finite().then_some(position_z),
         scale: (scale.is_finite() && scale > 0.).then_some(scale),
         motion_end: (motion_end.is_finite() && motion_end >= 0.).then_some(motion_end),
         active_attacks,
-        hit_points: resources.hp,
-        is_cpu: resources.cpu,
         // This instance field is also used for trip attribution outside damage states.
         attacker_entry: Some(read!(work_int, object, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID)),
         bucket_gauge: (kind == kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH)
@@ -273,7 +333,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         readiness: super::sampling::NativeReadiness {
             status_changing: Some(status_changing),
             next_status: next_status.filter(|value| *value >= 0),
-            previous_situation: (0..=2).contains(&previous_situation).then_some(previous_situation),
+            previous_situation: (situation::GROUND..=situation::ODD).contains(&previous_situation).then_some(previous_situation),
             motion_ended: Some(read!(motion_ended, object)),
         },
         shield: (shield_current.is_finite() && shield_maximum.is_finite()
@@ -289,17 +349,21 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         }),
         transition_words: Some(words),
         character: Some(character),
-        battle: None,
-        surfaces: [None; 4],
+        ..identity.additional
     };
-    let entry_id = read!(game_entry_id, id);
     if position_z.is_finite() && scale.is_finite() && scale > 0.
         && motion_end.is_finite() && motion_end >= 0. && (0..8).contains(&entry_id)
     {
         let capture_targets = [(0, capture_links[0]), (2, capture_links[1])].map(|(link, linked)| {
             if !linked { return None; }
             let target = read!(link_node_object_id, object, link);
-            u32::try_from(target).ok().filter(|target| *target >> 28 == 0 && game::is_active(*target))
+            u32::try_from(target).ok().filter(|&target| {
+                if target == id || target >> 28 != 0 || !game::is_active(target) { return false; }
+                let other = game::module_accessor(target);
+                game::object_pointer_aligned(other) && game::battle_object_id(other) == target
+                    && read!(is_link, object, link)
+                    && read!(link_node_object_id, object, link) == u64::from(target)
+            })
         });
         additional.battle = Some(BattleContext {
             entry_id, position_z, scale, motion_end,
@@ -310,7 +374,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             dead_area: {
                 let point = game::Vector3 { x: position[0], y: position[1], z: position_z };
                 if !point.x.is_finite() || !point.y.is_finite() {
-                    return identity_only();
+                    return stable().then_some(identity);
                 }
                 read!(check_dead_area, &point)
             },
@@ -343,8 +407,9 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             read!(work_float, object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,)
         }),
         additional,
-        stocks: resources.stocks,
-        shield_stun: (status == native_states::GUARD_DAMAGE).then(|| {
+        stocks: identity.stocks,
+        shield_stun: (status == native_states::GUARD_DAMAGE && !status_changing
+            && stable() && !read!(status_changing, object)).then(|| {
             read!(
                 work_int,
                 object,
@@ -352,7 +417,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             )
         }),
     };
-    if !same_object() || read!(fighter_kind, id) != kind || read!(status_kind, object) != status
+    if !stable()
         || read!(status_changing, object) != status_changing
         || next_status.is_some_and(|next| read!(next_status_kind, object) != next)
     {
@@ -365,7 +430,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         .chain([&f.frame, &f.rate, &f.facing, &f.damage])
         .all(|v| v.is_finite())
     {
-        return Some(FighterSample::identity_only(f.id, f.kind, f.status));
+        return Some(identity);
     }
     Some(FighterSample {
         reaction: f.reaction.filter(|&frames| native_states::valid_damage_reaction(frames)),
@@ -387,6 +452,27 @@ unsafe fn additional_surfaces(facts: &mut AdditionalFighterFacts, object: *mut g
     });
 }
 
+/// A later callback may observe a new attack or input during the same tick.
+/// Retain same-callback sharing without rescanning all slots on every query.
+unsafe fn can_reuse_pose(f: &FighterSample) -> bool {
+    if !f.has_recording_pose() || !game::is_active(f.id) { return false; }
+    let object = game::module_accessor(f.id);
+    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != f.id {
+        return false;
+    }
+    let Some(input) = f.additional.inputs else { return false };
+    game::facing(object) == f.facing
+        && game::input_triggers(object) == input.triggers
+        && game::input_releases(object) == input.releases
+        && game::sub_stick_x(object).to_bits() == input.sub_stick[0].to_bits()
+        && game::sub_stick_y(object).to_bits() == input.sub_stick[1].to_bits()
+        && f.additional.shield.is_some_and(|s| game::work_float(object, SHIELD_CURRENT) == s.current)
+        && f.additional.jumps.is_some_and(|j| game::work_int(object, JUMPS_USED) == j.used)
+        && (0..super::sampling::ATTACK_CAPACITY).all(|slot| {
+            game::attack_active(object, slot, false) == (f.additional.active_attacks & (1 << slot) != 0)
+        })
+}
+
 /// Equal motion frames alone cannot establish simulation identity.
 pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
     if !game::is_active(f.id) { return false; }
@@ -395,11 +481,24 @@ pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
         || game::status_kind(object) != f.status || game::fighter_kind(f.id) != f.kind {
         return false;
     }
-    if !f.has_combat_state() { return true; }
+    if f.additional.entry_id.is_some_and(|entry| game::game_entry_id(f.id) != entry) {
+        return false;
+    }
+    if !f.has_recording_pose() {
+        return f.additional.native_situation.is_none_or(|s| game::situation_kind(object) == s);
+    }
     game::motion_kind(object) == f.motion
         && game::motion_frame(object) == f.frame
         && game::motion_rate(object) == f.rate
         && game::situation_kind(object) == f.situation
+        && game::pos_x(object) == f.position[0] && game::pos_y(object) == f.position[1]
+        && game::damage_percent(object, 0) == f.damage
+        && f.additional.readiness.motion_ended == Some(game::motion_ended(object))
+        && f.additional.inputs.is_none_or(|input| {
+            game::input_buttons(object) == input.buttons
+                && game::get_stick_x(object).to_bits() == input.stick[0].to_bits()
+                && game::get_stick_y(object).to_bits() == input.stick[1].to_bits()
+        })
         && game::is_stop(object) == f.stopped
         && (!f.stopped || game::is_damage_stop(object) == f.damage_stop)
         && f.hitstop.is_none_or(|remaining| game::hitstop_remaining(object) == remaining)
@@ -407,11 +506,15 @@ pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
             game::work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)
                 == remaining
         })
+        && f.additional.readiness.status_changing == Some(game::status_changing(object))
+        && game::status_kind(object) == f.status
         && f.shield_stun.is_none_or(|remaining| {
             game::work_int(object, work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME) == remaining
         })
-        && f.additional.readiness.status_changing == Some(game::status_changing(object))
-        && f.additional.readiness.next_status.is_none_or(|next| game::next_status_kind(object) == next)
+        && (f.additional.readiness.status_changing != Some(true) || {
+            let next = game::next_status_kind(object);
+            f.additional.readiness.next_status == (next >= 0).then_some(next)
+        })
 }
 
 #[cfg(test)]
@@ -761,10 +864,11 @@ pub(crate) unsafe fn capture_current(sample: &MatchSample, index: i32) -> bool {
 /// Copied lifecycle fence only: this never samples additional fighters.
 pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
     let revision = REVISION.with(Cell::get);
-    let latest = SAMPLER.with(|sampler| sampler.borrow().latest)?;
+    let fence = SAMPLER.with(|sampler| {
+        sampler.borrow().latest.as_ref().map(|latest| (latest.generation, revision, latest.captured))
+    })?;
     (PUBLISHED_REVISION.with(Cell::get) == revision
-        && REVISION.with(Cell::get) == revision)
-        .then_some((latest.generation, revision, latest.captured))
+        && REVISION.with(Cell::get) == revision).then_some(fence)
 }
 
 fn suspend() {

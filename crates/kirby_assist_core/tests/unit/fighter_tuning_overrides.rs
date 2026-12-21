@@ -36,7 +36,7 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let panel = menu.recipe_panel(&p);
     assert!(panel.rows.iter().any(|row| matches!(&row.widget,
         crate::settings_menu::PanelWidget::Choice { label, value }
-        if label == "Spacing: estimated cross-axis coverage (units)" && value == "7.5 units *"
+        if label == "Est. cross-axis coverage" && value == "7.5 units *"
     )));
     let body = panel.body.join("\n");
     assert!(body.contains("Spacing: ground attack: Down tilt"), "{body}");

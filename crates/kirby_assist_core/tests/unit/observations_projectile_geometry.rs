@@ -11,6 +11,18 @@ mod tests {
     }
 
     #[test]
+    fn shield_sweep_rejects_corners_and_uses_relative_motion_and_depth() {
+        let bubble = GuardBubble { center: [0., 4., 0.], radius: 4. };
+        let shot = |point, speed| hit(point, point, [speed, 0.]);
+        let contact = |attack| bubble.contact(attack, [1., 0.], 4., [None; 2]);
+        assert_eq!(contact(shot([4., 8., 0.], 1.)), None);
+        assert_eq!(contact(shot([4., 7., 0.], 1.)), Some(0.));
+        assert_eq!(contact(shot([9., 4., 0.], -1.)), Some(2.));
+        assert_eq!(contact(shot([9., 4., 6.], -1.)), None);
+        assert_eq!(contact(hit([9., -4., 0.], [9., 10., 0.], [-1., 0.])), Some(2.));
+    }
+
+    #[test]
     fn diagonal_bounds_are_not_capsule_contact() {
         let diagonal = hit([-10., -5., 0.], [5., 10., 0.], [0.; 2]);
         assert_eq!(

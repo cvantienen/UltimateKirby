@@ -5,7 +5,7 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
 use kirby_assist_core::policies::posture::TiltSettings;
-use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
 use kirby_assist_core::live_input::LiveConfig;
 use std::collections::BTreeMap;
 
@@ -434,11 +434,11 @@ impl SettingsMenu {
     }
     /// Reads grab-dodge enablement from the scoped selection.
     pub fn grab_dodge_enabled(&self) -> bool {
-        self.scoped().is_some_and(|s| s.grab_dodge)
+        self.scoped().and_then(|s| s.tuning_toggle(MenuRow::GrabDodge)) == Some(true)
     }
     /// Reads out-of-shield assistance from the scoped selection.
     pub fn out_of_shield_enabled(&self) -> bool {
-        self.scoped().is_some_and(|s| s.out_of_shield)
+        self.scoped().and_then(|s| s.tuning_toggle(MenuRow::OutOfShield)) == Some(true)
     }
     /// Defers training ledge-hold restoration until gameplay input.
     pub fn resume_saved_state(&mut self) {
@@ -472,7 +472,7 @@ impl SettingsMenu {
     /// Builds a fighter-specific reflect configuration for a live selection.
     pub fn reflect_config(&self, kind: i32) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
         let selection = self.for_fighter(kind)?.scoped()?;
-        if selection.reflect_unavailable || !selection.auto_reflect {
+        if selection.reflect_unavailable {
             return None;
         }
         kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
@@ -499,7 +499,7 @@ impl SettingsMenu {
     /// Grab avoidance owns its follow-up toggle independently of Auto react.
     /// Only its own event recipe may punish a confirmed grab dodge.
     pub fn grab_dodge_sequence(&self) -> Option<&kirby_assist_core::sequence_config::Sequence> {
-        if !self.scoped()?.grab_dodge {
+        if !self.grab_dodge_enabled() {
             return None;
         }
         self.automatic_rules()?.automatic_sequence(AutomaticEvent::GrabDodged)
@@ -840,7 +840,6 @@ fn new_selection_from_library(
     saved: Option<&std::sync::Mutex<kirby_assist_core::sequence_config::SequenceLibrary>>,
 ) -> Option<MenuSelection> {
     let mut selection = MenuSelection::new(&profile.menu_options);
-    selection.y_fighter_kind = kind;
 
     if let Some(saved) = saved {
         let library = match saved.try_lock() {
@@ -851,18 +850,17 @@ fn new_selection_from_library(
         let catalog = library.for_fighter(kind);
         selection.load_saved_recipes(&profile.menu_options, &catalog, kind);
         selection.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
+    } else {
+        selection.apply_fighter_bindings(&profile.menu_options, kind);
     }
     selection.saved_tuning = selection.tuning;
     selection.tuning_values = kirby_assist_core::config::fighter::Tuning::values(profile.apply(*base));
     selection.tuning_values[kirby_assist_core::config::fighter::GRAB_DODGE_DEFAULT] = f32::from(grab_default);
-    selection.grab_dodge = selection.tuning.grab_dodge_default(grab_default);
-    selection.out_of_shield = selection.tuning.oos_default();
     #[cfg(not(test))]
     {
-        selection.reflect_unavailable = !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE;
+        selection.native_body_available = crate::game_reader::hurtboxes::verified();
+        selection.reflect_unavailable = !crate::game_reader::auto_reflect_available();
     }
-    selection.auto_reflect =
-        selection.tuning.0[kirby_assist_core::config::fighter::REFLECT_DEFAULT] == Some(1.);
     selection.auto_tech = tech_default;
     Some(selection)
 }

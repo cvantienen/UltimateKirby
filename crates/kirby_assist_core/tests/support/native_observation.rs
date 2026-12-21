@@ -41,6 +41,10 @@ macro_rules! observation_status_reads {
         assert_eq!(mask, COLLISION_KIND_MASK_HIT);
         actor(o).hit_now
     }
+    pub unsafe fn contact_latched(o: *mut Object, mask: i32) -> bool {
+        assert_eq!(mask, COLLISION_KIND_MASK_HIT);
+        actor(o).hit_latched
+    }
     pub unsafe fn work_int(o: *mut Object, key: i32) -> i32 {
         use kirby_assist_core::fighters::native_states::work_ids as w;
         match key {
@@ -204,17 +208,26 @@ mod attack_sources {
 
 macro_rules! observation_sample_reads {
     () => {
+    pub(crate) use crate::grabs;
     pub mod queries {
-        #[derive(Clone, Copy, Default)]
-        pub struct NativeReadiness {
-            pub status_changing: Option<bool>,
-            pub next_status: Option<i32>,
-            pub previous_situation: Option<i32>,
-            pub motion_ended: Option<bool>,
+        pub unsafe fn fighter_body(object: *mut super::Object, _: f32)
+            -> kirby_assist_core::shared::observations::projectile_geometry::Body {
+            super::actor(object).body
         }
-        pub unsafe fn readiness(_: *mut super::Object) -> NativeReadiness {
-            NativeReadiness::default()
+        pub unsafe fn fighter_grabs(object: *mut super::Object) -> Result<crate::grabs::Snapshot, crate::grabs::ReadError> {
+            let actor = super::actor(object);
+            let mut slots = [None; crate::grabs::CAPACITY];
+            slots[0] = actor.grab?;
+            Ok(crate::grabs::Snapshot { object: actor.id, count: usize::from(slots[0].is_some()), slots })
         }
+        pub unsafe fn guard_bubble(object: *mut super::Object)
+            -> Option<kirby_assist_core::shared::observations::projectile_geometry::GuardBubble> {
+            super::actor(object).shield_bubble
+        }
+        pub unsafe fn bucket_inactive(_: *mut super::Object) -> bool { true }
+    }
+    pub unsafe fn search_active_part_count(object: *mut Object) -> u64 {
+        actor(object).searches
     }
     pub unsafe fn target_vulnerability(object: *mut Object) -> Option<bool> {
         super::sampling::target_vulnerability(actor(object).whole_status, hit_status(object, 0))

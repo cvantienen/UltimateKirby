@@ -43,6 +43,11 @@ pub mod situation {
     pub const CLIFF: i32 = 1;
     /// Fighter is airborne.
     pub const AIR: i32 = 2;
+    pub const WATER: i32 = 3;
+    pub const RESTRAINT: i32 = 4;
+    pub const OUTFIELD: i32 = 5;
+    pub const LADDER: i32 = 6;
+    pub const ODD: i32 = 7;
     /// Adapter could not read a valid native situation for the fighter.
     pub const UNAVAILABLE: i32 = -1;
 

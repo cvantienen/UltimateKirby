@@ -170,12 +170,12 @@ menu_rows! {
         AutoMash = 11 => "Auto-mash",
         IdleCrouch = 12 => "Idle crouch": idle_crouch,
         TiltTurn = 13 => "Auto Tilt": tilt_turn,
-        GrabDodge = 14 => "Dodge incoming grabs": grab_dodge,
+        GrabDodge = 14 => "Dodge incoming grabs",
         AutoTech = 15 => "Auto-tech": auto_tech,
-        OutOfShield = 20 => "Out of shield": out_of_shield,
+        OutOfShield = 20 => "Out of shield",
         RollRules = 30 => "Auto react / roll read": roll_rules,
         FighterSettings = 31 => "Fighter settings",
-        AutoReflect = 34 => "Auto-reflect": auto_reflect,
+        AutoReflect = 34 => "Auto-reflect",
         AutoWalk = 35 => "Auto Walk",
         AutoDi = 36 => "Auto DI (experimental)",
         AutoSdi = 37 => "Auto SDI (experimental)",
@@ -344,18 +344,17 @@ pub struct MenuSelection {
     page_rows: [Option<MenuRow>; 6],
     page_tuning_row: usize,
 
-    pub out_of_shield: bool,
     /// One input-sample event. The adapter owns the shared mash toggle so it
     /// survives fighter/stock changes rather than being a fighter preset.
     pub toggle_mash: bool,
     pub idle_crouch: bool,
     pub tilt_turn: bool,
-    pub grab_dodge: bool,
     pub auto_tech: bool,
-    pub auto_reflect: bool,
 
     pub auto_shield: bool,
     pub reflect_unavailable: bool,
+    /// Keep fallback dimensions in saved configurations on native layouts.
+    pub native_body_available: bool,
     previous: Option<u32>,
     // Menu-held directions must be released before becoming gameplay triggers.
     pad_quarantine: u32,
@@ -383,8 +382,6 @@ impl MenuSelection {
             idle_crouch: true,
             tilt_turn: true,
             auto_tech: false,
-            grab_dodge: true,
-            out_of_shield: true,
             menu_hidden: true,
             training_category: u8::MAX,
             ..Self::default()
@@ -412,6 +409,9 @@ impl MenuSelection {
     pub fn tuning_toggle_index(row: MenuRow) -> Option<usize> {
         use crate::config::fighter::*;
         Some(match row {
+            MenuRow::GrabDodge => GRAB_DODGE_DEFAULT,
+            MenuRow::OutOfShield => OUT_OF_SHIELD_DEFAULT,
+            MenuRow::AutoReflect => REFLECT_DEFAULT,
             MenuRow::AutoWalk => AUTO_WALK_DEFAULT,
             MenuRow::AutoDi => AUTO_DI_DEFAULT,
             MenuRow::AutoSdi => AUTO_SDI_DEFAULT,
@@ -436,7 +436,7 @@ impl MenuSelection {
         if let Some(index) = Self::tuning_toggle_index(row) {
             let enabled = self.resolved_tuning_value(index) == 1.0;
             self.tuning.0[index] = Some(f32::from(!enabled));
-            self.recipes_edited("Unsaved fighter settings");
+            self.tuning_edited();
         } else if row == MenuRow::AutoMash {
             self.toggle_mash = true;
         } else if let Some(flag) = self.mode_flag(row) {
@@ -500,7 +500,8 @@ impl MenuSelection {
     }
 
     fn tuning_visible(&self, i: usize) -> bool {
-        self.tuning.editable_number(self.y_fighter_kind, i, !self.reflect_unavailable)
+        !(self.native_body_available && crate::config::fighter::Tuning::body_dimension(i))
+            && self.tuning.editable_number(self.y_fighter_kind, i, !self.reflect_unavailable)
     }
 
     /// Retain the focused row, or its header when a section is collapsed.
@@ -631,7 +632,14 @@ impl MenuSelection {
         self.test_result = None;
         self.recipe_revision = self.recipe_revision.wrapping_add(1);
     }
-    /// Checks whether any recipe edits are pending.
+    fn tuning_edited(&mut self) {
+        self.bump_recipes();
+        // Compare the overrides, not just effective values. An explicit value
+        // equal to the default is still a change if the saved field was unset.
+        self.save_status = (self.tuning.0 != self.saved_tuning.0)
+            .then(|| "Unsaved fighter settings".into());
+    }
+
     fn recipes_edited(&mut self, status: &str) {
         self.bump_recipes();
         self.save_status = Some(status.into());

@@ -39,7 +39,7 @@ pub(super) struct PostureSample {
 
 /// Samples configured posture assistance using copied physical and native input state.
 fn sample_mapper_posture(
-    state: &State,
+    state: &mut State,
     frame: &OverlayFrame,
     gate: &PollGate,
     manual_context: Option<ManualContext>,
@@ -47,6 +47,7 @@ fn sample_mapper_posture(
     use kirby_assist_core::policies::posture::Posture;
 
     let Some(context) = manual_context.filter(|_| gate.fresh && gate.manual_scope) else {
+        state.combat.tilt_turn = Default::default();
         return PostureSample::default();
     };
     let OverlayFrame { config, physical, physical_stick, physical_right_stick, .. } = *frame;
@@ -57,6 +58,12 @@ fn sample_mapper_posture(
         .and_then(|menu| menu.for_fighter(state.session_route.fighter_kind?))
         .map_or_else(|| (false, config.auto_tilt_settings(None)), |menu| menu.posture_modes(config));
     let trace = ButtonTrace { held: gate.policy_buttons, ..physical };
+    if let Some(output) = state.combat.tilt_turn.sample(
+        state.delivery.raw_tick, tilts, config.auto_turn_tilts_c_stick_tilt_mapping,
+        trace, physical_stick, physical_right_stick, state.combat.posture_target, context,
+    ) {
+        return PostureSample { manual_tilt: true, right_stick: Some([0.; 2]), output };
+    }
     if let Some(tilt) = Posture::aim_tilt(
         tilts,
         config.auto_turn_tilts_c_stick_tilt_mapping,

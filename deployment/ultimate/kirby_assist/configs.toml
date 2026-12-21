@@ -2,9 +2,11 @@
 # Both builds use these settings. Diagnostic adds cargo skyline listen output.
 # Match the in-game C-stick mapping. False uses A with partial left stick for ground spacing.
 auto_turn_tilts_c_stick_tilt_mapping = true
-# Record the match in memory and save after gameplay ends.
+# Stream sealed chunks to SD in the background. Long matches can use substantial disk space.
 battle_log_enabled = true
-# Recording capacity in MiB (1–24). Recording stops when the buffer fills.
+# Set false to stop at one full buffer and save only after gameplay ends.
+battle_log_stream_enabled = true
+# Total recording RAM in MiB (1–24), shared by two buffers.
 battle_log_max_mib = 12
 # Show recent decisions and mapper timing in Battle Logs > Assist decisions.
 # Diagnostic also prints recent decisions and rejection reasons when this is on.

@@ -42,7 +42,7 @@ fn malformed_base_packet_details_are_rejected_without_mutating_recording() {
 }
 
 #[test]
-fn latest_local_packets_are_bounded_and_fenced() {
+fn repeated_local_packets_are_bounded_and_fenced() {
     let now = Instant::now();
     let observation = recording::ControllerObservation {
         detached: true, mapped_captured: Some(now), index: 7, object: 0, update: 0,
@@ -54,7 +54,11 @@ fn latest_local_packets_are_bounded_and_fenced() {
     packets.push(packet);
     packets.push(packet);
     let (copied, dropped) = packets.drain(Some((7, 1)), now);
-    assert_eq!(copied.iter().flatten().count(), 1);
+    assert_eq!(copied.iter().flatten().count(), 2);
+    assert_eq!(dropped, 0);
+    for _ in 0..9 { packets.push(packet); }
+    let (copied, dropped) = packets.drain(Some(packet.fence), now);
+    assert_eq!(copied.iter().flatten().count(), 8);
     assert_eq!(dropped, 1);
     packets.push(packet);
     let (copied, dropped) = packets.drain(Some((8, 1)), now);
@@ -71,7 +75,7 @@ fn latest_local_packets_are_bounded_and_fenced() {
     packets.push(packet);
     let (copied, dropped) = packets.drain(Some(packet.fence), now + Duration::from_millis(250));
     assert_eq!(dropped, 3);
-    assert!(copied[7].is_some());
+    assert_eq!(copied[0].unwrap().index, 7);
     packets.push(packet);
     assert_eq!(packets.drain(Some(packet.fence), now - Duration::from_millis(1)).1, 1);
     packets.push(packet);
@@ -378,17 +382,110 @@ assert any(event['type'] == 'loss' for event in parsed['events'])
 }
 
 #[test]
+fn all_four_collision_slots_survive_recording_and_workbench_decode() {
+    use recording::{GeometryObservation, Query, QueryObservation};
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let now = Instant::now();
+    let first = sample(now);
+    let mut buffer = Recording::with_limits(16384, 1).unwrap();
+    buffer.begin_at(first.generation, now).unwrap();
+    buffer.append(&first).unwrap();
+    let mut queries = Vec::new();
+    let mut geometry = Vec::new();
+    let mut record = |key: Query, args, value| {
+        let query = key as u16;
+        queries.push(QueryObservation {
+            object: first.local, update: first.update, captured: now, query,
+            value_type: recording::query_value_type(query).unwrap(), args, value,
+        });
+    };
+    for (module, key, group, part, radius, scale) in [
+        (0u8, Query::ShieldActive, 0, 0, 1f32, 6.1432),
+        (1, Query::ReflectorActive, 3, 0, 10., 1.),
+        (2, Query::AbsorberActive, 0, 0, 14., 1.),
+        (3, Query::SearchActive, 0, 2, 3., 1.),
+    ] {
+        let mut detail = |kind, values: &[f32]| {
+            let mut floats = [0.; 11];
+            floats[..values.len()].copy_from_slice(values);
+            geometry.push(GeometryObservation {
+                object: first.local, update: first.update, captured: now,
+                kind, availability: 1, args: [group, part], node: 0, floats, ints: [0; 4],
+            });
+        };
+        if module == 3 {
+            record(Query::CollisionLayout, [3, 6, 0x4c0310, 0x4c0400, 0xf94553533437460e],
+                0x328 | 96 << 10 | 48 << 20 | 16 << 30 | 32 << 40);
+            record(key, [part, 0, 0, 0, 0], 1);
+            record(Query::SearchRadius, [part, 0, 0, 0, 0], radius.to_bits().into());
+            detail(11, &[0., 7., 8., 0., 0., 0., radius]);
+            detail(12, &[15., 31., 0., 15., 31., 0., radius]);
+        } else {
+            record(Query::CollisionLayout, [module.into(), 6, 0x4c6a80, 0x51e460, 0x3de6d7a25de0d813],
+                0x18 | 52 << 10);
+            record(key, [group, part, 0, 0, 0], 1);
+            detail(16 + module, &[0., 6., 0., 0., 6., 0., radius]);
+            detail(8 + module, &[4., 6., 0., 4., 6., 0., radius, scale, scale, scale]);
+            detail(13 + module, &[0., 0., -scale, 0., scale, 0., scale, 0., 0.]);
+        }
+    }
+    buffer.attach_details(first.generation, first.update, &queries, &[], recording::Coverage::default(),
+        &geometry, recording::GeometryCoverage::default()).unwrap();
+    buffer.finish(EndReason::Ended).unwrap();
+    let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from workbench_battle import decode
+result = decode(sys.stdin.buffer.read())
+slots = result['summary']['native_state_validation']['collision_slots']
+assert len(slots) == 4 and all(s['active'] == s['matched'] == 1 for s in slots.values()), slots
+assert len(result['records'][0]['geometry']) == 11
+"#;
+    let decoder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/workbench_app");
+    let mut child = Command::new("python3").arg("-B").arg("-c").arg(script).arg(decoder)
+        .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn every_query_schema_entry_round_trips_through_the_portable_decoder() {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let now = Instant::now();
     let first = sample(now);
-    let mut buffer = Recording::with_limits(8192, 1).unwrap();
+    let mut buffer = Recording::with_limits(64 * 1024, 1).unwrap();
     buffer.begin_at(first.generation, now).unwrap();
-    buffer.append(&first).unwrap();
-    let queries: Vec<_> = (1..=50).map(|query| recording::QueryObservation {
-        object: first.local, update: first.update, captured: now, query,
-        value_type: recording::query_value_type(query).unwrap(), args: [0; 5], value: 0,
+    let weapon = sampling::ObjectSample { id: 0x10000001, kind: 1, ..Default::default() };
+    let bomb = sampling::ObjectSample { id: 0x10000002, kind: 128, status: 1, ..Default::default() };
+    buffer.append_with_objects(&first, &[weapon, bomb]).unwrap();
+    use recording::Query;
+    let queries: Vec<_> = (1..=u16::MAX).map_while(|query| {
+        let value_type = recording::query_value_type(query)?;
+        let (object, args) = if query == Query::TransitionMask as u16 {
+            (first.local, [sampling::FIRST_TERM as u64, 64, 0, 0, 0])
+        } else if (Query::DefenseAttackMultiplier as u16..=Query::DefenseLifeMultiplier as u16).contains(&query) {
+            (first.local, [1, 0, 0, 0, 0])
+        } else if query == Query::ContactLatched as u16 {
+            (first.local, [4, 0, 0, 0, 0])
+        } else if (Query::WeaponInstanceFloat as u16..=Query::WeaponInstanceFlag as u16).contains(&query) {
+            let key = [3, 0x1000000a, 0x20000006][usize::from(query - Query::WeaponInstanceFloat as u16)];
+            (weapon.id, [key, weapon.kind as u64, 0, 0, 0])
+        } else if (Query::WeaponStatusFloat as u16..=Query::WeaponStatusFlag as u16).contains(&query) {
+            let key = [0x1000000, 0x11000000, 0x21000000][usize::from(query - Query::WeaponStatusFloat as u16)];
+            (bomb.id, [key, bomb.kind as u64, bomb.status as u64, 0, 0])
+        } else {
+            (first.local, [0; 5])
+        };
+        let value = if query == Query::AttackCommandSource as u16 { u64::from(first.local) }
+            else if query == Query::CollisionVolumeError as u16 { 1 }
+            else if query == Query::SearchRadius as u16 { u64::from(4f32.to_bits()) } else { 0 };
+        Some(recording::QueryObservation {
+            object, update: first.update, captured: now, query, value_type, args, value,
+        })
     }).collect();
     buffer.attach_observations(first.generation, first.update, &queries, &[],
         recording::Coverage { scope: 1, ..Default::default() }).unwrap();
@@ -397,13 +494,14 @@ fn every_query_schema_entry_round_trips_through_the_portable_decoder() {
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
-from workbench_battle import decode
+from workbench_battle import QUERY_SCHEMA, decode
 queries = decode(sys.stdin.buffer.read())['records'][0]['queries']
-assert [q['query'] for q in queries] == list(range(1, 51))
+assert [q['query'] for q in queries] == list(QUERY_SCHEMA)
+assert [q['field_names'] for q in queries if 'weapon' in q] == [['speed'], ['bound_count'], ['touch'], ['speed_y'], ['move_frame'], ['reflect']]
 assert queries[1]['arguments'] == {'motion_hash': '0', 'alternate': False}
 assert queries[17]['arguments'] == {'origin_x': 0., 'origin_y': 0., 'displacement_x': 0., 'displacement_y': 0., 'passable': False}
 assert queries[20]['value'] == 0 and queries[28]['value'] == '0'
-assert queries[41]['name'] == 'effective_button_on' and queries[-1]['name'] == 'attack_status_contact_mask'
+assert queries[41]['name'] == 'effective_button_on' and queries[49]['name'] == 'attack_status_contact_mask'
 "#;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut child = Command::new("python3").arg("-B").arg("-c").arg(script).arg(root)
@@ -822,24 +920,24 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
     let packet = &recording.as_bytes()[HEADER_LEN..];
     assert_eq!(packet[32], 8);
     assert_eq!(u32_at(packet, 0) as usize, packet.len());
-    assert_eq!(u32_at(packet, 41), 78 + 95 + 22 + 18 + 70 + 70);
-    assert_eq!(u16_at(packet, 45), 1);
-    assert_eq!(u32_at(packet, 47), 72);
+    assert_eq!(u32_at(packet, 41), 46 + 95 + 22 + 18 + 70 + 70);
+    assert_eq!(u16_at(packet, 45), 7);
+    assert_eq!(u32_at(packet, 47), 40);
     assert_eq!(u32_at(packet, 51), 99);
-    assert_eq!(u64_at(packet, 55), sample.update);
-    assert_eq!(u64_at(packet, 63), 0);
-    assert_eq!(u16_at(packet, 71), 4);
-    assert_eq!(&packet[73..75], &[4, 1]);
+    assert_eq!(u64_at(packet, 55), 0);
+    assert_eq!(u16_at(packet, 63), 4);
+    assert_eq!(&packet[65..67], &[4, 1]);
+    assert_eq!(u64_at(packet, 67), query.value);
     assert_eq!(u64_at(packet, 75), u64::MAX);
-    assert_eq!(u64_at(packet, 115), query.value);
-    assert_eq!(u16_at(packet, 123), 2);
-    assert_eq!(u32_at(packet, 125), 89);
-    assert_eq!(packet[153], 15);
-    assert_eq!(u64_at(packet, 154), u64::MAX);
-    assert_eq!(u64_at(packet, 186), 7);
-    assert_eq!(u16_at(packet, 218), 3);
-    assert_eq!(u32_at(packet, 224), 3);
-    assert_eq!(u32_at(packet, 228), 2);
+    assert_eq!(u64_at(packet, 83), 42);
+    assert_eq!(u16_at(packet, 91), 2);
+    assert_eq!(u32_at(packet, 93), 89);
+    assert_eq!(packet[121], 15);
+    assert_eq!(u64_at(packet, 122), u64::MAX);
+    assert_eq!(u64_at(packet, 154), 7);
+    assert_eq!(u16_at(packet, 186), 3);
+    assert_eq!(u32_at(packet, 192), 3);
+    assert_eq!(u32_at(packet, 196), 2);
     assert!(matches!(
         recording.attach_observations(
             sample.generation,
@@ -1268,7 +1366,7 @@ fn effective_input_selectors_must_be_decodable_before_attachment() {
     buffer.begin_at(first.generation, now).unwrap();
     buffer.append(&first).unwrap();
     let original = buffer.as_bytes().to_vec();
-    for (query, selector) in [(42, 4), (43, 1), (44, 1), (45, 4)] {
+    for (query, selector) in [(42, sampling::BUTTON_COUNT as u64), (43, 1), (44, 1), (45, 4)] {
         let invalid = recording::QueryObservation {
             object: first.local, update: first.update, captured: now, query,
             value_type: recording::query_value_type(query).unwrap(),

@@ -3,15 +3,18 @@
 //! Layout candidate: SSBUArena/ssbu-arena 4940d0ca68c19d0310c8b1bb75d75b5387e58454,
 //! fighter_sdk/replay_state.c:321–355; getter instructions checked on live 13.0.5.
 #[cfg(not(test))]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const CAPACITY: usize = 16;
 #[cfg(not(test))]
-static VERIFIED: AtomicBool = AtomicBool::new(false);
+static VERIFIED_MAIN: AtomicUsize = AtomicUsize::new(0);
+const GRAB_VTABLE: usize = 0x4f6d720;
+const CAPSULE_VTABLE: usize = 0x4f76250;
+const SPHERE_VTABLE: usize = 0x4f76288;
 
-#[cfg(all(feature = "diagnostic", not(test)))]
+#[cfg(all(not(test), feature = "diagnostic"))]
 pub(crate) fn verified() -> bool {
-    VERIFIED.load(Ordering::Acquire)
+    VERIFIED_MAIN.load(Ordering::Acquire) != 0
 }
 
 pub use super::memory::ReadError;
@@ -38,9 +41,15 @@ pub struct Snapshot {
 fn collect(
     object: u32,
     accessor: usize,
+    main: usize,
+    allow_spheres: bool,
     read: &mut impl FnMut(usize, &mut [u8]) -> bool,
 ) -> Result<Snapshot, ReadError> {
     let module = pointer(accessor, 0x158, read)?;
+    let vtable = main.checked_add(GRAB_VTABLE).ok_or(ReadError::InvalidLayout)?;
+    if pointer(module, 0, read)? != vtable {
+        return Err(ReadError::UnsupportedLayout);
+    }
     let count_bytes = bytes::<8>(module, 0x10, read)?;
     let count = u64::from_le_bytes(count_bytes);
     if count > CAPACITY as u64 {
@@ -50,6 +59,7 @@ fn collect(
     let mut snapshot = Snapshot { object, count: count as usize, slots: [None; CAPACITY] };
     if count == 0 {
         if bytes::<8>(module, 0x10, read)? != count_bytes
+            || pointer(module, 0, read)? != vtable
             || pointer(accessor, 0x158, read)? != module
             || bytes::<1>(module, 0x36f, read)? != suppressed
         {
@@ -74,12 +84,30 @@ fn collect(
         };
         if active && !grab.suppressed {
             let collision_part = pointer(module, 0x70, read)?;
+            // The row may expose fewer shapes than the module has entries.
+            // Kirby has four entries but only two shapes for standing grab.
+            let bounds = bytes::<8>(collision_part, 8, read)?;
+            let first = u32::from_le_bytes(bounds[..4].try_into().unwrap()) as usize;
+            let len = u32::from_le_bytes(bounds[4..].try_into().unwrap()) as usize;
+            if first > slot || len > snapshot.count || slot - first >= len || first + len > snapshot.count {
+                return Err(ReadError::InvalidLayout);
+            }
             let collision = pointer(collision_part, 0x30 + slot * 8, read)?;
+            let capsule = main.checked_add(CAPSULE_VTABLE).ok_or(ReadError::InvalidLayout)?;
+            let shape = pointer(collision, 0, read)?;
+            let sphere = allow_spheres && main.checked_add(SPHERE_VTABLE) == Some(shape);
+            if shape != capsule && !sphere {
+                return Err(ReadError::UnsupportedLayout);
+            }
             let data = bytes::<0xbc>(collision, 0, read)?;
+            if data[132] != 1 || usize::from_le_bytes(data[..8].try_into().unwrap()) != shape {
+                return Err(ReadError::Changed);
+            }
             let float = |offset| f32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
-            let start = [float(0x10), float(0x14), float(0x18)];
-            let delta = [float(0xb0), float(0xb4), float(0xb8)];
-            let end = std::array::from_fn(|i| start[i] + delta[i]);
+            // The sphere getter returns +0x10. Its capsule fields are unused.
+            let origin = if sphere { 0x10 } else { 0x90 };
+            let start: [f32; 3] = std::array::from_fn(|i| float(origin + 4 * i));
+            let end = if sphere { start } else { std::array::from_fn(|i| start[i] + float(0xb0 + 4 * i)) };
             let radius = float(0xa0);
             if !start.iter().chain(end.iter()).chain(std::iter::once(&radius)).all(|v| v.is_finite())
                 || radius <= 0.
@@ -87,6 +115,7 @@ fn collect(
                 return Err(ReadError::InvalidGeometry);
             }
             if bytes::<0xbc>(collision, 0, read)? != data
+                || bytes::<8>(collision_part, 8, read)? != bounds
                 || pointer(module, 0x70, read)? != collision_part
                 || pointer(collision_part, 0x30 + slot * 8, read)? != collision
             {
@@ -101,6 +130,7 @@ fn collect(
         snapshot.slots[slot] = Some(grab);
     }
     if pointer(accessor, 0x158, read)? != module
+        || pointer(module, 0, read)? != vtable
         || pointer(module, 0x18, read)? != entries
         || bytes::<8>(module, 0x10, read)? != count_bytes
         || bytes::<1>(module, 0x36f, read)? != suppressed
@@ -110,38 +140,59 @@ fn collect(
     Ok(snapshot)
 }
 
+// The unrelated 0x2027bb0 wrapper can be redirected by a loaded mod.
+// Check the active, radius and center dispatchers and their actual targets.
+// These are data comparisons only. Never follow or invoke redirected code.
+fn supported(main: usize, mut read: impl FnMut(usize, &mut [u8]) -> bool) -> bool {
+    let guards: &[(usize, &[u32])] = &[
+        (0x2027ad0, &[0xf940ac00, 0xf9400008, 0xf9403d02, 0xd61f0040]),
+        (0x2027ae0, &[0xf940ac00, 0xf9400008, 0xf9404102, 0xd61f0040]),
+        (0x2027b10, &[0xf940ac00, 0xf9400008, 0xf9404d02, 0xd61f0040]),
+        (0x45b940, &[0xf9400808]),
+        (0x45b950, &[0x52800a0a, 0xf9400c0b, 0x9b0a2d29, 0xb900413f]),
+        (0x45beb0, &[0x394dbc08, 0x34000068, 0x2a1f03e0, 0xd65f03c0,
+                     0xf9400c08, 0x52800a09, 0x9b292028, 0xb9404108, 0x7100011f, 0x1a9f07e0, 0xd65f03c0]),
+        (0x45bee0, &[0xf9400c08, 0x52800a09, 0x9b292028, 0xbd402100, 0xd65f03c0]),
+        (0x45bf38, &[0xf9403808, 0x8b21cd08, 0xf9401900, 0xf9400008, 0xf9401108, 0xd63f0100]),
+        (0x45bf70, &[0xf9400c08, 0x52800a09, 0x9b292028, 0xf9401500]),
+        (0x51e480, &[0x3dc02c00, 0x3dc0a502, 0x3dc02401]),
+    ];
+    for &(offset, words) in guards {
+        let Some(address) = main.checked_add(offset) else { return false };
+        let mut buf = [0u8; 64];
+        let data = &mut buf[..words.len() * 4];
+        if !read(address, data) || data.chunks_exact(4).zip(words).any(|(b, w)| b != w.to_le_bytes()) {
+            return false;
+        }
+    }
+    for (slot, method) in [
+        (GRAB_VTABLE + 0x50, 0x45b940), (GRAB_VTABLE + 0x78, 0x45beb0),
+        (GRAB_VTABLE + 0x80, 0x45bee0), (GRAB_VTABLE + 0x98, 0x45bf30),
+        (GRAB_VTABLE + 0xa8, 0x45bf70), (CAPSULE_VTABLE + 0x20, 0x51e460),
+    ] {
+        let Some(expected) = main.checked_add(method) else { return false };
+        if pointer(main, slot, &mut read) != Ok(expected) { return false; }
+    }
+    true
+}
+
 #[cfg(not(test))]
 pub(crate) fn init() {
-    let Some(base) = super::memory::main_base() else {
-        return;
-    };
-    let guards = [
-        (0x2027bb0, 0xf940ac00u32),
-        (0x45be20, 0xf9400c08),
-        (0x45be24, 0x52800a09),
-        (0x45be28, 0x9b292029),
-        (0x45be2c, 0xb9404129),
-        (0x45bec0, 0xf9400c08),
-        (0x45becc, 0xb9404108),
-        (0x45bee0, 0xf9400c08),
-        (0x45beec, 0xbd402100),
-        (0x45bf38, 0xf9403808),
-        (0x45bf40, 0xf9401900),
-    ];
-    let verified = guards.into_iter().all(|(offset, word)| {
-        let mut actual = [0; 4];
-        base.checked_add(offset).is_some_and(|address|
-            unsafe { super::memory::copy(address, &mut actual) } && u32::from_le_bytes(actual) == word)
-    });
-    VERIFIED.store(verified, Ordering::Release);
+    if super::frame_clock::counter().is_none() { return; }
+    let Some(base) = super::memory::main_base() else { return };
+    if supported(base, |addr, out| unsafe { super::memory::copy(addr, out) }) {
+        VERIFIED_MAIN.store(base, Ordering::Release);
+    }
 }
 
 /// # Safety
 /// Call only under the synchronous native callback lease, excluding teardown.
 #[cfg(not(test))]
 pub unsafe fn read(object: u32) -> Result<Snapshot, ReadError> {
-    super::memory::fighter_snapshot(object, VERIFIED.load(Ordering::Acquire), |accessor| {
-        collect(object, accessor, &mut super::memory::snapshot_reader())
+    let allow_spheres = super::native_volumes::sphere_verified();
+    let main = VERIFIED_MAIN.load(Ordering::Acquire);
+    super::memory::fighter_snapshot(object, main != 0, |accessor| {
+        collect(object, accessor, main, allow_spheres, &mut super::memory::snapshot_reader())
     })
 }
 

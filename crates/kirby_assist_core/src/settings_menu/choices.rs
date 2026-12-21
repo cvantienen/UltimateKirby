@@ -180,8 +180,23 @@ impl MenuSelection {
         if !records.drafts.is_empty() {
             self.catalog = Some(Box::new(records));
         }
+        self.apply_fighter_bindings(presets, kind);
         self.bump_recipes();
         self.view_changed();
+    }
+
+    /// Keep saved recipes and their indices intact. An unsupported helper
+    /// must leave the original physical button available, including R3.
+    pub fn apply_fighter_bindings(&mut self, presets: &MenuPresets, kind: i32) {
+        self.y_fighter_kind = kind;
+        for slot in PresetSlot::BUTTONS {
+            let index = self.choices[slot as usize];
+            if self.choice_builtin(presets, slot, index).is_some_and(|b| !b.supported_by(kind)) {
+                self.choices[slot as usize] = presets.list(slot).options.len()
+                    + Builtin::Normal.visible_template_offset().unwrap();
+            }
+        }
+        self.binding_roles_stamp = None;
     }
 
     /// Only unambiguous responses may run. A conflicting draft suspends its event alone.
@@ -405,6 +420,7 @@ impl MenuSelection {
         (0..self.choice_end(presets, slot)).filter_map(move |index| {
             let source = visible(index)?;
             if let Some(helper) = source.builtin() {
+                if !helper.supported_by(self.y_fighter_kind) { return None; }
                 // Prefer the selected copy of a helper over the first copy.
                 if Some(helper) == preferred && index != selected {
                     return None;

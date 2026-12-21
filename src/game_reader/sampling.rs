@@ -7,6 +7,8 @@ pub(crate) fn target_vulnerability(whole: i32, total: u64) -> Option<bool> {
 
 pub use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY as CAPACITY;
 pub(super) const ATTACK_CAPACITY: i32 = 8;
+/// CONTROL_PAD_BUTTON_ATTACK through SPECIAL_RAW2, excluding TERM.
+pub(super) const BUTTON_COUNT: i32 = 0x12;
 pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
 pub use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as FRESHNESS;
 
@@ -92,6 +94,7 @@ pub struct InputHistory {
     pub triggers: i32,
     pub releases: i32,
     pub pad_flags: i32,
+    pub stick: [f32; 2],
     pub previous_stick: [f32; 2],
     pub sub_stick: [f32; 2],
     pub previous_sub_stick: [f32; 2],
@@ -113,6 +116,9 @@ pub struct FighterInfo {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AdditionalFighterFacts {
+    pub entry_id: Option<i32>,
+    /// Native situation remains observable even if a pose cannot be sampled.
+    pub native_situation: Option<i32>,
     pub inputs: Option<InputHistory>,
     pub info: Option<FighterInfo>,
     pub readiness: NativeReadiness,
@@ -169,12 +175,30 @@ pub(super) fn is_lifecycle_status(value: i32) -> bool {
         || (status::ENTRY..=status::LOSE).contains(&value)
 }
 
+pub(super) fn recordable_situation(value: i32) -> bool {
+    use kirby_assist_core::fighters::native_states::situation;
+    matches!(value, situation::GROUND | situation::CLIFF | situation::AIR
+        | situation::WATER | situation::RESTRAINT | situation::LADDER)
+}
+
 impl FighterSample {
+    /// Only the recorder can use extra situations. Assistance continues to
+    /// require the ground, cliff or air model in has_combat_state.
+    pub(crate) fn has_recording_pose(&self) -> bool {
+        self.status >= 0 && !is_lifecycle_status(self.status) && recordable_situation(self.situation)
+    }
+
     pub(crate) fn has_combat_state(&self) -> bool {
         use kirby_assist_core::fighters::native_states::situation;
         self.status >= 0
             && matches!(self.situation, situation::GROUND | situation::CLIFF | situation::AIR)
             && !is_lifecycle_status(self.status)
+    }
+
+    /// A changing fighter stays in the recording and reset list, but
+    /// cannot supply a pose or an advancing clock to input policies.
+    pub(crate) fn stable_combat_pose(&self) -> bool {
+        self.has_combat_state() && self.additional.readiness.stable()
     }
 
     pub(super) fn identity_only(id: u32, kind: i32, status: i32) -> Self {
@@ -205,6 +229,7 @@ impl FighterSample {
     }
 
     pub fn transition(&self, term: i32) -> Option<bool> {
+        if !self.has_recording_pose() { return None; }
         if let Some(words) = self.additional.transition_words {
             let index = term.checked_sub(FIRST_TERM)? as usize;
             return (index < TERM_COUNT).then(|| words[index / 64] & (1 << (index % 64)) != 0);
@@ -261,7 +286,7 @@ impl MatchSample {
         self.fighter_ref(id, self.captured)
     }
 
-    fn duel_opponent_id(&self) -> Option<u32> {
+    pub(crate) fn duel_opponent_id(&self) -> Option<u32> {
         if self.context.unresolved_entries != 0 { return None; }
         let mut ids = self.roster_ids.iter().flatten().copied();
         let first = ids.next()?;
@@ -308,7 +333,7 @@ impl MatchSample {
         if !roster.contains(&Some(self.local)) { return None; }
         for (id, fighter) in roster.iter_mut().zip(&self.fighters) {
             *id = id.filter(|&id| {
-                fighter.is_some_and(|fighter| fighter.id == id && fighter.has_combat_state())
+                fighter.is_some_and(|fighter| fighter.id == id && fighter.stable_combat_pose())
             });
         }
         Some(roster)
@@ -324,8 +349,8 @@ impl MatchSample {
         let enemy = self.opponent_sample(target)?;
         let local = self.fighter_ref(self.local, self.captured)?;
         if local.stopped
-            || !local.has_combat_state()
-            || !enemy.has_combat_state()
+            || !local.stable_combat_pose()
+            || !enemy.stable_combat_pose()
             || local.team == u64::MAX
             || enemy.team == u64::MAX
             || local.team == enemy.team

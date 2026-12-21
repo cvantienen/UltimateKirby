@@ -291,6 +291,8 @@ unsafe fn map_controls(
         .then(Instant::now);
     let mut reader = game::Reader::new();
     game::recording_pulse(true, &mut reader);
+    #[cfg(feature = "diagnostic")]
+    let mut stages = diagnostic::Stages::after_capture(timing);
     let capture = game::controller_capture::begin(wrapper, index, output);
     if passive_execution() {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
@@ -301,7 +303,7 @@ unsafe fn map_controls(
         let native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
         if let Some(saved) = restore { saved.restore(); }
         drop(capture);
-        record_mapper_latency(timing, native_elapsed, #[cfg(feature = "diagnostic")] route);
+        record_mapper_latency(timing, native_elapsed, #[cfg(feature = "diagnostic")] (route, stages));
         return;
     }
     #[cfg(feature = "diagnostic")]
@@ -315,17 +317,22 @@ unsafe fn map_controls(
         } else {
             None
         };
+        let sampled = sample.is_some();
         let _sample_lease = game::SampleLease::install(sample);
-        let poll = mapper::prepare_poll(wrapper, index, output, sample.is_some());
+        #[cfg(feature = "diagnostic")]
+        stages.after_sample(timing);
+        let poll = mapper::prepare_poll(wrapper, index, output, sampled);
         #[cfg(feature = "diagnostic")]
         { route = diagnostic::Route::from(&poll); }
         let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
         native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
+        #[cfg(feature = "diagnostic")]
+        stages.after_prepare(timing, native_start);
         poll.finish(output, index);
     }
     drop(capture);
-    record_mapper_latency(timing, native_elapsed, #[cfg(feature = "diagnostic")] route);
+    record_mapper_latency(timing, native_elapsed, #[cfg(feature = "diagnostic")] (route, stages));
 }
 
 fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
@@ -349,7 +356,7 @@ fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistRepor
 fn record_mapper_latency(
     start: Option<Instant>,
     native_elapsed: Duration,
-    #[cfg(feature = "diagnostic")] route: diagnostic::Route,
+    #[cfg(feature = "diagnostic")] (route, stages): (diagnostic::Route, diagnostic::Stages),
 ) {
     if let Some(start) = start {
         let us = start.elapsed().saturating_sub(native_elapsed).as_micros().min(u128::from(u64::MAX)) as u64;
@@ -361,7 +368,7 @@ fn record_mapper_latency(
         {
             let trace = state.as_deref().map(diagnostic::Trace::capture);
             drop(state);
-            diagnostic::completed(route, us, trace);
+            diagnostic::completed(route, us, stages, trace);
         }
     }
 }
@@ -539,7 +546,8 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
         unsafe { install_attack_tracking(live); }
     }
     if recording {
-        skyline_log!("[kirby_assist] startup: recorder installation max_mib={}", config.battle_log_max_mib);
+        skyline_log!("[kirby_assist] startup: recorder installation max_mib={} streaming={}",
+            config.battle_log_max_mib, config.battle_log_stream_enabled);
         game::configure_recording(config.battle_log_stream_enabled);
         game::install_recorder(true, config.battle_log_max_mib);
     }

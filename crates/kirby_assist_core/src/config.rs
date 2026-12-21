@@ -75,6 +75,10 @@ pub mod button_bindings {
     impl Builtin {
         /// Selectable native helpers; other saved helpers remain loadable only.
         pub const MENU: [Self; 4] = [Self::Normal, Self::LedgeTrump, Self::LModeSwap, Self::Counter];
+        pub fn supported_by(self, kind: i32) -> bool {
+            !matches!(self, Self::Counter | Self::CounterToggle)
+                || crate::fighters::lucina::supports(kind)
+        }
         pub fn choice_id(self) -> &'static str {
             match self {
                 Self::Normal => "__normal_button",

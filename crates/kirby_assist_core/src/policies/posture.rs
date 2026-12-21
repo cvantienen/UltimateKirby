@@ -1,4 +1,4 @@
-//! Optional grounded stick helpers. Attack buttons always remain physical.
+//! Grounded stick helpers. A tilt gesture may wait for a native turn before attacking.
 use crate::fighters::native_states::{situation, status};
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::manual_controls::{ManualContext, LEFT_STICK_DIRECTIONS, RIGHT_STICK_DIRECTIONS};
@@ -46,6 +46,99 @@ impl TiltSettings {
 pub struct TiltInput {
     pub left: [f32; 2],
     pub right: Option<[f32; 2]>,
+}
+
+/// One physical tilt gesture, including short taps released during the turn.
+/// Never turn for an idle target change or retry a rejected attack.
+#[derive(Default)]
+pub struct TiltTurn {
+    pending: Option<(i64, f32, [f32; 2])>,
+    right_held: bool,
+    consumed: bool,
+}
+
+impl TiltTurn {
+    pub const fn new() -> Self {
+        Self { pending: None, right_held: false, consumed: false }
+    }
+
+    pub fn sample(
+        &mut self, tick: i64, settings: TiltSettings, tilt_stick: bool, trace: ButtonTrace,
+        left: [f32; 2], right: [f32; 2], target: Option<f32>, context: ManualContext,
+    ) -> Option<ControllerOutput> {
+        let peak = right[0].abs().max(right[1].abs());
+        let c_edge = peak > 0.5 && !self.right_held;
+        self.right_held = peak > 0.5 || self.right_held && peak > 0.2;
+        let a_edge = trace.pressed & MAPPER_A != 0;
+        let held = trace.held & MAPPER_A != 0 || self.right_held;
+        let release = ControllerOutput {
+            owned: MAPPER_A | RIGHT_STICK_DIRECTIONS,
+            ..ControllerOutput::default()
+        };
+        if !settings.any() || !right.iter().chain(&left).all(|v| v.is_finite())
+            || trace.held & !(MAPPER_A | LEFT_STICK_DIRECTIONS | RIGHT_STICK_DIRECTIONS) != 0
+            || !tilt_stick && self.right_held
+            || self.right_held && trace.held & MAPPER_A != 0
+        {
+            self.pending = None;
+            self.consumed = false;
+            return None;
+        }
+        let side = Posture::tilt_direction(context, left, target).filter(|_| {
+            !context.stopped && context.frame.is_finite() && context.frame >= 0.
+                && matches!(context.status, status::WAIT..=status::WALK_BRAKE
+                    | status::TURN | status::SQUAT..=status::SQUAT_RV)
+        });
+        if self.pending.is_none() {
+            if self.consumed {
+                self.consumed = held;
+                return held.then_some(release);
+            }
+            let toward = side?;
+            let stick = if c_edge && tilt_stick {
+                right
+            } else if a_edge && peak <= 0.08 {
+                // Preserve full-stick smash flicks. A settled crouch + A
+                // is a down tilt even when Down is held all the way.
+                if left.iter().any(|v| v.abs() > 0.65)
+                    && !(left[1] < -0.65 && left[0].abs() <= 0.5
+                        && matches!(context.status, status::SQUAT | status::SQUAT_WAIT)
+                        && Posture::stable_a_direction(trace))
+                {
+                    return None;
+                }
+                left
+            } else {
+                return None;
+            };
+            let [x, y] = stick;
+            let attack = if x.abs() > y.abs() && x.abs() > 0.5 && settings.forward {
+                [toward * 0.6, 0.]
+            } else if y.abs() > x.abs() && y.abs() > 0.5
+                && (y < 0. && settings.down || y > 0. && settings.up)
+            {
+                [0., y.signum() * 0.6]
+            } else {
+                return None;
+            };
+            // A direct physical tilt already facing the opponent needs no delay.
+            if !c_edge && context.facing.signum() == toward { return None; }
+            self.pending = Some((tick, toward, attack));
+        }
+        let (start, toward, attack) = self.pending?;
+        self.consumed = held;
+        if side != Some(toward) || !(0..=16).contains(&tick.saturating_sub(start)) {
+            self.pending = None;
+            return Some(release);
+        }
+        if context.facing.signum() != toward {
+            // A walk-strength input turns without dashing. Wait for feedback,
+            // since leaving a crouch takes longer than turning from stand.
+            return Some(ControllerOutput { stick: Some([toward * 0.62, 0.]), ..release });
+        }
+        self.pending = None;
+        Some(ControllerOutput { requested: MAPPER_A, stick: Some(attack), ..release })
+    }
 }
 
 /// Keep the digital side aliases consistent with an angled physical C-stick.

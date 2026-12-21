@@ -454,6 +454,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                 // CONT_GUARD_ON, verified in pinned skyline-smash lua_const.rs.
                 // Existing guard/shieldstun can retain ZR even during hitstop.
                 guard_ready = needs.observe_guard
+                    && capture.reads.shield_available(capture.object_id)
                     && (shielding(assessment.status)
                         || (!pose.stopped
                             && game::transition_enabled(capture.object, transition_terms::CONT_GUARD_ON)));
@@ -546,8 +547,19 @@ pub(super) unsafe fn collect_combat(capture: &CaptureContext) -> CombatFacts {
         stopped: pose.stopped,
         facing: capture.reads.facing(capture.object),
     };
-    let trip_context =
+    let mut trip_context =
         kirby_followups::trip_context(&followup_observation, capture.flags.trip_kirby, trip_targets);
+    if capture.flags.trip_watch && !trip_context.smash_buffer_open && !pose.stopped
+        && pose.motion_kind != 0
+    {
+        // A frame-three trip can precede the end of recovery by over 20
+        // frames. Reserve the flicks for the last six frames of recovery.
+        let cancel = game::cancel_frame(capture.object, pose.motion_kind, false);
+        trip_context.smash_buffer_open =
+            kirby_assist_core::shared::observations::gameplay::recovery_frames(
+                pose.motion_frame, capture.reads.motion_end_frame(capture.object), cancel, pose.motion_rate,
+            ).is_some_and(|remaining| remaining <= 6.);
+    }
     let fair_pending = capture.policy.fair_pending;
     // Only the still-supported Kirby automatic fair-one follow-up needs hit
     // evidence. Retired manually bound finishers do not widen this window.
@@ -777,32 +789,24 @@ pub(super) unsafe fn collect_counter_aim(capture: &CaptureContext) -> Option<f32
     {
         return None;
     }
-    let mut id = capture.policy.counter_aim_target?;
-    if !game::is_active(id) {
-        return None;
-    }
-    let mut enemy = game::module_accessor(id);
-    if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
-        return None;
-    }
-    if id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER {
-        id = u32::try_from(game::team_owner_id(enemy)).ok()?;
-        if id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            || !game::is_active(id)
-        {
-            return None;
+    use kirby_assist_core::shared::observations::battle_objects::{
+        OBJECT_CATEGORY_FIGHTER, OBJECT_CATEGORY_ITEM, OBJECT_CATEGORY_WEAPON,
+    };
+    let source = capture.policy.counter_aim_target?;
+    let id = match source >> 28 {
+        OBJECT_CATEGORY_FIGHTER => source,
+        OBJECT_CATEGORY_ITEM | OBJECT_CATEGORY_WEAPON if game::is_active(source) => {
+            let object = game::module_accessor(source);
+            if !game::object_pointer_aligned(object) || game::battle_object_id(object) != source {
+                return None;
+            }
+            u32::try_from(game::team_owner_id(object)).ok()?
         }
-        enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
-            return None;
-        }
-    }
-    if id == capture.object_id
-        || !capture.reads.roster()?.contains(&Some(id))
-        || !capture.reads.hostile_to(enemy, capture.reads.team(capture.object))
-    {
-        return None;
-    }
+        _ => return None,
+    };
+    if !capture.reads.roster()?.contains(&Some(id)) { return None; }
+    let team = capture.reads.team(capture.object);
+    let enemy = capture.reads.hostile_fighter(id, capture.object_id, team)?;
     let delay = capture.own.sequence_input_delay;
     let speed = |actor| {
         if delay == 0. || capture.reads.is_stop(actor) {
@@ -812,7 +816,7 @@ pub(super) unsafe fn collect_counter_aim(capture: &CaptureContext) -> Option<f32
         }
     };
     counter_policy::aim_offset(
-        capture.reads.pos_x(enemy) - capture.reads.pos_x(capture.object),
+        capture.reads.target_position(enemy)?[0] - capture.reads.pos_x(capture.object),
         speed(enemy) - speed(capture.object),
         delay,
     )

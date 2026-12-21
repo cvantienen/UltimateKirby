@@ -125,9 +125,9 @@ pub struct Values(
     pub [f32; COUNT],
 );
 impl Default for Values {
-    /// Initializes the resolved tuning array before defaults are populated.
+    /// Start from the same schema defaults used by the runtime.
     fn default() -> Self {
-        Self([0.; COUNT])
+        Self(DEFAULTS)
     }
 }
 impl std::ops::Deref for Values {
@@ -191,7 +191,7 @@ impl Tuning {
     pub(crate) fn editable_number(&self, kind: i32, i: usize, reflect_available: bool) -> bool {
         Self::visible(kind, i)
             && !Self::is_bool(i)
-            && (FIELDS[i].scope != Scope::Reflect || reflect_available && self.0[REFLECT_DEFAULT].is_some())
+            && (FIELDS[i].scope != Scope::Reflect || reflect_available)
     }
 
     pub fn is_bool(i: usize) -> bool {
@@ -251,14 +251,6 @@ impl Tuning {
         std::array::from_fn(|i| self.0[DAMAGE_STICKS[i]].map_or(defaults[i], |v| v == 1.0))
     }
 
-    /// Returns the default grab-dodge setting.
-    pub fn grab_dodge_default(self, base: bool) -> bool {
-        self.0[GRAB_DODGE_DEFAULT].map_or(base, |x| x == 1.0)
-    }
-    /// Returns the default out-of-shield setting.
-    pub fn oos_default(self) -> bool {
-        self.get(OUT_OF_SHIELD_DEFAULT) == 1.0
-    }
     /// Frames ahead used to predict an ordinary grab before spot-dodging.
     pub fn dodge_lookahead(&self) -> f32 {
         self.get(GRAB_DODGE_LOOKAHEAD)

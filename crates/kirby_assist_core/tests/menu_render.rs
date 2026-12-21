@@ -35,7 +35,6 @@ mod live {
 }
 mod game_reader {
     pub use crate::recording;
-    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
     pub use crate::recorder::status as recording_status;
 }
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;

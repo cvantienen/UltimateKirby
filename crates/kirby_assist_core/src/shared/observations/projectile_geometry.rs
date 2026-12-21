@@ -97,6 +97,27 @@ pub fn body_contact(
     )
 }
 
+/// The held guard is centered in world space. Expand the attack capsule
+/// by the bubble radius, then sweep it against the moving center point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuardBubble {
+    pub center: [f32; 3],
+    pub radius: f32,
+}
+
+impl GuardBubble {
+    pub fn contact(self, mut hit: Hitbox, velocity: [f32; 2], horizon: f32,
+        air: [Option<AirPhysics>; 2]) -> Option<f32> {
+        if !(self.radius > 0. && self.radius <= 100. && hit.radius > 0. && hit.radius <= 100.)
+            || !(0.0..=120.).contains(&horizon)
+        {
+            return None;
+        }
+        hit.radius += self.radius;
+        swept_capsule_with_air(hit, self.center, self.center, velocity, horizon, air)
+    }
+}
+
 fn swept_capsule_with_air(
     mut hit: Hitbox,
     mut body_lo: [f32; 3],
@@ -260,6 +281,16 @@ pub(crate) fn swept_capsule_aabb(
 
 fn segment_box_distance_squared(start: [f64; 3], end: [f64; 3], low: [f64; 3], high: [f64; 3]) -> f64 {
     let delta: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
+    if low == high {
+        let mut dot = 0.;
+        let mut length = 0.;
+        for i in 0..3 {
+            dot += (low[i] - start[i]) * delta[i];
+            length += delta[i] * delta[i];
+        }
+        let t = if length > 0. { (dot / length).clamp(0., 1.) } else { 0. };
+        return (0..3).map(|i| (start[i] + t * delta[i] - low[i]).powi(2)).sum();
+    }
     let mut cuts = [0.; 8];
     cuts[1] = 1.;
     let mut count = 2;

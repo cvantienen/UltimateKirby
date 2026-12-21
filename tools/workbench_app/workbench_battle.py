@@ -25,7 +25,7 @@ MAX_BYTES = 24 * 1024 * 1024
 MAX_REPORT_BYTES = 8192
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
-REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated'}
+REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated', 6: 'Continued'}
 
 
 def _query_schema():
@@ -46,6 +46,29 @@ def _query_schema():
     return schema
 
 
+def _weapon_fields():
+    fields = {}
+    with Path(__file__).with_name('recording_weapon_fields.tsv').open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream, delimiter='\t'):
+            instance = row['status'] == 'instance'
+            statuses = [None] if instance else list(map(int, row['status'].split(',')))
+            bases = (3, 0x1000000a, 0x20000006) if instance else (0x1000000, 0x11000000, 0x21000000)
+            for column, base, value_type in zip(('floats', 'ints', 'flags'), bases, (4, 2, 1)):
+                for index, names in enumerate(row[column].split(',')):
+                    if names == '-':
+                        continue
+                    field = (value_type, row['weapon'], names.split('/'))
+                    for status in statuses:
+                        key = int(row['kind']), status, base + index
+                        if key in fields or not names or index >= 128:
+                            raise ValueError('Invalid weapon work layout')
+                        fields[key] = field
+    return fields
+
+
+WEAPON_FIELDS = _weapon_fields()
+
+
 def _section_schema():
     schema = {}
     with Path(__file__).with_name('recording_sections.tsv').open(encoding='utf-8', newline='') as stream:
@@ -60,10 +83,17 @@ def _section_schema():
 SECTIONS = _section_schema()
 QUERY_LIMIT = SECTIONS.QUERY.limit
 GEOMETRY_LIMIT = SECTIONS.GEOMETRY.limit
-# Each controller may also have a mapped timestamp and two controller states.
-MAX_EXTENSION = (sum((6 + section.size) * section.limit for section in vars(SECTIONS).values())
+# Both query forms share a count limit. The original form is always larger.
+MAX_EXTENSION = (sum((6 + section.size) * section.limit for section in vars(SECTIONS).values()
+                     if section is not SECTIONS.COMPACT_QUERY)
                  + SECTIONS.CONTROLLER.limit * (8 + 2 * 32))
 QUERY_SCHEMA = _query_schema()
+# Native ControlModule selectors in CONTROL_PAD_BUTTON order. TERM is exclusive.
+BUTTON_NAMES = (
+    'attack', 'special', 'jump', 'guard', 'smash', 'appeal_hi', 'appeal_lw', 'appeal_s_l',
+    'appeal_s_r', 'catch', 'jump_mini', 'cstick_on', 'flick_jump', 'stock_share',
+    'attack_raw', 'special_raw', 'guard_hold', 'special_raw2',
+)
 # FIGHTER_STATUS_TRANSITION_TERM_ID_* in SDK order, including the native spelling.
 TRANSITION_TERMS = """
 wait wait_from_run_brake fall fall_aerial fall_special damage_fall damage_fly_reflect_l
@@ -114,22 +144,90 @@ def typed_query_value(raw, kind):
     return value if math.isfinite(value) else None
 
 
+VOLUME_NAMES = ('shield', 'reflector', 'absorber', 'search')
+VOLUME_ERRORS = {1: 'unsupported_layout', 2: 'unreadable', 3: 'invalid_layout',
+                 4: 'invalid_geometry', 5: 'changed'}
+
+
+def _volume_selector(module, group, part, obj):
+    if module == 3:
+        return group == 0 and part < 64 and obj >> 28 in (0, 1, 4)
+    return module in (0, 1, 2) and group < 5 and part < 64 and obj >> 28 == 0
+
+
+LAYOUT_STAGES = {0: 'startup_unavailable', 1: 'guard_or_capacity_mismatch', 3: 'module_unavailable',
+                 6: 'recognized'}
+
+
+def _collision_layout(obj, args, raw):
+    module, stage, method, related, check = args
+    if not _volume_selector(module, 0, 0, obj) or stage not in LAYOUT_STAGES:
+        raise ValueError('Invalid collision layout evidence')
+    result = {'module': VOLUME_NAMES[module], 'stage': LAYOUT_STAGES[stage]}
+    if stage != 6:
+        if raw or method or related or check:
+            raise ValueError('Invalid collision layout evidence')
+        return result
+    expected = ((0x4c0310, 0x4c0400, 0xf94553533437460e, 0x328 | 96 << 10 | 48 << 20 | 16 << 30 | 32 << 40)
+                if module == 3 else (0x4c6a80, 0x51e460, 0x3de6d7a25de0d813, 0x18 | 52 << 10))
+    if (method, related, check, raw) != expected:
+        raise ValueError('Invalid collision layout fields')
+    result.update(version='13.0.5', method_rva=method, related_rva=related, code_check=str(check),
+                  pointer_field=raw & 1023, stride=(raw >> 10) & 1023)
+    if module == 3:
+        result.update(radius_offset=48, vector_offsets=[16,32], collision_table_field=40)
+    else:
+        result.update(row_index_offset=0, part_stride=80, collision_table_field=80)
+    return result
+
+
+VOLUME_KINDS = {8: 'shield', 9: 'reflector', 10: 'absorber', 11: 'search', 12: 'search_world',
+                13: 'shield_axes', 14: 'reflector_axes', 15: 'absorber_axes',
+                16: 'shield_local', 17: 'reflector_local', 18: 'absorber_local'}
+
+
+def _valid_volume(kind, obj, args, node, values):
+    module = (kind - 8 if kind <= 10 else 3 if kind <= 12 else (kind - 13) % 3)
+    if not _volume_selector(module, *args, obj):
+        return False
+    if 13 <= kind <= 15:
+        return not node and not any(values[9:])
+    if kind <= 10:
+        return (not node and values[6] > 0 and not values[10]
+                and (not any(values[7:10]) or min(values[7:10]) > 0))
+    return (kind != 12 or not node) and values[6] > 0 and not any(values[7:])
+
+
 def capture_extension(reader, row, recording_generation):
     length = reader.take('I')
     if not 6 + SECTIONS.COVERAGE.size <= length <= MAX_EXTENSION or length != len(reader.data) - reader.offset:
         raise ValueError('Invalid battle capture extension length')
     end = reader.offset + length
+    weapons = {obj['id']: obj for obj in row['objects'] if obj['id'] >> 28 == 1}
     while reader.offset < end:
         kind, payload_length = reader.take('HI')
         if payload_length > end - reader.offset:
             raise ValueError('Invalid capture TLV length')
         payload = Reader(reader.data[reader.offset:reader.offset + payload_length])
         reader.offset += payload_length
-        if kind == SECTIONS.QUERY.id:
-            if payload_length != SECTIONS.QUERY.size or len(row['queries']) >= QUERY_LIMIT:
+        if kind in (SECTIONS.QUERY.id, SECTIONS.COMPACT_QUERY.id):
+            if len(row['queries']) >= QUERY_LIMIT:
                 raise ValueError('Invalid query payload length or count')
-            object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
-            args, raw = payload.take('5Q'), payload.take('Q')
+            if kind == SECTIONS.QUERY.id:
+                if payload_length != SECTIONS.QUERY.size:
+                    raise ValueError('Invalid query payload length or count')
+                object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
+                args, raw = payload.take('5Q'), payload.take('Q')
+            else:
+                extra = payload_length - SECTIONS.COMPACT_QUERY.size
+                if not 0 <= extra <= 40 or extra % 8:
+                    raise ValueError('Invalid compact query argument length')
+                object_id, elapsed, query, value_type, source, raw = payload.take('IQHBBQ')
+                update = int(row['update'])
+                args = [payload.take('Q') for _ in range(extra // 8)]
+                if args and not args[-1]:
+                    raise ValueError('Redundant compact query argument')
+                args.extend([0] * (5 - len(args)))
             metadata = QUERY_SCHEMA.get(query)
             if metadata is None or value_type != metadata[1] or source != 1:
                 raise ValueError('Invalid query ID, value type, or source')
@@ -137,12 +235,55 @@ def capture_extension(reader, row, recording_generation):
                     or value_type == 2 and typed_query_value(raw, 'i32') % (1 << 64) != raw
                     or value_type == 4 and (raw > 0xffffffff or typed_query_value(raw, 'f32') is None)):
                 raise ValueError('Invalid typed query value')
-            if (query == 42 and (args[0] not in (0, 1, 2, 3, 5, 6, 7, 8, 9) or any(args[1:]))
+            if (query == 42 and (args[0] >= len(BUTTON_NAMES) or any(args[1:]))
                     or query in (43, 44) and any(args)
                     or query == 45 and (args[0] > 3 or any(args[1:]))):
                 raise ValueError('Invalid effective input arguments')
             extra = {}
-            if metadata[0] == 'transition_mask':
+            if metadata[0] == 'collision_layout':
+                extra['layout'] = _collision_layout(object_id, args, raw)
+            elif metadata[0] == 'collision_volume_error':
+                if (not _volume_selector(*args[:3], object_id) or any(args[3:]) or raw not in VOLUME_ERRORS):
+                    raise ValueError('Invalid collision volume failure')
+                extra.update(volume_module=VOLUME_NAMES[args[0]], failure=VOLUME_ERRORS[raw])
+            elif metadata[0] == 'defense_team':
+                if object_id >> 28 != 0 or args[0] > 2 or any(args[1:]):
+                    raise ValueError('Invalid defensive team module')
+                extra['defense_module'] = VOLUME_NAMES[args[0]]
+            elif metadata[0] in ('search_active', 'search_radius'):
+                if (not _volume_selector(3, 0, args[0], object_id) or any(args[1:])
+                        or metadata[0] == 'search_radius' and typed_query_value(raw, 'f32') <= 0):
+                    raise ValueError('Invalid search selector')
+            elif metadata[0] == 'contact_latched':
+                if args[0] not in (1, 2, 4, 8, 16, 32, 64) or any(args[1:]):
+                    raise ValueError('Invalid collision contact mask')
+                extra['collision_kind'] = ('attack', 'hit', 'shield', 'reflector', 'absorber', 'search', 'grab')[args[0].bit_length() - 1]
+            elif 506 <= query <= 538:
+                if (args[0] >= 8 or args[1] > 1 or any(args[2:])
+                        or metadata[0] == 'attack_shape' and raw > 2):
+                    raise ValueError('Invalid attack property or slot')
+            elif metadata[0] == 'ground_rhombus_component':
+                if args[0] > 1 or args[1] > 3 or any(args[2:]):
+                    raise ValueError('Invalid ground rhombus component')
+            elif 708 <= query <= 713:
+                if (args[0] >= 3 or not _volume_selector(args[0], args[1], 0, object_id)
+                        or any(args[2:]) or query >= 711 and args[0] == 0):
+                    raise ValueError('Invalid defensive scalar selector')
+                extra['defense_module'] = VOLUME_NAMES[args[0]]
+            elif 556 <= query <= 561:
+                if object_id >> 28 != 0 or args[0] > 2 or args[1] >= 5 or any(args[2:]):
+                    raise ValueError('Invalid defensive group')
+                extra['defense_module'] = ('shield', 'reflector', 'absorber')[args[0]]
+            elif 589 <= query <= 591 or 652 <= query <= 654:
+                obj = weapons.get(object_id)
+                status = args[2] if query >= 652 else None
+                field = WEAPON_FIELDS.get((args[1], status, args[0]))
+                if (not field or not obj or obj['kind'] != args[1] or field[0] != value_type
+                        or status is not None and status != obj['status']
+                        or any(args[3:] if status is not None else args[2:])):
+                    raise ValueError('Invalid weapon work selector or source')
+                extra.update(weapon=field[1], field_names=field[2])
+            elif metadata[0] == 'transition_mask':
                 start = args[0] - 0x1e000000
                 width = min(64, len(TRANSITION_TERMS) - start)
                 if (start not in (0, 64, 128) or args[1] != width or any(args[2:]) or raw >> width):
@@ -164,10 +305,8 @@ def capture_extension(reader, row, recording_generation):
                               for index, (name, arg_type) in enumerate(metadata[3])},
                 **({'provenance': 'game_consumed_input',
                     'origin': 'unverified',
-                    **({'button_name': {0: 'attack', 1: 'special', 2: 'jump', 3: 'guard',
-                                        5: 'appeal_hi', 6: 'appeal_lw', 7: 'appeal_s_l',
-                                        8: 'appeal_s_r', 9: 'catch'}[args[0]]} if query == 42 else {})}
-                   if 42 <= query <= 45 or 202 <= query <= 217 else {}),
+                    **({'button_name': BUTTON_NAMES[args[0]]} if query == 42 else {})}
+                   if 42 <= query <= 45 or 202 <= query <= 217 or 449 <= query <= 459 else {}),
                 **extra,
             })
         elif kind == SECTIONS.CONTROLLER.id:
@@ -234,8 +373,10 @@ def capture_extension(reader, row, recording_generation):
             object_id, update, elapsed, detail_kind, availability, source, reserved = payload.take('IQQ4B')
             args, node = payload.take('2Q'), payload.take('Q')
             values, integers, tail = payload.take('11f'), payload.take('4i'), payload.take('I')
-            if (detail_kind not in (1, 2, 3, 4, 5, 6, 7) or availability not in (1, 2, 3, 4)
-                    or (detail_kind == 7 and (args[0] >= 16 or args[1] or values[6] <= 0
+            if (detail_kind not in range(1, 19) or availability not in (1, 2, 3, 4)
+                    or (detail_kind >= 8 and (availability != 1 or any(integers)
+                        or not _valid_volume(detail_kind, object_id, args, node, values)))
+                    or (detail_kind == 7 and (args[0] >= 16 or args[1] or (availability == 1 and values[6] <= 0)
                         or any(values[7:]) or integers[0] not in range(65536)
                         or integers[1] not in range(256) or any(integers[2:])))
                     or (detail_kind == 6 and (args[0] or args[1] >= 64 or values[6] < 0
@@ -248,10 +389,11 @@ def capture_extension(reader, row, recording_generation):
                     or (availability != 1 and (any(values) or any(integers) or node))):
                 raise ValueError('Invalid geometry availability, source, or values')
             detail = {'object': object_id, 'update': str(update), 'time_us': str(elapsed),
-                      'kind': {1: 'attack', 2: 'joint', 3: 'cliff', 4: 'grab_slot', 5: 'indexed_hurt_status', 6: 'hurtbox', 7: 'grab'}[detail_kind],
+                      'kind': {1: 'attack', 2: 'joint', 3: 'cliff', 4: 'grab_slot', 5: 'indexed_hurt_status', 6: 'hurtbox', 7: 'grab',
+                               **VOLUME_KINDS}[detail_kind],
                       'availability': {1: 'available', 2: 'absent', 3: 'nonfinite', 4: 'invalid_lease'}[availability],
-                      'source': 'bounded_indexed_native' if detail_kind in (4, 5, 6, 7) else 'already_read_native', 'args': [str(arg) for arg in args],
-                      'coordinate_space': 'not_geometry' if detail_kind in (4, 5) else 'local' if detail_kind in (1, 6) else 'world',
+                      'source': 'bounded_indexed_native' if detail_kind >= 4 else 'already_read_native', 'args': [str(arg) for arg in args],
+                      'coordinate_space': 'not_geometry' if detail_kind in (4, 5) else 'local' if detail_kind in (1, 6, 11, 16, 17, 18) else 'world',
                       'values': None}
             if availability == 1:
                 if detail_kind == 1:
@@ -263,6 +405,21 @@ def capture_extension(reader, row, recording_generation):
                     detail['values'] = {'offset': values[:3], 'position': values[3:6], 'node': hex(node)}
                 elif detail_kind == 3:
                     detail['values'] = {'position': values[:3]}
+                elif 13 <= detail_kind <= 15:
+                    detail['values'] = {'group': args[0], 'part': args[1], 'basis': [values[:3], values[3:6], values[6:9]]}
+                elif detail_kind >= 8:
+                    shape = {'start': values[:3], 'end': values[3:6], 'radius': values[6],
+                             'group': args[0], 'part': args[1]}
+                    if node:
+                        shape['joint'] = hex(node)
+                    if detail_kind == 11:
+                        detail['scope'] = 'Raw local search vectors. World position overrides are captured separately.'
+                    if detail_kind <= 10 and values[7]:
+                        radii = [values[6] * factor for factor in values[7:10]]
+                        uniform = all(math.isclose(radius, radii[0], rel_tol=1e-5) for radius in radii)
+                        shape.update(native_radius=values[6], axis_scale=values[7:10], axis_radii=radii,
+                                     radius=radii[0] if uniform else None)
+                    detail['values'] = shape
                 elif detail_kind == 7:
                     detail['values'] = {'start': values[:3], 'end': values[3:6], 'radius': values[6],
                                         'bone': hex(node), 'target_status': integers[0],
@@ -283,7 +440,7 @@ def capture_extension(reader, row, recording_generation):
                 raise ValueError('Invalid or duplicate geometry coverage')
             dropped, deduplicated, unavailable = payload.take('3I')
             row['geometry_coverage'] = {'dropped': dropped, 'deduplicated': deduplicated, 'unavailable': unavailable,
-                                        'scope': 'Local hurtboxes, world-space grabs and attack geometry sampled at each capture. Brief events between observations may be missed.'}
+                                        'scope': 'Local hurtbox and attack geometry, world grabs, local and world defensive and search volumes, and joint transforms where available. Brief events between observations may be missed.'}
         else:
             raise ValueError('Unknown capture TLV kind')
         if kind in (SECTIONS.QUERY.id, SECTIONS.CONTROLLER.id, SECTIONS.GEOMETRY.id) and not (kind == SECTIONS.CONTROLLER.id and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
@@ -297,6 +454,65 @@ def capture_extension(reader, row, recording_generation):
         raise ValueError('Missing capture coverage')
     if row['geometry_coverage'] is None:
         raise ValueError('Missing geometry coverage')
+    _link_collision_details(row)
+
+
+def _link_collision_details(row):
+    """Join only exact, same-sample native observations. Missing flags stay unknown."""
+    properties = {}
+    guards = {}
+    for query in row['queries']:
+        if 506 <= query['query'] <= 538:
+            key = query['object'], query['arguments']['attack_slot'], query['arguments']['alternate']
+            fields = properties.setdefault(key, {})
+            name = query['name'].removeprefix('attack_')
+            value = query['value']
+            # A conflicting duplicate is not evidence for either value.
+            fields[name] = value if fields.get(name, value) == value else None
+        elif query['name'] == 'guard_joint':
+            guards[query['object']] = hex(int(query['value']))
+
+    joints = {}
+    for detail in row['geometry']:
+        if detail['kind'] == 'joint' and detail['values'] and detail['args'][1] == '1':
+            joint = detail['values']
+            key = detail['object'], joint['node'], tuple(joint['offset'])
+            position = joint['position']
+            joints[key] = position if joints.get(key, position) == position else None
+    for detail in row['geometry']:
+        if detail['kind'] == 'hurtbox' and detail['values']:
+            part = detail['values']
+            endpoints = {end: joints.get((detail['object'], part['bone'], tuple(part[end])))
+                         for end in ('start', 'end')}
+            if None not in endpoints.values():
+                detail['world_endpoints'] = endpoints
+        if detail['kind'] != 'attack' or not detail['values']:
+            continue
+        slot, alternate = map(int, detail['args'])
+        key = detail['object'], slot, alternate
+        fields = properties.get(key)
+        if not fields:
+            continue
+        detail['properties'] = fields
+        shape = fields.get('shape')
+        if shape is None:
+            continue
+        detail['shape'] = ('sphere', 'aabb', 'capsule')[int(shape)]
+        attack = detail['values']
+        def transform(endpoint):
+            return joints.get((detail['object'], attack['node'], tuple(attack[endpoint])))
+        start = transform('start')
+        end = start if detail['shape'] == 'sphere' else transform('end')
+        if start is not None and end is not None:
+            detail['world_endpoints'] = {'start': start, 'end': end}
+    for obj, node in guards.items():
+        origin = joints.get((obj, node, (0, 0, 0)))
+        basis = [joints.get((obj, node, axis)) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+        if origin is not None and all(point is not None for point in basis):
+            row.setdefault('guard_joints', []).append({
+                'object': obj, 'node': node, 'world_origin': origin,
+                'axis_lengths': [math.dist(origin, point) for point in basis],
+                'source': 'joint_transform', 'collision_radius_verified': False})
 
 
 class Reader:
@@ -319,7 +535,7 @@ def fighter(reader, slot, vocabulary):
               'team': str(reader.take('Q')), 'status': reader.take('i'),
               'previous_status': reader.take('i'), 'situation': reader.take('i'),
               'motion': hex(reader.take('Q'))}
-    result['combat_state_available'] = result['situation'] >= 0
+    result['combat_state_available'] = result['situation'] in (0, 1, 2, 3, 4, 6)
     result.update(zip(('frame', 'rate', 'x', 'y', 'facing', 'vx', 'vy', 'damage'), reader.take('8f')))
     flags, ground, transitions, options = reader.take('BBHH')
     if flags & ~31 or ground & ~15 or options & ~511:
@@ -368,6 +584,44 @@ def captured_state_checksum(row):
     return hashlib.sha256(encoded).hexdigest()
 
 
+_ACTIVE_VOLUME = {254: 'shield', 256: 'reflector', 258: 'absorber', 656: 'search'}
+
+
+def _check_collision_slots(slots, recognized, totals):
+    """Match observations within one update, including the owning object and slot."""
+    for (obj, module, group, part), slot in slots.items():
+        counts = totals[module]
+        search = module == 'search'
+        world = slot.get('search_world' if search else module)
+        local = slot.get('search' if search else module + '_local')
+        if not slot.get('active'):
+            if world or local or module + '_axes' in slot:
+                counts['inactive_geometry' if 'active' in slot else 'unmatched_geometry'] += 1
+            continue
+        counts['active'] += 1
+        if (obj, module) not in recognized:
+            counts['missing_layout'] += 1
+        if not local:
+            counts['missing_local'] += 1
+        if not world:
+            counts['missing_world'] += 1
+        if not (local and world and (obj, module) in recognized):
+            continue
+        if search:
+            if slot.get('radius') != local['radius']:
+                counts['search_radius_missing_or_inconsistent'] += 1
+                continue
+        else:
+            axes = slot.get(module + '_axes')
+            scale = world.get('axis_scale')
+            if not axes or not scale or any(
+                    not math.isclose(math.hypot(*axis), length, rel_tol=1e-4)
+                    for axis, length in zip(axes['basis'], scale)):
+                counts['axes_missing_or_inconsistent'] += 1
+                continue
+        counts['matched'] += 1
+
+
 def native_state_report(records, quality, coverage):
     """Inventory recorded evidence; presence and consistency are not native ABI proof."""
     baseline = {
@@ -391,44 +645,121 @@ def native_state_report(records, quality, coverage):
         'battle_context': ('battle',),
     }
     capabilities = []
-    fighters = [fighter for row in records for fighter in row['fighters']
-                if fighter['combat_state_available']]
+    entries = [fighter for row in records for fighter in row['fighters']]
+    fighters = [fighter for fighter in entries if fighter['combat_state_available']]
     for name, fields in baseline.items():
-        observed = [fighter for fighter in fighters if all(field in fighter for field in fields)]
+        candidates = entries if name == 'stocks' else fighters
+        observed = [fighter for fighter in candidates if all(field in fighter for field in fields)]
         capabilities.append({'id': 'fighter.' + name, 'status': 'observed' if observed else 'not_observed',
                              'observations': len(observed),
                              'objects': sorted({fighter['id'] for fighter in observed}),
                              'validation': 'untested'})
     queries = {}
     geometry = {}
+    layouts = {}
+    grabs = dict(active=0, suppressed=0, matched=0, missing_geometry=0, unmatched_geometry=0,
+                 mismatched_metadata=0, read_errors={})
+    collisions = {name: dict(active=0, matched=0, missing_layout=0, missing_local=0,
+                             missing_world=0, inactive_geometry=0, unmatched_geometry=0,
+                             **({'search_radius_missing_or_inconsistent': 0} if name == 'search'
+                                else {'axes_missing_or_inconsistent': 0}))
+                  for name in VOLUME_NAMES}
     for row in records:
+        slots = {}
+        grab_slots = {}
+        recognized = set()
         for query in row['queries']:
+            if query['name'] == 'grab_slot_state':
+                flags = int(query['raw_value'])
+                if flags & 2:
+                    grabs['suppressed'] += 1
+                elif flags & 1:
+                    grabs['active'] += 1
+                    grab_slots[query['object'], query['args'][0]] = tuple(map(int, query['args'][1:4]))
+            elif query['name'] == 'grab_read_error':
+                failure = VOLUME_ERRORS.get(int(query['raw_value']), 'unknown')
+                errors = grabs['read_errors']
+                errors[failure] = errors.get(failure, 0) + 1
+                geometry.setdefault('grab', {'observations': 0, 'unavailable': 0})['unavailable'] += 1
+            if 'layout' in query:
+                key = (*query['args'], query['raw_value'])
+                layouts.setdefault(key, query['layout'])
+                if query['layout']['stage'] == 'recognized':
+                    recognized.add((query['object'], query['layout']['module']))
+            if query['query'] in _ACTIVE_VOLUME or query['query'] == 707:
+                module = _ACTIVE_VOLUME.get(query['query'], 'search')
+                group, part = ('0', query['args'][0]) if module == 'search' else query['args'][:2]
+                slot = slots.setdefault((query['object'], module, group, part), {})
+                slot['radius' if query['query'] == 707 else 'active'] = query['value']
+            failed = query.get('volume_module')
+            if 'layout' in query and query['layout']['stage'] == 'guard_or_capacity_mismatch':
+                failed = query['layout']['module']
+            if failed:
+                kind = 'search_world' if failed == 'search' else failed
+                entry = geometry.setdefault(kind, {'observations': 0, 'unavailable': 0})
+                entry['unavailable'] += 1
             entry = queries.setdefault(query['query'], {'observations': 0, 'objects': set()})
             entry['observations'] += 1
             entry['objects'].add(query['object'])
         for detail in row['geometry']:
+            if detail['kind'] == 'grab' and detail['availability'] == 'available':
+                expected = grab_slots.pop((detail['object'], detail['args'][0]), None)
+                values = detail['values']
+                if expected is None:
+                    grabs['unmatched_geometry'] += 1
+                elif expected != (values['target_status'], values['situation_mask'], int(values['bone'], 16)):
+                    grabs['mismatched_metadata'] += 1
+                else:
+                    grabs['matched'] += 1
+            if detail['kind'] in VOLUME_KINDS.values():
+                module = detail['kind'].split('_', 1)[0]
+                key = (detail['object'], module, *detail['args'])
+                slots.setdefault(key, {})[detail['kind']] = detail['values']
             entry = geometry.setdefault(detail['kind'], {'observations': 0, 'unavailable': 0})
             entry['observations'] += int(detail['availability'] == 'available')
             entry['unavailable'] += int(detail['availability'] != 'available')
+        grabs['missing_geometry'] += len(grab_slots)
+        _check_collision_slots(slots, recognized, collisions)
     for query, metadata in QUERY_SCHEMA.items():
         entry = queries.get(query, {'observations': 0, 'objects': set()})
         capabilities.append({'id': 'query.' + metadata[0], 'query': query,
                              'status': 'observed' if entry['observations'] else 'not_observed',
                              'observations': entry['observations'], 'objects': sorted(entry['objects']),
                              'validation': 'untested'})
-    for kind in ('attack', 'joint', 'cliff', 'grab_slot', 'indexed_hurt_status', 'hurtbox', 'grab'):
+    for kind in ('attack', 'joint', 'cliff', 'grab_slot', 'indexed_hurt_status', 'hurtbox', 'grab', *VOLUME_KINDS.values()):
         entry = geometry.get(kind, {'observations': 0, 'unavailable': 0})
         capabilities.append({'id': 'geometry.' + kind, **entry,
                              'status': 'observed' if entry['observations'] else
                                        'unavailable' if entry['unavailable'] else 'not_observed',
                              'validation': 'untested'})
+    projectile_flags = 0
+    for row in records:
+        masks = {obj['id']: obj['active_attacks'] for obj in row.get('objects', ())}
+        for detail in row['geometry']:
+            if detail['kind'] != 'attack' or detail['object'] not in masks or detail['args'][1] != '0':
+                continue
+            slot = int(detail['args'][0])
+            if (slot < 8 and masks[detail['object']] & (1 << slot)
+                    and all(isinstance(detail.get('properties', {}).get(name), bool)
+                            for name in ('reflectable', 'absorbable', 'direct'))):
+                projectile_flags += 1
+    for name, observations in (
+            ('projectile_capability_flags', projectile_flags),
+            ('shield_joint_transform', sum(len(row.get('guard_joints', ())) for row in records))):
+        capabilities.append({'id': name, 'status': 'observed' if observations else 'not_observed',
+                             'observations': observations, 'validation': 'untested'})
     for name in ('hurtbox_geometry', 'grab_geometry_and_target_filters', 'shield_volumes',
-                 'reflector_volumes', 'absorber_volumes', 'projectile_capability_flags',
+                 'reflector_volumes', 'absorber_volumes', 'search_volumes',
                  'complete_object_enumeration', 'fighter_resource_catalog', 'stage_mesh', 'menu_state'):
         geometry_kind = {'hurtbox_geometry': 'hurtbox', 'grab_geometry_and_target_filters': 'grab'}.get(name)
+        if name.endswith('_volumes'):
+            geometry_kind = 'search_world' if name == 'search_volumes' else name.removesuffix('_volumes')
         observed = geometry.get(geometry_kind, {}).get('observations', 0)
-        capabilities.append({'id': name, 'status': 'observed' if observed else 'unsupported',
-                             'observations': observed, 'validation': 'untested'})
+        unavailable = geometry.get(geometry_kind, {}).get('unavailable', 0)
+        capabilities.append({'id': name, 'status': 'observed' if observed else
+                             'unavailable' if unavailable else 'unsupported',
+                             'observations': observed, 'unavailable': unavailable,
+                             'validation': 'untested'})
 
     failures = []
     checks = {'damage_change': 0, 'status_change': 0, 'ground_air_change': 0,
@@ -481,9 +812,15 @@ def native_state_report(records, quality, coverage):
     if quality.get('observation_coverage_complete') != 'true':
         blockers.append('incomplete_capture_coverage')
     for field in ('unresolved_roster_entries', 'missing_fighter_observations', 'unavailable_queries',
-                  'geometry_unavailable', 'query_dropped', 'geometry_dropped'):
+                  'geometry_unavailable', 'query_dropped', 'geometry_dropped', 'controller_dropped',
+                  'omitted_controllers', 'missing_counter_records', 'raw_counter_records'):
         if int(quality.get(field, coverage.get(field, 0))):
             blockers.append(field)
+    if grabs['read_errors'] or grabs['missing_geometry'] or grabs['mismatched_metadata'] or grabs['unmatched_geometry']:
+        blockers.append('incomplete_grab_capture')
+    if any(c['active'] != c['matched'] or c['inactive_geometry'] or c['unmatched_geometry']
+           for c in collisions.values()):
+        blockers.append('incomplete_collision_capture')
     hurtbox_fighters = {}
     previous_hurtboxes = {}
     for row in records:
@@ -518,6 +855,9 @@ def native_state_report(records, quality, coverage):
             'hurtbox_fighters': hurtbox_validation,
             'hurtbox_validation_complete': False,
             'native_correctness': 'unverified', 'capabilities': capabilities,
+            'collision_layouts': list(layouts.values()),
+            'collision_slots': collisions,
+            'grab_slots': grabs,
             'consistency': {'status': 'failed' if failures else 'passed' if fighters else 'not_observed',
                             'failures': failures, 'failure_limit': 100},
             'scenarios': [{'id': name, 'status': 'observed_transition' if count else 'not_exercised',
@@ -578,14 +918,17 @@ def decode(data, vocabulary=None):
         reader.take('I')
         generation, update, elapsed, local, options, roster_mask, fighter_mask = reader.take('QQQIBHH')
         tick = reader.take('I')
-        if not options & 16 and tick:
+        if options & 48 == 48:
+            raise ValueError('Conflicting counter provenance')
+        if not options & 48 and tick:
             raise ValueError('Unavailable global counter must be zero')
-        if generation != header['generation'] or update <= last_update or elapsed < retained_time or elapsed > header['duration_us'] or options & ~31:
+        if generation != header['generation'] or update <= last_update or elapsed < retained_time or elapsed > header['duration_us'] or options & ~63:
             raise ValueError('Invalid battle record ordering, generation, or options')
         if fighter_mask & ~roster_mask:
             raise ValueError('Observed fighter is outside the roster')
         row = {'index': index, 'update': str(update), 'time_us': elapsed, 'local': local,
-               'global_counter': tick if options & 16 else None,
+               'global_counter': tick if options & 48 else None,
+               'counter_source': 'validated' if options & 16 else 'raw' if options & 32 else 'unavailable',
                'interval_us': elapsed - last_time if index else None,
                'update_gap': str(update - last_update - 1) if index else '0',
                'stage': reader.take('i') if options & 1 else None, 'roster': [], 'fighters': [], 'objects': [],
@@ -645,7 +988,7 @@ def decode(data, vocabulary=None):
                     events.append({'index': index, 'time_us': elapsed, 'type': kind, 'fighter': identity, 'text': f"{f['name']} · {text}"})
                 if f['status'] != old['status']:
                     event('status', f"{old['status_name']} → {f['status_name']}")
-                if f['situation'] != -1 and old['situation'] != -1 and f['damage'] > old['damage'] + 0.01:
+                if f['combat_state_available'] and old['combat_state_available'] and f['damage'] > old['damage'] + 0.01:
                     event('damage', f"Damage +{f['damage'] - old['damage']:.1f}% → {f['damage']:.1f}% (attacker unknown)")
                 prior = observed_stocks.get((identity, f['slot'], f['kind']))
                 if 'stocks' in f and prior is not None and int(f['stocks']) < int(prior):
@@ -695,7 +1038,7 @@ def decode(data, vocabulary=None):
     events.sort(key=lambda event: event['index'])
     intervals = sorted(row['interval_us'] for row in records[1:])
     participants = {}
-    required = ({(42, str(button)) for button in (0, 1, 2, 3, 5, 6, 7, 8, 9)}
+    required = ({(42, str(button)) for button in range(len(BUTTON_NAMES))}
                 | {(43, '0'), (44, '0')} | {(45, str(category)) for category in range(4)})
     stage = None
     for row in records:
@@ -760,7 +1103,7 @@ def decode(data, vocabulary=None):
         'Native queries are successful auxiliary reads with their own callback update and timestamp; not a full reconstruction',
         'Geometry is limited to sampled native details; it is not a complete collision history',
         'Mapped controller axes are raw native i8 values, not normalized; mapped triggers are unavailable',
-        'Local mapper packets are bounded latest-slot observations; unknown update/fighter association is not remote or CPU physical input',
+        'Local mapper packets have independent timestamps and no verified fighter association',
     ])
     if any(coverage[key] for key in ('query_dropped', 'controller_dropped', 'unavailable_queries',
                                      'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries')):
@@ -772,18 +1115,27 @@ def decode(data, vocabulary=None):
         warnings.append('Loss details are incomplete or unlocated; no loss interval is inferred')
     if data[15] or data[121] or losses:
         warnings.append('Recording has explicit loss or excluded-scope evidence; absence is not proof of complete capture')
-    for condition, text in ((reason == 0, 'Recording was not finalized'), (reason != 1, 'Match end is not confirmed'),
+    for condition, text in ((reason == 0, 'Recording was not finalized'),
+                            (header['first_update'] > 1, 'This file starts after update 1. Check earlier parts for coverage.'),
+                            (reason == 6, 'Streaming part. Check the next part for continued coverage.'),
+                            (reason not in (1, 6), 'Match end is not confirmed'),
                             (flags & 8 or header['full_drops'], 'Recording reached its buffer limit'),
                             (header['gaps'] or header['omitted_callbacks'], 'Callbacks were omitted or observation gaps occurred'),
                             (header['missing_fighters'], 'Some roster fighters were not observed')):
         if condition:
             warnings.append(text)
+    # The recorder's pacing summary covers validated pairs only. Preserve raw
+    # observations separately during start-up, stalls, and counter resets.
     ticks = [row['global_counter'] for row in records]
-    skipped = sum(max(0, ((current - previous) & 0xffffffff) - 1)
-                  for previous, current in zip(ticks, ticks[1:]) if previous is not None and current is not None)
+    validated = [row['global_counter'] if row['counter_source'] == 'validated' else None for row in records]
+    skipped = sum(max(0, delta - 1) for previous, current in zip(validated, validated[1:])
+                  if previous is not None and current is not None
+                  and (delta := (current - previous) & 0xffffffff) <= 0x7fffffff)
     quality = {
         'generation': str(header['generation']), 'retained_observations': str(header['count']),
-        'fallback_records': str(ticks.count(None)), 'global_counter_skipped': str(skipped),
+        'fallback_records': str(validated.count(None)), 'global_counter_skipped': str(skipped),
+        'raw_counter_records': str(validated.count(None) - ticks.count(None)),
+        'missing_counter_records': str(ticks.count(None)),
         'global_counter_by_record': ','.join('-' if tick is None else str(tick) for tick in ticks),
         'deterministic_replay': 'unverified',
     }
@@ -797,7 +1149,8 @@ def decode(data, vocabulary=None):
                            map(str, quality_fields[2:11])))
         quality['supplemental_detail_stride'] = str(quality_fields[14])
     quality['observation_coverage_complete'] = str(bool(quality_fields[0]) and bool(records) and reason == 1
-        and not ticks.count(None) and not skipped and not flags & 0b01101100
+        and header['first_update'] == 1 and not int(coverage['update_holes'])
+        and not validated.count(None) and not skipped and not flags & 0b01101100
         and not data[15] & ~(1 << 5) and not any(quality_fields[2:9])
         and not any(header[key] for key in ('omitted_callbacks', 'gaps', 'full_drops', 'missing_fighters',
                                           'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'))).lower()
@@ -842,7 +1195,8 @@ def atomic_write(path, data):
 
 
 def catalog_entry(summary):
-    return {**{k: summary[k] for k in ('generation', 'stage', 'duration_us', 'finish', 'count', 'version')},
+    return {**{k: summary[k] for k in ('generation', 'stage', 'duration_us', 'finish', 'count', 'version',
+                                       'first_update', 'last_update')},
             'fighters': [item['name'] for item in summary['participants'] if 'name' in item][:16]}
 
 

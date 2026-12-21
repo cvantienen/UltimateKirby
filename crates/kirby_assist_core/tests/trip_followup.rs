@@ -11,6 +11,7 @@ fn context(tilt: i32) -> TripContext {
         relative_position: [-8.0, 0.0], grounded: true, hit_confirmed: true,
     });
     TripContext {
+        smash_buffer_open: true,
         object: 1, kirby: true, status: tilt, motion: 123, frame: 10.0,
         grounded: true, facing: -1.0, stopped: false, targets,
     }
@@ -27,6 +28,73 @@ fn arm(tool: &mut TripFollowup, c: TripContext) {
     assert_ne!(tool.sample(true, c).owned, 0);
     assert!(tool.watching());
 }
+#[test]
+fn active_slip_reach_includes_forward_travel_but_excludes_prone_wait() {
+    use kirby_assist_core::fighters::native_states::status;
+    for facing in [-1., 1.] {
+        let mut c = context(status::ATTACK_LW3);
+        c.facing = facing;
+        for (distance, status, armed) in [
+            (22., status::SLIP_DAMAGE, true), (24., status::SLIP_DAMAGE, true),
+            (24.1, status::SLIP_DAMAGE, false), (-22., status::SLIP_DAMAGE, false),
+            (22., status::SLIP_WAIT, false),
+        ] {
+            let t = c.targets[0].as_mut().unwrap();
+            t.status = status;
+            t.relative_position[0] = distance * facing;
+            let mut tool = TripFollowup::default();
+            tool.sample(true, baseline(c));
+            tool.sample(true, c);
+            assert_eq!(tool.watching(), armed);
+        }
+    }
+}
+
+#[test]
+fn changing_victim_can_be_missing_during_hitstop_but_a_stale_baseline_expires() {
+    use kirby_assist_core::fighters::native_states::status;
+    for (id, frame, expected) in [(2, 3., true), (3, 3., false), (2, 6., false)] {
+        let mut c = context(status::ATTACK_LW3);
+        c.frame = 3.;
+        let mut tool = TripFollowup::default();
+        tool.sample(true, baseline(c));
+        c.stopped = true;
+        tool.sample(true, TripContext { targets: Default::default(), ..c });
+        c.frame = frame;
+        let t = c.targets[0].as_mut().unwrap();
+        t.status = status::SLIP_DAMAGE;
+        t.id = id;
+        t.hit_confirmed = false;
+        assert_eq!(tool.sample(true, c).owned, 0);
+        c.targets[0].as_mut().unwrap().hit_confirmed = true;
+        assert_eq!(tool.sample(true, c).requested, 0);
+        assert_eq!(tool.watching(), expected);
+    }
+}
+
+#[test]
+fn frame_three_trip_preserves_the_flicks_until_down_tilt_recovery() {
+    use kirby_assist_core::fighters::native_states::status;
+    let mut c = context(status::ATTACK_LW3);
+    c.frame = 3.;
+    c.smash_buffer_open = false;
+    c.targets[0].as_mut().unwrap().status = status::SLIP_DAMAGE;
+    let mut tool = TripFollowup::default();
+    arm(&mut tool, c);
+    for frame in 4..=22 {
+        c.frame = frame as f32;
+        assert_eq!(tool.sample(true, c).requested, 0);
+        assert!(tool.watching());
+    }
+    c.smash_buffer_open = true;
+    c.frame = 23.;
+    assert_eq!(tool.sample(true, c).requested, MAPPER_A);
+    c.status = status::ATTACK_S4_START;
+    c.frame = 0.;
+    assert_eq!(tool.sample(true, c).requested, 0);
+    assert!(!tool.watching());
+}
+
 #[test]
 fn only_fresh_nearby_grounded_hit_confirmed_trip_during_either_tilt_arms() {
     for tilt in [0x2a, 0x2c] {

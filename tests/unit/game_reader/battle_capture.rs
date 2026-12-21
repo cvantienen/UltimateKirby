@@ -5,6 +5,12 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
     unsafe { pulse(true, &mut Reader {tick: None}) };
     assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), 1);
     crate::frame_clock::TICK.set(Some(4));
+    // A real counter during clock warm-up is evidence, never a cache key.
+    unsafe { pulse(true, &mut Reader { tick: None }); }
+    assert_eq!(crate::recorder::LAST_COUNTER.get(), (None, Some(4)));
+    let accepted = crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed);
+    unsafe { pulse(true, &mut Reader { tick: None }); }
+    assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), accepted + 1);
     CAPTURE.with(|state| {
         let mut capture = state.borrow_mut();
         capture.active = Some(true);
@@ -20,6 +26,15 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
     crate::CHANGE_TICK.set(false);
     assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), before + 1);
     assert_eq!(crate::CROSSED.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(packet_fence(), None);
+    crate::recorder::FULL.set(true);
+    unsafe { pulse(true, &mut Reader { tick: Some(5) }); }
+    crate::recorder::FULL.set(false);
+    unsafe { pulse(false, &mut Reader { tick: Some(5) }); }
+    assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), before + 1);
+    crate::frame_clock::TICK.set(Some(6));
+    unsafe { pulse(true, &mut Reader { tick: Some(6) }); }
+    assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), before + 2);
     // After capacity is exhausted the same global tick may be observed
     // repeatedly by the mapper and by individual fighter callbacks.
     CAPTURE.with(|state| {

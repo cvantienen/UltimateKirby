@@ -4,6 +4,9 @@ pub(crate) mod controller;
 mod hid;
 mod native;
 mod memory;
+mod volume_layout;
+#[cfg(not(test))]
+mod native_volumes;
 pub(crate) mod queries;
 
 pub(crate) use hid::selected_hid_buttons;
@@ -14,7 +17,7 @@ pub(crate) use queries::{fighter_attack_active, target_vulnerability,
     attack_active, copied_attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
     check_dead_area, clatter_time, cliff_position, is_flag, joint_position,
     normal_hit_frame, param_float, passable_ground, ray_check, team_owner_id,
-    transition_enabled,
+    search_active_part_count, transition_enabled,
 };
 
 /// Copies the manager pointer at the already validated singleton slot.
@@ -39,10 +42,17 @@ pub(crate) mod grabs;
 pub(crate) fn init_collision_readers() {
     hurtboxes::init();
     grabs::init();
+    native_volumes::init();
     items::init();
 }
 pub(crate) mod scene;
 mod frame_clock;
+#[cfg(not(test))]
+pub(crate) fn auto_reflect_available() -> bool {
+    // Both module guards require the supported executable. Every candidate
+    // must additionally provide a readable, validated attack property copy.
+    native_volumes::bucket_verified()
+}
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
 #[cfg(not(test))]

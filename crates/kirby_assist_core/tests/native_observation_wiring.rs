@@ -7,6 +7,10 @@ use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
 include!("support/native_observation.rs");
+#[path = "../../../src/game_reader/memory.rs"]
+mod memory;
+#[path = "../../../src/game_reader/grabs.rs"]
+mod grabs;
 #[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
 #[path = "../../../src/game_reader/recording.rs"]
@@ -25,12 +29,7 @@ mod game_reader {
     }
     observation_sample_reads!();
     pub use super::native_abi::*;
-    // Synthetic fixture capabilities are known; production ABI tails remain unknown.
-    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = true;
-    pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
-        (data.reflectable <= 1 && data.absorbable <= 1)
-            .then_some((data.reflectable != 0, data.absorbable != 0))
-    }
+    pub fn auto_reflect_available() -> bool { true }
     use super::{Actor, SOURCES};
     unsafe fn actor<'a>(o: *mut Object) -> &'a Actor {
         &*o.cast::<Actor>()
@@ -287,6 +286,13 @@ fn posture_targets_the_side_after_an_imminent_cross_up() {
     assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([-4., 0.]));
     SOURCES.with(|sources| sources.borrow_mut()[0].stopped = true);
     assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([2., 0.]));
+    use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+    SOURCES.with(|sources| sources.borrow_mut()[0].body = Body::Measured(
+        BodyBounds { origin: [-1., 4., 0.], dimensions: [1., 8., 1.] },
+    ));
+    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([-1., 0.]));
+    SOURCES.with(|sources| sources.borrow_mut()[0].body = Body::Unknown);
+    assert!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }.is_none());
 }
 
 fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::policies::counter::Threat> {
@@ -1662,7 +1668,10 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
         hitstop: None,
         reaction: None,
         shield_stun: None,
-        additional: sampling::AdditionalFighterFacts::default(),
+        additional: sampling::AdditionalFighterFacts {
+            readiness: sampling::NativeReadiness { status_changing: Some(false), ..Default::default() },
+            ..Default::default()
+        },
         stocks: None,
     };
     let mut sample = sampling::MatchSample {
@@ -1704,6 +1713,15 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     );
     sample.fighters[1].as_mut().unwrap().stopped = false;
     assert_eq!(sample.opponent_clock(None).unwrap().id, 2);
+    for changing in [Some(true), None] {
+        let mut partial = sample;
+        partial.fighters[1].as_mut().unwrap().additional.readiness.status_changing = changing;
+        CURRENT_SAMPLE.with(|current| current.set(Some(partial)));
+        assert_eq!(reads.roster().unwrap()[1], None);
+        assert!(reads.known_guard_clock(1, Some(2)).is_none());
+        assert!(partial.opponent_clock(Some(2)).is_none());
+        assert_eq!(reads.known_statuses()[1], Some((2, fighter.status)));
+    }
     let mut incomplete_free_for_all = sample;
     incomplete_free_for_all.roster_ids[2] = Some(3);
     assert!(incomplete_free_for_all.opponent_clock(None).is_none());
@@ -1846,6 +1864,13 @@ fn baseline_facts_replace_lazy_native_values_without_surviving_the_lease() {
         assert!(reads.scale(object).is_nan(), "missing optional geometry stays unknown");
         assert!(reads.motion_end_frame(object).is_nan());
     }
+    assert!(!reads.shield_available(1));
+    for (current, ready) in [(0., false), (12., true)] {
+        sample.fighters[0].as_mut().unwrap().additional.shield =
+            Some(sampling::ShieldHealth { current, maximum: 50. });
+        CURRENT_SAMPLE.with(|active| active.set(Some(sample)));
+        assert_eq!(reads.shield_available(1), ready);
+    }
     sample.fighters[0].as_mut().unwrap().status = status::DASH;
     sample.fighters[0].as_mut().unwrap().position[0] = 9.;
     CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
@@ -1893,7 +1918,12 @@ fn trip_snapshot_requires_victim_attacker_match_as_well_as_global_hit() {
     enemy.attacker_entry = 7;
     SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
     let snapshot = |own: &mut Actor| unsafe {
-        observations::combat_targets(&source_reads(), own.object(), 1, true, false).0[0].unwrap()
+        let reads = if CURRENT_SAMPLE.with(|s| s.get().is_some()) {
+            frame::FrameReads::default()
+        } else {
+            source_reads()
+        };
+        observations::combat_targets(&reads, own.object(), 1, true, false).0[0].unwrap()
     };
     let target = snapshot(&mut own);
     assert!(
@@ -1904,11 +1934,59 @@ fn trip_snapshot_requires_victim_attacker_match_as_well_as_global_hit() {
     assert!(target.grounded);
     SOURCES.with(|sources| sources.borrow_mut()[0].attacker_entry = 0);
     assert!(snapshot(&mut own).hit_confirmed);
+    use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+    for side in [-1., 1.] {
+        SOURCES.with(|sources| sources.borrow_mut()[0].body = Body::Measured(BodyBounds {
+            origin: [side * 20., 0., 0.], dimensions: [4., 8., 2.],
+        }));
+        assert_eq!(snapshot(&mut own).relative_position, [side * 20., 3.]);
+    }
+    SOURCES.with(|sources| sources.borrow_mut()[0].body = Body::Unsupported);
     own.hit_now = false;
     assert!(
         !snapshot(&mut own).hit_confirmed,
         "last attacker alone can be stale"
     );
+    own.hit_latched = true;
+    assert!(!snapshot(&mut own).hit_confirmed);
+    own.status = status::ATTACK_LW3;
+    assert!(snapshot(&mut own).hit_confirmed);
+    SOURCES.with(|sources| sources.borrow_mut()[0].attacker_entry = 1);
+    assert!(!snapshot(&mut own).hit_confirmed, "no verified duel");
+    let mut sample = sampling::MatchSample {
+        generation: 1, update: 1, captured: std::time::Instant::now(), local: 1,
+        context: Default::default(), stage_id: None,
+        roster_ids: std::array::from_fn(|i| (i < 2).then_some(i as u32 + 1)),
+        fighters: [None; 16],
+    };
+    for (idx, status) in [status::ATTACK_LW3, 135].into_iter().enumerate() {
+        let mut f = sampling::FighterSample::identity_only(idx as u32 + 1, 0, status);
+        f.team = idx as u64;
+        f.additional.readiness.status_changing = Some(false);
+        f.situation = 0;
+        f.motion = 1;
+        f.rate = 1.;
+        f.frame = 3.;
+        f.facing = 1.;
+        f.position = [idx as f32 * 7., 0.];
+        f.velocity = [0.; 2];
+        sample.fighters[idx] = Some(f);
+    }
+    CURRENT_SAMPLE.with(|s| s.set(Some(sample)));
+    assert!(snapshot(&mut own).hit_confirmed, "13.0.5 duel slip with self entry");
+    own.hit_latched = false;
+    assert!(!snapshot(&mut own).hit_confirmed);
+    own.hit_latched = true;
+    sample.context.unresolved_entries = 1;
+    CURRENT_SAMPLE.with(|s| s.set(Some(sample)));
+    assert!(!snapshot(&mut own).hit_confirmed);
+    sample.context.unresolved_entries = 0;
+    sample.roster_ids[2] = Some(3);
+    CURRENT_SAMPLE.with(|s| s.set(Some(sample)));
+    assert!(!snapshot(&mut own).hit_confirmed);
+    CURRENT_SAMPLE.with(|s| s.set(None));
+    SOURCES.with(|sources| sources.borrow_mut()[0].attacker_entry = 7);
+    assert!(!snapshot(&mut own).hit_confirmed);
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
 
@@ -2085,6 +2163,38 @@ fn ledge_hanger_cannot_mask_a_ground_spacing_target() {
 }
 
 #[test]
+fn measured_grab_contact_overrides_reach_and_unknown_active_slots_never_estimate() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::CATCH;
+    use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+    let mut own = Actor::new(1);
+    own.body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [2., 6., 1.] });
+    let active = grabs::Grab {
+        slot: 0, active: true, suppressed: false, bone: 1, target_status: 0,
+        situation_mask: 1, geometry: Some(([1., 3., 0.], [1., 3., 0.], 1.)), source_collision: 0,
+    };
+    for (frame, grab, expected) in [
+        (1., Ok(None), Estimate),
+        (1., Err(grabs::ReadError::Changed), NoContact),
+        (8., Err(grabs::ReadError::UnsupportedLayout), NoContact),
+        (8., Ok(None), NoContact),
+        (8., Ok(Some(active)), Contact(0.)),
+        (8., Ok(Some(grabs::Grab { suppressed: true, ..active })), NoContact),
+        (8., Ok(Some(grabs::Grab { situation_mask: 2, ..active })), NoContact),
+    ] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.status = CATCH;
+        enemy.frame = frame;
+        enemy.position[0] = 100.;
+        enemy.grab = grab;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let targets = unsafe { observations::grab_targets(&source_reads(), own.object(), 1, Default::default()) };
+        assert_eq!(targets[0].unwrap().forecast, expected);
+    }
+}
+
+#[test]
 fn ordinary_grab_forecast_requires_grounded_attacker() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::native_states::{situation, status};
@@ -2100,6 +2210,31 @@ fn ordinary_grab_forecast_requires_grounded_attacker() {
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
 
+
+#[test]
+fn guard_uses_the_live_bubble_only_while_shielding() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+    let mut own = Actor::new(1);
+    use kirby_assist_core::shared::observations::projectile_geometry::GuardBubble;
+    own.shield_bubble = Some(GuardBubble { center: [11., 6., 0.], radius: 4. });
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.geometry.x = 13.;
+    SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+    let body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [2., 12., 3.] });
+    for (state, defender, expected) in [
+        (status::WAIT, body, false), (status::GUARD, body, true), (status::GUARD, Body::Inactive, true),
+    ] {
+        own.status = state;
+        let reads = source_reads();
+        reads.set_defender(1, defender);
+        let threat = unsafe { observations::incoming_fighter_assessment(
+            &reads, own.object(), 1, [0.; 2], [0.; 2], Default::default(),
+        ) };
+        assert_eq!(threat.imminent(1.), expected, "{state}, {defender:?}");
+    }
+}
 
 #[test]
 fn guard_and_counter_use_the_same_measured_body_and_reject_partial_reads() {

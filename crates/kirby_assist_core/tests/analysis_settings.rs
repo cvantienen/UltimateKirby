@@ -387,7 +387,10 @@ fn specialist_defenses_use_shared_body_settings() {
             let cfg = lucina::Config::for_fighter(kind, tuning).unwrap();
             assert_eq!([cfg.half_width, cfg.height, cfg.half_depth], dimensions);
         } else {
-            let cfg = game_and_watch::Config::for_fighter(kind, tuning).unwrap();
+            assert!(game_and_watch::Config::for_fighter(kind, tuning).is_none());
+            let mut enabled = tuning;
+            enabled.0[REFLECT_DEFAULT] = Some(1.);
+            let cfg = game_and_watch::Config::for_fighter(kind, enabled).unwrap();
             assert_eq!([cfg.half_width, cfg.height, cfg.half_depth], dimensions);
         }
         let saved = toml_format::persist::update_tuning(&source, kind, tuning).unwrap();

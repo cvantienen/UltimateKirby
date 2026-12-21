@@ -145,13 +145,36 @@ fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
         assert_eq!(trace.begins, 1);
         assert_eq!(trace.begins, trace.ends);
         assert!(trace.text.iter().any(|text| text.contains("Battle logs")));
-        assert!(trace.text.iter().any(|text| text == "Saved matches"));
+        assert!(trace.text.iter().any(|text| text == "Saved files"));
         assert!(trace.text.iter().any(|text| text == "Retained observations"));
         assert_eq!(
             (trace.colors, trace.vars, trace.fonts, trace.wraps),
             (0, 0, 0, 0)
         );
     });
+}
+
+#[test]
+fn training_diagnostics_renders_with_the_existing_menu_theme_and_layout() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.menu_hidden = false;
+    menu.battle_log_section = MenuSelection::BATTLE_LOG_SECTIONS.iter()
+        .position(|name| *name == "Training diagnostics").unwrap();
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    for (w, h) in [(1280., 720.), (1920., 1080.)] {
+        render_default(&snapshot, w, h);
+        TRACE.with(|trace| {
+            let t = trace.borrow();
+            for s in ["Last conflict", "Turn assist", "Kirby trip", "Forward smash"] {
+                assert!(t.text.iter().any(|v| v == s), "{s}");
+            }
+            assert_eq!(t.begins, t.ends);
+            assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+        });
+    }
 }
 
 #[test]
@@ -1199,7 +1222,8 @@ fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
         menu.appearance.width = width;
         let header = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&header, false);
-        assert!(lines.iter().any(|line| line.contains("Expand/collapse")));
+        assert!(lines.iter().any(|line| line.contains("L + Left/Right or R3")
+            || line.contains("Left Close   Right Open   R3 Toggle")));
         assert!(!lines.iter().any(|line| line.contains("R3 Actions")));
     }
     input(&mut menu, profile, MAPPER_L, true);
@@ -1212,7 +1236,7 @@ fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
         let field = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&field, false);
         assert!(lines.iter().any(|line| line.contains("R3 Actions")));
-        assert!(!lines.iter().any(|line| line.contains("Expand/collapse")));
+        assert!(!lines.iter().any(|line| line.contains("Left Close") || line.contains("Left/Right or R3")));
     }
 }
 

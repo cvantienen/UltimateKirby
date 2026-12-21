@@ -573,6 +573,12 @@ impl MenuSelection {
             } else if self.tuning_row < crate::config::fighter::COUNT {
                 self.adjust_tuning(sample.pad == DPAD_RIGHT);
                 self.changed();
+            } else if sample.pad_pressed() {
+                // Section navigation never edits a value or toggles on repeat.
+                let section = self.tuning_row - crate::config::fighter::COUNT;
+                if self.tuning_section_expanded(section) != (sample.pad == DPAD_RIGHT) {
+                    self.toggle_tuning_section();
+                }
             }
         }
         Some(sample.consume(MAPPER_L))
@@ -591,6 +597,6 @@ impl MenuSelection {
         let lo = if Tuning::body_dimension(i) { step } else { lo };
         let value = self.resolved_tuning_value(i);
         self.tuning.0[i] = Some((value + if increase { step } else { -step }).clamp(lo, hi));
-        self.recipes_edited("Unsaved fighter settings");
+        self.tuning_edited();
     }
 }

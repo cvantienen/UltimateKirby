@@ -138,7 +138,7 @@ impl MenuSelection {
                         self.tuning.0[i] = None;
                     }
                 }
-                self.recipes_edited("Defaults restored · unsaved");
+                self.tuning_edited();
                 self.changed();
             }
             _ => {}

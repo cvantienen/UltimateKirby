@@ -123,11 +123,14 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         // Full and skipped sessions cannot resume within this generation.
         // Keep accounting for missed updates without acquiring native data.
         let empty = MatchSample { generation: capture.generation, update: capture.update, ..MatchSample::empty(now) };
-        recorder::observe(empty, &[], 0, from_mapper, tick);
+        recorder::observe(empty, &[], 0, from_mapper, tick, None);
         capture.accepted = tick;
         return;
     }
     ACTIVE_GENERATION.store(capture.generation, Ordering::Release);
+    // Clock warm-up and timing jitter disable reuse, but the mapped native
+    // word is still observable. Never use the raw value to skip a callback.
+    let observed = tick.or_else(counter);
     let Some((frame, unresolved_entries)) = reader.read(None) else {
         ACTIVE_GENERATION.store(0, Ordering::Release);
         return;
@@ -172,24 +175,29 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         return;
     }
     // Reject a crossed boundary. An uncommitted tick remains eligible for retry.
-    if tick.is_some() && counter() != tick { return; }
-    match recorder::observe(sample, &capture.objects, unresolved_entries, from_mapper, tick) {
-        recorder::CaptureAction::Suspended => {
-            // The rejected tick has already been counted. Other fighter and
-            // mapper callbacks on this tick must not inflate the drop count.
+    if observed.is_some() && counter() != observed {
+        ACTIVE_GENERATION.store(0, Ordering::Release);
+        return;
+    }
+    match recorder::observe(sample, &capture.objects, unresolved_entries, from_mapper, tick, observed) {
+        action @ (recorder::CaptureAction::Suspended | recorder::CaptureAction::Backpressure) => {
+            // Do not count a dropped tick twice. Streaming can resume on the next tick.
             capture.accepted = tick;
-            capture.suspended = true;
+            capture.suspended = matches!(action, recorder::CaptureAction::Suspended);
             ACTIVE_GENERATION.store(0, Ordering::Release);
             return;
         }
-        recorder::CaptureAction::Retry => return,
+        recorder::CaptureAction::Retry => {
+            ACTIVE_GENERATION.store(0, Ordering::Release);
+            return;
+        }
         recorder::CaptureAction::Enrich => capture.accepted = tick,
     }
 
     // The scalar cache uses a live fighter as an identity anchor. The anchor
     // exists only inside this isolated lease and does not identify a local player.
     let anchored =
-        sample.fighters.iter().flatten().find(|fighter| fighter.has_combat_state()).map(|fighter| {
+        sample.fighters.iter().flatten().find(|fighter| fighter.has_recording_pose()).map(|fighter| {
             let mut anchored = sample;
             anchored.local = fighter.id;
             anchored
@@ -204,8 +212,9 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         super::queries::capture_collision_details(&sample);
         super::queries::capture_object_attacks(&sample, &capture.objects);
     }
-    if tick.is_some() && counter() != tick {
-        // The base record was coherent. Never attach later-frame details to it.
+    if !current(&sample) || (observed.is_some() && counter() != observed) {
+        // Preserve the accepted base but never attach another scene's details.
+        ACTIVE_GENERATION.store(0, Ordering::Release);
         recorder::enrich(sample, &[], &[], super::recording::Coverage {
             unavailable_queries: 1, ..Default::default()
         }, &[], Default::default());

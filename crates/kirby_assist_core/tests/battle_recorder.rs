@@ -8,6 +8,26 @@ mod recording;
 mod frame_clock;
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
+
+#[path = "."]
+mod listener {
+    use std::sync::{OnceLock, atomic::AtomicBool};
+    use kirby_assist_core::{live_input::LiveConfig, shared::reliability::DecisionTrace};
+    static CONFIG: OnceLock<LiveConfig> = OnceLock::new();
+    static LOCAL_PARTICIPANT: AtomicBool = AtomicBool::new(false);
+    static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(false);
+    static TRAINING_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
+    fn passive_execution() -> bool { false }
+    mod game { pub use crate::recorder::status as recording_status; }
+    mod mapper { pub enum Poll { Pass, Menu(()), Assist(()) } }
+    struct Route { mapping_index: Option<i32>, fighter_kind: Option<i32> }
+    struct Delivery { trace: DecisionTrace<128> }
+    struct State { session_route: Route, delivery: Delivery }
+    macro_rules! skyline_log { ($($arg:tt)*) => { let _ = format_args!($($arg)*); }; }
+    #[allow(unused_variables)]
+    #[path = "../../../src/live/diagnostic.rs"]
+    mod diagnostic;
+}
 mod objects {
     pub(crate) fn clear() {}
 }
@@ -439,12 +459,19 @@ fn sd_worker_writes_exact_bytes_and_active_gate_creates_no_files() {
     assert!(matches!(recorder::save_to(path, b"record", || true), Err(SaveError::Active)));
     assert!(!directory.exists());
     let result = (|| {
-        recorder::save_to(path, b"recorded-bytes", || false).map_err(|_| "save failed")?;
+        // Exercise multiple complete write and verification blocks and a short tail.
+        let bytes: Vec<u8> = (0..1_048_593).map(|i| (i % 251) as u8).collect();
+        let polls = std::cell::Cell::new(0);
+        recorder::save_to(path, &bytes, || {
+            polls.set(polls.get() + 1);
+            false
+        }).map_err(|_| "save failed")?;
+        assert!(polls.get() < 40, "too many SD operations for one MiB");
         let files = std::fs::read_dir(&directory).map_err(|_| "directory missing")?
             .collect::<Result<Vec<_>, _>>().map_err(|_| "listing failed")?;
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path().extension().unwrap(), "bin");
-        assert_eq!(std::fs::read(files[0].path()).unwrap(), b"recorded-bytes");
+        assert_eq!(std::fs::read(files[0].path()).unwrap(), bytes);
         Ok::<(), &str>(())
     })();
     if directory.exists() { std::fs::remove_dir_all(&directory).unwrap(); }

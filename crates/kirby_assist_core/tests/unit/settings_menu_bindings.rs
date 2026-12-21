@@ -27,8 +27,8 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
         "line 2: unknown built-in button action"
     );
     let (p, mut m) = setup(
-        "[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
-        6,
+        "[lucina.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
+        crate::fighters::fighter_kinds::LUCINA,
     );
     m.menu_hidden = true;
     m.input(0, &p);
@@ -65,8 +65,38 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 }
 
 #[test]
+fn unsupported_saved_and_template_counters_leave_kirbys_jump_alone() {
+    use crate::config::button_bindings::Builtin;
+    use crate::fighters::fighter_kinds::KIRBY;
+    for helper in [Builtin::Counter, Builtin::CounterToggle] {
+        let text = format!("[kirby.x.counter]\nbuiltin={}\ndefault=true\n", helper.token());
+        let (p, mut m) = setup(&text, KIRBY);
+        let slot = PresetSlot::X;
+        let saved = m.choices[slot as usize];
+        assert_eq!(m.choice_builtin(&p, slot, saved), Some(helper));
+        m.load_saved_recipes(&p, &Catalog::parse(&text).unwrap(), KIRBY);
+        let normal = m.choices[slot as usize];
+        assert_eq!(m.choice_builtin(&p, slot, normal), Some(Builtin::Normal));
+        assert_eq!(m.choice_builtin(&p, slot, saved), Some(helper));
+        for quick in [true, false] {
+            m.quick_menu = quick;
+            assert!(m.visible_choice_labels(&p, slot).iter().all(|&(i, _)|
+                !matches!(m.choice_builtin(&p, slot, i), Some(Builtin::Counter | Builtin::CounterToggle))));
+        }
+        for index in [normal, saved, p.list(slot).options.len() + Builtin::Counter.visible_template_offset().unwrap()] {
+            m.choices[slot as usize] = index;
+            m.input(0, &p);
+            assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
+            assert_ne!(m.native_buttons(MAPPER_X) & MAPPER_X, 0);
+            assert!(!m.counter_held());
+        }
+    }
+}
+
+#[test]
 fn counter_toggle_does_not_restart_when_its_binding_returns() {
-    let (p, mut m) = setup("[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n", 6);
+    let (p, mut m) = setup("[lucina.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
+        crate::fighters::fighter_kinds::LUCINA);
     m.menu_hidden = true;
     let x = PresetSlot::X as usize;
     let counter = m.choices[x];
@@ -317,7 +347,7 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
                 );
                 assert!(m.preview_slot.is_none());
                 assert!(!m.ledge_trump_held());
-                assert!(m.out_of_shield);
+                assert!(m.tuning_toggle(MenuRow::OutOfShield).unwrap());
                 assert!(!m.auto_tech);
             }
         }
@@ -408,7 +438,7 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     assert!(MenuSelection::TRAINING_BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::Neutral));
     m.row = MenuRow::DpadDown;
-    assert_eq!(m.choice_position(&p, PresetSlot::DpadDown).1, 5);
+    assert_eq!(m.choice_position(&p, PresetSlot::DpadDown).1, 4);
     super::select_menu_action(&mut m, &p, "Edit sequence", true);
     assert!(m.recipe_editing);
     assert!(m
@@ -481,7 +511,7 @@ fn yoshi_oos_is_only_an_on_off_mode() {
     m.modes_menu = false;
     m.menu_hidden = true;
     tap(&mut m, &p, DPAD_UP);
-    assert!(m.out_of_shield);
+    assert!(m.tuning_toggle(MenuRow::OutOfShield).unwrap());
     assert_eq!(
         p.list(PresetSlot::DpadUp).selected,
         PresetSlot::DpadUp.default_index(p.list(PresetSlot::DpadUp).options.len())

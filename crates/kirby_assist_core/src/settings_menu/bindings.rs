@@ -215,6 +215,7 @@ impl MenuSelection {
                 continue;
             };
             let sources = match kind {
+                Some(helper) if !helper.supported_by(self.y_fighter_kind) => continue,
                 Some(Builtin::Normal) => continue,
                 Some(Builtin::LedgeAssist) if self.held_ledge_disabled => continue,
                 Some(Builtin::LedgeAssist) => &mut self.ledge_assist_sources,

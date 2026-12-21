@@ -315,7 +315,9 @@ unsafe extern "C" fn draw() {
     if let Some(enabled) = status {
         draw_master_toast(scale, enabled, display);
     }
-    if let Some((player, label, rgb)) = hud {
+    // The lower-left menu can cover P1's badge. Keep its selected mode
+    // published, but don't draw the badge over the menu's values.
+    if let Some((player, label, rgb)) = hud.filter(|_| !menu_requested) {
         style::draw_battle_hud(player, label, rgb, display, scale);
     }
     if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {

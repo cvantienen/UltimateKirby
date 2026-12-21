@@ -306,8 +306,8 @@ unsafe fn draw_card_contents(view: &Snapshot, scale: f32, log: Option<&LogReport
         view.controls_strip
     } else if view.command_cursor.is_some() { c"L + R3 OK   Left Back" }
     else if view.mode == 3 && view.focus.is_some_and(|focus| matches!(view.body_widgets.get(focus), Some(view::PanelWidget::Action { .. }))) {
-        c"R3 Expand/collapse"
-    } else if view.mode == 3 { c"R3 Actions" }
+        c"L + Left/Right or R3"
+    } else if view.mode == 3 { c"L + R3 Actions" }
     else { c"L+D-pad   R3   ZL/ZR" };
     let footer = if igGetContentRegionAvail().y >= line * 5.0 { line + 4.0 * scale } else { 0.0 };
     if let Some(summary) = &view.summary {

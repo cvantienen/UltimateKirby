@@ -39,6 +39,20 @@ def recording(samples=3, gap=False, inputs=True, version=9):
     return bytes(header) + b''.join(rows)
 
 
+def test_stream_rotation_is_distinct_from_an_interruption_or_result():
+    data = bytearray(recording())
+    data[13] &= ~16
+    data[120] = 0
+    data[14] = 6
+    summary = decode(bytes(data))['summary']
+    assert summary['finish'] == 'Continued'
+    assert summary['winner_entries'] is None
+    assert summary['quality']['observation_coverage_complete'] == 'false'
+    assert any('next part' in warning for warning in summary['warnings'])
+    data[14] = 2
+    assert decode(bytes(data))['summary']['finish'] == 'Interrupted'
+
+
 def test_decode_optional_facts_inputs_and_observed_events():
     result = decode(recording(), {'fighters': {6: 'Kirby'}, 'statuses': {0: 'Wait', 1: 'Walk', 2: 'Walk Brake'}})
     sample = result['records'][1]
@@ -285,8 +299,8 @@ def tlv(kind, payload):
     return struct.pack('<HI', kind, len(payload)) + payload
 
 
-def query_tlv(query=5, value_type=1, value=1, args=(0, 0, 0, 0, 0), update=10, elapsed=125, source=1):
-    return tlv(1, struct.pack('<IQQHBB6Q', 42, update, elapsed, query, value_type, source, *args, value))
+def query_tlv(query=5, value_type=1, value=1, args=(0, 0, 0, 0, 0), update=10, elapsed=125, source=1, object_id=42):
+    return tlv(1, struct.pack('<IQQHBB6Q', object_id, update, elapsed, query, value_type, source, *args, value))
 
 
 def controller_tlv(flags=15, update=10, elapsed=130, index=0):
@@ -299,12 +313,18 @@ def coverage_tlv(scope=7, drops=2, controller_drops=3, unavailable=4):
     return tlv(3, struct.pack('<4I', scope, drops, controller_drops, unavailable))
 
 
-def recording_v4(extension=None, extension_length=None, options=8, version=9, geometry_coverage=True):
+def recording_v4(extension=None, extension_length=None, options=8, version=9, geometry_coverage=True, objects=()):
     if extension is None:
         extension = query_tlv() + controller_tlv() + coverage_tlv()
     if geometry_coverage and options & 8 and not any(kind == 6 for kind in tlv_kinds(extension)):
         extension += tlv(6, bytes(12))
+    if objects:
+        options |= 4
     body = struct.pack('<QQQIBHHI', 7, 10, 100, 42, options, 0, 0, 0)
+    if objects:
+        body += struct.pack('<I', len(objects))
+        for object_id, kind, mask, *status in objects:
+            body += struct.pack('<IiQi5fH', object_id, kind, 42, status[0] if status else 1, 0, 0, 0, 0, 0, mask)
     if options & 8:
         body += struct.pack('<I', len(extension) if extension_length is None else extension_length) + extension
     row = struct.pack('<I', len(body) + 4) + body
@@ -320,6 +340,8 @@ def recording_v4(extension=None, extension_length=None, options=8, version=9, ge
             break
         if kind in (1, 2) and length >= (20 if kind == 1 else 24):
             duration = max(duration, struct.unpack_from('<Q', extension, start + (12 if kind == 1 else 16))[0])
+        if kind == 7 and length >= 24:
+            duration = max(duration, struct.unpack_from('<Q', extension, start + 4)[0])
         offset = start + length
     struct.pack_into('<3Q', header, 80, 10, 10, duration)
     return bytes(header) + row
@@ -689,7 +711,7 @@ def test_v7_effective_inputs_preserve_types_and_origin(query, kind, value, args,
 
 
 @pytest.mark.parametrize('query,kind,value,args', [
-    (42, 1, 2, (0, 0, 0, 0, 0)), (42, 1, 1, (4, 0, 0, 0, 0)),
+    (42, 1, 2, (0, 0, 0, 0, 0)), (42, 1, 1, (18, 0, 0, 0, 0)),
     (43, 4, 0x7fc00000, (0, 0, 0, 0, 0)), (44, 4, 0, (1, 0, 0, 0, 0)),
     (45, 2, 0, (4, 0, 0, 0, 0)), (45, 4, 0, (0, 0, 0, 0, 0)),
     (46, 4, 0, (0, 0, 0, 0, 0)),
@@ -700,8 +722,28 @@ def test_v7_effective_inputs_reject_invalid_values_and_selectors(query, kind, va
         decode(recording_v4(extension, version=8))
 
 
+def test_v9_native_button_set_and_extended_battle_fields():
+    buttons = b''.join(query_tlv(42, 1, 1, (index, 0, 0, 0, 0)) for index in range(18))
+    extra = (query_tlv(449, 4, 0xbf000000) + query_tlv(464, 3, 0x40000001)
+             + query_tlv(469, 1, 1) + query_tlv(473, 2, 0))
+    queries = decode(recording_v4(buttons + extra + coverage_tlv()))['records'][0]['queries']
+    assert queries[4]['button_name'] == 'smash'
+    assert [q['button_name'] for q in queries[10:18]] == [
+        'jump_mini', 'cstick_on', 'flick_jump', 'stock_share', 'attack_raw',
+        'special_raw', 'guard_hold', 'special_raw2']
+    assert queries[18]['provenance'] == 'game_consumed_input'
+    assert queries[18]['value'] == -.5
+    assert queries[19]['name'] == 'held_item_id'
+    assert queries[19]['arguments'] == {'slot': 0}
+    assert queries[20]['name'] == 'time_limit_enabled'
+    assert queries[21]['name'] == 'fighter_entry_id'
+    for args in ((18, 0, 0, 0, 0), (4, 1, 0, 0, 0)):
+        with pytest.raises(ValueError, match='Invalid effective input'):
+            decode(recording_v4(query_tlv(42, 1, 1, args) + coverage_tlv()))
+
+
 def test_v7_participant_effective_input_coverage_distinguishes_partial_from_complete():
-    observations = [query_tlv(42, 1, 0, (button, 0, 0, 0, 0)) for button in (0, 1, 2, 3, 5, 6, 7, 8, 9)]
+    observations = [query_tlv(42, 1, 0, (button, 0, 0, 0, 0)) for button in range(18)]
     observations += [query_tlv(query, 4, 0) for query in (43, 44)]
     observations += [query_tlv(45, 2, 0, (category, 0, 0, 0, 0)) for category in range(4)]
     tail = coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
@@ -775,8 +817,42 @@ def test_grab_capsule_preserves_world_geometry_and_target_restrictions():
     assert result['values']['situation_mask'] == 3
     report = decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12))))['summary']['native_state_validation']
     capability = next(c for c in report['capabilities'] if c['id'] == 'grab_geometry_and_target_filters')
+    assert 'incomplete_grab_capture' in report['blockers']
     assert capability['status'] == 'observed'
     assert capability['validation'] == 'untested'
+
+
+@pytest.mark.parametrize('args', [(), (2,), (0, 3), (2, 0, 1), (0, 0, 0, 12), (0, 0, 0, 0, 2**64-1)])
+def test_compact_query_matches_original_including_implicit_update(args):
+    original = query_tlv(args=args + (0,) * (5 - len(args)))
+    compact = tlv(7, struct.pack('<IQHBBQ', 42, 125, 5, 1, 1, 1) + struct.pack(f'<{len(args)}Q', *args))
+    row = decode(recording_v4(original + compact + coverage_tlv()))['records'][0]
+    assert row['queries'][0] == row['queries'][1]
+
+
+@pytest.mark.parametrize('tail', [bytes(1), bytes(8), bytes(48)])
+def test_compact_query_rejects_invalid_argument_bytes(tail):
+    compact = tlv(7, struct.pack('<IQHBBQ', 42, 125, 5, 1, 1, 1) + tail)
+    with pytest.raises(ValueError, match='compact query argument'):
+        decode(recording_v4(compact + coverage_tlv()))
+
+
+def test_grab_audit_pairs_active_slots_with_same_object_and_filters():
+    bone = 0x31ed91fca
+    data = (query_tlv(79, 3, 1, (0, 65, 1, bone, 0))
+            + query_tlv(79, 3, 1, (1, 65, 2, bone, 0))
+            + query_tlv(79, 3, 3, (2, 65, 3, bone, 0))
+            + query_tlv(79, 3, 1, (0, 65, 1, bone, 0), object_id=43)
+            + query_tlv(78, 3, 1, object_id=44))
+    for slot, mask in [(0, 1), (1, 1)]:
+        data += tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 7, 1, 1, 0,
+                                   slot, 0, bone, -34., 5.5, 0., -39.4, 5.5, 0., 3.1, 0., 0., 0., 0.,
+                                   65, mask, 0, 0, 0))
+    report = decode(recording_v4(data + coverage_tlv()))['summary']['native_state_validation']
+    assert report['grab_slots'] == dict(active=3, suppressed=1, matched=1, missing_geometry=1,
+                                        mismatched_metadata=1, unmatched_geometry=0,
+                                        read_errors={'unsupported_layout': 1})
+    assert 'incomplete_grab_capture' in report['blockers']
 
 
 def geometry_tlv(kind=1, availability=1, source=1, values=None, elapsed=100):
@@ -1058,6 +1134,15 @@ def test_inline_ticks_preserve_unknown_wrap_and_skipped_counts():
     assert parsed['summary']['quality']['observation_coverage_complete'] == 'false'
 
 
+def test_last_part_with_result_alone_cannot_certify_whole_match_coverage():
+    data = bytearray(with_ticks(recording(samples=2), [1, 2]))
+    struct.pack_into('<Q', data, 128, 1)
+    summary = decode(data)['summary']
+    assert summary['finish'] == 'Ended' and summary['first_update'] == '10'
+    assert summary['quality']['observation_coverage_complete'] == 'false'
+    assert any('earlier parts' in text for text in summary['warnings'])
+
+
 def test_quality_counters_are_self_contained_and_checked_against_ticks():
     raw = bytearray(with_ticks(recording(samples=2), [1, 3]))
     struct.pack_into('<16Q', raw, 128, 1, 1, 0, 0, 0, 2, 3, 0, 0, 2, 16667, 0, 0, 0, 60, 0)
@@ -1077,6 +1162,21 @@ def test_quality_availability_reserved_and_omission_fields_are_checked(offset, v
     struct.pack_into('<Q', raw, offset, value)
     with pytest.raises(ValueError, match='quality|omission'):
         decode(raw)
+
+
+def test_raw_ticks_are_not_pacing_evidence_and_mixed_sources_are_rejected():
+    data = bytearray(with_ticks(recording(samples=3), [20, 50, 60]))
+    second = 256 + struct.unpack_from('<I', data, 256)[0]
+    data[second + 32] ^= 48
+    parsed = decode(data)
+    assert [r['global_counter'] for r in parsed['records']] == [20, 50, 60]
+    assert [r['counter_source'] for r in parsed['records']] == ['validated', 'raw', 'validated']
+    quality = parsed['summary']['quality']
+    assert quality['raw_counter_records'] == '1' and quality['missing_counter_records'] == '0'
+    assert quality['global_counter_skipped'] == '0'
+    data[second + 32] |= 16
+    with pytest.raises(ValueError, match='Conflicting counter'):
+        decode(data)
 
 
 def test_unknown_tick_payload_cannot_claim_a_counter():
@@ -1119,3 +1219,383 @@ def test_extended_reader_preserves_commands_signed_controls_and_all_transition_w
 def test_extended_reader_rejects_incoherent_masks_and_commands(query, value, args):
     with pytest.raises(ValueError, match='transition mask|ATTACK source'):
         decode(recording_v4(query_tlv(query, 3, value, args) + coverage_tlv()))
+
+
+def test_lifecycle_stocks_count_without_inventing_combat_state():
+    data = bytearray(recording(inputs=False))
+    second = 256 + struct.unpack_from('<I', data, 256)[0]
+    struct.pack_into('<i', data, second + 49 + 24, -1)
+    result = decode(data)
+    capabilities = {row['id']: row for row in result['summary']['native_state_validation']['capabilities']}
+    assert capabilities['fighter.stocks']['observations'] == 3
+    assert capabilities['fighter.damage']['observations'] == 2
+    assert [event['index'] for event in result['events'] if event['type'] == 'stock'] == [1, 2]
+    assert not any(event['type'] == 'damage' for event in result['events'])
+
+
+def test_raw_group_status_keeps_the_absent_override_sentinel():
+    extra = query_tlv(492, 2, (1 << 64) - 1) + query_tlv(493, 2, 2)
+    queries = decode(recording_v4(extra + coverage_tlv()))['records'][0]['queries']
+    assert [(q['name'], q['value']) for q in queries] == [
+        ('hurtbox_group_whole_status', -1), ('hurtbox_group_global_status', 2)]
+
+
+def test_two_fighter_replay_keeps_controls_and_status_work_separate():
+    def fighter_state(actor, status, previous, damage):
+        return struct.pack('<IiQiiiQ8fBBHH', actor, 6, actor, status, previous, 2,
+                           123, 1, 1, actor, 4, 1, 0, 0, damage, 0, 0, 0, 0)
+
+    def query(actor, step, key, kind, arg, raw):
+        return tlv(1, struct.pack('<IQQHBB6Q', actor, step + 10, step * 16667, key, kind, 1,
+                                  arg, 0, 0, 0, 0, raw))
+
+    rows = []
+    for step in range(2):
+        body = struct.pack('<QQQIBHHIiII', 7, step + 10, step * 16667, 0xffffffff, 9, 3, 3, 0, 2, 42, 71)
+        body += fighter_state(42, 0x36, 0x36, 0)
+        body += fighter_state(71, 0x49 if step else 0, 0, step * 15)
+        extra = b''
+        for actor in (42, 71):
+            extra += b''.join(query(actor, step, 42, 1, button, int(actor == 42 and button == 4))
+                              for button in range(18))
+            extra += query(actor, step, 43, 4, 0, 0) + query(actor, step, 44, 4, 0, 0)
+            extra += b''.join(query(actor, step, 45, 2, cat, 0) for cat in range(4))
+        extra += query(42, step, 404, 1, 0x2100000c, 1)
+        if step:
+            extra += query(71, step, 397, 4, 0x1000010, 0xbf000000)
+        extra += coverage_tlv(5, 0, 0, 0) + tlv(6, bytes(12))
+        body += struct.pack('<I', len(extra)) + extra
+        rows.append(struct.pack('<I', len(body) + 4) + body)
+    data = bytearray(recording(samples=2, inputs=False)[:256]) + b''.join(rows)
+    struct.pack_into('<Q', data, 48, len(data))
+    result = decode(data)
+    assert [p['effective_input_complete_samples'] for p in result['summary']['participants']] == [2, 2]
+    assert [(q['object'], q['name'], q['value']) for q in result['records'][1]['queries']
+            if q['query'] in (397, 404)] == [
+        (42, 'aerial_landing_enabled', True), (71, 'damage_vector_stick_x', -.5)]
+    assert [e['fighter'] for e in result['events'] if e['type'] == 'damage'] == [71]
+
+
+def collision_tlv(object_id, kind, args, coords, node=123):
+    return tlv(5, struct.pack('<IQQ4B3Q11f4iI', object_id, 10, 100, kind, 1, 1, 0,
+                              *args, node, *coords, 2., 8., 0., 1., 1., 45, 90, 0, 20, 0))
+
+
+@pytest.mark.parametrize('missing', [None, 'slot', 'source', 'alternate', 'duplicate', 'inactive'])
+def test_projectile_flags_are_same_object_slot_and_sample_only(missing):
+    weapon = 0x10000006
+    args = (2, 0, 0, 0, 0)
+    changed = (int(missing != 'slot') * 2, int(missing == 'alternate'), 0, 0, 0)
+    extension = (query_tlv(510, 1, 1, args, object_id=weapon)
+                 + query_tlv(511, 1, 0, changed, object_id=42 if missing == 'source' else weapon)
+                 + query_tlv(512, 1, 0, args, object_id=weapon)
+                 + query_tlv(523, 3, 2, args, object_id=weapon)
+                 + collision_tlv(weapon, 1, (2, 0), [1, 0, 0, 0, 0, 0])
+                 + collision_tlv(weapon, 2, (123, 1), [1, 0, 0, 10, 20, 30])
+                 + collision_tlv(weapon, 2, (123, 1), [0, 0, 0, 9, 20, 30]))
+    if missing == 'duplicate':
+        extension += query_tlv(511, 1, 1, args, object_id=weapon)
+    result = decode(recording_v4(extension + coverage_tlv(), objects=[(weapon, 21, 0 if missing == 'inactive' else 4)]))
+    detail = result['records'][0]['geometry'][0]
+    assert detail['shape'] == 'capsule'
+    assert detail['world_endpoints'] == {'start': [10, 20, 30], 'end': [9, 20, 30]}
+    if not missing:
+        assert detail['properties']['absorbable'] is False
+    caps = {entry['id']: entry for entry in result['summary']['native_state_validation']['capabilities']}
+    assert caps['projectile_capability_flags']['observations'] == int(missing is None)
+
+
+def test_guard_joint_basis_is_distinct_from_native_collision_radius():
+    extension = query_tlv(569, 3, 123) + query_tlv(556, 1, 1, (1, 4, 0, 0, 0))
+    for axis in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)):
+        extension += collision_tlv(42, 2, (123, 1), [*axis, *(10 + n * 3 for n in axis)])
+    result = decode(recording_v4(extension + coverage_tlv()))
+    row = result['records'][0]
+    assert row['queries'][1]['defense_module'] == 'reflector'
+    assert row['guard_joints'][0]['axis_lengths'] == [3, 3, 3]
+    caps = {entry['id']: entry for entry in result['summary']['native_state_validation']['capabilities']}
+    assert caps['shield_joint_transform']['status'] == 'observed'
+    assert caps['shield_volumes']['status'] == 'unsupported'
+
+
+@pytest.mark.parametrize('scoped', [False, True])
+def test_round_trip_every_named_weapon_selector(scoped):
+    from workbench_battle import WEAPON_FIELDS
+    objects = {}
+    payload = bytearray()
+    for (kind, status, work_id), (value_type, _, _) in WEAPON_FIELDS.items():
+        if scoped != (status is not None):
+            continue
+        obj = 0x10000000 + kind * 4096 + (status or 0)
+        objects[obj] = (obj, kind, 0, status or 0)
+        query = (652 if scoped else 589) + {4: 0, 2: 1, 1: 2}[value_type]
+        payload += query_tlv(query, value_type, 0, (work_id, kind, status or 0, 0, 0), object_id=obj)
+    rows = decode(recording_v4(payload + coverage_tlv(), objects=list(objects.values())))['records'][0]['queries']
+    assert len({kind for kind, _, _ in WEAPON_FIELDS}) == 322
+    if scoped:
+        assert len(rows) == 2764
+        assert any(q['weapon'] == 'packun_spikeball' and q['field_names'] == ['reflected']
+                   and q['arguments']['status'] == 1 for q in rows)
+        return
+    assert len(rows) == 2263
+    assert len(objects) == 303
+    assert [(q['weapon'], q['field_names']) for q in rows if q['arguments']['work_id'] == 3
+            and q['arguments']['weapon_kind'] in (21, 37)] == [
+                ('mario_fireball', ['bound_rot_rad']), ('samus_cshot', ['charge'])]
+
+
+@pytest.mark.parametrize('query,typ,args', [
+    (589, 4, (3, 37, 0, 0, 0)), (589, 4, (4, 21, 0, 0, 0)),
+    (590, 2, (3, 21, 0, 0, 0)), (510, 1, (8, 0, 0, 0, 0)),
+    (555, 4, (0, 4, 0, 0, 0)), (557, 1, (2, 1, 0, 0, 0)),
+])
+def test_reject_wrong_weapon_and_collision_selectors(query, typ, args):
+    extension = query_tlv(query, typ, 0, args, object_id=0x10000001)
+    with pytest.raises(ValueError, match='Invalid (weapon|attack|ground|defensive)'):
+        decode(recording_v4(extension + coverage_tlv(), objects=[(0x10000001, 21, 1)]))
+
+
+def test_reject_status_work_after_weapon_changes_state():
+    extension = query_tlv(654, 1, 1, (0x21000003, 488, 1, 0, 0), object_id=0x10000001)
+    with pytest.raises(ValueError, match='Invalid weapon'):
+        decode(recording_v4(extension + coverage_tlv(), objects=[(0x10000001, 488, 0, 2)]))
+
+
+def test_invincible_hurtbox_world_endpoints_use_exact_joint_and_local_offset():
+    capsule = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 6, 1, 1, 0,
+                                0, 2, 123, 1, 2, 3, 0, 0, 0, 3, 0, 0, 0, 0, 1, 1, 0, 0, 0))
+    start = collision_tlv(42, 2, (123, 1), [1, 2, 3, 5, 6, 7])
+    end = collision_tlv(42, 2, (123, 1), [0, 0, 0, 4, 4, 4])
+    partial = decode(recording_v4(capsule + start + coverage_tlv()))
+    assert 'world_endpoints' not in partial['records'][0]['geometry'][0]
+    complete = decode(recording_v4(capsule + start + end + coverage_tlv()))
+    assert complete['records'][0]['geometry'][0]['world_endpoints'] == {'start': [5, 6, 7], 'end': [4, 4, 4]}
+
+
+def volume_tlv(kind, group=0, part=0, radius=3.0, object_id=42, node=0):
+    return tlv(5, struct.pack('<IQQ4B3Q11f4iI', object_id, 10, 100, kind, 1, 1, 0,
+                              group, part, node, 1., 2., 3., 4., 5., 6., radius, 0., 0., 0., 0.,
+                              0, 0, 0, 0, 0))
+
+
+@pytest.mark.parametrize('kind,name,group,part', [
+    (8, 'shield', 1, 0), (9, 'reflector', 4, 1),
+    (10, 'absorber', 0, 0), (11, 'search', 0, 0),
+])
+def test_guarded_collision_records_preserve_native_space_and_independent_failures(kind, name, group, part):
+    error = query_tlv(658, 3, 5, (kind - 8, group, part, 0, 0), object_id=43)
+    result = decode(recording_v4(volume_tlv(kind, group, part) + error + coverage_tlv()))
+    row = result['records'][0]
+    detail = row['geometry'][0]
+    assert detail['kind'] == name
+    assert detail['coordinate_space'] == ('local' if name == 'search' else 'world')
+    assert detail['values'] == dict(start=[1, 2, 3], end=[4, 5, 6], radius=3, group=group, part=part)
+    assert row['queries'][0]['failure'] == 'changed'
+    assert row['queries'][0]['volume_module'] == name
+    caps = {entry['id']: entry for entry in result['summary']['native_state_validation']['capabilities']}
+    assert caps[name + '_volumes']['observations'] == (0 if name == 'search' else 1)
+    assert caps['geometry.' + name]['observations'] == 1
+    assert caps[name + '_volumes']['unavailable'] == 1
+    assert caps[name + '_volumes']['validation'] == 'untested'
+
+
+def test_active_reflector_is_not_a_measured_volume_when_layout_guard_fails():
+    extension = (query_tlv(256, 1, 1, (3, 0, 0, 0, 0))
+                 + query_tlv(658, 3, 1, (1, 3, 0, 0, 0))
+                 + query_tlv(657, 1, 1, (8, 0, 0, 0, 0))
+                 + query_tlv(655, 2, (1 << 64) - 1, (1, 0, 0, 0, 0)))
+    result = decode(recording_v4(extension + coverage_tlv()))
+    row = result['records'][0]
+    assert not row['geometry']
+    assert row['queries'][1]['failure'] == 'unsupported_layout'
+    assert row['queries'][2]['collision_kind'] == 'reflector'
+    assert row['queries'][3]['defense_module'] == 'reflector'
+    assert row['queries'][3]['value'] == -1
+    caps = {entry['id']: entry for entry in result['summary']['native_state_validation']['capabilities']}
+    assert caps['reflector_volumes']['status'] == 'unavailable'
+    assert caps['reflector_volumes']['observations'] == 0
+
+
+@pytest.mark.parametrize('detail', [
+    volume_tlv(8, radius=0), volume_tlv(9, radius=float('inf')), volume_tlv(10, radius=-1),
+    volume_tlv(8, group=5), volume_tlv(9, group=5), volume_tlv(10, group=5),
+    volume_tlv(11, group=1), volume_tlv(11, part=64), volume_tlv(12, part=64), volume_tlv(8, part=64),
+    volume_tlv(9, object_id=0x10000001), volume_tlv(12, node=1),
+    query_tlv(658, 3, 6), query_tlv(658, 3, 1, (4, 0, 0, 0, 0)),
+    query_tlv(657, 1, 1, (5, 0, 0, 0, 0)), query_tlv(656, 1, 1, (64, 0, 0, 0, 0)),
+])
+def test_reject_invalid_volume_slots_and_payloads(detail):
+    with pytest.raises(ValueError, match='Invalid (geometry|collision|search)|Non-finite fighter value'):
+        decode(recording_v4(detail + coverage_tlv()))
+
+
+def test_search_radius_alone_preserves_partial_coverage():
+    extension = (query_tlv(656, 1, 1)
+                 + query_tlv(707, 4, 0x40800000)
+                 + query_tlv(658, 3, 1, (3, 0, 0, 0, 0)))
+    result = decode(recording_v4(extension + coverage_tlv()))
+    row = result['records'][0]
+    assert not row['geometry']
+    assert row['queries'][1]['value'] == 4.
+    caps = {entry['id']: entry for entry in result['summary']['native_state_validation']['capabilities']}
+    assert caps['query.search_radius']['observations'] == 1
+    assert caps['search_volumes']['observations'] == 0
+    assert caps['search_volumes']['unavailable'] == 1
+
+
+@pytest.mark.parametrize('query,module,group,name', [
+    (708, 0, 1, 'shield'), (709, 1, 4, 'reflector'), (710, 2, 0, 'absorber'),
+    (711, 2, 0, 'absorber'), (712, 1, 0, 'reflector'), (713, 1, 3, 'reflector'),
+])
+def test_verified_defense_fields_retain_their_group(query, module, group, name):
+    extension = query_tlv(query, 4, 0x3fc00000, (module, group, 0, 0, 0))
+    value = decode(recording_v4(extension + coverage_tlv()))['records'][0]['queries'][0]
+    assert value['defense_module'] == name
+    assert value['arguments'] == {'module': module, 'group': group}
+    assert value['value'] == 1.5
+
+
+@pytest.mark.parametrize('detail', [
+    query_tlv(707, 4, 0), query_tlv(707, 4, 0xbf800000),
+    query_tlv(707, 4, 0x3f800000, (64, 0, 0, 0, 0)),
+    query_tlv(708, 4, 0, (1, 5, 0, 0, 0)), query_tlv(709, 4, 0, (3, 0, 0, 0, 0)),
+    query_tlv(710, 4, 0, (2, 5, 0, 0, 0)), query_tlv(711, 4, 0, (0, 0, 0, 0, 0)),
+    query_tlv(712, 4, 0, (2, 0, 0, 1, 0)), query_tlv(713, 4, 0, (1, 0, 0, 0, 0), object_id=0x10000001),
+])
+def test_invalid_partial_radius_or_defense_group(detail):
+    with pytest.raises(ValueError, match='Invalid (defensive scalar|search)'):
+        decode(recording_v4(detail + coverage_tlv()))
+
+
+def test_tico_second_search_slot_is_distinct():
+    weapon = 0x10000001
+    extension = (query_tlv(656, 1, 1, (1, 0, 0, 0, 0), object_id=weapon)
+                 + volume_tlv(11, part=1, object_id=weapon))
+    result = decode(recording_v4(extension + coverage_tlv(), objects=[(weapon, 0xe6, 0)]))
+    shape = result['records'][0]['geometry'][0]
+    assert shape['values']['part'] == 1
+    assert shape['object'] == weapon
+    # Allocated slots are not restricted to named Tico selectors.
+    other = decode(recording_v4(extension + coverage_tlv(), objects=[(weapon, 1, 0)]))
+    assert other['records'][0]['geometry'][0]['values']['part'] == 1
+
+
+def captured_volume(kind, values, group=0, part=0, joint=0):
+    return tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, kind, 1, 1, 0,
+                              group, part, joint, *values, *([0.] * (11-len(values))), 0, 0, 0, 0, 0))
+
+
+@pytest.mark.parametrize('module,name,active,group', [
+    (0, 'shield', 254, 0), (1, 'reflector', 256, 3), (2, 'absorber', 258, 0),
+])
+def test_collision_slots_require_same_owner_group_part_and_consistent_axes(module, name, active, group):
+    evidence = query_tlv(714, 3, 0x18 | 52 << 10, (module, 6, 0x4c6a80, 0x51e460, 0x3de6d7a25de0d813))
+    extension = (evidence + query_tlv(active, args=(group, 0, 0, 0, 0))
+                 + query_tlv(active, args=(group, 0, 0, 0, 0), object_id=43)
+                 + query_tlv(active, value=0, args=(group, 1, 0, 0, 0))
+                 + captured_volume(16 + module, [0] * 6 + [1], group)
+                 + captured_volume(8 + module, [0] * 6 + [1, 2, 3, 4], group)
+                 + captured_volume(8 + module, [0] * 6 + [1, 2, 3, 4], group, 1)
+                 + captured_volume(8 + module, [0] * 6 + [1, 2, 3, 4], group + 1))
+    for scale in (2, 5):
+        axes = captured_volume(13 + module, [scale, 0, 0, 0, 3, 0, 0, 0, 4], group)
+        result = decode(recording_v4(extension + axes + coverage_tlv()))
+        slots = result['summary']['native_state_validation']['collision_slots'][name]
+        assert slots['active'] == 2
+        assert slots['missing_layout'] == slots['missing_local'] == slots['missing_world'] == 1
+        assert slots['inactive_geometry'] == slots['unmatched_geometry'] == 1
+        assert 'incomplete_collision_capture' in result['summary']['native_state_validation']['blockers']
+        assert slots['matched'] == int(scale == 2)
+        assert slots['axes_missing_or_inconsistent'] == int(scale != 2)
+
+
+@pytest.mark.parametrize('radius,matched', [(0x40400000, 1), (0x40800000, 0)])
+def test_search_slots_require_matching_radius_on_sparse_part(radius, matched):
+    evidence = query_tlv(714, 3, 0x328 | 96 << 10 | 48 << 20 | 16 << 30 | 32 << 40,
+                         (3, 6, 0x4c0310, 0x4c0400, 0xf94553533437460e))
+    extension = (evidence + query_tlv(656, args=(2, 0, 0, 0, 0))
+                 + query_tlv(707, 4, radius, (2, 0, 0, 0, 0))
+                 + captured_volume(11, [0, 7, 8, 0, 0, 0, 3], part=2)
+                 + captured_volume(12, [15.6435, 31.129, 0] * 2 + [3], part=2))
+    result = decode(recording_v4(extension + coverage_tlv()))
+    slots = result['summary']['native_state_validation']['collision_slots']['search']
+    assert slots['active'] == 1 and slots['matched'] == matched
+    assert slots['search_radius_missing_or_inconsistent'] == 1 - matched
+
+
+@pytest.mark.parametrize('module,kind,group,radius,local,world', [
+    (1, 9, 3, 10., [0., 6., 9.], [-54.1202, 6.0103, 0.]),
+    (2, 10, 0, 14., [0., 6.5, 0.], [-66.8202, 6.5103, 0.]),
+])
+def test_ness_defensive_geometry_13_0_5(module, kind, group, radius, local, world):
+    evidence = query_tlv(714, 3, 0x18 | 52 << 10, (module, 6, 0x4c6a80, 0x51e460, 0x3de6d7a25de0d813))
+    extension = (evidence + captured_volume(16 + module, local * 2 + [radius], group)
+                 + captured_volume(kind, world * 2 + [radius, 1, 1, 1], group))
+    result = decode(recording_v4(extension + coverage_tlv()))
+    details = result['records'][0]['geometry']
+    assert [d['coordinate_space'] for d in details] == ['local', 'world']
+    assert details[0]['values']['start'] == pytest.approx(local)
+    assert details[1]['values']['start'] == pytest.approx(world)
+    assert details[1]['values']['radius'] == radius
+    layout, = result['summary']['native_state_validation']['collision_layouts']
+    assert (layout['version'], layout['stride'], layout['collision_table_field']) == ('13.0.5', 52, 80)
+
+
+@pytest.mark.parametrize('scale', [6.1432, 5.6083, 5.0734, 4.5153, 3.9804, 3.7711, 3.2362, 2.7246])
+def test_kirby_shield_shrinks_while_native_radius_stays_one(scale):
+    start = [6.1613, 3.9461, 0.]
+    extension = (captured_volume(8, start * 2 + [1, scale, scale, scale])
+                 + captured_volume(13, [0, 0, -scale, 0, scale, 0, scale, 0, 0]))
+    shield, axes = decode(recording_v4(extension + coverage_tlv()))['records'][0]['geometry']
+    assert shield['values']['native_radius'] == 1
+    assert shield['values']['radius'] == pytest.approx(scale)
+    assert axes['values']['basis'][0] == pytest.approx([0, 0, -scale])
+
+
+def test_nonuniform_volume_preserves_each_axis_without_fabricating_sphere():
+    extension = captured_volume(8, [0] * 6 + [2, 3, 4, 5])
+    shape = decode(recording_v4(extension + coverage_tlv()))['records'][0]['geometry'][0]['values']
+    assert shape['radius'] is None and shape['axis_radii'] == [6, 8, 10]
+
+
+def test_kirby_inhale_verified_search_layout_and_world_13_0_5():
+    evidence = query_tlv(714, 3, 0x328 | 96 << 10 | 48 << 20 | 16 << 30 | 32 << 40,
+                         (3, 6, 0x4c0310, 0x4c0400, 0xf94553533437460e))
+    extension = (evidence + captured_volume(11, [0, 7, 8, 0, 0, 0, 3], joint=0x31ed91fca)
+                 + captured_volume(12, [15.6435, 31.129, 0] * 2 + [3]))
+    result = decode(recording_v4(extension + coverage_tlv()))
+    local, world = result['records'][0]['geometry']
+    caps = {entry['id']: entry for entry in result['summary']['native_state_validation']['capabilities']}
+    assert caps['search_volumes']['observations'] == 1
+    assert caps['geometry.search']['observations'] == 1
+    assert local['values']['joint'] == '0x31ed91fca'
+    assert local['values']['start'] == [0, 7, 8]
+    assert world['coordinate_space'] == 'world'
+    assert world['values']['start'] == pytest.approx([15.6435, 31.129, 0])
+    assert world['values']['radius'] == 3
+    layout, = result['summary']['native_state_validation']['collision_layouts']
+    assert (layout['pointer_field'], layout['stride'], layout['vector_offsets']) == (808, 96, [16, 32])
+
+
+@pytest.mark.parametrize('detail', [
+    query_tlv(714, 3, 0x18 | 52 << 10, (1, 6, 0x4c6a80, 0x51e460, 0x3de6d7a25de0d814)),
+    query_tlv(714, 3, 0x18 | 52 << 10, (3, 6, 0x4c0310, 0x4c0400, 0xf94553533437460e)),
+    query_tlv(714, 3, 1, (0, 1, 0, 0, 0)),
+    captured_volume(8, [0] * 6 + [1, 1, 0, 1]),
+    captured_volume(12, [0] * 6 + [1], group=1),
+    captured_volume(13, [0] * 9 + [1]),
+    captured_volume(16, [0] * 6 + [1], group=5),
+])
+def test_reject_inconsistent_13_0_5_geometry_and_guard_data(detail):
+    with pytest.raises(ValueError, match='Invalid (geometry|collision)'):
+        decode(recording_v4(detail + coverage_tlv()))
+
+
+def test_guard_or_capacity_failure_is_reported_without_an_active_slot():
+    detail = query_tlv(714, 3, 0, (2, 1, 0, 0, 0))
+    result = decode(recording_v4(detail + coverage_tlv()))
+    report = result['summary']['native_state_validation']
+    assert report['collision_layouts'] == [{'module': 'absorber', 'stage': 'guard_or_capacity_mismatch'}]
+    caps = {entry['id']: entry for entry in report['capabilities']}
+    assert caps['absorber_volumes']['status'] == 'unavailable'
+    assert caps['absorber_volumes']['observations'] == 0

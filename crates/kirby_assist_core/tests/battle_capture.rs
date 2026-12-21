@@ -15,11 +15,16 @@ mod frame_clock {
     pub fn counter() -> Option<u32> { TICK.get() }
 }
 mod recorder {
-    pub enum CaptureAction { Enrich, Retry, Suspended }
+    thread_local! { pub static LAST_COUNTER: std::cell::Cell<(Option<u32>, Option<u32>)> = const { std::cell::Cell::new((None, None)) }; }
+    pub enum CaptureAction { Enrich, Retry, Backpressure, Suspended }
+    thread_local! { pub static FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     pub fn enabled() -> bool { true }
     pub fn phase(_: bool) {}
     pub fn ended(_: Option<super::recording::MatchResult>) {}
-    pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample], _: u64, _: bool, _: Option<u32>) -> CaptureAction { CaptureAction::Enrich }
+    pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample], _: u64, _: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
+        LAST_COUNTER.set((tick, observed));
+        if FULL.get() { CaptureAction::Backpressure } else { CaptureAction::Enrich }
+    }
     pub fn enrich(_: super::sampling::MatchSample, _: &[super::recording::QueryObservation], _: &[super::recording::ControllerObservation], _: super::recording::Coverage, _: &[super::recording::GeometryObservation], _: super::recording::GeometryCoverage) {
         super::CROSSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }

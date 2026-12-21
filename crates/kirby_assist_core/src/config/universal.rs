@@ -55,7 +55,7 @@ impl Default for LiveSettings {
 pub struct LiveConfig {
     /// Startup switch for bounded battle capture.
     pub battle_log_enabled: bool,
-    /// Opt-in background saving of sealed chunks while battle continues.
+    /// New configurations stream sealed chunks to SD on a background worker.
     pub battle_log_stream_enabled: bool,
     /// Opt-in fixed-capacity decision diagnostics and callback timing.
     pub decision_trace_enabled: bool,
@@ -110,7 +110,7 @@ impl Default for LiveConfig {
     fn default() -> Self {
         Self {
             battle_log_enabled: true,
-            battle_log_stream_enabled: false,
+            battle_log_stream_enabled: true,
             decision_trace_enabled: false,
             battle_log_max_mib: 18,
             autopilot_shield: true,

@@ -96,6 +96,7 @@ pub(super) struct CombatState {
     pub(super) manual_context: Option<ManualContext>,
     /// Targeted posture value for the current helper action.
     pub(super) posture_target: Option<f32>,
+    pub(super) tilt_turn: kirby_assist_core::policies::posture::TiltTurn,
     /// Tracks directional aliases caused by tilt-side controls.
     pub(super) posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases,
     /// Whether the current posture route passed floor-safety checks.
@@ -185,6 +186,7 @@ impl CombatState {
             dash_pivot: None,
             manual_context: None,
             posture_target: None,
+            tilt_turn: kirby_assist_core::policies::posture::TiltTurn::new(),
             posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
             posture_floor_safe: false,
             turbo_ready: false,
@@ -349,6 +351,9 @@ impl State {
 
     /// Cancels pending actions except those owned by the selected priority owner.
     pub(super) fn cancel_non_owner(&mut self, winning_owner: Option<Owner>) {
+        if winning_owner.is_some_and(|owner| owner != Owner::Posture) {
+            self.combat.tilt_turn = Default::default();
+        }
         let modes = self.lifecycle_modes();
         let cleanup_plan = modes.preemption(winning_owner);
         if winning_owner != Some(Owner::Reflect) {
@@ -484,6 +489,7 @@ impl State {
         self.survival.floor_history = Default::default();
         self.survival.tech_output = TechOutput::default();
         self.combat.posture_target = None;
+        self.combat.tilt_turn = Default::default();
         self.combat.posture_side_aliases = Default::default();
         self.combat.posture_floor_safe = false;
         self.survival.spot_dodge.reset();
@@ -523,6 +529,10 @@ impl State {
             // Physical mapper selection is discovery, not session ownership.
             // Keep it so a fresh human callback can establish the new session.
             let mapping_index = self.session_route.mapping_index;
+            #[cfg(feature = "diagnostic")]
+            if self.delivery.raw_tick != 0 {
+                diagnostic::RESET_SESSION.fetch_add(1, Ordering::Relaxed);
+            }
             self.reset_reusing_reactions();
             self.session_route.mapping_index = mapping_index;
         }

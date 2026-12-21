@@ -53,17 +53,17 @@ pub(in super::super) unsafe fn posture_opponent(
     let roster = reads.roster()?;
     let frames = input_delay.clamp(0., 4.);
     use kirby_assist_core::shared::observations::trajectory::Motion;
-    let movement = |object| {
+    let movement = |object, position| {
         let moving = frames > 0. && !reads.is_stop(object);
         Motion {
-            position: if object == own { reads.position(own) } else { reads.target_position(object) },
+            position,
             velocity: if moving { [reads.projected_speed_x(object, frames), reads.speed_y(object)] } else { [0.; 2] },
             air: (moving && reads.situation_kind(object)
                 == situation::AIR)
                 .then(|| reads.air_physics(object, false)).flatten(),
         }
     };
-    let player = movement(own);
+    let player = movement(own, reads.position(own));
     let mut nearest: Option<(f32, u32, [f32; 2])> = None;
     for (_, id, enemy) in opponents(reads, roster, own, own_id, None) {
         let status = reads.status_kind(enemy);
@@ -72,7 +72,8 @@ pub(in super::super) unsafe fn posture_opponent(
         {
             continue;
         }
-        let Some(offset) = player.offset_to(movement(enemy), frames) else { continue; };
+        let Some(position) = reads.target_position(enemy) else { continue; };
+        let Some(offset) = player.offset_to(movement(enemy, position), frames) else { continue; };
         let distance = offset[0] * offset[0] + offset[1] * offset[1];
         if distance.is_finite() && nearest.is_none_or(|(old_distance, old_id, _)| {
             (distance, id) < (old_distance, old_id)
@@ -93,6 +94,18 @@ unsafe fn opponent_motion(reads: &FrameReads, enemy: *mut game::Object, stopped:
     }
 }
 
+unsafe fn target_vulnerability(reads: &FrameReads, enemy: *mut game::Object) -> Option<bool> {
+    use kirby_assist_core::shared::observations::projectile_geometry::Body;
+    if !game::target_vulnerability(enemy)? {
+        return Some(false);
+    }
+    match reads.body(enemy, false) {
+        Body::Measured(_) | Body::Unsupported => Some(true),
+        Body::Inactive => Some(false),
+        Body::Unknown => None,
+    }
+}
+
 unsafe fn opponent_information(
     reads: &FrameReads,
     enemy: *mut game::Object,
@@ -100,12 +113,7 @@ unsafe fn opponent_information(
     situation: i32,
 ) -> kirby_assist_core::shared::observations::observation::OpponentInformation {
     reads.opponent_information(game::battle_object_id(enemy), || {
-        let mut vulnerability = game::target_vulnerability(enemy);
-        if vulnerability == Some(true) && reads.body(enemy, false)
-            == kirby_assist_core::shared::observations::projectile_geometry::Body::Inactive
-        {
-            vulnerability = Some(false);
-        }
+        let vulnerability = target_vulnerability(reads, enemy);
         kirby_assist_core::shared::observations::observation::OpponentInformation {
             vulnerability,
             predictions: opponent_predictions(reads, enemy, status, situation, vulnerability),
@@ -148,7 +156,9 @@ unsafe fn opponent_predictions(
     {
         Some(0.0)
     } else {
-        motion.and_then(|m| m.remaining)
+        // An active search can outlast a move's hitboxes. Its remaining
+        // animation is not a verified opening for a punish or a grab.
+        motion.and_then(|m| m.remaining).filter(|_| game::search_active_part_count(enemy) == 0)
     };
     gameplay::OpponentPredictions {
         motion,
@@ -208,6 +218,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         {
             continue;
         }
+        let Some(position) = reads.target_position(enemy) else { continue; };
         let information = opponent_information(reads, enemy, status, situation);
         let vulnerable = information.vulnerability == Some(true);
         let stopped = reads.is_stop(enemy);
@@ -241,7 +252,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
             vulnerable,
             previous_status: reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
             attack_active: game::fighter_attack_active(enemy),
-            position: reads.target_position(enemy),
+            position,
             velocity: reads.movement_velocity(enemy, stopped),
             ..Default::default()
         }.with_predictions(predictions);
@@ -284,7 +295,11 @@ pub(in super::super) unsafe fn combat_targets(
     let roster = reads.roster();
     let [own_x, own_y] = reads.position(own);
     let own_entry = if watch_trip { game_entry_id(own_id) } else { -1 };
-    let trip_hit = watch_trip && game::attack_infliction_now(own, game::COLLISION_KIND_MASK_HIT);
+    // The victim can enter SLIP after the one-update contact pulse. The
+    // status latch is valid only while Kirby is still in the same tilt.
+    let in_tilt = watch_trip && matches!(reads.status_kind(own), status::ATTACK_LW3 | status::ATTACK_S3);
+    let trip_hit = watch_trip && (game::attack_infliction_now(own, game::COLLISION_KIND_MASK_HIT)
+        || in_tilt && game::contact_latched(own, game::COLLISION_KIND_MASK_HIT));
     let mut outward = 0.0;
     let mut opposing_count = 0;
     let mut sole_opponent_direction = 0.0;
@@ -313,20 +328,30 @@ pub(in super::super) unsafe fn combat_targets(
         }
         if watch_trip {
             if let Some(slot) = targets.iter_mut().find(|slot| slot.is_none()) {
+                let status = reads.status_kind(enemy);
+                let Some([x, y]) = reads.target_position(enemy) else { continue; };
+                let hit_confirmed = if trip_hit && (0..8).contains(&own_entry) {
+                    let attacker = game::work_int(enemy,
+                        work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+                    // In 13.0.5 SLIP_DAMAGE can retain the victim's own entry.
+                    // Only accept this alongside Kirby's tilt HIT in a fully
+                    // resolved duel. Core requires a new, nearby grounded slip.
+                    kirby_assist_core::fighters::kirby::trip_hit_confirmed(true, own_entry, || attacker)
+                        || in_tilt && (status::SLIP..status::SLIP_WAIT).contains(&status)
+                            && (0..8).contains(&attacker) && attacker == game_entry_id(id)
+                            && game::with_current(|sample, now| {
+                                sample.local == own_id && sample.roster(now).is_some()
+                                    && sample.duel_opponent_id() == Some(id)
+                            }) == Some(true)
+                } else {
+                    false
+                };
                 *slot = Some(TripTarget {
                     id,
-                    status: reads.status_kind(enemy),
-                    relative_position: {
-                        let [x, y] = reads.target_position(enemy);
-                        [x - own_x, y - own_y]
-                    },
+                    status,
+                    relative_position: [x - own_x, y - own_y],
                     grounded: reads.situation_kind(enemy) == situation::GROUND,
-                    // Victim-side last-attacker evidence corroborates HIT, but is not
-                    // an exact collision recipient. Core also requires a fresh trip.
-                    hit_confirmed: kirby_assist_core::fighters::kirby::trip_hit_confirmed(
-                        trip_hit, own_entry, || game::work_int(enemy,
-                            work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID),
-                    ),
+                    hit_confirmed,
                 });
             }
         }
@@ -400,7 +425,7 @@ pub(in super::super) unsafe fn rule_targets(
         if !eligible_event && !watch_punish && follow != Some(id) {
             continue;
         }
-        let position = reads.target_position(enemy);
+        let Some(position) = reads.target_position(enemy) else { continue; };
         let stopped = reads.is_stop(enemy);
         let tracked = follow == Some(id);
         let information = opponent_information(reads, enemy, status, situation);
@@ -527,12 +552,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         if !preview && !on_ledge && !recent_option && tracked != Some(id) {
             continue;
         }
-        let mut vulnerability = game::target_vulnerability(enemy);
-        if vulnerability == Some(true) && reads.body(enemy, false)
-            == kirby_assist_core::shared::observations::projectile_geometry::Body::Inactive
-        {
-            vulnerability = Some(false);
-        }
+        let vulnerability = target_vulnerability(reads, enemy);
         let vulnerable = vulnerability == Some(true);
         let cliff_position = observed_cliff_position(reads, enemy, status);
         let frame = reads.motion_frame(enemy);
@@ -658,7 +678,7 @@ pub(in super::super) unsafe fn grab_targets(
     reads: &FrameReads,
     own: *mut game::Object,
     own_id: u32,
-    _fallback: autopilot_guard::Envelope,
+    fallback: autopilot_guard::Envelope,
 ) -> kirby_assist_core::policies::spot_dodge::GrabTargets {
     use kirby_assist_core::policies::spot_dodge::GrabTargets;
 
@@ -682,15 +702,12 @@ pub(in super::super) unsafe fn grab_targets(
         let stopped = reads.is_stop(enemy);
         let frame = reads.motion_frame(enemy);
         let velocity = reads.movement_velocity(enemy, stopped);
-        #[cfg(test)]
-        let forecast = GrabForecast::Estimate;
-        #[cfg(not(test))]
         let forecast = match game::queries::fighter_grabs(enemy) {
             Ok(snapshot) => snapshot.forecast(frame < f32::from(grab.first), velocity, || {
                 use kirby_assist_core::shared::observations::projectile_geometry::Body;
                 let body = match reads.body(own, true) {
                     Body::Measured(bounds) => bounds,
-                    Body::Unsupported => _fallback.fallback_bounds(
+                    Body::Unsupported => fallback.fallback_bounds(
                         [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)], reads.scale(own),
                     )?,
                     Body::Inactive | Body::Unknown => return None,
@@ -698,7 +715,7 @@ pub(in super::super) unsafe fn grab_targets(
                 let speed = reads.movement_velocity(own, reads.is_stop(own));
                 Some((body, speed))
             }),
-            Err(game::grabs::ReadError::UnsupportedLayout) => GrabForecast::Estimate,
+            Err(game::grabs::ReadError::UnsupportedLayout) if frame < f32::from(grab.first) => GrabForecast::Estimate,
             Err(_) => GrabForecast::NoContact,
         };
         let reach = if forecast == GrabForecast::Estimate {

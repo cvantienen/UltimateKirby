@@ -67,14 +67,17 @@ impl FrameReads {
             let Some((cached, body)) = slot.get() else { break };
             if cached == id { return body; }
         }
-        #[cfg(not(test))]
         let body = game::queries::fighter_body(object, self.scale(object));
-        #[cfg(test)]
-        let body = Body::Unsupported;
         if let Some(slot) = slots.iter().find(|slot| slot.get().is_none()) {
             slot.set(Some((id, body)));
         }
         body
+    }
+
+    /// Never initiate automatic shield with depleted or missing native health.
+    pub fn shield_available(&self, id: u32) -> bool {
+        game::current_fighter(id).and_then(|f| f.additional.shield)
+            .is_some_and(|shield| shield.current > 0. && shield.maximum > 0.)
     }
 
     pub unsafe fn position(&self, object: *mut game::Object) -> [f32; 2] {
@@ -86,13 +89,16 @@ impl FrameReads {
         if stopped { [0.; 2] } else { [self.speed_x(object), self.speed_y(object)] }
     }
 
-    pub unsafe fn target_position(&self, object: *mut game::Object) -> [f32; 2] {
-        // Reach charts use floor-relative heights. Preserve the movement anchor on Y.
+    pub unsafe fn target_position(&self, object: *mut game::Object) -> Option<[f32; 2]> {
+        // Track invulnerable rolls from the root. A partial read has no
+        // reliable center. Reach charts keep the floor-relative Y anchor.
         let x = match self.body(object, false) {
             Body::Measured(bounds) => bounds.origin[0],
-            _ => self.pos_x(object),
+            Body::Inactive | Body::Unsupported => self.pos_x(object),
+            Body::Unknown => return None,
         };
-        [x, self.pos_y(object)]
+        let y = self.pos_y(object);
+        (x.is_finite() && y.is_finite()).then_some([x, y])
     }
 
     pub fn projectile_sources(&self) -> &[projectiles::ProjectileKey] {
@@ -222,7 +228,7 @@ impl FrameReads {
     ) -> Option<(u32, autopilot_guard::GuardClock)> {
         let clock = game::with_current(|sample, _| {
             sample.fighters.iter().flatten().find_map(|fighter| {
-                if !fighter.has_combat_state() || fighter.stopped {
+                if !fighter.stable_combat_pose() || fighter.stopped {
                     return None;
                 }
                 observation::progress_clock(own, source,

@@ -306,17 +306,21 @@ mod trip_followup {
         pub relative_position: [f32; 2],
         /// Whether the opponent is grounded.
         pub grounded: bool,
-        /// Current Kirby hit corroborated by the victim's recorded attacker entry.
+        /// Kirby hit corroborated by attacker attribution or a verified duel slip.
         /// This is not a collision-level hit-object ID.
         pub hit_confirmed: bool,
     }
     impl TripTarget {
-        fn nearby(self, facing: f32) -> bool {
+        pub fn nearby(self, facing: f32) -> bool {
             let [dx, dy] = self.relative_position;
+            // Kirby travels forward during smash startup. In 13.0.5 Training
+            // he can still connect after a tipper sends the victim past 18.
+            // Only extend reach during active trip damage, never a prone wait.
+            let reach = if self.status == status::SLIP_DAMAGE { 24.0 } else { 18.0 };
             self.grounded
                 && dx.is_finite()
                 && dy.is_finite()
-                && (0.0..=18.0).contains(&(dx * facing.signum()))
+                && (0.0..=reach).contains(&(dx * facing.signum()))
                 && dy.abs() <= 8.0
         }
     }
@@ -353,6 +357,8 @@ mod trip_followup {
         pub stopped: bool,
         /// Bounded snapshot of nearby opponents eligible for trip recognition.
         pub targets: TripTargets,
+        /// The tilt is within the input buffer window or has already ended.
+        pub smash_buffer_open: bool,
     }
     /// State machine for Kirby's confirmed side- or down-tilt trip follow-up.
     #[derive(Default)]
@@ -365,6 +371,9 @@ mod trip_followup {
         queued: bool,
         /// Whether the current tilt already consumed its follow-up.
         spent: bool,
+        // The native reader omits a changing opponent. Preserve only the
+        // pre-slip identity, never an old position, grounding or hit.
+        baseline: Option<(u32, f32)>,
         /// Facing captured when the trip armed the follow-up.
         facing: f32,
         target: Option<u32>,
@@ -415,6 +424,18 @@ mod trip_followup {
                 return self.output;
             }
             let recognized = self.recognize(ctx);
+            if !self.queued && !self.spent && trip_tilt(ctx.status) {
+                let mut targets = ctx.targets.iter().flatten();
+                if let Some(t) = targets.next() {
+                    if targets.next().is_some() || t.status < status::WAIT {
+                        self.baseline = None;
+                    } else if !tripping(t.status) {
+                        self.baseline = Some((t.id, ctx.frame));
+                    } else if self.baseline.is_some_and(|(id, _)| id != t.id) {
+                        self.baseline = None;
+                    }
+                }
+            }
             let was_queued = self.queued;
             let mut out = if was_queued {
                 self.queued_output(ctx, recognized, native_progress)
@@ -443,7 +464,7 @@ mod trip_followup {
                 self.finish();
                 return ControllerOutput::default();
             }
-            if ctx.stopped {
+            if ctx.stopped || trip_tilt(ctx.status) && !ctx.smash_buffer_open {
                 // A cached smash flick must not keep A held through hitstop.
                 return hold([0., 0.]);
             }
@@ -481,9 +502,12 @@ mod trip_followup {
                     enemy.hit_confirmed
                         && enemy.nearby(ctx.facing)
                         && tripping(enemy.status)
-                        && last.targets.iter().flatten().any(|old| {
+                        && (last.targets.iter().flatten().any(|old| {
                             old.id == enemy.id && old.status >= status::WAIT && !tripping(old.status)
-                        })
+                        }) || enemy.status == status::SLIP_DAMAGE
+                            && self.baseline.is_some_and(|(id, frame)| {
+                                id == enemy.id && (0.0..=2.0).contains(&(ctx.frame - frame))
+                            }))
                 })
                 .min_by(|a, b| {
                     let distance = |target: &TripTarget| {

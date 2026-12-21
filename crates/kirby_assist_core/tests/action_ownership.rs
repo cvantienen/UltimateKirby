@@ -493,6 +493,7 @@ fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
             hit_confirmed: true,
         });
         let base = TripContext {
+            smash_buffer_open: true,
             object: 1,
             kirby: true,
             status: kirby_assist_core::fighters::native_states::status::ATTACK_LW3,

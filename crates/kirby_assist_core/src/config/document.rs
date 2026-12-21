@@ -23,14 +23,18 @@ fn document(source: &str) -> Result<Value, String> {
 }
 
 fn settings(value: &Value) -> Result<LiveConfig, String> {
-    match value.get("settings") {
-        Some(section) => LiveConfig::from_toml_table(
-            section
-                .as_table()
-                .ok_or("settings: expected a TOML table")?,
-        ),
-        None => Ok(LiveConfig::default()),
+    let table = value.get("settings").and_then(Value::as_table);
+    let mut config = match table {
+        Some(section) => LiveConfig::from_toml_table(section)?,
+        None => LiveConfig::default(),
+    };
+    // Existing documents predating streaming must not silently start writing during play.
+    if value.as_table().is_some_and(|root| !root.is_empty())
+        && !table.is_some_and(|section| section.contains_key("battle_log_stream_enabled"))
+    {
+        config.battle_log_stream_enabled = false;
     }
+    Ok(config)
 }
 
 /// Recover invalid recipes and appearance without weakening gameplay settings validation.
@@ -68,8 +72,13 @@ pub fn appearance(source: &str) -> Result<Appearance, String> {
 /// structured extensions. Settings and templates still require strict validation.
 pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, String> {
     let mut value = document(source)?;
-    settings(&value)?;
+    let config = settings(&value)?;
     Catalog::parse_sections(template_sections(&value)?)?;
+    if value.as_table().is_some_and(|root| root.is_empty()) {
+        let mut settings = toml::Table::new();
+        settings.insert("battle_log_stream_enabled".into(), Value::Boolean(config.battle_log_stream_enabled));
+        value.as_table_mut().unwrap().insert("settings".into(), Value::Table(settings));
+    }
     if let Some(settings) = value.get_mut("settings").and_then(Value::as_table_mut) {
         settings.remove("ledge_grab_button");
     }

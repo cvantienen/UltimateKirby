@@ -1,5 +1,7 @@
 //! Minimal game ABI declarations checked against skyline-smash revision
 //! d2ca90d9ecffdf9bf58efe6bcf4dd49f62ea1435 (MIT).
+//! Additional clock and stage declarations follow smash-rs sv_information
+//! and ai_extras/ai_stage. Module accessors are borrowed only within callbacks.
 //! Game version compatibility still requires on-device verification.
 //!
 //! FFI means Foreign Function Interface: these declarations describe functions
@@ -131,39 +133,63 @@ pub struct AttackGeometry {
     pub sdi: f32,
     /// Native joint hash used to transform local geometry to world space.
     pub node: u64,
-    /// Native attack situation mask.
-    pub check_type: u16,
-    /// Native attack situation/category mask.
+    /// Target category mask (the legacy query calls this check_type).
+    pub target_category: u16,
+    /// Normalized after copy. Native 0x52 is situation, 0x53 is target_lr.
     pub situation: u16,
-    pub target_lr: u16,
     pub target_part: u16,
+    /// Copy-owned storage in the native alignment gap, never read as a field.
+    pub target_lr: u16,
     pub attribute: u64,
     pub sound_level: u8,
     pub sound_attribute: u8,
-    // Synthetic policy fixtures only. These fields are never read from game memory.
-    #[cfg(test)]
+    // Copy-owned tail. Never extend the native prefix copy past 0x61.
     pub reflectable: u8,
-    #[cfg(test)]
     pub absorbable: u8,
-    #[cfg(test)]
-    pub direct: u8,
+    pub shield: u8,
+    pub no_scale: u8,
+    pub catch_only: u8,
+    pub properties_known: u8,
 }
 
-/// No verified flag source for the current native attack layout.
-pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
+impl AttackGeometry {
+    pub(crate) fn valid_masks(&self) -> bool {
+        self.target_category & !0x3f == 0 && self.target_part & !0x1f == 0
+            && self.situation & !7 == 0 && self.target_lr <= 1
+    }
 
-/// The verified prefix does not contain reflection/absorption capabilities.
-pub fn attack_capabilities(_data: &AttackGeometry) -> Option<(bool, bool)> {
-    None
+    /// A missing tail or unsupported mask must never authorize a defensive input.
+    pub(crate) fn targets_fighter(&self) -> Option<bool> {
+        if self.properties_known != 1 || !self.valid_masks()
+            || self.shield > 1 || self.no_scale > 1 || self.catch_only > 1
+        {
+            return None;
+        }
+        // COLLISION_CATEGORY_MASK_FIGHTER. Catch-only hits require an existing victim.
+        Some(self.target_category & 1 != 0 && self.target_part != 0 && self.catch_only == 0)
+    }
 }
 
-/// Copy only the pinned geometry prefix; capability-tail offsets are unverified.
+pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
+    let targets = data.targets_fighter()?;
+    (data.reflectable <= 1 && data.absorbable <= 1)
+        .then_some((targets && data.reflectable != 0, targets && data.absorbable != 0))
+}
+
+/// Copy only the geometry prefix. Extended properties have a separate version guard.
 /// # Safety
 /// `data` must point to at least 0x62 readable bytes of an aligned, live native
 /// attack record. No native call may occur between obtaining it and this copy.
 pub unsafe fn copy_attack_geometry_prefix(data: *const AttackGeometry) -> AttackGeometry {
     let mut copied: AttackGeometry = std::mem::zeroed();
-    std::ptr::copy_nonoverlapping(data.cast::<u8>(), (&mut copied as *mut AttackGeometry).cast::<u8>(), 0x62);
+    // smash-rs src/app/modules/attack.rs and src/app/consts/collision.rs.
+    // Skip native padding at 0x56. Keep the policy-facing mask widened to u16.
+    let src = data.cast::<u8>();
+    let dst = (&mut copied as *mut AttackGeometry).cast::<u8>();
+    std::ptr::copy_nonoverlapping(src, dst, 0x56);
+    std::ptr::copy_nonoverlapping(src.add(0x58), dst.add(0x58), 10);
+    copied.target_lr = u16::from(src.add(0x53).read());
+    copied.situation = u16::from(src.add(0x52).read());
     copied
 }
 
@@ -187,8 +213,9 @@ const _: () = {
         std::mem::offset_of!(AttackGeometry, situation)
             == ATTACK_GEOMETRY_SITUATION_FIELD_OFFSET_BYTES
     );
-    assert!(std::mem::offset_of!(AttackGeometry, target_lr) == 0x54);
-    assert!(std::mem::offset_of!(AttackGeometry, target_part) == 0x56);
+    assert!(std::mem::offset_of!(AttackGeometry, target_category) == 0x50);
+    assert!(std::mem::offset_of!(AttackGeometry, target_part) == 0x54);
+    assert!(std::mem::offset_of!(AttackGeometry, target_lr) == 0x56);
     assert!(std::mem::offset_of!(AttackGeometry, attribute) == 0x58);
     assert!(std::mem::offset_of!(AttackGeometry, sound_level) == 0x60);
     assert!(std::mem::offset_of!(AttackGeometry, sound_attribute) == 0x61);
@@ -523,12 +550,15 @@ mod geometry_copy_tests {
         prefix.0[0..4].copy_from_slice(&1.25_f32.to_ne_bytes());
         prefix.0[0x24..0x28].copy_from_slice(&3.5_f32.to_ne_bytes());
         prefix.0[0x48..0x50].copy_from_slice(&0x123456789a_u64.to_ne_bytes());
-        prefix.0[0x52..0x54].copy_from_slice(&3_u16.to_ne_bytes());
+        prefix.0[0x50..0x56].copy_from_slice(&[0x3f, 0, 3, 1, 0x1d, 0]);
         let copied = unsafe { copy_attack_geometry_prefix((&prefix as *const Prefix).cast()) };
         assert_eq!(copied.x, 1.25);
         assert_eq!(copied.size, 3.5);
         assert_eq!(copied.node, 0x123456789a);
+        assert_eq!(copied.target_category, 0x3f);
         assert_eq!(copied.situation, 3);
+        assert_eq!(copied.target_lr, 1);
+        assert_eq!(copied.target_part, 0x1d);
         assert_eq!(copied.attribute, 0xa5a5a5a5a5a5a5a5);
         assert_eq!(copied.sound_attribute, 0xa5);
         assert_eq!(attack_capabilities(&copied), None);
@@ -661,4 +691,243 @@ extern "C" {
     pub fn attack_invalid_xlu(object: *mut Object, index: i32, slot: bool) -> bool;
     #[link_name = "\u{1}_ZN3app8lua_bind40AttackModule__is_invalid_invincible_implEPNS_26BattleObjectModuleAccessorEib"]
     pub fn attack_invalid_invincible(object: *mut Object, index: i32, slot: bool) -> bool;
+}
+
+// Recorder-only module getters from skyline-smash d2ca90d cpp.rs.
+extern "C" {
+    #[link_name = "\u{1}_ZN3app8lua_bind23StopModule__is_hit_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn hit_stop_active(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind32StopModule__is_special_stop_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn special_stop(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind24StopModule__is_item_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn item_stop(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind25StopModule__is_other_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn other_stop(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind24SlowModule__is_slow_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn fighter_slow(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind21SlowModule__rate_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn fighter_slow_rate(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind24SlowModule__is_skip_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn fighter_slow_skip(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind29SlowModule__is_prev_skip_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn fighter_previous_slow_skip(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind39StatusModule__is_situation_changed_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn situation_changed(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind30MotionModule__is_changing_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_changing(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind27MotionModule__is_blend_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_blend(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind31MotionModule__is_loop_flag_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_loop_flag(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind26MotionModule__is_flip_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_flip(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind23ComboModule__count_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn combo_count(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind39ComboModule__is_enable_combo_input_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn combo_input_enabled(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind26CatchModule__is_catch_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn catch_active(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind29AttackModule__is_hit_abs_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn absolute_hit(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__power_mul_status_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn status_power_multiplier(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__power_add_status_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn status_power_addition(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind42AttackModule__get_damage_reaction_mul_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn damage_reaction_multiplier(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind45AttackModule__get_attack_power_mul_scale_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_scale_multiplier(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind33GroundModule__get_touch_flag_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn touch_flags(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind30GroundModule__get_correct_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn ground_correction(object: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind36GroundModule__is_passable_check_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn passable_check(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind28GroundModule__is_attach_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn ground_attached(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind34GroundModule__is_attach_cliff_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn cliff_attached(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind40ControlModule__get_stick_x_no_clamp_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn unclamped_stick_x(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind40ControlModule__get_stick_y_no_clamp_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn unclamped_stick_y(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind42ControlModule__get_attack_air_stick_x_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn aerial_stick_x(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind42ControlModule__get_attack_air_stick_y_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn aerial_stick_y(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ControlModule__get_flick_x_dir_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn flick_direction_x(object: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ControlModule__get_flick_y_dir_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn flick_direction_y(object: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ControlModule__get_flick_sub_x_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn sub_flick_x(object: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ControlModule__get_flick_sub_y_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn sub_flick_y(object: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind39ControlModule__is_jump_mini_button_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn mini_jump_button(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind36ControlModule__is_input_clatter_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn clatter_input(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ControlModule__is_clatter_stop_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn clatter_stop(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind27DamageModule__reaction_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn damage_reaction(object: *mut Object, slot: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31PostureModule__prev_pos_2d_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn previous_position(object: *mut Object) -> Vector2;
+    #[link_name = "\u{1}_ZN3app8lua_bind29ItemModule__is_have_item_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn holding_item(object: *mut Object, slot: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind33ItemModule__get_have_item_id_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn held_item_id(object: *mut Object, slot: i32) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ItemModule__get_have_item_kind_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn held_item_kind(object: *mut Object, slot: i32) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind36ItemModule__get_have_item_trait_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn held_item_trait(object: *mut Object, slot: i32) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ItemModule__get_have_item_size_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn held_item_size(object: *mut Object, slot: i32) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind40ItemModule__get_have_item_hold_kind_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn held_item_hold_kind(object: *mut Object, slot: i32) -> u64;
+    // smash-rs src/app/sv_information.rs, no Lua state required.
+    #[cfg(not(test))]
+    #[link_name = "\u{1}_ZN3app14sv_information21is_enabled_time_limitEv"]
+    pub fn time_limit_enabled() -> bool;
+    #[cfg(not(test))]
+    #[link_name = "\u{1}_ZN3app14sv_information13is_flat_stageEv"]
+    pub fn flat_stage() -> bool;
+    #[cfg(not(test))]
+    #[link_name = "\u{1}_ZN3app14sv_information22is_stage_can_dead_backEv"]
+    pub fn stage_can_dead_back() -> bool;
+    #[cfg(not(test))]
+    #[link_name = "\u{1}_ZN3app14sv_information23is_stage_can_dead_frontEv"]
+    pub fn stage_can_dead_front() -> bool;
+}
+
+// Read-only collision and projectile getters from skyline-smash d2ca90d.
+extern "C" {
+    #[link_name = "\u{1}_ZN3app8lua_bind30ReflectModule__is_reflect_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflected(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind25ReflectModule__count_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflection_count(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind32ReflectModule__is_count_max_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflection_max(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind29ReflectModule__object_id_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflection_object_id(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind27ReflectModule__team_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflection_team(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind28TeamModule__hit_team_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn hit_team(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind31TeamModule__team_second_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn secondary_team(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind35TeamModule__hit_team_second_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn secondary_hit_team(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind35KineticModule__get_sum_speed3f_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn sum_speed_vector(object: *mut Object, reserve: i32) -> Vector3;
+    #[link_name = "\u{1}_ZN3app8lua_bind29SearchModule__is_inflict_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn search_inflict(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind38SearchModule__invalid_attack_mask_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn search_invalid_attack_mask(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind28SearchModule__situation_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn search_situation(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind33GroundModule__get_shape_kind_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn ground_shape_kind(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind36GroundModule__get_circle_radius_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn ground_circle_radius(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31GroundModule__get_offset_x_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn ground_offset_x(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31GroundModule__get_offset_y_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn ground_offset_y(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind30GroundModule__get_rhombus_implEPNS_26BattleObjectModuleAccessorEb"]
+    pub fn ground_rhombus(object: *mut Object, alternate: bool) -> *const Vector4;
+    #[link_name = "\u{1}_ZN3app8lua_bind26ShieldModule__is_turn_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_is_turn(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind27ShieldModule__is_front_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_is_front(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind25ShieldModule__is_hop_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_is_hop(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind28ShieldModule__is_no_hop_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_is_no_hop(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind31ShieldModule__is_no_m_ball_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_is_no_m_ball(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind35ShieldModule__get_attack_limit_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_get_attack_limit(object: *mut Object, group: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind33ShieldModule__get_attack_mul_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_get_attack_mul(object: *mut Object, group: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31ShieldModule__get_life_mul_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_get_life_mul(object: *mut Object, group: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind32ShieldModule__get_speed_mul_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn shield_get_speed_mul(object: *mut Object, group: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind29ReflectorModule__is_turn_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn reflector_is_turn(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind30ReflectorModule__is_front_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn reflector_is_front(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind28ReflectorModule__is_hop_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn reflector_is_hop(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind31ReflectorModule__is_no_hop_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn reflector_is_no_hop(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind34ReflectorModule__is_no_m_ball_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn reflector_is_no_m_ball(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind38ReflectorModule__get_attack_limit_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn reflector_get_attack_limit(object: *mut Object, group: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind28AbsorberModule__is_turn_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn absorber_is_turn(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind29AbsorberModule__is_front_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn absorber_is_front(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind27AbsorberModule__is_hop_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn absorber_is_hop(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind30AbsorberModule__is_no_hop_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn absorber_is_no_hop(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind33AbsorberModule__is_no_m_ball_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn absorber_is_no_m_ball(object: *mut Object, group: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind37AbsorberModule__get_attack_limit_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn absorber_get_attack_limit(object: *mut Object, group: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind23AttackModule__size_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn attack_slot_size(object: *mut Object, slot: i32) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind24AttackModule__group_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn attack_slot_group(object: *mut Object, slot: i32) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind34AttackModule__reaction_effect_implEPNS_26BattleObjectModuleAccessorEib"]
+    pub fn attack_reaction_effect(object: *mut Object, slot: i32, alternate: bool) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31AttackModule__reaction_fix_implEPNS_26BattleObjectModuleAccessorEib"]
+    pub fn attack_reaction_fix(object: *mut Object, slot: i32, alternate: bool) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31AttackModule__reaction_add_implEPNS_26BattleObjectModuleAccessorEib"]
+    pub fn attack_reaction_add(object: *mut Object, slot: i32, alternate: bool) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__shield_stiff_mul_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_shield_stiff_mul(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind32AttackModule__power_mul_2nd_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_power_mul_2nd(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind32AttackModule__power_mul_3rd_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_power_mul_3rd(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind32AttackModule__power_mul_4th_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_power_mul_4th(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind32AttackModule__power_mul_5th_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_power_mul_5th(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__reaction_mul_2nd_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_reaction_mul_2nd(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__reaction_mul_3rd_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_reaction_mul_3rd(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__reaction_mul_4th_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_reaction_mul_4th(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind31AttackModule__get_power_up_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_get_power_up(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind36AttackModule__get_power_up_attr_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_get_power_up_attr(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind47AttackModule__get_attack_power_mul_pattern_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_get_attack_power_mul_pattern(object: *mut Object) -> f32;
+    #[link_name = "\u{1}_ZN3app8lua_bind39AttackModule__is_power_up_reaction_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_is_power_up_reaction(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind36AttackModule__is_constraint_pos_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_is_constraint_pos(object: *mut Object) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind35AttackModule__indirect_team_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn attack_indirect_team_no(object: *mut Object) -> u64;
+}
+
+// Read-only collision and projectile getters from skyline-smash d2ca90d.
+extern "C" {
+    #[link_name = "\u{1}_ZN3app8lua_bind30ShieldModule__get_team_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn shield_team(object: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind33ReflectorModule__get_team_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn reflector_team(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind32AbsorberModule__get_team_no_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn absorber_team(object: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app8lua_bind28SearchModule__is_search_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn search_active(object: *mut Object, part: i32) -> bool;
+    #[link_name = "\u{1}_ZN3app8lua_bind39AttackModule__is_infliction_status_implEPNS_26BattleObjectModuleAccessorEj"]
+    pub fn contact_latched(object: *mut Object, mask: i32) -> bool;
 }

@@ -243,8 +243,8 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     fn flags(m: &MenuSelection) -> [bool; 6] {
         [
             m.roll_rules,
-            m.out_of_shield,
-            m.grab_dodge,
+            m.tuning_toggle(MenuRow::OutOfShield).unwrap(),
+            m.tuning_toggle(MenuRow::GrabDodge).unwrap(),
             !m.held_ledge_disabled,
             !m.spacing_disabled,
             m.auto_tech,
@@ -347,7 +347,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
         );
         let (position, count) = m.choice_position(&p, slot);
         assert_eq!(position, 1);
-        assert_eq!(count, if slot.is_button() { 7 } else { 2 });
+        assert_eq!(count, if slot.is_button() { 6 } else { 2 });
     }
     assert!(m.editor.is_none() && m.catalog.is_none());
 }

@@ -129,6 +129,7 @@ fn disabling_or_disallowing_followups_releases_state_and_inputs() {
     hit_confirmed: true,
     });
     let trip = TripContext {
+        smash_buffer_open: true,
         object: 1,
         kirby: true,
         status: status::ATTACK_LW3,
@@ -209,6 +210,7 @@ fn competing_owner_cancels_a_queued_trip_during_stop() {
         grounded: true, hit_confirmed: false,
     });
     let mut context = TripContext {
+        smash_buffer_open: true,
         object: 1, kirby: true, status: status::ATTACK_LW3, motion: 1,
         frame: 0., grounded: true, facing: 1., stopped: false, targets,
     };

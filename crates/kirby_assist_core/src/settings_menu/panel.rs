@@ -94,19 +94,44 @@ impl MenuSelection {
             if i == row { panel.focus = Some(panel.body.len()); }
             if i >= fighter_tuning::COUNT {
                 let section = i - fighter_tuning::COUNT;
-                let state = if self.tuning_section_expanded(section) { "Collapse" } else { "Expand" };
+                let state = if self.tuning_section_expanded(section) { "[-]" } else { "[+]" };
                 let label = format!("{state} {}", Self::TUNING_SECTIONS[section]);
                 panel.push_body(label.clone(), PanelWidget::Action { label });
             } else {
                 let value = self.resolved_tuning_value(i);
                 let (_, _, step) = Tuning::bounds(i);
-                let label = fighter_tuning::LABELS[i].to_owned();
+                let full = fighter_tuning::LABELS[i];
+                let label = Self::tuning_row_label(i).to_owned();
                 let shown = self.tuning_value(i, value, step);
-                panel.push_field(format!("{label}: {shown}"), Some(PanelField::Tuning(i)),
+                panel.push_field(format!("{full}: {shown}"), Some(PanelField::Tuning(i)),
                     PanelWidget::Choice { label, value: shown });
             }
         }
         panel
+    }
+
+    // The section and value columns already show the context and units.
+    // Keep full schema labels for the focused summary and settings search.
+    pub fn tuning_row_label(i: usize) -> &'static str {
+        use crate::config::fighter::*;
+        match i {
+            STAND_DISTANCE => "Walk stop distance",
+            CROUCH_RANGE => "Crouch horizontal gap",
+            CROUCH_HEIGHT => "Crouch vertical gap",
+            AUTO_GRAB_CLOSE => "Shield grab range",
+            GRAB_DODGE_HEIGHT => "Dodge height tolerance",
+            GRAB_DODGE_LOOKAHEAD => "Grab dodge forecast",
+            AUTO_SPACING_ENGAGEMENT_RANGE => "Estimated attack reach",
+            AUTO_SPACING_ENGAGEMENT_HEIGHT => "Est. cross-axis coverage",
+            AUTO_WALK_LEDGE_PERCENT => "Ledge stick cap",
+            TECH_FLOOR_ORIGIN => "Floor probe origin Y",
+            TECH_CEILING_ORIGIN => "Ceiling probe origin Y",
+            TECH_FLOOR_PADDING => "Floor extra reach",
+            TECH_CEILING_PADDING => "Ceiling extra reach",
+            TECH_WALL_MID => "Middle wall probe Y",
+            _ => LABELS[i]
+                .trim_end_matches(" (units)").trim_end_matches(" (frames)"),
+        }
     }
 
     fn tuning_value(&self, i: usize, value: f32, step: f32) -> String {

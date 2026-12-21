@@ -5,7 +5,7 @@ use super::{
 };
 use crate::game_reader::{battle_capture, sampling::MatchSample};
 
-fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
+pub(super) fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
     use crate::game_reader::memory::ReadError::*;
     match error {
         UnsupportedLayout => 1,
@@ -17,22 +17,23 @@ fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
 }
 
 /// Capture collision details independently of the scalar sweep.
-pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
-    let Some(sample) = reader::current().filter(|_| reader::complete()) else {
-        return;
-    };
+pub(crate) unsafe fn capture_collision_details(sample: &MatchSample) {
     if !collecting_recording()
-        || !battle_capture::current(battle_sample)
-        || !capture_admitted(&sample, None, None, None)
+        || !super::recording_lease_matches(sample)
+        || !battle_capture::current(sample)
     {
         return;
     }
     let record = |id, query, args, value| observe_query(Key { id, query, args }, value, sample.update);
     record(u32::MAX, Query::DiagnosticCollisionStride, [0; 5], 1);
-    for fighter in sample.fighters.iter().flatten().filter(|f| f.has_combat_state()) {
+    for fighter in sample.fighters.iter().flatten().filter(|f| f.has_recording_pose()) {
+        if !native::is_active(fighter.id) {
+            unavailable_observation();
+            continue;
+        }
         let object = native::module_accessor(fighter.id);
-        if !capture_admitted(&sample, None, Some(fighter), Some(object)) {
-            if !reader::complete() || !battle_capture::current(battle_sample) { return; }
+        if !capture_admitted(sample, None, Some(fighter), Some(object)) {
+            if !reader::complete() || !battle_capture::current(sample) { return; }
             unavailable_observation();
             continue;
         }
@@ -47,15 +48,9 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
         }
         match crate::game_reader::hurtboxes::read(fighter.id) {
             Ok(snapshot) => {
-                super::geometry::record_hurtboxes(&snapshot, sample.update);
-                if let Some(scale) = fighter.additional.scale {
-                    let body = super::geometry::transform_body(object, &snapshot, scale);
-                    if body == kirby_assist_core::shared::observations::projectile_geometry::Body::Unknown {
-                        unavailable_observation();
-                    }
-                } else {
-                    unavailable_observation();
-                }
+                record_fighter(Query::HurtboxGroupWholeStatus, [0; 5], snapshot.whole_status as u64);
+                record_fighter(Query::HurtboxGroupGlobalStatus, [0; 5], snapshot.global_status as u64);
+                super::geometry::record_hurtboxes(object, &snapshot, sample.update);
                 record(snapshot.object, Query::HurtboxSourceParts, [0; 5], snapshot.source_parts as u64);
                 record(snapshot.object, Query::HurtboxGroupZeroCount, [0; 5], snapshot.count as u64);
             }
@@ -83,9 +78,9 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
                 unavailable_observation();
             }
         }
-        let valid = capture_admitted(&sample, None, Some(fighter), Some(object))
+        let valid = capture_admitted(sample, None, Some(fighter), Some(object))
             && reader::timing_matches(fighter);
-        if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(battle_sample)) {
+        if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(sample)) {
             return;
         }
     }

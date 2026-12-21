@@ -8,7 +8,8 @@
 //! companion file is needed. Records have a 41-byte prefix:
 //! length u32, generation/update/elapsed u64, local u32, options u8, slot masks
 //! u16, tick u32. Option bit 4 marks an observed global counter (not simulation
-//! frame identity); otherwise tick is zero. Optional fields and bounded TLVs
+//! frame identity). Bit 5 alone marks a raw counter without pacing validation.
+//! With neither bit the word is unavailable and zero. Optional fields and bounded TLVs
 //! follow the prefix. Controller TLVs retain separate physical/mapped timestamps
 //! and explicit detached provenance. Old recording versions are unsupported.
 use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
@@ -41,6 +42,8 @@ pub enum FinishReason {
     Shutdown = 3,
     Gap = 4,
     Truncated = 5,
+    /// A normal streaming handoff within the same match generation.
+    Continued = 6,
 }
 
 pub type EndReason = FinishReason;
@@ -124,7 +127,10 @@ pub(crate) use kirby_assist_core::recording_schema::{self as wire, Query, query_
 /// TLV 5: 112-byte copied detail, never a native pointer.
 /// Kinds: local attack prefix=1, joint transform=2, world cliff anchor=3,
 /// grab slot presence/node=4, indexed hurt status=5, hurtbox=6, grab capsule=7.
-/// Indexed observations do not enumerate hurtboxes or describe grab volumes.
+/// World shield=8, reflector=9, absorber=10. Search offsets=11 (local).
+/// Search world=12, defensive axes=13..15, local defensive offsets=16..18.
+/// Shape fields are start/end, native radius, then optional XYZ scale.
+/// Local fields retain the source joint. Axis records hold three native vectors.
 /// Availability: available=1, absent=2, nonfinite=3, invalid lease=4.
 #[derive(Clone, Copy, Debug)]
 pub struct GeometryObservation {
@@ -164,7 +170,7 @@ pub struct ControllerObservation {
 
 pub(super) const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(250);
 
-/// Latest mapper sample per controller. Replaced or stale packets count as losses.
+/// Bounded mapper history. Repeated polls retain their own timestamps.
 #[derive(Clone, Copy)]
 pub(crate) struct LocalPacket {
     pub fence: (u64, u64),
@@ -180,11 +186,13 @@ impl LocalPackets {
     pub(crate) const fn new() -> Self { Self { slots: [None; CONTROLLER_LIMIT], dropped: 0 } }
 
     pub(crate) fn push(&mut self, packet: LocalPacket) {
-        let Some(slot) = self.slots.get_mut(packet.observation.index as usize) else {
+        if packet.observation.index as usize >= CONTROLLER_LIMIT {
             self.drop_one();
-            return;
-        };
-        if slot.replace(packet).is_some() { self.drop_one(); }
+        } else if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some(packet);
+        } else {
+            self.drop_one();
+        }
     }
 
     pub(crate) fn drop_one(&mut self) { self.dropped = self.dropped.saturating_add(1); }
@@ -324,6 +332,8 @@ pub struct Recording {
     loss_reasons: u8,
     loss_domains: u8,
     observations_attached: bool,
+    controller_count: usize,
+    coverage_offset: usize,
     loss_count: u8,
 }
 
@@ -334,8 +344,15 @@ impl Recording {
     pub(super) fn record_tick(&mut self, tick: Option<u32>) {
         if self.metrics.records == 0 { return; }
         let offset = self.last_record;
-        self.bytes[offset + 32] = (self.bytes[offset + 32] & !16) | (u8::from(tick.is_some()) << 4);
+        self.bytes[offset + 32] = (self.bytes[offset + 32] & !48) | (u8::from(tick.is_some()) << 4);
         self.bytes[offset + 37..offset + 41].copy_from_slice(&tick.unwrap_or(0).to_le_bytes());
+    }
+
+    pub(super) fn record_raw_tick(&mut self, value: u32) {
+        if self.metrics.records == 0 { return; }
+        let offset = self.last_record;
+        self.bytes[offset + 32] = (self.bytes[offset + 32] & !48) | 32;
+        self.bytes[offset + 37..offset + 41].copy_from_slice(&value.to_le_bytes());
     }
 
     pub(super) fn set_quality(&mut self, counters: [u64; 16]) {
@@ -379,6 +396,8 @@ impl Recording {
             loss_reasons: 0,
             loss_domains: 0,
             observations_attached: false,
+            controller_count: 0,
+            coverage_offset: 0,
             loss_count: 0,
         }
     }
@@ -452,15 +471,24 @@ impl Recording {
         Ok(elapsed)
     }
 
-    fn append_packet(
-        &mut self,
+    // Check the old part's clock and update floor before handing it to the
+    // writer. A fresh part has no previous update against which to validate.
+    pub(super) fn validate_packet(
+        &self,
         sample: &MatchSample,
         input: Option<&InputMetadata>,
         objects: &[ObjectSample],
-    ) -> Result<AppendOutcome, RecordingError> {
-        let origin = self.active_origin(sample.generation)?;
+    ) -> Result<u64, RecordingError> {
+        let origin = self.origin.ok_or(RecordingError::Inactive)?;
         if objects.len() > MAX_PAYLOAD_LIMIT / OBJECT_LEN {
             return Err(RecordingError::InvalidLimit);
+        }
+        // The decoder associates each fighter with the identity in the same
+        // roster slot. A missing pose is allowed, a different fighter is not.
+        if sample.fighters.iter().zip(&sample.roster_ids)
+            .any(|(fighter, id)| fighter.as_ref().is_some_and(|f| Some(f.id) != *id))
+        {
+            return Err(RecordingError::InvalidObservation);
         }
         if objects.iter().enumerate().any(|(index, object)| {
             !matches!(object.id >> 28, 1 | 4)
@@ -473,6 +501,17 @@ impl Recording {
         if (self.metrics.records != 0 || self.last_update != 0) && sample.update <= self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
+        Ok(elapsed)
+    }
+
+    fn append_packet(
+        &mut self,
+        sample: &MatchSample,
+        input: Option<&InputMetadata>,
+        objects: &[ObjectSample],
+    ) -> Result<AppendOutcome, RecordingError> {
+        self.active_origin(sample.generation)?;
+        let elapsed = self.validate_packet(sample, input, objects)?;
         let mut length = RECORD_BASE_LEN
             + usize::from(sample.stage_id.is_some()) * 4
             + sample.roster_ids.iter().flatten().count() * 4
@@ -495,6 +534,8 @@ impl Recording {
         self.last_record = before;
         self.extension_start = None;
         self.observations_attached = false;
+        self.controller_count = 0;
+        self.coverage_offset = 0;
         self.loss_count = 0;
         let roster_mask = slot_mask(&sample.roster_ids);
         let fighter_mask = slot_mask(&sample.fighters);
@@ -553,8 +594,43 @@ impl Recording {
         let Some(origin) = self.origin else { return false; };
         [Some(packet.captured), packet.mapped_captured].into_iter().flatten().all(|time| {
             time.checked_duration_since(origin).is_some_and(|elapsed| micros(elapsed) >= self.packet_floor)
-                && now.checked_duration_since(time).is_some_and(|age| age <= FRESHNESS)
+                && now.checked_duration_since(time).is_some_and(|age| age <= OBSERVATION_TIMEOUT)
         })
+    }
+
+    /// The last mapper call can finish after the last accepted battle sample.
+    /// Preserve it as a detached TLV without inventing a new fighter update.
+    pub(super) fn append_final_packet(&mut self, packet: ControllerObservation, now: Instant) -> bool {
+        if !self.is_active() || self.metrics.records == 0 || !packet.detached
+            || self.controller_count >= CONTROLLER_LIMIT || !self.accepts_local_packet(&packet, now)
+        {
+            return false;
+        }
+        let controllers = std::slice::from_ref(&packet);
+        let batch = Details { controllers, coverage: Coverage { scope: 2, ..Default::default() }, ..Default::default() };
+        let mut size = wire::CONTROLLER.encoded_len() + controller_extra(&packet);
+        if !self.observations_attached {
+            size += wire::COVERAGE.encoded_len() + wire::GEOMETRY_COVERAGE.encoded_len();
+        }
+        if !self.extension_fits(size) || validate_details(batch).is_err() {
+            return false;
+        }
+        let Some(origin) = self.origin else { return false };
+        let start = self.begin_extension();
+        if self.observations_attached {
+            write_controllers(&mut self.bytes, origin, controllers);
+        } else {
+            // A contended enrichment can leave the final base without coverage.
+            // Record only the actual controller scope using the exit cutoff above.
+            self.coverage_offset = write_details(&mut self.bytes, origin, batch);
+            self.observations_attached = true;
+        }
+        self.finish_extension(start, size);
+        self.bytes[self.coverage_offset] |= 2;
+        self.flags |= 1;
+        self.controller_count += 1;
+        self.last_elapsed = self.last_elapsed.max(micros(packet.mapped_captured.unwrap_or(packet.captured).duration_since(origin)));
+        true
     }
 
     /// Atomically enrich only the latest matching callback packet. Never allocates.
@@ -578,6 +654,12 @@ impl Recording {
     pub(crate) fn attach_batch(&mut self, generation: u64, update: u64, batch: Details<'_>)
         -> Result<AppendOutcome, RecordingError>
     {
+        self.attach_batch_with_policy(generation, update, batch, false)
+    }
+
+    pub(super) fn attach_batch_with_policy(&mut self, generation: u64, update: u64,
+        mut batch: Details<'_>, streaming: bool) -> Result<AppendOutcome, RecordingError>
+    {
         let Details { queries, controllers, coverage, geometry, geometry_coverage } = batch;
         let origin = self.active_origin(generation)?;
         if self.metrics.records == 0 || update != self.last_update {
@@ -600,23 +682,46 @@ impl Recording {
             if !self.accepts_local_packet(packet, now) { return Err(RecordingError::TimestampOutOfOrder); }
             latest = latest.max(micros(packet.mapped_captured.unwrap_or(packet.captured).duration_since(origin)));
         }
-        let extension = queries.len() * wire::QUERY.encoded_len()
-            + controllers.iter().map(|c| wire::CONTROLLER.encoded_len() + controller_extra(c)).sum::<usize>()
+        let controls = controllers.iter().map(|c| wire::CONTROLLER.encoded_len() + controller_extra(c)).sum::<usize>()
             + wire::COVERAGE.encoded_len()
-            + geometry.len() * wire::GEOMETRY.encoded_len()
             + wire::GEOMETRY_COVERAGE.encoded_len();
-        if !self.extension_fits(extension) {
+        let mut extension = controls + geometry.len() * wire::GEOMETRY.encoded_len()
+            + queries.iter().map(|q| wire::COMPACT_QUERY.encoded_len()
+                + std::mem::size_of_val(query_args(q))).sum::<usize>();
+        let partial = streaming && !self.extension_fits(extension) && self.extension_fits(controls);
+        if partial {
+            // All spares may be waiting on SD. Preserve the base, counter and
+            // controller timeline in the remaining bytes until rotation resumes.
+            batch.queries = &[];
+            batch.geometry = &[];
+            batch.coverage.query_dropped = coverage.query_dropped.saturating_add(queries.len() as u32);
+            batch.geometry_coverage.dropped = geometry_coverage.dropped.saturating_add(geometry.len() as u32);
+            extension = controls;
+            latest = batch.observations().fold(self.last_elapsed, |last, (_, time, _)|
+                last.max(micros(time.duration_since(origin))));
+        } else if !self.extension_fits(extension) {
             self.reject_details(generation, update, batch, LossReason::BufferExhaustion, true);
             self.finish(FinishReason::Truncated)?;
             return Ok(AppendOutcome::Truncated);
         }
         self.observations_attached = true;
         let start = self.begin_extension();
-        write_details(&mut self.bytes, origin, batch);
+        self.controller_count = controllers.len();
+        self.coverage_offset = write_details(&mut self.bytes, origin, batch);
         self.finish_extension(start, extension);
         if !controllers.is_empty() { self.flags |= 1; }
         self.last_elapsed = latest;
-        self.note_observation_omissions(0, 0, coverage);
+        self.note_observation_omissions(0, 0, batch.coverage);
+        if partial {
+            self.note_full_drop();
+            self.note_loss(LossObservation {
+                reason: LossReason::BufferExhaustion,
+                domain: u8::from(!queries.is_empty()) * 2 | u8::from(!geometry.is_empty()) * 8,
+                generation: Some(generation), updates: Some((update, update)), captured: None,
+                count: (queries.len() + geometry.len()) as u64, queries: queries.len() as u32,
+                controllers: 0, lower_bound: false,
+            });
+        }
         self.note_coverage_loss(generation, coverage);
         self.note_geometry_loss(generation, geometry_coverage);
         Ok(AppendOutcome::Recorded)
@@ -789,6 +894,9 @@ impl Recording {
     }
     pub fn allocated_capacity(&self) -> usize {
         self.bytes.capacity()
+    }
+    pub(super) fn last_timestamp(&self) -> Option<Instant> {
+        self.origin?.checked_add(self.captured_duration())
     }
     pub fn captured_duration(&self) -> Duration {
         Duration::from_micros(self.last_elapsed)

@@ -109,10 +109,9 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
         if matches!(fighter.status, status::DEAD | status::REBIRTH) { continue; }
         capture!(Some(&fighter), ());
         let object = native::module_accessor(fighter.id);
-        // Pinned lua_const.rs CONTROL_PAD_BUTTON IDs: attack, special, jump,
-        // guard, four appeals, catch. These are game-consumed held states,
+        // All named CONTROL_PAD_BUTTON selectors are game-consumed held states,
         // not physical/remote packets or proof of human/CPU/network origin.
-        for button in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
+        for button in 0..super::sampling::BUTTON_COUNT {
             capture!(Some(&fighter), effective_button_on(object, button), Some(object));
         }
         capture!(Some(&fighter), effective_stick_x(object), Some(object));
@@ -160,6 +159,14 @@ mod collisions;
 #[cfg(not(test))]
 pub(crate) use collisions::capture_collision_details;
 
+// The lease uses a live fighter for cache identity only. Revalidate each
+// actor separately so one status change cannot hide the other fighter.
+fn recording_lease_matches(sample: &super::sampling::MatchSample) -> bool {
+    reader::query_stamp().is_some_and(|(generation, update, captured, _)| {
+        (generation, update, captured) == (sample.generation, sample.update, sample.captured)
+    })
+}
+
 /// A failed native read can invalidate a whole group of related observations.
 /// Never rewind a replacement lease installed during a callback.
 struct DetailCheckpoint {
@@ -198,6 +205,30 @@ impl DetailCheckpoint {
         }
         valid
     }
+}
+
+#[cfg(test)]
+#[test]
+fn saturated_recording_counts_loss_without_growing_or_invalidating_assistance() {
+    let _capture = RecordingCapture::enter();
+    let mut sample = super::sampling::MatchSample::empty(Instant::now());
+    sample.local = 1;
+    sample.roster_ids[0] = Some(1);
+    sample.fighters[0] = Some(super::sampling::FighterSample::identity_only(1, 0, 0));
+    let _lease = reader::SampleLease::install(Some(sample));
+    assert!(reader::complete());
+    let limit = OBSERVATIONS.with(|slot| slot.borrow().queries.capacity());
+    for _ in 0..limit + 2 {
+        observe_query(Key { id: 1, query: Query::TrainingMode, args: [0; 5] }, 1, 1);
+    }
+    OBSERVATIONS.with(|slot| {
+        let batch = slot.borrow();
+        assert_eq!(batch.queries.len(), limit);
+        assert_eq!(batch.queries.capacity(), limit);
+        assert_eq!(batch.coverage.query_dropped, 2);
+    });
+    clear();
+    assert!(reader::complete());
 }
 
 #[cfg(test)]
@@ -301,6 +332,10 @@ fn observe_query(key: Key, value: u64, update: u64) {
     }
     OBSERVATIONS.with(|observations| {
         let mut observations = observations.borrow_mut();
+        if observations.queries.len() == observations.queries.capacity() {
+            observations.coverage.query_dropped = observations.coverage.query_dropped.saturating_add(1);
+            return;
+        }
         observations.queries.push(super::recording::QueryObservation {
             object: key.id, update, captured: Instant::now(), query: key.query as u16,
             value_type: key.query.value_type(), args: key.args, value,
@@ -327,12 +362,39 @@ struct Key {
 struct Entry {
     key: Key,
     value: u64,
+    previous: u16,
+}
+
+impl Key {
+    // Spread nearby slots, object IDs and float bit patterns. Full keys
+    // are still compared, so collisions cannot substitute another read.
+    fn bucket(self) -> usize {
+        let mut bits = (self.id as u64) << 32 | self.query as u64;
+        for arg in self.args {
+            bits = bits.rotate_left(11) ^ arg;
+        }
+        (bits.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - CAPACITY.ilog2())) as usize
+    }
 }
 
 struct Cache {
     entries: [Option<Entry>; CAPACITY],
+    // One-based links let us clear the index without touching all entries.
+    heads: [u16; CAPACITY],
     len: usize,
     epoch: u64,
+}
+
+impl Cache {
+    fn get(&self, key: Key, bucket: usize) -> Option<u64> {
+        let mut link = self.heads[bucket];
+        while link != 0 {
+            let entry = self.entries[usize::from(link) - 1].as_ref()?;
+            if entry.key == key { return Some(entry.value); }
+            link = entry.previous;
+        }
+        None
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -348,12 +410,28 @@ struct JointEntry {
     args: [u64; 5],
     value: [f32; 3],
 }
+// Only the active prefix belongs to this lease. Overflow reads through without eviction.
+struct GeometryCache<T: Copy, const N: usize> {
+    entries: [Option<T>; N],
+    len: usize,
+}
+impl<T: Copy, const N: usize> GeometryCache<T, N> {
+    const fn new() -> Self { Self { entries: [None; N], len: 0 } }
+    fn iter(&self) -> impl Iterator<Item = &T> { self.entries[..self.len].iter().flatten() }
+    fn push(&mut self, value: T) {
+        if self.len < N {
+            self.entries[self.len] = Some(value);
+            self.len += 1;
+        }
+    }
+}
 thread_local! {
-    static COPIED_ATTACKS: RefCell<[Option<CopiedAttackEntry>; 64]> = const { RefCell::new([None; 64]) };
-    static JOINTS: RefCell<[Option<JointEntry>; 128]> = const { RefCell::new([None; 128]) };
+    static COPIED_ATTACKS: RefCell<GeometryCache<CopiedAttackEntry, 64>> = const { RefCell::new(GeometryCache::new()) };
+    static JOINTS: RefCell<GeometryCache<JointEntry, 128>> = const { RefCell::new(GeometryCache::new()) };
     static SNAPSHOT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CACHE: RefCell<Cache> = const { RefCell::new(Cache {
         entries: [None; CAPACITY],
+        heads: [0; CAPACITY],
         len: 0,
         epoch: 0,
     }) };
@@ -374,8 +452,8 @@ impl Drop for SnapshotOnlyLease {
 }
 
 pub(super) fn clear() {
-    COPIED_ATTACKS.with(|entries| *entries.borrow_mut() = [None; 64]);
-    JOINTS.with(|entries| *entries.borrow_mut() = [None; 128]);
+    COPIED_ATTACKS.with(|entries| entries.borrow_mut().len = 0);
+    JOINTS.with(|entries| entries.borrow_mut().len = 0);
     if collecting_recording() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
@@ -389,7 +467,7 @@ pub(super) fn clear() {
     }
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        // Lookups only visit the initialized prefix. Appends overwrite old entries.
+        if cache.len != 0 { cache.heads.fill(0); }
         cache.len = 0;
         cache.epoch = cache.epoch.wrapping_add(1);
     });
@@ -511,10 +589,8 @@ unsafe fn spatial_or_scalar(
         }
     }
     let key = Key { id, query, args };
-    let found = CACHE.with(|cache| {
-        let cache = cache.borrow();
-        cache.entries[..cache.len].iter().flatten().find(|entry| entry.key == key).map(|entry| entry.value)
-    });
+    let bucket = key.bucket();
+    let found = CACHE.with(|cache| cache.borrow().get(key, bucket));
     if let Some(value) = found {
         return value;
     }
@@ -533,7 +609,9 @@ unsafe fn spatial_or_scalar(
         let mut cache = cache.borrow_mut();
         if cache.len < CAPACITY {
             let index = cache.len;
-            cache.entries[index] = Some(Entry { key, value });
+            let previous = cache.heads[bucket];
+            cache.entries[index] = Some(Entry { key, value, previous });
+            cache.heads[bucket] = (index + 1) as u16;
             cache.len += 1;
         }
     });
@@ -591,44 +669,6 @@ macro_rules! signed_query {
 // special admission, native aliases or different recording IDs stay local.
 kirby_assist_core::standard_recording_queries!();
 
-pub use super::sampling::NativeReadiness;
-
-/// Copies readiness facts without interpreting them as action permissions.
-/// # Safety
-/// `object` must be a live fighter accessor in the current callback lease.
-pub unsafe fn readiness(object: *mut native::Object) -> NativeReadiness {
-    if !collecting_recording() {
-        let Some(id) = admitted_object(object) else {
-            reader::unavailable();
-            return NativeReadiness::default();
-        };
-        if let Some(fighter) = reader::current_fighter(id) {
-            return fighter.additional.readiness;
-        }
-    }
-    let status_changing = optional_read(object, Query::StatusChanging,
-        || Some(u64::from(native::status_changing(object)))).map(|v| v != 0);
-    let next_status = if status_changing == Some(true) {
-        optional_read(object, Query::NextStatusKind, || {
-            let value = native::next_status_kind(object);
-            (value >= 0).then_some(value as u64)
-        }).map(|v| v as i32)
-    } else { None };
-    let previous_situation = optional_read(object, Query::PreviousSituationKind, || {
-        let value = native::previous_situation_kind(object);
-        (0..=2).contains(&value).then_some(value as u64)
-    }).map(|v| v as i32);
-    let motion_ended = optional_read(object, Query::MotionEnded,
-        || Some(u64::from(native::motion_ended(object)))).map(|v| v != 0);
-    NativeReadiness { status_changing, next_status, previous_situation, motion_ended }
-}
-
-unsafe fn optional_read(object: *mut native::Object, query: Query,
-    read: impl FnOnce() -> Option<u64>) -> Option<u64> {
-    let value = scalar(object, query, [0; 5], u64::MAX, || read().unwrap_or(u64::MAX));
-    (value != u64::MAX).then_some(value)
-}
-
 /// Raw native slow-rate scalar.
 #[cfg(test)]
 pub unsafe fn slow_rate() -> f32 {
@@ -661,6 +701,10 @@ pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i
         return false;
     };
     if let Some(fighter) = reader::current_fighter(id) {
+        if !fighter.has_combat_state() {
+            reader::unavailable();
+            return false;
+        }
         if let Some(enabled) = fighter.transition(transition_term) {
             return enabled;
         }
@@ -673,11 +717,13 @@ unsafe fn effective_button_on(object: *mut native::Object, button: i32) {
         || native::check_button_on(object, button) as u64);
 }
 
+#[cfg(test)]
 unsafe fn effective_stick_x(object: *mut native::Object) {
     scalar(object, Query::EffectiveStickX, [0; 5], f32::NAN.to_bits() as u64,
         || native::get_stick_x(object).to_bits() as u64);
 }
 
+#[cfg(test)]
 unsafe fn effective_stick_y(object: *mut native::Object) {
     scalar(object, Query::EffectiveStickY, [0; 5], f32::NAN.to_bits() as u64,
         || native::get_stick_y(object).to_bits() as u64);
@@ -692,7 +738,9 @@ integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
 /// Paired whole-body and total status from the current fighter observation.
 pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
-    let whole = reader::current_fighter(id)?.additional.hit_status?;
+    let fighter = reader::current_fighter(id)?;
+    if !fighter.stable_combat_pose() { return None; }
+    let whole = fighter.additional.hit_status?;
     let total = hit_status(object, 0);
     super::sampling::target_vulnerability(whole, total)
 }
@@ -701,7 +749,7 @@ pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option
 pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
     let fighter = reader::current_fighter(id)?;
-    fighter.has_combat_state().then_some(fighter.additional.active_attacks != 0)
+    fighter.stable_combat_pose().then_some(fighter.additional.active_attacks != 0)
 }
 
 #[cfg(test)]
@@ -740,9 +788,18 @@ pub unsafe fn whole_hit_status(object: *mut native::Object, index: i32) -> i32 {
     -1
 }
 
+#[path = "queries/volumes.rs"]
+mod volumes;
+#[cfg(not(test))]
+pub(crate) use volumes::{bucket_inactive, guard_bubble};
+
+#[path = "queries/attack_properties.rs"]
+mod attack_properties;
+
 #[path = "queries/geometry.rs"]
 mod geometry;
 pub use geometry::{check_dead_area, cliff_position, copied_attack_geometry, joint_position, ray_check};
+#[cfg(test)]
 use geometry::record_unavailable_indexed_collision_details;
 
 #[cfg(test)]
@@ -756,7 +813,7 @@ pub(crate) unsafe fn capture_articles(sample: &super::sampling::MatchSample, art
     if !collecting_recording() || !super::battle_capture::current(sample) { return; }
     for article in articles {
         let id = article.fighter;
-        if !sample.fighters.iter().flatten().any(|f| f.id == id && f.has_combat_state()) {
+        if !sample.fighters.iter().flatten().any(|f| f.id == id && f.has_recording_pose()) {
             unavailable_observation();
             continue;
         }

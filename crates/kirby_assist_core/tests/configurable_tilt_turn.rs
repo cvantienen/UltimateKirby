@@ -8,6 +8,7 @@ use kirby_assist_core::fighters::native_states::status;
 use kirby_assist_core::manual_controls::ManualContext;
 use kirby_assist_core::policies::posture::Posture;
 use kirby_assist_core::policies::posture::TiltSettings;
+use kirby_assist_core::policies::posture::TiltTurn;
 use kirby_assist_core::policies::posture::TiltSideAliases;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Catalog;
@@ -520,6 +521,66 @@ fn down_setting_converts_to_c_stick_and_can_be_disabled() {
         context(),
     );
     assert_eq!(disabled.stick, None);
+}
+
+#[test]
+fn tap_waits_for_facing_even_after_the_physical_attack_was_released() {
+    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, LUCINA};
+    for kind in [KIRBY, LUCINA] {
+        let settings = Tuning::default().tilt_turn(kind);
+        for side in [-1., 1.] {
+            for c in [true, false] {
+                let mut turn = TiltTurn::new();
+                let away = ManualContext { facing: -side, status: status::SQUAT_WAIT, ..context() };
+                let attack = ButtonTrace { held: MAPPER_A, pressed: MAPPER_A, ..Default::default() };
+                let (buttons, left, right) = if c {
+                    (ButtonTrace::default(), [0.; 2], [0., -1.])
+                } else {
+                    (attack, [0., -0.6], [0.; 2])
+                };
+                let first = turn.sample(0, settings, true, buttons, left, right, Some(side), away).unwrap();
+                assert_eq!(first.stick, Some([side * 0.62, 0.]));
+                assert_eq!(first.requested, 0);
+                assert_ne!(first.owned & MAPPER_A, 0);
+                let mut poll = |tick, pose| turn.sample(tick, settings, true, Default::default(),
+                    [0.; 2], [0.; 2], Some(side), pose);
+                for tick in 1..7 {
+                    assert_eq!(poll(tick, away), Some(first));
+                }
+                let ready = ManualContext { facing: side, status: status::TURN, ..away };
+                let press = poll(7, ready).unwrap();
+                assert_eq!(press.requested, MAPPER_A);
+                assert_eq!(press.stick, Some([0., -0.6]));
+                assert_eq!(poll(8, ready), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn held_tilt_only_attacks_once_and_stale_or_interrupted_turns_never_fire() {
+    let settings = TiltSettings { down: true, ..Default::default() };
+    let ready = ManualContext { facing: 1., status: status::WAIT, ..context() };
+    let away = ManualContext { facing: -1., ..ready };
+    let mut turn = TiltTurn::new();
+    for tick in 0..20 {
+        let packet = turn.sample(tick, settings, true, Default::default(), [0.; 2], [0., -1.],
+            Some(1.), ready).unwrap();
+        assert_eq!(packet.requested, if tick == 0 { MAPPER_A } else { 0 });
+    }
+    for (tick, target, pose) in [
+        (1, None, ready), (1, Some(-1.), ready), (17, Some(1.), ready),
+        (1, Some(1.), ManualContext { situation: situation::AIR, ..ready }),
+        (1, Some(1.), ManualContext { stopped: true, ..ready }),
+    ] {
+        let mut turn = TiltTurn::new();
+        assert_eq!(turn.sample(0, settings, true, Default::default(), [0.; 2], [0., -1.],
+            Some(1.), away).unwrap().requested, 0);
+        assert_eq!(turn.sample(tick, settings, true, Default::default(), [0.; 2], [0.; 2],
+            target, pose).unwrap().requested, 0);
+        assert!(turn.sample(tick + 1, settings, true, Default::default(), [0.; 2], [0.; 2],
+            Some(1.), ready).is_none());
+    }
 }
 
 #[test]

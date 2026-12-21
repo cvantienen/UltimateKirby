@@ -49,6 +49,7 @@ fn disabled_and_saturated_trace_never_invent_records() {
     };
     assert_eq!(competition.blocked_reason(Owner::Spacing), Some(Rejection::Ownership));
     assert_eq!(competition.blocked_reason(Owner::Turbo), Some(Rejection::Priority));
+    assert_eq!(competition.priority_lost(), 1 << Owner::Turbo as u8);
     assert_eq!(competition.blocked_reason(Owner::Ledge), None);
     assert_eq!(competition.blocked_reason(Owner::Counter), None);
     let mut trace = DecisionTrace::<2>::new();
@@ -137,6 +138,8 @@ fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_ident
     trace.observe_startup(SnapshotId { update: 14, ..next }, 6, native::ESCAPE);
     assert_eq!(trace.records().next_back().copied(),
         Some(DecisionRecord { phase: ActionPhase::Confirmed, ..record }));
+    let (_, expected, status) = trace.outcome_details().unwrap();
+    assert_eq!((expected, status), (Some(ExpectedAction::SpotDodge), Some(native::ESCAPE)));
     for reason in [Rejection::Unknown, Rejection::Interrupted] {
         trace.expect(record, ExpectedAction::Grab, true);
         trace.skip(reason);
@@ -151,7 +154,14 @@ fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_ident
     trace.expect(record, ExpectedAction::UpSpecial, true);
     trace.retain_owner(record.owner, Some(3));
     trace.observe_startup(next, 6, native::status::SPECIAL_HI);
-    assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Cancelled);
+    assert_eq!(trace.last_outcome().unwrap().rejection, Some(Rejection::TargetChanged));
+    trace.expect(record, ExpectedAction::UpSpecial, true);
+    trace.retain_owner(Some(Owner::Safety), None);
+    assert_eq!(trace.last_outcome().unwrap().rejection, Some(Rejection::OwnerChanged));
+    trace.expect(record, ExpectedAction::UpSpecial, true);
+    trace.skip(Rejection::SessionChanged);
+    trace.observe_startup(next, 6, native::status::SPECIAL_HI);
+    assert_eq!(trace.last_outcome().unwrap().rejection, Some(Rejection::SessionChanged));
 }
 
 #[test]

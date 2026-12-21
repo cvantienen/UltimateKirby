@@ -22,12 +22,17 @@ struct Actor {
     header: u64,
     id: u32,
     whole_status: i32,
+    searches: u64,
+    body: kirby_assist_core::shared::observations::projectile_geometry::Body,
+    grab: Result<Option<grabs::Grab>, grabs::ReadError>,
+    shield_bubble: Option<kirby_assist_core::shared::observations::projectile_geometry::GuardBubble>,
     status: i32,
     situation: i32,
     kind: i32,
     previous_status: i32,
     attacker_entry: i32,
     hit_now: bool,
+    hit_latched: bool,
     captor: u64,
     position: [f32; 3],
     scale: f32,
@@ -52,12 +57,20 @@ impl Actor {
     fn new(id: u32) -> Self {
         let mut geometry: native_abi::AttackGeometry = unsafe { std::mem::zeroed() };
         geometry.power = 5.;
+        geometry.target_category = 0x3f;
+        geometry.target_part = 0x1f;
+        geometry.shield = 1;
+        geometry.properties_known = 1;
         geometry.y = 8.;
         geometry.size = 2.;
         geometry.situation =
             kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK;
         Self {
             whole_status: 0,
+            searches: 0,
+            body: kirby_assist_core::shared::observations::projectile_geometry::Body::Unsupported,
+            grab: Ok(None),
+            shield_bubble: None,
             header: 0,
             id,
             status: kirby_assist_core::fighters::native_states::status::WAIT,
@@ -66,6 +79,7 @@ impl Actor {
             previous_status: kirby_assist_core::fighters::native_states::status::WAIT,
             attacker_entry: -1,
             hit_now: false,
+            hit_latched: false,
             captor: u64::MAX,
             position: [0.; 3],
             scale: 1.,

@@ -139,6 +139,7 @@ pub(super) fn trip_context(observation: &Observation, enabled: bool, targets: Tr
         stopped: observation.stopped,
         facing: observation.facing,
         targets,
+        smash_buffer_open: !matches!(observation.status, status::ATTACK_LW3 | status::ATTACK_S3),
     }
 }
 

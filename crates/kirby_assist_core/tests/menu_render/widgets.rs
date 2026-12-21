@@ -402,7 +402,7 @@ fn fighter_settings_use_cached_choices_without_mutating_defaults() {
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         for (line, widget) in snapshot.body.iter().zip(&snapshot.body_widgets) {
             let source = line.to_str().unwrap().trim().trim_start_matches("> ");
-            let Some((label, _)) = source.split_once(": ") else {
+            let Some((label, _)) = source.rsplit_once(": ") else {
                 continue;
             };
             let Some(index) = fighter_tuning::LABELS
@@ -423,7 +423,9 @@ fn fighter_settings_use_cached_choices_without_mutating_defaults() {
                     toggles += 1;
                 }
                 view::PanelWidget::Choice { label: cached, value } => {
-                    assert_eq!(cached.to_str().unwrap(), label);
+                    assert_eq!(cached.to_str().unwrap(), MenuSelection::tuning_row_label(index));
+                    assert!(!cached.to_bytes().ends_with(b"(units)"));
+                    assert!(!cached.to_bytes().ends_with(b"(frames)"));
                     assert!(
                         source.ends_with(value.to_str().unwrap()),
                         "units and origin must remain visible"

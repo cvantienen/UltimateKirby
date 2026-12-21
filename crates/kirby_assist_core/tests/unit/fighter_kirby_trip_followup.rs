@@ -4,6 +4,7 @@ mod tests {
     /// Builds a Kirby trip observation for follow-up regression tests.
     fn ctx(status: i32, target_status: i32) -> TripContext {
         TripContext {
+            smash_buffer_open: true,
             object: 1,
             kirby: true,
             status,

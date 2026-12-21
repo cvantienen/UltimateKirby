@@ -20,6 +20,8 @@ thread_local! {
     static OWNER_READS: Cell<u32> = const { Cell::new(0) };
     static ATTACK_MODE: Cell<u8> = const { Cell::new(0) };
     static STATUS_CHANGE_ON_DAMAGE_READ: Cell<Option<(u32, i32)>> = const { Cell::new(None) };
+    static SITUATION: Cell<i32> = const { Cell::new(0) };
+    static ITEM: Cell<u64> = const { Cell::new(0) };
     static TRANSITIONING: Cell<bool> = const { Cell::new(false) };
 }
 mod native {
@@ -58,13 +60,17 @@ mod native {
         pub z: f32,
     }
     #[derive(Clone, Copy)]
+    pub struct Vector4 { pub x: f32, pub y: f32, pub z: f32, pub w: f32 }
+    #[derive(Clone, Copy)]
     pub struct AttackGeometry {
         pub x: f32, pub y: f32, pub z: f32, pub x2: f32, pub y2: f32, pub z2: f32,
         pub size: f32, pub power: f32, pub slip: f32, pub hitlag: f32, pub sdi: f32,
         pub node: u64, pub angle: i32, pub kbg: i32, pub fkb: i32, pub bkb: i32,
-        pub check_type: u16, pub situation: u16,
+        pub target_category: u16, pub situation: u16,
         pub target_lr: u16, pub target_part: u16, pub attribute: u64,
         pub sound_level: u8, pub sound_attribute: u8,
+        pub reflectable: u8, pub absorbable: u8, pub properties_known: u8,
+        pub no_scale: u8, pub shield: u8, pub catch_only: u8,
     }
     pub unsafe fn copy_attack_geometry_prefix(data: *const AttackGeometry) -> AttackGeometry {
         data.read()
@@ -93,8 +99,9 @@ mod native {
     static ATTACK: AttackGeometry = AttackGeometry {
         x: 1., y: 2., z: 3., x2: 4., y2: 5., z2: 6., size: 2., power: 7.,
         slip: 0., hitlag: 1., sdi: 1., node: 9, angle: 45, kbg: 100, fkb: 0, bkb: 20,
-        check_type: 0, situation: 3, target_lr: 1, target_part: 7,
+        target_category: 0, situation: 3, target_lr: 1, target_part: 7,
         attribute: 0x123456789a, sound_level: 2, sound_attribute: 6,
+        reflectable: 0, absorbable: 0, properties_known: 0, no_scale: 0, shield: 0, catch_only: 0,
     };
     pub unsafe fn attack_geometry(_: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
         READS.with(|r| r.borrow_mut().push("attack_geometry"));
@@ -166,7 +173,7 @@ mod native {
         };
     }
     scalar!(status_kind, i32, |o: *mut Object| (*o).status);
-    scalar!(situation_kind, i32, |_| 0);
+    scalar!(situation_kind, i32, |_| SITUATION.get());
     scalar!(motion_kind, u64, |_| 123);
     scalar!(motion_frame, f32, |_| 2.0);
     scalar!(motion_rate, f32, |_| 1.0);
@@ -200,6 +207,68 @@ mod native {
             }
         };
     }
+    auxiliary!(reflected, bool, true);
+    auxiliary!(reflection_count, u64, 2);
+    auxiliary!(reflection_max, bool, false);
+    auxiliary!(reflection_object_id, u64, 0);
+    auxiliary!(reflection_team, u64, 0);
+    auxiliary!(hit_team, u64, 0);
+    auxiliary!(secondary_team, u64, 0);
+    auxiliary!(secondary_hit_team, u64, 0);
+    auxiliary!(sum_speed_vector, Vector3, Vector3 { x: 1., y: 2., z: reserve as f32 }, reserve: i32);
+    auxiliary!(search_inflict, bool, false);
+    auxiliary!(search_invalid_attack_mask, u64, 0);
+    auxiliary!(search_situation, u64, 0);
+    auxiliary!(ground_shape_kind, u64, 3);
+    auxiliary!(ground_circle_radius, f32, 1.0);
+    auxiliary!(ground_offset_x, f32, 1.0);
+    auxiliary!(ground_offset_y, f32, 1.0);
+    auxiliary!(ground_rhombus, *const Vector4, std::ptr::null(), _alternate: bool);
+    auxiliary!(shield_is_turn, bool, group == 0, group: i32);
+    auxiliary!(shield_is_front, bool, group == 0, group: i32);
+    auxiliary!(shield_is_hop, bool, group == 0, group: i32);
+    auxiliary!(shield_is_no_hop, bool, group == 0, group: i32);
+    auxiliary!(shield_is_no_m_ball, bool, group == 0, group: i32);
+    auxiliary!(shield_get_attack_limit, f32, 1.0 + group as f32, group: i32);
+    auxiliary!(shield_get_attack_mul, f32, 1.0 + group as f32, group: i32);
+    auxiliary!(shield_get_life_mul, f32, 1.0 + group as f32, group: i32);
+    auxiliary!(shield_get_speed_mul, f32, 1.0 + group as f32, group: i32);
+    auxiliary!(reflector_is_turn, bool, group == 0, group: i32);
+    auxiliary!(reflector_is_front, bool, group == 0, group: i32);
+    auxiliary!(reflector_is_hop, bool, group == 0, group: i32);
+    auxiliary!(reflector_is_no_hop, bool, group == 0, group: i32);
+    auxiliary!(reflector_is_no_m_ball, bool, group == 0, group: i32);
+    auxiliary!(reflector_get_attack_limit, f32, 1.0 + group as f32, group: i32);
+    auxiliary!(absorber_is_turn, bool, group == 0, group: i32);
+    auxiliary!(absorber_is_front, bool, group == 0, group: i32);
+    auxiliary!(absorber_is_hop, bool, group == 0, group: i32);
+    auxiliary!(absorber_is_no_hop, bool, group == 0, group: i32);
+    auxiliary!(absorber_is_no_m_ball, bool, group == 0, group: i32);
+    auxiliary!(absorber_get_attack_limit, f32, 1.0 + group as f32, group: i32);
+    auxiliary!(attack_slot_size, f32, slot as f32 + 2., slot: i32);
+    auxiliary!(attack_slot_group, u64, slot as u64, slot: i32);
+    auxiliary!(attack_reaction_effect, i32, slot + i32::from(alternate), slot: i32, alternate: bool);
+    auxiliary!(attack_reaction_fix, i32, slot + i32::from(alternate), slot: i32, alternate: bool);
+    auxiliary!(attack_reaction_add, i32, slot + i32::from(alternate), slot: i32, alternate: bool);
+    auxiliary!(attack_shield_stiff_mul, f32, 1.0);
+    auxiliary!(attack_power_mul_2nd, f32, 1.0);
+    auxiliary!(attack_power_mul_3rd, f32, 1.0);
+    auxiliary!(attack_power_mul_4th, f32, 1.0);
+    auxiliary!(attack_power_mul_5th, f32, 1.0);
+    auxiliary!(attack_reaction_mul_2nd, f32, 1.0);
+    auxiliary!(attack_reaction_mul_3rd, f32, 1.0);
+    auxiliary!(attack_reaction_mul_4th, f32, 1.0);
+    auxiliary!(attack_get_power_up, f32, 1.0);
+    auxiliary!(attack_get_power_up_attr, f32, 1.0);
+    auxiliary!(attack_get_attack_power_mul_pattern, f32, 1.0);
+    auxiliary!(attack_is_power_up_reaction, bool, false);
+    auxiliary!(attack_is_constraint_pos, bool, false);
+    auxiliary!(attack_indirect_team_no, u64, 0);
+    auxiliary!(shield_team, i32, 0);
+    auxiliary!(reflector_team, u64, 0);
+    auxiliary!(absorber_team, u64, 0);
+    auxiliary!(search_active, bool, part == 0, part: i32);
+    auxiliary!(contact_latched, bool, mask == 4, mask: i32);
     auxiliary!(input_buttons, i32, 1);
     auxiliary!(input_previous_buttons, i32, -1);
     auxiliary!(input_triggers, i32, 1);
@@ -227,6 +296,45 @@ mod native {
     auxiliary!(indirect_object_id, u64, 1);
     auxiliary!(previous_motion_frame, f32, 0.75);
     auxiliary!(motion_looped, bool, false);
+    auxiliary!(hit_stop_active, bool, false);
+    auxiliary!(special_stop, bool, false);
+    auxiliary!(item_stop, bool, false);
+    auxiliary!(other_stop, bool, false);
+    auxiliary!(fighter_slow, bool, false);
+    auxiliary!(fighter_slow_rate, f32, 0.75);
+    auxiliary!(fighter_slow_skip, bool, false);
+    auxiliary!(fighter_previous_slow_skip, bool, false);
+    auxiliary!(situation_changed, bool, false);
+    auxiliary!(motion_changing, bool, false);
+    auxiliary!(motion_blend, bool, false);
+    auxiliary!(motion_loop_flag, bool, false);
+    auxiliary!(motion_flip, bool, false);
+    auxiliary!(combo_count, u64, 1);
+    auxiliary!(combo_input_enabled, bool, false);
+    auxiliary!(catch_active, bool, false);
+    auxiliary!(absolute_hit, bool, false);
+    auxiliary!(status_power_multiplier, f32, 0.75);
+    auxiliary!(status_power_addition, f32, 0.75);
+    auxiliary!(damage_reaction_multiplier, f32, 0.75);
+    auxiliary!(attack_scale_multiplier, f32, 0.75);
+    auxiliary!(touch_flags, u64, 1);
+    auxiliary!(ground_correction, i32, 1);
+    auxiliary!(passable_check, bool, false);
+    auxiliary!(ground_attached, bool, false);
+    auxiliary!(cliff_attached, bool, false);
+    auxiliary!(unclamped_stick_x, f32, 0.75);
+    auxiliary!(unclamped_stick_y, f32, 0.75);
+    auxiliary!(aerial_stick_x, f32, 0.75);
+    auxiliary!(aerial_stick_y, f32, 0.75);
+    auxiliary!(flick_direction_x, i32, 1);
+    auxiliary!(flick_direction_y, i32, 1);
+    auxiliary!(sub_flick_x, i32, 1);
+    auxiliary!(sub_flick_y, i32, 1);
+    auxiliary!(mini_jump_button, bool, false);
+    auxiliary!(clatter_input, bool, false);
+    auxiliary!(clatter_stop, bool, false);
+    auxiliary!(damage_reaction, f32, slot as f32 + 3.0, slot: i32);
+    pub unsafe fn previous_position(o: *mut Object) -> Vector2 { Vector2 { x: (*o).id as f32 - 1., y: 0. } }
     auxiliary!(stamina_mode, bool, false);
     auxiliary!(touch_moment_flags, u64, 1);
     auxiliary!(cliff_id, u32, 1);
@@ -234,6 +342,15 @@ mod native {
     auxiliary!(floor_vanishing, bool, false);
     pub unsafe fn energy_enabled(_: *mut Object, _: i32) -> bool { false }
     pub unsafe fn energy_suspended(_: *mut Object, _: i32) -> bool { false }
+    pub unsafe fn holding_item(o: *mut Object, slot: i32) -> bool {
+        assert_eq!(slot, 0);
+        (*o).id == 1 && ITEM.get() != 0
+    }
+    auxiliary!(held_item_id, u64, ITEM.get() + slot as u64, slot: i32);
+    auxiliary!(held_item_kind, i32, 6 + slot, slot: i32);
+    auxiliary!(held_item_size, u64, 2 + slot as u64, slot: i32);
+    auxiliary!(held_item_trait, u64, 7 + slot as u64, slot: i32);
+    auxiliary!(held_item_hold_kind, u64, 3 + slot as u64, slot: i32);
     auxiliary!(attached_item_count, u64, 1);
     pub unsafe fn logged_attack_kind(_: u32) -> u64 { 1 }
     auxiliary!(normal_hit_frame, f32, motion_hash as f32 + alternate as u8 as f32,
@@ -351,6 +468,12 @@ mod game_reader {
                 && sample.stage_id.is_some_and(|id| super::native::stage_id() == id)
         }
     }
+    #[path = "../../../src/game_reader/volume_layout.rs"]
+    mod volume_layout;
+    #[path = "../../../src/game_reader/memory.rs"]
+    mod memory;
+    #[path = "../../../src/game_reader/native_volumes.rs"]
+    mod native_volumes;
     #[path = "../../../src/game_reader/objects.rs"]
     pub mod objects;
     #[path = "../../../src/game_reader/recording.rs"]
@@ -486,6 +609,8 @@ fn reset() {
     ATTACK_MODE.with(|mode| mode.set(0));
     STATUS_CHANGE_ON_DAMAGE_READ.with(|change| change.set(None));
     TRANSITIONING.with(|changing| changing.set(false));
+    SITUATION.set(0);
+    ITEM.set(0);
     game_reader::reader::invalidate();
     game_reader::objects::clear();
 }
@@ -572,7 +697,7 @@ fn battle_capture_records_opponent_damage_facts_without_policy_demand_and_reuses
             assert!(queries.iter().any(|q| q.object == id && q.query == 50 && q.value == 6));
             assert!(queries.iter().any(|q| q.object == id && q.query == 3));
             let buttons: Vec<_> = queries.iter().filter(|q| q.object == id && q.query == 42).collect();
-            assert_eq!(buttons.iter().map(|q| q.args[0]).collect::<Vec<_>>(), [0, 1, 2, 3, 5, 6, 7, 8, 9]);
+            assert_eq!(buttons.iter().map(|q| q.args[0]).collect::<Vec<_>>(), (0..18).collect::<Vec<u64>>());
             assert!(buttons.iter().all(|q| q.value_type == 1 && q.value == (q.args[0] != 0) as u64));
             for (query, value) in [(43, -0.5_f32), (44, 0.75_f32)] {
                 let q = queries.iter().find(|q| q.object == id && q.query == query).unwrap();
@@ -799,6 +924,17 @@ fn recorded_attacks_include_weapons_and_items_but_skip_a_changed_owner() {
             .map(|q| q.object).collect::<Vec<_>>();
         assert_eq!(sources(Query::WeaponLife), [0x10000002]);
         assert_eq!(sources(Query::WeaponFounder), [0x10000002]);
+        assert_eq!(sources(Query::WeaponActiveGlobalFrame), [0x10000002]);
+        assert_eq!(sources(Query::WeaponSwallowed), [0x10000002]);
+        // The fixture reports kind 6, Mii Swordfighter's Wave.
+        let floats: Vec<_> = queries.iter().filter(|q| q.query == Query::WeaponInstanceFloat as u16)
+            .map(|q| (q.object, q.args[0], q.args[1])).collect();
+        assert_eq!(floats, (3..=7).map(|key| (0x10000002, key, 6)).collect::<Vec<_>>());
+        assert!(sources(Query::WeaponInstanceFlag).is_empty());
+        assert_eq!(sources(Query::ItemLifeTime), [0x40000001]);
+        assert_eq!(sources(Query::ReflectionCount), [0x40000001, 0x10000002]);
+        assert_eq!(sources(Query::ReflectionObjectId), [0x40000001, 0x10000002]);
+        assert_eq!(sources(Query::AttackTargetCategory), [0x40000001, 0x10000002]);
         assert_eq!(sources(Query::AttackAttribute), [0x40000001, 0x10000002]);
         assert!(queries.iter().filter(|q| q.query == Query::AttackAttribute as u16)
             .all(|q| q.value == 0x123456789a));
@@ -1436,8 +1572,8 @@ fn native_readiness_is_copied_once_and_transitioning_state_cannot_authorize_inpu
     let _lease = game_reader::reader::SampleLease::install(Some(sample));
     READS.with(|reads| reads.borrow_mut().clear());
     for _ in 0..2 {
-        let object = unsafe { native::module_accessor(1) };
-        assert!(unsafe { game_reader::queries::readiness(object) }.stable());
+        let sample = game_reader::reader::current_fighter(1).unwrap();
+        assert!(sample.additional.readiness.stable());
     }
     READS.with(|reads| assert!(!reads.borrow().contains(&"status_changing")));
     TRANSITIONING.with(|changing| changing.set(true));
@@ -1616,10 +1752,17 @@ fn lifecycle_snapshots_keep_status_without_combat_reads_or_losing_opponents() {
         let fighter = read_fighter(1);
         assert_eq!(fighter.status, status);
         assert_eq!(fighter.situation, situation::UNAVAILABLE);
+        assert_eq!(fighter.stocks, None);
+        assert_eq!(fighter.additional.entry_id, Some(0));
+        assert!(!READS.with(|reads| reads.borrow().contains(&"stock_count")));
+        assert_eq!(fighter.transition(game_reader::sampling::FIRST_TERM), None);
         assert!(fighter.additional.shield.is_none());
         assert!(!READS.with(|reads| reads.borrow().contains(&"motion_frame")));
         let (sample, _) = unsafe { game_reader::reader::Reader::new().read(None) }.unwrap();
         assert_eq!(sample.fighters.iter().flatten().count(), 2);
+        let recorded = sample.fighters[0].unwrap();
+        assert_eq!(recorded.stocks, Some(1));
+        assert_eq!(recorded.additional.is_cpu, Some(false));
     }
 }
 
@@ -1771,8 +1914,22 @@ fn recording_only_disconnect_and_post_delivery_details() {
                 .map(|q| (q.args[0], q.args[1], q.value)).collect();
             assert_eq!(words, [(0x1e000000, 64, u64::MAX), (0x1e000040, 64, u64::MAX),
                 (0x1e000080, 39, (1 << 39) - 1)]);
-            assert_eq!(count(Query::EffectiveButtonOn), 9);
+            assert_eq!(count(Query::EffectiveButtonOn), 18);
+            for key in [Query::FighterSlowRate, Query::DamageReaction, Query::ComboCount,
+                Query::TouchFlags, Query::PreviousPositionX, Query::StatusChanging,
+                Query::HoldingItem, Query::UnclampedStickX, Query::LandingFrame] {
+                assert_eq!(count(key), 1);
+            }
+            assert_eq!(count(Query::DamageVectorStickX), usize::from(id == 2));
+            assert_eq!(count(Query::DamageAttackLockout), usize::from(id == 2));
+            assert_eq!(count(Query::AerialLandingEnabled), 0);
+            assert_eq!(count(Query::HeldItemId), 0);
             assert_eq!(count(Query::ShieldActive), 1);
+            assert_eq!(count(Query::DefenseTeam), 1);
+            assert_eq!(count(Query::ContactLatched), 7);
+            assert_eq!(count(Query::SearchActive), 0);
+            assert!(queries.iter().any(|q| q.object == id && q.query == Query::ContactLatched as u16
+                && q.args == [4, 0, 0, 0, 0] && q.value == 1));
             assert_eq!(count(Query::ReflectorActive), 0);
             assert_eq!(count(Query::AbsorberActive), 0);
             assert_eq!(count(Query::InputPreviousButtons), 1);
@@ -1884,7 +2041,8 @@ fn later_callbacks_reuse_only_a_verified_current_tick() {
         reader.tick = tick;
         READS.with(|r| r.borrow_mut().clear());
         let sample = unsafe { reader.read(index) };
-        let count = READS.with(|r| r.borrow().iter().filter(|&&name| name == "damage_percent").count());
+        // Damage is revalidated on a frozen pose. Surface collection only runs on a fresh read.
+        let count = READS.with(|r| r.borrow().iter().filter(|&&name| name == "ground_touch_position").count());
         (sample, count)
     };
     let (_, first) = read(Some(77), Some(0));
@@ -1892,6 +2050,12 @@ fn later_callbacks_reuse_only_a_verified_current_tick() {
     let (recorded, repeated) = read(Some(77), None);
     assert_eq!(repeated, 0);
     assert_eq!(recorded.unwrap().0.local, game_reader::recording::NO_LOCAL_FIGHTER);
+    INVALID_RESOURCES.set(true);
+    let (changed, refreshed) = read(Some(77), None);
+    assert_eq!(refreshed, 2);
+    assert!(changed.unwrap().0.fighters[0].unwrap().additional.shield.is_none());
+    INVALID_RESOURCES.set(false);
+    assert_eq!(read(Some(77), None).1, 2);
     WORLD.with(|world| world.borrow_mut()[0].stopped = true);
     let (changed, refreshed) = read(Some(77), Some(0));
     assert_eq!(refreshed, 2);
@@ -2017,4 +2181,120 @@ fn recorder_details_cover_larger_rosters_without_losing_base_fighters() {
         assert_eq!(sample.fighters.iter().flatten().count(), 5);
     }
     assert_eq!(visited, [1, 2, 3, 4, 5].repeat(3));
+}
+
+#[test]
+fn recording_situations_do_not_expand_assistance_admission() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    for situation in [3, 4, 6, 5, 7, 8, -1] {
+        SITUATION.set(situation);
+        let mut reader = game_reader::reader::Reader::new();
+        let (sample, _) = unsafe { reader.read(None) }.unwrap();
+        for fighter in sample.fighters.iter().flatten() {
+            assert_eq!(fighter.additional.native_situation, (3..=7).contains(&situation).then_some(situation));
+            assert_eq!(fighter.has_recording_pose(), matches!(situation, 3 | 4 | 6));
+            assert!(!fighter.has_combat_state());
+            assert_eq!(fighter.stocks, Some(fighter.id as u64));
+        }
+        assert!(unsafe { reader.read(Some(0)) }.is_none());
+    }
+}
+
+#[test]
+fn frozen_pose_rejects_damage_position_and_input_drift() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut fighter = read_fighter(2);
+    let valid = |f: &game_reader::sampling::FighterSample| unsafe { game_reader::reader::timing_matches(f) };
+    assert!(valid(&fighter));
+    fighter.damage += 1.;
+    assert!(!valid(&fighter));
+    fighter.damage -= 1.;
+    fighter.position[0] += 1.;
+    assert!(!valid(&fighter));
+    fighter.position[0] -= 1.;
+    fighter.additional.inputs.as_mut().unwrap().buttons ^= 1;
+    assert!(!valid(&fighter));
+    fighter.additional.inputs.as_mut().unwrap().buttons ^= 1;
+    fighter.additional.inputs.as_mut().unwrap().stick[1] = 0.;
+    assert!(!valid(&fighter));
+}
+
+#[test]
+fn status_slots_and_held_items_are_scoped_to_the_current_fighter() {
+    use game_reader::recording::Query;
+    use kirby_assist_core::fighters::native_states::status;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.set(true);
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    WORLD.with(|w| {
+        let mut actors = w.borrow_mut();
+        actors[0].status = status::ATTACK_AIR;
+        actors[1].status = status::GUARD_DAMAGE;
+    });
+    let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    WORLD.with(|w| w.borrow_mut().push(Box::new(native::Object {
+        id: 0x40000001, damage: 0., stopped: false, active: true, status: 1,
+    })));
+    for item in [0x40000001, 0x40000002, 0x10000001, u64::MAX] {
+        ITEM.set(item);
+        let _lease = game_reader::reader::SampleLease::install(Some(sample));
+        unsafe { game_reader::queries::capture_recording_details(&sample); }
+        game_reader::queries::observations(|queries, _, coverage| {
+            let value = |id, key: Query| queries.iter().find(|q| q.object == id && q.query == key as u16).map(|q| q.value);
+            assert_eq!(value(1, Query::AerialLandingEnabled), Some(1));
+            assert_eq!(value(2, Query::AerialLandingEnabled), None);
+            assert_eq!(value(1, Query::ShieldImpactObject), None);
+            assert_eq!(value(2, Query::ShieldImpactObject), Some(4));
+            assert_eq!(value(1, Query::HeldItemId), (item == 0x40000001).then_some(item));
+            assert_eq!(value(2, Query::HeldItemId), None);
+            assert_eq!(coverage.query_dropped, 0);
+        });
+    }
+}
+
+#[test]
+fn first_fighter_status_change_preserves_the_second_fighters_details() {
+    use game_reader::recording::Query;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.set(true);
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
+    WORLD.with(|w| w.borrow_mut()[0].status = kirby_assist_core::fighters::native_states::status::DEAD);
+    unsafe { game_reader::queries::capture_recording_details(&sample); }
+    game_reader::queries::observations(|queries, _, coverage| {
+        let observed = |id, key: Query| queries.iter().any(|q| q.object == id && q.query == key as u16);
+        assert!(!observed(1, Query::DamageReaction));
+        assert!(observed(2, Query::DamageReaction));
+        assert!(observed(2, Query::DamageVectorStickX));
+        assert!(coverage.unavailable_queries > 0);
+    });
+}
+
+#[test]
+fn changing_status_does_not_reinterpret_overlapping_work_slots() {
+    use game_reader::recording::Query;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.set(true);
+    TRANSITIONING.set(true);
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
+    unsafe { game_reader::queries::capture_recording_details(&sample); }
+    game_reader::queries::observations(|queries, _, _| {
+        let observed = |key: Query| queries.iter().any(|q| q.object == 2 && q.query == key as u16);
+        assert!(observed(Query::NextStatusKind));
+        assert!(observed(Query::ReservedLaunchX));
+        assert!(observed(Query::KirbyCopyKind));
+        assert!(!observed(Query::DamageVectorStickX));
+        assert!(!observed(Query::DiveReserved));
+    });
 }

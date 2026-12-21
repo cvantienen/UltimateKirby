@@ -6,7 +6,7 @@ use kirby_assist_core::policies::autopilot_guard::{self, Envelope, IncomingAsses
 use kirby_assist_core::policies::counter;
 use kirby_assist_core::shared::observations::battle_objects;
 use kirby_assist_core::shared::observations::gameplay::AirPhysics;
-use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds, GuardBubble, body_contact};
 use kirby_assist_core::shared::observations::trajectory::Motion;
 
 /// Rejects self, unsupported object categories, and inactive attack sources.
@@ -70,6 +70,7 @@ struct HitboxScan<'a> {
     situation: i32,
     envelope: Envelope,
     bounds: &'a mut Option<BodyBounds>,
+    shield: Option<GuardBubble>,
     nearby_warning: bool,
     air: [Option<AirPhysics>; 2],
     observed_active: &'a mut bool,
@@ -87,7 +88,7 @@ unsafe fn object_has_active_hitbox_threat(
     let warning = |requires_guard| IncomingAssessment::WarningOnly { source: None, requires_guard };
     use super::super::hitboxes::DamageSlot;
     while let Some(slot) =
-        attacks.next_damage(scan.reads, scan.situation, target_velocity)
+        attacks.next_damage(scan.reads, scan.situation, target_velocity, true)
     {
         *scan.observed_active = true;
         let hitbox = match slot {
@@ -108,27 +109,34 @@ unsafe fn object_has_active_hitbox_threat(
         if !scan.velocity.iter().all(|v| v.is_finite()) {
             return result.merge(warning(true));
         }
-        let mut envelope = scan.envelope;
+        let envelope = scan.envelope;
         let bounds = match scan
             .bounds
             .map(Ok)
             .unwrap_or_else(|| defender_bounds(scan.reads, scan.own, scan.position, envelope))
         {
-            Ok(bounds) => bounds,
-            Err(warning) => return result.merge(warning),
+            Ok(bounds) => {
+                *scan.bounds = Some(bounds);
+                Some(bounds)
+            }
+            Err(warning) => {
+                result = result.merge(warning);
+                if scan.shield.is_none() { return result; }
+                None
+            }
         };
-        *scan.bounds = Some(bounds);
-        [envelope.half_width, envelope.height, envelope.half_depth] = bounds.dimensions;
-        if let Some(contact) = autopilot_guard::active_hitbox_contact_with_air(
-            bounds.origin,
-            scan.velocity,
-            hitbox,
-            envelope,
-            scan.air,
-        ) {
+        // Check both shapes separately. A shrinking or tilted guard can expose
+        // a hurtbox, and a projectile can strike the bubble before the body.
+        let body_time = bounds.and_then(|target| body_contact(
+            hitbox, target.origin, scan.velocity, target.dimensions, envelope.forecast, scan.air,
+        ));
+        let shield_time = scan.shield.and_then(|shield| {
+            shield.contact(hitbox, scan.velocity, envelope.forecast, scan.air)
+        });
+        if let Some(time) = body_time.into_iter().chain(shield_time).reduce(f32::min) {
             result = result.merge(IncomingAssessment::ObservedGeometry {
                 source: None,
-                time: Some(contact.in_frames),
+                time: Some(time),
                 hit: true,
             });
         }
@@ -182,6 +190,8 @@ unsafe fn scan_incoming_fighter_attack(
     let velocity = if own_stopped { [0.; 2] } else { velocity };
     let player = Motion { position, velocity, air: own_air };
     let mut bounds = None;
+    let shield = kirby_assist_core::policies::out_of_shield::shielding(reads.status_kind(own))
+        .then(|| game::queries::guard_bubble(own)).flatten();
 
     let mut result = IncomingAssessment::Clear;
     // Preserve both roster order and the generation observed for each projectile.
@@ -251,6 +261,7 @@ unsafe fn scan_incoming_fighter_attack(
                     situation: own_situation,
                     envelope: active_envelope,
                     bounds: &mut bounds,
+                    shield,
                     observed_active: &mut observed_active,
                     air: [own_air, enemy_air],
                     nearby_warning: autopilot_guard::nearby_contact(player, attacker, active_envelope)
@@ -298,6 +309,7 @@ unsafe fn scan_incoming_fighter_attack(
         if inactive && !own_stopped && counter::melee_status(status) {
             if let Some(body) = bounds.or_else(|| defender_bounds(reads, own, position, envelope).ok()) {
                 bounds = Some(body);
+                let Some(position) = reads.target_position(enemy) else { continue; };
                 let strike = autopilot_guard::Strike {
                     kind,
                     status,
@@ -307,7 +319,7 @@ unsafe fn scan_incoming_fighter_attack(
                     facing: reads.facing(enemy),
                     scale: reads.scale(enemy),
                     z: game::pos_z(enemy),
-                    movement: Motion { position: reads.target_position(enemy), ..attacker },
+                    movement: Motion { position, ..attacker },
                 };
                 if let Some(time) = strike.contact(player, body, envelope.forecast) {
                     result = result.merge(IncomingAssessment::PredictedStrike { source: id, time });

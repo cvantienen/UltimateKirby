@@ -2,7 +2,8 @@
 //! there is no combined-file or compiled response fallback.
 //!
 //! Configuration comes only from `configs.toml`'s `[settings]` section.
-//! An absent section and omitted keys use `LiveConfig`'s Rust defaults. Missing
+//! Omitted keys use Rust defaults except for legacy, nonempty documents without
+//! a streaming setting, which keep idle-only saves. Missing
 //! recipe files leave an empty catalog, not a compiled ledge-response fallback.
 //! Fighter tuning and match-session controls are applied separately after load.
 //! The worker joins before hooks are installed; text parsing and file recovery

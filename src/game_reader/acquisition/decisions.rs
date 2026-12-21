@@ -280,6 +280,48 @@ pub(super) fn evaluate(
         snapshot.facts.combo_velocity_y,
         snapshot.facts.combat.trip_context,
     );
+    if state.delivery.trace.enabled() {
+        use kirby_assist_core::fighters::native_states::status;
+        let c = &snapshot.facts.combat.trip_context;
+        let d = &mut state.delivery.trace.training;
+        if matches!(c.status, status::ATTACK_LW3 | status::ATTACK_S3 | status::ATTACK_HI3) {
+            d.tilt = Some(match c.status {
+                status::ATTACK_LW3 => "Down tilt",
+                status::ATTACK_S3 => "Forward tilt",
+                _ => "Up tilt",
+            });
+            if c.frame < 1. {
+                d.trip = Some(if !c.kirby || c.status == status::ATTACK_HI3 { "Inactive" }
+                    else if !combo_enabled { "Combos off" } else { "No trip" });
+                d.trip_contact = None;
+                d.buffer_frame = None;
+                d.smash = None;
+            }
+            if c.kirby && c.smash_buffer_open && c.status != status::ATTACK_HI3 {
+                d.buffer_frame.get_or_insert(c.frame as u16);
+            }
+            if let Some(t) = c.targets.iter().flatten().find(|t| matches!(t.status, status::SLIP..=status::SLIP_WAIT)) {
+                if t.hit_confirmed || d.trip_contact.is_none() {
+                    d.trip_contact = Some(if !t.hit_confirmed { "No matching hit" }
+                        else if !t.grounded { "Target airborne" }
+                        else if !t.nearby(c.facing) { "Outside reach" }
+                        else { "Grounded hit" });
+                }
+                if state.combat.kirby.trip_followup.as_ref().is_some_and(|t| t.watching()) {
+                    d.trip = Some("Confirmed");
+                } else if d.trip != Some("Confirmed") && combo_enabled {
+                    d.trip = Some("Slip unconfirmed");
+                }
+            } else if c.targets.iter().flatten().any(|t| t.hit_confirmed) {
+                d.trip = Some("Hit without slip");
+            }
+        }
+        if state.combat.kirby.trip_output.requested != 0 {
+            d.smash = Some("Input requested");
+        } else if d.smash.is_some() && matches!(c.status, status::ATTACK_S4_START..=status::ATTACK_S4) {
+            d.smash = Some("Startup observed");
+        }
+    }
     if state.combat.kirby.fair_output.owned == 0 {
         state.delivery.action_owner.release(Owner::Fair);
     }

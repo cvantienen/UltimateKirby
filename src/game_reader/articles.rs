@@ -66,7 +66,7 @@ unsafe fn first(object: *mut native::Object, selector: i32) -> Option<u32> {
 }
 
 pub unsafe fn scan(sample: &MatchSample, mut visit: impl FnMut(Article)) {
-    'fighters: for f in sample.fighters.iter().flatten().filter(|f| f.has_combat_state()) {
+    'fighters: for f in sample.fighters.iter().flatten().filter(|f| f.has_recording_pose()) {
         let Some(object) = accessor(f.id) else {
             continue;
         };

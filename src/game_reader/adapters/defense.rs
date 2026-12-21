@@ -35,7 +35,7 @@ pub(super) mod counter {
     ) -> Option<f32> {
         let mut earliest: Option<f32> = None;
         let mut attacks = super::hitboxes::AttackScan::new(enemy);
-        while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity) {
+        while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity, false) {
             let super::hitboxes::DamageSlot::Hitbox(hitbox) = slot else { continue; };
             let bounds = reads.body(own, true).resolve(origin,
                 [config.half_width, config.height, config.half_depth])?;
@@ -291,7 +291,7 @@ pub(super) mod reflect {
         allowed: bool,
     ) -> Option<(Config, Context, Option<Threat>)> {
         let config = config.filter(|_| allowed && policy::supports(kind))?;
-        if !game::PROJECTILE_CAPABILITIES_AVAILABLE {
+        if !game::auto_reflect_available() {
             return None;
         }
         let sources = reads.projectile_sources();
@@ -447,6 +447,11 @@ pub(super) mod reflect {
         }
         // Missing geometry cannot invalidate a verified threat or prove safety.
         if scan_incomplete && best.is_none() {
+            return None;
+        }
+        // Do not send another Down+B while either native bucket volume
+        // is live, or when its state cannot be verified on this callback.
+        if best.is_some() && !game::queries::bucket_inactive(own) {
             return None;
         }
         // Projectile progress also advances bounded delivery/hold accounting when

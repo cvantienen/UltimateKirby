@@ -268,8 +268,11 @@ fn forecast_is_bounded_and_fighter_settings_round_trip_new_defaults_as_booleans(
     let output = persist::update_tuning("", 15, t).unwrap();
     assert!(output.contains("grab_dodge_lookahead = 3.5"));
     assert_eq!(Catalog::parse(&output).unwrap().tuning[&15], t);
-    assert!(t.grab_dodge_default(false));
-    assert!(!t.oos_default());
+    use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
+    let mut menu = MenuSelection::default();
+    menu.tuning = t;
+    assert_eq!(menu.tuning_toggle(MenuRow::GrabDodge), Some(true));
+    assert_eq!(menu.tuning_toggle(MenuRow::OutOfShield), Some(false));
     assert_eq!(t.dodge_lookahead(), 3.5);
 }
 

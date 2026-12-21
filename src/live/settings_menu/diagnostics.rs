@@ -122,15 +122,25 @@ fn assist_name(owner: Option<kirby_assist_core::shared::controller::action_owner
     }
 }
 
+fn assist_names(mask: u16) -> String {
+    use kirby_assist_core::shared::controller::action_owner::Owner::*;
+    let owners = [Safety, GrabDodge, OptionRead, Trip, Fair, Trump, Ledge, RollRead,
+        Defense, Turbo, Posture, OutOfShield, Reflect, Counter, Spacing];
+    if mask == 0 { return "None".into(); }
+    owners.into_iter().filter(|&o| mask & (1 << o as u8) != 0)
+        .map(|o| assist_name(Some(o))).collect::<Vec<_>>().join(", ")
+}
+
 fn build_report(section: usize) -> LogReport {
     use crate::game_reader::recording::EndReason;
-    let assist = section == 4;
+    let assist = matches!(section, 4 | 5);
     let report = assist.then(crate::live::assist_report).flatten();
     let status = crate::game_reader::recording_status();
     let (headline, tint): (String, fn() -> ImVec4_c) = if assist {
         match report {
             None => ("Reading assist status".to_owned(), palette::muted),
-            Some(report) if !report.enabled && report.latency.samples == 0 => ("Decision tracing inactive".to_owned(), palette::muted),
+            Some(report) if !report.enabled => ("Decision tracing inactive".to_owned(), palette::muted),
+            Some(_) if section == 5 => ("Training diagnostics".to_owned(), palette::action),
             Some(report) if report.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted),
             Some(_) => ("Assist decisions".to_owned(), palette::action),
         }
@@ -170,6 +180,35 @@ fn build_report(section: usize) -> LogReport {
         }
     };
     let note = match section {
+        5 => {
+            if let Some(r) = report.filter(|r| r.enabled) {
+                add(c"Controller", r.binding_status.unwrap_or("Unknown").into(), false);
+                add(c"Active assist", assist_name(r.active_owner).into(), false);
+                let d = r.training;
+                if let Some(event) = d.conflict {
+                    add(c"Last conflict", format!("Poll {}", event.input_tick), false);
+                    add(c"Selected", assist_name(event.owner).into(), false);
+                    add(c"Blocked by rules", assist_names(event.blocked), event.blocked != 0);
+                    add(c"Lost priority", assist_names(event.priority_lost()), false);
+                    if let Some(reason) = event.rejection {
+                        add(c"Reason", format!("{reason:?}"), true);
+                    }
+                } else {
+                    add(c"Last conflict", "None observed".into(), false);
+                }
+                add(c"Turn assist", d.turn.unwrap_or("No request").into(), false);
+                add(c"Last native tilt", d.tilt.unwrap_or("None observed").into(), false);
+                add(c"Kirby trip", d.trip.unwrap_or("No tilt").into(), false);
+                if let Some(contact) = d.trip_contact {
+                    add(c"Slip evidence", contact.into(), false);
+                }
+                if let Some(frame) = d.buffer_frame {
+                    add(c"Smash buffer", format!("Frame {frame}"), false);
+                }
+                add(c"Forward smash", d.smash.unwrap_or("None observed").into(), false);
+            }
+            c"Requests can precede startup"
+        }
         4 => {
             if let Some(report) = report {
                 let time = report.latency;
@@ -189,6 +228,9 @@ fn build_report(section: usize) -> LogReport {
                     add(c"Tick / target", format!("{} / {}", last.input_tick,
                         last.target.map_or_else(|| "-".into(), |id| id.to_string())), false);
                     add(c"Proposed / blocked", format!("{:04X} / {:04X}", last.proposed, last.blocked), false);
+                    if last.priority_lost() != 0 {
+                        add(c"Lost priority", format!("{:04X}", last.priority_lost()), false);
+                    }
                     add(c"Requested", button_names(last.requested, false), false);
                     if matches!(last.phase, kirby_assist_core::shared::reliability::ActionPhase::Selected
                         | kirby_assist_core::shared::reliability::ActionPhase::Submitted) {
@@ -266,20 +308,19 @@ fn build_report(section: usize) -> LogReport {
                 let stage = quality.stage.map_or_else(|| "Unknown".into(), |id| id.to_string());
                 let mib = |bytes: usize| format!("{:.2} MiB", bytes as f64 / 1_048_576.0);
                 let percent = quality.used_bytes.saturating_mul(100).checked_div(quality.capacity).unwrap_or(0);
-                add(c"Match", quality.generation.to_string(), false);
+                add(c"Match / part", format!("{} / {}", quality.generation, quality.chunk_index.saturating_add(1)), false);
                 add(c"Stage ID", stage, false);
                 add(c"Captured time", format!("{}m {:02}s", seconds / 60, seconds % 60), false);
-                add(c"RAM used", mib(quality.used_bytes), false);
-                add(c"RAM limit", mib(quality.capacity), false);
+                add(c"Part size", mib(quality.used_bytes), false);
+                add(c"Part limit", mib(quality.capacity), false);
                 add(c"Buffer used", format!("{percent}%"), percent >= 90);
             }
             c""
         }
         _ => {
-            let records = status.quality.map_or(status.records, |q| q.metrics.records);
-            add(c"Saved matches", status.saved.to_string(), false);
+            add(c"Saved files", status.saved.to_string(), false);
             add(c"Failed saves", status.failed.to_string(), status.failed > 0);
-            add(c"Retained observations", records.to_string(), false);
+            add(c"Retained observations", status.records.to_string(), false);
             add(c"Samples observed", status.samples.to_string(), false);
             add(c"Skipped captures", status.skipped.to_string(), status.skipped > 0);
             c"SD: /ultimate/kirby_assist/battle_logs/"

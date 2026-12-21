@@ -26,12 +26,13 @@ mod game_reader {
         data.read()
     }
     pub use super::abi::{AttackGeometry, Vector3};
-    // Synthetic fixture capabilities are known; production ABI tails remain unknown.
-    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = true;
-    pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
-        (data.reflectable <= 1 && data.absorbable <= 1)
-            .then_some((data.reflectable != 0, data.absorbable != 0))
+    pub use super::abi::attack_capabilities;
+    pub mod queries {
+        pub unsafe fn bucket_inactive(object: *mut super::Object) -> bool {
+            (*object).bucket_inactive
+        }
     }
+    pub fn auto_reflect_available() -> bool { true }
     use super::*;
     #[repr(C)]
     pub struct Object {
@@ -45,6 +46,7 @@ mod game_reader {
         pub linked: bool,
         pub ready: bool,
         pub gauge: f32,
+        pub bucket_inactive: bool,
         pub facing: f32,
         pub position: [f32; 3],
         pub velocity: [f32; 2],
@@ -67,6 +69,10 @@ mod game_reader {
             geometry.situation = kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK
                 | kirby_assist_core::fighters::native_states::situation::ATTACK_AIR_MASK;
             geometry.reflectable = 1;
+            geometry.target_category = 0x1f;
+            geometry.target_part = 0x1f;
+            geometry.shield = 1;
+            geometry.properties_known = 1;
             Self {
                 header: 0,
                 id,
@@ -78,6 +84,7 @@ mod game_reader {
                 linked: false,
                 ready: true,
                 gauge: 0.,
+                bucket_inactive: true,
                 facing: 1.,
                 position: [0.; 3],
                 velocity: [0.; 2],
@@ -348,7 +355,6 @@ fn counter_enemy(edit: impl FnOnce(&mut game_reader::Object)) {
     enemy.frame = 6.;
     enemy.position[0] = 12.;
     enemy.velocity[0] = -1.;
-    enemy.geometry.direct = 1;
     enemy.geometry.power = 10.;
     edit(&mut enemy);
     OBJECTS.with(|v| v.borrow_mut().push(enemy));
@@ -539,12 +545,53 @@ fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_pe
     }
 }
 #[test]
+fn guard_and_counter_respect_target_masks_shield_flag_and_fixed_radius() {
+    use hitboxes::{AttackScan, DamageSlot};
+    use kirby_assist_core::fighters::native_states::situation::GROUND;
+    let mut source = game_reader::Object::new(2);
+    source.scale = 2.;
+    source.geometry.power = 5.;
+    let scan = |source: &mut game_reader::Object, guard| unsafe {
+        AttackScan::new(source).next_damage(&frame::FrameReads, GROUND, [0.; 2], guard).unwrap()
+    };
+    assert!(matches!(scan(&mut source, true), DamageSlot::Hitbox(h) if h.radius == 2.));
+    source.geometry.no_scale = 1;
+    source.geometry.shield = 0;
+    assert!(matches!(scan(&mut source, true), DamageSlot::Miss));
+    assert!(matches!(scan(&mut source, false), DamageSlot::Hitbox(h) if h.radius == 1.));
+    source.geometry.catch_only = 1;
+    assert!(matches!(scan(&mut source, false), DamageSlot::Miss));
+    source.geometry.catch_only = 0;
+    source.geometry.target_part = 0;
+    assert!(matches!(scan(&mut source, false), DamageSlot::Miss));
+    source.geometry.target_part = 0x80;
+    assert!(matches!(scan(&mut source, false), DamageSlot::Unknown));
+    source.geometry.target_part = 31;
+    source.geometry.properties_known = 0;
+    assert!(matches!(scan(&mut source, false), DamageSlot::Unknown));
+    assert!(abi::attack_capabilities(&source.geometry).is_none());
+}
+
+#[test]
+fn active_or_unverified_bucket_prevents_a_second_special() {
+    let mut own = reset();
+    projectile(|p| p.geometry.absorbable = 1);
+    for inactive in [true, false] {
+        own.bucket_inactive = inactive;
+        let observation = unsafe {
+            reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()), None, true)
+        };
+        assert_eq!(observation.and_then(|(_, _, threat)| threat).is_some(), inactive);
+    }
+}
+
+#[test]
 fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
     use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::shared::native_input::MAPPER_B;
-    for direct in [0, 1, 255] {
+    for reflectable in [0, 1, 255] {
         for (height, mask, expected) in [(0., situation::ATTACK_GROUND_MASK, true),
             (40., situation::ATTACK_GROUND_MASK, false), (0., situation::ATTACK_AIR_MASK, false)] {
             let mut own = reset();
@@ -555,14 +602,14 @@ fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
                 e.position = [4., height, 0.];
                 e.velocity = [0.; 2];
                 e.geometry.situation = mask;
-                e.geometry.direct = direct;
+                e.geometry.reflectable = reflectable;
             });
             let (config, context, threat) = unsafe { counter::observe(
                 &frame::FrameReads, &mut *own, 1,
                 kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true,
             ) }.unwrap();
             let out = Counter::new().sample(true, Some(config), context, threat);
-            assert_eq!(out.requested == MAPPER_B, expected, "direct={direct}, height={height}, mask={mask}");
+            assert_eq!(out.requested == MAPPER_B, expected, "reflectable={reflectable}, height={height}, mask={mask}");
         }
     }
 }
@@ -970,7 +1017,7 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
     for rejected in 0..8 {
         let mut own = reset();
         projectile(|p| match rejected {
-            0 => p.geometry.direct = 1,
+            0 => p.geometry.target_category = 0x1e,
             1 => p.geometry.reflectable = 0,
             2 => p.team = 1,
             3 => {
@@ -992,9 +1039,7 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
                 true,
             )
         };
-        if rejected == 0 {
-            assert!(observation.unwrap().2.is_some(), "unverified direct byte must not reject known fixture capabilities");
-        } else if rejected == 6 {
+        if rejected == 6 {
             assert!(observation.is_none(), "invalid geometry is not proof of safety");
         } else {
             assert!(observation.unwrap().2.is_none(), "rejected source {rejected}");

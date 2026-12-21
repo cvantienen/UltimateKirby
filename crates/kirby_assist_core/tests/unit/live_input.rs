@@ -76,6 +76,22 @@ fn battle_logger_defaults_and_explicit_settings_are_parsed() {
 }
 
 #[test]
+fn streaming_survives_menu_save_without_upgrading_existing_documents() {
+    use crate::config::document::{parse_for_startup, with_appearance};
+    for (source, streaming) in [
+        ("", true),
+        ("[settings]\nbattle_log_enabled = true", false),
+        ("[settings]\nbattle_log_stream_enabled = false", false),
+        (include_str!("../../../../deployment/ultimate/kirby_assist/configs.toml"), true),
+    ] {
+        let saved = with_appearance(source, Default::default()).unwrap();
+        for text in [source, saved.as_str()] {
+            assert_eq!(parse_for_startup(text).unwrap().0.battle_log_stream_enabled, streaming);
+        }
+    }
+}
+
+#[test]
 fn battle_logger_rejects_invalid_settings_even_when_disabled() {
     for value in ["0", "25", "-1", "1.5", "NaN", "4294967296"] {
         assert!(LiveConfig::parse(&format!(

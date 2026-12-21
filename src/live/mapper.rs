@@ -183,6 +183,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     };
     let gate = poll_gate(state, frame);
     if !gate.fresh || !gate.manual_scope {
+        state.combat.tilt_turn = Default::default();
         state.delivery.trace.skip(if gate.manual_scope { Rejection::Stale } else { Rejection::Interrupted });
         state.delivery.manual_overlay = None;
         return;
@@ -200,6 +201,21 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     });
     let samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples);
+    if state.delivery.trace.enabled() && samples.posture.manual_tilt
+        && samples.posture.output.owned != 0 && samples.posture.output.stick.is_some()
+    {
+        let output = samples.posture.output;
+        if arbitration.winner != Some(Owner::Posture) {
+            state.delivery.trace.training.turn = Some("Blocked by another assist");
+        } else if output.requested != 0 {
+            state.delivery.trace.training.turn = Some("Attack requested");
+        } else {
+            state.delivery.trace.training.turn = Some("Waiting for facing");
+        }
+    }
+    if samples.posture.manual_tilt && arbitration.winner != Some(Owner::Posture) {
+        state.combat.tilt_turn = Default::default();
+    }
     if let Some(snapshot) = prep.snapshot.filter(|_| state.delivery.trace.enabled()) {
         let record = DecisionRecord {
             snapshot, input_tick: state.delivery.raw_tick, owner: arbitration.winner,

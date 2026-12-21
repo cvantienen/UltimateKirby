@@ -227,11 +227,46 @@ fn recording_queries() {
         section_writer(&mut generated, name, payload, layout);
         writeln!(generated, "pub const {name}: Section = Section {{ id: {id}, payload: {payload}, limit: {limit} }};").unwrap();
     }
+    // Named skyline-smash d2ca90d weapon selectors only. Instance columns
+    // follow common work. Status columns start at their typed status bases.
+    // Dashes skip holes. A reused status work ID requires an exact status.
+    let weapons = table(
+        "../../tools/workbench_app/recording_weapon_fields.tsv",
+        "kind\tweapon\tstatus\tfloats\tints\tflags",
+    );
+    generated.push_str("pub fn weapon_work_ids(kind: i32, status: Option<i32>) -> &'static [i32] { match (kind, status) {\n");
+    let mut seen = BTreeSet::new();
+    for row in weapons.lines().skip(1) {
+        let [kind, _, scope, floats, ints, flags] = fields(row);
+        let kind = kind.parse::<i32>().expect("weapon kind");
+        let (pattern, bases) = if scope == "instance" {
+            assert!(seen.insert((kind, None)));
+            (String::from("None"), [3, 0x1000000a, 0x20000006])
+        } else {
+            let mut states = Vec::new();
+            for state in scope.split(',') {
+                let value = state.parse::<i32>().expect("weapon status");
+                assert!(value >= 0 && seen.insert((kind, Some(value))));
+                states.push(value.to_string());
+            }
+            (format!("Some({})", states.join(" | ")), [0x1000000, 0x11000000, 0x21000000])
+        };
+        let mut ids = Vec::new();
+        for (base, names) in bases.into_iter().zip([floats, ints, flags]) {
+            for (index, name) in names.split(',').enumerate() {
+                assert!(index < 128 && !name.is_empty());
+                if name != "-" {
+                    ids.push(base + index as i32);
+                }
+            }
+        }
+        writeln!(generated, "({kind}, {pattern}) => &{ids:?},").unwrap();
+    }
+    generated.push_str("_ => &[], } }\n");
     write_generated("recording_schema.rs", generated);
 }
 
-// The table describes only the fixed prefix. Controller reports append optional
-// timestamps and axes, so their writer also accepts the exact extra byte count.
+// Controller states and compact query arguments follow their fixed prefixes.
 fn section_writer(out: &mut String, name: &str, payload: usize, layout: &str) {
     let function = name.to_ascii_lowercase();
     let mut bytes = 0;
@@ -259,6 +294,8 @@ fn section_writer(out: &mut String, name: &str, payload: usize, layout: &str) {
         }
     }
     assert_eq!(bytes, payload, "wrong fixed length for {name}");
-    let (extra, length) = if name == "CONTROLLER" { (", extra: usize", "extra") } else { ("", "0") };
+    let (extra, length) = if matches!(name, "CONTROLLER" | "COMPACT_QUERY") {
+        (", extra: usize", "extra")
+    } else { ("", "0") };
     writeln!(out, "{extra}) {{ {name}.write_header(out, {length});\n{body}}}").unwrap();
 }

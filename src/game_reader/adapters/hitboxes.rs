@@ -65,14 +65,16 @@ impl AttackScan {
         reads: &super::frame::FrameReads,
         situation: i32,
         velocity: [f32; 2],
+        guarding: bool,
     ) -> Option<DamageSlot> {
         let ActiveAttack::Copied(data) = self.next()? else {
             return Some(DamageSlot::Unknown);
         };
         let Some(mask) = situation_mask(situation) else { return Some(DamageSlot::Unknown); };
+        let Some(targets) = data.targets_fighter() else { return Some(DamageSlot::Unknown); };
         Some(if !data.power.is_finite() {
             DamageSlot::Unknown
-        } else if data.power <= 0. || data.situation & mask == 0 {
+        } else if !targets || guarding && data.shield == 0 || data.power <= 0. || data.situation & mask == 0 {
             DamageSlot::Miss
         } else {
             self.geometry(reads, data, velocity).map_or(DamageSlot::Unknown, DamageSlot::Hitbox)
@@ -130,7 +132,7 @@ pub(super) unsafe fn world_geometry(
         start,
         end,
         unscaled_radius: data.size,
-        scale,
+        scale: if data.properties_known == 1 && data.no_scale == 1 { 1. } else { scale },
         velocity,
     }.derived_hitbox()
 }

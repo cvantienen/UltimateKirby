@@ -261,10 +261,10 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
             Builtin::LModeSwap.choice_id()
         );
         selection.choices[slot as usize] = spacing;
-        assert_eq!(selection.cycle_choice(&presets, slot, true), spacing + 1);
+        assert_eq!(selection.cycle_choice(&presets, slot, true), base);
         selection.quick_menu = true;
         let (position, count) = selection.choice_position(&presets, slot);
-        assert_eq!(position + 2, count);
+        assert_eq!(position + 1, count);
         selection.quick_menu = false;
     }
     let saved = persist::update(
@@ -310,6 +310,7 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
 #[test]
 fn idle_counter_and_spacing_holds_coexist_when_binding_starts_are_blocked() {
     let (mut selection, presets) = spacing_selection();
+    selection.y_fighter_kind = crate::fighters::fighter_kinds::LUCINA;
     selection.choices[PresetSlot::X as usize] = presets.list(PresetSlot::X).options.len()
         + Builtin::Counter.visible_template_offset().unwrap();
     selection.block_binding_starts(true);

@@ -2,13 +2,13 @@
 //! accepted capture. Traversal uses verified selectors; storage remains bounded.
 //! Recorded group-zero hurtboxes and grab slots are bounded native capsules.
 //! Active grab geometry is separate from allocated/inactive slot metadata.
-//! Shield/reflector/absorber group metadata and search counts are raw scalars;
-//! they neither enumerate active volumes nor establish valid indexed selectors.
+//! Named defensive parts, guard joint transforms and ground shapes are
+//! sampled separately from direct attack, grab and hurtbox volumes.
 use super::{
     admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask, cancel_enabled,
     cancel_frame, capture_admitted, clatter_time, cliff_position, collecting_recording,
-    copied_attack_geometry, effective_button_on, effective_command_flags, effective_stick_x,
-    effective_stick_y, is_flag, joint_position, kinetic_type, motion_end_frame, native, normal_hit_frame,
+    copied_attack_geometry, effective_button_on, effective_command_flags,
+    is_flag, joint_position, kinetic_type, motion_end_frame, native, normal_hit_frame,
     observe_query, param_float, passable_ground, pos_z, ray_check, reader, scale,
     unavailable_observation, work_float, work_int, DetailCheckpoint, Key, Query, OBSERVATIONS,
 };
@@ -23,13 +23,13 @@ use std::time::Instant;
 
 /// Enriches a recorder-owned observation with checked native reads.
 pub(crate) unsafe fn capture_recording_details(
-    battle_sample: &MatchSample,
+    sample: &MatchSample,
     #[cfg(not(test))] items: Result<&[u32], crate::game_reader::items::ReadError>,
 ) {
     if !collecting_recording() {
         return;
     }
-    if battle_sample.roster(Instant::now()).is_none() || !battle_capture::current(battle_sample) {
+    if sample.roster(Instant::now()).is_none() || !battle_capture::current(sample) {
         unavailable_observation();
         return;
     }
@@ -37,32 +37,34 @@ pub(crate) unsafe fn capture_recording_details(
     // tracked objects remained active. This describes scope, not completeness.
     OBSERVATIONS.with(|o| o.borrow_mut().coverage.scope |= 4);
     let checkpoint = DetailCheckpoint::begin();
-    if !checkpoint.finish(capture_battle_context(battle_sample, #[cfg(not(test))] items)) {
+    if !checkpoint.finish(capture_battle_context(sample, #[cfg(not(test))] items)) {
         return;
     }
 
-    let Some(sample) = reader::current().filter(|_| reader::complete()) else {
-        // The scene can be valid during a transition where every roster
-        // member only has identity data.
-        return;
-    };
-    if !capture_admitted(&sample, None, None, None) {
-        unavailable_observation();
+    // Entry resources belong to the base observation. They also survive
+    // simultaneous KOs, when there is no live fighter to anchor module reads.
+    for fighter in sample.fighters.iter().flatten() {
+        record_resources(fighter, sample.update);
+    }
+    if !super::recording_lease_matches(sample) {
+        if sample.fighters.iter().flatten().any(FighterSample::has_recording_pose) {
+            unavailable_observation();
+        }
         return;
     }
 
-    let live = sample.fighters.iter().flatten().filter(|fighter| fighter.has_combat_state());
+    let live = sample.fighters.iter().flatten().filter(|fighter| fighter.has_recording_pose());
 
     for fighter in live {
-        if !capture_admitted(&sample, None, Some(fighter), None) {
+        if !capture_admitted(sample, None, Some(fighter), None) {
             unavailable_observation();
-            if !reader::complete() || !battle_capture::current(battle_sample) { return; }
+            if !reader::complete() || !battle_capture::current(sample) { return; }
             continue;
         }
         let object = native::module_accessor(fighter.id);
         if admitted_object(object) != Some(fighter.id) || native::fighter_kind(fighter.id) != fighter.kind {
             unavailable_observation();
-            if !reader::complete() || !battle_capture::current(battle_sample) { return; }
+            if !reader::complete() || !battle_capture::current(sample) { return; }
             continue;
         }
         let checkpoint = DetailCheckpoint::begin();
@@ -79,10 +81,8 @@ pub(crate) unsafe fn capture_recording_details(
             }
         }
         capture_extended(object, fighter, sample.update);
-        effective_stick_x(object);
-        effective_stick_y(object);
         // Game-consumed controls, independent of local controller delivery.
-        for button in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
+        for button in 0..crate::game_reader::sampling::BUTTON_COUNT {
             effective_button_on(object, button);
         }
         // Categories 1–4 use zero-based selectors. The enclosing mapper or
@@ -90,42 +90,50 @@ pub(crate) unsafe fn capture_recording_details(
         for category in 0..4 {
             effective_command_flags(object, category);
         }
-        super::readiness(object);
-        super::attack_part_size(object);
-        capture_defense(object, fighter, sample.update);
-        super::search_active_part_count(object);
-        if let Some((current, maximum)) = fighter.additional.hit_points {
-            for (query, value) in [(Query::FighterHitPoint, current), (Query::FighterHitPointMax, maximum)] {
-                observe_query(
-                    Key { id: fighter.id, query, args: [0; 5] },
-                    u64::from(value.to_bits()),
-                    sample.update,
-                );
+        let ready = fighter.additional.readiness;
+        let record = |query, value| observe_query(Key { id: fighter.id, query, args: [0; 5] }, value, sample.update);
+        if let Some(changing) = ready.status_changing {
+            record(Query::StatusChanging, u64::from(changing));
+            if changing {
+                if let Some(next) = ready.next_status {
+                    record(Query::NextStatusKind, next as u64);
+                } else {
+                    unavailable_observation();
+                }
             }
+        }
+        if let Some(previous) = ready.previous_situation {
+            record(Query::PreviousSituationKind, previous as u64);
         } else {
             unavailable_observation();
         }
-        if let Some(is_cpu) = fighter.additional.is_cpu {
-            let key = Key { id: fighter.id, query: Query::FighterIsCpu, args: [0; 5] };
-            observe_query(key, u64::from(is_cpu), sample.update);
-        } else {
-            unavailable_observation();
+        if let Some(ended) = ready.motion_ended {
+            record(Query::MotionEnded, u64::from(ended));
         }
+        super::attack_part_size(object);
+        super::volumes::defense(object, fighter.id, sample.update);
+        super::volumes::environment(object, fighter.id, sample.update);
         capture_movement_details(object, fighter);
         // Status-scoped work IDs can be reused immediately after a transition.
-        if !capture_admitted(&sample, None, Some(fighter), Some(object)) {
+        if !capture_admitted(sample, None, Some(fighter), Some(object)) {
             checkpoint.finish(false);
-            if !reader::complete() || !battle_capture::current(battle_sample) { return; }
+            if !reader::complete() || !battle_capture::current(sample) { return; }
             continue;
         }
         capture_status_details(object, fighter, sample.update);
         super::hit_status(object, 0);
+        // The portable harness has no live capsule readers. Live capture
+        // emits indexed fields only from checked snapshots in collisions.rs.
+        #[cfg(test)]
         super::record_unavailable_indexed_collision_details(fighter.id, sample.update);
-        capture_attack_details(&sample, object, fighter);
+        if fighter.additional.battle.is_some_and(|battle| battle.active_attacks != 0) {
+            attack_modifiers(object, fighter.id, sample.update);
+        }
+        capture_attack_details(sample, object, fighter);
 
-        let valid = capture_admitted(&sample, None, Some(fighter), Some(object))
+        let valid = capture_admitted(sample, None, Some(fighter), Some(object))
             && reader::timing_matches(fighter);
-        if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(battle_sample)) {
+        if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(sample)) {
             return;
         }
     }
@@ -194,6 +202,10 @@ unsafe fn capture_battle_context(
                 unavailable_observation();
             }
         }
+        record(Query::TimeLimitEnabled, u64::from(native::time_limit_enabled()));
+        record(Query::FlatStage, u64::from(native::flat_stage()));
+        record(Query::StageCanDeadBack, u64::from(native::stage_can_dead_back()));
+        record(Query::StageCanDeadFront, u64::from(native::stage_can_dead_front()));
         record(Query::StageGimmick, u64::from(context.stage_gimmick));
         if !battle_capture::current(sample) {
             return false;
@@ -262,6 +274,7 @@ unsafe fn capture_movement_details(object: *mut native::Object, fighter: &Fighte
         motion_end_frame(object);
         cancel_enabled(object);
         passable_ground(object);
+        attack_infliction_now(object, native::COLLISION_KIND_MASK_HIT);
     }
     match fighter.situation {
         situation::GROUND => {
@@ -286,36 +299,67 @@ unsafe fn capture_movement_details(object: *mut native::Object, fighter: &Fighte
     }
 }
 
-/// Only named zero/zero pairs in lua_const: normal guard, common just-shield
-/// reflector and the four fighters with group-zero absorbers. Counts do not establish
-/// valid selectors for other groups or give the world-space collision shape.
-unsafe fn capture_defense(object: *mut native::Object, fighter: &FighterSample, update: u64) {
-    use kirby_assist_core::fighters::fighter_kinds::{LUCAS, MII_GUNNER, MR_GAME_AND_WATCH, NESS};
+fn record_resources(fighter: &FighterSample, update: u64) {
     let id = fighter.id;
     let record = |query, value| observe_query(Key { id, query, args: [0; 5] }, value, update);
-    let present = |n: u64| n != 0 && n != u64::MAX;
-    if present(super::shield_group_count(object)) {
-        let count = native::shield_parts(object, 0);
-        record(Query::ShieldParts, count);
-        if present(count) {
-            record(Query::ShieldActive, native::shield_active(object, 0, 0) as u64);
+    let float = |query, value: f32| record(query, u64::from(value.to_bits()));
+    if fighter.additional.battle.is_none() {
+        if let Some(entry) = fighter.additional.entry_id {
+            record(Query::FighterEntryId, entry as u64);
+        } else {
+            unavailable_observation();
         }
     }
-    if present(super::reflector_group_count(object)) {
-        let count = native::reflector_parts(object, 0);
-        record(Query::ReflectorParts, count);
-        if present(count) {
-            record(Query::ReflectorActive, native::reflector_active(object, 0, 0) as u64);
+    if !fighter.has_recording_pose() {
+        if let Some(situation) = fighter.additional.native_situation {
+            record(Query::SituationKind, situation as u64);
         }
     }
-    if present(super::absorber_group_count(object))
-        && matches!(fighter.kind, MR_GAME_AND_WATCH | NESS | LUCAS | MII_GUNNER) {
-        let count = native::absorber_parts(object, 0);
-        record(Query::AbsorberParts, count);
-        if present(count) {
-            record(Query::AbsorberActive, native::absorber_active(object, 0, 0) as u64);
-        }
+    if let Some((current, maximum)) = fighter.additional.hit_points {
+        float(Query::FighterHitPoint, current);
+        float(Query::FighterHitPointMax, maximum);
     }
+    if let Some(cpu) = fighter.additional.is_cpu {
+        record(Query::FighterIsCpu, u64::from(cpu));
+    } else {
+        unavailable_observation();
+    }
+    if let Some(info) = fighter.additional.info {
+        record(Query::FighterColor, info.color);
+        float(Query::FighterGravity, info.gravity);
+        record(Query::LastDeathSuicide, info.last_death_suicide as u64);
+        record(Query::OnRebirth, info.on_rebirth as u64);
+        record(Query::EquippedReflector, info.reflector as u64);
+        record(Query::EquippedBackshield, info.backshield as u64);
+    }
+}
+
+/// Only the primary hand slot is established. A count of attached items
+/// cannot be used to infer additional hand slots.
+unsafe fn capture_held_item(object: *mut native::Object, id: u32, update: u64) {
+    let record = |query, value| observe_query(Key { id, query, args: [0; 5] }, value, update);
+    let held = native::holding_item(object, 0);
+    record(Query::HoldingItem, u64::from(held));
+    if !held { return; }
+    let item = native::held_item_id(object, 0);
+    if item >> 28 != 4 || !native::is_active(item as u32) {
+        unavailable_observation();
+        return;
+    }
+    let kind = native::held_item_kind(object, 0);
+    let traits = native::held_item_trait(object, 0);
+    let size = native::held_item_size(object, 0);
+    let hold = native::held_item_hold_kind(object, 0);
+    if kind < 0 || !native::is_active(item as u32) || native::fighter_kind(item as u32) != kind
+        || !native::holding_item(object, 0) || native::held_item_id(object, 0) != item {
+        unavailable_observation();
+        return;
+    }
+    record(Query::HeldItemId, item);
+    record(Query::HeldItemKind, kind as u64);
+    record(Query::HeldItemTrait, traits);
+    record(Query::HeldItemSize, size);
+    record(Query::HeldItemHoldKind, hold);
 }
 
 /// Called inside the same per-fighter checkpoint as the pose and controls.
@@ -330,6 +374,8 @@ unsafe fn capture_extended(object: *mut native::Object, fighter: &FighterSample,
         record(Query::InputTriggers, input.triggers as u64);
         record(Query::InputReleases, input.releases as u64);
         record(Query::InputPadFlags, input.pad_flags as u64);
+        float(Query::EffectiveStickX, input.stick[0]);
+        float(Query::EffectiveStickY, input.stick[1]);
         float(Query::PreviousStickX, input.previous_stick[0]);
         float(Query::PreviousStickY, input.previous_stick[1]);
         float(Query::SubStickX, input.sub_stick[0]);
@@ -342,15 +388,53 @@ unsafe fn capture_extended(object: *mut native::Object, fighter: &FighterSample,
         record(Query::AerialAttackKind, input.aerial_attack_kind as u64);
         record(Query::FlickJumpEnabled, input.flick_jump_enabled as u64);
     }
-    if let Some(info) = fighter.additional.info {
-        record(Query::FighterColor, info.color);
-        float(Query::FighterGravity, info.gravity);
-        record(Query::LastDeathSuicide, info.last_death_suicide as u64);
-        record(Query::OnRebirth, info.on_rebirth as u64);
-        record(Query::EquippedReflector, info.reflector as u64);
-        record(Query::EquippedBackshield, info.backshield as u64);
+    record(Query::HitStopActive, native::hit_stop_active(object) as u64);
+    record(Query::SpecialStop, native::special_stop(object) as u64);
+    record(Query::ItemStop, native::item_stop(object) as u64);
+    record(Query::OtherStop, native::other_stop(object) as u64);
+    record(Query::FighterSlow, native::fighter_slow(object) as u64);
+    float(Query::FighterSlowRate, native::fighter_slow_rate(object));
+    record(Query::FighterSlowSkip, native::fighter_slow_skip(object) as u64);
+    record(Query::FighterPreviousSlowSkip, native::fighter_previous_slow_skip(object) as u64);
+    record(Query::SituationChanged, native::situation_changed(object) as u64);
+    record(Query::MotionChanging, native::motion_changing(object) as u64);
+    record(Query::MotionBlend, native::motion_blend(object) as u64);
+    record(Query::MotionLoopFlag, native::motion_loop_flag(object) as u64);
+    record(Query::MotionFlip, native::motion_flip(object) as u64);
+    record(Query::ComboCount, native::combo_count(object));
+    record(Query::ComboInputEnabled, native::combo_input_enabled(object) as u64);
+    record(Query::CatchActive, native::catch_active(object) as u64);
+    record(Query::AbsoluteHit, native::absolute_hit(object) as u64);
+    float(Query::StatusPowerMultiplier, native::status_power_multiplier(object));
+    float(Query::StatusPowerAddition, native::status_power_addition(object));
+    float(Query::DamageReactionMultiplier, native::damage_reaction_multiplier(object));
+    float(Query::AttackScaleMultiplier, native::attack_scale_multiplier(object));
+    record(Query::TouchFlags, native::touch_flags(object));
+    record(Query::GroundCorrection, native::ground_correction(object) as u64);
+    record(Query::PassableCheck, native::passable_check(object) as u64);
+    record(Query::GroundAttached, native::ground_attached(object) as u64);
+    record(Query::CliffAttached, native::cliff_attached(object) as u64);
+    float(Query::UnclampedStickX, native::unclamped_stick_x(object));
+    float(Query::UnclampedStickY, native::unclamped_stick_y(object));
+    float(Query::AerialStickX, native::aerial_stick_x(object));
+    float(Query::AerialStickY, native::aerial_stick_y(object));
+    record(Query::FlickDirectionX, native::flick_direction_x(object) as u64);
+    record(Query::FlickDirectionY, native::flick_direction_y(object) as u64);
+    record(Query::SubFlickX, native::sub_flick_x(object) as u64);
+    record(Query::SubFlickY, native::sub_flick_y(object) as u64);
+    record(Query::MiniJumpButton, native::mini_jump_button(object) as u64);
+    record(Query::ClatterInput, native::clatter_input(object) as u64);
+    record(Query::ClatterStop, native::clatter_stop(object) as u64);
+    float(Query::DamageReaction, native::damage_reaction(object, 0));
+    let previous = native::previous_position(object);
+    float(Query::PreviousPositionX, previous.x);
+    float(Query::PreviousPositionY, previous.y);
+    capture_held_item(object, id, update);
+    let stamina = native::stamina_mode(object);
+    record(Query::StaminaMode, u64::from(stamina));
+    if stamina && fighter.additional.hit_points.is_none() {
+        unavailable_observation();
     }
-    record(Query::StaminaMode, native::stamina_mode(object) as u64);
     record(Query::AttachedItemCount, native::attached_item_count(object));
     record(Query::PerfectNoReaction, native::perfect_no_reaction(object) as u64);
     record(Query::DamageLocked, native::damage_locked(object) as u64);
@@ -428,18 +512,48 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
         observe_query(Key { id: fighter.id, query: Query::AttackerEntry, args: [key, 0, 0, 0, 0] },
             entry as u64, update);
     }
-    match fighter.status {
-        status::DAMAGE..=status::DAMAGE_FALL => {
-            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
-            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
-            if fighter.status == status::DAMAGE_FLY {
-                is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
-                is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_END_REACTION);
-                is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_REACTION_CANCEL);
+    match fighter.kind {
+        kinds::MR_GAME_AND_WATCH => {
+            if let Some(gauge) = fighter.additional.bucket_gauge {
+                let key = w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE as u64;
+                observe_query(Key { id: fighter.id, query: Query::WorkFloat, args: [key, 0, 0, 0, 0] },
+                    u64::from(gauge.to_bits()), update);
             }
         }
-        status::GUARD_DAMAGE => capture_work(object, fighter.id, update, fields::GUARD_DAMAGE),
-        status::GUARD_ON => capture_work(object, fighter.id, update, fields::GUARD_ON),
+        kinds::ICE_CLIMBERS_POPO | kinds::ICE_CLIMBERS_NANA => {
+            work_int(object, w::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID);
+        }
+        _ => {}
+    }
+    if (status::DAMAGE..=status::DAMAGE_FALL).contains(&fighter.status) {
+        work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
+        work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
+    }
+    // Status work storage is reused. Never interpret the previous layout
+    // after a change, including while the next status is being installed.
+    if !fighter.additional.readiness.stable() || native::status_changing(object)
+        || native::status_kind(object) != fighter.status {
+        unavailable_observation();
+        return;
+    }
+    let work = |keys: &[(Query, i32)]| capture_work(object, fighter.id, update, keys);
+    work(fields::RESERVE);
+    match fighter.status {
+        status::ATTACK => work(fields::ATTACK),
+        status::ATTACK_AIR => work(fields::ATTACK_AIR),
+        status::ATTACK_S4_HOLD | status::ATTACK_HI4_HOLD | status::ATTACK_LW4_HOLD => work(fields::SMASH_HOLD),
+        status::ESCAPE | status::ESCAPE_F | status::ESCAPE_B => work(fields::ESCAPE),
+        status::ESCAPE_AIR => work(fields::ESCAPE_AIR),
+        status::ESCAPE_AIR_SLIDE => work(fields::ESCAPE_AIR_SLIDE),
+        status::DAMAGE_FLY => {
+            work(fields::DAMAGE_FLY);
+            is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
+            is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_END_REACTION);
+            is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_REACTION_CANCEL);
+        }
+        status::GUARD_DAMAGE => work(fields::GUARD_DAMAGE),
+        status::GUARD_ON => work(fields::GUARD_ON),
+        status::GUARD_OFF => work(fields::GUARD_OFF),
         status::DOWN_DAMAGE => {
             work_int(object, w::FIGHTER_INSTANCE_WORK_ID_INT_DOWN_DAMAGE_COUNT);
         }
@@ -447,6 +561,7 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
             clatter_time(object, 0);
         }
         status::CLIFF_WAIT => {
+            work(fields::CLIFF_WAIT);
             cliff_position(object);
         }
         status::CLIFF_ATTACK..=status::CLIFF_ESCAPE => {
@@ -460,19 +575,6 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
     if fighter.motion != 0 && (ledge_option || special) {
         normal_hit_frame(object, fighter.motion, false);
         cancel_frame(object, fighter.motion, false);
-    }
-    match fighter.kind {
-        kinds::MR_GAME_AND_WATCH => {
-            if let Some(gauge) = fighter.additional.bucket_gauge {
-                let key = w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE as u64;
-                observe_query(Key { id: fighter.id, query: Query::WorkFloat, args: [key, 0, 0, 0, 0] },
-                    u64::from(gauge.to_bits()), update);
-            }
-        }
-        kinds::ICE_CLIMBERS_POPO | kinds::ICE_CLIMBERS_NANA => {
-            work_int(object, w::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID);
-        }
-        _ => {}
     }
 }
 
@@ -530,6 +632,116 @@ unsafe fn capture_attack_slot(
     capture_shape(object, fighter.id, slot, sample.update);
 }
 
+unsafe fn attack_modifiers(object: *mut native::Object, id: u32, update: u64) {
+    let record = |query, value| observe_query(Key { id, query, args: [0; 5] }, value, update);
+    for (query, value) in [
+        (Query::AttackShieldStiffMultiplier, native::attack_shield_stiff_mul(object)),
+        (Query::AttackPowerMultiplierSecond, native::attack_power_mul_2nd(object)),
+        (Query::AttackPowerMultiplierThird, native::attack_power_mul_3rd(object)),
+        (Query::AttackPowerMultiplierFourth, native::attack_power_mul_4th(object)),
+        (Query::AttackPowerMultiplierFifth, native::attack_power_mul_5th(object)),
+        (Query::AttackReactionMultiplierSecond, native::attack_reaction_mul_2nd(object)),
+        (Query::AttackReactionMultiplierThird, native::attack_reaction_mul_3rd(object)),
+        (Query::AttackReactionMultiplierFourth, native::attack_reaction_mul_4th(object)),
+        (Query::AttackPowerUp, native::attack_get_power_up(object)),
+        (Query::AttackPowerUpAttribute, native::attack_get_power_up_attr(object)),
+        (Query::AttackPowerMultiplierPattern, native::attack_get_attack_power_mul_pattern(object)),
+    ] {
+        record(query, u64::from(value.to_bits()));
+    }
+    record(Query::AttackPowerUpReaction, u64::from(native::attack_is_power_up_reaction(object)));
+    record(Query::AttackConstraintPosition, u64::from(native::attack_is_constraint_pos(object)));
+    record(Query::AttackIndirectTeam, native::attack_indirect_team_no(object));
+}
+
+// The owner can change on reflection. Keep current team, reflection history,
+// original founder and link owner distinct, including between active hitboxes.
+unsafe fn projectile_state(object: *mut native::Object, id: u32, update: u64) {
+    let record = |query, value| observe_query(Key { id, query, args: [0; 5] }, value, update);
+    let float = |query, value: f32| record(query, u64::from(value.to_bits()));
+    record(Query::Team, native::team(object));
+    record(Query::HitTeam, native::hit_team(object));
+    record(Query::SecondaryTeam, native::secondary_team(object));
+    record(Query::SecondaryHitTeam, native::secondary_hit_team(object));
+    let reflected = native::reflected(object);
+    let count = native::reflection_count(object);
+    record(Query::Reflected, u64::from(reflected));
+    record(Query::ReflectionCount, count);
+    record(Query::ReflectionMax, u64::from(native::reflection_max(object)));
+    if reflected || (count != 0 && count != u64::MAX) {
+        record(Query::ReflectionObjectId, native::reflection_object_id(object));
+        record(Query::ReflectionTeam, native::reflection_team(object));
+    }
+    record(Query::IndirectObjectId, native::indirect_object_id(object));
+    record(Query::SituationKind, native::situation_kind(object) as u64);
+    record(Query::KineticType, native::kinetic_type(object) as u64);
+    record(Query::MotionKind, native::motion_kind(object));
+    float(Query::MotionFrame, native::motion_frame(object));
+    float(Query::MotionRate, native::motion_rate(object));
+    float(Query::Scale, native::scale(object));
+    float(Query::Facing, native::facing(object));
+    let previous = native::previous_position(object);
+    float(Query::PreviousPositionX, previous.x);
+    float(Query::PreviousPositionY, previous.y);
+    record(Query::IsStop, u64::from(native::is_stop(object)));
+    record(Query::HitStopActive, u64::from(native::hit_stop_active(object)));
+    record(Query::TouchFlags, native::touch_flags(object));
+    record(Query::TouchMomentFlags, native::touch_moment_flags(object));
+    record(Query::GroundCorrection, native::ground_correction(object) as u64);
+    record(Query::AttackOccurred, u64::from(native::attack_occurred(object)));
+    float(Query::AttackPowerMultiplier, native::attack_power_multiplier(object));
+    float(Query::AttackReactionMultiplier, native::attack_reaction_multiplier(object));
+    float(Query::AttackScaleMultiplier, native::attack_scale_multiplier(object));
+    float(Query::StatusPowerMultiplier, native::status_power_multiplier(object));
+    float(Query::StatusPowerAddition, native::status_power_addition(object));
+    super::volumes::environment(object, id, update);
+}
+
+unsafe fn weapon_state(object: *mut native::Object, id: u32, kind: i32, status: i32, update: u64) {
+    capture_work(object, id, update, fields::WEAPON);
+    let legacy = match kind {
+        0x1ec => fields::ARSENE,
+        0x1ca => fields::TRAINER,
+        _ => &[][..],
+    };
+    use kirby_assist_core::recording_schema::weapon_work_ids;
+    for &key in weapon_work_ids(kind, None) {
+        let bits = reader::work_bits(object, key);
+        let (query, value) = match key >> 28 {
+            0 => (Query::WeaponInstanceFloat, u64::from(bits)),
+            1 => (Query::WeaponInstanceInt, bits as i32 as u64),
+            2 => (Query::WeaponInstanceFlag, u64::from(bits)),
+            _ => unreachable!(),
+        };
+        let args = [key as u64, kind as u64, 0, 0, 0];
+        observe_query(Key { id, query, args }, value, update);
+        if let Some(&(name, _)) = legacy.iter().find(|(_, work_id)| *work_id == key) {
+            record_work(id, update, name, key, bits);
+        }
+    }
+    let scoped = weapon_work_ids(kind, Some(status));
+    if scoped.is_empty() { return; }
+    if admitted_object(object) != Some(id) || native::status_kind(object) != status
+        || native::fighter_kind(id) != kind || native::status_changing(object) {
+        unavailable_observation();
+        return;
+    }
+    let checkpoint = DetailCheckpoint::begin();
+    for &key in scoped {
+        let bits = reader::work_bits(object, key);
+        let (query, value) = match key >> 28 {
+            0 => (Query::WeaponStatusFloat, u64::from(bits)),
+            1 => (Query::WeaponStatusInt, bits as i32 as u64),
+            2 => (Query::WeaponStatusFlag, u64::from(bits)),
+            _ => unreachable!(),
+        };
+        let args = [key as u64, kind as u64, status as u64, 0, 0];
+        observe_query(Key { id, query, args }, value, update);
+    }
+    checkpoint.finish(admitted_object(object) == Some(id) && native::status_kind(object) == status
+        && !native::status_changing(object));
+}
+
 /// Use the same verified attack prefix and transform as the fighter sweep.
 /// A changed owner or status invalidates only this object's detail batch.
 pub(crate) unsafe fn capture_object_attacks(
@@ -538,7 +750,7 @@ pub(crate) unsafe fn capture_object_attacks(
 ) {
     if !collecting_recording() { return; }
     for source in objects {
-        if !reader::complete() || !battle_capture::current(sample) {
+        if !super::recording_lease_matches(sample) || !battle_capture::current(sample) {
             unavailable_observation();
             return;
         }
@@ -565,13 +777,13 @@ pub(crate) unsafe fn capture_object_attacks(
             checkpoint.finish(false);
             continue;
         }
-        if id >> 28 == 1 {
-            capture_work(object, id, sample.update, fields::WEAPON);
-            match source.kind {
-                0x1ec => capture_work(object, id, sample.update, fields::ARSENE),
-                0x1ca => capture_work(object, id, sample.update, fields::TRAINER),
-                _ => {}
-            }
+        projectile_state(object, id, sample.update);
+        if !matches_source() {
+            checkpoint.finish(false);
+            continue;
+        }
+        if source.active_attacks != 0 {
+            attack_modifiers(object, id, sample.update);
         }
         let mut valid = true;
         for slot in 0..ATTACK_CAPACITY {
@@ -582,7 +794,24 @@ pub(crate) unsafe fn capture_object_attacks(
             }
             capture_shape(object, id, slot, sample.update);
         }
-        checkpoint.finish(valid && battle_capture::current(sample) && matches_source());
+        if valid && matches_source() {
+            if id >> 28 == 1 {
+                weapon_state(object, id, source.kind, source.status, sample.update);
+            } else {
+                capture_work(object, id, sample.update, fields::ITEM);
+            }
+        } else {
+            valid = false;
+        }
+        // A projectile can advance or lose its last hitbox without changing status.
+        let consistent = valid && battle_capture::current(sample) && matches_source()
+            && [native::pos_x(object), native::pos_y(object), native::pos_z(object)] == source.position
+            && [native::speed_x(object, native::ALL_KINETIC_ENERGY_RESERVES),
+                native::speed_y(object, native::ALL_KINETIC_ENERGY_RESERVES)] == source.velocity
+            && (0..ATTACK_CAPACITY).all(|slot| {
+                native::attack_active(object, slot, false) == (source.active_attacks & (1 << slot) != 0)
+            });
+        checkpoint.finish(consistent && matches_source());
     }
 }
 
@@ -592,11 +821,17 @@ unsafe fn capture_shape(object: *mut native::Object, id: u32, slot: i32, update:
         return;
     };
     for (query, value) in [
+        (Query::AttackSlotSize, u64::from(native::attack_slot_size(object, slot).to_bits())),
+        (Query::AttackSlotGroup, native::attack_slot_group(object, slot)),
+        (Query::AttackReactionEffect, native::attack_reaction_effect(object, slot, false) as u64),
+        (Query::AttackReactionFix, native::attack_reaction_fix(object, slot, false) as u64),
+        (Query::AttackReactionAdd, native::attack_reaction_add(object, slot, false) as u64),
         (Query::AttackInvalidXlu, native::attack_invalid_xlu(object, slot, false) as u64),
         (Query::AttackInvalidInvincible, native::attack_invalid_invincible(object, slot, false) as u64),
-        (Query::AttackCheckType, u64::from(data.check_type)),
+        // Legacy query 51 stored the category bytes under a misleading name.
+        // New captures separate the category mask from AttackShape at 0x73.
+        (Query::AttackTargetCategory, u64::from(data.target_category)),
         (Query::AttackSituation, u64::from(data.situation)),
-        (Query::AttackTargetLr, u64::from(data.target_lr)),
         (Query::AttackTargetPart, u64::from(data.target_part)),
         (Query::AttackAttribute, data.attribute),
         (Query::AttackSoundLevel, u64::from(data.sound_level)),
@@ -604,7 +839,13 @@ unsafe fn capture_shape(object: *mut native::Object, id: u32, slot: i32, update:
     ] {
         observe_query(Key { id, query, args }, value, update);
     }
-    if data.node == 0 || !data.size.is_finite() || data.size <= 0. {
+    if data.target_lr <= 1 {
+        observe_query(Key { id, query: Query::AttackTargetLr, args }, u64::from(data.target_lr), update);
+    } else {
+        unavailable_observation();
+    }
+    if data.node == 0 || data.node >> 40 != 0 || !data.size.is_finite() || data.size <= 0. {
+        unavailable_observation();
         return;
     }
     for xyz in [[data.x, data.y, data.z], [data.x2, data.y2, data.z2]] {
@@ -616,8 +857,8 @@ unsafe fn capture_shape(object: *mut native::Object, id: u32, slot: i32, update:
     let end = native::Vector3 { x: data.x2, y: data.y2, z: data.z2 };
     let mut world = native::Vector3 { x: f32::NAN, y: f32::NAN, z: f32::NAN };
     joint_position(object, data.node, &start, &mut world, true);
-    if data.x2 != 0. || data.y2 != 0. || data.z2 != 0. {
-        joint_position(object, data.node, &end, &mut world, true);
-    }
+    // A capsule can end at the bone origin. Shape, not a zero vector,
+    // determines whether the second transform participates in the collision.
+    joint_position(object, data.node, &end, &mut world, true);
 }
 

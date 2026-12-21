@@ -28,6 +28,10 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
             o.geometry_coverage.deduplicated = o.geometry_coverage.deduplicated.saturating_add(1);
             return;
         }
+        if o.geometry.len() == o.geometry.capacity() {
+            o.geometry_coverage.dropped = o.geometry_coverage.dropped.saturating_add(1);
+            return;
+        }
         if detail.availability != 1 {
             o.geometry_coverage.unavailable = o.geometry_coverage.unavailable.saturating_add(1);
         }
@@ -49,6 +53,7 @@ fn geometry_detail(id: u32, update: u64, kind: u8, args: [u64; 2]) -> recording:
     }
 }
 
+#[cfg(test)]
 pub(super) fn record_unavailable_indexed_collision_details(id: u32, update: u64) {
     // Zero selectors do not establish an allocated grab/hurt slot. Preserve
     // format coverage without calling getters whose prerequisites are unknown.
@@ -60,8 +65,21 @@ pub(super) fn record_unavailable_indexed_collision_details(id: u32, update: u64)
 }
 
 #[cfg(not(test))]
-pub(super) fn record_hurtboxes(snapshot: &super::super::hurtboxes::HurtboxSnapshot, update: u64) {
+pub(super) unsafe fn record_hurtboxes(
+    object: *mut native::Object,
+    snapshot: &super::super::hurtboxes::HurtboxSnapshot,
+    update: u64,
+) {
     for part in snapshot.parts[..snapshot.count].iter().flatten() {
+        if part.part == 0 {
+            let mut status = geometry_detail(snapshot.object, update, 5, [0; 2]);
+            status.ints[0] = part.raw_status;
+            observe_geometry(status);
+        }
+        if part.part >= super::super::hurtboxes::CAPACITY as u32 {
+            unavailable_observation();
+            continue;
+        }
         let mut detail = geometry_detail(snapshot.object, update, 6, [0, u64::from(part.part)]);
         detail.node = part.bone;
         detail.floats[..3].copy_from_slice(&part.start);
@@ -69,12 +87,32 @@ pub(super) fn record_hurtboxes(snapshot: &super::super::hurtboxes::HurtboxSnapsh
         detail.floats[6] = part.radius;
         detail.ints = [part.raw_status, part.effective_status, 0, 0];
         observe_geometry(detail);
+        // Preserve invincible and intangible geometry too. The assistance
+        // body calculation intentionally considers only vulnerable parts.
+        if part.radius == 0. { continue; }
+        if part.bone == 0 || part.bone >> 40 != 0 {
+            unavailable_observation();
+            continue;
+        }
+        for [x, y, z] in [part.start, part.end] {
+            let mut world = invalid_vector();
+            transform_joint(object, part.bone, &native::Vector3 { x, y, z }, &mut world, true, true);
+            if part.start == part.end { break; }
+        }
     }
 }
 
 #[cfg(not(test))]
 pub(super) fn record_grabs(snapshot: &super::super::grabs::Snapshot, update: u64) {
     for grab in snapshot.slots[..snapshot.count].iter().flatten() {
+        if grab.slot == 0 {
+            let mut slot = geometry_detail(snapshot.object, update, 4, [0; 2]);
+            if grab.active && !grab.suppressed {
+                slot.ints[0] = 1;
+                slot.node = grab.bone;
+            }
+            observe_geometry(slot);
+        }
         if let Some((start, end, radius)) = grab.geometry {
             let mut detail = geometry_detail(snapshot.object, update, 7, [grab.slot as u64, 0]);
             detail.node = grab.bone;
@@ -109,7 +147,6 @@ pub unsafe fn copied_attack_geometry(
         entries
             .borrow()
             .iter()
-            .flatten()
             .find(|entry| {
                 entry.id == id && entry.slot == attack_slot && entry.secondary == use_secondary_slot
             })
@@ -118,6 +155,8 @@ pub unsafe fn copied_attack_geometry(
     if let Some(value) = found {
         return value;
     }
+    #[cfg(not(test))]
+    let recording = collecting_recording();
     let pointer = native::attack_geometry(object, attack_slot, use_secondary_slot);
     // Copy before even an identity getter: native calls may invalidate the address.
     let copied = if !pointer.is_null() && pointer.is_aligned() {
@@ -125,7 +164,24 @@ pub unsafe fn copied_attack_geometry(
     } else {
         None
     };
+    #[cfg(not(test))]
+    let properties = if copied.as_ref().is_some_and(native::AttackGeometry::valid_masks) {
+        super::attack_properties::copy(pointer)
+    } else {
+        None
+    };
     let valid = lease.still_admitted(object, id);
+    #[cfg(not(test))]
+    let copied = copied.map(|mut geometry| {
+        if let Some(data) = properties.as_ref() {
+            super::attack_properties::apply(&mut geometry, data);
+        }
+        geometry
+    });
+    #[cfg(not(test))]
+    if valid && recording && copied.is_some() {
+        super::attack_properties::record(id, attack_slot, use_secondary_slot, lease.stamp.1, properties);
+    }
     let mut detail =
         geometry_detail(id, lease.stamp.1, 1, [attack_slot as i64 as u64, u64::from(use_secondary_slot)]);
     detail.availability = if !valid {
@@ -146,14 +202,9 @@ pub unsafe fn copied_attack_geometry(
         return None;
     }
     COPIED_ATTACKS.with(|entries| {
-        if let Some(entry) = entries.borrow_mut().iter_mut().find(|entry| entry.is_none()) {
-            *entry = Some(CopiedAttackEntry {
-                id,
-                slot: attack_slot,
-                secondary: use_secondary_slot,
-                value: copied,
-            });
-        }
+        entries.borrow_mut().push(CopiedAttackEntry {
+            id, slot: attack_slot, secondary: use_secondary_slot, value: copied,
+        });
     });
     copied
 }
@@ -210,7 +261,6 @@ unsafe fn transform_joint(
         entries
             .borrow()
             .iter()
-            .flatten()
             .find(|entry| entry.id == id && entry.args == args)
             .map(|entry| entry.value)
     });
@@ -233,9 +283,7 @@ unsafe fn transform_joint(
     observe_geometry(detail);
     if result.x.is_finite() && lease.unchanged() {
         JOINTS.with(|entries| {
-            if let Some(entry) = entries.borrow_mut().iter_mut().find(|entry| entry.is_none()) {
-                *entry = Some(JointEntry { id, args, value: [result.x, result.y, result.z] });
-            }
+            entries.borrow_mut().push(JointEntry { id, args, value: [result.x, result.y, result.z] });
         });
     }
     world_position.write(result);
@@ -331,10 +379,10 @@ pub(super) unsafe fn transform_body(
 
 /// Do not mix a new pose with the captured motion clock or publish a partial read.
 #[cfg(not(test))]
-unsafe fn collision_sample<T>(object: *mut native::Object, read: impl FnOnce(u32) -> T) -> Option<T> {
+pub(super) unsafe fn collision_sample<T>(object: *mut native::Object, read: impl FnOnce(u32) -> T) -> Option<T> {
     let (lease, id) = QueryLease::for_object(object)?;
     let fighter = reader::current_fighter(id)?;
-    if !fighter.has_combat_state() { return None; }
+    if !fighter.stable_combat_pose() { return None; }
     let result = read(id);
     (reader::timing_matches(&fighter) && lease.still_admitted(object, id)).then_some(result)
 }
@@ -358,4 +406,29 @@ pub(crate) unsafe fn fighter_grabs(object: *mut native::Object)
 {
     use crate::game_reader::grabs;
     collision_sample(object, |id| grabs::read(id)).unwrap_or(Err(grabs::ReadError::Changed))
+}
+
+#[cfg(not(test))]
+pub(super) fn record_local_volume(id: u32, update: u64, module: u8, group: i32, part: i32,
+    data: &crate::game_reader::native_volumes::Snapshot) {
+    let kind = if module == 3 { 11 } else { 16 + module };
+    let mut detail = geometry_detail(id, update, kind, [group as u64, part as u64]);
+    detail.node = data.bone;
+    detail.floats[..7].copy_from_slice(&data.local);
+    observe_geometry(detail);
+}
+
+#[cfg(not(test))]
+pub(super) fn record_volume(id: u32, update: u64, module: u8, group: i32, part: i32,
+    data: crate::game_reader::native_volumes::World) {
+    let args = [group as u64, part as u64];
+    let mut detail = geometry_detail(id, update, if module == 3 { 12 } else { 8 + module }, args);
+    detail.floats[..7].copy_from_slice(&data.shape);
+    if module != 3 { detail.floats[7..10].copy_from_slice(&data.scale); }
+    observe_geometry(detail);
+    if let Some(axes) = data.axes {
+        let mut basis = geometry_detail(id, update, 13 + module, args);
+        basis.floats[..9].copy_from_slice(&axes);
+        observe_geometry(basis);
+    }
 }
