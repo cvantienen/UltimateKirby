@@ -11,18 +11,28 @@ fn active_settings() -> LiveSettings {
 }
 
 #[test]
-fn diagnostic_switches_are_independent_default_off_and_validate_booleans() {
-    for key in ["diagnostic_assistance_enabled", "diagnostic_menu_enabled", "diagnostic_master_switch_enabled", "diagnostic_recording_enabled", "diagnostic_attack_tracking_enabled"] {
-        let cfg = LiveConfig::parse(&format!("{key} = true")).unwrap();
-        let enabled = [cfg.diagnostic_assistance_enabled, cfg.diagnostic_menu_enabled, cfg.diagnostic_master_switch_enabled, cfg.diagnostic_recording_enabled, cfg.diagnostic_attack_tracking_enabled];
-        assert_eq!(enabled.into_iter().filter(|v| *v).count(), 1);
-        let cfg = LiveConfig::parse(&format!("{key} = false")).unwrap();
-        assert!(!cfg.diagnostic_assistance_enabled && !cfg.diagnostic_menu_enabled && !cfg.diagnostic_master_switch_enabled && !cfg.diagnostic_recording_enabled && !cfg.diagnostic_attack_tracking_enabled);
+fn retired_diagnostic_switches_cannot_override_shared_preferences() {
+    for key in ["diagnostic_assistance_enabled", "diagnostic_menu_enabled", "diagnostic_master_switch_enabled",
+                "diagnostic_recording_enabled", "diagnostic_attack_tracking_enabled"] {
+        let cfg = LiveConfig::parse(&format!("enabled = true\nbattle_log_enabled = true\n{key} = false")).unwrap();
+        assert!(cfg.controls.enabled && cfg.battle_log_enabled);
         assert!(LiveConfig::parse(&format!("{key} = enabled")).is_err());
+        assert!(!LiveConfig::KEYS.contains(&key));
     }
-    for (old, replacement) in [("diagnostic_live_execution", "diagnostic_assistance_enabled"), ("diagnostic_additional_systems", "diagnostic_menu_enabled")] {
-        assert!(LiveConfig::parse(&format!("{old} = true")).unwrap_err().contains(replacement));
-    }
+}
+
+#[test]
+fn legacy_diagnostic_preferences_allow_shared_menu_preference_save() {
+    use crate::config::document;
+    let source = "[settings]\nenabled = true\ndiagnostic_assistance_enabled = true\n\
+                  diagnostic_menu_enabled = true\ndiagnostic_master_switch_enabled = true\n\
+                  diagnostic_attack_tracking_enabled = true\ndiagnostic_recording_enabled = false\n\
+                  decision_trace_enabled = true\nauto_tech = true\n";
+    let saved = document::with_appearance(source, Default::default()).unwrap();
+    let (cfg, _, warnings) = document::parse_for_startup(&saved).unwrap();
+    assert!(warnings.is_empty());
+    assert!(cfg.controls.enabled && cfg.controls.auto_tech && cfg.decision_trace_enabled);
+    assert!(cfg.battle_log_enabled);
 }
 
 #[test]

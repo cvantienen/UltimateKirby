@@ -243,7 +243,7 @@ async function run(action, extra = {}) {
         .map(([, label]) => label);
       if (
         !confirm(
-          `Upload and verify ${request.diagnostic ? "Diagnostic (independent feature switches; all default off; ATTACK experimental; may recover saved files)" : "Standard"} ${request.version} on ${devices.join(", ")}?\n\n` +
+          `Upload and verify ${request.diagnostic ? "Diagnostic (Standard runtime with Skyline logging, may recover saved files)" : "Standard"} ${request.version} on ${devices.join(", ")}?\n\n` +
             (selected.length
               ? "Then REPLACE from local sources: " +
                 selected.join(", ") +

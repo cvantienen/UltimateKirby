@@ -222,7 +222,7 @@ mod frame {
             read();
             (*o).rate
         }
-        pub fn projectile_sources(&self) -> [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>; 32] {
+        pub fn projectile_sources(&self) -> Vec<kirby_assist_core::shared::observations::projectiles::ProjectileKey> {
             super::attack_sources::projectiles()
         }
         pub unsafe fn projectile_information(
@@ -291,16 +291,10 @@ mod frame {
 }
 mod attack_sources {
     pub fn forget(_: u32) {}
-    pub fn projectiles() -> [Option<kirby_assist_core::fighters::game_and_watch::ProjectileKey>; 32] {
+    pub fn projectiles() -> Vec<kirby_assist_core::fighters::game_and_watch::ProjectileKey> {
         use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
-        super::OBJECTS.with(|v| {
-            std::array::from_fn(|i| {
-                v.borrow().get(i).map(|o| ProjectileKey {
-                    id: o.id,
-                    generation: o.generation,
-                })
-            })
-        })
+        super::OBJECTS.with(|v| v.borrow().iter()
+            .map(|o| ProjectileKey { id: o.id, generation: o.generation }).collect())
     }
 }
 #[path = "../../../src/game_reader/adapters/hitboxes.rs"]
@@ -327,7 +321,7 @@ fn reset() -> Box<game_reader::Object> {
 }
 fn tracked_shot() -> kirby_assist_core::fighters::game_and_watch::ReflectionTargets {
     let mut targets = kirby_assist_core::fighters::game_and_watch::ReflectionTargets::default();
-    targets.tracked = attack_sources::projectiles().into_iter().flatten().find(|key| key.id == 0x10000002);
+    targets.tracked = attack_sources::projectiles().into_iter().find(|key| key.id == 0x10000002);
     assert!(targets.tracked.is_some());
     targets
 }
@@ -360,28 +354,26 @@ fn counter_enemy(edit: impl FnOnce(&mut game_reader::Object)) {
     OBJECTS.with(|v| v.borrow_mut().push(enemy));
 }
 #[test]
-fn bounded_acquisition_distinguishes_missing_exhausted_and_inactive_sources() {
+fn acquisition_checks_every_slot_even_when_geometry_is_missing() {
     let mut source = reset();
-    let mut budget = 1;
     MISSING_GEOMETRY.with(|v| v.set(source.id));
     let mut attacks = hitboxes::AttackScan::new(&mut *source);
-    assert!(matches!(unsafe { attacks.next(&mut budget) }, Some(hitboxes::ActiveAttack::Unavailable)));
-    assert_eq!(budget, 0);
-    assert!(matches!(unsafe { attacks.next(&mut budget) }, Some(hitboxes::ActiveAttack::Exhausted)));
-    assert!(unsafe { attacks.next(&mut budget) }.is_none());
-    assert_eq!(GEOMETRY.with(Cell::get), 1, "exhaustion must not read geometry");
+    for _ in 0..8 {
+        assert!(matches!(unsafe { attacks.next() }, Some(hitboxes::ActiveAttack::Unavailable)));
+    }
+    assert!(unsafe { attacks.next() }.is_none());
+    assert_eq!(GEOMETRY.with(Cell::get), 8);
     source.attacks = false;
     let mut attacks = hitboxes::AttackScan::new(&mut *source);
-    assert!(unsafe { attacks.next(&mut budget) }.is_none(), "an exhausted budget alone is not evidence of activity");
+    assert!(unsafe { attacks.next() }.is_none());
 }
 
 #[test]
 fn acquisition_keeps_geometry_current_and_scale_local_to_one_source_scan() {
     let mut source = reset();
-    let mut budget = 3;
     let reads = frame::FrameReads;
     let mut attacks = hitboxes::AttackScan::new(&mut *source);
-    let Some(hitboxes::ActiveAttack::Copied(data)) = (unsafe { attacks.next(&mut budget) }) else { panic!("missing active geometry") };
+    let Some(hitboxes::ActiveAttack::Copied(data)) = (unsafe { attacks.next() }) else { panic!("missing active geometry") };
     let first = unsafe { attacks.geometry(&reads, data, [0.; 2]) }.unwrap();
     source.position[0] = 10.;
     source.scale = 2.;
@@ -618,7 +610,7 @@ fn counter_requires_live_geometry_and_rejects_root_startup_or_unknown_facts() {
     }
 }
 #[test]
-fn full_roster_counter_scan_keeps_close_contact_and_stays_bounded() {
+fn full_roster_counter_scan_inspects_every_attack_and_keeps_close_contact() {
     for missing in [false, true] {
         let mut own = reset();
         for id in 7..23 {
@@ -643,7 +635,7 @@ fn full_roster_counter_scan_keeps_close_contact_and_stays_bounded() {
             )
         }
         .unwrap();
-        assert_eq!(GEOMETRY.with(Cell::get), 64);
+        assert_eq!(GEOMETRY.with(Cell::get), 16 * 8);
         {
             assert_eq!(threat.unwrap().id, 22);
             assert_eq!(threat.unwrap().in_frames, 0.);
@@ -1049,10 +1041,10 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
     .is_some());
 }
 #[test]
-fn crowded_projectiles_and_hitstop_keep_native_work_bounded() {
+fn crowded_projectiles_are_all_checked_before_hitstop() {
     let mut own = reset();
     OBJECTS.with(|v| {
-        for index in 0..32 {
+        for index in 0..50 {
             let mut p = Box::new(game_reader::Object::new(0x10000002 + index));
             p.team = 2;
             p.position[0] = 41.;
@@ -1071,9 +1063,9 @@ fn crowded_projectiles_and_hitstop_keep_native_work_bounded() {
             true,
         )
     }.unwrap();
-    assert_eq!(threat.unwrap().id, 0x10000002, "a truncated scan retains verified contact");
-    assert_eq!(GEOMETRY.with(Cell::get), 16);
-    assert!(JOINTS.with(Cell::get) <= 32);
+    assert_eq!(threat.unwrap().id, 0x10000002);
+    assert_eq!(GEOMETRY.with(Cell::get), 50 * 8);
+    assert!(JOINTS.with(Cell::get) >= 50 * 8);
     let mut own = reset();
     own.status = kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT;
     own.stopped = true;

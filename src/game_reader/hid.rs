@@ -10,20 +10,6 @@ const NPAD_STYLE_GAMECUBE: u32 = 0x40;
 const NPAD_CONNECTED: u32 = 0x1;
 
 pub(crate) unsafe fn selected_hid_buttons(player: u32) -> Option<u64> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static FIRST_SAMPLE: AtomicBool = AtomicBool::new(false);
-    let first = !FIRST_SAMPLE.swap(true, Ordering::Relaxed);
-    if first {
-        println!("[kirby_assist] HID: first sample begin");
-    }
-    let buttons = read_selected_hid_buttons(player);
-    if first {
-        println!("[kirby_assist] HID: first sample completed; connected={}", buttons.is_some());
-    }
-    buttons
-}
-
-unsafe fn read_selected_hid_buttons(player: u32) -> Option<u64> {
     let ids = [player, if player == 0 { HANDHELD_NPAD_ID } else { u32::MAX }];
     for id in ids {
         if id == u32::MAX {

@@ -5,13 +5,7 @@ Desktop TOML tools require Python 3.11+ with stdlib tomllib. Run it from any wor
 this script's location, not the shell's current directory. Cargo/Skyline must
 already be installed. An optional --cargo-home can select an isolated cache if
 the normal cache has permission problems.
-Pass --diagnostic for same-binary passive/live execution controlled by
-five independent configs.toml [settings] diagnostic_*_enabled booleans (all default false).
-Pass -upload to run the fixed multi-Switch uploader after packaging succeeds.
-Latestbuild-<version>/ beside the project receives the selected mode's NRO,
-metadata and Switch configuration. No release tree or ZIP is stored in the project.
-One shared source ZIP is replaced when backup is enabled; --no-backup skips it.
-Source backups omit generated artifacts, dependency caches and private files.
+Pass --diagnostic for additional Skyline listener output.
 """
 from __future__ import annotations
 
@@ -170,10 +164,8 @@ def build_standard(env: dict[str, str], *, diagnostic=False, destination: Path |
     cargo, env = cargo_command(env)
     if diagnostic:
         summary = (f"Kirby Assist {RELEASE_VERSION}\nBuild: Diagnostic\n"
-                   "Diagnostic mode: retained-live\nSame-binary execution toggle: true\n\n"
-                   "Five independent Diagnostic feature switches default off: assistance, menu, master switch, recording, ATTACK tracking.\n"
-                   "Restart Smash between tests without rebuilding or replacing the NRO.\n"
-                   "ATTACK tracking is experimental. Requires NRO Hook; saved-file recovery may occur.\n\n").encode() + read_release_summary()
+                   "Diagnostic adds Skyline logs to the Standard runtime.\n"
+                   "Run cargo skyline listen --ip <Switch-IP> before launch and look for [diag] [kirby_assist].\n\n").encode() + read_release_summary()
     else:
         summary = standard_release_summary()
     command = [cargo, "skyline", "build", "--release"]
@@ -212,13 +204,11 @@ See the project's guides for controller mappings, menus and device verification.
     if diagnostic:
         install = f"""Kirby Assist {RELEASE_VERSION} - Diagnostic BUILD
 
-In configs.toml [settings], configure diagnostic_assistance_enabled,
-diagnostic_menu_enabled, diagnostic_master_switch_enabled,
-diagnostic_recording_enabled and diagnostic_attack_tracking_enabled.
-All default false. Enable one system at a time and fully restart Smash without
-rebuilding/replacing the NRO. ATTACK tracking is experimental; enable last.
-Recording additionally respects battle_log_enabled and battle_log_max_mib.
-The two former diagnostic settings are removed; migrate before startup.
+Diagnostic uses the same configs.toml settings and native reader as Standard.\nRun cargo skyline listen --ip <Switch-IP> before launching Smash.
+Look for [diag] [kirby_assist] and compare requested and active systems.
+After common loads, check interval_ms for the reporting window. Timing excludes the native mapper.
+Set decision_trace_enabled = true for the latest decisions and rejection details.
+Recording uses battle_log_enabled and battle_log_max_mib. Full detail can fill the buffer quickly.
 Command hook waits for common. Requires NRO Hook and matching ImGui host for menu.
 Saved-file recovery may occur; explicit saves can start temporary workers.
 Close Smash fully and retain verified configuration backups before testing.
@@ -232,41 +222,35 @@ Restore Standard afterwards using the uploader without that flag.
         "build_id": RELEASE_VERSION,
         "build": label,
         "diagnostic": diagnostic,
-        "diagnostic_mode": "retained-live" if diagnostic else None,
-        "live_implementations_retained": diagnostic,
-        "same_binary_execution_toggle": diagnostic,
-        "diagnostic_feature_defaults": {name: False for name in ("assistance", "menu", "master_switch", "recording", "attack_tracking")},
-        "independent_diagnostic_feature_switches": diagnostic,
+        "diagnostic_mode": "skyline-logging" if diagnostic else None,
+        "shared_runtime": True,
         "gui_available": True,
         "recorder_available": True,
         "persistent_workers_available": True,
         "command_hook_deferred_until_common": True,
-        "attack_source_tracking_enabled": not diagnostic,
+        "attack_source_tracking_enabled": True,
         "passive_mapper_hook_enabled": False,
         "configuration_startup_enabled": True,
-        "native_signature_resolution_enabled": not diagnostic,
+        "native_signature_resolution_enabled": True,
         "passive_observe_commands_hook_enabled": False,
         "passive_hook_deferred_until_common": False,
         "passive_hook_invocation_logging_enabled": diagnostic,
-        "controller_assistance_enabled": not diagnostic,
-        "input_mapper_enabled": not diagnostic,
-        "gui_enabled": not diagnostic,
-        "recorder_enabled": not diagnostic,
-        "persistent_workers_enabled": not diagnostic,
+        "controller_assistance_enabled": True,
+        "input_mapper_enabled": True,
+        "gui_enabled": True,
+        "recorder_enabled": True,
+        "persistent_workers_enabled": True,
         "startup_install_enabled": True,
         "release_optimized": True,
         "requires_imgui_smash_host": True,
         "explicit_plugin_logging": True,
-        "training_live_analysis": True,
+        "training_live_analysis": False,
         "continuous_udp_stream": False,
         "continuous_udp_startup_enabled": False,
         "plugin_sha256": hashlib.sha256(binary).hexdigest(),
         "hardware_logging_check_performed": False,
         "system_runtime_telemetry_audited": False,
     }
-    if feature:
-        for field in ("explicit_plugin_logging", "training_live_analysis", "continuous_udp_stream"):
-            validation[field] = False
     files = {
         str(PLUGIN): binary,
         "INSTALL.txt": install.encode(),

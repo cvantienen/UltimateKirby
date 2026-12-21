@@ -9,6 +9,11 @@ pub const CAPACITY: usize = 16;
 #[cfg(not(test))]
 static VERIFIED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(all(feature = "diagnostic", not(test)))]
+pub(crate) fn verified() -> bool {
+    VERIFIED.load(Ordering::Acquire)
+}
+
 pub use super::memory::ReadError;
 use super::memory::{bytes, pointer};
 

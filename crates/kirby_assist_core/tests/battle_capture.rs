@@ -2,7 +2,6 @@
 #![allow(dead_code)]
 use std::sync::atomic::AtomicUsize;
 
-fn detail_stride() -> u64 { u64::from(kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE) }
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 #[allow(unused_imports)]
@@ -43,20 +42,17 @@ mod reader {
             let mut roster_ids = [None; CAPACITY];
             roster_ids[0] = Some(1);
             Some((MatchSample { fighters, roster_ids, generation: 0, update: 0, local: u32::MAX,
-                captured: std::time::Instant::now(), stage_id: Some(1) }, 0))
+                captured: std::time::Instant::now(), context: Default::default(), stage_id: Some(1) }, 0))
         }
     }
-    pub fn recording_fields(_: &mut FighterSample) {}
     pub fn timing_matches(_: &FighterSample) -> bool { true }
 }
 mod objects {
-    pub fn collect() -> [Option<super::sampling::ObjectSample>; 32] { [None; 32] }
+    pub fn collect(_: &mut Vec<super::sampling::ObjectSample>) {}
 }
 mod queries {
     pub struct RecordingCapture;
     impl RecordingCapture { pub fn enter() -> Self { Self } }
-    pub struct CaptureLease;
-    impl CaptureLease { pub fn acquire() -> Self { Self } }
     pub fn capture_recording_details(_: &super::sampling::MatchSample) {
         if super::CHANGE_TICK.get() {
             super::frame_clock::TICK.set(Some(5));

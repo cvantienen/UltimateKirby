@@ -1,4 +1,4 @@
-//! Copied, bounded projectile evidence; never native pointers or exhaustive discovery.
+//! Copied projectile evidence; never native pointers or exhaustive discovery.
 use std::cell::Cell;
 
 /// A new native ATTACK on a reused object is a fresh opportunity, not the
@@ -51,19 +51,33 @@ type ProjectileEntry = (ProjectileKey, Option<ProjectileInformation>);
 /// another identity. Construct anew at callback exit; no cross-frame freshness.
 pub struct ProjectileSnapshot<const N: usize = SOURCE_CAPACITY> {
     entries: [Cell<Option<ProjectileEntry>>; N],
-    sources: Cell<Option<[Option<ProjectileKey>; SOURCE_CAPACITY]>>,
+    sources: std::cell::OnceCell<Vec<ProjectileKey>>,
 }
 impl<const N: usize> Default for ProjectileSnapshot<N> {
     fn default() -> Self {
-        Self { entries: std::array::from_fn(|_| Cell::new(None)), sources: Cell::new(None) }
+        Self { entries: std::array::from_fn(|_| Cell::new(None)), sources: std::cell::OnceCell::new() }
     }
 }
+thread_local! {
+    static SCRATCH: Cell<Vec<ProjectileKey>> = const { Cell::new(Vec::new()) };
+}
+
+impl<const N: usize> Drop for ProjectileSnapshot<N> {
+    fn drop(&mut self) {
+        if let Some(mut keys) = self.sources.take() {
+            keys.clear();
+            let _ = SCRATCH.try_with(|scratch| scratch.set(keys));
+        }
+    }
+}
+
 impl<const N: usize> ProjectileSnapshot<N> {
-    pub fn sources(
-        &self,
-        read: impl FnOnce() -> [Option<ProjectileKey>; SOURCE_CAPACITY],
-    ) -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
-        super::cached(&self.sources, read)
+    pub fn sources(&self, read: impl FnOnce(&mut Vec<ProjectileKey>)) -> &[ProjectileKey] {
+        self.sources.get_or_init(|| {
+            let mut keys = SCRATCH.with(Cell::take);
+            read(&mut keys);
+            keys
+        })
     }
     pub fn read(
         &self,
@@ -86,27 +100,27 @@ impl<const N: usize> ProjectileSnapshot<N> {
 }
 
 mod sources {
-    //! Bounded atomic projectile identity and generation tracking.
+    //! Atomic ID/generation pairs. Grow in reusable pages instead of evicting live objects.
     use super::ProjectileKey;
-    use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::{OnceLock, atomic::{AtomicU32, AtomicU64, Ordering}};
 
-    /// Fixed number of projectile source entries retained by [`Sources`].
+    /// Initial page and lookup-cache size. Neither limits the number of sources.
     pub const SOURCE_CAPACITY: usize = 32;
-    /// Sentinel marking a vacant slot in the packed atomic record array.
     const EMPTY_SOURCE: u64 = u64::MAX;
 
-    /// Bounded, allocation-free tracker of projectile identities that have
-    /// attacked, pairing each battle-object ID with the generation of its attack.
-    ///
-    /// Records are packed into atomics so a concurrent snapshot always observes a
-    /// coherent ID/generation pair. Only copied IDs are retained, never native
-    /// pointers; callers revalidate identity and team before reading geometry.
-    pub struct Sources {
-        /// Packed `generation << 32 | id` records; `EMPTY_SOURCE` marks vacancy.
+    struct Page {
         records: [AtomicU64; SOURCE_CAPACITY],
-        /// Round-robin replacement cursor used once every record is occupied.
-        next: AtomicUsize,
-        /// Monotonic wrapping counter assigned to each observed attack.
+        next: OnceLock<Box<Page>>,
+    }
+
+    impl Page {
+        const fn new() -> Self {
+            Self { records: [const { AtomicU64::new(EMPTY_SOURCE) }; SOURCE_CAPACITY], next: OnceLock::new() }
+        }
+    }
+
+    pub struct Sources {
+        first: Page,
         generation: AtomicU32,
     }
 
@@ -119,11 +133,20 @@ mod sources {
     impl Sources {
         /// Constructs an empty tracker with generation zero.
         pub const fn new() -> Self {
-            Self {
-                records: [const { AtomicU64::new(EMPTY_SOURCE) }; SOURCE_CAPACITY],
-                next: AtomicUsize::new(0),
-                generation: AtomicU32::new(0),
-            }
+            Self { first: Page::new(), generation: AtomicU32::new(0) }
+        }
+
+        fn pages(&self) -> impl Iterator<Item = &Page> {
+            std::iter::successors(Some(&self.first), |page| page.next.get().map(Box::as_ref))
+        }
+
+        pub fn iter(&self) -> impl Iterator<Item = ProjectileKey> + '_ {
+            self.pages().flat_map(|page| &page.records).filter_map(|slot| {
+                let record = slot.load(Ordering::Relaxed);
+                (record != EMPTY_SOURCE).then_some(ProjectileKey {
+                    id: record as u32, generation: (record >> 32) as u32,
+                })
+            })
         }
 
         /// Records a weapon/item attack, advancing its generation. Non-projectile
@@ -139,35 +162,37 @@ mod sources {
             }
             let generation = self.generation.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             let record = (u64::from(generation) << 32) | u64::from(id);
-            let mut vacant = None;
-            for (index, slot) in self.records.iter().enumerate() {
-                let old = slot.load(Ordering::Relaxed);
-                if old != EMPTY_SOURCE && old as u32 == id {
-                    slot.store(record, Ordering::Relaxed);
-                    return;
+            'retry: loop {
+                let mut vacant = None;
+                let mut last = &self.first;
+                for page in self.pages() {
+                    last = page;
+                    for slot in &page.records {
+                        let old = slot.load(Ordering::Relaxed);
+                        if old != EMPTY_SOURCE && old as u32 == id {
+                            if slot.compare_exchange(old, record, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                                return;
+                            }
+                            continue 'retry;
+                        } else if old == EMPTY_SOURCE {
+                            vacant.get_or_insert(slot);
+                        }
+                    }
                 }
-                if old == EMPTY_SOURCE {
-                    vacant.get_or_insert(index);
+                if let Some(slot) = vacant {
+                    if slot.compare_exchange(EMPTY_SOURCE, record, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                        return;
+                    }
+                } else {
+                    last.next.get_or_init(|| Box::new(Page::new()));
                 }
             }
-            // Reuse a vacant slot before evicting a live projectile.
-            let index = vacant.unwrap_or_else(|| self.next.fetch_add(1, Ordering::Relaxed) % SOURCE_CAPACITY);
-            self.records[index].store(record, Ordering::Relaxed);
-        }
-
-        /// Copies every occupied record into an owned optional key array.
-        pub fn snapshot(&self) -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
-            std::array::from_fn(|index| {
-                let record = self.records[index].load(Ordering::Relaxed);
-                (record != EMPTY_SOURCE)
-                    .then_some(ProjectileKey { id: record as u32, generation: (record >> 32) as u32 })
-            })
         }
 
         /// Clears the first record matching `id` without erasing a record that a
         /// concurrent `remember` has already replaced.
         pub fn forget(&self, id: u32) {
-            for slot in &self.records {
+            for slot in self.pages().flat_map(|page| &page.records) {
                 let old = slot.load(Ordering::Relaxed);
                 if old != EMPTY_SOURCE
                     && old as u32 == id
@@ -178,13 +203,12 @@ mod sources {
             }
         }
 
-        /// Empties every slot and resets the cursor. The generation counter is
+        /// Empties every slot for reuse. The generation counter is
         /// deliberately retained so reused IDs cannot collide with stale history.
         pub fn clear(&self) {
-            for slot in &self.records {
+            for slot in self.pages().flat_map(|page| &page.records) {
                 slot.store(EMPTY_SOURCE, Ordering::Relaxed);
             }
-            self.next.store(0, Ordering::Relaxed);
         }
     }
 }

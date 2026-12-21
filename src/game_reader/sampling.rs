@@ -6,10 +6,18 @@ pub(crate) fn target_vulnerability(whole: i32, total: u64) -> Option<bool> {
 }
 
 pub use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY as CAPACITY;
-pub(super) const OBJECT_CAPACITY: usize = 32;
 pub(super) const ATTACK_CAPACITY: i32 = 8;
 pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
 pub use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as FRESHNESS;
+
+#[path = "fields.rs"]
+pub mod fields;
+
+// The SDK declares a contiguous range from WAIT through CONT_ATTACK_SQUAT.
+// Preserve the original 16-bit projection for the v9 fighter packet.
+pub const FIRST_TERM: i32 = 0x1e000000;
+pub const TERM_COUNT: usize = 0xa7;
+pub type TransitionWords = [u64; TERM_COUNT.div_ceil(64)];
 
 pub const OBSERVED_TRANSITIONS: [i32; 16] = {
     use kirby_assist_core::fighters::native_states::transition_terms as t;
@@ -76,9 +84,46 @@ impl NativeReadiness {
     }
 }
 
+/// Values consumed by the game, including CPU controls. Masks are native i32s.
+#[derive(Clone, Copy, Debug)]
+pub struct InputHistory {
+    pub buttons: i32,
+    pub previous_buttons: i32,
+    pub triggers: i32,
+    pub releases: i32,
+    pub pad_flags: i32,
+    pub previous_stick: [f32; 2],
+    pub sub_stick: [f32; 2],
+    pub previous_sub_stick: [f32; 2],
+    pub flick: [i32; 2],
+    pub command_life_max: u64,
+    pub aerial_attack_kind: i32,
+    pub flick_jump_enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FighterInfo {
+    pub color: u64,
+    pub gravity: f32,
+    pub last_death_suicide: bool,
+    pub on_rebirth: bool,
+    pub reflector: bool,
+    pub backshield: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AdditionalFighterFacts {
+    pub inputs: Option<InputHistory>,
+    pub info: Option<FighterInfo>,
     pub readiness: NativeReadiness,
+    pub hit_points: Option<(f32, f32)>,
+    pub is_cpu: Option<bool>,
+    pub attacker_entry: Option<i32>,
+    pub bucket_gauge: Option<f32>,
+    pub position_z: Option<f32>,
+    pub scale: Option<f32>,
+    pub motion_end: Option<f32>,
+    pub active_attacks: u16,
     pub shield: Option<ShieldHealth>,
     pub jumps: Option<JumpCounts>,
     /// Native down, left, right, and up contact flags; not predicted contacts.
@@ -86,6 +131,8 @@ pub struct AdditionalFighterFacts {
     /// Native whole-body hit status; not individual hurtbox coverage.
     pub hit_status: Option<i32>,
     pub transitions: [bool; 16],
+    pub transition_words: Option<TransitionWords>,
+    pub character: Option<[u32; fields::WIDTH]>,
     pub battle: Option<BattleContext>,
     pub surfaces: [Option<SurfaceContact>; 4],
 }
@@ -158,13 +205,34 @@ impl FighterSample {
     }
 
     pub fn transition(&self, term: i32) -> Option<bool> {
+        if let Some(words) = self.additional.transition_words {
+            let index = term.checked_sub(FIRST_TERM)? as usize;
+            return (index < TERM_COUNT).then(|| words[index / 64] & (1 << (index % 64)) != 0);
+        }
         OBSERVED_TRANSITIONS.iter().position(|observed| *observed == term)
             .map(|index| self.additional.transitions[index])
     }
 }
 
+/// Shared by the mapper and recorder. An incomplete roster cannot establish a duel.
+#[derive(Clone, Copy, Default)]
+pub struct MatchContext {
+    pub unresolved_entries: u64,
+    pub training: bool,
+    pub slow_rate: f32,
+    #[cfg(not(test))]
+    pub remaining_frames: u32,
+    #[cfg(not(test))]
+    pub frame_delta: f32,
+    #[cfg(not(test))]
+    pub stage_scroll_x: f32,
+    #[cfg(not(test))]
+    pub stage_gimmick: bool,
+}
+
 #[derive(Clone, Copy)]
 pub struct MatchSample {
+    pub context: MatchContext,
     pub generation: u64,
     pub update: u64,
     pub captured: Instant,
@@ -177,6 +245,7 @@ pub struct MatchSample {
 impl MatchSample {
     pub(super) fn empty(captured: Instant) -> Self {
         Self {
+            context: MatchContext::default(),
             generation: 0, update: 0, captured, local: NO_LOCAL_FIGHTER, stage_id: None,
             roster_ids: [None; CAPACITY], fighters: [None; CAPACITY],
         }
@@ -193,6 +262,7 @@ impl MatchSample {
     }
 
     fn duel_opponent_id(&self) -> Option<u32> {
+        if self.context.unresolved_entries != 0 { return None; }
         let mut ids = self.roster_ids.iter().flatten().copied();
         let first = ids.next()?;
         let second = ids.next()?;

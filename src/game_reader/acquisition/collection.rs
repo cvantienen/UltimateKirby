@@ -101,11 +101,11 @@ pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedF
     let spot_observation = collect_spot_dodge(capture);
     let damage = collect_damage(capture, combat.outward);
     let spacing_observation =
-        game::queries::optional_feature(|| collect_spacing(capture, ledge.guard_assessment));
+        collect_spacing(capture, ledge.guard_assessment);
     let oos_context = collect_oos_context(capture, oos_readiness, shield_threat);
-    let reflect_observation = game::queries::optional_feature(|| collect_reflect(capture));
+    let reflect_observation = collect_reflect(capture);
     let mut poses = [None; 16];
-    let counter_observation = game::queries::optional_counter(|| collect_counter(capture, &mut poses));
+    let counter_observation = collect_counter(capture, &mut poses);
     CapturedFacts {
         rule_observation,
         simple_readiness,
@@ -122,7 +122,7 @@ pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedF
         counter_observation,
         counter_attacker_poses: if counter_observation.is_some() { poses } else { [None; 16] },
         spacing_observation,
-        counter_aim_direction: game::queries::optional_feature(|| collect_counter_aim(capture)),
+        counter_aim_direction: collect_counter_aim(capture),
     }
 }
 
@@ -496,13 +496,11 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                 && turbo_movement_allowed(context.status, context.situation, pose.stopped)
                 && !capture.tech_obs.clatter
             {
-                let budget = game::queries::OptionalProbeLease::acquire();
-                let edge = nearest_floor_edge(position, context.facing, |probe| {
+                nearest_floor_edge(position, context.facing, |probe| {
                     let origin = game::Vector2 { x: probe[0], y: probe[1] + 2.0 };
                     let delta = game::Vector2 { x: 0.0, y: -6.0 };
                     game::ray_check(capture.object, &origin, &delta, true) != 0
-                });
-                edge.filter(|_| budget.complete())
+                })
             } else {
                 None
             };

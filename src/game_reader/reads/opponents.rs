@@ -15,7 +15,8 @@ unsafe fn opponents(
     source: Option<u32>,
 ) -> impl Iterator<Item = (usize, u32, *mut game::Object)> + '_ {
     let team = reads.team(own);
-    roster.into_iter().flatten().enumerate().filter_map(move |(slot, id)| {
+    roster.into_iter().enumerate().filter_map(move |(slot, id)| {
+        let id = id?;
         if source.is_some_and(|target| target != id) {
             return None;
         }
@@ -330,7 +331,11 @@ pub(in super::super) unsafe fn combat_targets(
             }
         }
     }
-    if watch_sdi && !attacker_found && opposing_count == 1 {
+    if watch_sdi && !attacker_found && opposing_count == 1
+        && game::with_current(|sample, _| {
+            sample.context.unresolved_entries == 0 && sample.roster_ids == roster
+        }).unwrap_or(false)
+    {
         outward = sole_opponent_direction;
     }
     (targets, outward)

@@ -1,8 +1,12 @@
 # Battle recording reference
 
-Enable `battle_log_enabled` in `[settings]`. `battle_log_max_mib` sets the combined payload budget for two reusable buffers, 1–24 MiB with a default of 18. Files go to `sd:/ultimate/kirby_assist/battle_logs/`. Use [Workbench](WORKBENCH.md#battle-logs) to import or retrieve them.
+For live debugging, use [Skyline diagnostics](DIAGNOSTICS.md). For file recording, enable `battle_log_enabled` in `[settings]`. `battle_log_max_mib` sets the combined payload budget for two reusable buffers, 1–24 MiB with a default of 18. Files go to `sd:/ultimate/kirby_assist/battle_logs/`. Use [Workbench](WORKBENCH.md#battle-logs) to import or retrieve them.
 
-The native writer truncates at the byte or record limit. It saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. A preallocated spare permits an immediate rematch while the preceding recording remains queued. If both buffers are occupied, the next recording is explicitly skipped. Saving uses a verified temporary binary file followed by an atomic rename; failed saves retain the buffer for retry outside combat.
+Both builds collect available scalar and collision details on every accepted capture. A verified tick is recorded once. When the counter is unavailable, each valid callback can produce a record. Full detail can fill the buffer quickly.
+
+The writer truncates at the byte limit. By default it saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. A preallocated spare permits an immediate rematch while the preceding recording remains queued. If both buffers are occupied, the next recording is explicitly skipped. Saving uses a verified temporary binary file followed by an atomic rename; failed saves retain the buffer for retry outside combat.
+
+With `battle_log_stream_enabled = true`, the background writer can save sealed chunks to SD during play. Each chunk has its own time origin. Match the generation and update ranges across chunks.
 
 ## Wire format
 
@@ -18,7 +22,22 @@ The writer and decoder support only little-endian `KBRYREC` v9. Earlier recordin
 
 Scalar query IDs and argument types are defined once in `tools/workbench_app/recording_queries.tsv`, shared by the Rust writer and Python decoder. IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
 
-Header bytes 15 and 121 carry loss reason and domain masks. Bytes 122/124/126 hold saturated omission totals. Flag bit 6 identifies incomplete loss detail; bit 5 identifies saturated omission totals. Scope bits cover scalar lease, controller callback, and bounded objects. The extension caps scalar entries at 1024, controllers at eight, and loss TLVs at 64. Controller flags distinguish detached packets and mapped timestamps.
+Header bytes 15 and 121 carry loss reason and domain masks. Bytes 122/124/126 hold saturated omission totals. Flag bit 6 identifies incomplete loss detail; bit 5 identifies saturated omission totals. Scope bits cover scalar lease, controller callback, and bounded objects. Scalar and geometry entries share the byte limit. Each record supports eight controller slots and up to 64 loss TLVs. Controller flags distinguish detached packets and mapped timestamps.
+
+## Coverage
+
+The reader checks up to eight player entries and their verified Ice Climbers partners. It keeps known fighters when another entry is unresolved. An incomplete roster cannot establish a duel. Stocks, HP, controller type, surface contact, match time and stage movement are sampled when available.
+
+| Observation | What it establishes |
+| --- | --- |
+| Fighters | The three transition masks cover 167 common terms. Workbench lists the enabled terms. A permission alone does not confirm a move started. |
+| Resources | Fighter-specific fields include Kirby's copy state, Cloud's Limit, Hero's MP, Steve's materials and other meters. Interpret raw counters only for the matching fighter, move or form. |
+| Controls and movement | Previous buttons, press and release masks, main and secondary stick history, energy states and velocity by reserve describe the game’s own state. |
+| Objects | ATTACK callbacks, named fighter article slots and the item manager identify objects. An article count can exceed the number of verified identities. Weapon life and owner fields are raw counters and IDs. |
+| Attacks | Eight primary slots provide geometry, target masks and attributes. Group-zero hurtboxes and guarded grab slots have separate geometry. Guard, just-shield and absorber flags describe specific slots only. |
+| Events | An ATTACK command has a source, sequence within the record, age and optional source tick. Camera dead-range components come from that callback in SDK order. A command or last-attacker entry cannot identify the struck hurtbox. |
+
+Use the matching Workbench for new recordings. Older decoders may reject the added v9 query IDs. Projectile reflection, absorption and direct-hit flags, full defensive volumes, stage meshes, complete hit attribution and unobserved objects remain unknown.
 
 ## Reading the data
 

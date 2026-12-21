@@ -445,31 +445,28 @@ fn shared_projectiles_cache_unknowns_and_separate_attack_generations() {
     assert_eq!(fresh.read(next, || panic!("invalid evidence is cached")), None);
     let fresh = ProjectileSnapshot::<1>::default();
     assert_eq!(fresh.read(key, || Some(value)), None, "wrong identity is unknown");
-    let mut sources = [None; SOURCE_CAPACITY];
-    sources[0] = Some(next);
-    assert_eq!(fresh.sources(|| sources), sources);
-    assert_eq!(fresh.sources(|| panic!("source scope shared")), sources);
+    assert_eq!(fresh.sources(|keys| keys.push(next)), &[next]);
+    assert_eq!(fresh.sources(|_| panic!("source scope shared")), &[next]);
 }
 
 #[test]
-fn shared_projectile_tracker_is_bounded_and_keeps_generation_after_clear() {
+fn shared_projectile_tracker_retains_all_live_sources_and_reuses_empty_slots() {
     use kirby_assist_core::shared::observations::projectiles::*;
     let sources = Sources::new();
     sources.remember(1);
-    assert!(sources.snapshot().iter().all(Option::is_none));
-    for index in 0..SOURCE_CAPACITY as u32 + 1 { sources.remember(0x10000000 + index); }
-    let full = sources.snapshot();
-    assert_eq!(full.iter().flatten().count(), SOURCE_CAPACITY);
-    let key = full.into_iter().flatten().next().unwrap();
+    assert_eq!(sources.iter().count(), 0);
+    for index in 0..100 { sources.remember(0x10000000 + index); }
+    assert_eq!(sources.iter().count(), 100);
+    let key = sources.iter().next().unwrap();
     sources.remember(key.id);
-    let renewed = sources.snapshot().into_iter().flatten().find(|value| value.id == key.id).unwrap();
+    let renewed = sources.iter().find(|value| value.id == key.id).unwrap();
     assert_ne!(renewed.generation, key.generation);
     sources.forget(key.id);
-    assert!(!sources.snapshot().iter().flatten().any(|value| value.id == key.id));
+    assert!(!sources.iter().any(|value| value.id == key.id));
     sources.clear();
-    assert!(sources.snapshot().iter().all(Option::is_none));
+    assert_eq!(sources.iter().count(), 0);
     sources.remember(key.id);
-    assert_ne!(sources.snapshot()[0].unwrap().generation, renewed.generation);
+    assert_ne!(sources.iter().next().unwrap().generation, renewed.generation);
 }
 
 #[test]

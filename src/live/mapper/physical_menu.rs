@@ -199,11 +199,10 @@ pub(super) fn run_settings_menu(
         .presentation
         .settings_menu
         .get_or_insert_with(settings_menu::SettingsMenu::default);
-    let menu_enabled = startup_systems(config).1;
-    let changed = if menu_enabled && state.presentation.menu_battle_active && !has_fighter {
+    let changed = if state.presentation.menu_battle_active && !has_fighter {
         menu.input_retained_presentation(menu_input) != 0
     } else {
-        menu.input_with_menu(menu_input, menu_enabled)
+        menu.input_with_menu(menu_input, true)
     };
     if changed && state.presentation.menu_battle_active && has_fighter && !bindings_blocked {
         state.cancel_manual_tools();
@@ -307,10 +306,6 @@ pub(super) mod standalone_menu {
         index: i32,
     ) -> Option<ControllerRestore> {
         let config = CONFIG.get().map(Box::as_ref)?;
-        let (_, menu_enabled, master_enabled, _, _) = super::super::startup_systems(config);
-        if !menu_enabled && !master_enabled {
-            return None;
-        }
         let controller = selected_controller(wrapper, index, config.player_index)?;
         if controller::connected(controller) == 0 {
             return None;
@@ -329,9 +324,6 @@ pub(super) mod standalone_menu {
         }
         training::finish_passthrough(training);
         if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
-            return None;
-        }
-        if !menu_enabled {
             return None;
         }
         settings_menu::poll_maintenance();

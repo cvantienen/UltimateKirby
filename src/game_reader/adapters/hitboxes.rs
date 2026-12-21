@@ -1,6 +1,5 @@
 //! Shared current-attack conversion. No native pointers survive this call.
-//! Endpoint presence and radius scaling retain the existing ABI assumptions;
-//! see docs/OBSERVATIONS_AND_TIMING.md for their verification limits.
+//! Endpoint presence uses the zero sentinel. Radius scaling uses the measured source scale.
 use crate::game_reader as game;
 use kirby_assist_core::shared::observations::projectile_geometry::Hitbox;
 use kirby_assist_core::fighters::native_states::situation;
@@ -13,11 +12,10 @@ pub(super) fn situation_mask(value: i32) -> Option<u16> {
     }
 }
 
-/// One active slot's acquisition result. Missing and exhausted reads are not misses.
+/// One active slot's acquisition result. Missing reads are not misses.
 pub(super) enum ActiveAttack {
     Copied(game::AttackGeometry),
     Unavailable,
-    Exhausted,
 }
 
 /// Keep misses distinct from unreadable slots so guard can retain a warning.
@@ -40,21 +38,16 @@ impl AttackScan {
         Self { object, slot: 0, scale: None }
     }
 
-    /// Acquires the next active slot, charging even unreadable geometry to the budget.
+    /// Acquires the next active slot.
     /// # Safety
     /// The source accessor must still match its validated identity.
-    pub(super) unsafe fn next(&mut self, budget: &mut usize) -> Option<ActiveAttack> {
+    pub(super) unsafe fn next(&mut self) -> Option<ActiveAttack> {
         while self.slot < 8 {
             let slot = self.slot;
             self.slot += 1;
             if !game::attack_active(self.object, slot, false) {
                 continue;
             }
-            if *budget == 0 {
-                self.slot = 8;
-                return Some(ActiveAttack::Exhausted);
-            }
-            *budget -= 1;
             return Some(match game::copied_attack_geometry(self.object, slot, false) {
                 Some(data) => ActiveAttack::Copied(data),
                 None => ActiveAttack::Unavailable,
@@ -72,9 +65,8 @@ impl AttackScan {
         reads: &super::frame::FrameReads,
         situation: i32,
         velocity: [f32; 2],
-        budget: &mut usize,
     ) -> Option<DamageSlot> {
-        let ActiveAttack::Copied(data) = self.next(budget)? else {
+        let ActiveAttack::Copied(data) = self.next()? else {
             return Some(DamageSlot::Unknown);
         };
         let Some(mask) = situation_mask(situation) else { return Some(DamageSlot::Unknown); };

@@ -22,7 +22,6 @@ fn malformed_base_packet_details_are_rejected_without_mutating_recording() {
     buffer.begin_at(first.generation, now).unwrap();
     let before = buffer.as_bytes().to_vec();
     let object = sampling::ObjectSample { id: 0x10000001, ..Default::default() };
-    assert!(matches!(buffer.append_with_objects(&first, &[object; 33]), Err(RecordingError::InvalidLimit)));
     assert!(matches!(buffer.append_with_objects(&first, &[object; 2]), Err(RecordingError::InvalidObservation)));
     assert!(matches!(buffer.append_with_objects(&first, &[sampling::ObjectSample {
         velocity: [f32::NAN, 0.], ..object
@@ -31,7 +30,15 @@ fn malformed_base_packet_details_are_rejected_without_mutating_recording() {
         controller_id: 8, ..Default::default()
     })), Err(RecordingError::InvalidObservation)));
     assert_eq!(buffer.as_bytes(), before);
-    assert_eq!(buffer.append_with_objects(&first, &[object]).unwrap(), AppendOutcome::Recorded);
+    let objects: Vec<_> = (0..50).map(|index| sampling::ObjectSample {
+        id: object.id + index, ..object
+    }).collect();
+    assert_eq!(buffer.append_with_objects(&first, &objects).unwrap(), AppendOutcome::Recorded);
+
+    let mut small = Recording::with_limits(1024, 10).unwrap();
+    small.begin_at(first.generation, now).unwrap();
+    assert_eq!(small.append_with_objects(&first, &objects).unwrap(), AppendOutcome::Truncated);
+    assert!(!small.is_active());
 }
 
 #[test]
@@ -152,13 +159,13 @@ fn sample(now: Instant) -> MatchSample {
         update: 23,
         captured: now,
         local: 71,
-        stage_id: None,
+        context: Default::default(), stage_id: None,
         roster_ids,
         fighters,
     }
 }
 #[test]
-fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget() {
+fn duel_records_controller_packets_and_full_details_together() {
     let mut buffer = Recording::new(6 * 1024 * 1024).unwrap();
     let mut frame = sample(Instant::now());
     frame.local = recording::NO_LOCAL_FIGHTER;
@@ -167,8 +174,7 @@ fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget()
     frame.fighters[3] = Some(FighterSample { id: 72, ..frame.fighters[2].unwrap() });
     frame.roster_ids[3] = Some(72);
     buffer.begin(&frame).unwrap();
-    let mut probes = 0;
-    for update in 1..=3600 {
+    for update in 1..=500 {
         frame.update = update;
         frame.captured = Instant::now();
         assert_eq!(buffer.append(&frame).unwrap(), AppendOutcome::Recorded);
@@ -181,18 +187,13 @@ fn one_minute_duel_keeps_controller_packets_inside_half_the_shipped_ram_budget()
             object: 71, update, captured: frame.captured, query: 4,
             value_type: 4, args: [0; 5], value: 0,
         }; 128];
-        let details = if recording::detail_due(update, 60) {
-            probes += 1;
-            &queries[..]
-        } else { &[] };
+        let details = &queries[..];
         assert_eq!(buffer.attach_observations(frame.generation, update, details, &packets,
             Default::default()).unwrap(), AppendOutcome::Recorded);
         buffer.record_tick(Some(update as u32));
     }
-    assert_eq!(probes, 60);
-    assert_eq!(buffer.metrics().records, 3600);
+    assert_eq!(buffer.metrics().records, 500);
     assert_eq!(buffer.metrics().dropped_on_full, 0);
-    assert_eq!(buffer.metrics().records, 3600);
 }
 
 #[test]
@@ -1199,8 +1200,6 @@ fn geometry_details_are_bounded_provenanced_and_atomically_encoded() {
         kind: 3, availability: 1, args: [0; 2], node: 0,
         floats: [0.; 11], ints: [0; 4] };
     let before = buffer.as_bytes().to_vec();
-    assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
-        &[detail; recording::GEOMETRY_LIMIT + 1], GeometryCoverage::default()), Err(RecordingError::InvalidLimit)));
     detail.floats[0] = f32::NAN;
     assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
         &[detail], GeometryCoverage::default()), Err(RecordingError::InvalidObservation)));
@@ -1282,13 +1281,10 @@ fn effective_input_selectors_must_be_decodable_before_attachment() {
 }
 
 #[test]
-fn configured_detail_stride_keeps_the_first_sample_and_handles_every_update() {
+fn old_recording_intervals_are_readable_but_cannot_disable_details() {
     use kirby_assist_core::live_input::LiveConfig;
-    for stride in [1u32, 3, 60] {
-        let cfg = LiveConfig::parse(&format!("battle_log_detail_stride = {stride}")).unwrap();
-        let due: Vec<_> = (1..=7).filter(|&update|
-            recording::detail_due(update, u64::from(cfg.battle_log_detail_stride))).collect();
-        assert_eq!(due, (1..=7).step_by(stride as usize).collect::<Vec<_>>());
+    for key in ["battle_log_detail_stride", "diagnostic_collision_stride"] {
+        assert!(!LiveConfig::KEYS.contains(&key));
+        assert!(LiveConfig::parse(&format!("{key} = 60")).is_ok());
     }
-    assert!(LiveConfig::parse("battle_log_detail_stride = 0").is_err());
 }

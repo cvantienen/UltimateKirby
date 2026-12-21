@@ -14,6 +14,20 @@
 //! `native_input.rs`. Defining a Scenario alone does not make the live
 //! integration detect or output it.
 
+// Send complete, newline-delimited messages over Skyline's listener transport.
+// Use only at startup or on workers, never while processing controller reports.
+macro_rules! skyline_log {
+    ($($arg:tt)*) => {{
+        #[cfg(feature = "diagnostic")]
+        skyline::logging::log(&format!("[diag] {}\n", format_args!($($arg)*)));
+        #[cfg(not(feature = "diagnostic"))]
+        println!($($arg)*);
+    }};
+}
+
+#[cfg(feature = "diagnostic")]
+pub(crate) mod diagnostic;
+
 // Keep hook/session orchestration here; native layouts and read-only queries
 // live in children. `pub(super)` exposes a helper only to this module's family.
 // Keep these child declarations together so the integration's file layout is
@@ -108,8 +122,6 @@ mod state;
 mod tech;
 /// Coordinates Training Modpack input handoff and passthrough state.
 mod training;
-#[cfg(feature = "training-trace")]
-mod training_trace;
 
 use config::load_config;
 use controller::{selected_controller, trace, ControllerRestore, MappedInputs};
@@ -187,7 +199,6 @@ fn refresh_master_match_lock(ready_go: Option<bool>) {
 // holding it, since a native call can re-enter another hooked function.
 /// Resolved executable offset for the supported native mapper hook.
 static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
-/// Prevents repeated logs for an unavailable route.
 /// Resolved native fighter-manager slot/address value.
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 /// Immutable boxed startup configuration published once.
@@ -240,11 +251,11 @@ unsafe fn live_match_ticket() -> Option<SessionTicket> {
     }
     state.update_match(true)
 }
-static DIAGNOSTIC_LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
+static LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
 
 #[inline(never)]
 fn passive_execution() -> bool {
-    !std::hint::black_box(&DIAGNOSTIC_LIVE_EXECUTION).load(Ordering::Acquire)
+    !LIVE_EXECUTION.load(Ordering::Acquire)
 }
 
 // Overlay physical button words before the original mapping function. This
@@ -262,36 +273,39 @@ unsafe fn map_controls(
     wrapper: *mut c_void,
     arg: bool,
 ) {
+    #[cfg(feature = "diagnostic")]
+    diagnostic::MAPPERS.fetch_add(1, Ordering::Relaxed);
     let Some(_callback_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
+        #[cfg(feature = "diagnostic")]
+        diagnostic::BUSY.fetch_add(1, Ordering::Relaxed);
         original!()(mappings, index, output, wrapper, arg);
         return;
     };
     if COMMAND_CALLBACK.load(Ordering::Acquire) {
+        #[cfg(feature = "diagnostic")]
+        diagnostic::BUSY.fetch_add(1, Ordering::Relaxed);
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    let timing = CONFIG.get().is_some_and(|config| config.decision_trace_enabled).then(Instant::now);
+    let timing = (cfg!(feature = "diagnostic") || CONFIG.get().is_some_and(|c| c.decision_trace_enabled))
+        .then(Instant::now);
     let mut reader = game::Reader::new();
     game::recording_pulse(true, &mut reader);
     let capture = game::controller_capture::begin(wrapper, index, output);
     if passive_execution() {
-        static FIRST_CALL: AtomicBool = AtomicBool::new(false);
-        let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
-        if first {
-            println!("[kirby_assist] DIAGNOSTIC mapper: first invocation; calling original");
-        }
         let restore = mapper::prepare_standalone_menu(wrapper, index);
+        #[cfg(feature = "diagnostic")]
+        let route = if restore.is_some() { diagnostic::Route::Menu } else { diagnostic::Route::Passive };
         let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
         let native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
         if let Some(saved) = restore { saved.restore(); }
-        if first {
-            println!("[kirby_assist] DIAGNOSTIC mapper: first original call completed");
-        }
         drop(capture);
-        record_mapper_latency(timing, native_elapsed);
+        record_mapper_latency(timing, native_elapsed, #[cfg(feature = "diagnostic")] route);
         return;
     }
+    #[cfg(feature = "diagnostic")]
+    let route;
     let native_elapsed;
     {
         let sample = if RUNTIME_ENABLED.load(Ordering::Acquire)
@@ -302,25 +316,16 @@ unsafe fn map_controls(
             None
         };
         let _sample_lease = game::SampleLease::install(sample);
-        let _capture_lease = game::queries::CaptureLease::acquire();
-        #[cfg(feature = "training-trace")]
-        let mut trace = training_trace::PollTrace::begin(wrapper, index, sample.as_ref());
         let poll = mapper::prepare_poll(wrapper, index, output, sample.is_some());
-        #[cfg(feature = "training-trace")]
-        if let Some(trace) = trace.as_mut() {
-            trace.submitted(&poll, sample.as_ref());
-        }
+        #[cfg(feature = "diagnostic")]
+        { route = diagnostic::Route::from(&poll); }
         let native_start = timing.map(|_| Instant::now());
         original!()(mappings, index, output, wrapper, arg);
         native_elapsed = native_start.map_or(Duration::ZERO, |start| start.elapsed());
         poll.finish(output, index);
-        #[cfg(feature = "training-trace")]
-        if let Some(trace) = trace {
-            trace.finish(output);
-        }
     }
     drop(capture);
-    record_mapper_latency(timing, native_elapsed);
+    record_mapper_latency(timing, native_elapsed, #[cfg(feature = "diagnostic")] route);
 }
 
 fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
@@ -341,11 +346,22 @@ fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistRepor
     Some(report)
 }
 
-fn record_mapper_latency(start: Option<Instant>, native_elapsed: Duration) {
+fn record_mapper_latency(
+    start: Option<Instant>,
+    native_elapsed: Duration,
+    #[cfg(feature = "diagnostic")] route: diagnostic::Route,
+) {
     if let Some(start) = start {
-        let elapsed = start.elapsed().saturating_sub(native_elapsed);
-        if let Ok(mut state) = STATE.try_lock() {
-            state.delivery.latency.observe(elapsed.as_micros().min(u128::from(u64::MAX)) as u64);
+        let us = start.elapsed().saturating_sub(native_elapsed).as_micros().min(u128::from(u64::MAX)) as u64;
+        let mut state = CONFIG.get().filter(|c| c.decision_trace_enabled).and_then(|_| STATE.try_lock().ok());
+        if let Some(state) = state.as_mut() {
+            state.delivery.latency.observe(us);
+        }
+        #[cfg(feature = "diagnostic")]
+        {
+            let trace = state.as_deref().map(diagnostic::Trace::capture);
+            drop(state);
+            diagnostic::completed(route, us, trace);
         }
     }
 }
@@ -358,16 +374,10 @@ fn record_mapper_latency(start: Option<Instant>, native_elapsed: Duration) {
 /// # Safety
 /// `object` must follow the native command callback ABI; the trampoline must be valid.
 unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
-    static FIRST_CALL: AtomicBool = AtomicBool::new(false);
-    let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
+    #[cfg(feature = "diagnostic")]
+    diagnostic::COMMANDS.fetch_add(1, Ordering::Relaxed);
     let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
-    if first {
-        println!("[kirby_assist] boot: command callback entered; calling original");
-    }
     let flags = original!()(object, category);
-    if first {
-        println!("[kirby_assist] boot: command original returned; category={category}");
-    }
     if callback_guard.is_none()
         || MAPPING_CALLBACK.load(Ordering::Acquire)
         || category != 0
@@ -382,24 +392,12 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     {
         return flags;
     }
-    static FIRST_FIGHTER: AtomicBool = AtomicBool::new(false);
-    let first_fighter = !FIRST_FIGHTER.swap(true, Ordering::Relaxed);
-    if first_fighter {
-        println!("[kirby_assist] boot: validated fighter; presence observation begin");
-    }
-    if CONFIG.get().is_some_and(|config| !startup_systems(config).2) {
-        MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
-    }
+    #[cfg(feature = "diagnostic")]
+    diagnostic::FIGHTERS.fetch_add(1, Ordering::Relaxed);
     if game::recording_enabled() {
         game::recording_pulse(false, &mut game::Reader::new());
     }
     observe_master_presence(object);
-    if first_fighter {
-        println!("[kirby_assist] boot: presence observation returned");
-    }
-    if first_fighter {
-        println!("[kirby_assist] boot: command callback completed");
-    }
     flags
 }
 
@@ -408,13 +406,8 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
     if !MASTER_PULSE_REQUESTED.swap(false, Ordering::Relaxed) {
         return;
     }
-    static FIRST_PULSE: AtomicBool = AtomicBool::new(false);
-    let first = !FIRST_PULSE.swap(true, Ordering::Relaxed);
     let ready = observations::battle_menu_ready_go();
     settings_menu::observe_scene(ready, game::is_training_mode());
-    if first {
-        println!("[kirby_assist] boot: presence scene queries returned");
-    }
     if ready == Some(true)
         || ready == Some(false)
             && game::scene_status(object) == kirby_assist_core::fighters::native_states::status::ENTRY
@@ -428,23 +421,16 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
 /// Installs the control mapper hook if the necessary conditions are met, ensuring it is only installed once.
 unsafe fn install_mapper_if_ready() {
     if MAPPING_OFFSET.load(Ordering::Relaxed) != 0 && !MAPPER_INSTALLED.swap(true, Ordering::AcqRel) {
-        println!("[kirby_assist] startup: live mapper installation begin");
+        skyline_log!("[kirby_assist] startup: live mapper installation begin");
         skyline::install_hook!(map_controls);
-        println!("[kirby_assist] startup: live mapper installation returned");
-        if let Some(config) = CONFIG.get() {
-            let (_, _, _, recorder, tracking) = startup_systems(config);
-            let assist = tracking && (!passive_execution() || cfg!(feature = "diagnostic"));
-            if assist || recorder && config.battle_log_enabled {
-                install_attack_tracking(assist);
-            }
-        }
+        skyline_log!("[kirby_assist] startup: live mapper installation returned");
     }
 }
 unsafe fn install_attack_tracking(assist: bool) {
     static INSTALLED: AtomicBool = AtomicBool::new(false);
     if !INSTALLED.swap(true, Ordering::AcqRel) {
         attack_sources::install(assist);
-        println!("[kirby_assist] startup: ATTACK hook installation returned");
+        skyline_log!("[kirby_assist] startup: ATTACK hook installation returned");
     }
 }
 
@@ -458,11 +444,11 @@ fn publish_startup_config(config: Box<Config>) {
 }
 
 fn initialize_configuration() -> Result<(), String> {
-    #[cfg(feature = "diagnostic")]
-    println!("[kirby_assist] DIAGNOSTIC config: configuration worker begin");
     let (config, profiles, sequences) = load_config()?;
     #[cfg(feature = "diagnostic")]
-    println!("[kirby_assist] DIAGNOSTIC config: configuration worker completed");
+    skyline_log!("[kirby_assist] config player_index={} layout={:?} controls={} decision_trace={} battle_log={} tuned_fighters={}",
+        config.player_index, config.control_layout, config.controls.enabled, config.decision_trace_enabled,
+        config.battle_log_enabled, sequences.tuning.len());
     publish_startup_config(config);
     CONFIG.get().ok_or_else(|| "Configuration publication failed".to_owned())?;
     let _ = PROFILES.set(profiles);
@@ -470,8 +456,6 @@ fn initialize_configuration() -> Result<(), String> {
         kirby_assist_core::fighters::fighter_data::publish_reach(kind, Some(tuning));
     }
     let _ = SEQUENCES.set(Mutex::new(sequences));
-    #[cfg(feature = "diagnostic")]
-    println!("[kirby_assist] DIAGNOSTIC config: initialization completed");
     Ok(())
 }
 
@@ -496,50 +480,33 @@ unsafe fn resolve_battle_startup() -> Result<(), &'static str> {
     if result != 0 || slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned() {
         return Err("Fighter manager symbol missing or misaligned");
     }
+    #[cfg(feature = "diagnostic")]
+    skyline_log!("[kirby_assist] resolved mapper_offset={offset:#x} fighter_manager=found");
     MANAGER_SLOT.store(slot, Ordering::Relaxed);
     MAPPING_OFFSET.store(offset, Ordering::Release);
     Ok(())
 }
 
 pub fn install() {
-    #[cfg(feature = "diagnostic")]
-    println!("[kirby_assist] DIAGNOSTIC: same-binary independent feature switches; all default off");
-    #[cfg(not(feature = "diagnostic"))]
-    println!("[kirby_assist] STANDARD: shared diagnostic startup; all system gates enabled");
-    println!("[kirby_assist] DIAGNOSTIC hook: configuration begin");
+    skyline_log!("[kirby_assist] startup build={} loading configs.toml", if cfg!(feature = "diagnostic") { "Diagnostic" } else { "Standard" });
     if let Err(error) = initialize_configuration() {
-        println!("[kirby_assist] DIAGNOSTIC hook FAILED: {error}");
+        skyline_log!("[kirby_assist] ERROR configuration failed, startup stopped: {error}");
         return;
     }
-    let Some(config) = CONFIG.get() else {
-        return;
-    };
-    let (live, menu, master_switch, recording, attack_tracking) = startup_systems(config);
-    let battle_requested =
-        master_switch || (live && config.controls.enabled) || (recording && config.battle_log_enabled);
-    if master_switch {
-        // Until a native presence callback establishes scene ownership, an
-        // unavailable resolver must not authorize activation inside a match.
-        MASTER_IN_MATCH.store(true, Ordering::Release);
+    #[cfg(feature = "diagnostic")]
+    if let Some(config) = CONFIG.get() {
+        skyline_log!("[kirby_assist] requested assistance={} recording={}", config.controls.enabled, config.battle_log_enabled);
     }
-    if battle_requested {
-        println!("[kirby_assist] startup: battle native resolution begin");
-        if let Err(error) = unsafe { resolve_battle_startup() } {
-            println!("[kirby_assist] startup: battle assistance and recording unavailable ({error})");
-        }
+    // Wait for a native presence callback before allowing activation in a match.
+    MASTER_IN_MATCH.store(true, Ordering::Release);
+    skyline_log!("[kirby_assist] startup: battle native resolution begin");
+    if let Err(error) = unsafe { resolve_battle_startup() } {
+        skyline_log!("[kirby_assist] startup: battle assistance and recording unavailable ({error})");
     }
-    if MAPPING_OFFSET.load(Ordering::Acquire) == 0
-        && !menu
-        && !master_switch
-        && !(cfg!(feature = "diagnostic") && attack_tracking)
-    {
-        println!("[kirby_assist] startup: no active systems");
-        return;
-    }
-    println!("[kirby_assist] DIAGNOSTIC hook: registering common-load callback");
+    skyline_log!("[kirby_assist] registering common-load callback");
     match skyline::nro::add_hook(diagnose_passive_hook_on_nro) {
-        Ok(()) => println!("[kirby_assist] DIAGNOSTIC hook: waiting for common; no hooks installed yet"),
-        Err(error) => println!("[kirby_assist] DIAGNOSTIC hook FAILED: {error}"),
+        Ok(()) => skyline_log!("[kirby_assist] waiting for common module"),
+        Err(error) => skyline_log!("[kirby_assist] ERROR common-load registration failed: {error}"),
     }
 }
 
@@ -551,11 +518,10 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     let Some(config) = CONFIG.get() else {
         return;
     };
-    let (live, menu, master_switch, recording, attack_tracking) = startup_systems(config);
     let battle_ready = MAPPING_OFFSET.load(Ordering::Acquire) != 0;
-    let live = live && battle_ready && config.controls.enabled;
-    let recording = recording && battle_ready && config.battle_log_enabled;
-    DIAGNOSTIC_LIVE_EXECUTION.store(live, Ordering::Release);
+    let live = battle_ready && config.controls.enabled;
+    let recording = battle_ready && config.battle_log_enabled;
+    LIVE_EXECUTION.store(live, Ordering::Release);
     #[cfg(not(test))]
     if live || recording {
         game::init_counter();
@@ -563,50 +529,26 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
         game::init_collision_readers();
     }
     if battle_ready {
-        println!("[kirby_assist] startup: common loaded; command hook installation begin");
+        skyline_log!("[kirby_assist] startup: common loaded; command hook installation begin");
         skyline::install_hook!(observe_commands);
-        println!("[kirby_assist] startup: command hook installation returned");
+        skyline_log!("[kirby_assist] startup: command hook installation returned");
         unsafe { install_mapper_if_ready(); }
     }
-    let attack_tracking = attack_tracking && (live || cfg!(feature = "diagnostic"));
-    if attack_tracking && !battle_ready {
-        unsafe { install_attack_tracking(true); }
+    let attack_hook = live || recording;
+    if attack_hook {
+        unsafe { install_attack_tracking(live); }
     }
-    install_selected_systems(menu, master_switch, recording);
-    println!("[kirby_assist] startup flags: assistance={live} menu={menu} master_switch={master_switch} recording={recording} attack_tracking={attack_tracking}");
-}
-
-// Standard uses the same runtime gate and deferred callback as Diagnostic.
-// Configuration preferences still control the behavior of each installed system.
-fn startup_systems(config: &Config) -> (bool, bool, bool, bool, bool) {
-    #[cfg(feature = "diagnostic")]
-    {
-        (config.diagnostic_assistance_enabled, config.diagnostic_menu_enabled,
-            config.diagnostic_master_switch_enabled, config.diagnostic_recording_enabled,
-            config.diagnostic_attack_tracking_enabled)
-    }
-    #[cfg(not(feature = "diagnostic"))]
-    {
-        let _ = config;
-        (true, true, true, true, true)
-    }
-}
-
-fn install_selected_systems(menu: bool, master_switch: bool, recording: bool) {
     if recording {
-        if let Some(config) = CONFIG.get() {
-            println!("[kirby_assist] startup: recorder installation enabled={} max_mib={}", config.battle_log_enabled, config.battle_log_max_mib);
-            game::configure_recording(config.battle_log_detail_stride, config.battle_log_stream_enabled);
-            game::configure_collisions(config.diagnostic_collision_stride);
-            game::install_recorder(config.battle_log_enabled, config.battle_log_max_mib);
-        }
+        skyline_log!("[kirby_assist] startup: recorder installation max_mib={}", config.battle_log_max_mib);
+        game::configure_recording(config.battle_log_stream_enabled);
+        game::install_recorder(true, config.battle_log_max_mib);
     }
-    if menu {
-        println!("[kirby_assist] startup: menu installation begin");
-        settings_menu::install();
-    }
-    if master_switch {
-        println!("[kirby_assist] startup: master switch installation begin");
-        master_switch::install();
-    }
+    skyline_log!("[kirby_assist] startup: menu installation begin");
+    settings_menu::install();
+    skyline_log!("[kirby_assist] startup: master switch installation begin");
+    master_switch::install();
+    #[cfg(feature = "diagnostic")]
+    diagnostic::start(attack_hook);
+    let recording = recording && game::recording_enabled();
+    skyline_log!("[kirby_assist] active mapper={battle_ready} assistance={live} menu=true master_switch=true recording={recording} attack_hook={attack_hook} assist_tracking={live}");
 }

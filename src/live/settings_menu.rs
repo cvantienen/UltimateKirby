@@ -82,7 +82,10 @@ pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
 /// Performs startup recovery of an interrupted saved-file update.
 pub(super) fn recover_saved_file() {
     if let Err(error) = preferences::recover(kirby_assist_core::config::document::CONFIG_PATH) {
-        println!("[kirby_assist] startup: shared configuration recovery deferred ({error})");
+        #[cfg(test)]
+        let _ = error;
+        #[cfg(not(test))]
+        skyline_log!("[kirby_assist] startup: shared configuration recovery deferred ({error})");
     }
     save::recover()
 }

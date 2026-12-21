@@ -18,7 +18,7 @@ def release_version(value: str) -> str:
 
 
 def release_mode(*, diagnostic=False) -> tuple[str, str | None]:
-    """Resolve Standard or the same-binary passive/live Diagnostic package."""
+    """Resolve Standard or the Diagnostic package with Skyline logging."""
     if not isinstance(diagnostic, bool):
         raise ValueError("Diagnostic selection must be a checkbox boolean")
     return ("Diagnostic", "diagnostic") if diagnostic else ("Standard", None)
@@ -26,7 +26,7 @@ def release_mode(*, diagnostic=False) -> tuple[str, str | None]:
 
 def add_release_mode_options(parser) -> None:
     parser.add_argument("--diagnostic", action="store_true",
-                        help="Select Diagnostic: five independent feature switches, all off by default")
+                        help="Select Diagnostic with additional Skyline logs")
 
 
 def validate_nro(data: bytes) -> None:

@@ -247,7 +247,7 @@ pub(super) mod master_switch {
                 }
             });
         if let Err(error) = result {
-            println!("[kirby_assist] master switch: input worker failed: {error}");
+            skyline_log!("[kirby_assist] master switch: input worker failed: {error}");
         }
     }
 }

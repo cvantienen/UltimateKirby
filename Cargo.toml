@@ -5,7 +5,7 @@
 name = "kirby_assist"
 edition = "2021"
 # Single release-version source: logger and release builder read this value.
-version = "4.0.7"
+version = "4.0.9"
 description = "Input-only Smash Ultimate assistance with shared battle policies and fighter-specific modes."
 
 [package.metadata.skyline]
@@ -25,7 +25,6 @@ kirby_assist_core = { path = "crates/kirby_assist_core" }
 [features]
 default = []
 diagnostic = []
-training-trace = []
 
 # Standard builds include the battle menu and identical runtime-controlled logging.
 # Network streams start disabled. Training permissions still protect remote edits.

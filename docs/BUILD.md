@@ -10,24 +10,13 @@ Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static
 | Build and package Standard | `python3 tools/release/build.py` |
 | Build and package Diagnostic | `python3 tools/release/build.py --diagnostic` |
 
-The Standard release NRO is `target/aarch64-skyline-switch/release/libkirby_assist.nro`; Diagnostic uses `target/diagnostic/aarch64-skyline-switch/release/libkirby_assist.nro`. The packager publishes the selected mode under `Latestbuild-<version>/Standard/` or `Diagnostic/` beside the project, with a flat NRO, installation instructions, release summary, validation metadata, and semantically validated local configuration. It does not create a release ZIP or bundle the documentation. By default, it also replaces one external source ZIP; `--no-backup` skips that backup. Source backups omit private configuration and canonical data, so restoring one alone does not provide a self-contained rebuild. Keep the root Cargo version and matching package metadata together. Configuration transfer remains an explicit separate operation.
+The packager writes the NRO, configuration, instructions, summary and validation metadata to `Latestbuild-<version>/Standard/` or `Diagnostic/` beside the project. Both modes replace the same source backup ZIP. Use `--no-backup` to skip it. Keep canonical data and private configuration separately.
 
 ## Diagnostic build
 
-Guarded hurtbox/grab readers and additional collision diagnostics are compiled only with the `diagnostic` feature; Standard retains baseline battle recording without those optional native reads.
+Diagnostic adds [Skyline Listen](DIAGNOSTICS.md) output to the Standard runtime. Both use the same native reader, menu, master switch and ATTACK tracking. Both read `enabled` and `battle_log_enabled` from `[settings]` in `sd:/ultimate/kirby_assist/configs.toml`.
 
-Standard enables all five system gates and follows the normal feature settings. Diagnostic defaults the gates below to `false`. Enable one at a time and fully restart Smash between trials. Test ATTACK tracking last.
-
-```toml
-[settings]
-diagnostic_assistance_enabled = false
-diagnostic_menu_enabled = false
-diagnostic_master_switch_enabled = false
-diagnostic_recording_enabled = false
-diagnostic_attack_tracking_enabled = false
-```
-
-Recording also needs `battle_log_enabled = true`. Diagnostic menu display requires the ImGui host. The old `diagnostic_live_execution` and `diagnostic_additional_systems` keys are rejected. Use an artifact built for the selected Standard or Diagnostic mode.
+Old Diagnostic feature switches and recording intervals are ignored. If an installed configuration relied on those switches, review the shared settings before launch. Rebuild old Diagnostic packages before using the uploader.
 
 ## Install or transfer
 

@@ -586,7 +586,7 @@ actions = &quot;shield:4&quot;
 <tr>
 <td><code>enabled</code></td>
 <td>true</td>
-<td>Startup hook enablement</td>
+<td>Allows controller assistance. Menu and recording have separate gates</td>
 </tr>
 <tr>
 <td><code>player_index</code></td>
@@ -596,12 +596,12 @@ actions = &quot;shield:4&quot;
 <tr>
 <td><code>control_layout</code></td>
 <td><code>default</code></td>
-<td><code>default</code> or <code>brother</code></td>
+<td>Only <code>"default"</code> is accepted. <a href="CONTROLS/#controller-layouts" data-source-href="CONTROLS.md#controller-layouts">Controller bindings</a></td>
 </tr>
 <tr>
 <td><code>decision_trace_enabled</code></td>
 <td>false</td>
-<td>In-memory timing and mapped-input feedback</td>
+<td>Keeps recent decisions and timing in memory. Diagnostic also reports decisions over Skyline</td>
 </tr>
 <tr>
 <td><code>battle_log_enabled</code></td>
@@ -611,17 +611,7 @@ actions = &quot;shield:4&quot;
 <tr>
 <td><code>battle_log_stream_enabled</code></td>
 <td>false</td>
-<td>Request recording streaming</td>
-</tr>
-<tr>
-<td><code>battle_log_detail_stride</code></td>
-<td>60</td>
-<td>Positive integer interval between detail samples</td>
-</tr>
-<tr>
-<td><code>diagnostic_collision_stride</code></td>
-<td>60</td>
-<td>Positive integer interval between diagnostic collision samples</td>
+<td>Allow the writer to save sealed recording chunks during play</td>
 </tr>
 <tr>
 <td><code>battle_log_max_mib</code></td>
@@ -645,7 +635,7 @@ actions = &quot;shield:4&quot;
 </tr>
 <tr>
 <td><code>tech_lookahead_frames</code></td>
-<td>3</td>
+<td>5</td>
 <td>Prediction horizon, 1–5 frames</td>
 </tr>
 <tr>
@@ -699,9 +689,9 @@ actions = &quot;shield:4&quot;
 <td>Base ledge setting. The in-match Ledge helper uses held L</td>
 </tr>
 <tr>
-<td><code>auto_walk_ledge_percent</code>, <code>auto_walk_spacing_percent</code></td>
-<td>35, 49</td>
-<td>Ledge manual stick cap, 0–100%. The shared spacing percentage is accepted for compatibility and does not set automatic walk speed.</td>
+<td><code>auto_walk_ledge_percent</code></td>
+<td>35</td>
+<td>Manual ledge stick cap, 0–100%. Spacing uses native walk thresholds</td>
 </tr>
 <tr>
 <td><code>ledge_stand_distance</code></td>
@@ -720,37 +710,7 @@ actions = &quot;shield:4&quot;
 </tr>
 </tbody>
 </table>
-<p>The <a href="BUILD/#diagnostic-build" data-source-href="BUILD.md#diagnostic-build">Diagnostic build</a> has five boolean gates. They default to false.</p>
-<table>
-<thead>
-<tr>
-<th>Key</th>
-<th>Enables</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>diagnostic_assistance_enabled</code></td>
-<td>Assistance</td>
-</tr>
-<tr>
-<td><code>diagnostic_menu_enabled</code></td>
-<td>Menu</td>
-</tr>
-<tr>
-<td><code>diagnostic_master_switch_enabled</code></td>
-<td>Master switch</td>
-</tr>
-<tr>
-<td><code>diagnostic_recording_enabled</code></td>
-<td>Recording</td>
-</tr>
-<tr>
-<td><code>diagnostic_attack_tracking_enabled</code></td>
-<td>Attack tracking</td>
-</tr>
-</tbody>
-</table>
+<p>The <a href="BUILD/#diagnostic-build" data-source-href="BUILD.md#diagnostic-build">Diagnostic build</a> uses these same settings and adds Skyline logs.</p>
 <h2>Fighter setting bounds</h2>
 <p>Use the matching profile’s settings section. Check <a href="SETTINGS_REFERENCE/#fighter-overrides" data-source-href="SETTINGS_REFERENCE.md#fighter-overrides">settings</a> for defaults and selector numbers.</p>
 <table>

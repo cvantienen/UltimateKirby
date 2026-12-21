@@ -78,6 +78,36 @@ fn disabled_and_saturated_trace_never_invent_records() {
 }
 
 #[test]
+fn diagnostic_outcome_survives_new_proposals_only_while_retained() {
+    let rejected = DecisionRecord {
+        snapshot: SnapshotId { generation: 1, update: 2, local: 3 },
+        input_tick: 4, owner: Some(Owner::Ledge), target: None,
+        phase: ActionPhase::Rejected, rejection: Some(Rejection::MappingMismatch),
+        clock: ClockDomain::DeliveryPoll, requested: 1, observed: 0,
+        proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0,
+    };
+    let mut trace = DecisionTrace::<6>::new();
+    trace.set_enabled(true);
+    trace.push(rejected);
+    trace.skip(Rejection::Stale);
+    assert_eq!(trace.skips(), (1, Some(Rejection::Stale)));
+    for input_tick in 5..=10 {
+        trace.push(DecisionRecord { phase: ActionPhase::Selected, rejection: None, input_tick, ..rejected });
+        assert_eq!(trace.last_outcome(), (input_tick < 10).then_some(rejected));
+        assert_eq!(trace.last_outcome(), trace.report(Latency::default()).last_outcome);
+    }
+    trace.push(rejected);
+    assert_eq!(trace.last_outcome(), Some(rejected));
+    trace.clear();
+    assert_eq!(trace.last_outcome(), None);
+    assert_eq!(trace.skips(), (0, None));
+    let mut empty = DecisionTrace::<0>::new();
+    empty.set_enabled(true);
+    empty.push(rejected);
+    assert_eq!(empty.last_outcome(), None);
+}
+
+#[test]
 fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_identity() {
     use crate::fighters::native_states as native;
     let snapshot = SnapshotId { generation: 4, update: 12, local: 7 };

@@ -52,14 +52,6 @@ pub(super) enum Poll {
 }
 
 impl Poll {
-    #[cfg(feature = "training-trace")]
-    pub(super) fn trace_decision(&self) -> Option<DecisionRecord> {
-        match self {
-            Self::Assist(_, preparation, _) => preparation.decision,
-            Self::Pass | Self::Menu(_) => None,
-        }
-    }
-
     pub(super) unsafe fn finish(self, output: *const c_void, index: i32) {
         match self {
             Self::Pass => {}
@@ -90,9 +82,13 @@ pub(super) unsafe fn prepare_poll(
     }
     // Apply the previous receipt before this poll changes any policy clocks.
     let Some(slot) = flush_delivery() else {
+        #[cfg(feature = "diagnostic")]
+        diagnostic::DELIVERY_BUSY.fetch_add(1, Ordering::Relaxed);
         return menu();
     };
     let Some(admission) = admit_mapper_callback(wrapper, index) else {
+        #[cfg(feature = "diagnostic")]
+        diagnostic::ADMISSION_FAILED.fetch_add(1, Ordering::Relaxed);
         return menu();
     };
     let training_mode = game::is_training_mode();
@@ -106,6 +102,8 @@ pub(super) unsafe fn prepare_poll(
     let ticket = admission.session_ticket;
     // A fallback reuses the reservation from this poll's menu decision.
     let Some(mut prep) = prepare_mapper_overlay(admission, index, output, training_mode) else {
+        #[cfg(feature = "diagnostic")]
+        diagnostic::MONITOR_CHORD.fetch_add(1, Ordering::Relaxed);
         return Poll::Pass;
     };
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
@@ -114,6 +112,8 @@ pub(super) unsafe fn prepare_poll(
         return Poll::Pass;
     }
     if prep.restore.is_none() || !feature_activity_allowed() || !game::complete() {
+        #[cfg(feature = "diagnostic")]
+        diagnostic::ABANDONED.fetch_add(1, Ordering::Relaxed);
         prep.restore_physical();
         let reserved = prep.menu_consumed;
         delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
@@ -200,9 +200,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     });
     let samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples);
-    if let Some(snapshot) = prep.snapshot.filter(|_| {
-        state.delivery.trace.enabled() || cfg!(feature = "training-trace")
-    }) {
+    if let Some(snapshot) = prep.snapshot.filter(|_| state.delivery.trace.enabled()) {
         let record = DecisionRecord {
             snapshot, input_tick: state.delivery.raw_tick, owner: arbitration.winner,
             target: arbitration.target,
@@ -218,7 +216,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
                 .map_or(0, |t| t.cooldown_remaining().ceil() as u16),
         };
         state.delivery.trace.retain_owner(record.owner, record.target);
-        if record.owner.is_some() || record.proposed != 0 || cfg!(feature = "training-trace") {
+        if record.owner.is_some() || record.proposed != 0 {
             state.delivery.trace.push(record);
             prep.decision = Some(record);
         }

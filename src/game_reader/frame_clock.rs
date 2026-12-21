@@ -46,7 +46,7 @@ impl Clock {
         Self { previous: None, advances: 0 }
     }
 
-    // None means use the original time-based scheduler. Never infer a tick
+    // None means sample each callback independently. Never infer a tick
     // from elapsed time, and do not count repeated callbacks toward validation.
     pub fn poll(&mut self, raw: Option<u32>, now: Instant) -> Option<u32> {
         let Some(value) = raw else { *self = Self::new(); return None; };

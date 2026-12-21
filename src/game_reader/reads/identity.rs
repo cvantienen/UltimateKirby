@@ -97,23 +97,37 @@ pub(crate) unsafe fn recording_entry_count() -> Option<i32> {
         .then_some(count)
 }
 
-pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
-    read_fighter_information(id, |information| game::stock_count(information))
+/// One manager lookup and identity check for all per-entry resources.
+/// Invalid HP outside stamina mode must not hide stocks or control type.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FighterResources {
+    #[cfg(not(test))]
+    pub info: Option<game::sampling::FighterInfo>,
+    pub stocks: Option<u64>,
+    pub hp: Option<(f32, f32)>,
+    pub cpu: Option<bool>,
 }
 
-/// Raw HP values; their presence does not establish stamina-mode rules.
-pub(crate) unsafe fn fighter_hit_points(id: u32) -> Option<(f32, f32)> {
-    let (current, maximum) = read_fighter_information(id, |information| {
+pub(crate) unsafe fn fighter_resources(id: u32) -> FighterResources {
+    read_fighter_information(id, |information| {
         let current = game::hit_point(information);
         let maximum = game::hit_point_max(information, false);
-        (current, maximum)
-    })?;
-    (current.is_finite() && maximum.is_finite() && current >= 0. && maximum > 0.)
-        .then_some((current, maximum))
-}
-
-pub(crate) unsafe fn fighter_is_cpu(id: u32) -> Option<bool> {
-    read_fighter_information(id, |information| game::is_cpu(information))
+        FighterResources {
+            #[cfg(not(test))]
+            info: Some(game::sampling::FighterInfo {
+                color: game::fighter_color(information),
+                gravity: game::fighter_gravity(information),
+                last_death_suicide: game::last_death_suicide(information),
+                on_rebirth: game::on_rebirth(information),
+                reflector: game::equipped_reflector(information),
+                backshield: game::equipped_backshield(information),
+            }),
+            stocks: Some(game::stock_count(information)),
+            cpu: Some(game::is_cpu(information)),
+            hp: (current.is_finite() && maximum.is_finite() && current >= 0. && maximum > 0.)
+                .then_some((current, maximum)),
+        }
+    }).unwrap_or_default()
 }
 
 unsafe fn read_fighter_information<T>(id: u32, read: impl FnOnce(*mut game::Object) -> T) -> Option<T> {
@@ -138,6 +152,17 @@ unsafe fn read_fighter_information<T>(id: u32, read: impl FnOnce(*mut game::Obje
         return None;
     }
     Some(value)
+}
+
+/// Final Smash state can change between callbacks. Read the actor only during a Final.
+#[cfg(not(test))]
+pub(crate) unsafe fn final_state() -> Option<(bool, Option<u64>, bool)> {
+    let manager = active_fighter_manager()?;
+    let active = game::final_active(manager);
+    let actor = active.then(|| game::final_actor_entry(manager)).filter(|entry| *entry < 8);
+    let enabled = game::discretion_final_enabled(manager);
+    (active_fighter_manager() == Some(manager) && game::final_active(manager) == active)
+        .then_some((active, actor, enabled))
 }
 
 pub(super) use game::game_entry_id;

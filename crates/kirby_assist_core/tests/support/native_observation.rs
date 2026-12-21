@@ -181,24 +181,13 @@ static SEQUENCES: OnceLock<Mutex<SequenceLibrary>> = OnceLock::new();
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 mod attack_sources {
     use super::*;
-    pub fn projectiles() -> [Option<kirby_assist_core::fighters::game_and_watch::ProjectileKey>; 32]
-    {
-        let mut result = [None; 32];
+    pub fn projectiles(result: &mut Vec<kirby_assist_core::fighters::game_and_watch::ProjectileKey>) {
         SOURCES.with(|sources| {
-            for (slot, source) in sources
-                .borrow()
-                .iter()
-                .filter(|a| matches!(a.id >> 28, 1 | 4))
-                .enumerate()
-                .take(32)
-            {
-                result[slot] = Some(kirby_assist_core::fighters::game_and_watch::ProjectileKey {
-                    id: source.id,
-                    generation: 1,
-                });
-            }
+            result.extend(sources.borrow().iter().filter(|a| matches!(a.id >> 28, 1 | 4))
+                .map(|source| kirby_assist_core::fighters::game_and_watch::ProjectileKey {
+                    id: source.id, generation: 1,
+                }));
         });
-        result
     }
     pub fn forget(id: u32) {
         SOURCES.with(|sources| sources.borrow_mut().retain(|a| a.id != id));

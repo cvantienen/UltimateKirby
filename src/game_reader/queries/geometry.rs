@@ -1,4 +1,4 @@
-//! Spatial queries share the parent callback lease, cache and read budget.
+//! Spatial queries share the parent callback lease and cache.
 use super::super::recording;
 use super::*;
 
@@ -16,7 +16,7 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
     }
     OBSERVATIONS.with(|o| {
         let mut o = o.borrow_mut();
-        if o.geometry[..o.geometry_len].iter().any(|g| {
+        if o.geometry.iter().any(|g| {
             g.object == detail.object
                 && g.kind == detail.kind
                 && g.args == detail.args
@@ -31,13 +31,7 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
         if detail.availability != 1 {
             o.geometry_coverage.unavailable = o.geometry_coverage.unavailable.saturating_add(1);
         }
-        if o.geometry_len == recording::GEOMETRY_LIMIT {
-            o.geometry_coverage.dropped = o.geometry_coverage.dropped.saturating_add(1);
-            return;
-        }
-        let index = o.geometry_len;
-        o.geometry[index] = detail;
-        o.geometry_len += 1;
+        o.geometry.push(detail);
     });
 }
 
@@ -123,12 +117,6 @@ pub unsafe fn copied_attack_geometry(
     });
     if let Some(value) = found {
         return value;
-    }
-    if !acquire_geometry(false) {
-        if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            reader::unavailable();
-        }
-        return None;
     }
     let pointer = native::attack_geometry(object, attack_slot, use_secondary_slot);
     // Copy before even an identity getter: native calls may invalidate the address.
@@ -230,15 +218,6 @@ unsafe fn transform_joint(
         world_position.write(native::Vector3 { x, y, z });
         return;
     }
-    // Body transforms have their own per-fighter cap. Preserve attack slots.
-    let admitted = if hurtbox { super::acquire_read(None) } else { acquire_geometry(true) };
-    if !admitted {
-        if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            reader::unavailable();
-        }
-        world_position.write(invalid_vector());
-        return;
-    }
     let mut result = invalid_vector();
     native::joint_position(object, joint_hash, &offset, &mut result, apply_transform);
     if !lease.still_admitted(object, id) {
@@ -269,10 +248,6 @@ pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
         reader::unavailable();
         return invalid_vector();
     };
-    if !acquire_read(None) {
-        reader::unavailable();
-        return invalid_vector();
-    }
     let result = native::cliff_position(object);
     let valid = lease.still_admitted(object, id);
     let mut detail = geometry_detail(id, lease.stamp.1, 3, [0; 2]);
@@ -347,10 +322,7 @@ pub(super) unsafe fn transform_body(
     snapshot: &crate::game_reader::hurtboxes::HurtboxSnapshot,
     scale: f32,
 ) -> kirby_assist_core::shared::observations::projectile_geometry::Body {
-    let mut remaining = 40;
     snapshot.body(scale, |bone, [x, y, z]| {
-        if remaining == 0 { return [f32::NAN; 3]; }
-        remaining -= 1;
         let mut result = invalid_vector();
         transform_joint(object, bone, &native::Vector3 { x, y, z }, &mut result, true, true);
         [result.x, result.y, result.z]
@@ -360,13 +332,11 @@ pub(super) unsafe fn transform_body(
 /// Do not mix a new pose with the captured motion clock or publish a partial read.
 #[cfg(not(test))]
 unsafe fn collision_sample<T>(object: *mut native::Object, read: impl FnOnce(u32) -> T) -> Option<T> {
-    super::optional_feature(|| {
-        let (lease, id) = QueryLease::for_object(object)?;
-        let fighter = reader::current_fighter(id)?;
-        if !fighter.has_combat_state() || !super::acquire_read(None) { return None; }
-        let result = read(id);
-        (reader::timing_matches(&fighter) && lease.still_admitted(object, id)).then_some(result)
-    })
+    let (lease, id) = QueryLease::for_object(object)?;
+    let fighter = reader::current_fighter(id)?;
+    if !fighter.has_combat_state() { return None; }
+    let result = read(id);
+    (reader::timing_matches(&fighter) && lease.still_admitted(object, id)).then_some(result)
 }
 
 #[cfg(not(test))]

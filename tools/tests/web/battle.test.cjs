@@ -279,6 +279,24 @@ for(const version of [1,2])test(`v${version} samples retain legacy rendering wit
   assert.doesNotMatch(h.$('summary').textContent,/Available query observations/);
 });
 
+test('extended observations label command evidence and transition masks separately', async t => {
+  const {logSummary, logRows} = availableReadFixture();
+  logRows[0].queries = [
+    {query: 252, name: 'attack_command_source', provenance: 'attack_command', arguments: {sequence: '2', tick: 0}},
+    {query: 201, name: 'transition_mask', enabled_terms: ['cont_dash', 'cont_special_s']},
+    {query: 203, name: 'input_previous_buttons', provenance: 'game_consumed_input'}
+  ];
+  const h = await setup(false, logSummary, logRows);
+  t.after(() => h.dom.window.close());
+  h.$('library').value = 'abc';
+  h.$('library').dispatchEvent(new h.dom.window.Event('change'));
+  await h.flush();
+  const text = h.$('queries').textContent;
+  for (const value of ['ATTACK script call', 'Contact and target are unconfirmed', 'tick · 0',
+                       'cont_dash, cont_special_s', 'Physical origin is unverified'])
+    assert.ok(text.includes(value), value);
+});
+
 test('v4 available reads show typed values, raw precision, provenance and scoped coverage safely',async t=>{
   const {logSummary,logRows}=availableReadFixture();
   const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());

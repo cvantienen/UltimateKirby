@@ -1,14 +1,13 @@
 [settings]
+# Both builds use these settings. Diagnostic adds cargo skyline listen output.
 # Match the in-game C-stick mapping. False uses A with partial left stick for ground spacing.
 auto_turn_tilts_c_stick_tilt_mapping = true
 # Record the match in memory and save after gameplay ends.
 battle_log_enabled = true
 # Recording capacity in MiB (1–24). Recording stops when the buffer fills.
 battle_log_max_mib = 12
-# Collect supplemental geometry and native queries every N observations (1 = every observation).
-battle_log_detail_stride = 60
 # Show recent decisions and mapper timing in Battle Logs > Assist decisions.
-# This rolling trace stays in memory and is independent of the match recording.
+# Diagnostic also prints recent decisions and rejection reasons when this is on.
 decision_trace_enabled = true
 # Known controller delay for sequences, spacing and reaction forecasts (0–120 frames).
 sequence_input_delay_frames = 0
@@ -17,6 +16,7 @@ control_layout = "default"
 auto_mash = false
 auto_tech = true
 autopilot_shield = true
+# Both builds select this physical controller (0 is the first controller).
 player_index = 0
 takeover = true
 tech_lookahead_frames = 5

@@ -1,6 +1,6 @@
 use super::*;
 fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
-    MatchSample { generation, update, captured: now, local: 1, stage_id: None,
+    MatchSample { generation, update, captured: now, local: 1, context: Default::default(), stage_id: None,
         roster_ids: [None; 16], fighters: [None; 16] }
 }
 #[test]
@@ -651,7 +651,7 @@ fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
         quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
     let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
     let counters = [
-        ("supplemental_detail_stride", super::super::detail_stride()),
+        ("supplemental_detail_stride", 1),
         ("retained_observations", metrics.records),
         ("global_counter_skipped", quality.skipped_ticks),
         ("fighter_callback_observations", quality.fighter_callback_observations),

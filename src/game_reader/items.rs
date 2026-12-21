@@ -3,7 +3,6 @@
 use super::{memory, native};
 use std::sync::OnceLock;
 
-const CAPACITY: usize = 32;
 struct Api {
     slot: usize,
     count: unsafe extern "C" fn(*const native::Object) -> usize,
@@ -74,14 +73,23 @@ unsafe fn manager(api: &Api) -> Option<*const native::Object> {
 
 /// # Safety
 /// Caller must exclude native mutation and teardown during enumeration.
-pub unsafe fn collect() -> Result<[Option<u32>; CAPACITY], ReadError> {
+pub unsafe fn collect(ids: &mut Vec<u32>) -> Result<(), ReadError> {
+    let result = collect_checked(ids);
+    if result.is_err() {
+        ids.clear();
+        #[cfg(feature = "diagnostic")]
+        crate::live::diagnostic::ITEM_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    result
+}
+
+unsafe fn collect_checked(ids: &mut Vec<u32>) -> Result<(), ReadError> {
+    ids.clear();
     let api = API.get().ok_or(ReadError::Unsupported)?;
     let manager = manager(api).ok_or(ReadError::Unreadable)?;
     let count = (api.count)(manager);
-    if count > CAPACITY {
-        return Err(ReadError::Capacity);
-    }
-    let mut ids = [None; CAPACITY];
+    // A count outside the object ID namespace cannot describe distinct items.
+    if count > 1 << 28 { return Err(ReadError::Capacity); }
     for index in 0..count {
         let item = (api.item)(manager, index as u64);
         if !native::object_pointer_aligned(item as *mut native::Object) || !memory::readable(item as usize, 8)
@@ -96,11 +104,12 @@ pub unsafe fn collect() -> Result<[Option<u32>; CAPACITY], ReadError> {
         if id >> 28 != 4
             || !native::is_active(id)
             || native::module_accessor(id) != accessor
-            || ids[..index].contains(&Some(id))
+            || ids.contains(&id)
         {
             return Err(ReadError::InvalidIdentity);
         }
-        ids[index] = Some(id);
+        ids.try_reserve(1).map_err(|_| ReadError::Capacity)?;
+        ids.push(id);
         if (api.item)(manager, index as u64) != item
             || (api.accessor)(item) as *mut native::Object != accessor
             || !native::is_active(id)
@@ -113,5 +122,5 @@ pub unsafe fn collect() -> Result<[Option<u32>; CAPACITY], ReadError> {
     if self::manager(api) != Some(manager) || (api.count)(manager) != count {
         return Err(ReadError::Changed);
     }
-    Ok(ids)
+    Ok(())
 }

@@ -64,6 +64,39 @@ GEOMETRY_LIMIT = SECTIONS.GEOMETRY.limit
 MAX_EXTENSION = (sum((6 + section.size) * section.limit for section in vars(SECTIONS).values())
                  + SECTIONS.CONTROLLER.limit * (8 + 2 * 32))
 QUERY_SCHEMA = _query_schema()
+# FIGHTER_STATUS_TRANSITION_TERM_ID_* in SDK order, including the native spelling.
+TRANSITION_TERMS = """
+wait wait_from_run_brake fall fall_aerial fall_special damage_fall damage_fly_reflect_l
+damage_fly_reflect_r damage_fly_reflect_u damage_fly_reflect_d dash_to_run slip run down down_wait
+down_stand down_damage_fall down_damage_reflect_l down_damage_reflect_r passive passive_fb passive_wall
+passive_wall_jump passive_wall_jump_button passive_ceil stop_wall stop_ceil landing landing_light
+landing_attack_air landing_fall_special cliff_catch glide glide_landing squat_wait catch_wait capture_wait
+capture_cut cont_escape cont_escape_f cont_escape_b cont_guard_on cont_guard cont_jump_squat
+cont_jump_squat_button cont_dash cont_run_brake cont_turn cont_turn_run cont_turn_dash cont_turn_dash_dash
+cont_slip_turn cont_squat cont_squat_rv cont_squat_wait cont_squat_f cont_squat_b cont_appeal_u
+cont_appeal_s cont_appeal_lw cont_walk cont_escape_air cont_jump_aerial cont_jump_aerial_button
+cont_tread_jump cont_tread_jump_button cont_tread_jump_no_trigger cont_fly cont_fly_button cont_fly_next
+cont_cliff_attack cont_cliff_speical cont_cliff_escape cont_cliff_climb cont_cliff_fall cont_cliff_jump
+cont_cliff_jump_button cont_glide_start cont_glide_end cont_glide_attack cont_pass cont_air_lasso
+cont_attack cont_attack_100 cont_attack_dash cont_attack_s3 cont_attack_hi3 cont_attack_lw3 cont_attack_s4
+cont_attack_s4_start cont_attack_s4_hold cont_attack_hi4 cont_attack_hi4_start cont_attack_hi4_hold
+cont_attack_lw4 cont_attack_lw4_start cont_attack_lw4_hold cont_attack_command1 cont_attack_air
+cont_special_n cont_special_s cont_special_hi cont_special_lw cont_special_n_command
+cont_special_n2_command cont_special_s_command cont_special_hi_command cont_throw_f cont_throw_b
+cont_throw_hi cont_throw_lw cont_catch cont_catch_dash cont_catch_turn cont_capture_jump_button
+cont_capture_jump cont_item_pickup_light cont_item_pickup_heavy cont_item_throw cont_item_throw_guard
+cont_item_throw_force cont_item_throw_force_dash cont_item_throw_dash cont_item_throw_dash_clacker
+cont_item_swing_bat_4 cont_item_swing_4 cont_item_swing_4_hold cont_item_swing_3 cont_item_swing
+cont_item_swing_dash cont_item_shoot cont_item_shoot_s3 cont_item_shoot_s4 cont_item_shoot_wait
+cont_item_shoot_walk_f cont_item_shoot_walk_f_brake cont_item_shoot_walk_b cont_item_shoot_walk_b_brake
+cont_item_shoot_dash_f cont_item_shoot_dash_b cont_item_shoot_air cont_item_shoot_air_pass
+cont_item_shoot_jump_button cont_item_shoot_jump cont_item_shoot_turn_dash cont_item_shoot_turn
+cont_item_shoot_landing item_gekikara_wait item_gekikara_run cont_item_gekikara_run_brake
+throw_kirby_ground final throw_enemy smash_appeal attach_wall wall_jump jump_start cont_special_lw_command
+cont_super_special cont_super_special2 cont_item_throw_run_brake_hi4 cont_ladder_attack
+cont_item_pickup_light_dash cont_item_pickup_heavy_dash cont_command_623nb cont_attack_stand
+cont_attack_squat
+""".split()
 LOSS_REASONS = {1: 'Contention', 2: 'Invalid observation', 3: 'Stale generation',
                 4: 'Queue overflow', 5: 'Full buffer', 6: 'Excluded scope', 7: 'Update hole'}
 
@@ -108,6 +141,19 @@ def capture_extension(reader, row, recording_generation):
                     or query in (43, 44) and any(args)
                     or query == 45 and (args[0] > 3 or any(args[1:]))):
                 raise ValueError('Invalid effective input arguments')
+            extra = {}
+            if metadata[0] == 'transition_mask':
+                start = args[0] - 0x1e000000
+                width = min(64, len(TRANSITION_TERMS) - start)
+                if (start not in (0, 64, 128) or args[1] != width or any(args[2:]) or raw >> width):
+                    raise ValueError('Invalid native transition mask')
+                extra['enabled_terms'] = [TRANSITION_TERMS[start + bit] for bit in range(width) if raw & (1 << bit)]
+            elif metadata[0] == 'attack_command_source':
+                if raw != object_id or args[2] > 1 or args[3] > 0xffffffff or (not args[2] and args[3]) or args[4]:
+                    raise ValueError('Invalid ATTACK source or tick')
+                extra['provenance'] = 'attack_command'
+            elif metadata[0] == 'dead_range_component' and (args[0] > 3 or any(args[2:])):
+                raise ValueError('Invalid camera dead range component')
             type_name = {1: 'bool', 2: 'i32', 3: 'u64', 4: 'f32'}[value_type]
             row['queries'].append({
                 'object': object_id, 'update': str(update), 'time_us': str(elapsed),
@@ -121,7 +167,8 @@ def capture_extension(reader, row, recording_generation):
                     **({'button_name': {0: 'attack', 1: 'special', 2: 'jump', 3: 'guard',
                                         5: 'appeal_hi', 6: 'appeal_lw', 7: 'appeal_s_l',
                                         8: 'appeal_s_r', 9: 'catch'}[args[0]]} if query == 42 else {})}
-                   if 42 <= query <= 45 else {}),
+                   if 42 <= query <= 45 or 202 <= query <= 217 else {}),
+                **extra,
             })
         elif kind == SECTIONS.CONTROLLER.id:
             if payload_length < SECTIONS.CONTROLLER.size or len(row['controllers']) >= SECTIONS.CONTROLLER.limit:
@@ -236,7 +283,7 @@ def capture_extension(reader, row, recording_generation):
                 raise ValueError('Invalid or duplicate geometry coverage')
             dropped, deduplicated, unavailable = payload.take('3I')
             row['geometry_coverage'] = {'dropped': dropped, 'deduplicated': deduplicated, 'unavailable': unavailable,
-                                        'scope': 'At most 256 unique details per lease; diagnostic local hurtboxes and world-space grabs plus existing geometry reads; independent collision cadence; no complete collision event stream'}
+                                        'scope': 'Local hurtboxes, world-space grabs and attack geometry sampled at each capture. Brief events between observations may be missed.'}
         else:
             raise ValueError('Unknown capture TLV kind')
         if kind in (SECTIONS.QUERY.id, SECTIONS.CONTROLLER.id, SECTIONS.GEOMETRY.id) and not (kind == SECTIONS.CONTROLLER.id and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
@@ -516,7 +563,7 @@ def decode(data, vocabulary=None):
         header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), quality_fields[11:14]))
     if header['byte_length'] != len(data) or not len(data) <= header['payload_limit'] <= MAX_BYTES:
         raise ValueError('Battle log byte length or payload limit mismatch')
-    if not 0 <= header['count'] <= min(header['record_limit'], 100_000) or header['duration_us'] > 2**53 - 1:
+    if not 0 <= header['count'] <= min(header['record_limit'], (len(data) - 256) // 41) or header['duration_us'] > 2**53 - 1:
         raise ValueError('Battle log record count or duration exceeds supported limits')
     records, events, previous = [], [], {}
     observed_stocks = {}
@@ -562,7 +609,7 @@ def decode(data, vocabulary=None):
                     row['input'][name] = {'buttons': hex(reader.take('Q')), 'sticks': reader.take('4f'), 'triggers': reader.take('2f')}
         if options & 4:
             count = reader.take('I')
-            if not 1 <= count <= 32:
+            if not 1 <= count <= (len(data) - 256) // 42:
                 raise ValueError('Invalid tracked object count')
             seen = set()
             for _ in range(count):

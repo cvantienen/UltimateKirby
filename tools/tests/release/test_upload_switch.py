@@ -35,8 +35,8 @@ def diagnostic_metadata(payload=nro_fixture(b"plugin"), version="1.7.6"):
     return json.dumps({
         "build": "Diagnostic",
         "build_id": version,
-        "diagnostic_mode": "retained-live",
-        "same_binary_execution_toggle": True,
+        "diagnostic_mode": "skyline-logging",
+        "shared_runtime": True,
         "plugin_sha256": hashlib.sha256(payload).hexdigest(),
     })
 
@@ -210,7 +210,7 @@ def test_explicit_diagnostic_dry_run_is_labeled(tmp_path, capsys):
     with patch.object(upload.ftplib, 'FTP') as ftp:
         upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
         ftp.assert_not_called()
-    assert 'Build: Diagnostic (independent feature switches; all default off; ATTACK experimental)' in capsys.readouterr().out
+    assert 'Build: Diagnostic (Standard runtime with Skyline logging)' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('metadata', [
@@ -226,9 +226,9 @@ def test_legacy_or_incomplete_diagnostic_metadata_rejected_before_connection(tmp
     (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Diagnostic\n')
     (source / 'VALIDATION.json').write_text(json.dumps(metadata))
     with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path), patch.object(upload.ftplib, 'FTP') as ftp:
-        with pytest.raises(RuntimeError, match='same-binary'):
+        with pytest.raises(RuntimeError, match='shared runtime'):
             upload.selected_source('1.7.6', diagnostic=True)
-        with pytest.raises(RuntimeError, match='same-binary'):
+        with pytest.raises(RuntimeError, match='shared runtime'):
             upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
         ftp.assert_not_called()
 

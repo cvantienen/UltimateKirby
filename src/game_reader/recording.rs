@@ -17,13 +17,7 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
 pub const MAX_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
-pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 
-// Preserve the base sample and controller packets on every capture. Optional
-// diagnostic details use the configured stride without changing reader capability.
-pub(crate) fn detail_due(update: u64, stride: u64) -> bool {
-    update > 0 && stride > 0 && (update - 1) % stride == 0
-}
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
 pub const VERSION: u16 = 9;
 pub const HEADER_LEN: usize = 256;
@@ -145,11 +139,6 @@ pub struct GeometryObservation {
     pub ints: [i32; 4],
 }
 pub const CONTROLLER_LIMIT: usize = wire::CONTROLLER.limit;
-/// Bounded storage for all eight fighters' supplemental scalar observations.
-pub const QUERY_LIMIT: usize = wire::QUERY.limit;
-/// Eight fighters, eight attack slots, local geometry and two world endpoints,
-/// plus cliff observations and explicit unavailable collision categories.
-pub const GEOMETRY_LIMIT: usize = wire::GEOMETRY.limit;
 /// TLV 6: dropped, deduplicated, unavailable detail counts (u32).
 #[derive(Clone, Copy, Default, Debug)]
 pub struct GeometryCoverage {
@@ -340,7 +329,7 @@ pub struct Recording {
 
 impl Recording {
     pub fn new(max_bytes: usize) -> Result<Self, RecordingError> {
-        Self::with_limits(max_bytes, DEFAULT_MAX_RECORDS)
+        Self::with_limits(max_bytes, (max_bytes / RECORD_BASE_LEN) as u64)
     }
     pub(super) fn record_tick(&mut self, tick: Option<u32>) {
         if self.metrics.records == 0 { return; }
@@ -470,7 +459,7 @@ impl Recording {
         objects: &[ObjectSample],
     ) -> Result<AppendOutcome, RecordingError> {
         let origin = self.active_origin(sample.generation)?;
-        if objects.len() > 32 {
+        if objects.len() > MAX_PAYLOAD_LIMIT / OBJECT_LEN {
             return Err(RecordingError::InvalidLimit);
         }
         if objects.iter().enumerate().any(|(index, object)| {
@@ -594,7 +583,7 @@ impl Recording {
         if self.metrics.records == 0 || update != self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
-        if self.observations_attached || queries.len() > QUERY_LIMIT || controllers.len() > CONTROLLER_LIMIT || geometry.len() > GEOMETRY_LIMIT {
+        if self.observations_attached || controllers.len() > CONTROLLER_LIMIT {
             return Err(RecordingError::InvalidLimit);
         }
         validate_details(batch)?;

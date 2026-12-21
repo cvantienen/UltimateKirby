@@ -3,7 +3,7 @@
 //! `kirby_assist_core::shared::observations::projectiles::Sources` for later read-only
 //! projectile validation.
 use crate::game_reader as game;
-use kirby_assist_core::shared::observations::projectiles::{ProjectileKey, Sources, SOURCE_CAPACITY};
+use kirby_assist_core::shared::observations::projectiles::{ProjectileKey, Sources};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Projectile identities observed since the last clear.
@@ -19,16 +19,20 @@ pub(super) fn tracking(enabled: bool) {
 
 /// Returns copied IDs with software ATTACK observation generations. This is
 /// not an allocation token: unobserved reuse and ownership transfer remain unknown.
-pub(super) fn projectiles() -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
-    let mut sources = SOURCES.snapshot();
+pub(super) fn projectiles(sources: &mut Vec<ProjectileKey>) {
     if TRACKING.load(Ordering::Relaxed) && ASSIST_TRACKING_ALLOWED.load(Ordering::Acquire) {
-        // Called only during the synchronous acquisition lease.
-        unsafe { game::queries::include_active_items(&mut sources); }
+        for key in SOURCES.iter() {
+            if unsafe { game::is_active(key.id) } {
+                sources.push(key);
+            } else {
+                SOURCES.forget(key.id);
+            }
+        }
+        unsafe { game::queries::include_active_sources(sources); }
     }
-    sources
 }
 
-/// Removes the matching projectile identity from the bounded tracker.
+/// Removes the matching projectile identity from the tracker.
 pub(super) fn forget(id: u32) {
     SOURCES.forget(id);
 }
@@ -46,7 +50,7 @@ unsafe fn remember_attack(lua_state: u64) {
     }
     let object = game::lua_object(lua_state);
     if record {
-        game::remember_battle_object(object);
+        game::remember_attack(object, lua_state);
     }
     if !track {
         return;

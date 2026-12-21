@@ -200,19 +200,17 @@ Use these in `[settings]` in `configs.toml`. The installed values may override t
 
 | Key | Fallback | Values or effect |
 | --- | --- | --- |
-| `enabled` | true | Startup hook enablement |
+| `enabled` | true | Allows controller assistance. Menu and recording have separate gates |
 | `player_index` | 0 | Local physical controller index, 0–7 |
-| `control_layout` | `default` | `default` or `brother` |
-| `decision_trace_enabled` | false | In-memory timing and mapped-input feedback |
+| `control_layout` | `default` | Only `"default"` is accepted. [Controller bindings](CONTROLS.md#controller-layouts) |
+| `decision_trace_enabled` | false | Keeps recent decisions and timing in memory. Diagnostic also reports decisions over Skyline |
 | `battle_log_enabled` | true | Binary recording |
-| `battle_log_stream_enabled` | false | Request recording streaming |
-| `battle_log_detail_stride` | 60 | Positive integer interval between detail samples |
-| `diagnostic_collision_stride` | 60 | Positive integer interval between diagnostic collision samples |
+| `battle_log_stream_enabled` | false | Allow the writer to save sealed recording chunks during play |
 | `battle_log_max_mib` | 18 | Recorder budget, 1–24 MiB |
 | `takeover` | false | Allows the relevant raw mash or tech helper to release owned physical inputs |
 | `sequence_input_delay_frames` | 0 | Known controller delay for acquisition and prediction, 0–120 frames |
 | `auto_mash`, `auto_tech`, `auto_di`, `auto_sdi` | false | Independent startup switches |
-| `tech_lookahead_frames` | 3 | Prediction horizon, 1–5 frames |
+| `tech_lookahead_frames` | 5 | Prediction horizon, 1–5 frames |
 | `tech_cooldown_frames` | 40 | Unsigned frame count, 0–65535 |
 | `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
 | `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
@@ -223,20 +221,12 @@ Use these in `[settings]` in `configs.toml`. The installed values may override t
 | `down_tilt_trip_smash`, `kirby_fair1_smash` | true | Enable the supported Kirby follow-ups |
 | `autopilot_shield`, `ledge_drop_defense`, `auto_walk` | true | Ledge shield/drop behavior and held-mode manual movement cap |
 | `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
-| `auto_walk_ledge_percent`, `auto_walk_spacing_percent` | 35, 49 | Ledge manual stick cap, 0–100%. The shared spacing percentage is accepted for compatibility and does not set automatic walk speed. |
+| `auto_walk_ledge_percent` | 35 | Manual ledge stick cap, 0–100%. Spacing uses native walk thresholds |
 | `ledge_stand_distance` | 8 | Stance reference, 2–15 units |
 | `ledge_grab_button` | `R` | Legacy compatibility key: only `"R"` is accepted; it has no effect and Save appearance removes it |
 | `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
 
-The [Diagnostic build](BUILD.md#diagnostic-build) has five boolean gates. They default to false.
-
-| Key | Enables |
-| --- | --- |
-| `diagnostic_assistance_enabled` | Assistance |
-| `diagnostic_menu_enabled` | Menu |
-| `diagnostic_master_switch_enabled` | Master switch |
-| `diagnostic_recording_enabled` | Recording |
-| `diagnostic_attack_tracking_enabled` | Attack tracking |
+The [Diagnostic build](BUILD.md#diagnostic-build) uses these same settings and adds Skyline logs.
 
 ## Fighter setting bounds
 

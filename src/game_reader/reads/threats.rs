@@ -61,8 +61,7 @@ unsafe fn defender_bounds(
     }
 }
 
-/// Checks one object's active hitboxes, sharing the scan budget and defender bounds.
-/// An exhausted geometry budget conservatively reports a threat.
+/// Checks one object's active hitboxes against shared defender bounds.
 struct HitboxScan<'a> {
     reads: &'a FrameReads,
     own: *mut game::Object,
@@ -70,7 +69,6 @@ struct HitboxScan<'a> {
     velocity: [f32; 2],
     situation: i32,
     envelope: Envelope,
-    geometry_budget: &'a mut usize,
     bounds: &'a mut Option<BodyBounds>,
     nearby_warning: bool,
     air: [Option<AirPhysics>; 2],
@@ -89,7 +87,7 @@ unsafe fn object_has_active_hitbox_threat(
     let warning = |requires_guard| IncomingAssessment::WarningOnly { source: None, requires_guard };
     use super::super::hitboxes::DamageSlot;
     while let Some(slot) =
-        attacks.next_damage(scan.reads, scan.situation, target_velocity, scan.geometry_budget)
+        attacks.next_damage(scan.reads, scan.situation, target_velocity)
     {
         *scan.observed_active = true;
         let hitbox = match slot {
@@ -183,13 +181,12 @@ unsafe fn scan_incoming_fighter_attack(
         (!own_stopped && own_situation == situation::AIR).then(|| reads.air_physics(own, false)).flatten();
     let velocity = if own_stopped { [0.; 2] } else { velocity };
     let player = Motion { position, velocity, air: own_air };
-    let mut geometry_budget = ATTACK_GEOMETRY_SCAN_BUDGET;
     let mut bounds = None;
 
     let mut result = IncomingAssessment::Clear;
     // Preserve both roster order and the generation observed for each projectile.
     let fighters = roster.into_iter().flatten().map(|id| (id, None));
-    let projectiles = reads.projectile_sources().into_iter().flatten().map(|key| (key.id, Some(key)));
+    let projectiles = reads.projectile_sources().iter().copied().map(|key| (key.id, Some(key)));
     for (id, key) in fighters.chain(projectiles) {
         if unsafe { should_skip_attack_source_id(id, own_id) } {
             continue;
@@ -253,7 +250,6 @@ unsafe fn scan_incoming_fighter_attack(
                     velocity,
                     situation: own_situation,
                     envelope: active_envelope,
-                    geometry_budget: &mut geometry_budget,
                     bounds: &mut bounds,
                     observed_active: &mut observed_active,
                     air: [own_air, enemy_air],

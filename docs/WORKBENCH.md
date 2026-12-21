@@ -5,7 +5,7 @@ Run `python3 tools/workbench.py` from the repository root. Python 3.11+ supplies
 | Task | Where to go |
 | --- | --- |
 | Edit a fighter | **Edit & transfer** → choose the individual TOML file, review the diff, and save |
-| Package or install | **Build & releases** → select Standard or Diagnostic and use a matching artifact |
+| Package or install | **Build & releases** → select Standard or [Diagnostic](DIAGNOSTICS.md) and use a matching artifact |
 | Transfer configuration | **Edit & transfer** → choose direction and scope, preview, then confirm |
 | Analyze a recording | **Battle Logs** → import a local file or explicitly retrieve a device log |
 
@@ -17,22 +17,27 @@ Direct plugin uploads send and verify the NRO by default. Transfer TOML separate
 
 ```sh
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
-python3 tools/sequences/sync_sequences.py --direction switch-to-repo --target SWITCH_ALIAS --fighter kirby --dry-run
-python3 tools/sequences/sync_sequences.py --direction switch-to-repo --target SWITCH_ALIAS --fighter kirby --confirm
+python3 tools/sequences/sync_sequences.py --direction switch-to-repo --target switch1 --fighter kirby --dry-run
+python3 tools/sequences/sync_sequences.py --direction switch-to-repo --target switch1 --fighter kirby --confirm
 ```
 
-Omit `--fighter` to select the configuration folder. To write to the Switch, select `repo-to-switch` and use the required closed-game confirmation. The tools preview differences, validate with the host parser, recheck source and destination, and back up existing selected files before overwriting. Configuration failures do not roll back a separately verified plugin upload. [Build and upload](BUILD.md#install-or-transfer)
+Use `switch1` or `switch2` for the saved destination. Omit `--fighter` to select the configuration folder. To write to the Switch, select `repo-to-switch`, close Smash and add `--smash-closed --confirm`. The tools preview differences, validate with the host parser, recheck source and destination, and back up existing selected files before overwriting. Configuration failures do not roll back a separately verified plugin upload. [Build and upload](BUILD.md#install-or-transfer)
 
 ## Battle Logs
 
 1. Set the Switch host and FTP port in **Build & releases → FTP destinations**.
 2. Open **Battle Logs** and choose **List game logs**, then **Download & analyze**. You can also import a local `.bin`.
 3. Scrub measured time, step samples, or filter observed status, damage, stocks, and gaps.
-4. Export the original recording or decoded JSON when needed.
+4. Check **Native query observations** for fighter meters, enabled transition terms, command sources and timing. Check contact and damage separately.
+5. Export the original recording or decoded JSON when needed.
 
 Device reads are limited to completed `/ultimate/kirby_assist/battle_logs/*.bin` files. The decoder supports only `KBRYREC` v9 with a 24 MiB import cap. Local files are deduplicated by SHA-256 in the workbench state's `battle-logs/` folder.
 
 Import one v9 `.bin` file; recording quality is embedded, so old recordings and quality-sidecar imports are unsupported. Playback charts recorded observations. Unknown statuses retain numeric IDs, and incomplete recordings show coverage warnings. Damage and stock events are observations without automatic attacker attribution. [Recorder format and limits](TELEMETRY.md)
+
+## Local files and backups
+
+Workbench state defaults to a sibling folder named `<checkout>-workbench-state/`. Build history points to the output files. It does not keep an extra NRO per run. Configuration transfers keep host recovery copies by default. Use `--no-backup` only if you already have a verified copy.
 
 ## Network boundaries
 

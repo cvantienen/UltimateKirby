@@ -1,9 +1,9 @@
-//! Diagnostic collision capture, separate from scalar battle enrichment.
+//! Shared collision capture, separate from scalar battle enrichment.
 use super::{
     capture_admitted, collecting_recording, native, observe_query, reader, unavailable_observation,
     DetailCheckpoint, Key, Query,
 };
-use crate::game_reader::{battle_capture, recording, sampling::MatchSample};
+use crate::game_reader::{battle_capture, sampling::MatchSample};
 
 fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
     use crate::game_reader::memory::ReadError::*;
@@ -16,7 +16,7 @@ fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
     }
 }
 
-/// Optional collision diagnostics run independently of the scalar sweep.
+/// Capture collision details independently of the scalar sweep.
 pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
     let Some(sample) = reader::current().filter(|_| reader::complete()) else {
         return;
@@ -28,37 +28,35 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
         return;
     }
     let record = |id, query, args, value| observe_query(Key { id, query, args }, value, sample.update);
-    record(u32::MAX, Query::DiagnosticCollisionStride, [0; 5], crate::game_reader::collision_stride());
+    record(u32::MAX, Query::DiagnosticCollisionStride, [0; 5], 1);
     for fighter in sample.fighters.iter().flatten().filter(|f| f.has_combat_state()) {
         let object = native::module_accessor(fighter.id);
         if !capture_admitted(&sample, None, Some(fighter), Some(object)) {
-            return;
+            if !reader::complete() || !battle_capture::current(battle_sample) { return; }
+            unavailable_observation();
+            continue;
         }
         let checkpoint = DetailCheckpoint::begin();
         let record_fighter = |query, args, value| record(fighter.id, query, args, value);
-        if recording::detail_due(sample.update, crate::game_reader::detail_stride()) {
-            record_fighter(Query::CollisionSourceAccessor, [0; 5], object as usize as u64);
-            for (module, address) in [
-                (1, native::reflector_group_count as *const () as usize),
-                (2, native::absorber_group_count as *const () as usize),
-            ] {
-                record_fighter(Query::CollisionGetterAddress, [module, 0, 0, 0, 0], address as u64);
-            }
+        record_fighter(Query::CollisionSourceAccessor, [0; 5], object as usize as u64);
+        for (module, address) in [
+            (1, native::reflector_group_count as *const () as usize),
+            (2, native::absorber_group_count as *const () as usize),
+        ] {
+            record_fighter(Query::CollisionGetterAddress, [module, 0, 0, 0, 0], address as u64);
         }
         match crate::game_reader::hurtboxes::read(fighter.id) {
             Ok(snapshot) => {
                 super::geometry::record_hurtboxes(&snapshot, sample.update);
-                if let Some(battle) = fighter.additional.battle {
-                    let body = super::geometry::transform_body(object, &snapshot, battle.scale);
+                if let Some(scale) = fighter.additional.scale {
+                    let body = super::geometry::transform_body(object, &snapshot, scale);
                     if body == kirby_assist_core::shared::observations::projectile_geometry::Body::Unknown {
                         unavailable_observation();
                     }
                 } else {
                     unavailable_observation();
                 }
-                if recording::detail_due(sample.update, crate::game_reader::detail_stride()) {
-                    record(snapshot.object, Query::HurtboxSourceParts, [0; 5], snapshot.source_parts as u64);
-                }
+                record(snapshot.object, Query::HurtboxSourceParts, [0; 5], snapshot.source_parts as u64);
                 record(snapshot.object, Query::HurtboxGroupZeroCount, [0; 5], snapshot.count as u64);
             }
             Err(error) => {
@@ -87,7 +85,7 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
         }
         let valid = capture_admitted(&sample, None, Some(fighter), Some(object))
             && reader::timing_matches(fighter);
-        if !checkpoint.finish(valid) {
+        if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(battle_sample)) {
             return;
         }
     }

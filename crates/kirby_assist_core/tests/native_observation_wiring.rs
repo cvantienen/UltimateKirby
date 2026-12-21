@@ -1670,7 +1670,7 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
         update: 1,
         captured: std::time::Instant::now(),
         local: 1,
-        stage_id: None,
+        context: Default::default(), stage_id: None,
         roster_ids: std::array::from_fn(|i| match i {
             0 => Some(1),
             1 => Some(2),
@@ -1826,7 +1826,7 @@ fn baseline_facts_replace_lazy_native_values_without_surviving_the_lease() {
     fighter.capture_links = [false, true];
     let mut sample = sampling::MatchSample {
         generation: 1, update: 1, captured: std::time::Instant::now(), local: 1,
-        stage_id: None,
+        context: Default::default(), stage_id: None,
         roster_ids: std::array::from_fn(|i| (i == 0).then_some(1)),
         fighters: std::array::from_fn(|i| (i == 0).then_some(fighter)),
     };
@@ -2030,7 +2030,7 @@ fn projectile_base_information_and_source_scope_are_shared_only_in_one_observati
     projectile.velocity = [-2., 0.];
     SOURCES.with(|sources| *sources.borrow_mut() = vec![projectile]);
     let reads = frame::FrameReads::default();
-    let key = reads.projectile_sources()[0].unwrap();
+    let key = reads.projectile_sources()[0];
     let first = unsafe { reads.projectile_information(key) }.unwrap();
     SOURCES.with(|sources| {
         let mut sources = sources.borrow_mut();
@@ -2040,9 +2040,9 @@ fn projectile_base_information_and_source_scope_are_shared_only_in_one_observati
         sources.push(Box::new(Actor::new(0x40000002)));
     });
     assert_eq!(unsafe { reads.projectile_information(key) }, Some(first));
-    assert_eq!(reads.projectile_sources().iter().flatten().count(), 1);
+    assert_eq!(reads.projectile_sources().len(), 1);
     let next = frame::FrameReads::default();
-    assert_eq!(next.projectile_sources().iter().flatten().count(), 2);
+    assert_eq!(next.projectile_sources().len(), 2);
     let changed = unsafe { next.projectile_information(key) }.unwrap();
     assert_eq!(changed.position, [50., 8.]);
     assert_eq!(changed.velocity, [-8., 0.]);
@@ -2059,7 +2059,7 @@ fn unreadable_projectile_information_is_unknown_until_a_new_observation() {
     projectile.velocity[0] = f32::NAN;
     SOURCES.with(|sources| *sources.borrow_mut() = vec![projectile]);
     let reads = frame::FrameReads::default();
-    let key = reads.projectile_sources()[0].unwrap();
+    let key = reads.projectile_sources()[0];
     assert_eq!(unsafe { reads.projectile_information(key) }, None);
     SOURCES.with(|sources| sources.borrow_mut()[0].velocity[0] = -1.);
     assert_eq!(unsafe { reads.projectile_information(key) }, None);

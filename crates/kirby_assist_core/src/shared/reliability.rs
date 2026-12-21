@@ -178,6 +178,8 @@ pub enum ExpectedAction { Grab, SpotDodge, UpSpecial }
 pub struct DecisionTrace<const N: usize> {
     enabled: bool,
     records: [Option<DecisionRecord>; N],
+    // Physical ring index, invalidated when the entry is overwritten.
+    last_outcome: Option<usize>,
     pending: Option<(DecisionRecord, ExpectedAction)>,
     last_checked_update: u64,
     start: usize,
@@ -188,7 +190,7 @@ pub struct DecisionTrace<const N: usize> {
 }
 impl<const N: usize> DecisionTrace<N> {
     pub const fn new() -> Self {
-        Self { enabled: false, records: [None; N], pending: None, last_checked_update: 0, start: 0, len: 0, dropped: 0, skipped: 0, last_skip: None }
+        Self { enabled: false, records: [None; N], last_outcome: None, pending: None, last_checked_update: 0, start: 0, len: 0, dropped: 0, skipped: 0, last_skip: None }
     }
     pub fn set_enabled(&mut self, enabled: bool) {
         if !enabled { self.pending = None; }
@@ -282,15 +284,29 @@ impl<const N: usize> DecisionTrace<N> {
         if !self.enabled || record.owner.is_none() && record.proposed == 0 && record.rejection.is_none() {
             return;
         }
-        if self.len == N {
+        let slot = if self.len == N {
             self.dropped = self.dropped.saturating_add(1);
             if N == 0 { return; }
-            self.records[self.start] = Some(record);
+            let slot = self.start;
             self.start = (self.start + 1) % N;
+            slot
         } else {
-            self.records[self.len] = Some(record);
             self.len += 1;
+            self.len - 1
+        };
+        self.records[slot] = Some(record);
+        if matches!(record.phase, ActionPhase::Confirmed | ActionPhase::Rejected | ActionPhase::Cancelled) {
+            self.last_outcome = Some(slot);
+        } else if self.last_outcome == Some(slot) {
+            self.last_outcome = None;
         }
+    }
+    /// Latest retained terminal result without scanning the ring in a mapper callback.
+    pub fn last_outcome(&self) -> Option<DecisionRecord> {
+        self.records[self.last_outcome?]
+    }
+    pub fn skips(&self) -> (u64, Option<Rejection>) {
+        (self.skipped, self.last_skip)
     }
     /// Oldest to newest. A full buffer evicts only the oldest entry.
     pub fn records(&self) -> impl DoubleEndedIterator<Item = &DecisionRecord> {

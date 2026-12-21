@@ -176,13 +176,11 @@ fn scene_worker_reserves_callback_stages_and_rechecks_freshness_before_mutation(
 }
 
 #[test]
-fn master_only_startup_resolves_native_presence_before_installing_the_worker() {
+fn shared_startup_resolves_native_presence_before_installing_the_worker() {
     let live = include_str!("../../../src/live.rs");
     let install = live.split("pub fn install()").nth(1).unwrap()
         .split("fn diagnose_passive_hook_on_nro").next().unwrap();
-    let requested = install.split("let battle_requested =").nth(1).unwrap()
-        .split(';').next().unwrap();
-    assert!(requested.contains("master_switch"));
+    assert!(!install.contains("startup_systems"));
     assert!(install.find("MASTER_IN_MATCH.store(true, Ordering::Release)").unwrap()
         < install.find("resolve_battle_startup()").unwrap());
     assert!(install.find("resolve_battle_startup()").unwrap()
@@ -239,8 +237,6 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     let standalone = standalone_source.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(in crate::live::mapper) unsafe fn enter_training_passthrough(").next().unwrap();
     let refresh = standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap();
-    assert!(standalone.contains("if !menu_enabled && !master_enabled"));
-    assert!(refresh < standalone.find("if !menu_enabled {").unwrap());
     assert!(refresh < standalone.find("!RUNTIME_ENABLED.load").unwrap());
     assert!(standalone.find("!RUNTIME_ENABLED.load").unwrap()
         < standalone.find("STATE.try_lock()").unwrap());

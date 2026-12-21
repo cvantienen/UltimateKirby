@@ -15,19 +15,17 @@ Types are TOML booleans, quoted strings, or numbers. Defaults below are Rust fal
 
 | Key | Fallback | Values or effect |
 | --- | --- | --- |
-| `enabled` | true | Startup hook enablement |
+| `enabled` | true | Allows controller assistance. Menu and recording have separate gates |
 | `player_index` | 0 | Local physical controller index, 0–7 |
-| `control_layout` | `default` | `default` or `brother` |
-| `decision_trace_enabled` | false | In-memory timing and mapped-input feedback |
+| `control_layout` | `default` | Only `"default"` is accepted. [Controller bindings](CONTROLS.md#controller-layouts) |
+| `decision_trace_enabled` | false | Keeps recent decisions and timing in memory. Diagnostic also reports decisions over Skyline |
 | `battle_log_enabled` | true | Binary recording |
-| `battle_log_stream_enabled` | false | Request recording streaming |
-| `battle_log_detail_stride` | 60 | Positive integer interval between detail samples |
-| `diagnostic_collision_stride` | 60 | Positive integer interval between diagnostic collision samples |
+| `battle_log_stream_enabled` | false | Allow the writer to save sealed recording chunks during play |
 | `battle_log_max_mib` | 18 | Recorder budget, 1–24 MiB |
 | `takeover` | false | Allows the relevant raw mash or tech helper to release owned physical inputs |
 | `sequence_input_delay_frames` | 0 | Known controller delay for acquisition and prediction, 0–120 frames |
 | `auto_mash`, `auto_tech`, `auto_di`, `auto_sdi` | false | Independent startup switches |
-| `tech_lookahead_frames` | 3 | Prediction horizon, 1–5 frames |
+| `tech_lookahead_frames` | 5 | Prediction horizon, 1–5 frames |
 | `tech_cooldown_frames` | 40 | Unsigned frame count, 0–65535 |
 | `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
 | `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
@@ -38,12 +36,12 @@ Types are TOML booleans, quoted strings, or numbers. Defaults below are Rust fal
 | `down_tilt_trip_smash`, `kirby_fair1_smash` | true | Enable the supported Kirby follow-ups |
 | `autopilot_shield`, `ledge_drop_defense`, `auto_walk` | true | Ledge shield/drop behavior and held-mode manual movement cap |
 | `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
-| `auto_walk_ledge_percent`, `auto_walk_spacing_percent` | 35, 49 | Ledge manual stick cap, 0–100%. The shared spacing percentage is accepted for compatibility and does not set automatic walk speed. |
+| `auto_walk_ledge_percent` | 35 | Manual ledge stick cap, 0–100%. Spacing uses native walk thresholds |
 | `ledge_stand_distance` | 8 | Stance reference, 2–15 units |
 | `ledge_grab_button` | `R` | Legacy compatibility key: only `"R"` is accepted; it has no effect and Save appearance removes it |
 | `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
 
-The five Diagnostic gates and their defaults are in [Build](BUILD.md#diagnostic-build).
+Both builds use these settings. [Diagnostic](BUILD.md#diagnostic-build) adds Skyline logging.
 
 ## Fighter overrides
 
@@ -118,6 +116,8 @@ Counter numeric fields apply to Lucina. Reflection fields apply to Mr. Game & Wa
 
 ## Appearance
 
+The editor uses up to 120% of panel width and 110% of panel height, capped at the display size.
+
 Use `[menu]` in `configs.toml`. Numeric values are clamped. **Save appearance** updates this section while preserving shared settings and templates.
 
 | Key | Type / accepted bounds |
@@ -144,6 +144,8 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 | Older item | Current path |
 | --- | --- |
 | `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Author the independent TOML files above |
+| `control_layout = "brother"` | Use `"default"` and match the [controller bindings](CONTROLS.md#controller-layouts) |
+| `auto_walk_spacing_percent` | Remove this unsupported setting |
 | `npad_id` | Use `player_index` |
 | `auto_turn_tilit_active` | Use `auto_turn_tilts_active` |
 | `shield_scan_x`, `auto_spacing_ground_retreat_stick` | Older fighter keys can load but have no effect. Use the current warning/retreat fields |
@@ -151,6 +153,8 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 | Ledge toggle, universally enabled Auto Defense, Fastest Punish, Auto-Parry | Remove retired settings and use the relevant [current assist](ASSISTS.md) |
 | `builtin = "auto_spacing"` or `"auto_spacing_toggle"` | Use `l_mode_swap` and hold L |
 | Numeric priority or long-form reaction records, `auto_grab`, and vulnerable-ledge punish | Use the [supported events and ranges](ASSISTS.md#reaction-rules) |
-| `diagnostic_live_execution`, `diagnostic_additional_systems` | Use the five [Diagnostic gates](BUILD.md#diagnostic-build) |
+| `diagnostic_live_execution`, `diagnostic_additional_systems` | Remove these keys. Use shared settings |
+| Old `diagnostic_*_enabled` switches | Ignored. Use `enabled` and `battle_log_enabled` in both builds |
+| `battle_log_detail_stride`, `diagnostic_collision_stride` | Ignored. Each accepted capture includes available details |
 
 Check the complete file before syncing. The [host validator](SEQUENCE_SYNTAX_CHEATSHEET.md#validate-a-file) uses the runtime parser.

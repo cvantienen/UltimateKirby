@@ -2,7 +2,7 @@
 //! HID masks here are hardware button names, separate from native mapper bits.
 //! This module only produces requests; the live adapter applies them.
 //! Collision-timed shield requests belong to `shared::survival::tech_input`.
-pub use crate::config::universal::{LiveConfig, LiveSettings, DEFAULT_RECORDING_DETAIL_STRIDE};
+pub use crate::config::universal::{LiveConfig, LiveSettings};
 
 // These bit positions name Nintendo HID buttons, not Smash's mapper bitfield.
 // Example: A is bit 0 here but bit 5 in native_input.rs. Keep the conversion

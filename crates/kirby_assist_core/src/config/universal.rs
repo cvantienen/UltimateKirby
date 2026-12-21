@@ -42,8 +42,6 @@ impl Default for LiveSettings {
     }
 }
 
-pub const DEFAULT_RECORDING_DETAIL_STRIDE: u32 = 60;
-
 /// Shared startup settings parsed before native hooks are installed.
 ///
 /// Each field is a preference or input/prediction limit, not a native move or
@@ -55,16 +53,6 @@ pub const DEFAULT_RECORDING_DETAIL_STRIDE: u32 = 60;
 /// keys and invalid values reject parsing rather than installing partial state.
 #[derive(Clone, Copy, Debug)]
 pub struct LiveConfig {
-    /// Diagnostic-only assistance switch; defaults off.
-    pub diagnostic_assistance_enabled: bool,
-    /// Diagnostic-only menu switch; defaults off.
-    pub diagnostic_menu_enabled: bool,
-    /// Diagnostic master switch; defaults off.
-    pub diagnostic_master_switch_enabled: bool,
-    /// Diagnostic-only recording switch; defaults off.
-    pub diagnostic_recording_enabled: bool,
-    /// Diagnostic-only attack tracking switch; defaults off.
-    pub diagnostic_attack_tracking_enabled: bool,
     /// Startup switch for bounded battle capture.
     pub battle_log_enabled: bool,
     /// Opt-in background saving of sealed chunks while battle continues.
@@ -75,10 +63,6 @@ pub struct LiveConfig {
     /// Shared by two buffers; streaming rotates sealed chunks, otherwise stops
     /// and marks truncation when full. Never overwrites retained observations.
     pub battle_log_max_mib: u32,
-    /// Collect supplemental battle details every N recorded observations.
-    pub battle_log_detail_stride: u32,
-    /// Diagnostic collision snapshots every N observations, independent of scalar details.
-    pub diagnostic_collision_stride: u32,
     /// L-held approximate defense against nearby active fighter attacks.
     pub autopilot_shield: bool,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
@@ -125,17 +109,10 @@ impl LiveConfig {
 impl Default for LiveConfig {
     fn default() -> Self {
         Self {
-            diagnostic_assistance_enabled: false,
-            diagnostic_menu_enabled: false,
-            diagnostic_master_switch_enabled: false,
-            diagnostic_recording_enabled: false,
-            diagnostic_attack_tracking_enabled: false,
             battle_log_enabled: true,
             battle_log_stream_enabled: false,
             decision_trace_enabled: false,
             battle_log_max_mib: 18,
-            battle_log_detail_stride: DEFAULT_RECORDING_DETAIL_STRIDE,
-            diagnostic_collision_stride: DEFAULT_RECORDING_DETAIL_STRIDE,
             autopilot_shield: true,
             sequence_input_delay_frames: 0,
             down_tilt_trip_smash: true,
@@ -244,8 +221,11 @@ macro_rules! universal_settings {
                 $($key => self.$($field).+ = setting.$read()?,)+
                 // Historical compatibility token. The grab button is fixed.
                 "ledge_grab_button" if setting.text()?.eq_ignore_ascii_case("R") => (),
-                "diagnostic_live_execution" => return Err("diagnostic_live_execution was removed; use diagnostic_assistance_enabled".into()),
-                "diagnostic_additional_systems" => return Err("diagnostic_additional_systems was removed; use diagnostic_menu_enabled, diagnostic_master_switch_enabled and diagnostic_recording_enabled".into()),
+                // Existing SD configurations may still contain these retired keys.
+                "diagnostic_assistance_enabled" | "diagnostic_menu_enabled"
+                | "diagnostic_master_switch_enabled" | "diagnostic_recording_enabled"
+                | "diagnostic_attack_tracking_enabled" => { setting.boolean()?; }
+                "battle_log_detail_stride" | "diagnostic_collision_stride" => { setting.integer::<u32>()?; }
                 _ => return Err(setting.invalid()),
             }
             Ok(())
@@ -315,14 +295,7 @@ impl LiveConfig {
         "battle_log_enabled" => battle_log_enabled: boolean,
         "battle_log_stream_enabled" => battle_log_stream_enabled: boolean,
         "decision_trace_enabled" => decision_trace_enabled: boolean,
-        "battle_log_detail_stride" => battle_log_detail_stride: integer,
-        "diagnostic_collision_stride" => diagnostic_collision_stride: integer,
         "battle_log_max_mib" => battle_log_max_mib: integer,
-        "diagnostic_assistance_enabled" => diagnostic_assistance_enabled: boolean,
-        "diagnostic_menu_enabled" => diagnostic_menu_enabled: boolean,
-        "diagnostic_master_switch_enabled" => diagnostic_master_switch_enabled: boolean,
-        "diagnostic_recording_enabled" => diagnostic_recording_enabled: boolean,
-        "diagnostic_attack_tracking_enabled" => diagnostic_attack_tracking_enabled: boolean,
 
         // Enumerated settings
         "auto_turn_tilts" => auto_turn_tilts: tilts,
@@ -331,12 +304,6 @@ impl LiveConfig {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.battle_log_detail_stride == 0 {
-            return Err("battle_log_detail_stride must be positive".into());
-        }
-        if self.diagnostic_collision_stride == 0 {
-            return Err("diagnostic_collision_stride must be positive".into());
-        }
         if !(1..=24).contains(&self.battle_log_max_mib) {
             return Err("battle_log_max_mib must be 1..24".into());
         }

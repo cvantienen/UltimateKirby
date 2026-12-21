@@ -23,7 +23,7 @@ const SAVE_GRACE: Duration = Duration::from_millis(500);
 static SERVICE: OnceLock<Service> = OnceLock::new();
 static STREAM: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn configure_stream(enabled: bool) {
+pub(crate) fn configure_stream(enabled: bool) {
     STREAM.store(enabled, Ordering::Release);
 }
 // Unknown/silent observations never clear activity; only phase() authorizes saving.
@@ -839,7 +839,7 @@ fn seal_quality(buffer: &mut Recording, quality: MatchQuality) {
         quality.missing_roster_observations, quality.missing_stage_observations,
         quality.fighter_callback_observations, quality.longest_interval_us,
         quality.metrics.omitted_queries, quality.metrics.omitted_controllers,
-        quality.metrics.omitted_unavailable_queries, super::detail_stride(), 0,
+        quality.metrics.omitted_unavailable_queries, 1, 0,
     ]);
 }
 

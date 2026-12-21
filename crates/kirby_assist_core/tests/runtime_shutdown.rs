@@ -681,6 +681,10 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
         assert!(!local_fighter::valid_local_route(7, 1));
         assert!(!local_fighter::valid_local_route(7, -1));
         assert!(!local_fighter::valid_local_route(8, 0));
+        input[1] = 3;
+        assert!(!local_fighter::valid_local_route(7, 0));
+        assert!(local_fighter::valid_local_route(7, 3));
+        input[1] = 0;
         HUMAN.store(false, Ordering::Relaxed);
         assert!(!local_fighter::valid_local_route(7, 0));
         assert!(!runtime::admit_selected_route(0));

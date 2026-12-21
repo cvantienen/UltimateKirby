@@ -623,7 +623,10 @@ pub(super) fn recover() {
         let result = fighter_paths(profile.fighter_kind)
             .and_then(|(path, temp, _)| recover_paths(&path, &temp));
         if let Err(error) = result {
-            println!("[kirby_assist] startup: save recovery for {} deferred ({error})", profile.name);
+            #[cfg(test)]
+            let _ = error;
+            #[cfg(not(test))]
+            skyline_log!("[kirby_assist] startup: save recovery for {} deferred ({error})", profile.name);
         }
     }
 }

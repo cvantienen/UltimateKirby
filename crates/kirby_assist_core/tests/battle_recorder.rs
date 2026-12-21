@@ -1,6 +1,5 @@
 #![allow(dead_code)]
 
-fn detail_stride() -> u64 { u64::from(kirby_assist_core::live_input::DEFAULT_RECORDING_DETAIL_STRIDE) }
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 #[path = "../../../src/game_reader/recording.rs"]
@@ -23,7 +22,7 @@ use sampling::{MatchSample, CAPACITY};
 use std::time::{Duration, Instant};
 
 fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
-    MatchSample { generation, update, captured: now, local: 1, stage_id: None,
+    MatchSample { generation, update, captured: now, local: 1, context: Default::default(), stage_id: None,
         roster_ids: [None; CAPACITY], fighters: [None; CAPACITY] }
 }
 
@@ -534,7 +533,7 @@ fn recorder_diagnostics_distinguish_no_samples_recording_and_waiting_idle() {
 fn go_false_is_observed_before_empty_roster_rejects_phase() {
     let source = include_str!("../../../src/game_reader/reads/identity.rs");
     let phase = source.split("unsafe fn recording_active()").nth(1).unwrap()
-        .split("unsafe fn fighter_stock_count").next().unwrap();
+        .split("unsafe fn fighter_resources").next().unwrap();
     assert!(phase.find("if !ready_go").unwrap() < phase.find("game::entry_count(manager)").unwrap());
     assert!(phase.contains("return Some(false)"));
 }

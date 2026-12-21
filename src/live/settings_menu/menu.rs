@@ -73,20 +73,13 @@ unsafe fn poll_scene_menu() {
     {
         return;
     }
-    static FIRST_POLL: AtomicBool = AtomicBool::new(false);
-    let first = !FIRST_POLL.swap(true, Ordering::Relaxed);
-    if first {
-        println!("[kirby_assist] boot: scene-menu HID poll begin");
-    }
     let Some(hid) = selected_hid_buttons() else {
-        if first {
-            println!("[kirby_assist] boot: scene-menu HID unavailable; poll skipped");
-        }
+        #[cfg(feature = "diagnostic")]
+        crate::live::diagnostic::MENU_NO_PAD.fetch_add(1, Ordering::Relaxed);
         return;
     };
-    if first {
-        println!("[kirby_assist] boot: scene-menu HID returned; maintenance begin");
-    }
+    #[cfg(feature = "diagnostic")]
+    crate::live::diagnostic::MENU_POLLS.fetch_add(1, Ordering::Relaxed);
     let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
     // Reserve both callback stages through maintenance and menu publication.
     // Checking their flags alone leaves a gap while the worker waits for STATE.
@@ -116,9 +109,6 @@ unsafe fn poll_scene_menu() {
     let training = scene.is_some_and(|sample| sample.training);
     let ready = scene.and_then(|sample| sample.ready);
     super::poll_maintenance();
-    if first {
-        println!("[kirby_assist] boot: scene-menu maintenance returned; input begin");
-    }
     let Ok(mut state) = super::super::STATE.try_lock() else {
         return;
     };
@@ -135,9 +125,6 @@ unsafe fn poll_scene_menu() {
         menu.input_retained_presentation(input);
     } else {
         menu.input(input);
-    }
-    if first {
-        println!("[kirby_assist] boot: scene-menu input returned");
     }
     if let Ok(mut presence) = MENU_CONTROLLER.try_lock() {
         presence.observe(now);
@@ -290,6 +277,8 @@ unsafe fn display_size() -> Option<ImVec2_c> {
         .then_some(display)
 }
 unsafe extern "C" fn draw() {
+    #[cfg(feature = "diagnostic")]
+    crate::live::diagnostic::DRAW_CALLS.fetch_add(1, Ordering::Relaxed);
     // The badge describes the last verified battle selection. Transient
     // route loss revokes gameplay independently during stock transitions.
     let hud_active = super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
@@ -348,6 +337,8 @@ unsafe extern "C" fn draw() {
     }
     let menu_scale = view.appearance.ui_scale(display.y);
     draw_card(&view, display, menu_scale);
+    #[cfg(feature = "diagnostic")]
+    crate::live::diagnostic::CARDS.fetch_add(1, Ordering::Relaxed);
 }
 
 #[path = "presentation.rs"]
@@ -358,7 +349,7 @@ use presentation::{draw_card, draw_master_toast, icon_label, section, MenuIcon};
 pub(super) fn install() {
     imgui_api::imgui_setup_context(setup);
     unsafe { resolve_context_getter(); }
-    println!("[kirby_assist] menu: registered setup/draw; late-context fallback={}", CONTEXT_GETTER.load(Ordering::Acquire) != 0);
+    skyline_log!("[kirby_assist] menu: registered setup/draw; late-context fallback={}", CONTEXT_GETTER.load(Ordering::Acquire) != 0);
     imgui_api::imgui_smash_add_on_draw_frame(draw as *const std::ffi::c_void);
     let worker = std::thread::Builder::new()
         .name("kirby-menu-input".into())
@@ -377,7 +368,7 @@ pub(super) fn install() {
             }
         });
     if let Err(error) = worker {
-        println!("[kirby_assist] menu: input worker failed: {error}");
+        skyline_log!("[kirby_assist] menu: input worker failed: {error}");
     }
 }
 

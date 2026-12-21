@@ -42,9 +42,7 @@ fn incoming(key: ProjectileKey) -> Option<Threat> {
 fn shot(sources: &Sources) -> ProjectileKey {
     sources.remember(SHOT);
     sources
-        .snapshot()
-        .into_iter()
-        .flatten()
+        .iter()
         .find(|key| key.id == SHOT)
         .unwrap()
 }
@@ -81,7 +79,7 @@ fn repeated_samus_missile_articles_rearm_on_the_first_legal_observation_without_
     for _ in 0..80 {
         let key = shot(&sources);
         assert_eq!(
-            sources.snapshot().iter().flatten().count(),
+            sources.iter().count(),
             1,
             "repeated attack does not fill/rotate the source ring"
         );
@@ -157,7 +155,7 @@ fn tracker_retirement_and_reuse_have_fresh_generations_without_static_history_co
     let sources = Sources::new();
     let first = shot(&sources);
     sources.forget(SHOT);
-    assert!(sources.snapshot().iter().all(Option::is_none));
+    assert!(sources.iter().next().is_none());
     let second = shot(&sources);
     assert_ne!(first, second);
     sources.clear();
@@ -165,26 +163,20 @@ fn tracker_retirement_and_reuse_have_fresh_generations_without_static_history_co
     assert_ne!(second, third);
     sources.remember(1);
     assert_eq!(
-        sources.snapshot().iter().flatten().count(),
+        sources.iter().count(),
         1,
         "melee cannot enter the ring"
     );
     for index in 0..50 {
         sources.remember(0x10000100 + index);
     }
-    assert_eq!(sources.snapshot().iter().flatten().count(), 32);
-    let old = sources.snapshot();
-    sources.forget(old[10].unwrap().id);
+    let old: Vec<_> = sources.iter().collect();
+    assert_eq!(old.len(), 51);
+    sources.forget(old[10].id);
     sources.remember(0x40000100);
-    let current = sources.snapshot();
-    assert_eq!(current.iter().flatten().count(), 32);
-    assert!(
-        old.iter()
-            .flatten()
-            .filter(|key| key.id != old[10].unwrap().id)
-            .all(|key| current.contains(&Some(*key))),
-        "reuse vacant slots before evicting a live projectile"
-    );
+    let current: Vec<_> = sources.iter().collect();
+    assert_eq!(current.len(), 51);
+    assert!(old.iter().filter(|key| key.id != old[10].id).all(|key| current.contains(key)));
 }
 
 #[test]

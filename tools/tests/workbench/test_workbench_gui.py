@@ -252,7 +252,7 @@ vm.runInContext(code.slice(code.indexOf('function settings()'), code.indexOf('fu
 vm.runInContext(code.slice(code.indexOf('async function run('), code.indexOf('function runHelper()')), context);
 input('ready').checked = true;
 (async () => {
-  for (const [stage, label] of [['standard', 'Standard'], ['diagnostic', 'Diagnostic (independent feature switches']]) {
+  for (const [stage, label] of [['standard', 'Standard'], ['diagnostic', 'Diagnostic (Standard runtime with Skyline logging']]) {
     input('diagnosticStage').value = stage;
     const settings = context.settings();
     assert.equal(settings.diagnostic, stage === 'diagnostic');
@@ -264,8 +264,8 @@ input('ready').checked = true;
     await context.run('upload');
     assert.ok(prompt.includes(label), prompt);
     if (stage === 'diagnostic') {
-      assert.ok(prompt.includes('ATTACK experimental'));
-      assert.ok(prompt.includes('all default off'));
+      assert.ok(prompt.includes('Standard runtime with Skyline logging'));
+      assert.ok(!prompt.includes('all default off'));
     }
   }
   for (const stage of ['config-only', 'retained-live', 'no-startup', 'unexpected']) {

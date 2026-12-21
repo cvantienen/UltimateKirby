@@ -1,6 +1,6 @@
 # Install Kirby Assist
 
-Use a compatible Atmosphere/Skyline setup, a matching Kirby Assist NRO, and the ImGui host/shim for the menu. Check your [controller mapping](CONTROLS.md#controller-layouts).
+Use a compatible Atmosphere/Skyline setup with NRO Hook, a matching Kirby Assist NRO, and the ImGui host/shim for the menu. Check your [controller mapping](CONTROLS.md#controller-layouts).
 
 1. Fully close Smash and back up your current plugin and configuration.
 2. Use a matching package or [build one locally](BUILD.md). If the package contains `atmosphere/`, merge that directory into the SD root. For a flat build, place the NRO in the plugin directory below. Copy `ultimate/` only when installing the supplied configuration.
@@ -10,13 +10,16 @@ Use a compatible Atmosphere/Skyline setup, a matching Kirby Assist NRO, and the 
 
 ## First check
 
+Using Diagnostic? [Start Skyline Listen](DIAGNOSTICS.md) before launching Smash. Both builds use the same settings.
+
 Press **Minus** on the configured local controller. Hold **L** to navigate, then press **R3** to open Actions. Open **Edit sequence** for an existing recipe or **Open rule list** for reactions. [Controls](CONTROLS.md)
 
 Controller identity, game readiness, and supported native layout gate assistance. Invalid startup configuration can prevent hooks from installing. A missing fighter file leaves that profile's saved lists empty.
 
 | Symptom | Check |
 | --- | --- |
-| Menu or assists unavailable | `enabled`, runtime master switch, `player_index`, ImGui host, and the installed NRO |
+| Menu missing | Check the ImGui host, runtime switch and `player_index` |
+| Assists inactive | Check `enabled`, the runtime switch and active fighter |
 | The wrong move comes out | Smash controller mapping, plugin layout, fighter state, and the recipe's emitted buttons |
 | Changes vanish after restart | Wait for the save result and check the selected fighter file or `[menu]` table |
 | A reaction does not run | Enable its assist family, save its rule, then check eligibility and current ownership |
@@ -26,4 +29,4 @@ Use the [current TOML layout](SETTINGS_REFERENCE.md#files-and-precedence) for ol
 
 ## Training Modpack
 
-Recognized default Training shortcuts pass through when the modpack is detected and Training is active. Keep Minus available for Kirby Assist and see the [coexistence controls](CONTROLS.md#training-modpack). Host tests and compilation verify source and adapter contracts. Verify actual input and timing on your device in offline Training.
+In Training, recognized shortcuts hand control back to the game. See [Training shortcuts](CONTROLS.md#training-modpack) for the release and resume controls. Host tests and compilation verify source and adapter contracts. Verify actual input and timing on your device in offline Training.

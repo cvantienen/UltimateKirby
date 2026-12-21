@@ -10,7 +10,7 @@ startup catalog → admit local controller and session → collect native facts
 → call the native mapper → restore physical input → reconcile delivery
 ```
 
-Fighter observation and mapper callbacks run separately. `src/game_reader/reader.rs` owns baseline acquisition, callback-local snapshot reuse, and selected-controller publication. Recorder and assistance reuse the same fighter facts when their callback or verified tick matches; their update counters still identify separate observations, not guaranteed simulation frames.
+The mapper reads the roster and validates the selected controller. Command callbacks report scene presence and can feed the recorder. `src/game_reader/reader.rs` owns baseline acquisition, callback-local snapshot reuse, and selected-controller publication. Recorder and assistance reuse the same fighter facts when their callback or verified tick matches; their update counters still identify separate observations, not guaranteed simulation frames.
 
 Reader publication and recorder acquisition state are callback-thread-local. Other threads cannot read or invalidate that state; the save worker receives copied recordings and atomic lifecycle signals only. Each admitted observation lazily copies its own spatial facts once, sharing them across collectors without querying inactive features or carrying values into another observation. Native reads can re-enter hooks. Copy facts into local contexts, release shared state before native calls, and revalidate identity, scene, and configuration before publishing.
 
@@ -24,9 +24,10 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Admission, shared state, reset, and Training handoff | `src/live/{config,runtime,state,training}.rs` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
-| Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/{cache,persistence}.rs` |
+| Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/persistence.rs` |
 | Menu layout/style and cached presentation | `src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
 | File worker and appearance preferences | `src/live/settings_menu/{save,preferences}.rs` |
+| [Skyline diagnostics](DIAGNOSTICS.md) and trace storage | `src/live/diagnostic.rs` and core `shared/reliability.rs` |
 | Workbench and maintenance tools | `tools/` |
 
 Controller-route lookup is owned by `shared/input/native_input.rs` in the core. The menu action dispatcher lives beside the other settings modules in `settings_menu/action_menu.rs`.
@@ -73,7 +74,12 @@ cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib s
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib settings_menu
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --test live_menu
 cargo skyline check
+RUSTFLAGS='-Z unstable-options --cfg skyline_std_v3' cargo +skyline-v3 check --offline --lib \
+  --features diagnostic -Zbuild-std=std,panic_abort -Zunstable-options -Zjson-target-spec \
+  --target "$HOME/.cargo/skyline/aarch64-skyline-switch.json"
 ```
+
+Run the Standard check first to create the target file. The installed Skyline check command does not accept features, so the Diagnostic check invokes Cargo directly.
 
 Host tests and replays check deterministic policy behavior. Switch compilation checks integration. Use offline device testing for actual ABI, timing, and move acceptance. Verify `include_str!` source-contract assertions after moving files.
 

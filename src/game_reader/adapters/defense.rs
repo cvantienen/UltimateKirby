@@ -31,12 +31,11 @@ pub(super) mod counter {
         enemy_velocity: [f32; 2],
         config: Config,
         remaining: f32,
-        budget: &mut usize,
         air: [Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>; 2],
     ) -> Option<f32> {
         let mut earliest: Option<f32> = None;
         let mut attacks = super::hitboxes::AttackScan::new(enemy);
-        while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity, budget) {
+        while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity) {
             let super::hitboxes::DamageSlot::Hitbox(hitbox) = slot else { continue; };
             let bounds = reads.body(own, true).resolve(origin,
                 [config.half_width, config.height, config.half_depth])?;
@@ -161,31 +160,10 @@ pub(super) mod counter {
             .flatten();
         let team = reads.team(own);
         let mut best: Option<Threat> = None;
-        // Bound expensive transforms/contact solves even in crowded multihit scenes.
-        let mut geometry_budget = 64;
         let roster = reads
             .roster()
             .unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
-        let mut ranked = roster.map(|id| id.map(|id| (0., id)));
-        // A duel fits in the geometry budget without reading either fighter's root
-        // for admission. In crowded fights, read likely contacts early enough to
-        // inspect their slots before reaching the cap.
-        if roster.iter().flatten().count() > 8 {
-            ranked = roster.map(|id| {
-                let id = id?;
-                let enemy = reads.hostile_fighter(id, own_id, team)?;
-                let distance = kirby_assist_core::shared::observations::battle_objects::distance_squared(
-                    [origin[0], origin[1]], [reads.pos_x(enemy), reads.pos_y(enemy)],
-                );
-                Some((if distance.is_finite() { distance } else { f32::INFINITY }, id))
-            });
-            ranked.sort_unstable_by(|a, b| {
-                let (a_distance, a_id) = a.unwrap_or((f32::INFINITY, u32::MAX));
-                let (b_distance, b_id) = b.unwrap_or((f32::INFINITY, u32::MAX));
-                a_distance.total_cmp(&b_distance).then_with(|| a_id.cmp(&b_id))
-            });
-        }
-        for (slot, (_, id)) in poses.iter_mut().zip(ranked.into_iter().flatten()) {
+        for (slot, id) in poses.iter_mut().zip(roster.into_iter().flatten()) {
             let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
                 continue;
             };
@@ -243,7 +221,6 @@ pub(super) mod counter {
                 velocity,
                 geometry_config,
                 horizon,
-                &mut geometry_budget,
                 [air, enemy_air],
             );
             if let Some(in_frames) = contact {
@@ -252,7 +229,7 @@ pub(super) mod counter {
             }
         }
         // Counter admission depends on incoming hostile geometry, not owner distance.
-        for source in reads.projectile_sources().into_iter().flatten() {
+        for source in reads.projectile_sources().iter().copied() {
             if !matches!(
                 source.id >> 28,
                 kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON
@@ -281,7 +258,6 @@ pub(super) mod counter {
                 velocity,
                 geometry_config,
                 config.horizon(),
-                &mut geometry_budget,
                 [air, None],
             ) {
                 best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));
@@ -320,7 +296,7 @@ pub(super) mod reflect {
         }
         let sources = reads.projectile_sources();
         let active = targets.is_some_and(|t| t.tracked.is_some());
-        if !active && sources.iter().all(Option::is_none) {
+        if !active && sources.is_empty() {
             return None;
         }
         let status = reads.status_kind(own);
@@ -374,7 +350,7 @@ pub(super) mod reflect {
         if stopped {
             return Some((config, context, None));
         }
-        if sources.iter().all(Option::is_none) {
+        if sources.is_empty() {
             return Some((config, context, None));
         }
         let geometry_config = config.scaled_body(reads.scale(own))?;
@@ -388,9 +364,8 @@ pub(super) mod reflect {
         }
         let team = reads.team(own);
         let mut best: Option<Threat> = None;
-        let mut geometry_budget = 16;
         let mut scan_incomplete = false;
-        'sources: for source in sources.into_iter().flatten() {
+        for source in sources.iter().copied() {
             let id = source.id;
             // `attack_sources` admits only weapon and item IDs, so each snapshot
             // already satisfies the tracker category invariant.
@@ -418,16 +393,12 @@ pub(super) mod reflect {
             }
             let speed = information.velocity;
             let mut attacks = super::hitboxes::AttackScan::new(object);
-            while let Some(attack) = attacks.next(&mut geometry_budget) {
+            while let Some(attack) = attacks.next() {
                 let data = match attack {
                     super::hitboxes::ActiveAttack::Copied(data) => data,
                     super::hitboxes::ActiveAttack::Unavailable => {
                         scan_incomplete = true;
                         continue;
-                    }
-                    super::hitboxes::ActiveAttack::Exhausted => {
-                        scan_incomplete = true;
-                        break 'sources;
                     }
                 };
                 let Some(mask) = super::hitboxes::situation_mask(situation) else {

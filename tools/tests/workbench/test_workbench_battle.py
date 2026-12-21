@@ -429,7 +429,7 @@ def test_v4_controller_optional_states(flags):
     controller_tlv(flags=2), controller_tlv(flags=8), controller_tlv(flags=16),
     controller_tlv(update=9), controller_tlv(elapsed=99), tlv(2, bytes(24)),
     controller_tlv(index=-1), controller_tlv(index=8), coverage_tlv(scope=8),
-    tlv(3, bytes(15)), query_tlv() * 1025 + coverage_tlv(),
+    tlv(3, bytes(15)), query_tlv() * 1025 + coverage_tlv() + b"\x01",
     controller_tlv() * 9 + coverage_tlv(),
 ])
 def test_v4_malformed_extensions_rejected(extension):
@@ -803,11 +803,11 @@ def test_collision_module_metadata_preserves_raw_counts_without_geometry(query, 
 
 
 def test_expanded_capture_preserves_all_queries_and_geometry():
-    extension = (query_tlv() * 1024 + coverage_tlv()
-                 + geometry_tlv() * 256 + tlv(6, bytes(12)))
+    extension = (query_tlv() * 1100 + coverage_tlv()
+                 + geometry_tlv() * 512 + tlv(6, bytes(12)))
     row = decode(recording_v4(extension, version=9))['records'][0]
-    assert len(row['queries']) == 1024
-    assert len(row['geometry']) == 256
+    assert len(row['queries']) == 1100
+    assert len(row['geometry']) == 512
 
 
 def test_geometry_timestamp_can_set_recording_duration():
@@ -848,7 +848,7 @@ def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_covera
 
 @pytest.mark.parametrize('detail', [geometry_tlv(kind=4), geometry_tlv(source=2),
                                    geometry_tlv(availability=2), geometry_tlv(values=[float('nan')] * 11),
-                                   geometry_tlv() * 257])
+                                   geometry_tlv() * 257 + b"\x01"])
 def test_v6_geometry_invalid_values_and_bounds_are_rejected(detail):
     with pytest.raises(ValueError):
         decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12)), version=9))
@@ -1094,3 +1094,28 @@ def test_input_metadata_rejects_out_of_range_controller_identity(controller):
     struct.pack_into('<Q', raw, 48, len(raw))
     with pytest.raises(ValueError, match='controller identity'):
         decode(raw)
+
+def test_extended_reader_preserves_commands_signed_controls_and_all_transition_words():
+    extra = (query_tlv(201, 3, 1, (0x1e000000, 64, 0, 0, 0))
+             + query_tlv(201, 3, 1 << 63, (0x1e000040, 64, 0, 0, 0))
+             + query_tlv(201, 3, 1 << 38, (0x1e000080, 39, 0, 0, 0))
+             + query_tlv(203, 2, (1 << 64) - 1)
+             + query_tlv(252, 3, 42, (0, 140, 1, 0, 0))
+             + query_tlv(260, 1, 1, (7, 0, 0, 0, 0)))
+    reads = decode(recording_v4(extra + coverage_tlv()))['records'][0]['queries']
+    assert [r['enabled_terms'] for r in reads[:3]] == [['wait'], ['cont_item_swing_3'], ['cont_attack_squat']]
+    assert reads[3]['value'] == -1 and reads[3]['provenance'] == 'game_consumed_input'
+    assert reads[4]['provenance'] == 'attack_command'
+    assert reads[4]['arguments'] == {'sequence': '0', 'age_us': '140', 'tick_known': True, 'tick': 0}
+    assert reads[5]['value'] is True and reads[5]['arguments']['attack_slot'] == 7
+
+
+@pytest.mark.parametrize('query,value,args', [
+    (201, 1 << 39, (0x1e000080, 39, 0, 0, 0)),
+    (201, 1, (0x1e000002, 64, 0, 0, 0)),
+    (252, 43, (0, 0, 1, 0, 0)),
+    (252, 42, (0, 0, 0, 42, 0)),
+])
+def test_extended_reader_rejects_incoherent_masks_and_commands(query, value, args):
+    with pytest.raises(ValueError, match='transition mask|ATTACK source'):
+        decode(recording_v4(query_tlv(query, 3, value, args) + coverage_tlv()))

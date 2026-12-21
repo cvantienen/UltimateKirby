@@ -167,7 +167,6 @@ fn all_recognized_universal_keys_are_documented() {
             "ledge_grab_button" => "R",
             "player_index" | "sequence_input_delay_frames" => "0",
             "battle_log_max_mib" => "8",
-            "battle_log_detail_stride" | "diagnostic_collision_stride" => "60",
             "tech_cooldown_frames" => "40",
             "tech_lookahead_frames" => "3",
             "auto_di_survival_speed" => "3",

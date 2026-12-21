@@ -6,8 +6,6 @@
 //! these are separate from our fighter's attack startup and input recipes.
 use super::{MANAGER_SLOT, STATE};
 use crate::game_reader::{self as game};
-/// Maximum number of attack-geometry entries scanned in one frame.
-const ATTACK_GEOMETRY_SCAN_BUDGET: usize = 32;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::kirby::{TripTarget, TripTargets};
 use kirby_assist_core::policies::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE, CLIFF_JUMP3};
@@ -64,8 +62,10 @@ mod identity;
 mod opponents;
 
 use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
+#[cfg(not(test))]
+pub(crate) use identity::final_state;
 pub(crate) use identity::{
-    battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count, recording_active,
+    battle_menu_ready_go, fighter_resources, recording_active,
     recording_entry_count, recording_match_result, recording_result, recording_total_fighter_count,
 };
 #[cfg(test)]

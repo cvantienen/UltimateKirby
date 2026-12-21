@@ -153,11 +153,11 @@
           <label for="diagnosticStage">Build stage</label>
           <select id="diagnosticStage" size="2">
         <option value="standard" selected>Standard · full build, deferred startup</option>
-        <option value="diagnostic">Diagnostic · independent feature switches</option>
+        <option value="diagnostic">Diagnostic · Standard with Skyline logs</option>
           </select>
         </div>
       </div>
-      <p class="help">Diagnostic builds use independent feature flags in <code>[settings]</code>. Enable one at a time and restart Smash. The menu requires a matching ImGui host.</p>
+      <p class="help">Diagnostic adds Skyline logs and uses the same settings as Standard. The menu requires a matching ImGui host.</p>
       <fieldset id="ftp-operations">
         <legend>Shared FTP destinations &amp; readiness</legend>
         <div id="ftp-settings">

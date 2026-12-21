@@ -692,6 +692,16 @@ function renderQueries(row) {
       node("td", `Typed value (${displayValue(query.value_type)}): ${displayValue(query.value)}`, tr).className = "query-value";
       const provenance = node("td", "", tr);
       node("p", readProvenance(query), provenance);
+      if (query.provenance === "attack_command")
+        node("p", "ATTACK script call. Contact and target are unconfirmed.", provenance);
+      if (query.provenance === "game_consumed_input")
+        node("p", "Game-consumed input. Physical origin is unverified.", provenance);
+      if (query.enabled_terms)
+        node("p", "Enabled in this mask · " + (query.enabled_terms.join(", ") || "none"), provenance);
+      if (query.query >= 89) {
+        for (const [name, value] of Object.entries(query.arguments ?? {}))
+          node("p", name + " · " + displayValue(value), provenance);
+      }
       node("p", `raw value bits ${displayValue(query.raw_value)}`, provenance);
       node("p", `Raw argument bits (u64, no inferred semantics): ${displayValue(query.args)}`, provenance);
     }

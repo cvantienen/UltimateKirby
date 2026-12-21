@@ -69,6 +69,10 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
 
 fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
     let source = read_optional_text(CONFIG_PATH);
+    #[cfg(feature = "diagnostic")]
+    if matches!(&source, Ok(None)) {
+        skyline_log!("[kirby_assist] WARN missing {CONFIG_PATH}, using shared defaults");
+    }
     let mut bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
     let parsed = source.and_then(|source| {
         kirby_assist_core::config::document::parse_for_startup(source.as_deref().unwrap_or_default())
@@ -79,7 +83,7 @@ fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
             (config, catalog)
         }
         Err(error) => {
-            println!("[kirby_assist] startup: {CONFIG_PATH} unavailable ({error}); assistance and recording disabled");
+            skyline_log!("[kirby_assist] startup: {CONFIG_PATH} unavailable ({error}); assistance and recording disabled");
             let mut config = LiveConfig::default();
             config.controls.enabled = false;
             config.battle_log_enabled = false;
@@ -91,16 +95,16 @@ fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
         let path = format!("{FIGHTERS_PATH}/{}.toml", profile.name);
         match read_optional_text(&path) {
             Ok(None) => {}
-            Err(error) => println!("[kirby_assist] startup: fighter file skipped ({error})"),
+            Err(error) => skyline_log!("[kirby_assist] startup: fighter file {path} skipped ({error})"),
             Ok(Some(source)) => {
                 bytes += source.len() as u64;
                 if bytes > MAX_AGGREGATE_BYTES {
-                    println!("[kirby_assist] startup: aggregate config limit reached at {path}; remaining fighter files skipped");
+                    skyline_log!("[kirby_assist] startup: aggregate config limit reached at {path}; remaining fighter files skipped");
                     break;
                 }
                 match merge_fighter_file(&mut catalog, &profiles, profile.name, &source) {
                     Ok(warnings) => log_config_warnings(&path, warnings),
-                    Err(error) => println!("[kirby_assist] startup: fighter file {path} skipped ({error})"),
+                    Err(error) => skyline_log!("[kirby_assist] startup: fighter file {path} skipped ({error})"),
                 }
             }
         }
@@ -123,7 +127,7 @@ fn merge_fighter_file(
 
 fn log_config_warnings(path: &str, warnings: Vec<String>) {
     for warning in warnings {
-        println!("[kirby_assist] configuration warning: {path}: {warning}");
+        skyline_log!("[kirby_assist] configuration warning: {path}: {warning}");
     }
 }
 

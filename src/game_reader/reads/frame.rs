@@ -51,7 +51,7 @@ pub(super) struct FrameReads {
     /// Lazily cached validated ground-brake parameter for one object.
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
     // Reserve the first slot for defense, even when targeting runs first.
-    bodies: [std::cell::Cell<Option<(u32, Body)>>; 3],
+    bodies: [std::cell::Cell<Option<(u32, Body)>>; battle_objects::FIGHTER_CAPACITY],
     guard_threat: std::cell::Cell<Option<([u32; 12], autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
@@ -64,18 +64,17 @@ impl FrameReads {
         let id = game::battle_object_id(object);
         let slots = if local { &self.bodies[..1] } else { &self.bodies[1..] };
         for slot in slots {
-            if let Some((cached, body)) = slot.get() {
-                if cached == id { return body; }
-            } else {
-                #[cfg(not(test))]
-                let body = game::queries::fighter_body(object, self.scale(object));
-                #[cfg(test)]
-                let body = Body::Unsupported;
-                slot.set(Some((id, body)));
-                return body;
-            }
+            let Some((cached, body)) = slot.get() else { break };
+            if cached == id { return body; }
         }
-        Body::Unknown
+        #[cfg(not(test))]
+        let body = game::queries::fighter_body(object, self.scale(object));
+        #[cfg(test)]
+        let body = Body::Unsupported;
+        if let Some(slot) = slots.iter().find(|slot| slot.get().is_none()) {
+            slot.set(Some((id, body)));
+        }
+        body
     }
 
     pub unsafe fn position(&self, object: *mut game::Object) -> [f32; 2] {
@@ -96,7 +95,7 @@ impl FrameReads {
         [x, self.pos_y(object)]
     }
 
-    pub fn projectile_sources(&self) -> [Option<projectiles::ProjectileKey>; 32] {
+    pub fn projectile_sources(&self) -> &[projectiles::ProjectileKey] {
         self.projectiles.sources(super::attack_sources::projectiles)
     }
 
@@ -361,7 +360,7 @@ impl FrameReads {
         /// Reads or reuses the object's vertical position.
         pos_y(_id, object) -> f32 = Y: Float(game::pos_y(object)) => baseline(fighter => fighter.position[1]);
         /// Reads or reuses the fighter's native model scale.
-        scale(_id, object) -> f32 = Scale: Float(game::scale(object)) => baseline(fighter => fighter.additional.battle.map_or(f32::NAN, |battle| battle.scale));
+        scale(_id, object) -> f32 = Scale: Float(game::scale(object)) => baseline(fighter => fighter.additional.scale.unwrap_or(f32::NAN));
         /// Reads or reuses the object's facing direction.
         facing(_id, object) -> f32 = Facing: Float(game::facing(object)) => baseline(fighter => fighter.facing);
         /// Reads or reuses the object's native team identifier.
@@ -369,7 +368,7 @@ impl FrameReads {
         /// Reads or reuses the object's native stop flag.
         is_stop(_id, object) -> bool = Stop: Bool(game::is_stop(object)) => baseline(fighter => fighter.stopped);
         /// Reads or reuses the native end frame for the current motion.
-        motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object)) => baseline(fighter => fighter.additional.battle.map_or(f32::NAN, |battle| battle.motion_end));
+        motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object)) => baseline(fighter => fighter.additional.motion_end.unwrap_or(f32::NAN));
         /// Reads or reuses horizontal speed across all kinetic reserves.
         speed_x(_id, object) -> f32 =
             Vx: Float(game::speed_x(object, game::ALL_KINETIC_ENERGY_RESERVES)) => baseline(fighter => fighter.velocity[0]);

@@ -153,9 +153,7 @@ pub(crate) unsafe fn controller_from_wrapper(wrapper: *mut c_void) -> *mut Contr
     wrapper.cast::<u8>().add(CONTROLLER_POINTER_OFFSET_BYTES).cast::<*mut Controller>().read()
 }
 
-/// Selects the appropriate controller based on the wrapper, index, and player index.
-/// Bounds-checks the mapper slot and validates the wrapper's controller
-/// against the configured player-to-mapper route.
+/// Checks the local controller against the configured player-to-mapper route.
 /// # Safety
 /// `wrapper` must point to a readable native wrapper for the pinned game ABI.
 pub(crate) unsafe fn selected_controller(
@@ -163,12 +161,6 @@ pub(crate) unsafe fn selected_controller(
     index: i32,
     player_index: u32,
 ) -> Option<*mut Controller> {
-    if wrapper.is_null()
-        || !wrapper.cast::<*mut Controller>().is_aligned()
-        || !(0..MAPPER_SLOT_COUNT).contains(&index)
-    {
-        return None;
-    }
     let controller = local_controller(wrapper, index)?;
     (selected_controller_mapper(player_index, (*controller).npad, index) == Some(index)).then_some(controller)
 }

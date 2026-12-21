@@ -3,43 +3,30 @@ use super::{reader, native};
 use std::cell::RefCell;
 use std::time::Instant;
 
-pub(crate) const AUXILIARY_READ_LIMIT: u32 = 512;
-// One trump press can require 1 origin + 2 * (100 steps + 6 refinements).
-// Leave space for concurrent ground support and the required tech reserve.
-pub(crate) const RAY_PROBE_LIMIT: u32 = 213 + 18 + REQUIRED_RAY_RESERVE;
-pub(crate) const ATTACK_GEOMETRY_LIMIT: u32 = 32;
-pub(crate) const JOINT_PROBE_LIMIT: u32 = 64;
-pub(crate) const REQUIRED_READ_RESERVE: u32 = 64;
-pub(crate) const REQUIRED_RAY_RESERVE: u32 = 32;
-
-const CAPACITY: usize = super::recording::QUERY_LIMIT;
+// Cache misses always read through. Scratch space is reused across captures.
+const CAPACITY: usize = 1024;
 
 use super::recording::Query;
 
 struct Observations {
-    queries: [super::recording::QueryObservation; CAPACITY],
+    queries: Vec<super::recording::QueryObservation>,
     #[cfg(test)]
     controllers: [super::recording::ControllerObservation; 8],
     #[cfg(test)]
     controller_len: usize,
-    len: usize,
     coverage: super::recording::Coverage,
-    geometry: [super::recording::GeometryObservation; super::recording::GEOMETRY_LIMIT],
-    geometry_len: usize,
+    geometry: Vec<super::recording::GeometryObservation>,
     geometry_coverage: super::recording::GeometryCoverage,
 }
 thread_local! {
     static OBSERVATIONS: RefCell<Observations> = RefCell::new(Observations {
-        queries: [super::recording::QueryObservation { object: 0, update: 0, captured: Instant::now(), query: 1, value_type: 4, args: [0; 5], value: 0 }; CAPACITY],
+        queries: Vec::with_capacity(4096),
         #[cfg(test)]
         controllers: [super::recording::ControllerObservation { detached: false, mapped_captured: None, index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
         #[cfg(test)]
         controller_len: 0,
-        len: 0, coverage: super::recording::Coverage::default(),
-        geometry: [super::recording::GeometryObservation {
-            object: 0, update: 0, captured: Instant::now(), kind: 1, availability: 2,
-            args: [0; 2], node: 0, floats: [0.; 11], ints: [0; 4],
-        }; super::recording::GEOMETRY_LIMIT], geometry_len: 0,
+        coverage: super::recording::Coverage::default(),
+        geometry: Vec::with_capacity(4096),
         geometry_coverage: super::recording::GeometryCoverage::default(),
     });
 }
@@ -51,7 +38,7 @@ pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation],
         let observations = observations.borrow();
         // The receiver only encodes Rust values under try_lock: no native call,
         // lease mutation, filesystem I/O or reentry occurs while this is borrowed.
-        f(&observations.queries[..observations.len], &observations.controllers[..observations.controller_len], observations.coverage);
+        f(&observations.queries, &observations.controllers[..observations.controller_len], observations.coverage);
     });
 }
 
@@ -64,8 +51,8 @@ pub(crate) fn finish(sample: super::sampling::MatchSample) {
         let controllers = &[];
         #[cfg(test)]
         let controllers = &o.controllers[..o.controller_len];
-        super::recorder::enrich(sample, &o.queries[..o.len], controllers,
-            o.coverage, &o.geometry[..o.geometry_len], o.geometry_coverage);
+        super::recorder::enrich(sample, &o.queries, controllers,
+            o.coverage, &o.geometry, o.geometry_coverage);
     });
 }
 
@@ -166,7 +153,7 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
 
 #[path = "queries/battle_details.rs"]
 mod battle_details;
-pub(crate) use battle_details::capture_recording_details;
+pub(crate) use battle_details::{capture_object_attacks, capture_recording_details};
 #[cfg(not(test))]
 #[path = "queries/collisions.rs"]
 mod collisions;
@@ -189,8 +176,8 @@ impl DetailCheckpoint {
             let observations = slot.borrow();
             Self {
                 epoch,
-                queries: observations.len,
-                geometry: observations.geometry_len,
+                queries: observations.queries.len(),
+                geometry: observations.geometry.len(),
                 geometry_coverage: observations.geometry_coverage,
             }
         })
@@ -203,8 +190,8 @@ impl DetailCheckpoint {
         if !valid {
             OBSERVATIONS.with(|slot| {
                 let mut observations = slot.borrow_mut();
-                observations.len = self.queries;
-                observations.geometry_len = self.geometry;
+                observations.queries.truncate(self.queries);
+                observations.geometry.truncate(self.geometry);
                 observations.geometry_coverage = self.geometry_coverage;
             });
             unavailable_observation();
@@ -218,26 +205,24 @@ impl DetailCheckpoint {
 fn failed_detail_reads_only_discard_their_own_batch() {
     clear();
     let checkpoint = DetailCheckpoint::begin();
-    OBSERVATIONS.with(|slot| {
-        let mut batch = slot.borrow_mut();
-        batch.len = 1;
-        batch.geometry_len = 1;
-        batch.geometry_coverage.dropped = 1;
-    });
+    let append = || observe_query(Key { id: 1, query: Query::TrainingMode, args: [0; 5] }, 1, 1);
+    let _capture = RecordingCapture::enter();
+    append();
+    OBSERVATIONS.with(|slot| slot.borrow_mut().geometry_coverage.dropped = 1);
     assert!(!checkpoint.finish(false));
     OBSERVATIONS.with(|slot| {
         let batch = slot.borrow();
-        assert_eq!((batch.len, batch.geometry_len, batch.geometry_coverage.dropped), (0, 0, 0));
+        assert_eq!((batch.queries.len(), batch.geometry.len(), batch.geometry_coverage.dropped), (0, 0, 0));
         assert_eq!(batch.coverage.unavailable_queries, 1);
     });
 
     let stale = DetailCheckpoint::begin();
     clear();
-    OBSERVATIONS.with(|slot| slot.borrow_mut().len = 1);
+    append();
     assert!(!stale.finish(false));
     OBSERVATIONS.with(|slot| {
         let batch = slot.borrow();
-        assert_eq!(batch.len, 1);
+        assert_eq!(batch.queries.len(), 1);
         assert_eq!(batch.coverage.unavailable_queries, 0);
     });
     clear();
@@ -316,14 +301,10 @@ fn observe_query(key: Key, value: u64, update: u64) {
     }
     OBSERVATIONS.with(|observations| {
         let mut observations = observations.borrow_mut();
-        if observations.len < CAPACITY {
-            let index = observations.len;
-            observations.queries[index] = super::recording::QueryObservation {
-                object: key.id, update, captured: Instant::now(), query: key.query as u16,
-                value_type: key.query.value_type(), args: key.args, value,
-            };
-            observations.len += 1;
-        } else { observations.coverage.query_dropped = observations.coverage.query_dropped.saturating_add(1); }
+        observations.queries.push(super::recording::QueryObservation {
+            object: key.id, update, captured: Instant::now(), query: key.query as u16,
+            value_type: key.query.value_type(), args: key.args, value,
+        });
     });
 }
 
@@ -354,20 +335,6 @@ struct Cache {
     epoch: u64,
 }
 
-#[derive(Clone, Copy, Default)]
-pub(crate) struct CaptureBudget {
-    pub reads: usize,
-    pub rays: usize,
-    pub geometry: usize,
-    pub joints: usize,
-    pub exhausted: usize,
-}
-
-#[cfg(test)]
-pub(crate) fn capture_metrics() -> CaptureBudget {
-    CAPTURE_BUDGET.with(|budget| budget.get().unwrap_or_default())
-}
-
 #[derive(Clone, Copy)]
 struct CopiedAttackEntry {
     id: u32,
@@ -384,109 +351,12 @@ struct JointEntry {
 thread_local! {
     static COPIED_ATTACKS: RefCell<[Option<CopiedAttackEntry>; 64]> = const { RefCell::new([None; 64]) };
     static JOINTS: RefCell<[Option<JointEntry>; 128]> = const { RefCell::new([None; 128]) };
-    static OPTIONAL_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static CAPTURE_BUDGET: std::cell::Cell<Option<CaptureBudget>> = const { std::cell::Cell::new(None) };
     static SNAPSHOT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CACHE: RefCell<Cache> = const { RefCell::new(Cache {
         entries: [None; CAPACITY],
         len: 0,
         epoch: 0,
     }) };
-}
-
-/// Optional feature reads may exhaust their allowance without invalidating
-/// unrelated combat facts. The caller must discard their partial result.
-pub(crate) fn optional_feature<T>(collect: impl FnOnce() -> Option<T>) -> Option<T> {
-    let lease = OptionalProbeLease::acquire();
-    let result = collect();
-    lease.complete().then_some(result).flatten()
-}
-
-/// A verified counter contact survives unrelated optional-budget exhaustion.
-/// An incomplete scan without a contact must not be published as clear.
-pub(crate) fn optional_counter(
-    collect: impl FnOnce() -> Option<(
-        kirby_assist_core::policies::counter::Config,
-        kirby_assist_core::policies::counter::Context,
-        Option<kirby_assist_core::policies::counter::Threat>,
-    )>,
-) -> Option<(
-    kirby_assist_core::policies::counter::Config,
-    kirby_assist_core::policies::counter::Context,
-    Option<kirby_assist_core::policies::counter::Threat>,
-)> {
-    let lease = OptionalProbeLease::acquire();
-    let result = collect()?;
-    (lease.complete() || result.2.is_some()).then_some(result)
-}
-
-/// Bounds optional acquisition while preserving required-query reserves.
-pub(crate) struct OptionalProbeLease(bool, usize);
-impl OptionalProbeLease {
-    pub(crate) fn acquire() -> Self {
-        Self(OPTIONAL_PROBE.with(|probe| probe.replace(true)),
-            CAPTURE_BUDGET.with(|budget| budget.get().map_or(0, |b| b.exhausted)))
-    }
-    pub(crate) fn complete(&self) -> bool {
-        CAPTURE_BUDGET.with(|budget| budget.get().is_none_or(|b| b.exhausted == self.1))
-    }
-}
-impl Drop for OptionalProbeLease {
-    fn drop(&mut self) { OPTIONAL_PROBE.with(|probe| probe.set(self.0)); }
-}
-
-/// One bounded acquisition window on the game thread. Native identity checks
-/// remain mandatory and are not counted as optional combat/probe acquisition.
-pub(crate) struct CaptureLease(Option<CaptureBudget>);
-impl CaptureLease {
-    pub(crate) fn acquire() -> Self {
-        Self(CAPTURE_BUDGET.with(|budget| budget.replace(Some(CaptureBudget::default()))))
-    }
-}
-impl Drop for CaptureLease {
-    fn drop(&mut self) {
-        CAPTURE_BUDGET.with(|budget| budget.set(self.0));
-    }
-}
-
-enum ReadKind { Scalar, Ray, Geometry, Joint }
-
-fn acquire_read(query: Option<Query>) -> bool {
-    acquire(if query == Some(Query::RayCheck) { ReadKind::Ray } else { ReadKind::Scalar })
-}
-
-fn acquire_geometry(joint: bool) -> bool {
-    acquire(if joint { ReadKind::Joint } else { ReadKind::Geometry })
-}
-
-// Every probe spends one shared read. Optional scans must leave room for
-// required reads and rays. Recording has its own bounded output buffers.
-fn acquire(kind: ReadKind) -> bool {
-    if RECORDING_CAPTURE.with(std::cell::Cell::get) {
-        return true;
-    }
-    CAPTURE_BUDGET.with(|budget| {
-        let Some(mut current) = budget.get() else { return true; };
-        let optional = OPTIONAL_PROBE.with(std::cell::Cell::get);
-        let read_limit = AUXILIARY_READ_LIMIT - if optional { REQUIRED_READ_RESERVE } else { 0 };
-        let ray_limit = RAY_PROBE_LIMIT - if optional { REQUIRED_RAY_RESERVE } else { 0 };
-        let counter = match kind {
-            ReadKind::Scalar => None,
-            ReadKind::Ray => Some((&mut current.rays, ray_limit)),
-            ReadKind::Geometry => Some((&mut current.geometry, ATTACK_GEOMETRY_LIMIT)),
-            ReadKind::Joint => Some((&mut current.joints, JOINT_PROBE_LIMIT)),
-        };
-        let allowed = current.reads < read_limit as usize
-            && counter.as_ref().is_none_or(|(used, limit)| **used < *limit as usize);
-        if allowed {
-            current.reads += 1;
-            if let Some((used, _)) = counter { *used += 1; }
-        } else {
-            current.exhausted += 1;
-        }
-        budget.set(Some(current));
-        allowed
-    })
 }
 
 /// Prevents auxiliary native acquisition while assistance evaluates a published snapshot.
@@ -509,10 +379,10 @@ pub(super) fn clear() {
     if collecting_recording() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
-            o.len = 0;
+            o.queries.clear();
             #[cfg(test)]
             { o.controller_len = 0; }
-            o.geometry_len = 0;
+            o.geometry.clear();
             o.geometry_coverage = super::recording::GeometryCoverage::default();
             o.coverage = super::recording::Coverage { scope: 1, ..Default::default() };
         });
@@ -625,10 +495,11 @@ unsafe fn spatial_or_scalar(
                     _ => {}
                 }
             }
+            if query == Query::AttackActive && args[0] < 8 && args[1] == 0 {
+                return u64::from(fighter.additional.active_attacks & (1 << args[0]) != 0);
+            }
             if let Some(battle) = fighter.additional.battle {
                 let value = match query {
-                    Query::AttackActive if args[0] < 8 && args[1] == 0 =>
-                        Some(battle.active_attacks & (1 << args[0]) != 0),
                     Query::AttackInflictionNow if args[0] == native::COLLISION_KIND_MASK_HIT as u64 =>
                         Some(battle.infliction_hit),
                     Query::CancelEnabled => Some(battle.cancel_enabled),
@@ -646,13 +517,6 @@ unsafe fn spatial_or_scalar(
     });
     if let Some(value) = found {
         return value;
-    }
-    if !acquire_read(Some(query)) {
-        unavailable_observation();
-        if !OPTIONAL_PROBE.with(std::cell::Cell::get) {
-            reader::unavailable();
-        }
-        return missing;
     }
     let value = read();
     let valid = match object {
@@ -761,7 +625,6 @@ pub unsafe fn readiness(object: *mut native::Object) -> NativeReadiness {
 
 unsafe fn optional_read(object: *mut native::Object, query: Query,
     read: impl FnOnce() -> Option<u64>) -> Option<u64> {
-    let _optional = OptionalProbeLease::acquire();
     let value = scalar(object, query, [0; 5], u64::MAX, || read().unwrap_or(u64::MAX));
     (value != u64::MAX).then_some(value)
 }
@@ -837,8 +700,8 @@ pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option
 /// Fighter slot activity collected alongside the pose used for targeting.
 pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Option<bool> {
     let id = admitted_object(object)?;
-    let context = reader::current_fighter(id)?.additional.battle?;
-    Some(context.active_attacks != 0)
+    let fighter = reader::current_fighter(id)?;
+    fighter.has_combat_state().then_some(fighter.additional.active_attacks != 0)
 }
 
 #[cfg(test)]
@@ -889,37 +752,83 @@ mod observation_tests;
 #[cfg(not(test))]
 pub(crate) use geometry::{fighter_body, fighter_grabs};
 
-/// Supplement ATTACK callbacks with live items already attacking when tracking began.
-/// No item can evict a tracked source or impersonate a new ATTACK generation.
-#[cfg(not(test))]
-pub(crate) unsafe fn include_active_items(
-    sources: &mut [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>],
-) {
-    use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
-    if !sources.contains(&None) { return; }
-    let extra = optional_feature(|| {
-        let before = permit()?;
-        if !acquire_read(None) { return None; }
-        let ids = super::items::collect().ok()?;
-        let mut active = [None; 4];
-        for (slot, id) in active.iter_mut().zip(ids.into_iter().flatten()
-            .filter(|id| !sources.iter().flatten().any(|key| key.id == *id))) {
-            let object = native::module_accessor(id);
-            if admitted_object(object) != Some(id) { return None; }
-            for index in 0..8 {
-                if !acquire_read(None) { return None; }
-                if native::attack_active(object, index, false) {
-                    *slot = Some(ProjectileKey { id, generation: 0 });
-                    break;
-                }
-            }
-            if admitted_object(object) != Some(id) { return None; }
+pub(crate) unsafe fn capture_articles(sample: &super::sampling::MatchSample, articles: &[super::articles::Article]) {
+    if !collecting_recording() || !super::battle_capture::current(sample) { return; }
+    for article in articles {
+        let id = article.fighter;
+        if !sample.fighters.iter().flatten().any(|f| f.id == id && f.has_combat_state()) {
+            unavailable_observation();
+            continue;
         }
-        (permit() == Some(before)).then_some(active)
-    });
-    if let Some(extra) = extra {
-        for (slot, key) in sources.iter_mut().filter(|s| s.is_none()).zip(extra.into_iter().flatten()) {
-            *slot = Some(key);
+        if article.selector == -1 {
+            if let Some(weapon) = article.weapon {
+                observe_query(Key { id, query: Query::LinkNodeObjectId, args: [12, 0, 0, 0, 0] },
+                    u64::from(weapon), sample.update);
+            }
+            continue;
+        }
+        observe_query(Key { id, query: Query::ArticleCount, args: [article.selector as u64, 0, 0, 0, 0] },
+            article.count as u64, sample.update);
+        if let Some(weapon) = article.weapon {
+            observe_query(Key { id, query: Query::ArticleIdentity, args: [article.selector as u64, article.count as u64, 0, 0, 0] },
+                u64::from(weapon), sample.update);
+        }
+        if article.weapon.is_none() || article.count > 1 {
+            unavailable_observation();
         }
     }
+}
+
+pub(crate) fn capture_commands(sample: &super::sampling::MatchSample) {
+    if !collecting_recording() { return; }
+    let now = Instant::now();
+    let mut sequence = 0;
+    super::objects::drain_commands(sample.generation, |command| {
+        let Some(age) = now.checked_duration_since(command.time) else {
+            unavailable_observation();
+            return;
+        };
+        let id = command.id;
+        let args = [sequence, age.as_micros() as u64, u64::from(command.tick.is_some()),
+            u64::from(command.tick.unwrap_or_default()), 0];
+        observe_query(Key { id, query: Query::AttackCommandSource, args }, u64::from(id), sample.update);
+        if let Some(values) = command.dead_range {
+            for (component, value) in values.into_iter().enumerate() {
+                let args = [component as u64, sequence, 0, 0, 0];
+                observe_query(Key { id, query: Query::DeadRangeComponent, args },
+                    u64::from(value.to_bits()), sample.update);
+            }
+        }
+        sequence += 1;
+    });
+}
+
+/// Supplement ATTACK callbacks with active items and fighter articles, even mid-match.
+pub(crate) unsafe fn include_active_sources(
+    sources: &mut Vec<kirby_assist_core::shared::observations::projectiles::ProjectileKey>,
+) {
+    use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
+    thread_local! { static IDS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) }; }
+    let Some(before) = permit() else { return };
+    let initial = sources.len();
+    let mut include = |id| {
+        if !native::is_active(id) || sources.iter().any(|key| key.id == id) { return; }
+        let object = native::module_accessor(id);
+        if admitted_object(object) == Some(id)
+            && (0..super::sampling::ATTACK_CAPACITY).any(|slot| native::attack_active(object, slot, false))
+            && admitted_object(object) == Some(id) {
+            sources.push(ProjectileKey { id, generation: 0 });
+        }
+    };
+    IDS.with(|scratch| {
+        let Ok(mut ids) = scratch.try_borrow_mut() else { return };
+        if super::items::collect(&mut ids).is_err() { return; }
+        for &id in ids.iter() { include(id); }
+    });
+    if let Some(sample) = reader::current() {
+        super::articles::scan(&sample, |article| {
+            if let Some(id) = article.weapon { include(id); }
+        });
+    }
+    if permit() != Some(before) { sources.truncate(initial); }
 }

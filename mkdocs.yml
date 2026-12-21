@@ -19,6 +19,7 @@ nav:
   - Tools and development:
       - Workbench: WORKBENCH.md
       - Build and release: BUILD.md
+      - Skyline diagnostics: DIAGNOSTICS.md
       - Development: DEVELOPMENT.md
       - Telemetry: TELEMETRY.md
 

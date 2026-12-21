@@ -171,15 +171,15 @@ class BuildTests(unittest.TestCase):
             upload_switch.verify_diagnostic_metadata(output / "VALIDATION.json")
             self.assertEqual(metadata["build"], "Diagnostic")
             self.assertTrue(metadata["startup_install_enabled"])
-            self.assertEqual(metadata["diagnostic_mode"], "retained-live")
-            self.assertTrue(metadata["same_binary_execution_toggle"])
-            self.assertTrue(metadata["independent_diagnostic_feature_switches"])
-            self.assertEqual(metadata["diagnostic_feature_defaults"], {name: False for name in ("assistance", "menu", "master_switch", "recording", "attack_tracking")})
+            self.assertEqual(metadata["diagnostic_mode"], "skyline-logging")
+            self.assertTrue(metadata["shared_runtime"])
             for field in ("gui_available", "recorder_available", "persistent_workers_available"):
                 self.assertTrue(metadata[field])
             for field in ("attack_source_tracking_enabled", "gui_enabled", "recorder_enabled", "persistent_workers_enabled"):
-                self.assertFalse(metadata[field])
-            self.assertFalse(metadata["explicit_plugin_logging"])
+                self.assertTrue(metadata[field])
+            self.assertTrue(metadata["explicit_plugin_logging"])
+            self.assertFalse(metadata["training_live_analysis"])
+            self.assertIn("cargo skyline listen --ip", (output / "INSTALL.txt").read_text())
             summary = (output / builder.RELEASE_SUMMARY_NAME).read_bytes()
             import upload_switch
             upload_switch.verify_standard_summary(summary, diagnostic=True)

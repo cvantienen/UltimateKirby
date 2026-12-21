@@ -38,6 +38,7 @@ mod settings_menu {
             || error.kind() == std::io::ErrorKind::Other && error.to_string() == "Result code: 514"
     }
 }
+macro_rules! skyline_log { ($($arg:tt)*) => { println!($($arg)*) }; }
 #[path = "../../../src/live/config.rs"]
 mod config;
 

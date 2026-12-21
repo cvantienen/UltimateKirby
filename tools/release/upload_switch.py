@@ -46,9 +46,9 @@ def verify_diagnostic_metadata(path: Path) -> dict:
     except (ValueError, UnicodeError) as error:
         raise RuntimeError("Diagnostic validation metadata must be valid JSON") from error
     if (not isinstance(metadata, dict) or metadata.get("build") != "Diagnostic"
-            or metadata.get("diagnostic_mode") != "retained-live"
-            or metadata.get("same_binary_execution_toggle") is not True):
-        raise RuntimeError("Diagnostic requires retained-live same-binary execution metadata; rebuild this package")
+            or metadata.get("diagnostic_mode") != "skyline-logging"
+            or metadata.get("shared_runtime") is not True):
+        raise RuntimeError("Rebuild the Diagnostic package with shared runtime and Skyline logging metadata")
     return metadata
 
 
@@ -143,7 +143,7 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         if summary.is_symlink() or not summary.is_file():
             raise RuntimeError(f"Release summary missing or a symlink: {summary}")
         verify_standard_summary(summary.read_bytes(), diagnostic=diagnostic)
-    description = ("Diagnostic (independent feature switches; all default off; ATTACK experimental)"
+    description = ("Diagnostic (Standard runtime with Skyline logging)"
                    if diagnostic else "Standard")
     print("Build: " + description, flush=True)
     host = ftp_ip(host)
