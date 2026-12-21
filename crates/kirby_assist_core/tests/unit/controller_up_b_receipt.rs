@@ -39,7 +39,6 @@ mod tests {
         assert!(receipt.expired());
     }
 
-    /// Regression test for `receipt_preserves_startup_wait_and_cancellation_gates`.
     #[test]
     fn receipt_preserves_startup_wait_and_cancellation_gates() {
         let context = GameplayContext {

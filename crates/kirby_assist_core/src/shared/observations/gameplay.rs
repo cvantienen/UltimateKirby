@@ -23,17 +23,11 @@ pub struct MotionTiming {
 /// Convert an animation-frame deadline into game-frame time.
 /// Invalid or past deadlines remain unknown instead of being treated as ready.
 pub fn frames_until(frame: f32, deadline: f32, rate: f32) -> Option<f32> {
-    if !frame.is_finite()
-        || frame < 0.0
-        || !deadline.is_finite()
-        || !rate.is_finite()
-        || rate <= 0.0
-    {
+    if !frame.is_finite() || frame < 0.0 || !deadline.is_finite() || !rate.is_finite() || rate <= 0.0 {
         return None;
     }
     let remaining = (deadline - frame) / rate;
-    (deadline > 0.0 && (0.0..=MAX_ANIMATION_FORECAST_FRAMES).contains(&remaining))
-        .then_some(remaining)
+    (deadline > 0.0 && (0.0..=MAX_ANIMATION_FORECAST_FRAMES).contains(&remaining)).then_some(remaining)
 }
 
 /// Evidence behind a contact estimate; neither variant proves native collision.
@@ -57,20 +51,12 @@ impl ContactEstimate {
 
     /// Requires known protection and actionability deadlines for a recovery punish.
     /// Range/geometry confidence remains separate from this timing guarantee.
-    pub fn within_known_opening(
-        self,
-        vulnerable_in: Option<f32>,
-        actionable_in: Option<f32>,
-    ) -> bool {
+    pub fn within_known_opening(self, vulnerable_in: Option<f32>, actionable_in: Option<f32>) -> bool {
         known_opening(self.in_frames, vulnerable_in, actionable_in)
     }
 
     /// Unknown deadlines impose no guarantee; known deadlines must contain contact.
-    pub fn within_vulnerability_window(
-        self,
-        vulnerable_in: Option<f32>,
-        actionable_in: Option<f32>,
-    ) -> bool {
+    pub fn within_vulnerability_window(self, vulnerable_in: Option<f32>, actionable_in: Option<f32>) -> bool {
         vulnerable_in.is_none_or(|first| first.is_finite() && first >= 0.0 && self.in_frames >= first)
             && actionable_in.is_none_or(|last| last.is_finite() && last >= 0.0 && self.in_frames < last)
     }
@@ -145,15 +131,12 @@ impl PunishOpportunity {
     }
 
     pub fn within_known_opening(self) -> bool {
-        self.eligible()
-            && known_opening(self.contact.in_frames, self.vulnerable_in, self.actionable_in)
+        self.eligible() && known_opening(self.contact.in_frames, self.vulnerable_in, self.actionable_in)
     }
 
     /// Preserves callers that intentionally permit unknown timing bounds.
     pub fn within_vulnerability_window(self) -> bool {
-        self.eligible() && self.contact.within_vulnerability_window(
-            self.vulnerable_in, self.actionable_in,
-        )
+        self.eligible() && self.contact.within_vulnerability_window(self.vulnerable_in, self.actionable_in)
     }
 }
 
@@ -175,10 +158,7 @@ impl AirPhysics {
             && (0.001..=2.0).contains(&gravity)
             && terminal_speed.is_finite()
             && (0.1..=10.0).contains(&terminal_speed))
-        .then_some(Self {
-            gravity,
-            terminal_speed,
-        })
+        .then_some(Self { gravity, terminal_speed })
     }
 
     /// Vertical displacement over a short forecast, retaining measured fast-fall speed.
@@ -287,12 +267,7 @@ impl ObservedOpponent {
             position: self.position,
             velocity: self.velocity,
             air_physics: self.air_physics,
-            motion: Some(MotionTiming {
-                kind: self.motion,
-                frame: self.frame,
-                rate: self.rate,
-                remaining,
-            }),
+            motion: Some(MotionTiming { kind: self.motion, frame: self.frame, rate: self.rate, remaining }),
             vulnerable: self.vulnerable_now(),
             vulnerable_in: self.vulnerable_in,
             actionable_in: self.actionable_in,
@@ -448,11 +423,6 @@ impl ControllerOutput {
     }
 
     /// No proposal; usable in `const` contexts where `Default` is not.
-    pub const NONE: Self = Self {
-        consume_trigger: false,
-        stick: None,
-        requested: 0,
-        owned: 0,
-        native_short_hop: false,
-    };
+    pub const NONE: Self =
+        Self { consume_trigger: false, stick: None, requested: 0, owned: 0, native_short_hop: false };
 }

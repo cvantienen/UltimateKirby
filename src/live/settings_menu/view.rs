@@ -22,8 +22,7 @@ impl BattleHud {
             true => 2,
             false => 1,
         };
-        self.0
-            .store((u64::from(player_index) << 2) | mode, Ordering::Release);
+        self.0.store((u64::from(player_index) << 2) | mode, Ordering::Release);
     }
 
     pub(super) fn clear(&self) {
@@ -35,10 +34,7 @@ impl BattleHud {
         self.current_when(true)
     }
 
-    pub(super) fn current_when(
-        &self,
-        active: bool,
-    ) -> Option<(u32, &'static CStr, (f32, f32, f32))> {
+    pub(super) fn current_when(&self, active: bool) -> Option<(u32, &'static CStr, (f32, f32, f32))> {
         if !active {
             return None;
         }
@@ -154,36 +150,20 @@ pub(super) struct Snapshot {
 }
 pub(super) enum PanelWidget {
     Text,
-    Field {
-        label: CString,
-        value: CString,
-    },
-    Choice {
-        label: CString,
-        value: CString,
-    },
-    Toggle {
-        label: CString,
-        enabled: bool,
-    },
-    Action {
-        label: CString,
-    },
+    Field { label: CString, value: CString },
+    Choice { label: CString, value: CString },
+    Toggle { label: CString, enabled: bool },
+    Action { label: CString },
 }
 
-pub(super) fn panel_widgets(
-    panel: &RecipePanel,
-    body: &[CString],
-) -> Result<Vec<PanelWidget>, &'static str> {
+pub(super) fn panel_widgets(panel: &RecipePanel, body: &[CString]) -> Result<Vec<PanelWidget>, &'static str> {
     use kirby_assist_core::settings_menu::PanelWidget as Widget;
     let text = |value: &str| {
         text_cache::copy(value, !panel.source_owned)
             .map(|text| text.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()))
     };
     let mut widgets = Vec::new();
-    widgets
-        .try_reserve_exact(body.len())
-        .map_err(|_| "Not enough memory for menu widgets")?;
+    widgets.try_reserve_exact(body.len()).map_err(|_| "Not enough memory for menu widgets")?;
     for index in 0..body.len() {
         widgets.push(match panel.rows.get(index).map(|row| &row.widget) {
             Some(Widget::Field { label, value }) => PanelWidget::Field {
@@ -228,11 +208,7 @@ pub(super) struct SavedChoice {
 impl Snapshot {
     #[cfg(test)]
     pub(super) fn row_window(&self) -> (usize, usize, usize) {
-        let focus = self
-            .values
-            .iter()
-            .position(|v| v.row == self.row)
-            .unwrap_or(0);
+        let focus = self.values.iter().position(|v| v.row == self.row).unwrap_or(0);
         (0, self.values.len(), focus)
     }
 
@@ -281,10 +257,7 @@ impl Snapshot {
                 value.selected_option = selection.choice_position(&profile.menu_options, slot).0;
             }
         }
-        self.choice = selection
-            .row
-            .slot()
-            .map_or(0, |slot| selection.choices[slot as usize]);
+        self.choice = selection.row.slot().map_or(0, |slot| selection.choices[slot as usize]);
         if self.row != selection.row {
             self.contextual_help = None;
         }
@@ -305,11 +278,7 @@ impl Snapshot {
 
 /// Converts a boolean toggle to its label, selected index, and option count.
 fn toggle_value(enabled: bool) -> (String, usize, usize) {
-    (
-        (if enabled { "ON" } else { "OFF" }).to_owned(),
-        usize::from(enabled),
-        2,
-    )
+    ((if enabled { "ON" } else { "OFF" }).to_owned(), usize::from(enabled), 2)
 }
 
 #[cfg(test)]
@@ -328,8 +297,8 @@ fn slot_value(
     let raw_index = selection.choices[slot as usize];
     let (index, count) = selection.choice_position(&profile.menu_options, slot);
     let name = selection
-        .choice(&profile.menu_options, slot, raw_index)
-        .map_or("Unavailable", |choice| choice.name);
+        .choice_labels(&profile.menu_options, slot, raw_index)
+        .map_or("Unavailable", |(_, name)| name);
     let name = if selection.recipe_modified(slot) { format!("{name} *") } else { name.to_owned() };
     (name, index, count)
 }
@@ -368,22 +337,19 @@ fn build_values(
     values.try_reserve_exact(selection.display_rows().len())
         .map_err(|_| "Not enough memory for menu rows")?;
     for row in selection.visible_rows() {
-        let Some((name, index, count)) = row_value(profile, selection, row, auto_mash) else {
+        let Some((mut name, index, count)) = row_value(profile, selection, row, auto_mash) else {
             continue;
         };
-        let position = if index < count { index + 1 } else { 0 };
-        let position_label = if selection.modes_menu || count <= 1 || position == 0 {
-            String::new()
-        } else {
-            format!("  {position}/{count}")
-        };
+        if !selection.modes_menu && count > 1 && index < count {
+            use std::fmt::Write;
+            let _ = write!(name, "  {}/{count}", index + 1);
+        }
         #[cfg(test)]
-        let line = text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
+        let line = text_cache::copy_text(&format!("{}: {name}", row.label()))?
             .ok_or("Invalid menu row text")?;
         let enabled = (row.slot().is_none() && count == 2).then_some(index == 1);
         let label = text_cache::copy_text(row.label())?.ok_or("Invalid row label")?;
-        let value = text_cache::copy_text(&format!("{name}{position_label}"))?
-            .ok_or("Invalid row value")?;
+        let value = text_cache::copy_text(&name)?.ok_or("Invalid row value")?;
         #[cfg(test)]
         let options = row.slot().map_or(Ok(Vec::new()), |slot| {
             selection
@@ -410,11 +376,7 @@ fn build_values(
 
 /// Formats the heading and navigation position for the active page.
 #[cfg(test)]
-fn navigation_text(
-    profile: &FighterProfile,
-    selection: &MenuSelection,
-    values: &[SavedChoice],
-) -> String {
+fn navigation_text(profile: &FighterProfile, selection: &MenuSelection, values: &[SavedChoice]) -> String {
     let list = if selection.training_categories_active
         && selection.training_category < MenuSelection::TRAINING_CATEGORIES.len() as u8
     {
@@ -433,10 +395,7 @@ fn navigation_text(
         format!("{name} · FIGHTER SETTINGS")
     } else if selection.quick_menu {
         format!("{name} · {list}")
-    } else if selection.training_categories_active
-        && !selection.recipe_editing
-        && !selection.managing()
-    {
+    } else if selection.training_categories_active && !selection.recipe_editing && !selection.managing() {
         format!("{name} · {list}")
     } else if selection.modes_menu {
         format!("{name} · MODES")
@@ -445,10 +404,7 @@ fn navigation_text(
     } else if selection.recipe_editing {
         format!("{name} · EDIT RECIPE")
     } else {
-        let row_number = values
-            .iter()
-            .position(|v| v.row == selection.row)
-            .map_or(0, |i| i + 1);
+        let row_number = values.iter().position(|v| v.row == selection.row).map_or(0, |i| i + 1);
         format!("{name} · {list} · {row_number} of {}", values.len())
     }
 }
@@ -466,11 +422,7 @@ pub(super) fn build(
         let text = format!(
             "{} · L: {}",
             navigation_text(profile, selection, &values),
-            if selection.l_spacing_selected() {
-                "SPACING"
-            } else {
-                "LEDGE TRAP"
-            }
+            if selection.l_spacing_selected() { "SPACING" } else { "LEDGE TRAP" }
         );
         Some(text_cache::copy_text(&text)?.ok_or("Invalid menu heading")?)
     };
@@ -489,22 +441,13 @@ pub(super) fn build(
     } else {
         selection.save_status.as_deref()
     };
-    let status = status_source
-        .map(text_cache::copy_text)
-        .transpose()?
-        .flatten();
-    let timing = if selection.recipe_editing
-        && !selection.tuning_page
-    {
+    let status = status_source.map(text_cache::copy_text).transpose()?.flatten();
+    let timing = if selection.recipe_editing && !selection.tuning_page {
         selection
             .row
             .slot()
             .and_then(|slot| {
-                selection.recipe_preview_timing(
-                    &profile.menu_options,
-                    slot,
-                    selection.choices[slot as usize],
-                )
+                selection.recipe_preview_timing(&profile.menu_options, slot, selection.choices[slot as usize])
             })
             .unwrap_or_default()
     } else {
@@ -517,11 +460,7 @@ pub(super) fn build(
         text_cache::copy_text(&format!(
             "{} scheduled frames{}",
             total,
-            if timing.iter().any(|(_, variable)| *variable) {
-                " + variable checks"
-            } else {
-                ""
-            }
+            if timing.iter().any(|(_, variable)| *variable) { " + variable checks" } else { "" }
         ))?
     };
     #[cfg(test)]
@@ -552,11 +491,7 @@ pub(super) fn build(
             if line.starts_with("Visible menu:") || line.starts_with("Release L to resume") {
                 continue;
             }
-            let target = if presentation_cache::is_control_line(line) {
-                &mut controls
-            } else {
-                &mut details
-            };
+            let target = if presentation_cache::is_control_line(line) { &mut controls } else { &mut details };
             target.extend(presentation_cache::details(line, true));
         }
         (details, controls)
@@ -581,10 +516,7 @@ pub(super) fn build(
                 let count = 4;
                 let mut fields: Vec<&str> = text.rsplitn(count, " | ").collect();
                 fields.reverse();
-                fields
-                    .into_iter()
-                    .flat_map(|part| presentation_cache::details(part, false))
-                    .collect()
+                fields.into_iter().flat_map(|part| presentation_cache::details(part, false)).collect()
             } else {
                 presentation_cache::details(text, !source_owned)
             }
@@ -634,8 +566,7 @@ pub(super) fn build(
             _ => "Restore and save",
         }
     } else if selection.battle_logs_page() {
-        MenuSelection::BATTLE_LOG_SECTIONS.get(selection.battle_log_section)
-            .copied().unwrap_or("Overview")
+        MenuSelection::BATTLE_LOG_SECTIONS.get(selection.battle_log_section).copied().unwrap_or("Overview")
     } else if selection.recipe_editing {
         selection.editor_tool_title().unwrap_or("Sequence editor")
     } else if selection.testing_sequence() {
@@ -667,8 +598,7 @@ pub(super) fn build(
         if section == page { format!("{} / {page}", profile.name) }
         else { format!("{} / {page} / {section}", profile.name) }
     };
-    let location = text_cache::copy_text(&heading)?
-        .ok_or("Invalid menu location")?;
+    let location = text_cache::copy_text(&heading)?.ok_or("Invalid menu location")?;
     let training_category = selection.current_page();
     let test = selection.test_result.filter(|(slot, index, _, _)|
         selection.row.slot() == Some(*slot) && selection.choices[*slot as usize] == *index
@@ -787,10 +717,7 @@ pub(super) fn build(
         body_widgets,
         focus: panel.focus,
         #[cfg(test)]
-        choice: selection
-            .row
-            .slot()
-            .map_or(0, |s| selection.choices[s as usize]),
+        choice: selection.row.slot().map_or(0, |s| selection.choices[s as usize]),
         mode: if selection.managing() {
             2
         } else if selection.tuning_page {

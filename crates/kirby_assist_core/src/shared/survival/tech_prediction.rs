@@ -54,17 +54,12 @@ pub struct FloorMotionHistory {
 }
 impl FloorMotionHistory {
     pub const fn new() -> Self {
-        Self {
-            last: None,
-            acceleration: 0.0,
-        }
+        Self { last: None, acceleration: 0.0 }
     }
     /// Estimate only small, recent downward acceleration in the same native
     /// motion. Discontinuities/new hits/unknown clocks fall back to linear rays.
     pub fn sample(&mut self, now: FloorMotionSample) -> f32 {
-        if !crate::shared::timing::clock_known(now.motion, now.frame, now.rate)
-            || !now.vy.is_finite()
-        {
+        if !crate::shared::timing::clock_known(now.motion, now.frame, now.rate) || !now.vy.is_finite() {
             *self = Self::default();
             return 0.0;
         }
@@ -100,8 +95,7 @@ pub fn is_tumble_status(status: i32) -> bool {
 
 /// Tumble and native wall or ceiling impact states.
 pub fn is_tech_status(status: i32) -> bool {
-    is_tumble_status(status)
-        || matches!(status, status_kind::STOP_WALL | status_kind::STOP_CEIL)
+    is_tumble_status(status) || matches!(status, status_kind::STOP_WALL | status_kind::STOP_CEIL)
 }
 
 /// Withhold automatic guard once native air escape can consume the input.
@@ -209,11 +203,7 @@ impl Body {
     /// Forecast dimensions are local fighter units. Native contacts remain
     /// authoritative; do not use hurtbox/model height as an invented ECB size.
     pub fn scaled(self, scale: f32) -> Self {
-        let scale = if (0.01..=10.).contains(&scale) {
-            scale
-        } else {
-            1.
-        };
+        let scale = if (0.01..=10.).contains(&scale) { scale } else { 1. };
         Self {
             half_width: self.half_width * scale,
             floor_origin: self.floor_origin * scale,
@@ -255,9 +245,7 @@ pub fn tech_probes_with_body(
     // Reserve three floor, three wall, and three ceiling slots. Option::None
     // means that direction is not approaching; callers use flatten() to skip it.
     let mut probes = [None; 9];
-    if ![x, y, vx, vy, horizon, vx * horizon, vy * horizon]
-        .iter()
-        .all(|v| v.is_finite())
+    if ![x, y, vx, vy, horizon, vx * horizon, vy * horizon].iter().all(|v| v.is_finite())
         || !(1.0..=20.0).contains(&horizon)
         || !body.plausible()
     {
@@ -270,22 +258,11 @@ pub fn tech_probes_with_body(
     // enumerate() pairs each body offset with a slot index. Positive y is up:
     // negative vy approaches a floor, positive vy approaches a ceiling. Faster
     // motion makes a longer sweep, rather than waiting until Kirby touches it.
-    for (i, offset) in [-body.half_width, 0.0, body.half_width]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, offset) in [-body.half_width, 0.0, body.half_width].into_iter().enumerate() {
         let surfaces = [
-            (
-                vy < -APPROACH_EPSILON,
-                [x + offset, y + body.floor_origin],
-                true,
-            ),
+            (vy < -APPROACH_EPSILON, [x + offset, y + body.floor_origin], true),
             (vx.abs() > APPROACH_EPSILON, [x, y + body.wall[i]], false),
-            (
-                vy > APPROACH_EPSILON,
-                [x + offset, y + body.ceiling_origin],
-                false,
-            ),
+            (vy > APPROACH_EPSILON, [x + offset, y + body.ceiling_origin], false),
         ];
         for (surface, (approaching, origin, passable)) in surfaces.into_iter().enumerate() {
             if approaching {
@@ -293,11 +270,7 @@ pub fn tech_probes_with_body(
                 if origin.iter().chain(delta.iter()).all(|v| v.is_finite())
                     && (0..2).all(|axis| (origin[axis] + delta[axis]).is_finite())
                 {
-                    probes[surface * 3 + i] = Some(CollisionRay {
-                        origin,
-                        delta,
-                        passable,
-                    });
+                    probes[surface * 3 + i] = Some(CollisionRay { origin, delta, passable });
                 }
             }
         }
@@ -326,10 +299,7 @@ fn refined_probe(
     horizon: f32,
     body: Body,
 ) -> CollisionRay {
-    CollisionRay {
-        delta: probe_delta(index / 3, vx, vy, horizon, body),
-        ..ray
-    }
+    CollisionRay { delta: probe_delta(index / 3, vx, vy, horizon, body), ..ray }
 }
 
 /// Estimate first contact using bounded ray refinement. The native query only
@@ -358,16 +328,7 @@ pub fn first_contact_with_floor_acceleration(
     acceleration: f32,
     collides: impl FnMut(CollisionRay) -> bool,
 ) -> Option<f32> {
-    first_contact_with_body(
-        x,
-        y,
-        vx,
-        vy,
-        horizon,
-        acceleration,
-        Body::default(),
-        collides,
-    )
+    first_contact_with_body(x, y, vx, vy, horizon, acceleration, Body::default(), collides)
 }
 /// Checks whether first contact with body.
 pub fn first_contact_with_body(
@@ -385,9 +346,7 @@ pub fn first_contact_with_body(
     }
     let full = tech_probes_with_body(x, y, vx, vy, horizon, body);
     let mut earliest: Option<f32> = None;
-    let curved_floor = [x, y, vx, vy, horizon, vx * horizon, vy * horizon]
-        .iter()
-        .all(|v| v.is_finite())
+    let curved_floor = [x, y, vx, vy, horizon, vx * horizon, vy * horizon].iter().all(|v| v.is_finite())
         && (1.0..=5.0).contains(&horizon)
         && vy + acceleration * horizon < -APPROACH_EPSILON
         && FLOOR_ACCELERATION.contains(&acceleration);
@@ -543,11 +502,7 @@ pub fn first_contact_swept(
     {
         return None;
     }
-    let acceleration = if FLOOR_ACCELERATION.contains(&acceleration) {
-        acceleration
-    } else {
-        0.
-    };
+    let acceleration = if FLOOR_ACCELERATION.contains(&acceleration) { acceleration } else { 0. };
     let height = |t: f32| arc_height(vy, acceleration, t);
     for step in 0..horizon.ceil() as u32 {
         let start = step as f32;

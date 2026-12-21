@@ -3,20 +3,18 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-import shutil
-from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
-@contextmanager
-def project_harness_directory(name):
-    directory = ROOT / ('.native-' + name + '-harness')
-    directory.mkdir()
-    try:
-        yield directory
-    finally:
-        shutil.rmtree(directory)
+def run_harness(harness, *args):
+    # Keep relative Rust module paths rooted one directory below the project.
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-test-') as directory:
+        source = Path(directory) / 'harness.rs'
+        binary = Path(directory) / 'tests'
+        source.write_text(harness)
+        subprocess.run(['rustc', '--edition=2021', '--test', source, '-o', binary], check=True)
+        subprocess.run([binary, *args], check=True)
 
 
 def section(path, start, end):
@@ -41,12 +39,7 @@ mod observations{pub unsafe fn roster_with_missing_entries()->Option<([Option<u3
 #[test]fn rejects_unknown(){unsafe{assert_eq!(Reader::acquire(),None);}
 assert!(CLEARED.load(std::sync::atomic::Ordering::Relaxed));}
 '''.replace('BODY', body)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-roster-failure-') as directory:
-            source = Path(directory) / 'roster.rs'
-            binary = Path(directory) / 'roster-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_shared_spatial_context_preserves_raw_facts_without_geometry_queries(self):
         body = section('src/game_reader/acquisition/mod.rs',
@@ -96,16 +89,11 @@ BODY
  assert_eq!(reads.spatial_reads.get(), 5, "feature contexts share one copied spatial sample");
 }
 '''.replace('BODY', body)
-        with project_harness_directory('shared-spatial') as directory:
-            source = directory / 'spatial.rs'
-            binary = directory / 'spatial-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
         reader = 'src/game_reader/acquisition/collection.rs'
-        policy = 'crates/kirby_assist_core/src/policies/defense/out_of_shield.rs'
+        policy = 'crates/kirby_assist_core/src/policies/out_of_shield.rs'
         harness = r'''
 mod fighters { pub mod native_states {
  pub const GUARD_ON:i32=28; pub const GUARD:i32=29; pub const GUARD_DAMAGE:i32=30;
@@ -154,17 +142,12 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
                      + section(policy, 'pub fn automatic_grab_ready_with_shield(', '/// Shield grabs may punish'))
         harness = harness.replace('CLASSIFY', section(reader, 'fn shield_action_status(&self)', '\n}'))
         harness = harness.replace('COLLECT', section(reader, 'unsafe fn collect_oos_readiness(', '\n}') + '\n}')
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-shield-ready-') as directory:
-            source = Path(directory) / 'shield.rs'
-            binary = Path(directory) / 'shield-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_battle_fallback_reserves_builtin_mode_buttons(self):
-        body = section('src/live/mapper/standalone_menu.rs',
-                       '        kirby_assist_core::shared::native_input::menu_button_reservation(',
-                       '    };\n    controller::consume_menu_input')
+        body = section('src/live/mapper/physical_menu.rs',
+                       '            kirby_assist_core::shared::native_input::menu_button_reservation(',
+                       '        };\n        controller::consume_menu_input')
         reservation = section('crates/kirby_assist_core/src/shared/input/native_input.rs',
                               'pub fn menu_button_reservation(', '/// Bind the configured')
         harness = r'''
@@ -179,12 +162,7 @@ fn consume(battle_active: bool, menu_consumed: u32) -> u32 {
  assert_eq!(consume(false, 65), 1);
 }
 '''.replace('BODY', body).replace('RESERVATION', reservation)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-mode-fallback-') as directory:
-            source = Path(directory) / 'fallback.rs'
-            binary = Path(directory) / 'fallback-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_hp_and_world_seed_capture_validate_identity_and_scene(self):
         hp = section('src/game_reader/reads/identity.rs',
@@ -233,20 +211,17 @@ CONTEXT
  MAXIMUM.with(|v|v.set(150.));VALID.with(|v|v.set(false));assert_eq!(fighter_hit_points(1),None);
 }}
 #[test]fn seed_is_raw_and_revoked_scene_publishes_nothing(){unsafe{
- capture_battle_context(&MatchSample{update:7});
+ assert!(capture_battle_context(&MatchSample{update:7}));
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::WorldMoveSeed,u64::MAX))));
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::ManagerEntryCount,4))));
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::ManagerTotalFighterCount,2))));
- QUERIES.with(|q|q.borrow_mut().clear());VALID.with(|v|v.set(false));capture_battle_context(&MatchSample{update:7});
- assert!(QUERIES.with(|q|q.borrow().is_empty()));assert_eq!(MISSING.with(Cell::get),1);
+ QUERIES.with(|q|q.borrow_mut().clear());VALID.with(|v|v.set(false));
+ // The caller rolls back the checkpoint when capture returns false.
+ assert!(!capture_battle_context(&MatchSample{update:7}));
+ assert!(QUERIES.with(|q|q.borrow().is_empty()));assert_eq!(MISSING.with(Cell::get),0);
 }}
 '''.replace('HP', hp).replace('CONTEXT', context)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-match-facts-') as directory:
-            source = Path(directory) / 'match.rs'
-            binary = Path(directory) / 'match-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_optional_native_readiness_preserves_unknown_and_gates_next_status(self):
         body = section('src/game_reader/sampling.rs',
@@ -298,19 +273,14 @@ BODY
  assert_eq!(readiness(&mut object),NativeReadiness::default());assert_eq!(NEXT_READS.with(std::cell::Cell::get),0);
 }}
 '''.replace('BODY', body)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-readiness-') as directory:
-            source = Path(directory) / 'readiness.rs'
-            binary = Path(directory) / 'readiness-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
-        body = section('src/live/decisions/reaction_sampling.rs',
-                       'pub(super) fn admit_automatic(', '\n///')
+        body = section('src/game_reader/acquisition/decisions.rs',
+                       'pub(super) fn admit_automatic(', '\nimpl EvaluationContext')
         harness = r'''
 #[derive(Default)] struct Policy { automatic_suspended: bool, counter_held: bool }
-#[derive(Default)] struct DecisionSnapshot { policy: Policy }
+#[derive(Default)] struct EvaluationContext { policy: Policy }
 #[derive(Default)] struct LedgeTrap { complete: bool }
 impl LedgeTrap {
  fn manual_after_response(&self) -> bool { self.complete }
@@ -335,7 +305,7 @@ impl Menu { fn reserves_automatic_modes(&self) -> bool { true } }
 #[derive(Default)] struct State { combat: Combat, delivery: Delivery, presentation: Presentation }
 BODY
 #[test] fn neutral_completion_allows_reactions_but_final_input_keeps_priority() {
- let mut p = DecisionSnapshot::default();
+ let mut p = EvaluationContext::default();
  let mut state = State::default();
  state.presentation.settings_menu = Some(Menu);
  state.combat.ledge_active = true;
@@ -356,12 +326,9 @@ BODY
  assert!(!state.delivery.action_owner.suspended);
 }
 '''.replace('BODY', body.replace('pub(super) fn', 'fn'))
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-admission-') as directory:
-            source=Path(directory)/'admission.rs';binary=Path(directory)/'admission-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True)
-        publication = section('src/live/decisions/publication.rs', '    release_completed_owners(state, p);', '    sample_spacing(state, p, c, tick);')
+        run_harness(harness)
+        publication = section('src/game_reader/acquisition/decisions.rs',
+                              '    release_completed_owners(state,', '    sample_spacing(state,')
         self.assertLess(publication.index('sample_ledge('), publication.index('admit_automatic('))
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
@@ -379,11 +346,7 @@ fn collect_observations(_: &())->(){}
 fn observe(observation_sequence:u64){let capture=();let publication=Publication; BLOCK }
 #[test] fn stale_failure_preserves_newer_work(){observe(1);assert!(!STATE.lock().unwrap().cancelled);observe(2);assert!(STATE.lock().unwrap().cancelled);}
 '''.replace('BLOCK', block)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-observation-fence-') as directory:
-            source=Path(directory)/'fence.rs'; binary=Path(directory)/'fence-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True)
+        run_harness(harness)
 
     def test_attack_hook_resolves_lua_object_once_and_skips_disabled_sources(self):
         body = section('src/game_reader/adapters/attack_sources.rs', '    let record =', '    if !game::object_pointer_aligned(object)')
@@ -407,11 +370,7 @@ READS.with(|r|r.set(0));SAVED.with(|r|r.set(0));observe();
 READS.with(|r|assert_eq!(r.get(),u32::from(record||track)));
 SAVED.with(|r|assert_eq!(r.get(),u32::from(record)));}}}
 '''.replace('BODY',body)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-attack-gate-') as directory:
-            source=Path(directory)/'gate.rs';binary=Path(directory)/'gate-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True)
+        run_harness(harness)
 
     def test_incomplete_capture_preserves_physical_mapping_before_overlay(self):
         block = section('src/live/mapper.rs', '    if !game::complete() {', '    if let Ok(mut state) = STATE.try_lock() {')
@@ -425,11 +384,7 @@ fn prepare()->Option<Prep>{let mut prep=Prep::default();BLOCK prep.overlaid=true
  COMPLETE.with(|n|n.set(true));assert!(prepare().unwrap().overlaid);
 }
 '''.replace('BLOCK',block)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-physical-passthrough-') as directory:
-            source=Path(directory)/'physical.rs';binary=Path(directory)/'physical-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True)
+        run_harness(harness)
 
     def test_recording_reads_every_active_attack_slot_and_stops_on_invalid_lease(self):
         traversal = section('src/game_reader/queries/battle_details.rs',
@@ -473,12 +428,7 @@ TRAVERSAL
  assert!(SLOTS.with(|slots|slots.borrow().is_empty()));
 }}
 '''.replace('TRAVERSAL', traversal)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-slot-capture-') as directory:
-            source = Path(directory) / 'slots.rs'
-            binary = Path(directory) / 'slots-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_capture_budget_bounds_reads_and_preserves_nested_windows(self):
         budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\npub(crate) struct CaptureBudget', '#[derive(Clone, Copy)]\nstruct CopiedAttackEntry')
@@ -541,11 +491,7 @@ LEASE_BLOCK
  assert!(!acquire_geometry(true));
 }
 '''.replace('LIMITS_BLOCK',limits).replace('BUDGET_BLOCK',budget).replace('LEASE_BLOCK',lease)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-capture-budget-') as directory:
-            source=Path(directory)/'budget.rs'; binary=Path(directory)/'budget-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True)
+        run_harness(harness)
 
     def test_snapshot_evaluation_seals_native_queries_and_restores_nested_phase(self):
         lease = section('src/game_reader/queries.rs', 'pub(crate) struct SnapshotOnlyLease', 'pub(super) fn clear()')
@@ -569,11 +515,7 @@ PERMIT
  assert!(permit().is_some());
 }
 '''.replace('LEASE', lease).replace('PERMIT', permit)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-snapshot-seal-') as directory:
-            source=Path(directory)/'seal.rs'; binary=Path(directory)/'seal-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True)
+        run_harness(harness)
 
     def test_late_menu_registration_recovers_optional_host_context(self):
         body = section('src/live/settings_menu/menu.rs', 'unsafe fn refresh_context()', 'pub(super) fn set_battle_active')
@@ -599,12 +541,7 @@ BODY
  CONTEXT_GETTER.store(0,Ordering::Release);assert_eq!(refresh_context(),&raw mut HOST);
 }}
 '''.replace('BODY', body)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-menu-context-') as directory:
-            source = Path(directory) / 'context.rs'
-            binary = Path(directory) / 'context-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_shared_startup_registers_only_after_configuration_and_resolution(self):
         startup = section('src/live.rs', 'pub fn install() {', 'fn diagnose_passive_hook_on_nro(')
@@ -756,12 +693,7 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool) -> bool 
  }
 }
 '''.replace('THREAT', threat).replace('SELECTION', selection)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-spacing-guard-') as directory:
-            source = Path(directory) / 'guard.rs'
-            binary = Path(directory) / 'guard-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
         armed = section('src/game_reader/acquisition/collection.rs',
@@ -802,12 +734,7 @@ fn collect(observe_spacing: bool, observe_guard: bool) -> (bool, bool) {
  assert_eq!(collect(true, true), (true, true));
 }
 '''.replace('ARMED', armed).replace('READY', ready)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-spacing-demand-') as directory:
-            source = Path(directory) / 'demand.rs'
-            binary = Path(directory) / 'demand-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_inactive_defense_skips_counter_pose_and_di_geometry_reads(self):
         collection = (ROOT / 'src/game_reader/acquisition/collection.rs').read_text()
@@ -877,12 +804,7 @@ fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, per
  }
 }
 '''.replace('COUNTER_BLOCK',counter).replace('POSES_BLOCK', poses).replace('DAMAGE_BLOCK', damage)
-        with project_harness_directory('defense-demand') as directory:
-            source = Path(directory) / 'demand.rs'
-            binary = Path(directory) / 'demand-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_sdi_mapper_uses_safety_without_di_trajectory(self):
         body = section('src/live/mapper/manual_tools.rs',
@@ -890,14 +812,14 @@ fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, per
                        '/// Samples the Turbo t-bag')
         harness = r'''
 #[derive(Clone,Copy)]struct Settings{enabled:bool}
-struct Config{auto_di:Settings,auto_sdi:bool}
+struct Config{auto_di:Settings,auto_sdi:bool,sequence_input_delay_frames:u8}
 #[derive(Clone,Copy)]struct Context;
 #[derive(Clone,Copy)]struct Trajectory{position:[f32;2],blast:()}
 impl Trajectory{fn valid(&self)->bool{true}}
 mod kirby_assist_core{pub mod config{pub const AUTO_DAMAGE_STICK_ENABLED:bool=true;}
  pub mod shared{pub mod survival{pub mod auto_di{pub(crate) use crate::Settings;}}}}
 #[derive(Default)]struct Di;
-impl Di{fn sample_exclusive_with_trajectory(&mut self,_:Settings,_:Context,_:Option<Trajectory>)->Option<[f32;2]>{None}}
+impl Di{fn sample_launch(&mut self,_:Settings,_:Context,_:Option<Trajectory>,_:f32)->Option<[f32;2]>{None}}
 #[derive(Default)]struct SdiState;
 impl SdiState{fn sample_exclusive_with_previous(&mut self,_:bool,_:Context,safety:Option<([f32;2],())>,_: [f32;2])->Option<[f32;2]>{safety.map(|_|[1.,0.])}}
 struct Menu;impl Menu{fn damage_sticks(&self,_:i32,defaults:[bool;2])->[bool;2]{defaults}}
@@ -911,7 +833,7 @@ struct DamageStickSample{di_stick:Option<[f32;2]>,sdi_stick:Option<[f32;2]>,dama
 BODY
 #[test]fn sdi_without_di_and_disabled_or_losing_modes(){
  let mut state=State{presentation:Presentation{settings_menu:None},session_route:Route{fighter_kind:None},survival:Survival{sdi_context:Some(Context),damage_safety:Some(([0.;2],())),..Default::default()},delivery:Delivery{last_mapped_stick:None}};
- let mut config=Config{auto_di:Settings{enabled:false},auto_sdi:true};
+ let mut config=Config{auto_di:Settings{enabled:false},auto_sdi:true,sequence_input_delay_frames:0};
  assert_eq!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick,Some([1.,0.]));
  for (manual,fresh,mash,tech) in [(false,true,None,false),(true,false,None,false),(true,true,Some([0.;2]),false),(true,true,None,true)]{
  state.survival.tech_output.press=tech;
@@ -922,12 +844,7 @@ BODY
  assert!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick.is_none());
 }
 '''.replace('BODY', body.replace('pub(super) fn', 'fn'))
-        with project_harness_directory('sdi-mapper') as directory:
-            source = directory / 'mapper.rs'
-            binary = directory / 'mapper-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_attack_scans_and_physical_capture_admission(self):
         for path in ['reader.rs', 'objects.rs']:
@@ -998,12 +915,7 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
 #[test]fn admitted_weapon_retains_native_fallback(){
  ID.set(Some(0x10000001));READS.set(0);unsafe{assert_eq!(cached::pos_z(std::ptr::null_mut()),9.);}assert_eq!(READS.get(),1);}
 '''.replace('READERS', readers)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-shared-reader-') as directory:
-            source = Path(directory) / 'shared.rs'
-            binary = Path(directory) / 'shared-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_mapper_polls_capture_fresh_baselines_and_enrich_current_sample_once(self):
         mapper = section('src/game_reader/reader.rs',
@@ -1040,12 +952,7 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
  configure_collisions(0);assert_eq!(collision_stride(),1);
 }
 '''
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-pacing-test-') as directory:
-            source = Path(directory) / 'pacing.rs'
-            binary = Path(directory) / 'pacing-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_active_item_enumeration_rejects_partial_and_duplicate_results(self):
         source = (ROOT / 'src/game_reader/items.rs').read_text()
@@ -1078,12 +985,7 @@ unsafe extern "C" fn accessor(item:*const native::Object)->u64{
  TRIGGER.store(true,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect().err(),Some(ReadError::Changed));}
 }
 '''
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-items-test-') as directory:
-            path = Path(directory) / 'items.rs'
-            binary = Path(directory) / 'items-tests'
-            path.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(path), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_query_memory_declares_kernel_cleared_registers(self):
         code = (ROOT / 'src/game_reader/memory.rs').read_text()
@@ -1139,12 +1041,7 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
  assert_eq!(collect(0,0x10000,&mut|a,o|read(&m,a,o)).err(),Some(ReadError::InvalidLayout));
 }
 '''
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-grab-test-') as directory:
-            source = Path(directory) / 'grabs.rs'
-            binary = Path(directory) / 'grab-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_memory_mapping_rejects_overflow_and_cross_mapping_copies(self):
         code = (ROOT / 'src/game_reader/memory.rs').read_text().replace('//!', '//').replace('pub(super)', 'pub(crate)')
@@ -1160,12 +1057,7 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
  assert_eq!(module_base(TRAINING_PREDICATE_OFFSET+1),None);
 }
 '''
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-memory-test-') as directory:
-            source = Path(directory) / 'memory.rs'
-            binary = Path(directory) / 'memory-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
     def test_guarded_hurtbox_reader_checks_capsules_bounds_and_readability(self):
         source_code = self.capsule_reader('hurtboxes.rs', 'use kirby_assist_core::')
@@ -1222,12 +1114,7 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
  assert!(!verify(base,&mut|a,o|read(&m,a,o)));
 }
 '''
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-hurtbox-test-') as directory:
-            source = Path(directory) / 'hurtbox.rs'
-            binary = Path(directory) / 'hurtbox-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary), '--test-threads=1'], check=True)
+        run_harness(harness, '--test-threads=1')
 
     def test_roster_distinguishes_inactive_allocations_from_failed_entries(self):
         body = section('src/game_reader/reads/roster.rs',
@@ -1258,12 +1145,7 @@ BODY
  BROKEN.with(|x|x.set(true));let (_,missing)=roster_with_missing_entries().unwrap();assert_eq!(missing,1);
 }}
 '''.replace('BODY', body)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-roster-test-') as directory:
-            source = Path(directory) / 'roster.rs'
-            binary = Path(directory) / 'roster-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary), '--test-threads=1'], check=True)
+        run_harness(harness, '--test-threads=1')
 
     def test_native_mode_reader_is_unavailable_until_guarded_and_preserves_raw_words(self):
         scene = (ROOT / 'src/game_reader/scene.rs').read_text()
@@ -1280,12 +1162,7 @@ BODY
  BASE.store(0,Ordering::Release);assert_eq!(current(),None);
 }
 '''
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-mode-test-') as directory:
-            source = Path(directory) / 'mode.rs'
-            binary = Path(directory) / 'mode-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary), '--test-threads=1'], check=True)
+        run_harness(harness, '--test-threads=1')
 
     def test_capture_lifecycle_and_unavailable_indexed_details(self):
         capture = section('src/game_reader/queries.rs',
@@ -1440,12 +1317,7 @@ fn reset()->sampling::MatchSample {
 }
 '''
         harness = harness.replace('GATE', gate).replace('CAPTURE', capture).replace('INDEXED', indexed)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-capture-safety-') as directory:
-            source = Path(directory) / 'capture.rs'
-            binary = Path(directory) / 'capture-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+        run_harness(harness)
 
 
 if __name__ == '__main__':

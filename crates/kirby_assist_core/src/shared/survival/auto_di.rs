@@ -16,9 +16,7 @@ mod trajectory {
     }
     impl BlastZone {
         pub fn contains(self, p: [f32; 2]) -> bool {
-            [self.left, self.right, self.bottom, self.top, p[0], p[1]]
-                .iter()
-                .all(|v| v.is_finite())
+            [self.left, self.right, self.bottom, self.top, p[0], p[1]].iter().all(|v| v.is_finite())
                 && self.left < p[0]
                 && p[0] < self.right
                 && self.bottom < p[1]
@@ -33,9 +31,8 @@ mod trajectory {
                 return None;
             }
             let mut edges = [0.; 4];
-            for (slot, (axis, sign, outside)) in [(0, -1., 2), (0, 1., 3), (1, -1., 1), (1, 1., 0)]
-                .into_iter()
-                .enumerate()
+            for (slot, (axis, sign, outside)) in
+                [(0, -1., 2), (0, 1., 3), (1, -1., 1), (1, 1., 0)].into_iter().enumerate()
             {
                 let at = |distance: f32| {
                     let mut point = p;
@@ -64,19 +61,11 @@ mod trajectory {
                 // Use the interior side of the bracket (at most 0.25 units inset).
                 edges[slot] = at(low)[axis];
             }
-            let bounds = Self {
-                left: edges[0],
-                right: edges[1],
-                bottom: edges[2],
-                top: edges[3],
-            };
+            let bounds = Self { left: edges[0], right: edges[1], bottom: edges[2], top: edges[3] };
             bounds.contains(p).then_some(bounds)
         }
         pub fn margin(self, p: [f32; 2]) -> f32 {
-            (p[0] - self.left)
-                .min(self.right - p[0])
-                .min(p[1] - self.bottom)
-                .min(self.top - p[1])
+            (p[0] - self.left).min(self.right - p[0]).min(p[1] - self.bottom).min(self.top - p[1])
         }
     }
 
@@ -92,11 +81,8 @@ mod trajectory {
     impl Trajectory {
         pub fn valid(self) -> bool {
             self.blast.contains(self.position)
-                && self.hitstun.is_finite()
                 && (1.0..=240.0).contains(&self.hitstun)
-                && self.gravity.is_finite()
                 && (0.001..=1.0).contains(&self.gravity)
-                && self.fall_speed.is_finite()
                 && (0.1..=10.0).contains(&self.fall_speed)
         }
         /// Larger is safer. Surviving the forecast outranks delaying a predicted KO;
@@ -131,11 +117,7 @@ mod trajectory {
                         q[0] - self.blast.left,
                         self.blast.right - q[0],
                         q[1] - self.blast.bottom,
-                        if upward {
-                            self.blast.top - q[1]
-                        } else {
-                            f32::INFINITY
-                        },
+                        if upward { self.blast.top - q[1] } else { f32::INFINITY },
                     ]
                 };
                 let after = clearances(p);
@@ -157,11 +139,7 @@ mod trajectory {
     }
 
     /// Chooses the trajectory.
-    pub fn choose_trajectory(
-        settings: Settings,
-        c: Context,
-        trajectory: Trajectory,
-    ) -> Option<Decision> {
+    pub fn choose_trajectory(settings: Settings, c: Context, trajectory: Trajectory) -> Option<Decision> {
         if !trajectory.valid() {
             return None;
         }
@@ -207,10 +185,7 @@ mod trajectory {
                 tie = candidate_tie;
             }
         }
-        Some(Decision {
-            stick: best,
-            reason: Reason::TrajectorySurvival,
-        })
+        Some(Decision { stick: best, reason: Reason::TrajectorySurvival })
     }
 }
 pub use trajectory::{choose_trajectory, BlastZone, Trajectory};
@@ -231,11 +206,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            enabled: true,
-            mode: Mode::Survival,
-            survival_speed: 3.0,
-        }
+        Self { enabled: true, mode: Mode::Survival, survival_speed: 3.0 }
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -320,11 +291,7 @@ pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
         return None;
     }
     let speed = c.launch[0].hypot(c.launch[1]);
-    let away = if c.outward.abs() > 0.5 {
-        c.outward.signum()
-    } else {
-        0.0
-    };
+    let away = if c.outward.abs() > 0.5 { c.outward.signum() } else { 0.0 };
     // Launch speed alone cannot tell whether separating from an attacker is
     // safe near a blast zone. Legacy Adaptive now uses survival behavior too;
     // aggressive separation requires the explicit Escape setting.
@@ -338,17 +305,8 @@ pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
         return None;
     }
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    const STICKS: [[f32; 2]; 9] = [
-        [0.0, 0.0],
-        [-1.0, 0.0],
-        [1.0, 0.0],
-        [0.0, -1.0],
-        [0.0, 1.0],
-        [-D, -D],
-        [D, -D],
-        [-D, D],
-        [D, D],
-    ];
+    const STICKS: [[f32; 2]; 9] =
+        [[0.0, 0.0], [-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0], [-D, -D], [D, -D], [-D, D], [D, D]];
     let side = c.launch[0].abs() >= c.launch[1].abs();
     let axis = usize::from(!side);
     let mut best = [0.0; 2];
@@ -424,6 +382,13 @@ impl AutoDi {
         self.stage_decision
     }
 
+    fn observe_hit(&mut self, context: Context) {
+        if is_new_hit(self.last, context.object, context.remaining) {
+            *self = Self::default();
+        }
+        self.last = Some((context.object, context.remaining));
+    }
+
     /// Re-evaluate when the observed launch or trajectory changes; repeated
     /// observations with identical facts reuse the decision through release.
     pub fn sample_exclusive_with_trajectory(
@@ -450,25 +415,17 @@ impl AutoDi {
             *self = Self::default();
             return None;
         }
-        if is_new_hit(self.last, c.object, c.remaining) {
-            *self = Self::default();
-        }
-        self.last = Some((c.object, c.remaining));
-        self.manual = false;
-        self.key = None;
         let Some(trajectory) = trajectory.filter(|t| t.valid()) else {
             *self = Self::default();
             return None;
         };
+        self.observe_hit(c);
+        self.manual = false;
+        self.key = None;
         self.decision = self.cached_trajectory_decision(settings, c, trajectory);
         self.decision.map(|d| d.stick)
     }
-    pub fn sample(
-        &mut self,
-        settings: Settings,
-        c: Context,
-        physical: [f32; 2],
-    ) -> Option<[f32; 2]> {
+    pub fn sample(&mut self, settings: Settings, c: Context, physical: [f32; 2]) -> Option<[f32; 2]> {
         if !settings.enabled
             || !c.damage_stop
             || c.remaining > MAX_DAMAGE_STOP_DI_FRAMES
@@ -477,13 +434,10 @@ impl AutoDi {
             *self = Self::default();
             return None;
         }
-        if is_new_hit(self.last, c.object, c.remaining) {
-            *self = Self::default();
-        }
+        self.observe_hit(c);
         // A direction already held when the hit connects is still the player's
         // input. Never require a release/re-flick before handing DI back.
         self.manual |= stick_engaged(physical);
-        self.last = Some((c.object, c.remaining));
         if self.manual {
             return None;
         }

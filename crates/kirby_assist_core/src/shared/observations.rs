@@ -135,8 +135,7 @@ pub mod observation {
     }
     impl SnapshotStamp {
         pub fn fresh_at(self, now: std::time::Instant) -> bool {
-            now.checked_duration_since(self.captured)
-                .is_some_and(|age| age <= SNAPSHOT_LIFETIME)
+            now.checked_duration_since(self.captured).is_some_and(|age| age <= SNAPSHOT_LIFETIME)
         }
     }
 
@@ -161,8 +160,7 @@ pub mod observation {
         captured_tick: i64,
         current_tick: i64,
     ) -> bool {
-        captured_sequence == current_sequence
-            && input_update_current(Some(captured_tick), current_tick)
+        captured_sequence == current_sequence && input_update_current(Some(captured_tick), current_tick)
     }
 
     /// A command callback may upgrade a mapper-only sample once, including when
@@ -434,16 +432,11 @@ pub mod observation {
     }
     impl<const N: usize> Default for RosterSnapshot<N> {
         fn default() -> Self {
-            Self {
-                value: Cell::new(None),
-            }
+            Self { value: Cell::new(None) }
         }
     }
     impl<const N: usize> RosterSnapshot<N> {
-        pub fn read(
-            &self,
-            query: impl FnOnce() -> Option<[Option<u32>; N]>,
-        ) -> Option<[Option<u32>; N]> {
+        pub fn read(&self, query: impl FnOnce() -> Option<[Option<u32>; N]>) -> Option<[Option<u32>; N]> {
             if let Some(value) = self.value.get() {
                 return value;
             }

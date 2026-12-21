@@ -21,9 +21,7 @@ impl Mapping {
 pub(super) const TRAINING_PREDICATE_OFFSET: usize = 0x1671650;
 
 fn module_base(predicate: usize) -> Option<usize> {
-    predicate
-        .checked_sub(TRAINING_PREDICATE_OFFSET)
-        .filter(|base| *base != 0 && *base % 4096 == 0)
+    predicate.checked_sub(TRAINING_PREDICATE_OFFSET).filter(|base| *base != 0 && *base % 4096 == 0)
 }
 
 /// Derives the main-module base; each reader still verifies its own instruction layout.
@@ -31,10 +29,7 @@ fn module_base(predicate: usize) -> Option<usize> {
 pub(super) fn main_base() -> Option<usize> {
     let mut predicate = 0usize;
     unsafe {
-        skyline::nn::ro::LookupSymbol(
-            &mut predicate,
-            b"_ZN3app9smashball16is_training_modeEv\0".as_ptr(),
-        );
+        skyline::nn::ro::LookupSymbol(&mut predicate, b"_ZN3app9smashball16is_training_modeEv\0".as_ptr());
     }
     module_base(predicate)
 }
@@ -53,17 +48,12 @@ pub(super) fn query(address: usize) -> Option<Mapping> {
             lateout("x15") _, lateout("x16") _, lateout("x17") _, lateout("x18") _,
             options(nostack));
     }
-    (result as u32 == 0).then_some(Mapping {
-        base: info[0],
-        size: info[1],
-        permissions: info[3] as u32,
-    })
+    (result as u32 == 0).then_some(Mapping { base: info[0], size: info[1], permissions: info[3] as u32 })
 }
 
 #[cfg(not(test))]
 pub(super) fn readable(address: usize, length: usize) -> bool {
-    query(address)
-        .is_some_and(|mapping| mapping.permissions & 1 != 0 && mapping.contains(address, length))
+    query(address).is_some_and(|mapping| mapping.permissions & 1 != 0 && mapping.contains(address, length))
 }
 
 /// # Safety
@@ -83,11 +73,7 @@ pub(super) unsafe fn copy(address: usize, out: &mut [u8]) -> bool {
 pub(super) unsafe fn snapshot_reader() -> impl FnMut(usize, &mut [u8]) -> bool {
     let mut ranges = [None::<Mapping>; 4];
     move |address, out| {
-        if !ranges
-            .iter()
-            .flatten()
-            .any(|m| m.contains(address, out.len()))
-        {
+        if !ranges.iter().flatten().any(|m| m.contains(address, out.len())) {
             let Some(mapping) = query(address) else {
                 return false;
             };
@@ -154,8 +140,7 @@ pub(super) unsafe fn fighter_snapshot<T>(
         return Err(ReadError::Changed);
     }
     let accessor = super::native::module_accessor(object);
-    if !super::native::object_pointer_aligned(accessor)
-        || super::native::battle_object_id(accessor) != object
+    if !super::native::object_pointer_aligned(accessor) || super::native::battle_object_id(accessor) != object
     {
         return Err(ReadError::Changed);
     }

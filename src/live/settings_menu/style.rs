@@ -52,21 +52,12 @@ pub(super) unsafe fn draw_battle_hud(
     scale: f32,
 ) {
     igSetNextWindowPos(
-        ImVec2_c {
-            x: display.x * (0.14 + 0.24 * player.min(3) as f32),
-            y: display.y * 0.92,
-        },
+        ImVec2_c { x: display.x * (0.14 + 0.24 * player.min(3) as f32), y: display.y * 0.92 },
         ImGuiCond_Always as _,
         ImVec2_c { x: 0.0, y: 1.0 },
     );
     igSetNextWindowSize(ImVec2_c { x: 0.0, y: 0.0 }, ImGuiCond_Always as _);
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_WindowPadding as _,
-        ImVec2_c {
-            x: 5.0 * scale,
-            y: 3.0 * scale,
-        },
-    );
+    igPushStyleVar_Vec2(ImGuiStyleVar_WindowPadding as _, ImVec2_c { x: 5.0 * scale, y: 3.0 * scale });
     igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 6.0 * scale);
     igPushFont(std::ptr::null_mut(), (13.0 * scale).round());
     igPushStyleColor_Vec4(ImGuiCol_Text as _, color(rgb.0, rgb.1, rgb.2, 1.0));
@@ -78,11 +69,7 @@ pub(super) unsafe fn draw_battle_hud(
         | ImGuiWindowFlags_NoInputs
         | ImGuiWindowFlags_NoFocusOnAppearing
         | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    if igBegin(
-        c"##battle_l_mode".as_ptr(),
-        std::ptr::null_mut(),
-        flags as _,
-    ) {
+    if igBegin(c"##battle_l_mode".as_ptr(), std::ptr::null_mut(), flags as _) {
         let height = igGetTextLineHeightWithSpacing();
         let p = igGetCursorScreenPos();
         ImDrawList_AddCircleFilled(igGetWindowDrawList(),
@@ -143,8 +130,7 @@ pub(crate) unsafe fn surface(height: f32, scale: f32, tint: ImVec4_c, selected: 
 // The mapper owns controller edits. Native widgets consume copies of its cached
 // state inside NoInputs windows, never a second gamepad/mouse input path.
 unsafe fn switch_width() -> f32 {
-    igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x
-        + igGetTextLineHeight() * 1.55
+    igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x + igGetTextLineHeight() * 1.55
 }
 
 pub(crate) unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
@@ -198,13 +184,7 @@ unsafe fn finish_cursor(y: f32) {
 }
 
 pub(crate) unsafe fn button_height(label: &CStr, width: f32, scale: f32) -> f32 {
-    igCalcTextSize(
-        label.as_ptr(),
-        std::ptr::null(),
-        false,
-        (width - 4.0 * scale).max(1.0),
-    )
-    .y + 4.0 * scale
+    igCalcTextSize(label.as_ptr(), std::ptr::null(), false, (width - 4.0 * scale).max(1.0)).y + 4.0 * scale
 }
 
 #[cfg(test)]

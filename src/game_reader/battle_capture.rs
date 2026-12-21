@@ -180,11 +180,8 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
 
     // The scalar cache uses a live fighter as an identity anchor. The anchor
     // exists only inside this isolated lease and does not identify a local player.
-    let anchored = sample.fighters
-        .iter()
-        .flatten()
-        .find(|fighter| fighter.has_combat_state())
-        .map(|fighter| {
+    let anchored =
+        sample.fighters.iter().flatten().find(|fighter| fighter.has_combat_state()).map(|fighter| {
             let mut anchored = sample;
             anchored.local = fighter.id;
             anchored
@@ -217,7 +214,5 @@ mod tests;
 pub(super) unsafe fn current(sample: &MatchSample) -> bool {
     packet_fence().is_some_and(|(generation, _)| generation == sample.generation)
         && observations::recording_active() == Some(true)
-        && sample
-            .stage_id
-            .is_some_and(|id| super::native::stage_id() == id)
+        && sample.stage_id.is_some_and(|id| super::native::stage_id() == id)
 }

@@ -51,10 +51,7 @@ pub fn parse(source: &str) -> Result<(LiveConfig, Catalog), String> {
     if let Some(menu) = value.get("menu") {
         Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
     }
-    Ok((
-        settings(&value)?,
-        Catalog::parse_sections(template_sections(&value)?)?,
-    ))
+    Ok((settings(&value)?, Catalog::parse_sections(template_sections(&value)?)?))
 }
 
 pub fn appearance(source: &str) -> Result<Appearance, String> {
@@ -76,11 +73,8 @@ pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, S
     if let Some(settings) = value.get_mut("settings").and_then(Value::as_table_mut) {
         settings.remove("ledge_grab_button");
     }
-    let menu = value
-        .as_table_mut()
-        .unwrap()
-        .entry("menu")
-        .or_insert_with(|| Value::Table(toml::Table::new()));
+    let menu =
+        value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
     let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;
     // Unknown scalar preferences cannot be interpreted by this version. Preserve
     // structured extensions, but do not leave a repaired menu invalid on restart.

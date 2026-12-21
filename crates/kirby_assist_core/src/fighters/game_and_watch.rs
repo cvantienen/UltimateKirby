@@ -1,5 +1,6 @@
 //! Game & Watch's bounded, input-only projectile defense.
 //! No native writes or queued attacks.
+use crate::fighters::native_states::{self, situation, status};
 use crate::config::fighter::{self as tuning, Tuning};
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::policies::move_input::DeliveryBudget;
@@ -58,9 +59,7 @@ impl Config {
         }
         let body = values.defense_envelope(kind);
         Some(Self {
-            startup: values
-                .get(tuning::REFLECT_STARTUP)
-                .max(tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES),
+            startup: values.get(tuning::REFLECT_STARTUP).max(tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES),
             margin: values.get(tuning::REFLECT_MARGIN),
             input_delay: 0,
             half_width: body.half_width,
@@ -118,27 +117,25 @@ impl Config {
 /// Whether Game & Watch can turn and start Oil Panic from this native state.
 pub fn movable(status: i32, situation: i32) -> bool {
     match situation {
-        crate::fighters::native_states::situation::GROUND => {
-            matches!(status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::JUMP_SQUAT | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::LANDING_LIGHT | crate::fighters::native_states::status::GUARD_OFF | crate::fighters::native_states::status::OTTOTTO | crate::fighters::native_states::status::OTTOTTO_WAIT)
+        situation::GROUND => {
+            matches!(status, status::WAIT..=status::JUMP_SQUAT | status::SQUAT..=status::LANDING_LIGHT | status::GUARD_OFF | status::OTTOTTO | status::OTTOTTO_WAIT)
         }
         // Ordinary jump/fall only.
-        crate::fighters::native_states::situation::AIR => {
-            crate::fighters::native_states::jump_or_fall(status)
+        situation::AIR => {
+            native_states::jump_or_fall(status)
         }
         _ => false,
     }
 }
 /// Fresh recovery input eligibility supplied by the native damage countdown.
 pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
-    movable(status, situation)
-        || recovery_input && crate::fighters::native_states::airborne_damage(status, situation)
+    movable(status, situation) || recovery_input && native_states::airborne_damage(status, situation)
 }
 /// Any observed Oil Panic phase ends the wait for native startup.
 pub fn bucket(status: i32) -> bool {
     use crate::fighters::native_states::{fighter_status, status as native};
     status == native::SPECIAL_LW
-        || (fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START
-            ..=fighter_status::GAMEWATCH_SPECIAL_LW_END)
+        || (fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START..=fighter_status::GAMEWATCH_SPECIAL_LW_END)
             .contains(&status)
 }
 
@@ -205,8 +202,7 @@ pub fn predict_with_air(
         config.turn_horizon(),
         [air, None],
     )?;
-    let center =
-        (hit.start[0] + hit.end[0]) * 0.5 - origin[0] + (hit.velocity[0] - velocity[0]) * enter;
+    let center = (hit.start[0] + hit.end[0]) * 0.5 - origin[0] + (hit.velocity[0] - velocity[0]) * enter;
     if !center.is_finite() {
         return None;
     }
@@ -359,11 +355,7 @@ impl Reflector {
         self.target.map(|key| key.id)
     }
     pub fn targets(&self) -> ReflectionTargets {
-        ReflectionTargets {
-            tracked: self.target,
-            attempted: self.attempted,
-            recovering: self.recovery_input,
-        }
+        ReflectionTargets { tracked: self.target, attempted: self.attempted, recovering: self.recovery_input }
     }
     /// Remembers the current projectile generation so it is not retried.
     fn remember_target(&mut self) {
@@ -396,10 +388,7 @@ impl Reflector {
     pub fn poll_receipt(&mut self, tick: i64) {
         // Turnaround and rejected Down + Special reports need the same
         // frozen-clock bound as the wait for native startup.
-        if self.active()
-            && self.receipt_budget.record_poll(tick)
-            && self.receipt_budget.exhausted()
-        {
+        if self.active() && self.receipt_budget.record_poll(tick) && self.receipt_budget.exhausted() {
             self.remember_target();
             self.cancel();
         }
@@ -446,8 +435,7 @@ impl Reflector {
             }
             return Default::default();
         }
-        let recovery_input =
-            c.can_special && crate::fighters::native_states::airborne_damage(status, c.situation);
+        let recovery_input = c.can_special && native_states::airborne_damage(status, c.situation);
         if recovery_input && !self.recovery_input {
             // A new damage episode needs a fresh defense, even against the
             // same lingering projectile generation attempted before the hit.
@@ -472,11 +460,8 @@ impl Reflector {
             return Default::default();
         }
         let Some(threat) = threat.filter(|t| {
-            let lead =
-                if t.direction * c.facing < 0. { config.turn_horizon() } else { config.horizon() };
-            (0. ..=lead).contains(&t.in_frames)
-                && t.direction.is_finite()
-                && t.direction.abs() == 1.
+            let lead = if t.direction * c.facing < 0. { config.turn_horizon() } else { config.horizon() };
+            (0. ..=lead).contains(&t.in_frames) && t.direction.is_finite() && t.direction.abs() == 1.
         }) else {
             return self.abort();
         };
@@ -502,7 +487,7 @@ impl Reflector {
         let elapsed = now.saturating_sub(self.began) as f32;
         if self.turning {
             if !movable(status, c.situation)
-                || c.situation != crate::fighters::native_states::situation::GROUND
+                || c.situation != situation::GROUND
                 || elapsed >= MAX_TURNING_FRAMES + f32::from(config.input_delay)
             {
                 return self.abort_polled();
@@ -530,7 +515,7 @@ impl Reflector {
         input_ready(c.animation.status, c.situation, c.can_special)
             && c.can_special
             && !self.attempted.contains(&Some(threat.key()))
-            && (facing || c.situation == crate::fighters::native_states::situation::GROUND)
+            && (facing || c.situation == situation::GROUND)
     }
 }
 

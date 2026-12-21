@@ -42,7 +42,12 @@ const BattleAssets = (() => {
   }
   if (typeof module !== "undefined") {
     const manifest = require("./battle_assets/manifest.json");
-    for (const entry of manifest.fighters) register(require("./battle_assets/" + entry.path));
+    const catalog = require("./battle_assets/fighters.json");
+    const fs = require("node:fs");
+    for (const {path} of manifest.fighters) {
+      const override = "./battle_assets/" + path;
+      register(fs.existsSync(__dirname + "/" + override) ? require(override) : catalog[path]);
+    }
   }
   return {register,profile,profiles,appearance,fighterMetrics,canonical};
 })();

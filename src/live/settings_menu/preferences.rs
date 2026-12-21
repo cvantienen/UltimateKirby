@@ -1,14 +1,10 @@
 use super::MenuSelection;
 use kirby_assist_core::settings_menu::Appearance;
-use std::{
-    io::Read,
-    sync::Mutex,
-};
+use std::{io::Read, sync::Mutex};
 
 const PATH: &str = kirby_assist_core::config::document::CONFIG_PATH;
 const MAX_BYTES: usize = kirby_assist_core::sequence_config::MAX_FILE_BYTES as usize;
-static WORKER_AVAILABLE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(cfg!(test));
+static WORKER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(test));
 
 pub(super) fn worker_available() {
     WORKER_AVAILABLE.store(true, std::sync::atomic::Ordering::Release);
@@ -48,11 +44,7 @@ struct SaveState {
     result: Option<Result<Appearance, String>>,
 }
 
-static SAVE: Mutex<SaveState> = Mutex::new(SaveState {
-    pending: None,
-    running: false,
-    result: None,
-});
+static SAVE: Mutex<SaveState> = Mutex::new(SaveState { pending: None, running: false, result: None });
 
 /// Restore the shared file before either gameplay or appearance is read.
 pub(super) fn recover(path: &str) -> Result<(), String> {
@@ -79,10 +71,7 @@ pub(super) fn load() -> (Appearance, Option<String>) {
             Some("Invalid or oversized configuration menu section; using safe defaults".into()),
         ),
         Err(error) if super::save::is_not_found(&error) => (Appearance::default(), None),
-        Err(error) => (
-            Appearance::default(),
-            Some(format!("Cannot load appearance: {error}")),
-        ),
+        Err(error) => (Appearance::default(), Some(format!("Cannot load appearance: {error}"))),
     }
 }
 
@@ -103,10 +92,7 @@ fn request_to(value: Appearance, path: String) -> String {
     if let Err(message) = super::save::claim_appearance() {
         return message.into();
     }
-    state.pending = Some(SaveRequest {
-        value: value.validated(),
-        path,
-    });
+    state.pending = Some(SaveRequest { value: value.validated(), path });
     "Saving appearance…".into()
 }
 
@@ -162,10 +148,7 @@ fn read_bounded(path: &str) -> Result<String, std::io::Error> {
     let mut bytes = Vec::new();
     file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;
     if bytes.len() > MAX_BYTES {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "Configuration file too large",
-        ));
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Configuration file too large"));
     }
     String::from_utf8(bytes).map_err(|_| {
         std::io::Error::new(

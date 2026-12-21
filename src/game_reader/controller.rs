@@ -5,9 +5,7 @@
 //! structs: moving this code does not permit changing that layout.
 //! The mapper hook saves these fields, temporarily overlays them, and restores
 //! them after native mapping. This file does not decide which tool wins.
-use kirby_assist_core::shared::native_input::{
-    selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT,
-};
+use kirby_assist_core::shared::native_input::{selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT};
 use std::{
     ffi::c_void,
     sync::atomic::{AtomicBool, Ordering},
@@ -23,9 +21,7 @@ pub(crate) struct CallbackGuard<'a>(&'a AtomicBool);
 
 impl<'a> CallbackGuard<'a> {
     pub(crate) fn acquire(busy: &'a AtomicBool) -> Option<Self> {
-        busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| Self(busy))
+        busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| Self(busy))
     }
 }
 
@@ -132,26 +128,14 @@ pub(crate) struct Controller {
 // Compile-time checks catch mistakes in OUR declared layout. They cannot prove
 // that an unknown/new game executable uses that same layout.
 const _: () = {
-    assert!(
-        std::mem::offset_of!(Controller, current_buttons)
-            == CONTROLLER_CURRENT_BUTTONS_OFFSET_BYTES
-    );
-    assert!(
-        std::mem::offset_of!(Controller, previous_buttons)
-            == CONTROLLER_PREVIOUS_BUTTONS_OFFSET_BYTES
-    );
+    assert!(std::mem::offset_of!(Controller, current_buttons) == CONTROLLER_CURRENT_BUTTONS_OFFSET_BYTES);
+    assert!(std::mem::offset_of!(Controller, previous_buttons) == CONTROLLER_PREVIOUS_BUTTONS_OFFSET_BYTES);
     assert!(std::mem::offset_of!(Controller, left_stick_x) == CONTROLLER_LEFT_STICK_X_OFFSET_BYTES);
     assert!(std::mem::offset_of!(Controller, left_stick_y) == CONTROLLER_LEFT_STICK_Y_OFFSET_BYTES);
     assert!(std::mem::offset_of!(Controller, left_trigger) == CONTROLLER_LEFT_TRIGGER_OFFSET_BYTES);
-    assert!(
-        std::mem::offset_of!(Controller, right_stick_x) == CONTROLLER_RIGHT_STICK_X_OFFSET_BYTES
-    );
-    assert!(
-        std::mem::offset_of!(Controller, right_stick_y) == CONTROLLER_RIGHT_STICK_Y_OFFSET_BYTES
-    );
-    assert!(
-        std::mem::offset_of!(Controller, right_trigger) == CONTROLLER_RIGHT_TRIGGER_OFFSET_BYTES
-    );
+    assert!(std::mem::offset_of!(Controller, right_stick_x) == CONTROLLER_RIGHT_STICK_X_OFFSET_BYTES);
+    assert!(std::mem::offset_of!(Controller, right_stick_y) == CONTROLLER_RIGHT_STICK_Y_OFFSET_BYTES);
+    assert!(std::mem::offset_of!(Controller, right_trigger) == CONTROLLER_RIGHT_TRIGGER_OFFSET_BYTES);
     assert!(std::mem::offset_of!(Controller, just_down) == CONTROLLER_JUST_DOWN_OFFSET_BYTES);
     assert!(std::mem::offset_of!(Controller, just_release) == CONTROLLER_JUST_RELEASE_OFFSET_BYTES);
     assert!(std::mem::offset_of!(Controller, autorepeat) == CONTROLLER_AUTOREPEAT_OFFSET_BYTES);
@@ -166,11 +150,7 @@ const _: () = {
 /// # Safety
 /// `wrapper` must point to a readable native wrapper using the documented layout.
 pub(crate) unsafe fn controller_from_wrapper(wrapper: *mut c_void) -> *mut Controller {
-    wrapper
-        .cast::<u8>()
-        .add(CONTROLLER_POINTER_OFFSET_BYTES)
-        .cast::<*mut Controller>()
-        .read()
+    wrapper.cast::<u8>().add(CONTROLLER_POINTER_OFFSET_BYTES).cast::<*mut Controller>().read()
 }
 
 /// Selects the appropriate controller based on the wrapper, index, and player index.
@@ -190,8 +170,7 @@ pub(crate) unsafe fn selected_controller(
         return None;
     }
     let controller = local_controller(wrapper, index)?;
-    (selected_controller_mapper(player_index, (*controller).npad, index) == Some(index))
-        .then_some(controller)
+    (selected_controller_mapper(player_index, (*controller).npad, index) == Some(index)).then_some(controller)
 }
 
 /// Validates a local NPad packet without assigning a fighter or configured player.
@@ -247,10 +226,7 @@ impl ControllerRestore {
         };
         buttons.held = merge(self.physical.held, buttons.held);
         buttons.previous = merge(self.physical.previous, buttons.previous);
-        for pair in [
-            MAPPER_DPAD_LEFT | MAPPER_DPAD_RIGHT,
-            MAPPER_DPAD_UP | MAPPER_DPAD_DOWN,
-        ] {
+        for pair in [MAPPER_DPAD_LEFT | MAPPER_DPAD_RIGHT, MAPPER_DPAD_UP | MAPPER_DPAD_DOWN] {
             if buttons.held & pair == pair && self.physical.held & pair != pair {
                 buttons.held = (buttons.held & !pair) | (self.physical.held & pair);
             }
@@ -261,38 +237,21 @@ impl ControllerRestore {
         // Derive changed edges from the report. Preserve untouched native history.
         let changed = (buttons.held ^ self.physical.held)
             | (buttons.previous ^ self.physical.previous)
-            | ((buttons.pressed ^ self.physical.pressed)
-                | (buttons.released ^ self.physical.released))
+            | ((buttons.pressed ^ self.physical.pressed) | (buttons.released ^ self.physical.released))
                 & WRITABLE_REPORT_BUTTONS;
-        buttons.pressed =
-            (self.physical.pressed & !changed) | (buttons.held & !buttons.previous & changed);
-        buttons.released =
-            (self.physical.released & !changed) | (buttons.previous & !buttons.held & changed);
+        buttons.pressed = (self.physical.pressed & !changed) | (buttons.held & !buttons.previous & changed);
+        buttons.released = (self.physical.released & !changed) | (buttons.previous & !buttons.held & changed);
         let axis = |v: f32| v.clamp(-1., 1.);
         self.write(
             buttons,
-            if left == self.stick {
-                left
-            } else {
-                left.map(axis)
-            },
-            if right == self.right_stick {
-                right
-            } else {
-                right.map(axis)
-            },
+            if left == self.stick { left } else { left.map(axis) },
+            if right == self.right_stick { right } else { right.map(axis) },
             report_trigger_axes(self.triggers, suppressed, self.physical.held),
         );
         true
     }
 
-    unsafe fn write(
-        &self,
-        buttons: ButtonTrace,
-        left: [f32; 2],
-        right: [f32; 2],
-        triggers: [f32; 2],
-    ) {
+    unsafe fn write(&self, buttons: ButtonTrace, left: [f32; 2], right: [f32; 2], triggers: [f32; 2]) {
         let controller = self.controller;
         (*controller).current_buttons = buttons.held;
         (*controller).previous_buttons = buttons.previous;
@@ -326,12 +285,7 @@ pub(crate) unsafe fn consume_menu_input(
         right_stick: [(*controller).right_stick_x, (*controller).right_stick_y],
         triggers: [(*controller).left_trigger, (*controller).right_trigger],
     };
-    let buttons = ButtonTrace {
-        held: physical.held & !consumed,
-        previous: physical.previous & !consumed,
-        pressed: physical.pressed & !consumed,
-        released: physical.released & !consumed,
-    };
+    let buttons = physical.without(consumed);
     // A menu-only packet preserves the native stick values. Invalid axes can
     // veto a generated report without reintroducing reserved button edges.
     saved.write(buttons, saved.stick, saved.right_stick,

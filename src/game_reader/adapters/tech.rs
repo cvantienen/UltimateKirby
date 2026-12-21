@@ -111,11 +111,8 @@ pub(super) unsafe fn assess_tech(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_FB,
     );
-    let remaining_stop = if stopped && game::is_damage_stop(object) {
-        game::hitstop_remaining(object)
-    } else {
-        0
-    };
+    let remaining_stop =
+        if stopped && game::is_damage_stop(object) { game::hitstop_remaining(object) } else { 0 };
     let wall_enabled = game::transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_WALL,
@@ -143,8 +140,7 @@ pub(super) unsafe fn assess_tech(
         };
     }
     let gate = tech_gate_with_floor(status, situation, passive_disabled, stopped, floor_enabled);
-    let late_hitstop = gate == TechGate::Hitstop
-        && late_damage_stop_prediction(remaining_stop, input_delay);
+    let late_hitstop = gate == TechGate::Hitstop && late_damage_stop_prediction(remaining_stop, input_delay);
     if !matches!(gate, TechGate::Predict) && !late_hitstop {
         return TechAssessment {
             status,
@@ -189,11 +185,7 @@ pub(super) unsafe fn assess_tech(
         game::ray_check(object, &origin, &delta, probe.passable) != 0
     });
     #[cfg(test)]
-    let reason = if contact_in.is_some() {
-        "collision_predicted"
-    } else {
-        gate.label()
-    };
+    let reason = if contact_in.is_some() { "collision_predicted" } else { gate.label() };
     TechAssessment {
         status,
         situation,

@@ -9,6 +9,7 @@ use crate::config::fighter::Tuning;
 use crate::policies::reaction_rules::Rule;
 use actions::parse_actions;
 pub use actions::validate_facing_blocks;
+pub(crate) use actions::facing_branches;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
@@ -211,9 +212,7 @@ impl Parser {
             || (choice.is_empty() && slot != "settings")
             || parts.next().is_some()
         {
-            return Err(format!(
-                "line {line_number}: section must be [fighter.situation.choice_id]"
-            ));
+            return Err(format!("line {line_number}: section must be [fighter.situation.choice_id]"));
         }
         let fighter_kind = self
             .fighter_kind(&fighter)
@@ -246,9 +245,7 @@ impl Parser {
             .or_else(|| {
                 let identities = self.identities.get_or_insert_with(FighterProfiles::default);
                 (0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT).find(|kind| {
-                    identities
-                        .profile(*kind)
-                        .is_some_and(|p| p.fighter_kind == *kind && p.name == fighter)
+                    identities.profile(*kind).is_some_and(|p| p.fighter_kind == *kind && p.name == fighter)
                 })
             })
     }
@@ -329,12 +326,7 @@ impl Parser {
         if templates.len() > MAX_TEMPLATES {
             return Err(format!("at most {MAX_TEMPLATES} generic templates are allowed"));
         }
-        Ok(Catalog {
-            entries: self.entries,
-            tuning: self.tuning,
-            universal: self.universal,
-            templates,
-        })
+        Ok(Catalog { entries: self.entries, tuning: self.tuning, universal: self.universal, templates })
     }
 }
 
@@ -372,8 +364,7 @@ fn apply_recipe_key(
         RecipeKey::WhileHeld => sequence.while_held = parse_flag(key, value, line_number)?,
         RecipeKey::Default => entry.default = parse_flag(key, value, line_number)?,
         RecipeKey::Reaction => {
-            sequence.reaction =
-                Rule::parse(value).map_err(|e| format!("line {line_number}: {e}"))?;
+            sequence.reaction = Rule::parse(value).map_err(|e| format!("line {line_number}: {e}"))?;
         }
         RecipeKey::Actions => {
             let parsed = parse_actions(value, line_number)?;
@@ -405,9 +396,7 @@ fn parse_name(value: &str, line_number: usize) -> Result<String, String> {
     } else {
         value
     };
-    validate_name(value)
-        .map(str::to_owned)
-        .map_err(|error| format!("line {line_number}: {error}"))
+    validate_name(value).map(str::to_owned).map_err(|error| format!("line {line_number}: {error}"))
 }
 
 pub(super) fn validate_name(value: &str) -> Result<&str, &'static str> {
@@ -429,14 +418,11 @@ fn parse_flag(key: RecipeKey, value: &str, line_number: usize) -> Result<bool, S
 /// `start_delay` may be zero; the timeouts must be at least one frame.
 fn parse_frame_count(key: RecipeKey, value: &str, line_number: usize) -> Result<u16, String> {
     let name = key.token();
-    let frames: u16 = value
-        .parse()
-        .map_err(|_| format!("line {line_number}: {name} must be an integer frame count"))?;
+    let frames: u16 =
+        value.parse().map_err(|_| format!("line {line_number}: {name} must be an integer frame count"))?;
     let minimum = u16::from(!matches!(key, RecipeKey::StartDelay));
     if frames > MAX_SEQUENCE_FRAME_COUNT || frames < minimum {
-        return Err(format!(
-            "line {line_number}: {name} must be {minimum}..{MAX_SEQUENCE_FRAME_COUNT}"
-        ));
+        return Err(format!("line {line_number}: {name} must be {minimum}..{MAX_SEQUENCE_FRAME_COUNT}"));
     }
     Ok(frames)
 }
@@ -508,8 +494,7 @@ impl Catalog {
     }
 
     pub(crate) fn parse_sections(sections: Vec<(String, toml::Table)>) -> Result<Self, String> {
-        let headers =
-            sections.iter().map(|(header, _)| format!("[{header}]\n")).collect::<String>();
+        let headers = sections.iter().map(|(header, _)| format!("[{header}]\n")).collect::<String>();
         let mut parser = Parser::new(count_sections(&headers)?)?;
         for (index, (header, table)) in sections.into_iter().enumerate() {
             let line = format!("[{header}]");
@@ -527,9 +512,7 @@ impl Catalog {
                     Body::Universal => true,
                 };
                 if !known {
-                    if matches!(parser.body, Body::Tuning(_))
-                        && !value.is_table()
-                        && !value.is_array()
+                    if matches!(parser.body, Body::Tuning(_)) && !value.is_table() && !value.is_array()
                         || matches!(key.as_str(), "auto_tilt" | "auto_tilts" | "tilt_turn")
                     {
                         return Err(format!("{header}.{key}: unknown property"));
@@ -572,9 +555,7 @@ impl Catalog {
             let reaction = entry.sequence.reaction;
             if let Some(event) = reaction.trigger.simple() {
                 if !simple_events.insert((entry.fighter_kind, event)) {
-                    return Err(
-                        "Only one auto-react sequence per event per fighter is allowed".into()
-                    );
+                    return Err("Only one auto-react sequence per event per fighter is allowed".into());
                 }
             }
 
@@ -597,11 +578,7 @@ impl Catalog {
                 ));
             }
             if *default_count > 1 {
-                return Err(format!(
-                    "{}.{} has multiple defaults",
-                    entry.fighter,
-                    slot_name(entry.slot)
-                ));
+                return Err(format!("{}.{} has multiple defaults", entry.fighter, slot_name(entry.slot)));
             }
         }
         Ok(())
@@ -636,9 +613,7 @@ impl Catalog {
 /// Validates the universal settings.
 #[inline(never)]
 fn validate_universal_settings(settings: &str) -> Result<(), String> {
-    crate::live_input::LiveConfig::parse(settings)
-        .map(|_| ())
-        .map_err(|e| format!("universal.settings: {e}"))
+    crate::live_input::LiveConfig::parse(settings).map(|_| ()).map_err(|e| format!("universal.settings: {e}"))
 }
 
 // Policy sections contain no 32-action Entry; do not reserve recipe storage for them.
@@ -697,10 +672,7 @@ fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
 }
 
 /// Finishes the entry.
-fn finish_entry(
-    current: &mut Option<(Entry, usize)>,
-    entries: &mut Vec<Entry>,
-) -> Result<(), String> {
+fn finish_entry(current: &mut Option<(Entry, usize)>, entries: &mut Vec<Entry>) -> Result<(), String> {
     if let Some((entry, line)) = current.take() {
         check_entry(&entry, line)?;
         if entries.len() >= MAX_ENTRIES {
@@ -735,7 +707,5 @@ pub(super) fn slot_name(slot: PresetSlot) -> &'static str {
 pub(super) fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 48
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }

@@ -36,7 +36,6 @@ mod tests {
     fn at(ms: u64) -> Duration {
         Duration::from_millis(ms)
     }
-    /// Regression test for `holds_toggle_once_and_partial_or_glitchy_releases_do_not_rearm`.
     #[test]
     fn holds_toggle_once_and_partial_or_glitchy_releases_do_not_rearm() {
         let mut s = RuntimeToggle::new();
@@ -81,7 +80,6 @@ mod tests {
         gesture.sample(CHORD, toggle_blocked(false, false), at(1700));
         assert!(gesture.sample(CHORD, toggle_blocked(false, false), at(2050)));
     }
-    /// Regression test for `missing_controller_samples_cancel_a_partly_completed_gesture`.
     #[test]
     fn missing_controller_samples_cancel_a_partly_completed_gesture() {
         let mut s = RuntimeToggle::new();

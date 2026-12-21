@@ -40,9 +40,7 @@ pub(crate) fn init() {
         };
         if slot % 8 != 0
             || !memory::readable(slot, 8)
-            || [count, item, accessor]
-                .into_iter()
-                .any(|a| a % 4 != 0 || !memory::readable(a, 4))
+            || [count, item, accessor].into_iter().any(|a| a % 4 != 0 || !memory::readable(a, 4))
         {
             return;
         }
@@ -86,8 +84,7 @@ pub unsafe fn collect() -> Result<[Option<u32>; CAPACITY], ReadError> {
     let mut ids = [None; CAPACITY];
     for index in 0..count {
         let item = (api.item)(manager, index as u64);
-        if !native::object_pointer_aligned(item as *mut native::Object)
-            || !memory::readable(item as usize, 8)
+        if !native::object_pointer_aligned(item as *mut native::Object) || !memory::readable(item as usize, 8)
         {
             return Err(ReadError::InvalidIdentity);
         }

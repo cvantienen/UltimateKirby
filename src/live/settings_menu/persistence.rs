@@ -1,8 +1,5 @@
 //! Transfers explicit menu saves to the file worker and reconciles its results.
-use super::{
-    save, FighterProfiles, MenuPresets, MenuSelection, PresetSlot,
-    SettingsMenu,
-};
+use super::{save, FighterProfiles, MenuPresets, MenuSelection, PresetSlot, SettingsMenu};
 
 /// Dispatches the same explicit save requests from live and retained menu input.
 pub(super) fn request_saves(
@@ -69,9 +66,7 @@ pub(super) fn request_single_save(
 fn job_at(
     selection: &MenuSelection, kind: i32, slot: PresetSlot, index: usize, options: &MenuPresets,
 ) -> Result<save::Job, &'static str> {
-    let choice = selection
-        .choice(options, slot, index)
-        .ok_or("Save failed: no configured recipe")?;
+    let choice = selection.choice(options, slot, index).ok_or("Save failed: no configured recipe")?;
     let snapshot = if selection.delete_requested {
         Some(choice.sequence)
     } else {
@@ -229,11 +224,7 @@ impl SettingsMenu {
         } else {
             result.message
         };
-        saved.save_status = Some(if current {
-            message
-        } else {
-            format!("{:?}: {message}", result.slot)
-        });
+        saved.save_status = Some(if current { message } else { format!("{:?}: {message}", result.slot) });
         saved.content_changed();
     }
 }

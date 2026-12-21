@@ -1,11 +1,8 @@
 mod tests {
     use super::*;
 
-    /// `TEST_BRANCH_PATCH_WORD` is a configuration value used by the Smash runtime.
     const TEST_BRANCH_PATCH_WORD: u32 = 0x1400_0100;
-    /// `TEST_TARGET_LOW_WORD` is a configuration value used by the Smash runtime.
     const TEST_TARGET_LOW_WORD: u32 = 0x1234_5000;
-    /// `TEST_TARGET_HIGH_WORD` is a configuration value used by the Smash runtime.
     const TEST_TARGET_HIGH_WORD: u32 = 0x71;
 
     /// Builds the patched instruction fixture used by tests.
@@ -17,7 +14,6 @@ mod tests {
         bytes
     }
 
-    /// Regression test for `recognizes_original_and_all_skyline_entry_layouts`.
     #[test]
     fn recognizes_original_and_all_skyline_entry_layouts() {
         for entry in [
@@ -43,7 +39,6 @@ mod tests {
         }
     }
 
-    /// Regression test for `rejects_ambiguity_damage_null_target_and_unaligned_matches`.
     #[test]
     fn rejects_ambiguity_damage_null_target_and_unaligned_matches() {
         let mut duplicate = MAPPING_NEEDLE.to_vec();

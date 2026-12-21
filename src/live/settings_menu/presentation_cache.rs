@@ -38,10 +38,7 @@ fn chrome(value: &str) -> String {
 }
 
 fn control_key(value: &str) -> bool {
-    let key = value
-        .trim()
-        .trim_start_matches("Hold ")
-        .trim_start_matches("hold ");
+    let key = value.trim().trim_start_matches("Hold ").trim_start_matches("hold ");
     [
         "L",
         "R",
@@ -72,11 +69,7 @@ fn control_key(value: &str) -> bool {
 /// In particular, slashes in file paths and recipe names are never rewritten.
 pub(super) fn details(value: &str, chrome_line: bool) -> Vec<Detail> {
     if !chrome_line {
-        return vec![Detail {
-            label: None,
-            value: CString::new(value).unwrap_or_default(),
-            control: false,
-        }];
+        return vec![Detail { label: None, value: CString::new(value).unwrap_or_default(), control: false }];
     }
     let value = field_source(value);
     value
@@ -107,11 +100,7 @@ pub(super) fn details(value: &str, chrome_line: bool) -> Vec<Detail> {
                     label
                 }
             });
-            Detail {
-                label,
-                value: owned(&chrome(text)),
-                control,
-            }
+            Detail { label, value: owned(&chrome(text)), control }
         })
         .collect()
 }
@@ -122,10 +111,7 @@ pub(super) fn field_source(value: &str) -> &str {
     match value.strip_prefix('>') {
         Some(value) => {
             let value = value.trim_start();
-            value
-                .strip_prefix('[')
-                .and_then(|v| v.strip_suffix(']'))
-                .unwrap_or(value)
+            value.strip_prefix('[').and_then(|v| v.strip_suffix(']')).unwrap_or(value)
         }
         None => value,
     }
@@ -155,9 +141,7 @@ pub(super) mod text_cache {
         }
         let size = text.len().checked_add(1).ok_or("Menu text is too large")?;
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(size)
-            .map_err(|_| "Not enough memory for menu text")?;
+        bytes.try_reserve_exact(size).map_err(|_| "Not enough memory for menu text")?;
         if chrome {
             for character in text.chars() {
                 let mut encoded = [0; 4];
@@ -169,9 +153,7 @@ pub(super) mod text_cache {
         bytes.push(0);
         // Safe constructor, including empty strings: every retained entry owns at
         // least the NUL byte. Exact capacity avoids a shrink/reallocation step.
-        CString::from_vec_with_nul(bytes)
-            .map(Some)
-            .map_err(|_| "Invalid menu text")
+        CString::from_vec_with_nul(bytes).map(Some).map_err(|_| "Invalid menu text")
     }
     /// Reserves and copies each display line into separately owned C strings.
     pub(crate) fn copy_lines(lines: &[String]) -> Result<Vec<CString>, &'static str> {
@@ -180,13 +162,10 @@ pub(super) mod text_cache {
 
     pub(crate) fn copy_lines_with_style(lines: &[String], chrome: bool) -> Result<Vec<CString>, &'static str> {
         let mut cached = Vec::new();
-        cached
-            .try_reserve_exact(lines.len())
-            .map_err(|_| "Not enough memory for menu rows")?;
+        cached.try_reserve_exact(lines.len()).map_err(|_| "Not enough memory for menu rows")?;
         for source in lines {
             cached.push(
-                copy(source, chrome)?
-                    .unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
+                copy(source, chrome)?.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
             );
         }
         Ok(cached)

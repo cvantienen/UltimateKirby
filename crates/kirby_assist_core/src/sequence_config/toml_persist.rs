@@ -51,9 +51,7 @@ fn table_mut<'a>(document: &'a mut Value, path: &[String]) -> Result<&'a mut tom
     let mut value = document;
     for component in path {
         let table = value.as_table_mut().ok_or("Expected TOML table")?;
-        value = table
-            .entry(component.clone())
-            .or_insert_with(|| Value::Table(toml::Table::new()));
+        value = table.entry(component.clone()).or_insert_with(|| Value::Table(toml::Table::new()));
     }
     value.as_table_mut().ok_or_else(|| "Expected section table".into())
 }
@@ -127,8 +125,7 @@ pub fn update_named(
         // Replace in place to retain authored property order, including aliases.
         let keys: Vec<_> = table.keys().cloned().collect();
         for key in keys {
-            let Some(property) = super::super::parser::playback_key(&key.to_ascii_lowercase())
-            else {
+            let Some(property) = super::super::parser::playback_key(&key.to_ascii_lowercase()) else {
                 continue;
             };
             if let Some(value) = generated.remove(property) {
@@ -156,24 +153,14 @@ pub fn update_named(
     Ok(output)
 }
 
-pub fn set_default(
-    source: &str,
-    kind: i32,
-    slot: PresetSlot,
-    choice: &str,
-) -> Result<String, String> {
+pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> Result<String, String> {
     let catalog = Catalog::parse_toml(source)?;
     let row = super::super::persist::default_choices(&catalog, kind, slot, choice)?;
     let mut document = super::document(source)?;
     for entry in row {
         let path = recipe_path(&document, &entry.fighter, slot, &entry.choice);
         let selected = entry.choice == choice;
-        replace_property(
-            table_mut(&mut document, &path)?,
-            "default",
-            Value::Boolean(selected),
-            &[],
-        );
+        replace_property(table_mut(&mut document, &path)?, "default", Value::Boolean(selected), &[]);
     }
     finish(source, document)
 }

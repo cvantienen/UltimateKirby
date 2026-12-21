@@ -83,7 +83,6 @@ fn preview_timing_keeps_delays_inputs_and_variable_checks_distinct() {
     assert!(RecipeEditor::preview_timing(sequence)[3].1);
 }
 
-/// Regression test for `edited_actions_keep_their_matching_preset_kind`.
 #[test]
 fn edited_actions_keep_their_matching_preset_kind() {
     let forward_tilt = PRESETS
@@ -108,7 +107,6 @@ fn edited_actions_keep_their_matching_preset_kind() {
     ));
 }
 
-/// Returns the `presets` result.
 fn presets() -> crate::fighters::fighter_profiles::presets::MenuPresets {
     let file = crate::sequence_config::Catalog::parse(
         "[kirby.neutral.first]\nstart_delay=0\nactions=short_hop,wait:2,nair",
@@ -246,7 +244,6 @@ fn copy_picker_visits_stick_click_recipes_and_templates_without_aliasing() {
     }
 }
 
-/// Regression test for `editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle`.
 #[test]
 fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     let p = presets();
@@ -329,7 +326,6 @@ fn direct_save_command_writes_in_editor_and_tools_without_changing_edits() {
         assert!(menu.save_requested);
     }
 }
-/// Regression test for `button_activation_is_editable_and_not_exposed_for_ledge_recipes`.
 #[test]
 fn button_activation_is_editable_and_not_exposed_for_ledge_recipes() {
     let mut e = RecipeEditor::default();
@@ -350,7 +346,6 @@ fn button_activation_is_editable_and_not_exposed_for_ledge_recipes() {
         .join(" ")
         .contains("Loop while held"));
 }
-/// Regression test for `repeated_tap_picker_has_only_buttons_and_tilts_with_gap_and_total_fields`.
 #[test]
 fn repeated_tap_picker_has_only_buttons_and_tilts_with_gap_and_total_fields() {
     let source = crate::sequence_config::Catalog::parse(
@@ -390,7 +385,6 @@ fn repeated_tap_picker_has_only_buttons_and_tilts_with_gap_and_total_fields() {
     ));
     assert!(e.panel(key, true).body.join(" ").contains("every 13f"));
 }
-/// Regression test for `condition_fields_roundtrip_and_slot_growth_cannot_erase_actions`.
 #[test]
 fn condition_fields_roundtrip_and_slot_growth_cannot_erase_actions() {
     let source = crate::sequence_config::Catalog::parse(
@@ -447,7 +441,6 @@ fn condition_fields_roundtrip_and_slot_growth_cannot_erase_actions() {
         ]
     );
 }
-/// Regression test for `schedule_shows_input_frames_with_one_based_recognition_and_preserves_recipe`.
 #[test]
 fn schedule_shows_input_frames_with_one_based_recognition_and_preserves_recipe() {
     let source = crate::sequence_config::Catalog::parse(
@@ -488,7 +481,6 @@ fn manual_takeover_hold_has_variable_timing_and_no_exact_completion() {
     assert_eq!(recipe.compile(), Some(source));
 }
 
-/// Regression test for `schedule_never_claims_exact_frames_after_a_spatial_or_block_check`.
 #[test]
 fn schedule_never_claims_exact_frames_after_a_spatial_or_block_check() {
     let source = crate::sequence_config::Catalog::parse(
@@ -505,7 +497,6 @@ fn schedule_never_claims_exact_frames_after_a_spatial_or_block_check() {
     assert!(text.contains("after checks"));
     assert!(!panel.header.join(" ").contains("done F"));
 }
-/// Regression test for `imported_input_is_descriptive_and_can_be_reselected_after_cycling`.
 #[test]
 fn imported_input_is_descriptive_and_can_be_reselected_after_cycling() {
     let action = Action::Input {
@@ -578,7 +569,6 @@ fn full_recipe_with_waits_can_open_and_compile_without_overflow() {
     assert_eq!(recipe.compile().unwrap().actions(), sequence.actions());
 }
 
-/// Regression test for `conditional_range_choices_keep_distinct_names_and_controls`.
 #[test]
 fn conditional_range_choices_keep_distinct_names_and_controls() {
     let mut source = Sequence::default();
@@ -598,7 +588,6 @@ fn conditional_range_choices_keep_distinct_names_and_controls() {
     assert!(fs.iter().any(|f| matches!(f, Field::Duration(2))));
     assert_eq!(r.compile().unwrap().actions(), source.actions());
 }
-/// Regression test for `button_hold_duration_changes_only_the_input_hold`.
 #[test]
 fn button_hold_duration_changes_only_the_input_hold() {
     let mut source = Sequence::default();
@@ -647,7 +636,6 @@ fn only_the_focused_step_expands_and_preview_keeps_all_settings() {
         assert_eq!(preview_body.matches(field).count(), 32);
     }
 }
-/// Regression test for `numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state`.
 #[test]
 fn numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state() {
     let mut e = RecipeEditor::default();
@@ -698,7 +686,6 @@ fn save_wait_consumes_inputs_without_hidden_edits_or_held_save_replay() {
     assert!(menu.save_requested);
 }
 
-/// Regression test for `menu_save_is_editor_only_once_per_press_and_cancels_preview`.
 #[test]
 fn menu_save_is_editor_only_once_per_press_and_cancels_preview() {
     let p = presets();
@@ -724,7 +711,6 @@ fn menu_save_is_editor_only_once_per_press_and_cancels_preview() {
     menu.reset_inputs();
     assert!(!menu.save_requested);
 }
-/// Regression test for `menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel`.
 #[test]
 fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     let p = presets();
@@ -778,7 +764,6 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_X, &p) & MAPPER_X, 0);
 }
-/// Regression test for `recipe_editor_numeric_hold_accelerates_and_release_resets`.
 #[test]
 fn recipe_editor_numeric_hold_accelerates_and_release_resets() {
     let p = presets();
@@ -817,7 +802,6 @@ fn recipe_editor_numeric_hold_accelerates_and_release_resets() {
     }
     assert_eq!(menu.recipe_revision, revision);
 }
-/// Regression test for `recipe_editor_file_waits_become_delays_without_losing_frames`.
 #[test]
 fn recipe_editor_file_waits_become_delays_without_losing_frames() {
     let mut source = Sequence::default();
@@ -843,7 +827,6 @@ fn recipe_editor_file_waits_become_delays_without_losing_frames() {
     assert!(!lines.contains("Slot "));
     assert!(lines.contains("Delay:"));
 }
-/// Regression test for `recipe_editor_changes_next_attempt_delay_without_touching_file_or_old_snapshot`.
 #[test]
 fn recipe_editor_changes_next_attempt_delay_without_touching_file_or_old_snapshot() {
     let p = presets();
@@ -871,7 +854,6 @@ fn recipe_editor_changes_next_attempt_delay_without_touching_file_or_old_snapsho
     assert!(!menu.recipe_editing);
     assert!(menu.recipe_modified(PresetSlot::Neutral));
 }
-/// Regression test for `recipe_editor_custom_slots_swap_actions_and_insert_exact_delays`.
 #[test]
 fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
     let p = presets();
@@ -915,7 +897,6 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
         ]
     );
 }
-/// Regression test for `recipe_editor_movement_bounds_and_expansion_limit_keep_valid_snapshots`.
 #[test]
 fn recipe_editor_movement_bounds_and_expansion_limit_keep_valid_snapshots() {
     let mut e = RecipeEditor::default();
@@ -960,7 +941,6 @@ fn recipe_editor_movement_bounds_and_expansion_limit_keep_valid_snapshots() {
     assert!(e.limited);
     assert_eq!(e.compiled((0, 1)).unwrap(), full);
 }
-/// Regression test for `menu_edited_a_hold_continues_after_jab_into_the_next_action`.
 #[test]
 fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
     use crate::config::settings::AssistSettings;

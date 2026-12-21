@@ -258,9 +258,7 @@ pub(crate) fn swept_capsule_aabb(
     Some(first as f32)
 }
 
-fn segment_box_distance_squared(
-    start: [f64; 3], end: [f64; 3], low: [f64; 3], high: [f64; 3],
-) -> f64 {
+fn segment_box_distance_squared(start: [f64; 3], end: [f64; 3], low: [f64; 3], high: [f64; 3]) -> f64 {
     let delta: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
     let mut cuts = [0.; 8];
     cuts[1] = 1.;
@@ -291,11 +289,7 @@ fn segment_box_distance_squared(
                 linear += delta[axis] * (start[axis] - bound);
             }
         }
-        let u = if quadratic > 0. {
-            (-linear / quadratic).clamp(interval[0], interval[1])
-        } else {
-            midpoint
-        };
+        let u = if quadratic > 0. { (-linear / quadratic).clamp(interval[0], interval[1]) } else { midpoint };
         let mut squared = 0.;
         for axis in 0..3 {
             let p = start[axis] + delta[axis] * u;

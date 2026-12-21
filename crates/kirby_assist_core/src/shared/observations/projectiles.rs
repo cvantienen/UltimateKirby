@@ -45,18 +45,17 @@ impl ProjectileInformation {
     }
 }
 
+type ProjectileEntry = (ProjectileKey, Option<ProjectileInformation>);
+
 /// Missing evidence is cached too. Overflow reads through without evicting
 /// another identity. Construct anew at callback exit; no cross-frame freshness.
 pub struct ProjectileSnapshot<const N: usize = SOURCE_CAPACITY> {
-    entries: [Cell<Option<(ProjectileKey, Option<ProjectileInformation>)>>; N],
+    entries: [Cell<Option<ProjectileEntry>>; N],
     sources: Cell<Option<[Option<ProjectileKey>; SOURCE_CAPACITY]>>,
 }
 impl<const N: usize> Default for ProjectileSnapshot<N> {
     fn default() -> Self {
-        Self {
-            entries: std::array::from_fn(|_| Cell::new(None)),
-            sources: Cell::new(None),
-        }
+        Self { entries: std::array::from_fn(|_| Cell::new(None)), sources: Cell::new(None) }
     }
 }
 impl<const N: usize> ProjectileSnapshot<N> {
@@ -76,21 +75,13 @@ impl<const N: usize> ProjectileSnapshot<N> {
         key: ProjectileKey,
         read: impl FnOnce() -> Option<ProjectileInformation>,
     ) -> Option<ProjectileInformation> {
-        if let Some(value) = self
-            .entries
-            .iter()
-            .filter_map(Cell::get)
-            .find(|(id, _)| *id == key)
-        {
-            return value.1;
+        // Entries fill from the front. Do not scan unused slots on a miss.
+        for slot in &self.entries {
+            let Some((id, value)) = slot.get() else { break };
+            if id == key { return value; }
         }
         let value = read().filter(|value| {
-            value.key == key
-                && value
-                    .position
-                    .iter()
-                    .chain(value.velocity.iter())
-                    .all(|v| v.is_finite())
+            value.key == key && value.position.iter().chain(value.velocity.iter()).all(|v| v.is_finite())
         });
         if let Some(slot) = self.entries.iter().find(|slot| slot.get().is_none()) {
             slot.set(Some((key, value)));
@@ -151,10 +142,7 @@ mod sources {
             ) {
                 return;
             }
-            let generation = self
-                .generation
-                .fetch_add(1, Ordering::Relaxed)
-                .wrapping_add(1);
+            let generation = self.generation.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             let record = (u64::from(generation) << 32) | u64::from(id);
             let mut vacant = None;
             for (index, slot) in self.records.iter().enumerate() {
@@ -168,8 +156,7 @@ mod sources {
                 }
             }
             // Reuse a vacant slot before evicting a live projectile.
-            let index = vacant
-                .unwrap_or_else(|| self.next.fetch_add(1, Ordering::Relaxed) % SOURCE_CAPACITY);
+            let index = vacant.unwrap_or_else(|| self.next.fetch_add(1, Ordering::Relaxed) % SOURCE_CAPACITY);
             self.records[index].store(record, Ordering::Relaxed);
         }
 
@@ -177,10 +164,8 @@ mod sources {
         pub fn snapshot(&self) -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
             std::array::from_fn(|index| {
                 let record = self.records[index].load(Ordering::Relaxed);
-                (record != EMPTY_SOURCE).then_some(ProjectileKey {
-                    id: record as u32,
-                    generation: (record >> 32) as u32,
-                })
+                (record != EMPTY_SOURCE)
+                    .then_some(ProjectileKey { id: record as u32, generation: (record >> 32) as u32 })
             })
         }
 
@@ -191,9 +176,7 @@ mod sources {
                 let old = slot.load(Ordering::Relaxed);
                 if old != EMPTY_SOURCE
                     && old as u32 == id
-                    && slot
-                        .compare_exchange(old, EMPTY_SOURCE, Ordering::Relaxed, Ordering::Relaxed)
-                        .is_ok()
+                    && slot.compare_exchange(old, EMPTY_SOURCE, Ordering::Relaxed, Ordering::Relaxed).is_ok()
                 {
                     break;
                 }

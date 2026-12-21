@@ -704,3 +704,82 @@ fn controller_handoff_preserves_real_guard_edges_and_unrelated_jumps() {
         assert_eq!(poll(None, held, 0, 0).held, held);
     }
 }
+
+#[test]
+fn physical_axis_edges_keep_movement_and_action_epochs_distinct() {
+    for (axes, epoch, action_epoch) in [
+        ([0.3, 0., 0., 0.], 1, 0),
+        ([0., 0., -0.3, 0.], 1, 1),
+        ([0.2, 0., 0., 0.], 0, 0),
+        ([f32::NAN, 0., 0., f32::INFINITY], 0, 0),
+    ] {
+        let mut input = ManualTakeover::new();
+        input.sample(0, [0.; 4]);
+        input.sample(0, axes);
+        assert_eq!(input.epoch(), epoch);
+        assert_eq!(input.action_epoch(), action_epoch);
+        input.sample(0, axes);
+        assert_eq!(input.epoch(), epoch, "held axes cannot create another edge");
+        assert_eq!(input.action_epoch(), action_epoch);
+    }
+}
+
+#[test]
+fn committed_auto_flick_respects_held_manual_direction() {
+    let right = 1 << 21;
+    let held = ButtonTrace {
+        held: right | crate::shared::native_input::MAPPER_A,
+        previous: right | crate::shared::native_input::MAPPER_A,
+        ..Default::default()
+    };
+    let mut overlay = ManualOverlay::default();
+    let output = TurboOutput {
+        stick: Some([1., 0.]),
+        ..Default::default()
+    };
+    let frame = overlay.apply_controls(
+        held,
+        [1., 0.],
+        output,
+        0,
+        0,
+        crate::shared::native_input::GAMEPLAY_BUTTONS,
+    );
+    assert_eq!(
+        frame.buttons.held & crate::shared::native_input::MAPPER_A,
+        0
+    );
+    assert_eq!(frame.buttons.pressed & right, 0);
+}
+
+#[test]
+fn committed_reaction_preserves_held_manual_special_without_leaking_attack() {
+    let held = ButtonTrace {
+        held: crate::shared::native_input::MAPPER_A | crate::shared::native_input::MAPPER_B,
+        previous: crate::shared::native_input::MAPPER_A | crate::shared::native_input::MAPPER_B,
+        ..Default::default()
+    };
+    let mut overlay = ManualOverlay::default();
+    let frame = overlay.apply_controls(
+        held,
+        [0., 0.],
+        TurboOutput {
+            stick: Some([0., -1.]),
+        },
+        0,
+        crate::shared::native_input::MAPPER_B,
+        crate::policies::ledge_trap::SEQUENCE_BUTTONS,
+    );
+    assert_eq!(
+        frame.buttons.held & crate::shared::native_input::MAPPER_A,
+        0
+    );
+    assert_eq!(
+        frame.buttons.pressed & crate::shared::native_input::MAPPER_B,
+        0
+    );
+    assert_eq!(
+        frame.buttons.previous & crate::shared::native_input::MAPPER_B,
+        crate::shared::native_input::MAPPER_B
+    );
+}

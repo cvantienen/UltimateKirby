@@ -68,10 +68,6 @@ pub fn current() -> Option<ModeObservation> {
         {
             return None;
         }
-        Some(ModeObservation {
-            initialized: initialized & 1 != 0,
-            melee,
-            mode,
-        })
+        Some(ModeObservation { initialized: initialized & 1 != 0, melee, mode })
     }
 }

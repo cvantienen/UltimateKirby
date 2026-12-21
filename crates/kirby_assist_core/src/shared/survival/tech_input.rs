@@ -81,8 +81,7 @@ impl TechContext {
     }
     /// Forecast contact time minus the clamped input delay.
     fn contact_lead(&self) -> Option<f32> {
-        self.forecast_contact()
-            .map(|contact| contact - self.input_lead())
+        self.forecast_contact().map(|contact| contact - self.input_lead())
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -222,16 +221,10 @@ impl TechInput {
             self.start_lockout();
             self.waiting_for_mapper = false;
             if self.native_guard.is_some() {
-                self.delivery = self.last.map(|stamp| Delivery {
-                    stamp,
-                    reaction: self.reaction_remaining,
-                    advances: 0,
-                });
+                self.delivery =
+                    self.last.map(|stamp| Delivery { stamp, reaction: self.reaction_remaining, advances: 0 });
             }
-            self.output = TechOutput {
-                press: false,
-                owns_guard: true,
-            };
+            self.output = TechOutput { press: false, owns_guard: true };
         }
     }
     /// A human shield press during tumble also consumes native input timing.
@@ -243,13 +236,7 @@ impl TechInput {
             self.hold(TechOutput::default());
         }
     }
-    pub fn sample(
-        &mut self,
-        enabled: bool,
-        takeover: bool,
-        cooldown: u16,
-        ctx: TechContext,
-    ) -> TechOutput {
+    pub fn sample(&mut self, enabled: bool, takeover: bool, cooldown: u16, ctx: TechContext) -> TechOutput {
         self.sample_with_reaction_clock(enabled, takeover, cooldown, ctx, None)
     }
     /// Native remaining hitstun advances even when the damage pose is frozen.
@@ -283,15 +270,7 @@ impl TechInput {
         reaction_remaining: Option<f32>,
         window: u16,
     ) -> TechOutput {
-        self.sample_native(
-            enabled,
-            takeover,
-            cooldown,
-            ctx,
-            reaction_remaining,
-            window,
-            None,
-        )
+        self.sample_native(enabled, takeover, cooldown, ctx, reaction_remaining, window, None)
     }
     /// The mapped packet is not yet proof that the fighter consumed Guard.
     /// Observe ControlModule's game-visible Guard/GuardHold before releasing a
@@ -307,15 +286,7 @@ impl TechInput {
         native_guard: bool,
     ) -> TechOutput {
         ctx.previous_guard |= native_guard;
-        self.sample_native(
-            enabled,
-            takeover,
-            cooldown,
-            ctx,
-            reaction_remaining,
-            window,
-            Some(native_guard),
-        )
+        self.sample_native(enabled, takeover, cooldown, ctx, reaction_remaining, window, Some(native_guard))
     }
     /// Samples the native.
     fn sample_native(
@@ -431,17 +402,11 @@ impl TechInput {
             } else {
                 TechReason::HeldGuard
             };
-            return self.hold(TechOutput {
-                press: false,
-                owns_guard: takeover,
-            });
+            return self.hold(TechOutput { press: false, owns_guard: takeover });
         }
         self.reason = TechReason::AwaitingMapper;
         self.waiting_for_mapper = true;
-        self.output = TechOutput {
-            press: true,
-            owns_guard: takeover,
-        };
+        self.output = TechOutput { press: true, owns_guard: takeover };
         self.output
     }
 
@@ -449,27 +414,16 @@ impl TechInput {
     /// is frozen. Returns its plausible advance since the previous observation.
     fn advance_reaction_clock(&mut self, ctx: &TechContext, remaining: Option<f32>) -> Option<f32> {
         let remaining = remaining.filter(|v| {
-            v.is_finite()
-                && *v > 0.
-                && *v <= MAX_REACTION_REMAINING_FRAMES
-                && is_tumble_status(ctx.status)
+            v.is_finite() && *v > 0. && *v <= MAX_REACTION_REMAINING_FRAMES && is_tumble_status(ctx.status)
         });
         let previous = std::mem::replace(&mut self.reaction_remaining, remaining);
-        self.last
-            .filter(|last| !last.stopped && !ctx.stopped && last.status == ctx.status)?;
+        self.last.filter(|last| !last.stopped && !ctx.stopped && last.status == ctx.status)?;
         let elapsed = previous? - remaining?;
-        (0.0..=MAX_REACTION_CLOCK_ADVANCE_FRAMES)
-            .contains(&elapsed)
-            .then_some(elapsed)
+        (0.0..=MAX_REACTION_CLOCK_ADVANCE_FRAMES).contains(&elapsed).then_some(elapsed)
     }
 
     /// Spend the lockout by native hitstun progress, else by stable animation progress.
-    fn advance_cooldown(
-        &mut self,
-        ctx: &TechContext,
-        reaction_elapsed: Option<f32>,
-        animation_known: bool,
-    ) {
+    fn advance_cooldown(&mut self, ctx: &TechContext, reaction_elapsed: Option<f32>, animation_known: bool) {
         let advance = match (reaction_elapsed, self.last) {
             (Some(elapsed), _) => elapsed,
             (None, Some(last)) if animation_known && !ctx.stopped && !last.stopped => {
@@ -492,10 +446,7 @@ impl TechInput {
             return None;
         }
         self.delivery = Some(delivery);
-        self.output = TechOutput {
-            press: true,
-            owns_guard: takeover,
-        };
+        self.output = TechOutput { press: true, owns_guard: takeover };
         Some(self.output)
     }
 }
@@ -511,12 +462,7 @@ fn animation_advance(last: &TechContext, ctx: &TechContext) -> f32 {
     }
     crate::shared::timing::motion_progress(
         // Preserve this cooldown's existing stable-rate policy.
-        Some(crate::shared::timing::MotionStamp::new(
-            last.status,
-            last.motion,
-            last.frame,
-            ctx.rate,
-        )),
+        Some(crate::shared::timing::MotionStamp::new(last.status, last.motion, last.frame, ctx.rate)),
         crate::shared::timing::MotionStamp::new(ctx.status, ctx.motion, ctx.frame, ctx.rate),
     )
     .elapsed(0.0, 1.0)

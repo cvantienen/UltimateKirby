@@ -18,23 +18,13 @@ pub(crate) unsafe fn selected_hid_buttons(player: u32) -> Option<u64> {
     }
     let buttons = read_selected_hid_buttons(player);
     if first {
-        println!(
-            "[kirby_assist] HID: first sample completed; connected={}",
-            buttons.is_some()
-        );
+        println!("[kirby_assist] HID: first sample completed; connected={}", buttons.is_some());
     }
     buttons
 }
 
 unsafe fn read_selected_hid_buttons(player: u32) -> Option<u64> {
-    let ids = [
-        player,
-        if player == 0 {
-            HANDHELD_NPAD_ID
-        } else {
-            u32::MAX
-        },
-    ];
+    let ids = [player, if player == 0 { HANDHELD_NPAD_ID } else { u32::MAX }];
     for id in ids {
         if id == u32::MAX {
             continue;

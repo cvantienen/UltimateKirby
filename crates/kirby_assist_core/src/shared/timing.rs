@@ -25,10 +25,7 @@ pub const fn motion_hash(name: &str) -> u64 {
 
 /// Checks whether same motion event.
 #[inline]
-pub(crate) fn same_motion_event(
-    previous: (u32, i32, u64, f32),
-    current: (u32, i32, u64, f32),
-) -> bool {
+pub(crate) fn same_motion_event(previous: (u32, i32, u64, f32), current: (u32, i32, u64, f32)) -> bool {
     previous.0 == current.0
         && previous.1 == current.1
         && previous.2 == current.2
@@ -59,12 +56,7 @@ impl MotionStamp {
     /// * `frame` - The current frame of the motion.
     /// * `rate` - The playback rate of the motion.
     pub fn new(status: i32, motion: u64, frame: f32, rate: f32) -> Self {
-        Self {
-            status,
-            motion,
-            frame,
-            rate,
-        }
+        Self { status, motion, frame, rate }
     }
 
     /// Checks if the motion stamp represents a valid and positive playback state.
@@ -157,9 +149,7 @@ pub fn motion_elapsed(
     initial: f32,
 ) -> f32 {
     let stamp = |(status, motion, frame, rate)| MotionStamp::new(status, motion, frame, rate);
-    motion_progress(previous.map(stamp), stamp(current))
-        .elapsed(initial, 1.0)
-        .unwrap_or(f32::NAN)
+    motion_progress(previous.map(stamp), stamp(current)).elapsed(initial, 1.0).unwrap_or(f32::NAN)
 }
 
 /// Deduplicate native animation progress for input schedulers. This is NOT a
@@ -190,18 +180,14 @@ pub struct AnimationClock {
 impl AnimationClock {
     /// Constructs a new `AnimationClock` with no previous sample and a tick count of zero.
     pub const fn new() -> Self {
-        Self {
-            previous: None,
-            tick: 0,
-        }
+        Self { previous: None, tick: 0 }
     }
     /// Observes a new animation sample and updates the tick count if the state has changed.
     /// # Parameters
     /// * `sample` - The current animation sample to observe.
     /// * `stopped` - Indicates whether the animation has stopped.
     pub fn observe(&mut self, sample: AnimationSample, stopped: bool) -> Option<i64> {
-        if stopped || !clock_known(sample.kind, sample.frame, 1.0) || !sample.auxiliary.is_finite()
-        {
+        if stopped || !clock_known(sample.kind, sample.frame, 1.0) || !sample.auxiliary.is_finite() {
             return None;
         }
         let stamp = |s: AnimationSample| MotionStamp::new(s.status, s.kind, s.frame, 1.0);
@@ -245,13 +231,7 @@ mod attempt {
     }
     impl NativeAttempt {
         pub const fn new() -> Self {
-            Self {
-                previous: None,
-                previous_enemy: None,
-                stable_rate: false,
-                age: 0.,
-                expired: false,
-            }
+            Self { previous: None, previous_enemy: None, stable_rate: false, age: 0., expired: false }
         }
 
         /// Rebase a completed loop without discarding native actor stamps.
@@ -266,12 +246,7 @@ mod attempt {
             self.stable_rate
         }
 
-        pub fn advance_pause(
-            &mut self,
-            ctx: GameplayContext,
-            enemy: Option<Opponent>,
-            timeout: u16,
-        ) {
+        pub fn advance_pause(&mut self, ctx: GameplayContext, enemy: Option<Opponent>, timeout: u16) {
             let current = MotionStamp::new(ctx.status, ctx.motion_kind, ctx.motion_frame, ctx.motion_rate);
             let valid = current.motion != super::NO_MOTION_KIND
                 && current.frame.is_finite() && current.frame >= 0.
@@ -315,11 +290,7 @@ mod attempt {
             // Motion frames are f32; tiny division error must not turn an exact
             // one-frame wait into two. This is precision normalization, not delay.
             let nearest = delta.round();
-            let delta = if (delta - nearest).abs() < 0.001 {
-                nearest
-            } else {
-                delta
-            };
+            let delta = if (delta - nearest).abs() < 0.001 { nearest } else { delta };
             self.age += delta;
             let nearest = self.age.round();
             if (self.age - nearest).abs() < 0.001 {
@@ -367,10 +338,7 @@ mod attempt {
     }
 
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/policy_ledge_trap_attempt.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_ledge_trap_attempt.rs"));
 }
 pub(crate) use attempt::NativeAttempt;
 

@@ -15,6 +15,8 @@ Bowser,bowser,15,tech_ceiling_origin,5
 Bowser,bowser,15,tech_floor_padding,2
 Kirby,kirby,6,tilt_turn_down,true
 Lucina,lucina,22,shield_body_half_width,10
+Lucina,lucina,22,shield_body_height,17
+Lucina,lucina,22,shield_body_half_depth,6
 Lucina,lucina,22,shield_forecast,6
 Lucina,lucina,22,shield_hold,3
 Lucina,lucina,22,grab_dodge_padding,10
@@ -31,9 +33,6 @@ Lucina,lucina,22,tilt_turn_forward,false
 Lucina,lucina,22,tilt_turn_up,true
 Lucina,lucina,22,counter_startup,6
 Lucina,lucina,22,counter_margin,10
-Lucina,lucina,22,counter_half_width,10
-Lucina,lucina,22,counter_height,17
-Lucina,lucina,22,counter_half_depth,6
 Lucina,lucina,22,auto_spacing_poke,2
 Lucina,lucina,22,auto_spacing_aerial,1
 Lucina,lucina,22,auto_di_default,false
@@ -44,7 +43,6 @@ Lucina,lucina,22,auto_spacing_engagement_height,30
 Mr. Game & Watch,mr_game_and_watch,28,reflect_default,true
 Mr. Game & Watch,mr_game_and_watch,28,reflect_startup,6
 Mr. Game & Watch,mr_game_and_watch,28,reflect_margin,8
-Mr. Game & Watch,mr_game_and_watch,28,reflect_max_hold,45
-Mr. Game & Watch,mr_game_and_watch,28,reflect_half_width,15
-Mr. Game & Watch,mr_game_and_watch,28,reflect_height,16
-Mr. Game & Watch,mr_game_and_watch,28,reflect_half_depth,15
+Mr. Game & Watch,mr_game_and_watch,28,shield_body_half_width,15
+Mr. Game & Watch,mr_game_and_watch,28,shield_body_height,16
+Mr. Game & Watch,mr_game_and_watch,28,shield_body_half_depth,15

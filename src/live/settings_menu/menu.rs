@@ -453,11 +453,7 @@ pub(super) mod publication {
         BATTLE_HUD.publish(selection, player_index);
     }
 
-    pub(crate) fn publish(
-        profile: &FighterProfile,
-        selection: &MenuSelection,
-        auto_mash: bool,
-    ) -> bool {
+    pub(crate) fn publish(profile: &FighterProfile, selection: &MenuSelection, auto_mash: bool) -> bool {
         REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
         let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
         if selection.menu_hidden {

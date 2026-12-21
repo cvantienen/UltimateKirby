@@ -29,8 +29,7 @@ pub(super) unsafe fn observe(
     }
     let position = [reads.pos_x(object), reads.pos_y(object)];
     let previous = cached.filter(|(id, last, blast)| {
-        *id == object_id && remaining <= *last && blast.is_some()
-            && !(remaining <= window && *last > window)
+        *id == object_id && remaining <= *last && blast.is_some() && !(remaining <= window && *last > window)
     });
     let blast = if let Some((_, _, blast)) = previous {
         blast

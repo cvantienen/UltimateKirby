@@ -45,7 +45,7 @@ macro_rules! owned_menu_tests {
 }
 #[path = "../../../src/live/settings_menu.rs"]
 mod settings_menu;
-#[path = "../../../src/live/session/state.rs"]
+#[path = "../../../src/live/state.rs"]
 mod state;
 use state::State;
 #[path = "../../../src/live/kirby_followups.rs"]

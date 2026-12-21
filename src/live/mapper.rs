@@ -53,9 +53,7 @@ pub(super) enum Poll {
 
 impl Poll {
     #[cfg(feature = "training-trace")]
-    pub(super) fn trace_decision(
-        &self,
-    ) -> Option<DecisionRecord> {
+    pub(super) fn trace_decision(&self) -> Option<DecisionRecord> {
         match self {
             Self::Assist(_, preparation, _) => preparation.decision,
             Self::Pass | Self::Menu(_) => None,
@@ -98,9 +96,7 @@ pub(super) unsafe fn prepare_poll(
         return menu();
     };
     let training_mode = game::is_training_mode();
-    if training_mode
-        && enter_training_passthrough(admission.controller, admission.config, index)
-    {
+    if training_mode && enter_training_passthrough(admission.controller, admission.config, index) {
         return Poll::Pass;
     }
     training::finish_passthrough(training_mode);
@@ -109,9 +105,7 @@ pub(super) unsafe fn prepare_poll(
     }
     let ticket = admission.session_ticket;
     // A fallback reuses the reservation from this poll's menu decision.
-    let Some(mut prep) =
-        prepare_mapper_overlay(admission, index, output, training_mode)
-    else {
+    let Some(mut prep) = prepare_mapper_overlay(admission, index, output, training_mode) else {
         return Poll::Pass;
     };
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
@@ -123,8 +117,7 @@ pub(super) unsafe fn prepare_poll(
         prep.restore_physical();
         let reserved = prep.menu_consumed;
         delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
-        return controller::consume_menu_input(admission.controller, reserved)
-            .map_or(Poll::Pass, Poll::Menu);
+        return controller::consume_menu_input(admission.controller, reserved).map_or(Poll::Pass, Poll::Menu);
     }
     Poll::Assist(ticket, prep, slot)
 }
@@ -141,12 +134,7 @@ unsafe fn prepare_mapper_overlay(
     output: *const c_void,
     training_mode: bool,
 ) -> Option<MapperPreparation> {
-    let MapperAdmission {
-        config,
-        controller,
-        master_ready_go,
-        session_ticket,
-    } = admission;
+    let MapperAdmission { config, controller, master_ready_go, session_ticket } = admission;
     let mut prep = MapperPreparation::default();
     if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
         return Some(prep);
@@ -276,10 +264,7 @@ pub(super) struct MapperAdmission {
 /// Validates enabled configuration, controller identity, live session, and route.
 /// # Safety
 /// `wrapper` must be a live mapper wrapper matching the pinned native layout.
-pub(super) unsafe fn admit_mapper_callback(
-    wrapper: *mut c_void,
-    index: i32,
-) -> Option<MapperAdmission> {
+pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> Option<MapperAdmission> {
     let config = CONFIG.get().map(Box::as_ref)?;
     if !config.controls.enabled {
         return None;
@@ -320,10 +305,5 @@ pub(super) unsafe fn admit_mapper_callback(
     if !runtime::admit_selected_route(index) {
         return None;
     }
-    Some(MapperAdmission {
-        config,
-        controller,
-        master_ready_go,
-        session_ticket,
-    })
+    Some(MapperAdmission { config, controller, master_ready_go, session_ticket })
 }

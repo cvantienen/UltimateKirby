@@ -757,11 +757,11 @@ fn reload_rejects_changed_or_missing_canonical_file_without_publishing() {
     let directory = Directory::new();
     let path = directory.0.join("yoshi.toml");
     fs::write(&path, format!("{SOURCE}\n# external change\n")).unwrap();
-    assert!(reload_saved_catalog(&path, SOURCE)
+    assert!(verify_saved_bytes(&path, SOURCE)
         .unwrap_err()
         .contains("changed before reload"));
     fs::remove_file(&path).unwrap();
-    assert!(reload_saved_catalog(&path, SOURCE)
+    assert!(verify_saved_bytes(&path, SOURCE)
         .unwrap_err()
         .contains("Save reload failed"));
 }

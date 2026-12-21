@@ -75,6 +75,22 @@ def battle_asset_file(ui_root, route):
     return path
 
 
+def battle_definition(ui_root, name):
+    """Serve the manifest or a single fighter, preferring local overrides."""
+    root = ui_root / 'workbench_ui' / 'battle_assets'
+    if name != 'manifest.json' and not re.fullmatch(r'fighters/[a-z0-9-]+\.json', name):
+        raise ValueError('Unknown battle asset definition')
+    path = root / name
+    if root.is_symlink() or path.parent.is_symlink() or path.is_symlink():
+        raise ValueError('Symlink asset definitions are unsupported')
+    if name == 'manifest.json' or path.exists():
+        return path.read_text()
+    catalog = root / 'fighters.json'
+    if catalog.is_symlink():
+        raise ValueError('Symlink catalogs are unsupported')
+    return json.loads(catalog.read_text())[name]
+
+
 def launch(app):
     controller = Controller(app)
     from workbench_battle import BattleLogs, MAX_BYTES, MAX_REPORT_BYTES
@@ -176,15 +192,9 @@ def launch(app):
                     self.respond(404, {'error': 'Battle asset unavailable'})
             elif route.path.startswith('/ui/battle_assets/'):
                 name = route.path.removeprefix('/ui/battle_assets/')
-                if name != 'manifest.json' and not re.fullmatch(r'fighters/[a-z0-9-]+\.json', name):
-                    self.respond(404, {'error': 'Unknown battle asset definition'})
-                    return
-                path = ui_root / 'workbench_ui' / 'battle_assets' / name
                 try:
-                    if path.is_symlink() or path.parent.is_symlink():
-                        raise ValueError('Symlink asset definitions are unsupported')
-                    self.respond(200, path.read_text(), 'application/json')
-                except (ValueError, OSError):
+                    self.respond(200, battle_definition(ui_root, name))
+                except (KeyError, TypeError, ValueError, OSError):
                     self.respond(404, {'error': 'Battle asset definition unavailable'})
             elif route.path.startswith('/ui/'):
                 assets = {

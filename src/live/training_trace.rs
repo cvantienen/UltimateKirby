@@ -57,16 +57,10 @@ fn float(value: Option<f32>) -> u32 {
 
 fn fighter_words(fighter: &FighterSample) -> [u64; 10] {
     let facts = fighter.additional;
-    let contacts = facts
-        .ground_contact
-        .iter()
-        .enumerate()
-        .fold(0, |mask, (i, set)| mask | (u32::from(*set) << i));
-    let transitions = facts
-        .transitions
-        .iter()
-        .enumerate()
-        .fold(0, |mask, (i, set)| mask | (u32::from(*set) << i));
+    let contacts =
+        facts.ground_contact.iter().enumerate().fold(0, |mask, (i, set)| mask | (u32::from(*set) << i));
+    let transitions =
+        facts.transitions.iter().enumerate().fold(0, |mask, (i, set)| mask | (u32::from(*set) << i));
     let mut flags = contacts
         | (u32::from(fighter.stopped) << 4)
         | (u32::from(fighter.damage_stop) << 5)
@@ -81,9 +75,7 @@ fn fighter_words(fighter: &FighterSample) -> [u64; 10] {
             | (u32::from(battle.passable_ground) << 12);
         attacks = u32::from(battle.active_attacks);
     }
-    let jumps = facts
-        .jumps
-        .map_or(MISSING, |j| (j.used as u32) | ((j.maximum as u32) << 16));
+    let jumps = facts.jumps.map_or(MISSING, |j| (j.used as u32) | ((j.maximum as u32) << 16));
     [
         pair(fighter.id, fighter.status as u32),
         pair(fighter.kind as u32, fighter.situation as u32),
@@ -109,8 +101,7 @@ impl PollTrace {
         index: i32,
         sample: Option<&MatchSample>,
     ) -> Option<Self> {
-        let controller =
-            controller::selected_controller(wrapper, index, CONFIG.get()?.player_index)?;
+        let controller = controller::selected_controller(wrapper, index, CONFIG.get()?.player_index)?;
         if controller::connected(controller) == 0 || !game::is_training_mode() {
             return None;
         }
@@ -118,12 +109,7 @@ impl PollTrace {
         let mut words = [0; WORDS];
         words[5] = u64::from(controller::trace(controller).held);
         words[8] = xy(controller::left_stick(controller));
-        words[10] = pair(
-            sample
-                .and_then(|s| s.stage_id)
-                .map_or(MISSING, |id| id as u32),
-            index as u32,
-        );
+        words[10] = pair(sample.and_then(|s| s.stage_id).map_or(MISSING, |id| id as u32), index as u32);
         words[11] = u64::from(MISSING);
         words[12] = u64::from(MISSING);
         words[22] = u64::from(MISSING);
@@ -171,8 +157,7 @@ impl PollTrace {
             let mapped = controller::mapped_inputs(output);
             self.words[6] |= u64::from(mapped.buttons) << 32;
             let axes = [mapped.left_x, mapped.left_y, mapped.right_x, mapped.right_y];
-            self.words[7] |=
-                (1 << 6) | (u64::from(u32::from_le_bytes(axes.map(|axis| axis as u8))) << 32);
+            self.words[7] |= (1 << 6) | (u64::from(u32::from_le_bytes(axes.map(|axis| axis as u8))) << 32);
         }
         TRAINING_POLL_JOURNAL.publish(self.words);
     }

@@ -3,9 +3,8 @@ use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog as FileCatalog;
 use crate::shared::native_input::MAPPER_A as A;
 use crate::shared::native_input::MAPPER_B as B;
-use crate::shared::native_input::MAPPER_X;
+use crate::shared::native_input::{MAPPER_X, MAPPER_ZL};
 use crate::shared::native_input::MAPPER_Y as Y;
-/// Returns the `presets` result.
 fn presets() -> MenuPresets {
     let file=FileCatalog::parse("[yoshi.neutral.alpha]\nname=Alpha\nstart_delay=0\nactions=a\n[yoshi.neutral.beta]\nname=Beta\nstart_delay=0\nactions=b\n").unwrap();
     let mut profiles = FighterProfiles::default();
@@ -54,14 +53,12 @@ fn choose_short_hop(menu: &mut MenuSelection, presets: &MenuPresets) {
     }
     run_action(menu, presets, "Confirm focused item");
 }
-/// Returns the `menu` result.
 fn menu(p: &MenuPresets) -> MenuSelection {
     let mut m = MenuSelection::new(p);
     m.show();
     m.input(0, p);
     m
 }
-/// Regression test for `added_unsaved_recipes_can_be_switched_from_compact`.
 #[test]
 fn added_unsaved_recipes_can_be_switched_from_compact() {
     let p = presets();
@@ -92,7 +89,6 @@ fn added_unsaved_recipes_can_be_switched_from_compact() {
     m.choices[PresetSlot::Neutral as usize] = next;
     assert_eq!(m.cycle_quick_choice(&p, PresetSlot::Neutral, false), added);
 }
-/// Regression test for `diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable`.
 #[test]
 fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     let p = presets();
@@ -134,7 +130,6 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 0).unwrap().id, "alpha");
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 1).unwrap().id, "beta");
 }
-/// Regression test for `diagnostic_rename_changes_label_not_id_and_requires_explicit_file_save`.
 #[test]
 fn diagnostic_rename_changes_label_not_id_and_requires_explicit_file_save() {
     let p = presets();
@@ -150,7 +145,6 @@ fn diagnostic_rename_changes_label_not_id_and_requires_explicit_file_save() {
     tap(&mut m, &p, Y);
     assert!(m.save_requested);
 }
-/// Regression test for `diagnostic_delete_needs_confirmation_and_only_hides_after_successful_file_write`.
 #[test]
 fn diagnostic_delete_needs_confirmation_and_only_hides_after_successful_file_write() {
     let p = presets();
@@ -171,7 +165,6 @@ fn diagnostic_delete_needs_confirmation_and_only_hides_after_successful_file_wri
     assert_ne!(m.choices[0], 0);
     assert_eq!(m.choice_position(&p, PresetSlot::Neutral).1, 2);
 }
-/// Regression test for `closing_or_match_reset_exits_manager_without_deleting_or_renaming`.
 #[test]
 fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
     let p = presets();
@@ -183,7 +176,6 @@ fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
     assert!(!m.delete_requested);
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 0).unwrap().name, "Alpha");
 }
-/// Regression test for `empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe`.
 #[test]
 fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
     use crate::policies::ledge_trap::LedgeTrap;
@@ -246,7 +238,6 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
     }
 }
 
-/// Regression test for `saved_custom_can_be_renamed_saved_again_and_deleted_without_restart`.
 #[test]
 fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
     use crate::sequence_config::persist;
@@ -313,7 +304,6 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
     assert!(m.settings(&p, AssistSettings::default()).sequence_overrides[0].is_none());
 }
 
-/// Regression test for `saving_one_recipe_is_not_stale_after_renaming_another`.
 #[test]
 fn saving_one_recipe_is_not_stale_after_renaming_another() {
     let p = presets();
@@ -334,7 +324,6 @@ fn saving_one_recipe_is_not_stale_after_renaming_another() {
     assert!(!m.complete_recipe_save(&p, slot, 0, older, None));
 }
 
-/// Regression test for `deleting_only_saved_custom_restores_an_empty_reusable_template`.
 #[test]
 fn deleting_only_saved_custom_restores_an_empty_reusable_template() {
     let p = MenuPresets::EMPTY;
@@ -423,4 +412,134 @@ fn reloading_saved_templates_keeps_one_editable_choice_per_file_id() {
         assert_eq!(Some(choice.sequence), saved.find(5, slot, id));
     }
     assert_eq!(m.choices[PresetSlot::X as usize], PresetSlot::X.default_index(0));
+}
+
+#[test]
+fn list_manager_explicit_default_requests_a_save_without_changing_the_recipe() {
+    use crate::shared::native_input::*;
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
+    profiles
+        .add_sequence_choices(
+            &crate::sequence_config::Catalog::parse(
+                "[kirby.neutral.first]\nstart_delay=0\nactions=grab\n",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let p = profiles.profile(6).unwrap().menu_options;
+    let mut m = MenuSelection::new(&p);
+    m.show();
+    m.choices[PresetSlot::Neutral as usize] = 0;
+    m.input(0, &p);
+    m.input(0, &p);
+    m.manage_input(&p, MAPPER_B, MAPPER_B);
+    for _ in 0..4 {
+        m.input(0, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    }
+    super::super::select_menu_action(&mut m, &p, "Confirm selected item / erase character", true);
+    assert!(
+        m.default_requested && m.save_requested && !m.delete_requested,
+        "{:?}",
+        m.recipe_panel(&p).into_lines()
+    );
+    assert_eq!(
+        m.choice(&p, PresetSlot::Neutral, m.choices[0]).unwrap().id,
+        "first"
+    );
+    m.input(0, &p);
+    assert!(!m.default_requested && !m.save_requested);
+}
+
+fn rename(name: &str) -> Catalog {
+    let mut c = Catalog {
+        mode: Mode::Actions(0),
+        ..Default::default()
+    };
+    c.input(A, A, name);
+    c
+}
+fn run_rename_picker_action(m: &mut MenuSelection, p: &MenuPresets) {
+    super::super::select_menu_action(m, p, "Alphabet / term picker", true);
+}
+
+#[test]
+fn rename_picker_switch_invalidates_menu_content_without_editing_recipe() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    m.show();
+    m.row = MenuRow::DpadDown;
+    m.choices[PresetSlot::DpadDown as usize] = PresetSlot::BUTTON_CUSTOM_OFFSET;
+    m.catalog_mut().mode = Mode::Name {
+        text: b"Name".to_vec(),
+        cursor: 0,
+        picker: NamePicker::Alphabet,
+    };
+    m.input(0, &p);
+    let recipes = m.recipe_revision;
+    for expected in ["predefined term", "letter"] {
+        let before = m.content_revision;
+        run_rename_picker_action(&mut m, &p);
+        assert_ne!(m.content_revision, before);
+        assert_eq!(m.recipe_revision, recipes);
+        assert!(m.recipe_panel(&p).into_lines().join(" ").contains(expected));
+        let after = m.content_revision;
+        m.input(MAPPER_L, &p);
+        m.input(0, &p);
+        assert_eq!(m.content_revision, after);
+    }
+}
+
+fn accepted(c: &mut Catalog) -> String {
+    match c.input(Y, Y, "") {
+        Event::Rename(n) => n,
+        _ => panic!("expected a valid name"),
+    }
+}
+#[test]
+fn accepting_a_unicode_name_preserves_it_and_cursor_edits_whole_characters() {
+    let name = "Shield → Up-B / café";
+    assert_eq!(accepted(&mut rename(name)), name);
+    let mut c = rename("A→é");
+    c.input(DPAD_RIGHT, DPAD_RIGHT, "");
+    assert!(c.lines()[1].contains("[→]"));
+    c.input(A, A, "");
+    assert_eq!(accepted(&mut c), "Aé");
+    let mut c = rename("é");
+    c.input(A, A, "");
+    assert_eq!(accepted(&mut c), "é");
+}
+#[test]
+fn rename_inserts_at_cursor_obeys_byte_limit_and_ignores_held_direction_on_confirm() {
+    let mut c = rename("AB");
+    c.input(MAPPER_X, MAPPER_X, "");
+    assert!(c.lines()[1].contains("A[ ]B"));
+    c.input(DPAD_DOWN, DPAD_DOWN, "");
+    let expected = match &c.mode {
+        Mode::Name { text, .. } => String::from_utf8(text.clone()).unwrap(),
+        _ => panic!(),
+    };
+    let Event::Rename(actual) = c.input(Y | DPAD_DOWN, Y, "") else {
+        panic!()
+    };
+    assert_eq!(actual, expected);
+    let name = "é".repeat(32);
+    let mut c = rename(&name);
+    c.input(MAPPER_X, MAPPER_X, "");
+    assert_eq!(accepted(&mut c), name);
+    let mut c = rename(&"é".repeat(33));
+    assert_eq!(accepted(&mut c), name);
+}
+#[test]
+fn predefined_term_picker_replaces_the_name_and_cycles() {
+    let mut c = rename("Custom");
+    c.input(MAPPER_ZL, MAPPER_ZL, "");
+    assert!(c.lines()[2].contains("predefined term"));
+    c.input(DPAD_DOWN, DPAD_DOWN, "");
+    assert_eq!(accepted(&mut c), NAME_TERMS[0]);
+
+    let mut c = rename(NAME_TERMS[0]);
+    c.input(MAPPER_ZL, MAPPER_ZL, "");
+    c.input(DPAD_UP, DPAD_UP, "");
+    assert_eq!(accepted(&mut c), *NAME_TERMS.last().unwrap());
 }

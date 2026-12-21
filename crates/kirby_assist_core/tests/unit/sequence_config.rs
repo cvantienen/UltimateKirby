@@ -39,7 +39,6 @@ fn retired_recipe_tilt_metadata_is_rejected() {
     }
 }
 
-/// Regression test for `direction_spellings_are_unique_and_the_canonical_one_round_trips`.
 #[test]
 fn direction_spellings_are_unique_and_the_canonical_one_round_trips() {
     for (index, direction) in Direction::ALL.iter().enumerate() {
@@ -59,7 +58,6 @@ fn direction_spellings_are_unique_and_the_canonical_one_round_trips() {
     assert_eq!(Direction::from_token("sideways"), None);
 }
 
-/// Regression test for `only_saved_ledge_geometry_directions_need_a_ledge`.
 #[test]
 fn only_saved_ledge_geometry_directions_need_a_ledge() {
     for direction in Direction::ALL {
@@ -183,7 +181,6 @@ fn unsupported_builtin_assignments_fail_but_short_hop_actions_remain_valid() {
     );
 }
 
-/// Regression test for `file_facing_inputs_and_special_strength_are_explicit_and_bounded`.
 #[test]
 fn file_facing_inputs_and_special_strength_are_explicit_and_bounded() {
     let s = parse("facing_input:A:1:-0.5:1, side_special:2:0.5");
@@ -193,7 +190,6 @@ fn file_facing_inputs_and_special_strength_are_explicit_and_bounded() {
     assert!(Catalog::parse("[kirby.neutral.bad]\nstart_delay=0\nactions=up_special:1:2").is_err());
 }
 
-/// Regression test for `timeline_accepts_ordered_multi_move_air_specials_and_explicit_durations`.
 #[test]
 fn timeline_accepts_ordered_multi_move_air_specials_and_explicit_durations() {
     let sequence = parse("Short Hop, wait:2, Up B:3, wait:6, Down Special, release, grab");
@@ -203,7 +199,6 @@ fn timeline_accepts_ordered_multi_move_air_specials_and_explicit_durations() {
     assert_eq!(sequence.actions()[2], input(MAPPER_B, [0.0, 1.0], 3, true));
     assert_eq!(sequence.actions()[4], input(MAPPER_B, [0.0, -1.0], 1, true));
 }
-/// Regression test for `timeline_raw_inputs_preserve_signed_axes_and_button_chords`.
 #[test]
 fn timeline_raw_inputs_preserve_signed_axes_and_button_chords() {
     let sequence = parse("input:A+X:-1:0.5:3, cstick:0:-1:1, hold:shield:8, press:B, stick:1:0:4");
@@ -220,7 +215,6 @@ fn timeline_raw_inputs_preserve_signed_axes_and_button_chords() {
     );
     assert_eq!(sequence.actions()[2], input(MAPPER_ZR, [0.0; 2], 8, false));
 }
-/// Regression test for `timeline_universal_actions_validate_for_every_configured_fighter_without_hitbox_data`.
 #[test]
 fn timeline_universal_actions_validate_for_every_configured_fighter_without_hitbox_data() {
     let profiles = FighterProfiles::default();
@@ -239,7 +233,6 @@ fn timeline_universal_actions_validate_for_every_configured_fighter_without_hitb
     }
     assert!(checked > 70);
 }
-/// Regression test for `timeline_numeric_keys_are_order_independent_and_duplicates_invalid`.
 #[test]
 fn timeline_numeric_keys_are_order_independent_and_duplicates_invalid() {
     let catalog = Catalog::parse("[kirby.roll.custom]\nstart_delay = 7\ntimeout = 200\nspatial_timeout = 15\nactions = dash_attack:3:2\nname = My attack").unwrap();
@@ -258,7 +251,6 @@ fn timeline_numeric_keys_are_order_independent_and_duplicates_invalid() {
         Catalog::parse("[kirby.roll.custom]\nstart_delay=1\nstart_delay=2\nactions=jab").is_err()
     );
 }
-/// Regression test for `timeline_file_menus_require_explicit_delays_and_have_no_code_fallback`.
 #[test]
 fn timeline_file_menus_require_explicit_delays_and_have_no_code_fallback() {
     assert!(Catalog::parse("[kirby.neutral.custom]\nactions=jab")
@@ -272,7 +264,6 @@ fn timeline_file_menus_require_explicit_delays_and_have_no_code_fallback() {
         .contains("multiple defaults"));
 }
 
-/// Regression test for `timeline_bounds_unknown_names_and_nonfinite_axes_are_rejected`.
 #[test]
 fn timeline_bounds_unknown_names_and_nonfinite_axes_are_rejected() {
     for actions in [
@@ -462,4 +453,76 @@ fn shipped_fighter_reactions_have_known_startup() {
     assert_eq!(fighters.len(), profiles.all_profiles().count());
     missing.sort();
     assert!(missing.is_empty(), "unknown automatic startup {missing:?}");
+}
+
+#[test]
+fn markers_validate_and_save_roundtrip() {
+    let source="[yoshi.neutral.test]\nstart_delay=0\nactions=if_facing_ledge, drift:saved_ledge:0.25:4, end_facing, if_back_to_ledge, walk:away_from_ledge:4:0.3, end_facing";
+    let c = Catalog::parse(source).unwrap();
+    let s = c.entries()[0].sequence;
+    let saved = persist::update(source, 5, PresetSlot::Neutral, "test", s, false).unwrap();
+    assert_eq!(Catalog::parse(&saved).unwrap().entries()[0].sequence, s);
+    for actions in [
+        "end_facing",
+        "if_facing_ledge, a",
+        "if_facing_ledge, if_back_to_ledge, a, end_facing, end_facing",
+    ] {
+        assert!(Catalog::parse(&format!(
+            "[yoshi.neutral.test]\nstart_delay=0\nactions={actions}"
+        ))
+        .is_err());
+    }
+}
+
+#[test]
+fn named_templates_are_inert_bounded_and_survive_organizing_and_saving() {
+    let source="[universal.settings]\nenabled=true\n[template.shield]\nname=Quick shield\nstart_delay=0\nactions=input:zr:0:0:4\n[kirby.neutral.test]\nstart_delay=0\nactions=jab:2\n";
+    let c = Catalog::parse(source).unwrap();
+    assert_eq!(c.len(), 1);
+    assert_eq!(c.templates.len(), 1);
+    assert_eq!(c.templates[0].id, "shield");
+    assert_eq!(c.templates[0].name, "Quick shield");
+    let organized = layout::organize(source).unwrap();
+    let again = Catalog::parse(&organized).unwrap();
+    assert_eq!(again.templates, c.templates);
+    let updated = persist::update(
+        source,
+        6,
+        PresetSlot::Neutral,
+        "test",
+        c.entries()[0].sequence,
+        false,
+    )
+    .unwrap();
+    assert_eq!(Catalog::parse(&updated).unwrap().templates, c.templates);
+    c.validate(&FighterProfiles::default()).unwrap();
+}
+#[test]
+fn templates_cannot_activate_modes_reactions_or_defaults_and_reject_duplicate_ids() {
+    for value in [
+        "default=true",
+        "while_held=true",
+        "reaction=auto_roll:30:12",
+        "mode=auto_tech",
+        "builtin=normal",
+    ] {
+        assert!(
+            Catalog::parse(&format!(
+                "[template.bad]\nstart_delay=0\nactions=jab\n{value}\n"
+            ))
+            .is_err(),
+            "{value}"
+        );
+    }
+    assert!(Catalog::parse(
+        "[template.a]\nstart_delay=0\nactions=jab\n[template.a]\nstart_delay=0\nactions=grab\n"
+    )
+    .is_err());
+    assert!(Catalog::parse("[template.a.b]\nstart_delay=0\nactions=jab\n").is_err());
+    let text = (0..=MAX_TEMPLATES)
+        .map(|i| format!("[template.test_{i}]\nstart_delay=0\nactions=jab\n"))
+        .collect::<String>();
+    assert!(Catalog::parse(&text)
+        .unwrap_err()
+        .contains("generic templates"));
 }

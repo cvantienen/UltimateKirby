@@ -93,11 +93,7 @@ fn rename_seed(name: &str) -> Vec<u8> {
 
 impl Catalog {
     pub fn open_rename(&mut self, name: &str) {
-        self.mode = Mode::Name {
-            text: rename_seed(name),
-            cursor: 0,
-            picker: NamePicker::Alphabet,
-        };
+        self.mode = Mode::Name { text: rename_seed(name), cursor: 0, picker: NamePicker::Alphabet };
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -122,8 +118,7 @@ impl Catalog {
         let repeat = self.rename_hold.repeat(if renaming { pad } else { 0 }, false);
         if pressed & (A | B | X | Y | DPAD_SIDES | DPAD_UP | DPAD_DOWN) != 0
             || repeat
-            || matches!(self.mode, Mode::Name { .. })
-                && pressed & crate::shared::native_input::MAPPER_ZL != 0
+            || matches!(self.mode, Mode::Name { .. }) && pressed & crate::shared::native_input::MAPPER_ZL != 0
         {
             self.revision = self.revision.wrapping_add(1);
         }
@@ -168,11 +163,7 @@ impl Catalog {
                     }
                 }
             }
-            Mode::Name {
-                text,
-                cursor,
-                picker,
-            } => {
+            Mode::Name { text, cursor, picker } => {
                 // Confirm/erase/insert must not also apply a held direction.
                 if pressed & Y != 0 {
                     let value = String::from_utf8_lossy(text).trim().to_owned();
@@ -198,10 +189,7 @@ impl Catalog {
                         NamePicker::Alphabet => NamePicker::Terms,
                         NamePicker::Terms => NamePicker::Alphabet,
                     };
-                } else if pressed & X == 0
-                    && pad.count_ones() == 1
-                    && (pressed & pad != 0 || repeat)
-                {
+                } else if pressed & X == 0 && pad.count_ones() == 1 && (pressed & pad != 0 || repeat) {
                     if pad == DPAD_RIGHT {
                         *cursor = next_character(text, *cursor) % text.len();
                     } else if pad & DPAD_SIDES != 0 {
@@ -218,10 +206,7 @@ impl Catalog {
                         text.extend_from_slice(NAME_TERMS[index].as_bytes());
                         *cursor = 0;
                     } else if pad != 0 {
-                        let i = ALPHABET
-                            .iter()
-                            .position(|b| *b == text[*cursor])
-                            .unwrap_or(0);
+                        let i = ALPHABET.iter().position(|b| *b == text[*cursor]).unwrap_or(0);
                         let value = ALPHABET[if pad == DPAD_DOWN {
                             (i + 1) % ALPHABET.len()
                         } else {
@@ -247,10 +232,7 @@ impl Catalog {
     }
 
     pub(super) fn panel(&self) -> RecipePanel {
-        let mut panel = RecipePanel {
-            source_owned: true,
-            ..Default::default()
-        };
+        let mut panel = RecipePanel { source_owned: true, ..Default::default() };
         match &self.mode {
             Mode::Closed => {}
             Mode::Actions(selected) => {
@@ -334,11 +316,3 @@ const NAME_TERMS: &[&str] = &[
 #[cfg(test)]
 #[path = "../../tests/unit/settings_menu_catalog.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_catalog_startup_default.rs"]
-mod startup_default_tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_catalog_rename_regressions.rs"]
-mod rename_regressions;

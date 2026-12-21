@@ -18,8 +18,7 @@ unsafe fn push_style_spacing(slot: i32, x: f32, y: f32) {
 }
 
 unsafe fn begin_child(label: &CStr, size: ImVec2_c, no_saved_settings: bool) -> bool {
-    let mut flags =
-        ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground;
+    let mut flags = ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground;
     if no_saved_settings {
         flags |= ImGuiWindowFlags_NoSavedSettings;
     }
@@ -48,17 +47,11 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
     let draw = igGetWindowDrawList();
     let packed = igGetColorU32_Vec4(tint);
     let bar = |x: f32, y: f32, w: f32, h: f32| {
-        let a = ImVec2_c {
-            x: p.x + x * size,
-            y: p.y + y * size,
-        };
+        let a = ImVec2_c { x: p.x + x * size, y: p.y + y * size };
         ImDrawList_AddRectFilled(
             draw,
             a,
-            ImVec2_c {
-                x: a.x + (w * size).max(stroke),
-                y: a.y + (h * size).max(stroke),
-            },
+            ImVec2_c { x: a.x + (w * size).max(stroke), y: a.y + (h * size).max(stroke) },
             packed,
             stroke * 0.5,
             0 as _,
@@ -67,19 +60,14 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
     let dot = |x: f32, y: f32, radius: f32| {
         ImDrawList_AddCircleFilled(
             draw,
-            ImVec2_c {
-                x: p.x + x * size,
-                y: p.y + y * size,
-            },
+            ImVec2_c { x: p.x + x * size, y: p.y + y * size },
             radius * size,
             packed,
             16,
         );
     };
     let line = |x1: f32, y1: f32, x2: f32, y2: f32| {
-        let steps = (((x2 - x1).hypot(y2 - y1) * size / stroke) * 2.0)
-            .ceil()
-            .max(1.0) as usize;
+        let steps = (((x2 - x1).hypot(y2 - y1) * size / stroke) * 2.0).ceil().max(1.0) as usize;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;
             dot(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, stroke / size * 0.5);
@@ -98,14 +86,8 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
             let cutout = igGetColorU32_Vec4(palette::surface(1.0));
             ImDrawList_AddRectFilled(
                 draw,
-                ImVec2_c {
-                    x: p.x + size * 0.13,
-                    y: p.y + size * 0.33,
-                },
-                ImVec2_c {
-                    x: p.x + size * 0.87,
-                    y: p.y + size * 0.67,
-                },
+                ImVec2_c { x: p.x + size * 0.13, y: p.y + size * 0.33 },
+                ImVec2_c { x: p.x + size * 0.87, y: p.y + size * 0.67 },
                 cutout,
                 stroke,
                 0 as _,
@@ -177,13 +159,9 @@ fn action_icon(label: &CStr) -> MenuIcon {
     let text = label.to_bytes();
     if text.windows(4).any(|part| part == b"Save") {
         MenuIcon::Save
-    } else if text.windows(4).any(|part| part == b"Back")
-        || text.windows(6).any(|part| part == b"Return")
-    {
+    } else if text.windows(4).any(|part| part == b"Back") || text.windows(6).any(|part| part == b"Return") {
         MenuIcon::Back
-    } else if text.windows(4).any(|part| part == b"Test")
-        || text.windows(6).any(|part| part == b"Record")
-    {
+    } else if text.windows(4).any(|part| part == b"Test") || text.windows(6).any(|part| part == b"Record") {
         MenuIcon::Play
     } else if text.windows(7).any(|part| part == b"Restore") {
         MenuIcon::Reset
@@ -277,10 +255,7 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igPushStyleColor_Vec4(slot as _, value);
     }
     igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize as _, 1.0 * scale);
-    igPushStyleVar_Float(
-        ImGuiStyleVar_WindowRounding as _,
-        view.appearance.rounding as f32 * scale,
-    );
+    igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, view.appearance.rounding as f32 * scale);
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 6.0 * scale, 5.0 * scale);
     push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 2.0 * scale);
     igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 3.0 * scale);
@@ -289,23 +264,11 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
     position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
     igSetNextWindowPos(
-        ImVec2_c {
-            x: position[0],
-            y: position[1],
-        },
+        ImVec2_c { x: position[0], y: position[1] },
         ImGuiCond_Always as _,
-        ImVec2_c {
-            x: pivot[0],
-            y: pivot[1],
-        },
+        ImVec2_c { x: pivot[0], y: pivot[1] },
     );
-    igSetNextWindowSize(
-        ImVec2_c {
-            x: width,
-            y: height,
-        },
-        ImGuiCond_Always as _,
-    );
+    igSetNextWindowSize(ImVec2_c { x: width, y: height }, ImGuiCond_Always as _);
     if igBegin(
         c"##saved_options".as_ptr(),
         std::ptr::null_mut(),
@@ -493,11 +456,8 @@ unsafe fn draw_page(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
                         let rows: f32 = view.values
                             .iter()
                             .map(|value| {
-                                value_row_height(
-                                    value,
-                                    (available.x - 8.0 * scale).max(1.0),
-                                    scale,
-                                ) + 2.0 * scale
+                                value_row_height(value, (available.x - 8.0 * scale).max(1.0), scale)
+                                    + 2.0 * scale
                             })
                             .sum();
                         rows.max(line).min(available.y * 0.35)
@@ -532,11 +492,7 @@ unsafe fn draw_timing_preview(view: &Snapshot, scale: f32) {
     let width = igGetContentRegionAvail().x.max(1.0);
     let height = 5.0 * scale;
     // Variable checks and zero-frame actions need a visible marker, not a fake duration.
-    let total: f32 = view
-        .timing
-        .iter()
-        .map(|(frames, _)| (*frames).max(1) as f32)
-        .sum();
+    let total: f32 = view.timing.iter().map(|(frames, _)| (*frames).max(1) as f32).sum();
     let mut offset = 0.0;
     for (index, (frames, variable)) in view.timing.iter().enumerate() {
         let segment = (*frames).max(1) as f32 / total * width;
@@ -549,24 +505,15 @@ unsafe fn draw_timing_preview(view: &Snapshot, scale: f32) {
         };
         ImDrawList_AddRectFilled(
             igGetWindowDrawList(),
-            ImVec2_c {
-                x: p.x + offset,
-                y: p.y,
-            },
-            ImVec2_c {
-                x: p.x + offset + segment - scale.min(segment * 0.15),
-                y: p.y + height,
-            },
+            ImVec2_c { x: p.x + offset, y: p.y },
+            ImVec2_c { x: p.x + offset + segment - scale.min(segment * 0.15), y: p.y + height },
             igGetColorU32_Vec4(tint),
             1.0 * scale,
             0 as _,
         );
         offset += segment;
     }
-    igDummy(ImVec2_c {
-        x: width,
-        y: height + 3.0 * scale,
-    });
+    igDummy(ImVec2_c { x: width, y: height + 3.0 * scale });
 }
 
 unsafe fn keep_focus_visible(start: f32) {
@@ -593,18 +540,8 @@ unsafe fn draw_detail(detail: &view::Detail) {
             0.0,
         );
     if table {
-        igTableSetupColumn(
-            c"Label".as_ptr(),
-            ImGuiTableColumnFlags_WidthStretch as _,
-            2.0,
-            0,
-        );
-        igTableSetupColumn(
-            c"Value".as_ptr(),
-            ImGuiTableColumnFlags_WidthStretch as _,
-            3.0,
-            0,
-        );
+        igTableSetupColumn(c"Label".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 2.0, 0);
+        igTableSetupColumn(c"Value".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 3.0, 0);
         igTableNextColumn();
         section(detail.label.as_ref().unwrap(), palette::muted());
         igTableNextColumn();
@@ -616,14 +553,7 @@ unsafe fn draw_detail(detail: &view::Detail) {
         let width = igGetContentRegionAvail().x;
         let label_width = measure_text(label, f32::MAX).x;
         let value_width = measure_text(&detail.value, f32::MAX).x;
-        section(
-            label,
-            if detail.control {
-                palette::action()
-            } else {
-                palette::muted()
-            },
-        );
+        section(label, if detail.control { palette::action() } else { palette::muted() });
         if label_width + value_width + 6.0 <= width {
             igSameLine(0.0, 6.0);
         }
@@ -695,10 +625,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
     let visible = !browsing
         || begin_child(
             c"##menu_values",
-            ImVec2_c {
-                x: 0.0,
-                y: (igGetContentRegionAvail().y - 4.0 * scale).max(1.0),
-            },
+            ImVec2_c { x: 0.0, y: (igGetContentRegionAvail().y - 4.0 * scale).max(1.0) },
             true,
         );
     if visible {
@@ -756,10 +683,8 @@ unsafe fn widget_inset(view: &Snapshot, index: usize, scale: f32) -> f32 {
 
 unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
     match view.body_widgets.get(index) {
-        Some(view::PanelWidget::Action { label }) =>
-            return style::button_height(label, width, scale),
-        Some(view::PanelWidget::Toggle { label, .. }) =>
-            return style::toggle_height(label, width),
+        Some(view::PanelWidget::Action { label }) => return style::button_height(label, width, scale),
+        Some(view::PanelWidget::Toggle { label, .. }) => return style::toggle_height(label, width),
         _ => {}
     }
     let line = &view.body[index];
@@ -805,11 +730,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
             igPushID_Int(index as i32);
             igPushStyleColor_Vec4(
                 ImGuiCol_Text as _,
-                if focused {
-                    palette::action()
-                } else {
-                    palette::text()
-                },
+                if focused { palette::action() } else { palette::text() },
             );
             let widget = view.body_widgets.get(index);
             let inset = widget_inset(view, index, scale);
@@ -824,8 +745,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
             }
             match widget {
                 Some(
-                    view::PanelWidget::Choice { label, value }
-                    | view::PanelWidget::Field { label, value },
+                    view::PanelWidget::Choice { label, value } | view::PanelWidget::Field { label, value },
                 ) => {
                     style::choice(label, value, None, false, focused, scale, palette::action());
                 }
@@ -872,10 +792,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
 /// Draws and expires a pending master-switch toast within the current display.
 pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
     igSetNextWindowPos(
-        ImVec2_c {
-            x: display.x - 8.0 * scale,
-            y: display.y - 6.0 * scale,
-        },
+        ImVec2_c { x: display.x - 8.0 * scale, y: display.y - 6.0 * scale },
         ImGuiCond_Always as _,
         ImVec2_c { x: 1.0, y: 1.0 },
     );
@@ -883,24 +800,9 @@ pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec
     igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 8.0 * scale);
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 12.0 * scale, 8.0 * scale);
     igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(1.0));
-    igPushStyleColor_Vec4(
-        ImGuiCol_Text as _,
-        if enabled {
-            palette::success()
-        } else {
-            palette::muted()
-        },
-    );
-    if igBegin(
-        c"##kirby_assist_master".as_ptr(),
-        std::ptr::null_mut(),
-        OVERLAY_FLAGS,
-    ) {
-        card_text(if enabled {
-            c"Kirby Assist ON"
-        } else {
-            c"Kirby Assist OFF"
-        });
+    igPushStyleColor_Vec4(ImGuiCol_Text as _, if enabled { palette::success() } else { palette::muted() });
+    if igBegin(c"##kirby_assist_master".as_ptr(), std::ptr::null_mut(), OVERLAY_FLAGS) {
+        card_text(if enabled { c"Kirby Assist ON" } else { c"Kirby Assist OFF" });
     }
     igEnd();
     igPopStyleColor(2);

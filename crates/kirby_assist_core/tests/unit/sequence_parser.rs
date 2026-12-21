@@ -5,7 +5,6 @@ fn parse(text: &str) -> Result<Vec<Action>, String> {
     parse_actions(text, 1).map(|sequence| sequence.actions().to_vec())
 }
 
-/// Regression test for `shortcuts_expand_to_the_documented_inputs`.
 #[test]
 fn shortcuts_expand_to_the_documented_inputs() {
     let facing = |buttons, stick, frames| input(buttons, stick, frames, true);
@@ -51,7 +50,6 @@ fn shortcuts_expand_to_the_documented_inputs() {
     }
 }
 
-/// Regression test for `rejected_tokens_report_the_original_wording`.
 #[test]
 fn rejected_tokens_report_the_original_wording() {
     for (text, error) in [
@@ -159,7 +157,6 @@ fn shortcut_prefixes_and_button_arguments_cannot_be_silently_ignored() {
     );
 }
 
-/// Regression test for `the_action_budget_is_checked_after_each_expansion`.
 #[test]
 fn the_action_budget_is_checked_after_each_expansion() {
     let full = "wait:1,".repeat(MAX_ACTIONS - 1);

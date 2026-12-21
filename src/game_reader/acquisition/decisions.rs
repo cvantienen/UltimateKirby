@@ -1,9 +1,8 @@
 //! Snapshot-only evaluation for the acquisition transaction. Capture completes
 //! before this module runs; it consumes copied facts, never native accessors.
 use super::{
-    AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts,
-    LedgeFacts, NativeObservationBasics, NativeTechFacts,
-    ObservationPolicySnapshot, ObservationPublication, TechObservation,
+    AutomaticFlags, CapturedFacts, DamageFacts, DerivedTechFacts, LedgeFacts, NativeObservationBasics,
+    NativeTechFacts, ObservationPolicySnapshot, ObservationPublication, TechObservation,
 };
 use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
@@ -28,10 +27,7 @@ pub(super) struct EvaluationContext<'a> {
     pub(super) tech_obs: TechObservation,
     pub(super) known_statuses: [Option<(u32, i32)>; 16],
     pub(super) grab_clock_opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-    pub(super) guard_clock: Option<(
-        u32,
-        kirby_assist_core::policies::autopilot_guard::GuardClock,
-    )>,
+    pub(super) guard_clock: Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)>,
 }
 
 #[derive(Clone, Copy)]
@@ -68,14 +64,7 @@ pub(super) fn evaluate(
     {
         return;
     }
-    publish_observation(
-        state,
-        &snapshot.context,
-        &snapshot.facts,
-        publication,
-        observation_sequence,
-        now,
-    );
+    publish_observation(state, &snapshot.context, &snapshot.facts, publication, observation_sequence, now);
 }
 
 pub(super) fn sample_spacing(state: &mut State, context_snapshot: &EvaluationContext, observations: &CapturedFacts, tick: i64) {
@@ -98,28 +87,22 @@ pub(super) fn sample_counter(state: &mut State, context_snapshot: &EvaluationCon
         return;
     }
     for pose in observations.counter_attacker_poses.into_iter().flatten() {
-        state
-            .combat
-            .counter
-            .policy_mut()
-            .observe_attacker_pose(pose);
+        state.combat.counter.policy_mut().observe_attacker_pose(pose);
     }
     let allowed = context_snapshot.policy.counter_held
         && context_snapshot.allows_response(state, Owner::Counter);
     if let Some((config, context, threat)) = observations.counter_observation {
         state.combat.counter.evaluate(|counter| {
             let output = counter.sample(allowed, Some(config), context, threat);
-            let aim = observations
-                .counter_aim_direction
-                .map_or(ControllerOutput::NONE, |direction| {
-                    kirby_assist_core::fighters::lucina::aim_confirmed(
-                        context_snapshot.fighter_kind,
-                        context.animation.status,
-                        context.animation.kind,
-                        counter.confirmed_target().is_some(),
-                        direction,
-                    )
-                });
+            let aim = observations.counter_aim_direction.map_or(ControllerOutput::NONE, |direction| {
+                kirby_assist_core::fighters::lucina::aim_confirmed(
+                    context_snapshot.fighter_kind,
+                    context.animation.status,
+                    context.animation.kind,
+                    counter.confirmed_target().is_some(),
+                    direction,
+                )
+            });
             if allowed && aim.owned != 0 {
                 aim
             } else {
@@ -167,20 +150,16 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
     let auto_tech_enabled = tech_observation.configured.auto_tech_enabled;
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
-    let policy_tick = state
-        .delivery
-        .animation_clock
-        .get_or_insert_with(AnimationClock::default)
-        .observe(
-            AnimationSample {
-                object: object_id,
-                status: assessment.status,
-                kind: pose.motion_kind,
-                frame: pose.motion_frame,
-                auxiliary: if clatter { clatter_remaining } else { 0.0 },
-            },
-            stopped,
-        );
+    let policy_tick = state.delivery.animation_clock.get_or_insert_with(AnimationClock::default).observe(
+        AnimationSample {
+            object: object_id,
+            status: assessment.status,
+            kind: pose.motion_kind,
+            frame: pose.motion_frame,
+            auxiliary: if clatter { clatter_remaining } else { 0.0 },
+        },
+        stopped,
+    );
     state.delivery.policy_tick = policy_tick;
     if policy_tick.is_none() {
         if let Some(policy) = state.delivery.policy.as_mut() {
@@ -193,28 +172,18 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
             policy.reset();
         }
     } else if let Some(policy_tick) = policy_tick {
-        state
-            .delivery
-            .policy
-            .get_or_insert_with(RawAutoControls::default)
-            .update(
-                kirby_assist_core::live_input::LiveSettings {
-                    auto_mash,
-                    ..config.controls
-                },
-                policy_tick,
-                object_id,
-                clatter,
-            )
+        state.delivery.policy.get_or_insert_with(RawAutoControls::default).update(
+            kirby_assist_core::live_input::LiveSettings { auto_mash, ..config.controls },
+            policy_tick,
+            object_id,
+            clatter,
+        )
     }
     state.survival.floor_history = context_snapshot.policy.floor_history;
     let guard_held = state.delivery.last_mapped_guard;
     let prepare_guard = !clatter && tech;
-    state.survival.tech_output = state
-        .survival
-        .tech_input
-        .get_or_insert_with(TechInput::default)
-        .sample_with_native_delivery(
+    state.survival.tech_output =
+        state.survival.tech_input.get_or_insert_with(TechInput::default).sample_with_native_delivery(
             config.controls.enabled && auto_tech_enabled,
             config.controls.takeover,
             config.controls.tech_cooldown,
@@ -226,12 +195,11 @@ pub(super) fn sample_tech_and_mash(state: &mut State, context_snapshot: &Evaluat
                 rate: pose.motion_rate,
                 stopped,
                 remaining_stop: assessment.remaining_stop,
-                contact_in: if prepare_guard {
-                    assessment.contact_in
-                } else {
-                    None
-                },
-                input_delay: context_snapshot.own.configured.sequence_input_delay
+                contact_in: if prepare_guard { assessment.contact_in } else { None },
+                input_delay: context_snapshot
+                    .own
+                    .configured
+                    .sequence_input_delay
                     .max(crate::live::tech::TECH_INPUT_DELAY_FRAMES),
                 previous_guard: guard_held,
                 prepare_guard,
@@ -354,11 +322,7 @@ pub(super) fn publish_observation(
     state.delivery.mash_stick = if policy_tick.is_none() {
         None
     } else {
-        state
-            .delivery
-            .policy
-            .as_ref()
-            .and_then(RawAutoControls::mash_stick)
+        state.delivery.policy.as_ref().and_then(RawAutoControls::mash_stick)
     };
     state.delivery.evaluated_snapshot = Some(publication.snapshot);
     state.delivery.request_seen = Some(now);
@@ -388,12 +352,10 @@ pub(super) fn release_completed_owners(state: &mut State, context_snapshot: &Eva
     if state.survival.oos.policy().target().is_none() {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
-    if state
-        .combat
-        .counter
-        .policy_mut()
-        .finished(context_snapshot.tech_obs.derived.assessment.status, context_snapshot.own.native.motion_frame)
-    {
+    if state.combat.counter.policy_mut().finished(
+        context_snapshot.tech_obs.derived.assessment.status,
+        context_snapshot.own.native.motion_frame,
+    ) {
         state.combat.counter.clear_output();
         state.delivery.action_owner.release(Owner::Counter);
     }
@@ -506,20 +468,13 @@ pub(super) fn sample_trump(
         .as_ref()
         .is_some_and(|menu| menu.ledge_trump_held());
     let trump_allowed = state.delivery.action_owner.allows(Owner::Trump);
-    state.combat.trump_output = state
-        .combat
-        .trump
-        .get_or_insert_with(LedgeTrump::default)
-        .sample(
-            trump_allowed,
-            tick,
-            trump_held,
-            GameplayContext {
-                gameplay: !clatter,
-                ..context
-            },
-            edge,
-        );
+    state.combat.trump_output = state.combat.trump.get_or_insert_with(LedgeTrump::default).sample(
+        trump_allowed,
+        tick,
+        trump_held,
+        GameplayContext { gameplay: !clatter, ..context },
+        edge,
+    );
     if state.combat.trump_output.owned == 0 {
         state.delivery.action_owner.release(Owner::Trump);
     }
@@ -570,11 +525,7 @@ pub(super) fn sample_ledge_response(
     let grounded = assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && (state.combat.turbo_ready
             || matches!(assessment.status, kirby_assist_core::fighters::native_states::status::GUARD_ON..=kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE | kirby_assist_core::fighters::native_states::status::ATTACK_DASH..=kirby_assist_core::fighters::native_states::status::ATTACK_LW4 | kirby_assist_core::fighters::native_states::status::CATCH..=kirby_assist_core::fighters::native_states::status::CATCH_ATTACK));
-    let owned_jump = state
-        .combat
-        .ledge
-        .policy()
-        .is_some_and(|trap| trap.owns_jump_state(assessment.status));
+    let owned_jump = state.combat.ledge.policy().is_some_and(|trap| trap.owns_jump_state(assessment.status));
     let can_control = !stopped && !clatter && (grounded || owned_jump);
     // can_act permits a new grounded action. can_control also covers
     // our ongoing shield/tilt/dash attack/grab, allowing ownership without repeatedly
@@ -628,15 +579,8 @@ pub(super) fn sample_defensive_guard(
     // Committed authored timelines keep their literal controls.
     // Never replace a requested punish input, committed move, capture
     // handback, trump, or a higher-priority mash/tech response.
-    let passive_plan = state
-        .combat
-        .ledge
-        .policy()
-        .is_none_or(|trap| !trap.committed_input_pending());
-    let defense_eligible = state
-        .delivery
-        .action_owner
-        .allows_after_release(Owner::Defense, Owner::Ledge)
+    let passive_plan = state.combat.ledge.policy().is_none_or(|trap| !trap.committed_input_pending());
+    let defense_eligible = state.delivery.action_owner.allows_after_release(Owner::Defense, Owner::Ledge)
         && state
             .presentation
             .settings_menu

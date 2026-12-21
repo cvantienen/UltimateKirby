@@ -1,16 +1,13 @@
 //! Input-policy overrides only. Never writes native fighter parameters.
 //! Stable menu/file fields and their policy conversion share this module.
 //! `Tuning` applies overrides with the shared `DEFAULTS` fallbacks.
+use crate::policies::posture;
+use crate::fighters::fighter_kinds;
 use crate::config::settings::AssistSettings;
 
 /// Whether this fighter should turn down tilt toward the opponent by default.
 fn tilt_turn_down_default(kind: i32) -> bool {
-    matches!(
-        kind,
-        crate::fighters::fighter_kinds::KIRBY
-            | crate::fighters::fighter_kinds::YOSHI
-            | crate::fighters::fighter_kinds::LUCINA
-    )
+    matches!(kind, fighter_kinds::KIRBY | fighter_kinds::YOSHI | fighter_kinds::LUCINA)
 }
 
 // Runtime checks use the same limits as the editor.
@@ -33,16 +30,8 @@ enum Section {
     Spacing,
     Movement,
 }
-pub const SECTIONS: [&str; 8] = [
-    "Grab and dodge",
-    "Body and shield",
-    "Tech",
-    "Reflect",
-    "Counter",
-    "Tilts",
-    "Spacing",
-    "Movement",
-];
+pub const SECTIONS: [&str; 8] =
+    ["Grab and dodge", "Body and shield", "Tech", "Reflect", "Counter", "Tilts", "Spacing", "Movement"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
@@ -71,6 +60,7 @@ struct Field {
 // "policy" defaults come from the corresponding input policy, so editing
 // the base geometry or timing also updates the menu's fallback.
 mod base {
+    use super::posture;
     const SHIELD: crate::policies::autopilot_guard::Envelope =
         crate::policies::autopilot_guard::Envelope::BASE;
     const SPACING: crate::policies::auto_spacing::Config = crate::policies::auto_spacing::Config::BASE;
@@ -90,8 +80,8 @@ mod base {
     pub(super) const TECH_CEILING_ORIGIN: f32 = TECH.ceiling_origin;
     pub(super) const TECH_FLOOR_PADDING: f32 = TECH.floor_padding;
     pub(super) const TECH_CEILING_PADDING: f32 = TECH.ceiling_padding;
-    pub(super) const CROUCH_RANGE: f32 = crate::policies::posture::AUTO_CROUCH_RANGE;
-    pub(super) const CROUCH_HEIGHT: f32 = crate::policies::posture::AUTO_CROUCH_HEIGHT;
+    pub(super) const CROUCH_RANGE: f32 = posture::AUTO_CROUCH_RANGE;
+    pub(super) const CROUCH_HEIGHT: f32 = posture::AUTO_CROUCH_HEIGHT;
     pub(super) const AUTO_SPACING_ENGAGEMENT_RANGE: f32 = SPACING.engagement_range;
     pub(super) const AUTO_SPACING_ENGAGEMENT_HEIGHT: f32 = SPACING.engagement_height;
 }
@@ -178,15 +168,11 @@ impl Tuning {
 
     /// Whether this tuning row is displayed and parsed as a frame count.
     pub fn frames(i: usize) -> bool {
-        FIELDS
-            .get(i)
-            .is_some_and(|field| field.format == Format::Frames)
+        FIELDS.get(i).is_some_and(|field| field.format == Format::Frames)
     }
 
     pub fn section(i: usize) -> usize {
-        FIELDS
-            .get(i)
-            .map_or(Section::Movement, |field| field.section) as usize
+        FIELDS.get(i).map_or(Section::Movement, |field| field.section) as usize
     }
 
     pub fn visible(kind: i32, i: usize) -> bool {
@@ -205,29 +191,23 @@ impl Tuning {
     pub(crate) fn editable_number(&self, kind: i32, i: usize, reflect_available: bool) -> bool {
         Self::visible(kind, i)
             && !Self::is_bool(i)
-            && (FIELDS[i].scope != Scope::Reflect
-                || reflect_available && self.0[REFLECT_DEFAULT].is_some())
+            && (FIELDS[i].scope != Scope::Reflect || reflect_available && self.0[REFLECT_DEFAULT].is_some())
     }
 
     pub fn is_bool(i: usize) -> bool {
-        FIELDS
-            .get(i)
-            .is_some_and(|field| field.format == Format::Switch)
+        FIELDS.get(i).is_some_and(|field| field.format == Format::Switch)
     }
 
     /// Resolves which physical C-stick tilts should face the opponent.
-    pub fn tilt_turn(self, kind: i32) -> crate::policies::posture::TiltSettings {
-        self.tilt_turn_with_defaults(crate::policies::posture::TiltSettings {
+    pub fn tilt_turn(self, kind: i32) -> posture::TiltSettings {
+        self.tilt_turn_with_defaults(posture::TiltSettings {
             down: tilt_turn_down_default(kind),
             ..Default::default()
         })
     }
     /// Applies the fighter's saved directions over the supplied defaults.
-    pub fn tilt_turn_with_defaults(
-        self,
-        defaults: crate::policies::posture::TiltSettings,
-    ) -> crate::policies::posture::TiltSettings {
-        crate::policies::posture::TiltSettings {
+    pub fn tilt_turn_with_defaults(self, defaults: posture::TiltSettings) -> posture::TiltSettings {
+        posture::TiltSettings {
             down: self.value(TILT_TURN_DOWN, f32::from(defaults.down)) == 1.0,
             forward: self.value(TILT_TURN_FORWARD, f32::from(defaults.forward)) == 1.0,
             up: self.value(TILT_TURN_UP, f32::from(defaults.up)) == 1.0,
@@ -246,11 +226,7 @@ impl Tuning {
         }
     }
     /// Convert fighter-local attack coverage once for ranking and selection.
-    pub fn live_spacing(
-        &self,
-        kind: i32,
-        scale: f32,
-    ) -> Option<crate::policies::auto_spacing::Config> {
+    pub fn live_spacing(&self, kind: i32, scale: f32) -> Option<crate::policies::auto_spacing::Config> {
         if !(0.01..=10.).contains(&scale) {
             return None;
         }
@@ -305,12 +281,9 @@ impl Tuning {
         let base = if standing.is_finite() && standing > 0. {
             standing
         } else {
-            crate::fighters::fighter_data::ordinary_grab(
-                kind,
-                crate::fighters::native_states::CATCH,
-            )
-            .and_then(|grab| grab.reach)
-            .unwrap_or(0.)
+            crate::fighters::fighter_data::ordinary_grab(kind, crate::fighters::native_states::CATCH)
+                .and_then(|grab| grab.reach)
+                .unwrap_or(0.)
         };
         base * scale
     }
@@ -338,11 +311,7 @@ impl Tuning {
         crate::shared::survival::tech_prediction::Body {
             half_width: self.get(TECH_HALF_WIDTH),
             floor_origin: self.get(TECH_FLOOR_ORIGIN),
-            wall: [
-                self.get(TECH_WALL_LOW),
-                self.get(TECH_WALL_MID),
-                self.get(TECH_WALL_HIGH),
-            ],
+            wall: [self.get(TECH_WALL_LOW), self.get(TECH_WALL_MID), self.get(TECH_WALL_HIGH)],
             ceiling_origin: self.get(TECH_CEILING_ORIGIN),
             floor_padding: self.get(TECH_FLOOR_PADDING),
             ceiling_padding: self.get(TECH_CEILING_PADDING),
@@ -350,9 +319,7 @@ impl Tuning {
     }
     /// A zero dimension is a legacy reset value, never a usable probe.
     pub fn body_dimension(i: usize) -> bool {
-        FIELDS
-            .get(i)
-            .is_some_and(|field| field.format == Format::Body)
+        FIELDS.get(i).is_some_and(|field| field.format == Format::Body)
     }
 
     /// Inclusive file limits and menu increment.
@@ -369,8 +336,7 @@ impl Tuning {
         if Self::is_bool(i) && value != 0. && value != 1. {
             return Err(format!("{key}: expected a boolean setting"));
         }
-        if !(lo..=hi).contains(&value) || FIELDS[i].format == Format::Choice && value.fract() != 0.
-        {
+        if !(lo..=hi).contains(&value) || FIELDS[i].format == Format::Choice && value.fract() != 0. {
             return Err(format!("{key}: must be {lo}..{hi}"));
         }
         // A zero body dimension in older files restores the default.
@@ -400,8 +366,7 @@ impl Tuning {
                 _ => return Err(format!("{key}: expected true or false")),
             }
         } else {
-            text.parse::<f32>()
-                .map_err(|_| format!("{key}: expected a number"))?
+            text.parse::<f32>().map_err(|_| format!("{key}: expected a number"))?
         };
         self.0[i] = Self::checked_value(i, value)?;
         Ok(())

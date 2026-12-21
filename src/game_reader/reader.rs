@@ -232,9 +232,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             infliction_hit: read!(attack_infliction_now, object, game::COLLISION_KIND_MASK_HIT),
             active_attacks, capture_targets,
             dead_area: {
-                let point = game::Vector3 {
-                    x: position[0], y: position[1], z: position_z,
-                };
+                let point = game::Vector3 { x: position[0], y: position[1], z: position_z };
                 if !point.x.is_finite() || !point.y.is_finite() {
                     return identity_only();
                 }
@@ -265,11 +263,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         capture_links,
         hitstop: stopped.then(|| read!(hitstop_remaining, object)),
         reaction: damage_status.then(|| {
-            read!(
-                work_float,
-                object,
-                work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
-            )
+            read!(work_float, object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,)
         }),
         additional,
         stocks: None,
@@ -343,8 +337,7 @@ pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
         && f.shield_stun.is_none_or(|remaining| {
             game::work_int(object, work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME) == remaining
         })
-        && f.additional.readiness.status_changing
-            == Some(game::status_changing(object))
+        && f.additional.readiness.status_changing == Some(game::status_changing(object))
         && f.additional.readiness.next_status.is_none_or(|next| game::next_status_kind(object) == next)
 }
 
@@ -381,11 +374,7 @@ const TRACKED: [&str; 20] = [
 ];
 #[cfg(test)]
 const EMPTY_COUNTS: [ReadCount; 20] = {
-    let mut counts = [ReadCount {
-        name: "",
-        native: 0,
-        reused: 0,
-    }; 20];
+    let mut counts = [ReadCount { name: "", native: 0, reused: 0 }; 20];
     let mut i = 0;
     while i < 20 {
         counts[i].name = TRACKED[i];
@@ -624,9 +613,7 @@ battle_float!(scale, scale);
 battle_float!(motion_end_frame, motion_end);
 
 pub unsafe fn hitstop_remaining(object: *mut native::Object) -> u64 {
-    let found = super::queries::admitted_object(object)
-        .and_then(current_fighter)
-        .and_then(|f| f.hitstop);
+    let found = super::queries::admitted_object(object).and_then(current_fighter).and_then(|f| f.hitstop);
     if let Some(value) = found {
         count("hitstop_remaining", true);
         value
@@ -650,9 +637,7 @@ pub unsafe fn fighter_kind(id: u32) -> i32 {
     if let Some(f) = found {
         return f.kind;
     }
-    if id >> 28 != 0 && query_stamp().is_some()
-        && native::is_active(id)
-    {
+    if id >> 28 != 0 && query_stamp().is_some() && native::is_active(id) {
         let object = native::module_accessor(id);
         if super::queries::admitted_object(object) == Some(id) {
             return native::fighter_kind(id);

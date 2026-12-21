@@ -525,13 +525,39 @@ pub(super) fn clear() {
     });
 }
 
+/// A callback can re-enter the reader and restore the same sample. The cache
+/// epoch distinguishes that case without keeping a borrow across native calls.
+struct QueryLease {
+    stamp: (u64, u64, Instant, u32),
+    epoch: u64,
+}
+
+impl QueryLease {
+    fn current() -> Option<Self> {
+        Some(Self { stamp: permit()?, epoch: CACHE.with(|cache| cache.borrow().epoch) })
+    }
+
+    fn unchanged(&self) -> bool {
+        permit() == Some(self.stamp) && CACHE.with(|cache| cache.borrow().epoch) == self.epoch
+    }
+
+    unsafe fn for_object(object: *mut native::Object) -> Option<(Self, u32)> {
+        let lease = Self::current()?;
+        let id = admitted_object(object)?;
+        lease.unchanged().then_some((lease, id))
+    }
+
+    unsafe fn still_admitted(&self, object: *mut native::Object, id: u32) -> bool {
+        admitted_object(object) == Some(id) && self.unchanged()
+    }
+}
+
 /// # Safety
 /// The caller must establish readable native-object provenance for `object`;
 /// alignment and identity checks cannot prove arbitrary memory is readable.
 pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32> {
     // Reject unleased or stale reads before dereferencing the supplied object.
-    let before = permit()?;
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
+    let lease = QueryLease::current()?;
     if !native::object_pointer_aligned(object) {
         return None;
     }
@@ -546,12 +572,7 @@ pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32>
     if !native::is_active(id) || native::module_accessor(id) != object {
         return None;
     }
-    if native::battle_object_id(object) != id || permit() != Some(before)
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-    {
-        return None;
-    }
-    Some(id)
+    (native::battle_object_id(object) == id && lease.unchanged()).then_some(id)
 }
 
 fn permit() -> Option<(u64, u64, Instant, u32)> {
@@ -578,29 +599,18 @@ unsafe fn spatial_or_scalar(
     missing: u64,
     read: impl FnOnce() -> u64,
 ) -> u64 {
-    let Some(before) = permit() else {
+    let admission = match object {
+        Some(object) => QueryLease::for_object(object),
+        None => QueryLease::current().filter(QueryLease::unchanged).map(|lease| {
+            let id = if query == Query::SlowRate { super::recording::NO_LOCAL_FIGHTER } else { lease.stamp.3 };
+            (lease, id)
+        }),
+    };
+    let Some((lease, id)) = admission else {
         unavailable_observation();
         reader::unavailable();
         return missing;
     };
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
-    let id = match object {
-        Some(object) => admitted_object(object),
-        None if query == Query::SlowRate => {
-            Some(super::recording::NO_LOCAL_FIGHTER)
-        }
-        None => Some(before.3),
-    };
-    let Some(id) = id else {
-        unavailable_observation();
-        reader::unavailable();
-        return missing;
-    };
-    if permit() != Some(before) || CACHE.with(|cache| cache.borrow().epoch) != epoch {
-        unavailable_observation();
-        reader::unavailable();
-        return missing;
-    }
     // These exact fighter facts were copied with the pose. Keep articles,
     // secondary slots and other collision masks on the native query path.
     if id >> 28 == 0 && !collecting_recording() && matches!(query,
@@ -632,11 +642,7 @@ unsafe fn spatial_or_scalar(
     let key = Key { id, query, args };
     let found = CACHE.with(|cache| {
         let cache = cache.borrow();
-        cache.entries[..cache.len]
-            .iter()
-            .flatten()
-            .find(|entry| entry.key == key)
-            .map(|entry| entry.value)
+        cache.entries[..cache.len].iter().flatten().find(|entry| entry.key == key).map(|entry| entry.value)
     });
     if let Some(value) = found {
         return value;
@@ -649,20 +655,16 @@ unsafe fn spatial_or_scalar(
         return missing;
     }
     let value = read();
-    let same_object = match object {
-        Some(object) => admitted_object(object) == Some(id),
-        None => true,
+    let valid = match object {
+        Some(object) => lease.still_admitted(object, id),
+        None => lease.unchanged(),
     };
-    // Native reads may reenter a mapper or invalidate the object. Never publish
-    // their result into a different lease, even if its sample was restored.
-    if !same_object || permit() != Some(before)
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-    {
+    if !valid {
         unavailable_observation();
         reader::unavailable();
         return missing;
     }
-    observe_query(key, value, before.1);
+    observe_query(key, value, lease.stamp.1);
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len < CAPACITY {
@@ -760,8 +762,7 @@ pub unsafe fn readiness(object: *mut native::Object) -> NativeReadiness {
 unsafe fn optional_read(object: *mut native::Object, query: Query,
     read: impl FnOnce() -> Option<u64>) -> Option<u64> {
     let _optional = OptionalProbeLease::acquire();
-    let value = scalar(object, query, [0; 5], u64::MAX,
-        || read().unwrap_or(u64::MAX));
+    let value = scalar(object, query, [0; 5], u64::MAX, || read().unwrap_or(u64::MAX));
     (value != u64::MAX).then_some(value)
 }
 

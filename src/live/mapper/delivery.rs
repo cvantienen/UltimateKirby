@@ -63,10 +63,7 @@ fn record_mapped_grabs(
     grab_handoff: Option<GrabDelivery>,
 ) -> Option<bool> {
     if let Some((tick, target)) = auto_grab {
-        state
-            .survival
-            .oos
-            .acknowledge_mapped_grab(tick, target, mapped.buttons);
+        state.survival.oos.acknowledge_mapped_grab(tick, target, mapped.buttons);
     }
     let receipt = grab_handoff?;
     let delivered = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_CATCH != 0;
@@ -84,10 +81,8 @@ fn record_mapped_up_special(
     let (tick, target, owner) = request?;
     // Rejected packets spend delivery attempts but cannot arm a delayed
     // receipt. Confirmation requires final Special + Up.
-    let delivered = kirby_assist_core::shared::native_input::mapped_up_special_delivered(
-        mapped.buttons,
-        mapped.left_y,
-    );
+    let delivered =
+        kirby_assist_core::shared::native_input::mapped_up_special_delivered(mapped.buttons, mapped.left_y);
     match owner {
         Owner::OutOfShield => state.survival.oos.acknowledge_up_special(tick, target, delivered),
         Owner::RollRead => state.combat.reactions.acknowledge_up_special(tick, target, delivered),
@@ -114,19 +109,12 @@ fn record_mapped_delivery(
     state.observe_manual_jump(feedback.manual_jump, mapped.buttons);
     let special = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0;
     let down = mapped.left_y < -63;
-    if state.combat.reflector.acknowledge(
-        tick, receipts.reflect && special && down, feedback.reflector_tick,
-    ) {
+    if state.combat.reflector.acknowledge(tick, receipts.reflect && special && down, feedback.reflector_tick)
+    {
         state.delivery.action_owner.release(Owner::Reflect);
     }
     let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
-    if state.combat.counter.acknowledge(
-        tick,
-        receipts.counter,
-        special,
-        down,
-        counter_owns_poll,
-    ) {
+    if state.combat.counter.acknowledge(tick, receipts.counter, special, down, counter_owns_poll) {
         state.delivery.action_owner.release(Owner::Counter);
     }
     let grab = record_mapped_grabs(
@@ -156,8 +144,7 @@ fn record_mapped_delivery(
         }
     }
     state.delivery.last_mapped_guard = guard;
-    state.delivery.last_mapped_stick =
-        Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
+    state.delivery.last_mapped_stick = Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
     // The trace consumes exactly the same delivery evidence as the policies.
     dodge.map(|ok| (ExpectedAction::SpotDodge, ok))
         .or_else(|| up_special.map(|ok| (ExpectedAction::UpSpecial, ok)))
@@ -173,28 +160,15 @@ pub(super) fn plan_delivery_feedback(
     manual: &ManualFrame,
     prep: &mut MapperPreparation,
 ) -> ButtonTrace {
-    let Arbitration {
-        winner,
-        selected,
-        receipts,
-        grab_eligible,
-        tech_press,
-        ..
-    } = *arbitration;
+    let Arbitration { winner, selected, receipts, grab_eligible, tech_press, .. } = *arbitration;
     let tilt_stick = samples.posture.right_stick.filter(|_| winner == Some(Owner::Posture));
     let feedback = &mut prep.feedback;
     let posture_side = tilt_stick.map(|right| right[0]).filter(|x| *x != 0.0);
     let vertical_tilt = tilt_stick.is_some_and(|right| right[1].abs() > right[0].abs());
     let modified = if vertical_tilt {
-        state
-            .combat
-            .posture_side_aliases
-            .apply_vertical(manual.buttons)
+        state.combat.posture_side_aliases.apply_vertical(manual.buttons)
     } else if winner.is_none() || winner == Some(Owner::Posture) {
-        state
-            .combat
-            .posture_side_aliases
-            .apply(manual.buttons, posture_side)
+        state.combat.posture_side_aliases.apply(manual.buttons, posture_side)
     } else {
         state.combat.posture_side_aliases = Default::default();
         manual.buttons
@@ -363,10 +337,9 @@ mod tests {
 
     #[test]
     fn reaction_delivery_counts_partial_movement_and_remapped_buttons_not_neutral_ownership() {
-        let mut mapped = MappedInputs { buttons: 0, left_x: 0, left_y: 0,
-            right_x: 0, right_y: 0 };
-        let neutral = ReactionDelivery { generation: 1, buttons: 0,
-            left: Some([0.; 2]), right: Some([0.; 2]) };
+        let mut mapped = MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
+        let neutral =
+            ReactionDelivery { generation: 1, buttons: 0, left: Some([0.; 2]), right: Some([0.; 2]) };
         assert!(!neutral.delivered(&mapped));
         mapped.buttons = MAPPED_GUARD;
         assert!(!neutral.delivered(&mapped));
@@ -393,8 +366,7 @@ mod tests {
         };
         tech.sample(true, true, 28, context);
         state.survival.tech_input = Some(tech);
-        let mut mapped = MappedInputs { buttons: MAPPED_GUARD, left_x: 0, left_y: 0,
-            right_x: 0, right_y: 0 };
+        let mut mapped = MappedInputs { buttons: MAPPED_GUARD, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
         record_mapped_delivery(&mut state, &mapped, Default::default());
         let first = state.survival.tech_input.as_ref().unwrap().cooldown_remaining();
         assert!(first > 0.);
@@ -419,8 +391,7 @@ mod tests {
             right_x: 0, right_y: 0 };
         let feedback = MapperDeliveryFeedback {
             tick: 5,
-            receipts: ReceiptRequirements { up_special: Some((7, Owner::OutOfShield)),
-                ..Default::default() },
+            receipts: ReceiptRequirements { up_special: Some((7, Owner::OutOfShield)), ..Default::default() },
             ..Default::default()
         };
         assert_eq!(record_mapped_delivery(&mut state, &mapped, feedback),
@@ -437,10 +408,8 @@ mod tests {
                 target: Some(7), submitted: true, eligible: true }),
             ..Default::default()
         };
-        assert_eq!(record_mapped_delivery(&mut state, &mapped, grab),
-            Some((ExpectedAction::Grab, false)));
+        assert_eq!(record_mapped_delivery(&mut state, &mapped, grab), Some((ExpectedAction::Grab, false)));
         mapped.buttons = MAPPED_CATCH;
-        assert_eq!(record_mapped_delivery(&mut state, &mapped, grab),
-            Some((ExpectedAction::Grab, true)));
+        assert_eq!(record_mapped_delivery(&mut state, &mapped, grab), Some((ExpectedAction::Grab, true)));
     }
 }

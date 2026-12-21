@@ -385,9 +385,7 @@ impl RecordingBuffer {
             return Err(RecordingError::InvalidLimit);
         }
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(payload_limit)
-            .map_err(RecordingError::Allocation)?;
+        bytes.try_reserve_exact(payload_limit).map_err(RecordingError::Allocation)?;
         bytes.resize(payload_limit, 0);
         bytes.clear();
         Ok(Self::empty(bytes, payload_limit, max_records))
@@ -439,24 +437,14 @@ impl RecordingBuffer {
 
     /// Explicit callback omissions/sampling gaps; callers must not report the same
     /// gap twice. Generation changes are rejected rather than silently merged.
-    pub fn note_gap(
-        &mut self,
-        duration: Duration,
-        omitted_callbacks: u64,
-    ) -> Result<(), RecordingError> {
+    pub fn note_gap(&mut self, duration: Duration, omitted_callbacks: u64) -> Result<(), RecordingError> {
         if !self.is_active() {
             return Err(RecordingError::Inactive);
         }
         self.flags |= 2;
         self.metrics.gaps = self.metrics.gaps.saturating_add(1);
-        self.metrics.omitted_callbacks = self
-            .metrics
-            .omitted_callbacks
-            .saturating_add(omitted_callbacks);
-        self.metrics.gap_microseconds = self
-            .metrics
-            .gap_microseconds
-            .saturating_add(micros(duration));
+        self.metrics.omitted_callbacks = self.metrics.omitted_callbacks.saturating_add(omitted_callbacks);
+        self.metrics.gap_microseconds = self.metrics.gap_microseconds.saturating_add(micros(duration));
         Ok(())
     }
 
@@ -726,10 +714,9 @@ impl RecordingBuffer {
     }
 
     pub(crate) fn note_geometry_loss(&mut self, generation: u64, coverage: GeometryCoverage) {
-        for (count, reason) in [
-            (coverage.dropped, LossReason::QueueOverflow),
-            (coverage.unavailable, LossReason::Invalid),
-        ] {
+        for (count, reason) in
+            [(coverage.dropped, LossReason::QueueOverflow), (coverage.unavailable, LossReason::Invalid)]
+        {
             if count != 0 {
                 self.note_loss(LossObservation { reason, domain: 8, count: u64::from(count),
                     generation: Some(generation), updates: None, captured: None,

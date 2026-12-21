@@ -157,20 +157,13 @@ impl MenuSelection {
     pub const APPEARANCE_ROWS: usize = 14;
 
     pub fn appearance_page(&self) -> bool {
-        self.training_categories_active
-            && self.training_category == Self::APPEARANCE_CATEGORY
+        self.training_categories_active && self.training_category == Self::APPEARANCE_CATEGORY
     }
 
     pub fn appearance_panel(&self) -> RecipePanel {
         let v = self.appearance.validated();
         let themes = THEMES;
-        let anchors = [
-            "Top left",
-            "Top right",
-            "Bottom left",
-            "Bottom right",
-            "Center",
-        ];
+        let anchors = ["Top left", "Top right", "Bottom left", "Bottom right", "Center"];
         let mut panel = RecipePanel {
             header: vec!["Menu appearance".into()],
             body: vec![
@@ -198,10 +191,7 @@ impl MenuSelection {
                     label: "Color theme".into(),
                     value: themes[v.theme as usize].into(),
                 },
-                5 => PanelWidget::Choice {
-                    label: "Anchor".into(),
-                    value: anchors[v.anchor as usize].into(),
-                },
+                5 => PanelWidget::Choice { label: "Anchor".into(), value: anchors[v.anchor as usize].into() },
                 6..=9 if v.anchor == 4 => PanelWidget::Field {
                     label: match index {
                         6 => "Position X",
@@ -212,9 +202,7 @@ impl MenuSelection {
                     }.into(),
                     value: "Centered".into(),
                 },
-                12 | 13 => PanelWidget::Action {
-                    label: text.clone(),
-                },
+                12 | 13 => PanelWidget::Action { label: text.clone() },
                 _ => {
                     let (label, value, min, max, percent) = match index {
                         1 => ("UI scale", v.scale, 50, 200, true),
@@ -236,10 +224,7 @@ impl MenuSelection {
                     }
                 }
             };
-            panel.rows.push(PanelRow {
-                field: Some(PanelField::Appearance(index)),
-                widget,
-            });
+            panel.rows.push(PanelRow { field: Some(PanelField::Appearance(index)), widget });
         }
         panel
     }
@@ -264,10 +249,7 @@ impl MenuSelection {
     }
 
     pub(super) fn appearance_input(&mut self, pressed: u32, pad: u32) -> Option<u32> {
-        if self.menu_hidden
-            || !self.appearance_page()
-            || !self.menu_navigation()
-        {
+        if self.menu_hidden || !self.appearance_page() || !self.menu_navigation() {
             return None;
         }
         let single = pad.count_ones() == 1;

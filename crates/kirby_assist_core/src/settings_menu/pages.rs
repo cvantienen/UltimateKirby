@@ -94,8 +94,7 @@ impl MenuSelection {
     /// Stable setting IDs and section header IDs in controller navigation order.
     pub fn tuning_rows(&self) -> impl Iterator<Item = usize> + '_ {
         (0..Self::TUNING_SECTIONS.len()).flat_map(move |section| {
-            let mut rows =
-                Tuning::section_rows(section).filter(|&i| self.tuning_visible(i)).peekable();
+            let mut rows = Tuning::section_rows(section).filter(|&i| self.tuning_visible(i)).peekable();
             let header = rows.peek().map(|_| COUNT + section);
             let limit = if self.tuning_section_expanded(section) { COUNT } else { 0 };
             header.into_iter().chain(rows.take(limit))
@@ -216,8 +215,7 @@ impl MenuSelection {
     }
     /// These rows already belong to the current page, so avoid a membership scan per row.
     pub fn visible_rows(&self) -> impl Iterator<Item = MenuRow> + '_ {
-        self.display_rows().iter().copied()
-            .filter(|&row| !self.tuning_page && self.row_available(row))
+        self.display_rows().iter().copied().filter(|&row| !self.tuning_page && self.row_available(row))
     }
 
     /// Checks whether the row is visible in the current viewport.

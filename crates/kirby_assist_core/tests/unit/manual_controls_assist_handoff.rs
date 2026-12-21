@@ -10,7 +10,6 @@ mod tests {
             ..Default::default()
         }
     }
-    /// Regression test for `old_shield_hold_does_not_return_as_a_roll_or_air_dodge`.
     #[test]
     fn old_shield_hold_does_not_return_as_a_roll_or_air_dodge() {
         let mut h = AssistGuardHandoff::new();
@@ -36,7 +35,6 @@ mod tests {
             0
         );
     }
-    /// Regression test for `requested_defense_and_fresh_manual_shield_are_not_suppressed`.
     #[test]
     fn requested_defense_and_fresh_manual_shield_are_not_suppressed() {
         let mut h = AssistGuardHandoff::new();

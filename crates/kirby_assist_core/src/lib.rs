@@ -12,6 +12,20 @@
 // Serialized identities in declaration order. The first spelling is used on save.
 macro_rules! named_enum {
     ($(#[$attr:meta])* $vis:vis enum $name:ident {
+        $($(#[$item:meta])* $variant:ident => $token:literal $(| $alias:literal)* => $label:literal),+ $(,)?
+    }) => {
+        named_enum! {
+            $(#[$attr])* $vis enum $name {
+                $($(#[$item])* $variant => $token $(| $alias)*),+
+            }
+        }
+        impl $name {
+            pub const fn label(self) -> &'static str {
+                match self { $(Self::$variant => $label),+ }
+            }
+        }
+    };
+    ($(#[$attr:meta])* $vis:vis enum $name:ident {
         $($(#[$item:meta])* $variant:ident => $token:literal $(| $alias:literal)*),+ $(,)?
     }) => {
         $(#[$attr])*

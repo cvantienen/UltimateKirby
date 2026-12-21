@@ -61,8 +61,7 @@ pub(super) unsafe fn refresh_observation_roster(
     publication: &ObservationPublication,
 ) {
     let defense = policy.grab_dodge_enabled || policy.oos_enabled;
-    let roll_read =
-        flags.scope.acquire && (policy.rules_on || policy.oos_enabled) || flags.scope.follow;
+    let roll_read = flags.scope.acquire && (policy.rules_on || policy.oos_enabled) || flags.scope.follow;
     let requested = discover_roster
         || needs.observe_spacing
         || policy.counter_enabled
@@ -82,10 +81,7 @@ pub(super) unsafe fn refresh_observation_roster(
         return;
     }
     let needs_roster = STATE.try_lock().ok().is_some_and(|state| {
-        state
-            .session_route
-            .ledge_roster
-            .is_none_or(|(_, observed_tick)| observed_tick != publication.tick)
+        state.session_route.ledge_roster.is_none_or(|(_, observed_tick)| observed_tick != publication.tick)
     });
     if !needs_roster {
         return;
@@ -109,14 +105,8 @@ pub(super) fn begin_full_observation(
     if !publication.is_current(&state) {
         return None;
     }
-    if state
-        .session_route
-        .associated_object
-        .is_some_and(|previous| previous != object_id)
-        || state
-            .session_route
-            .fighter_kind
-            .is_some_and(|previous| previous != fighter_kind)
+    if state.session_route.associated_object.is_some_and(|previous| previous != object_id)
+        || state.session_route.fighter_kind.is_some_and(|previous| previous != fighter_kind)
     {
         state.cancel();
     }
@@ -129,17 +119,13 @@ pub(super) fn begin_full_observation(
     {
         state.presentation.menu_intro_object = Some(object_id);
     }
-    state
-        .session_route
-        .observation_setup
-        .complete(publication.tick, discover_roster);
+    state.session_route.observation_setup.complete(publication.tick, discover_roster);
     if state.delivery.evaluated_tick == Some(publication.tick)
         && state.session_route.observed_object == Some(object_id)
     {
         return None;
     }
-    state.session_route.observation_sequence =
-        state.session_route.observation_sequence.wrapping_add(1);
+    state.session_route.observation_sequence = state.session_route.observation_sequence.wrapping_add(1);
     Some(state.session_route.observation_sequence)
 }
 /// Admits a fighter observation, validating the object and controller index, and updating the state with the observation if successful. Returns the fighter observation if applicable.
@@ -153,8 +139,7 @@ pub(super) unsafe fn admit_fighter_observation(
     // The callback owns a live accessor. Reject inactive/recycled identities
     // before dereferencing any ControlModule or other fighter module pointers.
     let object_id = game::battle_object_id(object);
-    if object_id >> 28
-        != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+    if object_id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(object_id)
         || game::module_accessor(object_id) != object
     {
@@ -200,10 +185,7 @@ pub(super) unsafe fn admit_fighter_observation(
             && state.session_route.observed_object == Some(object_id)
             && state.session_route.associated_object == Some(object_id)
             && state.session_route.fighter_kind == Some(fighter_kind)
-            && !state
-                .session_route
-                .observation_setup
-                .needed(tick, true, discover_roster)
+            && !state.session_route.observation_setup.needed(tick, true, discover_roster)
         {
             return None;
         }
@@ -217,13 +199,7 @@ pub(super) unsafe fn admit_fighter_observation(
     if TRAINING_PASSTHROUGH.load(Ordering::Relaxed) && game::is_training_mode() {
         return None;
     }
-    Some(FighterObservation {
-        object_id,
-        index,
-        session_ticket,
-        fighter_kind,
-        tick,
-    })
+    Some(FighterObservation { object_id, index, session_ticket, fighter_kind, tick })
 }
 /// Statuses with no playable fighter: the observation is cancelled, not sampled.
 pub(super) fn out_of_play(status: i32) -> bool {

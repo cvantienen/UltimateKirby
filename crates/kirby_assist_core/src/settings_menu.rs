@@ -73,10 +73,7 @@ impl HoldRepeat {
 
     fn repeat(&mut self, direction: u32, accelerate: bool) -> bool {
         if direction == 0 || self.direction != direction {
-            *self = Self {
-                direction,
-                ticks: 0,
-            };
+            *self = Self { direction, ticks: 0 };
             return false;
         }
         // Once acceleration is settled, loop a whole slow interval to keep either cadence.
@@ -114,10 +111,10 @@ pub fn observation_buttons(physical: u32, consumed: u32) -> u32 {
 // Keep stable row IDs independent of navigation order. Recipe rows follow
 // PresetSlot::ALL. The label belongs to the slot and is also used by the editor.
 macro_rules! menu_rows {
-    (recipes { $($row:ident = $id:literal => $slot:ident),+ $(,)? }
+    (recipes { $($(#[$attr:meta])* $row:ident = $id:literal => $slot:ident),+ $(,)? }
      settings { $($setting:ident = $number:literal => $label:literal $(: $flag:ident)?),+ $(,)? }) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum MenuRow { $($row = $id,)+ $($setting = $number),+ }
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum MenuRow { $($(#[$attr])* $row = $id,)+ $($setting = $number),+ }
 
         impl MenuSelection {
             fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
@@ -155,7 +152,7 @@ macro_rules! menu_rows {
 
 menu_rows! {
     recipes {
-        Neutral = 0 => Neutral,
+        #[default] Neutral = 0 => Neutral,
         Jump = 1 => Jump,
         Roll = 2 => Roll,
         Attack = 3 => Attack,
@@ -192,34 +189,15 @@ menu_rows! {
     }
 }
 
-impl Default for MenuRow {
-    fn default() -> Self { Self::Neutral }
-}
-
 /// Presentation semantics independent of display wording and native UI types.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PanelWidget {
     Text,
-    Field {
-        label: String,
-        value: String,
-    },
-    Choice {
-        label: String,
-        value: String,
-    },
-    Toggle {
-        label: String,
-        enabled: bool,
-    },
-    Action {
-        label: String,
-    },
-    Meter {
-        label: String,
-        fraction: f32,
-        value: String,
-    },
+    Field { label: String, value: String },
+    Choice { label: String, value: String },
+    Toggle { label: String, enabled: bool },
+    Action { label: String },
+    Meter { label: String, fraction: f32, value: String },
 }
 
 /// Stable identity of an editable field, independent of its displayed row.
@@ -252,17 +230,9 @@ impl RecipePanel {
         self.push_field(text, None, widget);
     }
 
-    pub(super) fn push_field(
-        &mut self,
-        text: String,
-        field: Option<PanelField>,
-        widget: PanelWidget,
-    ) {
+    pub(super) fn push_field(&mut self, text: String, field: Option<PanelField>, widget: PanelWidget) {
         while self.rows.len() < self.body.len() {
-            self.rows.push(PanelRow {
-                field: None,
-                widget: PanelWidget::Text,
-            });
+            self.rows.push(PanelRow { field: None, widget: PanelWidget::Text });
         }
         self.body.push(text);
         self.rows.push(PanelRow { field, widget });
@@ -270,11 +240,7 @@ impl RecipePanel {
 
     /// Converts the presentation model into display lines.
     pub fn into_lines(self) -> Vec<String> {
-        self.header
-            .into_iter()
-            .chain(self.body)
-            .chain(self.footer)
-            .collect()
+        self.header.into_iter().chain(self.body).chain(self.footer).collect()
     }
 }
 #[derive(Default)]
@@ -454,8 +420,7 @@ impl MenuSelection {
         })
     }
     pub fn tuning_toggle(&self, row: MenuRow) -> Option<bool> {
-        Self::tuning_toggle_index(row)
-            .map(|i| self.resolved_tuning_value(i) == 1.0)
+        Self::tuning_toggle_index(row).map(|i| self.resolved_tuning_value(i) == 1.0)
     }
     fn focused_assistance_editable(&self) -> bool {
         self.row.slot().is_none()
@@ -586,19 +551,13 @@ impl MenuSelection {
         changed
     }
     fn modified_at(&self, slot: PresetSlot, index: usize) -> bool {
-        self.editor
-            .as_ref()
-            .is_some_and(|e| e.edited((slot as usize, index)))
+        self.editor.as_ref().is_some_and(|e| e.edited((slot as usize, index)))
             || self.draft(slot, index).is_some_and(|d| d.dirty)
     }
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
         let buttons = self.native_buttons(buttons)
-            & if self.menu_navigation() {
-                !MAPPER_DPAD_BUTTONS
-            } else {
-                u32::MAX
-            };
+            & if self.menu_navigation() { !MAPPER_DPAD_BUTTONS } else { u32::MAX };
         let blocked = if self.menu_hidden {
             MAPPER_DPAD_BUTTONS | MAPPER_Y
         } else if self.menu_navigation() {
@@ -735,10 +694,7 @@ impl MenuSelection {
     /// toggle mash, consume buttons or run an assist during passthrough.
     /// Remember held directions too, so resuming cannot synthesize a menu tap.
     pub fn observe_passthrough(&mut self, buttons: u32) {
-        self.observe_physical_passthrough(
-            buttons,
-            self.binding_layout,
-        );
+        self.observe_physical_passthrough(buttons, self.binding_layout);
     }
     /// Observes the physical passthrough.
     pub fn observe_physical_passthrough(&mut self, physical: u32, layout: ControlLayout) {
@@ -768,9 +724,7 @@ impl MenuSelection {
     pub fn wait_for_save(&mut self, buttons: u32) -> u32 {
         let close = !self.menu_hidden
             && menu_toggle_pressed(buttons, buttons & !self.previous.unwrap_or(buttons));
-        let (physical, layout) = self.binding_input.take().unwrap_or_else(|| {
-            (buttons, self.binding_layout)
-        });
+        let (physical, layout) = self.binding_input.take().unwrap_or((buttons, self.binding_layout));
         let navigating = !self.menu_hidden && physical & MAPPER_L != 0;
         let cancel_pending = self.preview_slot.is_some() || self.held_binding.is_some();
         self.observe_physical_passthrough(physical, layout);

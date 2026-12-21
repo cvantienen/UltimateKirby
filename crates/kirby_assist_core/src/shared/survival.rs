@@ -53,12 +53,12 @@ pub mod combat_assist {
             geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
             previous: [f32; 2],
         ) -> Option<[f32; 2]> {
-            if !previous.iter().all(|v| v.is_finite())
-                || !geometry.is_some_and(|(p, b)| b.contains(p))
-            {
+            let Some((position, blast)) = geometry.filter(|(point, bounds)| {
+                previous.iter().all(|v| v.is_finite()) && bounds.contains(*point)
+            }) else {
                 self.unavailable(enabled, ctx);
                 return None;
-            }
+            };
             let new_hit = is_new_hit(self.last, ctx.object, ctx.remaining);
             let advancing = self.last != Some((ctx.object, ctx.remaining));
             if advancing && stick_engaged(previous)
@@ -70,24 +70,6 @@ pub mod combat_assist {
                 self.output = Some([0.; 2]);
                 return self.output;
             }
-            self.sample_exclusive_with_geometry(enabled, ctx, geometry)
-        }
-        /// Neutral flick gaps are owned too; physical movement cannot cancel an
-        /// already selected damage response or leak into its later DI phase.
-        pub fn sample_exclusive(&mut self, enabled: bool, ctx: SdiContext) -> Option<[f32; 2]> {
-            self.manual_control = false;
-            self.sample(enabled, ctx, [0.; 2])
-        }
-        pub fn sample_exclusive_with_geometry(
-            &mut self,
-            enabled: bool,
-            ctx: SdiContext,
-            geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
-        ) -> Option<[f32; 2]> {
-            let Some((position, blast)) = geometry.filter(|(p, b)| b.contains(*p)) else {
-                self.unavailable(enabled, ctx);
-                return None;
-            };
             let output = self.sample_exclusive(enabled, ctx)?;
             if output == [0.; 2] {
                 return Some(output);
@@ -116,12 +98,21 @@ pub mod combat_assist {
                 None
             }
         }
-        pub fn sample(
+        /// Neutral flick gaps are owned too; physical movement cannot cancel an
+        /// already selected damage response or leak into its later DI phase.
+        pub fn sample_exclusive(&mut self, enabled: bool, ctx: SdiContext) -> Option<[f32; 2]> {
+            self.manual_control = false;
+            self.sample(enabled, ctx, [0.; 2])
+        }
+        pub fn sample_exclusive_with_geometry(
             &mut self,
             enabled: bool,
             ctx: SdiContext,
-            physical: [f32; 2],
+            geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
         ) -> Option<[f32; 2]> {
+            self.sample_exclusive_with_previous(enabled, ctx, geometry, [0.; 2])
+        }
+        pub fn sample(&mut self, enabled: bool, ctx: SdiContext, physical: [f32; 2]) -> Option<[f32; 2]> {
             // None means leave the player's stick alone. Some([0, 0]) deliberately
             // owns a neutral sample between flicks; those outputs are different.
             if !Self::eligible(enabled, ctx) || !physical.iter().all(|axis| axis.is_finite()) {
@@ -148,9 +139,8 @@ pub mod combat_assist {
                 // Ultimate's hit_stop_delay_flick_frame is four frames. Count the
                 // native countdown, never mapper polls; missed observations cannot
                 // compress the interval or manufacture additional flicks.
-                let due = self
-                    .last_flick
-                    .is_none_or(|remaining| remaining.saturating_sub(ctx.remaining) >= 4);
+                let due =
+                    self.last_flick.is_none_or(|remaining| remaining.saturating_sub(ctx.remaining) >= 4);
                 // A neutral observation must actually precede another same-side
                 // flick, even if several native frames were skipped.
                 let rearmed = self.output != Some([ctx.outward.signum(), 0.]);
@@ -171,10 +161,7 @@ pub mod combat_assist {
 
     #[cfg(test)]
     mod tests {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/unit/combat_assist.rs"
-        ));
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/combat_assist.rs"));
     }
 }
 pub mod tech_input;

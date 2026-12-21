@@ -1,13 +1,11 @@
 //! Explicit menu saves only. No SD work on the input/render/observation thread.
-//! Handles explicit save/load file operations, recovery, and serialized
-//! settings data away from input and render callbacks.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::sequence_config::toml_format::persist;
-use kirby_assist_core::sequence_config::{Sequence, MAX_FILE_BYTES};
+use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, FighterProfiles};
+use kirby_assist_core::sequence_config::toml_format::{self, persist};
+use kirby_assist_core::sequence_config::{Catalog, Sequence, MAX_FILE_BYTES};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -16,10 +14,10 @@ use std::{
 
 const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 
-fn fighter_paths(kind: i32) -> Result<(std::path::PathBuf, std::path::PathBuf, std::path::PathBuf), String> {
-    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
+fn fighter_paths(kind: i32) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let profiles = FighterProfiles::default();
     let profile = profiles.profile(kind).ok_or("Unknown fighter profile")?;
-    let path = std::path::PathBuf::from(format!("{FIGHTERS_PATH}/{}.toml", profile.name));
+    let path = PathBuf::from(format!("{FIGHTERS_PATH}/{}.toml", profile.name));
     let temp = path.with_extension("toml.menu.tmp");
     let backup = path.with_extension("toml.menu.bak");
     Ok((path, temp, backup))
@@ -187,6 +185,15 @@ pub(super) fn has_result() -> bool {
                     .is_some_and(|worker| worker.handle.is_finished())
             })
 }
+// A panicking worker may leave a poisoned slot. Recover it without ever waiting.
+fn try_worker_lock<T>(slot: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
+    match slot.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(std::sync::TryLockError::Poisoned(error)) => Some(error.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
 /// Joins only a finished worker, consumes its result, and releases the save gate.
 pub(super) fn poll() -> Option<ResultMessage> {
     if !has_result() {
@@ -194,21 +201,10 @@ pub(super) fn poll() -> Option<ResultMessage> {
     }
     // A posted result precedes thread-local/closure teardown. Keep the worker
     // and cached UI alive until the thread has actually exited.
-    let mut result_slot = match RESULT.try_lock() {
-        Ok(slot) => slot,
-        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => return None,
-    };
+    let mut result_slot = try_worker_lock(&RESULT)?;
     let handle = {
-        let mut worker = match WORKER.try_lock() {
-            Ok(worker) => worker,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        if worker
-            .as_ref()
-            .is_some_and(|worker| !worker.handle.is_finished())
-        {
+        let mut worker = try_worker_lock(&WORKER)?;
+        if worker.as_ref().is_some_and(|worker| !worker.handle.is_finished()) {
             return None;
         }
         worker.take()
@@ -257,8 +253,7 @@ pub(super) fn request(job: Job, available: bool) -> String {
 // without accessing an SD path. Absent from production builds.
 #[cfg(test)]
 /// Allows tests to substitute filesystem operations without touching the SD path.
-pub(super) static TEST_OPERATION: Mutex<Option<fn(&Job) -> Result<bool, String>>> =
-    Mutex::new(None);
+pub(super) static TEST_OPERATION: Mutex<Option<fn(&Job) -> Result<bool, String>>> = Mutex::new(None);
 /// Applies the save validation and worker path with an injectable operation.
 fn request_with(job: Job, available: bool, operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static) -> String {
     if job.tuning.is_none() && !job.delete {
@@ -279,13 +274,9 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
     claim_worker(available)?;
     // Keep native thread ownership through completion. Detaching immediately
     // after creation overlapped the cached-menu destruction in crash reports.
-    let mut worker = match WORKER.try_lock() {
-        Ok(worker) => worker,
-        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => {
-            BUSY.store(false, Ordering::Release);
-            return Err("Save busy; retry Save".into());
-        }
+    let Some(mut worker) = try_worker_lock(&WORKER) else {
+        BUSY.store(false, Ordering::Release);
+        return Err("Save busy; retry Save".into());
     };
     let identity = job.identity();
     match spawn_worker(job, operation) {
@@ -347,7 +338,7 @@ fn spawn_worker(
         .map_err(|error| format!("Cannot start save worker: {error}"))
 }
 
-/// Persists a tuning or recipe job and publishes the catalog reread from disk.
+/// Publish the validated catalog only after verifying the saved bytes.
 fn write(job: &Job) -> Result<bool, String> {
     let (path, temp, backup) = fighter_paths(job.kind)?;
     let (catalog, changed) = write_recipe_paths(job, &path, &temp, &backup)?;
@@ -355,7 +346,7 @@ fn write(job: &Job) -> Result<bool, String> {
     Ok(changed)
 }
 
-fn publish_catalog(kind: i32, catalog: kirby_assist_core::sequence_config::Catalog) {
+fn publish_catalog(kind: i32, catalog: Catalog) {
     if let Some(saved) = super::super::SEQUENCES.get() {
         let mut library = saved.lock().unwrap_or_else(|e| e.into_inner());
         library.replace_fighter(kind, catalog);
@@ -363,7 +354,6 @@ fn publish_catalog(kind: i32, catalog: kirby_assist_core::sequence_config::Catal
     }
 }
 /// Recover an interrupted save, then read the live file and apply `update`.
-/// Runs recovery before applying a text transformation to the current file.
 fn read_updated(
     path: &Path,
     temp: &Path,
@@ -378,9 +368,9 @@ fn read_updated(
     };
     let source = original.as_deref().unwrap_or("");
     let owner = path.file_stem().and_then(|name| name.to_str()).ok_or("Invalid fighter path")?;
-    kirby_assist_core::sequence_config::toml_format::validate_owner(source, Some(owner))?;
+    toml_format::validate_owner(source, Some(owner))?;
     let updated = update(source)?;
-    kirby_assist_core::sequence_config::toml_format::validate_owner(&updated, Some(owner))?;
+    toml_format::validate_owner(&updated, Some(owner))?;
     Ok((original, updated))
 }
 /// Applies tuning persistence and commits only after validating the full file.
@@ -391,7 +381,7 @@ fn write_tuning_paths(
     path: &Path,
     temp: &Path,
     backup: &Path,
-) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
+) -> Result<(Catalog, bool), String> {
     write_updated(path, temp, backup, |original| persist::update_tuning(original, kind, tuning))
 }
 
@@ -400,26 +390,25 @@ fn write_updated(
     temp: &Path,
     backup: &Path,
     update: impl FnOnce(&str) -> Result<String, String>,
-) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
+) -> Result<(Catalog, bool), String> {
     let (original, updated) = read_updated(path, temp, update)?;
-    let changed = commit_source_paths(path, temp, backup, original.as_deref(), &updated)?;
-    let expected = if changed { &updated } else { original.as_deref().unwrap_or(&updated) };
-    Ok((reload_saved_catalog(path, expected)?, changed))
+    commit_source_paths(path, temp, backup, original.as_deref(), &updated)
 }
 
-fn reload_saved_catalog(
-    path: &Path,
-    expected: &str,
-) -> Result<kirby_assist_core::sequence_config::Catalog, String> {
+fn validated_catalog(source: &str) -> Result<Catalog, String> {
+    let catalog = Catalog::parse_toml(source)?;
+    catalog.validate(&FighterProfiles::default())?;
+    Ok(catalog)
+}
+
+// The validated catalog can be published only if the live bytes still match.
+fn verify_saved_bytes(path: &Path, expected: &str) -> Result<(), String> {
     let bytes = read_bounded(path)
         .map_err(|error| format!("Save reload failed; runtime not refreshed: {error}"))?;
     if bytes != expected.as_bytes() {
         return Err("Saved file changed before reload; runtime not refreshed. Retry Save".into());
     }
-    let source = String::from_utf8(bytes).map_err(|error| error.to_string())?;
-    let catalog = kirby_assist_core::sequence_config::Catalog::parse_toml(&source)?;
-    catalog.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())?;
-    Ok(catalog)
+    Ok(())
 }
 
 /// Reads at most the file limit plus one detection byte.
@@ -438,12 +427,7 @@ fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
 }
 #[cfg(test)]
 /// Test adapter returning only the parsed catalog from a recipe write.
-fn write_paths(
-    job: &Job,
-    path: &Path,
-    temp: &Path,
-    backup_path: &Path,
-) -> Result<kirby_assist_core::sequence_config::Catalog, String> {
+fn write_paths(job: &Job, path: &Path, temp: &Path, backup_path: &Path) -> Result<Catalog, String> {
     write_recipe_paths(job, path, temp, backup_path).map(|(catalog, _)| catalog)
 }
 /// Validates and serializes recipe edits, then commits the verified replacement.
@@ -452,7 +436,7 @@ fn write_recipe_paths(
     path: &Path,
     temp: &Path,
     backup_path: &Path,
-) -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String> {
+) -> Result<(Catalog, bool), String> {
     write_updated(path, temp, backup_path, |original| update_job(original, job))
 }
 fn update_job(original: &str, job: &Job) -> Result<String, String> {
@@ -481,7 +465,7 @@ fn update_job(original: &str, job: &Job) -> Result<String, String> {
 
 /// Stage the full fighter file in memory, then commit one verified replacement.
 fn write_batch_paths(jobs: &[Job], path: &Path, temp: &Path, backup: &Path)
-    -> Result<(kirby_assist_core::sequence_config::Catalog, bool), String>
+    -> Result<(Catalog, bool), String>
 {
     let kind = jobs.first().ok_or("No edits")?.kind;
     write_updated(path, temp, backup, |original| {
@@ -546,7 +530,7 @@ fn commit_paths(
     original: &str,
     updated: &str,
 ) -> Result<bool, String> {
-    commit_source_paths(path, temp, backup_path, Some(original), updated)
+    commit_source_paths(path, temp, backup_path, Some(original), updated).map(|(_, changed)| changed)
 }
 
 fn ensure_source_unchanged(path: &Path, original: Option<&str>) -> Result<(), String> {
@@ -563,18 +547,30 @@ fn commit_source_paths(
     backup_path: &Path,
     original: Option<&str>,
     updated: &str,
-) -> Result<bool, String> {
-    let candidate = kirby_assist_core::sequence_config::Catalog::parse_toml(updated)?;
-    candidate.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())?;
-    // Compare TOML data, including extension fields outside the catalog.
-    let unchanged = original == Some(updated) || original.is_some_and(|source| {
-        kirby_assist_core::sequence_config::toml_format::same_document(source, updated)
-            .unwrap_or(false)
-    });
-    if unchanged {
-        ensure_source_unchanged(path, original)?;
-        return Ok(false);
+) -> Result<(Catalog, bool), String> {
+    let candidate = validated_catalog(updated)?;
+    // Compare the complete TOML, including extension fields outside the catalog.
+    if let Some(source) = original {
+        if source == updated || toml_format::same_document(source, updated).unwrap_or(false) {
+            // A semantic no-op retains the original spelling and ordering.
+            let saved = if source == updated { candidate } else { validated_catalog(source)? };
+            ensure_unchanged(path, source)?;
+            return Ok((saved, false));
+        }
     }
+    publish_file(path, temp, original, updated, Some(backup_path))?;
+    verify_saved_bytes(path, updated)?;
+    Ok((candidate, true))
+}
+
+/// Appearance and fighter saves share the same verified replacement and rollback.
+fn publish_file(
+    path: &Path,
+    temp: &Path,
+    original: Option<&str>,
+    updated: &str,
+    backup_path: Option<&Path>,
+) -> Result<(), String> {
     // Refuse to reuse an unclaimed temporary file. Replacement preserves the
     // original under a recovery name when Switch cannot overwrite by rename.
     let temporary = OpenOptions::new()
@@ -586,45 +582,36 @@ fn commit_source_paths(
         .open(temp)
         .map_err(|e| format!("Cannot create save temporary file: {e}"))?;
     let result = (|| {
-        write_verified(
-            temporary,
-            temp,
-            updated.as_bytes(),
-            "Temporary file verification failed",
-        )?;
+        let failure = if backup_path.is_some() {
+            "Temporary file verification failed"
+        } else {
+            "Appearance verification failed"
+        };
+        write_verified(temporary, temp, updated.as_bytes(), failure)?;
         ensure_source_unchanged(path, original)?;
         let Some(original) = original else {
-            return fs::rename(temp, path)
-                .map_err(|e| format!("Cannot publish first save: {e}"));
+            return fs::rename(temp, path).map_err(|e| {
+                if backup_path.is_some() { format!("Cannot publish first save: {e}") } else { e.to_string() }
+            });
         };
-        let backup = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(backup_path)
-            .map_err(|e| format!("Cannot create backup: {e}"))?;
-        write_verified(
-            backup,
-            backup_path,
-            original.as_bytes(),
-            "Backup verification failed",
-        )?;
-        // Detect ordinary concurrent edits again after the backup I/O.
-        ensure_unchanged(path, original)?;
+        if let Some(backup_path) = backup_path {
+            let backup = OpenOptions::new().write(true).create(true).truncate(true).open(backup_path)
+                .map_err(|e| format!("Cannot create backup: {e}"))?;
+            write_verified(backup, backup_path, original.as_bytes(), "Backup verification failed")?;
+            // Detect concurrent edits again after backup I/O.
+            ensure_unchanged(path, original)?;
+        }
         replace_file(path, temp, original, |from, to| fs::rename(from, to))
     })();
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
-    result.map(|()| true)
+    result
 }
 
 /// Derives the rollback-marker path associated with a canonical save file.
-fn recovery_path(path: &Path) -> std::path::PathBuf {
-    path.with_file_name(format!(
-        "{}.menu.rollback",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    ))
+fn recovery_path(path: &Path) -> PathBuf {
+    path.with_file_name(format!("{}.menu.rollback", path.file_name().unwrap_or_default().to_string_lossy()))
 }
 pub(super) fn ensure_parent_directory(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
@@ -652,15 +639,14 @@ fn exists(path: &Path) -> Result<bool, String> {
 fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
     let source = String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?;
     let owner = destination.file_stem().and_then(|s| s.to_str()).ok_or("Invalid fighter path")?;
-    kirby_assist_core::sequence_config::toml_format::validate_owner(&source, Some(owner))?;
-    let catalog = kirby_assist_core::sequence_config::Catalog::parse_toml(&source)?;
-    catalog.validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())
+    toml_format::validate_owner(&source, Some(owner))?;
+    validated_catalog(&source).map(drop)
 }
 /// Startup/next-save recovery is inactive unless an interrupted replacement
 /// left our rollback marker. A valid published file always wins over the old one.
 /// Restores or cleans an interrupted replacement before normal use.
 pub(super) fn recover() {
-    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
+    let profiles = FighterProfiles::default();
     for profile in profiles.all_profiles() {
         let result = fighter_paths(profile.fighter_kind)
             .and_then(|(path, temp, _)| recover_paths(&path, &temp));
@@ -684,8 +670,7 @@ pub(super) fn recover_with(
         if exists(temp)? {
             if !exists(path)? {
                 validate(temp)?;
-                fs::rename(temp, path)
-                    .map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
+                fs::rename(temp, path).map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
             } else {
                 // An existing valid canonical file wins over an unfinished draft.
                 validate(path)?;
@@ -707,20 +692,14 @@ pub(super) fn recover_with(
         let _ = fs::remove_file(&rollback);
     } else {
         validate(&rollback)?;
-        fs::rename(&rollback, path)
-            .map_err(|e| format!("Cannot restore interrupted menu save: {e}"))?;
+        fs::rename(&rollback, path).map_err(|e| format!("Cannot restore interrupted menu save: {e}"))?;
     }
     // The recovered/published file is valid. Cleanup must not disable the mod.
     let _ = fs::remove_file(temp);
     Ok(())
 }
 /// Replaces the live file, falling back to a recoverable rollback rename when needed.
-pub(super) fn replace_file<F>(
-    path: &Path,
-    temp: &Path,
-    original: &str,
-    mut rename: F,
-) -> Result<(), String>
+pub(super) fn replace_file<F>(path: &Path, temp: &Path, original: &str, mut rename: F) -> Result<(), String>
 where
     F: FnMut(&Path, &Path) -> io::Result<()>,
 {
@@ -741,8 +720,7 @@ where
         return Err("Previous save recovery file exists; retry after recovery".into());
     }
     ensure_unchanged(path, original)?;
-    rename(path, &rollback)
-        .map_err(|e| format!("Cannot preserve original before replacement: {e}"))?;
+    rename(path, &rollback).map_err(|e| format!("Cannot preserve original before replacement: {e}"))?;
     if let Err(publish) = rename(temp, path) {
         return match rename(&rollback,path) {
             Ok(())=>Err(format!("Save failed; original restored: {publish}")),
@@ -767,17 +745,5 @@ owned_menu_tests! { save;
 pub(super) fn commit_preferences(path: &Path, updated: &str, original: Option<&str>) -> Result<(), String> {
     ensure_parent_directory(path)?;
     let temp = path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()));
-    let file = OpenOptions::new().write(true).create(true).create_new(true).open(&temp)
-        .map_err(|e| format!("Cannot create save temporary file: {e}"))?;
-    let result = (|| {
-        write_verified(file, &temp, updated.as_bytes(), "Appearance verification failed")?;
-        ensure_source_unchanged(path, original)?;
-        if let Some(original) = original {
-            replace_file(path, &temp, original, |from, to| fs::rename(from, to))
-        } else {
-            fs::rename(&temp, path).map_err(|e| e.to_string())
-        }
-    })();
-    if result.is_err() { let _ = fs::remove_file(&temp); }
-    result
+    publish_file(path, &temp, original, updated, None)
 }

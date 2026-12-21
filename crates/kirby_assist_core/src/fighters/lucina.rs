@@ -1,4 +1,5 @@
 //! Lucina-specific down-special admission, counter execution and confirmed aiming.
+use crate::fighters::native_states::{self, situation, status};
 use crate::config::fighter::{self as tuning, Tuning};
 use crate::policies::counter::Threat;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
@@ -24,34 +25,20 @@ pub fn supports(kind: i32) -> bool {
 pub fn can_request(status: i32, situation: i32, transition_enabled: bool) -> bool {
     ready(status, situation)
         && (transition_enabled
-            || crate::fighters::native_states::moving_down_special_input(status, situation)
-            || situation == crate::fighters::native_states::situation::AIR
-                && matches!(
-                    status,
-                    crate::fighters::native_states::status::JUMP
-                        | crate::fighters::native_states::status::JUMP_AERIAL
-                        | crate::fighters::native_states::status::FALL
-                        | crate::fighters::native_states::status::FALL_AERIAL
-                ))
+            || native_states::moving_down_special_input(status, situation)
+            || situation == situation::AIR && native_states::jump_or_fall(status))
 }
 
 /// `recovery_input` is admitted by the native airborne damage countdown, not a
 /// permission to request specials from arbitrary interrupted states.
 pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
-    ready(status, situation)
-        || recovery_input && crate::fighters::native_states::airborne_damage(status, situation)
+    ready(status, situation) || recovery_input && native_states::airborne_damage(status, situation)
 }
 
-pub fn aim_confirmed(
-    kind: i32,
-    status: i32,
-    motion: u64,
-    enabled: bool,
-    direction: f32,
-) -> ControllerOutput {
+pub fn aim_confirmed(kind: i32, status: i32, motion: u64, enabled: bool, direction: f32) -> ControllerOutput {
     if !enabled
         || !supports(kind)
-        || status != crate::fighters::native_states::status::SPECIAL_LW
+        || status != status::SPECIAL_LW
         || !["special_lw", "special_air_lw"]
             .into_iter()
             .any(|name| motion == crate::shared::timing::motion_hash(name))
@@ -68,13 +55,10 @@ pub fn aim_confirmed(
 }
 
 pub fn ready(status: i32, situation: i32) -> bool {
-    matches!(
-        situation,
-        crate::fighters::native_states::situation::GROUND
-            | crate::fighters::native_states::situation::AIR
-    ) && !crate::fighters::native_states::sequence_interrupted(status)
+    matches!(situation, situation::GROUND | situation::AIR)
+        && !native_states::sequence_interrupted(status)
         && !crate::shared::controller::action_owner::native_grab_active(status)
-        && status != crate::fighters::native_states::status::SPECIAL_LW
+        && status != status::SPECIAL_LW
 }
 
 #[derive(Clone, Copy)]
@@ -112,9 +96,7 @@ impl Config {
             && (0.0..=120.0).contains(&self.input_delay)
             && (0.0..=10.0).contains(&self.margin)
             && self.horizon() <= 40.0
-            && [self.half_width, self.height, self.half_depth]
-                .iter()
-                .all(|n| n.is_finite() && *n > 0.0)
+            && [self.half_width, self.height, self.half_depth].iter().all(|n| n.is_finite() && *n > 0.0)
     }
 }
 
@@ -317,7 +299,7 @@ impl Counter {
     /// A completed special relinquishes ownership before the next mapper poll.
     pub fn finished(&mut self, status: i32, frame: f32) -> bool {
         if (self.receipt || self.release_pending)
-            && status == crate::fighters::native_states::status::SPECIAL_LW
+            && status == status::SPECIAL_LW
             && frame.is_finite()
             && frame >= 0.0
         {
@@ -337,10 +319,8 @@ impl Counter {
         if motion == 0 || !frame.is_finite() || frame < 0. {
             return;
         }
-        let index = self
-            .attacker_poses
-            .iter()
-            .position(|old| old.is_some_and(|(old_id, _, _, _)| old_id == id));
+        let index =
+            self.attacker_poses.iter().position(|old| old.is_some_and(|(old_id, _, _, _)| old_id == id));
         if let Some(old) = index.and_then(|i| self.attacker_poses[i]) {
             if !crate::shared::timing::same_motion_event(old, pose) {
                 if self.last_object == id {
@@ -357,9 +337,8 @@ impl Counter {
                 }
             }
         }
-        let index = index
-            .or_else(|| self.attacker_poses.iter().position(Option::is_none))
-            .unwrap_or_else(|| {
+        let index =
+            index.or_else(|| self.attacker_poses.iter().position(Option::is_none)).unwrap_or_else(|| {
                 let index = self.pose_cursor;
                 self.pose_cursor = (index + 1) % self.attacker_poses.len();
                 index
@@ -378,10 +357,8 @@ impl Counter {
                 frame: self.last_frame,
                 attempts: self.attempts,
             };
-            if let Some(slot) = self
-                .history
-                .iter_mut()
-                .find(|entry| entry.is_some_and(|old| old.id == self.last_object))
+            if let Some(slot) =
+                self.history.iter_mut().find(|entry| entry.is_some_and(|old| old.id == self.last_object))
             {
                 *slot = Some(previous);
             } else if self.last_motion != 0 {
@@ -431,28 +408,21 @@ impl Counter {
         c: Context,
         threat: Option<Threat>,
     ) -> ControllerOutput {
-        let Some(config) = config.filter(|config| allowed && supports(c.kind) && config.valid())
-        else {
+        let Some(config) = config.filter(|config| allowed && supports(c.kind) && config.valid()) else {
             self.cancel();
             return ControllerOutput::default();
         };
         if self.finished(c.animation.status, c.animation.frame) {
             return ControllerOutput::default();
         }
-        if self.confirmed_target.is_some()
-            && c.animation.status == crate::fighters::native_states::status::SPECIAL_LW
-        {
+        if self.confirmed_target.is_some() && c.animation.status == status::SPECIAL_LW {
             return ControllerOutput::NONE;
         }
         self.confirmed_target = None;
         let recovery_input = c.recovery_input
-            && crate::fighters::native_states::airborne_damage(c.animation.status, c.situation);
+            && native_states::airborne_damage(c.animation.status, c.situation);
         if !input_ready(c.animation.status, c.situation, recovery_input)
-            || !recovery_input
-                && crate::fighters::native_states::fighter_sequence_interrupted(
-                    c.kind,
-                    c.animation.status,
-                )
+            || !recovery_input && native_states::fighter_sequence_interrupted(c.kind, c.animation.status)
         {
             self.cancel();
             return ControllerOutput::default();
@@ -483,9 +453,7 @@ impl Counter {
         });
         let mut animation = c.animation;
         // Another source's progress is not elapsed time for a delivered pulse.
-        if let Some(threat) =
-            threat.filter(|t| !self.receipt || self.target == Some((t.id, t.motion)))
-        {
+        if let Some(threat) = threat.filter(|t| !self.receipt || self.target == Some((t.id, t.motion))) {
             self.threat_progress = if threat.frame > 0.0 { threat.frame } else { threat.in_frames };
         }
         animation.auxiliary = self.threat_progress;
@@ -498,7 +466,7 @@ impl Counter {
             return Self::release_output();
         }
         if self.receipt {
-            if c.animation.status == crate::fighters::native_states::status::SPECIAL_LW {
+            if c.animation.status == status::SPECIAL_LW {
                 return ControllerOutput::default();
             }
             if self.receipt_budget.reached(2)

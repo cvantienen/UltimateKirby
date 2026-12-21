@@ -5,13 +5,12 @@
 //! Shield/reflector/absorber group metadata and search counts are raw scalars;
 //! they neither enumerate active volumes nor establish valid indexed selectors.
 use super::{
-    admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask,
-    cancel_enabled, cancel_frame, capture_admitted, clatter_time, cliff_position,
-    collecting_recording, copied_attack_geometry, effective_button_on, effective_command_flags,
-    effective_stick_x, effective_stick_y, is_flag, joint_position, kinetic_type, motion_end_frame,
-    native, normal_hit_frame, observe_query, param_float, passable_ground, pos_z, ray_check,
-    reader, scale, transition_enabled, unavailable_observation, work_float, work_int,
-    DetailCheckpoint, Key, Query, OBSERVATIONS,
+    admitted_object, attack_contact_mask, attack_infliction_now, attack_status_contact_mask, cancel_enabled,
+    cancel_frame, capture_admitted, clatter_time, cliff_position, collecting_recording,
+    copied_attack_geometry, effective_button_on, effective_command_flags, effective_stick_x,
+    effective_stick_y, is_flag, joint_position, kinetic_type, motion_end_frame, native, normal_hit_frame,
+    observe_query, param_float, passable_ground, pos_z, ray_check, reader, scale, transition_enabled,
+    unavailable_observation, work_float, work_int, DetailCheckpoint, Key, Query, OBSERVATIONS,
 };
 use crate::{
     game_reader::{
@@ -51,11 +50,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         return;
     }
 
-    let live = sample
-        .fighters
-        .iter()
-        .flatten()
-        .filter(|fighter| fighter.has_combat_state());
+    let live = sample.fighters.iter().flatten().filter(|fighter| fighter.has_combat_state());
 
     let terms = [
         t::CONT_ATTACK,
@@ -72,9 +67,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
             return;
         }
         let object = native::module_accessor(fighter.id);
-        if admitted_object(object) != Some(fighter.id)
-            || native::fighter_kind(fighter.id) != fighter.kind
-        {
+        if admitted_object(object) != Some(fighter.id) || native::fighter_kind(fighter.id) != fighter.kind {
             unavailable_observation();
             return;
         }
@@ -102,10 +95,7 @@ pub(crate) unsafe fn capture_recording_details(battle_sample: &MatchSample) {
         super::absorber_group_count(object);
         super::search_active_part_count(object);
         if let Some((current, maximum)) = observations::fighter_hit_points(fighter.id) {
-            for (query, value) in [
-                (Query::FighterHitPoint, current),
-                (Query::FighterHitPointMax, maximum),
-            ] {
+            for (query, value) in [(Query::FighterHitPoint, current), (Query::FighterHitPointMax, maximum)] {
                 observe_query(
                     Key { id: fighter.id, query, args: [0; 5] },
                     u64::from(value.to_bits()),
@@ -168,17 +158,9 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
         match crate::game_reader::items::collect() {
             Ok(ids) => {
                 record(Query::ActiveItemCount, ids.iter().flatten().count() as u64);
-                for (index, id) in ids
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(i, id)| id.map(|id| (i, id)))
-                {
+                for (index, id) in ids.into_iter().enumerate().filter_map(|(i, id)| id.map(|id| (i, id))) {
                     observe_query(
-                        Key {
-                            id,
-                            query: Query::ActiveItemIdentity,
-                            args: [index as u64, 0, 0, 0, 0],
-                        },
+                        Key { id, query: Query::ActiveItemIdentity, args: [index as u64, 0, 0, 0, 0] },
                         u64::from(id),
                         sample.update,
                     );
@@ -205,10 +187,7 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
     }
     #[cfg(not(test))]
     if let Some(entries) = observations::roster_diagnostics() {
-        for (ordinal, (entry, body, reason)) in entries
-            .into_iter()
-            .enumerate()
-            .filter(|(_, row)| row.2 != 0)
+        for (ordinal, (entry, body, reason)) in entries.into_iter().enumerate().filter(|(_, row)| row.2 != 0)
         {
             observe_query(
                 Key {
@@ -244,10 +223,9 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
     ] {
         record(query, value);
     }
-    for (query, count) in [
-        (Query::ManagerEntryCount, entry_count),
-        (Query::ManagerTotalFighterCount, total_fighter_count),
-    ] {
+    for (query, count) in
+        [(Query::ManagerEntryCount, entry_count), (Query::ManagerTotalFighterCount, total_fighter_count)]
+    {
         if let Some(count) = count {
             record(query, count as u64);
         } else {
@@ -258,9 +236,7 @@ unsafe fn capture_battle_context(sample: &MatchSample) -> bool {
 }
 
 unsafe fn capture_movement_details(object: *mut native::Object, fighter: &FighterSample) {
-    use crate::live::native_params::{
-        PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE, PARAM_GROUND_BRAKE,
-    };
+    use crate::live::native_params::{PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE, PARAM_GROUND_BRAKE};
     use kirby_assist_core::fighters::native_states::situation;
 
     kinetic_type(object);
@@ -289,10 +265,7 @@ unsafe fn capture_movement_details(object: *mut native::Object, fighter: &Fighte
         let distance = (fighter.velocity[0].abs() * 4. + 4.).clamp(4., 16.);
         for passable in [false, true] {
             for dx in [-distance, distance] {
-                let origin = native::Vector2 {
-                    x: x + dx,
-                    y: y + 2.,
-                };
+                let origin = native::Vector2 { x: x + dx, y: y + 2. };
                 ray_check(object, &origin, &dy, passable);
             }
         }
@@ -319,18 +292,9 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
     }
     match fighter.status {
         status::DAMAGE..=status::DAMAGE_FALL => {
-            work_float(
-                object,
-                w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X,
-            );
-            work_float(
-                object,
-                w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y,
-            );
-            work_int(
-                object,
-                w::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID,
-            );
+            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
+            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
+            work_int(object, w::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
             if fighter.status == status::DAMAGE_FLY {
                 is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
                 is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_END_REACTION);
@@ -360,16 +324,10 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
     }
     match fighter.kind {
         kinds::MR_GAME_AND_WATCH => {
-            work_float(
-                object,
-                w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE,
-            );
+            work_float(object, w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE);
         }
         kinds::ICE_CLIMBERS_POPO | kinds::ICE_CLIMBERS_NANA => {
-            work_int(
-                object,
-                w::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
-            );
+            work_int(object, w::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID);
         }
         _ => {}
     }
@@ -381,10 +339,7 @@ unsafe fn capture_attack_details(
     fighter: &FighterSample,
 ) {
     use kirby_assist_core::fighters::native_states::status;
-    let active = fighter
-        .additional
-        .battle
-        .map(|battle| battle.active_attacks);
+    let active = fighter.additional.battle.map(|battle| battle.active_attacks);
     let attacking = (status::ATTACK..=status::ATTACK_AIR).contains(&fighter.status);
     if active.is_some_and(|mask| mask == 0) && !attacking {
         return;
@@ -426,11 +381,7 @@ unsafe fn capture_attack_slot(
     let args = [slot as u64, 0, 0, 0, 0];
     if active.is_none() {
         observe_query(
-            Key {
-                id: fighter.id,
-                query: Query::AttackActive,
-                args,
-            },
+            Key { id: fighter.id, query: Query::AttackActive, args },
             u64::from(slot_active),
             sample.update,
         );
@@ -449,15 +400,7 @@ unsafe fn capture_attack_slot(
         (Query::AttackCheckType, u64::from(data.check_type)),
         (Query::AttackSituation, u64::from(data.situation)),
     ] {
-        observe_query(
-            Key {
-                id: fighter.id,
-                query,
-                args,
-            },
-            value,
-            sample.update,
-        );
+        observe_query(Key { id: fighter.id, query, args }, value, sample.update);
     }
     if data.node == 0 || !data.size.is_finite() || data.size <= 0. {
         return;
@@ -467,21 +410,9 @@ unsafe fn capture_attack_slot(
             return;
         }
     }
-    let start = native::Vector3 {
-        x: data.x,
-        y: data.y,
-        z: data.z,
-    };
-    let end = native::Vector3 {
-        x: data.x2,
-        y: data.y2,
-        z: data.z2,
-    };
-    let mut world = native::Vector3 {
-        x: f32::NAN,
-        y: f32::NAN,
-        z: f32::NAN,
-    };
+    let start = native::Vector3 { x: data.x, y: data.y, z: data.z };
+    let end = native::Vector3 { x: data.x2, y: data.y2, z: data.z2 };
+    let mut world = native::Vector3 { x: f32::NAN, y: f32::NAN, z: f32::NAN };
     joint_position(object, data.node, &start, &mut world, true);
     if data.x2 != 0. || data.y2 != 0. || data.z2 != 0. {
         joint_position(object, data.node, &end, &mut world, true);

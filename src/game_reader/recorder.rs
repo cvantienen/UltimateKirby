@@ -190,9 +190,7 @@ impl State {
         if self.generation.is_some_and(|generation| generation != sample.generation) {
             self.end(now, EndReason::Interrupted);
         }
-        if self.generation != Some(sample.generation)
-            && self.skipped_generation != Some(sample.generation)
-        {
+        if self.generation != Some(sample.generation) && self.skipped_generation != Some(sample.generation) {
             self.samples = 0;
             self.capture_error = None;
         }

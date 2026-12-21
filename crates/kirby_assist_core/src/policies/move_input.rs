@@ -1,0 +1,354 @@
+//! Physical-button recipes shared by assists. A must map to Attack and X/ZL
+//! to Jump in Smash's controller setup. These are requests, not status writes.
+//! Native status/motion confirmation remains the caller's acceptance signal.
+use crate::shared::native_input;
+use crate::shared::observations::gameplay;
+use crate::shared::native_input::{MAPPER_A, MAPPER_X};
+
+pub const ATTACK: u32 = MAPPER_A;
+pub const SHORT_HOP_ATTACK: u32 = MAPPER_X | MAPPER_A;
+/// Acceptance budget, not attack startup or a timing offset. Buffered online
+/// inputs can reach native state after several advancing frames. Keep the
+/// sequence owner alive while waiting, without holding Jump or delaying a
+/// follow-up once its native prerequisite is observed.
+pub const ACCEPTANCE_TIMEOUT: f32 = 24.0;
+/// Shared mapper-delivery limit for bounded input receipts.
+const MAX_DELIVERY_PACKETS: u8 = 24;
+/// Last-resort bound for automatic input delivery when native animation clocks
+/// remain frozen. A mapper receipt is not proof that the move started. This
+/// does not advance a recipe or shorten a confirmed move's tracking duration.
+#[derive(Default)]
+pub(crate) struct DeliveryBudget {
+    attempts: u8,
+    last_tick: Option<i64>,
+}
+impl DeliveryBudget {
+    pub const fn new() -> Self {
+        Self { attempts: 0, last_tick: None }
+    }
+    /// Count each mapper tick once, even if multiple callbacks report it.
+    pub fn record_poll(&mut self, tick: i64) -> bool {
+        if self.last_tick == Some(tick) {
+            return false;
+        }
+        self.last_tick = Some(tick);
+        self.attempts = self.attempts.saturating_add(1);
+        true
+    }
+
+    /// A phase change on the same tick must not spend the next phase's budget.
+    pub fn restart_phase(&mut self) {
+        self.attempts = 0;
+    }
+
+    pub fn started(&self) -> bool {
+        self.attempts != 0
+    }
+    pub fn reached(&self, limit: u8) -> bool {
+        self.attempts >= limit
+    }
+    pub fn exhausted(&self) -> bool {
+        self.reached(MAX_DELIVERY_PACKETS)
+    }
+}
+/// A delivered automatic Up-B may appear in native status after shield hitstop
+/// or input delay. Remember receipt only; never emit/retry inputs while waiting.
+#[derive(Default)]
+pub(crate) struct UpBReceipt {
+    delivery: DeliveryBudget,
+}
+impl UpBReceipt {
+    pub const fn new() -> Self {
+        Self { delivery: DeliveryBudget::new() }
+    }
+    pub fn mapped(&mut self, tick: i64) {
+        self.delivery.record_poll(tick);
+    }
+    pub fn tick(&mut self, tick: i64) {
+        if self.sent() {
+            self.delivery.record_poll(tick);
+        }
+    }
+    pub fn sent(&self) -> bool {
+        self.delivery.started()
+    }
+    pub fn expired(&self) -> bool {
+        self.delivery.exhausted()
+    }
+}
+/// What an automatic direct Up-B tape must do after this sample's checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpBVerdict {
+    Continue,
+    /// Native startup was just observed: resume the tape after its initial B.
+    Confirm,
+    /// Input-free wait for the delivered B to appear in native status.
+    Wait,
+    Cancel,
+}
+/// One automatic direct Up-B from delivery to native confirmation. Shared by
+/// the Auto-react and configured-defense tapes; the owner keeps the tape, the
+/// target and the plan-presence gate.
+#[derive(Default)]
+pub(crate) struct UpBFlow {
+    armed: bool,
+    /// Configured-defense flow: may begin from, and tolerate, the actor's own
+    /// spot dodge, and confirms native startup even without a mapper receipt.
+    /// Auto-react instead delivers its whole critical B pulse until a receipt
+    /// is pending.
+    defense: bool,
+    started_from_dodge: bool,
+    seen: bool,
+    waiting: bool,
+    delivery: DeliveryBudget,
+    receipt: UpBReceipt,
+}
+impl UpBFlow {
+    pub const fn new() -> Self {
+        Self {
+            armed: false,
+            defense: false,
+            started_from_dodge: false,
+            seen: false,
+            waiting: false,
+            delivery: DeliveryBudget::new(),
+            receipt: UpBReceipt::new(),
+        }
+    }
+    pub fn arm(&mut self, c: gameplay::GameplayContext, defense: bool) {
+        *self = Self {
+            armed: true,
+            defense,
+            started_from_dodge: defense && c.status == crate::fighters::native_states::ESCAPE,
+            ..Self::new()
+        };
+    }
+    /// Clears the armed state and resets the hold and release timers.
+    pub fn disarm(&mut self) {
+        *self = Self::new();
+    }
+    pub fn armed(&self) -> bool {
+        self.armed
+    }
+    pub fn started(&self) -> bool {
+        self.armed && (self.seen || self.receipt.sent())
+    }
+    pub fn receipt_pending(&self) -> bool {
+        self.armed && up_b_receipt::pending(self.seen, self.receipt.sent())
+    }
+    pub fn awaiting(&self) -> bool {
+        self.receipt_pending() && self.waiting
+    }
+    /// A rejected packet spends one attempt but cannot start a receipt.
+    pub fn acknowledge(&mut self, tick: i64, delivered: bool) {
+        if self.armed && !self.seen {
+            self.delivery.record_poll(tick);
+            if delivered {
+                self.receipt.mapped(tick);
+            }
+        }
+    }
+    pub fn tick(&mut self, tick: i64) {
+        if self.receipt_pending() {
+            self.receipt.tick(tick);
+        }
+    }
+    /// Native confirmation and lifecycle checks before the tape is sampled.
+    pub fn advance(&mut self, c: gameplay::GameplayContext, kind: i32) -> UpBVerdict {
+        use crate::fighters::native_states::{status, ESCAPE, ESCAPE_AIR_SLIDE, ESCAPE_F, GUARD_DAMAGE};
+        let native =
+            crate::policies::reaction_rules::automatic_up_b_status(kind, c.status, c.previous_status);
+        let confirm = match up_b_receipt::evaluate(
+            self.seen,
+            native,
+            self.waiting,
+            self.started_from_dodge,
+            c,
+            &self.receipt,
+            &self.delivery,
+        ) {
+            UpBVerdict::Confirm => self.defense || self.receipt.sent(),
+            UpBVerdict::Cancel => return UpBVerdict::Cancel,
+            UpBVerdict::Wait => {
+                self.waiting = true;
+                return UpBVerdict::Wait;
+            }
+            UpBVerdict::Continue => false,
+        };
+        self.seen |= native;
+        // A native roll/jump/wrong special is not successful Up-B delivery.
+        // Confirmed Up-B drift also ends once ordinary control resumes.
+        let first_escape = if self.defense { ESCAPE_F } else { ESCAPE };
+        let wrong = matches!(
+            c.status,
+            status::JUMP..=status::FALL_AERIAL
+                | crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
+                | status::SPECIAL_N
+                | status::SPECIAL_S
+                | status::SPECIAL_LW
+        ) || (first_escape..=ESCAPE_AIR_SLIDE).contains(&c.status)
+            || self.defense && c.status == ESCAPE && (!c.can_act || self.seen);
+        let ended = self.seen
+            && (!native
+                || matches!(c.status,status::WAIT..=status::TURN_RUN_BRAKE|status::FALL_SPECIAL|status::LANDING..=GUARD_DAMAGE));
+        let cannot_start = !self.seen
+            && (c.situation != crate::fighters::native_states::situation::GROUND
+                || c.stopped
+                || !c.can_act
+                || !(crate::policies::reaction_rules::automatic_start_status(c.status)
+                    || self.defense && c.status == ESCAPE)
+                || self.delivery.exhausted());
+        if wrong || ended || cannot_start {
+            UpBVerdict::Cancel
+        } else if confirm {
+            UpBVerdict::Confirm
+        } else {
+            UpBVerdict::Continue
+        }
+    }
+    /// Never drift before native startup. A delivered packet may keep only a
+    /// bounded, input-free receipt wait; no B is retried.
+    pub fn after_sample(&mut self, requested: u32) -> UpBVerdict {
+        if !self.armed || self.seen || requested & native_input::MAPPER_B != 0 {
+            return UpBVerdict::Continue;
+        }
+        if up_b_receipt::pending(self.seen, self.receipt.sent()) {
+            self.waiting = true;
+            UpBVerdict::Wait
+        } else {
+            UpBVerdict::Cancel
+        }
+    }
+}
+pub(crate) mod up_b_receipt {
+    //! Bounded input-free wait for a direct automatic Up-B startup.
+    use super::{DeliveryBudget, UpBReceipt, UpBVerdict as ReceiptAction};
+    use crate::shared::observations::gameplay::GameplayContext;
+
+    /// Checks whether a pending operation is stored.
+    pub(crate) fn pending(seen: bool, sent: bool) -> bool {
+        !seen && sent
+    }
+
+    pub(crate) fn evaluate(
+        seen: bool,
+        native: bool,
+        waiting: bool,
+        from_dodge: bool,
+        context: GameplayContext,
+        receipt: &UpBReceipt,
+        delivery: &DeliveryBudget,
+    ) -> ReceiptAction {
+        if native && !seen {
+            return ReceiptAction::Confirm;
+        }
+        if !pending(seen, receipt.sent()) {
+            return ReceiptAction::Continue;
+        }
+
+        if !crate::policies::reaction_rules::automatic_up_b_receipt_status(
+            context.status,
+            context.situation,
+            from_dodge,
+        ) || receipt.expired()
+        {
+            return ReceiptAction::Cancel;
+        }
+        if waiting || context.stopped || !context.can_act || delivery.exhausted() {
+            ReceiptAction::Wait
+        } else {
+            ReceiptAction::Continue
+        }
+    }
+
+    #[cfg(test)]
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_up_b_receipt.rs"));
+}
+
+/// Less mechanical retry cadence for smash attacks. The caller still sends the
+/// first legal smash immediately; this only controls retries when native startup
+/// has not appeared. Age advances from native fighter/opponent clocks, so extra
+/// controller polls online cannot speed up or reshape the rhythm.
+pub fn smash_retry_pressed(age: f32, target: u32) -> bool {
+    if !age.is_finite() || age < 2.0 {
+        return false;
+    }
+    // Two slightly different bounded rhythms avoid every target receiving the
+    // same metronomic pattern. Both include clean release frames for fresh A.
+    let frame = age.floor() as u32;
+    if target & 1 == 0 {
+        matches!(frame % 10, 2 | 3 | 5 | 6 | 7)
+    } else {
+        matches!(frame % 11, 2 | 3 | 4 | 6 | 7 | 9)
+    }
+}
+/// Owning only left-stick aim must not erase a physical tilt-stick attack.
+/// Full automated sequences still suppress competing physical aerials/tilts.
+pub fn blocks_physical_c_stick(owned: u32) -> bool {
+    owned & native_input::ASSIST_BUTTONS != 0
+}
+/// Both planar positions are usable measurements.
+pub(crate) fn finite_positions(a: [f32; 2], b: [f32; 2]) -> bool {
+    a.iter().chain(b.iter()).all(|v| v.is_finite())
+}
+pub fn output(stick: [f32; 2], requested: u32) -> gameplay::ControllerOutput {
+    gameplay::ControllerOutput {
+        owned: native_input::ASSIST_BUTTONS | native_input::MAPPER_LEFT_STICK_DIRECTIONS,
+        requested,
+        stick: Some(stick),
+        consume_trigger: false,
+        native_short_hop: false,
+    }
+}
+#[derive(Clone, Copy)]
+pub enum Aerial {
+    Neutral,
+    Forward,
+    Back,
+    Up,
+    Down,
+}
+#[derive(Clone, Copy)]
+pub enum Smash {
+    Forward,
+    ForwardUp,
+    Up,
+    Down,
+}
+/// Callers provide a neutral release before this flick, and release Attack on
+/// native startup. Holding A indefinitely would charge, rather than retry.
+pub fn smash_stick(move_: Smash, facing: f32) -> [f32; 2] {
+    match move_ {
+        Smash::Forward => [facing.signum(), 0.0],
+        Smash::ForwardUp => [facing.signum(), 0.5],
+        Smash::Up => [0.0, 1.0],
+        Smash::Down => [0.0, -1.0],
+    }
+}
+pub fn aerial_stick(move_: Aerial, facing: f32) -> [f32; 2] {
+    let facing = if facing < 0.0 { -1.0 } else { 1.0 };
+    match move_ {
+        Aerial::Neutral => [0.0, 0.0],
+        Aerial::Forward => [facing, 0.0],
+        Aerial::Back => [-facing, 0.0],
+        Aerial::Up => [0.0, 1.0],
+        Aerial::Down => [0.0, -1.0],
+    }
+}
+/// Directional A is legal in native jump squat or in the air, never in a
+/// grounded turnaround. Jump-only launch avoids accidental grounded tilts.
+pub fn aerial_ready(status: i32, situation: i32) -> bool {
+    status == crate::fighters::native_states::status::JUMP_SQUAT
+        || matches!(
+            situation,
+            crate::fighters::native_states::situation::GROUND | crate::fighters::native_states::situation::AIR
+        ) && matches!(
+            status,
+            crate::fighters::native_states::status::JUMP
+                | crate::fighters::native_states::status::FALL
+                | crate::fighters::native_states::status::FALL_AERIAL
+        )
+}
+pub fn fast_fall(velocity_y: f32) -> Option<[f32; 2]> {
+    (velocity_y.is_finite() && velocity_y < -0.05).then_some([0.0, -1.0])
+}

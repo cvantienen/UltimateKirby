@@ -4,7 +4,7 @@ These are original procedural illustrations, not extracted game sprites or autho
 
 ## Edit one character
 
-Each character has its own JSON definition in `fighters/` (for example `fighters/kirby.json`). `manifest.json` maps native fighter kinds to those files; alternate native kinds share their canonical definition.
+Find the character by name in `fighters.json`. Each key is the path served to the browser. To override one entry locally, create a file at that path (for example `fighters/kirby.json`) containing its full definition. Remove the override to restore the default. The manifest maps native fighter kinds to these paths and lists aliases.
 
 - `body`, `accent`, and `colors`: six-digit hex colors for individual body parts.
 - `height`, `width`: approximate illustration proportions, not collision dimensions.

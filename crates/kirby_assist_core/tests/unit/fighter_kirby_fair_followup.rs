@@ -33,7 +33,6 @@ mod tests {
         assert!(!FairContext { stopped: false, ..frozen }.usable());
     }
 
-    /// Regression test for `later_contact_cancels_first_hit_followup_even_during_hitstop`.
     #[test]
     fn later_contact_cancels_first_hit_followup_even_during_hitstop() {
         let mut tool = FairFollowup::default();
@@ -69,7 +68,6 @@ mod tests {
             hit_now: true,
         }
     }
-    /// Regression test for `manual_first_hit_survives_late_fair_skipped_frames_and_falling_until_grounded_smash`.
     #[test]
     fn manual_first_hit_survives_late_fair_skipped_frames_and_falling_until_grounded_smash() {
         for facing in [-1.0, 1.0] {
@@ -142,7 +140,6 @@ mod tests {
             assert_eq!(accepted.stick, Some([facing, UP_ANGLE]));
         }
     }
-    /// Regression test for `first_hit_with_mixed_landing_flag_is_latched_without_sending_a_second_aerial`.
     #[test]
     fn first_hit_with_mixed_landing_flag_is_latched_without_sending_a_second_aerial() {
         let mut tool = FairFollowup::default();
@@ -172,7 +169,6 @@ mod tests {
         assert_eq!(tool.sample(true, delayed_hit).requested, 0);
         assert!(tool.queued);
     }
-    /// Regression test for `fresh_first_hit_reported_on_immediate_landing_arms_but_later_hit_does_not`.
     #[test]
     fn fresh_first_hit_reported_on_immediate_landing_arms_but_later_hit_does_not() {
         for previous_frame in [11.0, 17.0] {
@@ -206,7 +202,6 @@ mod tests {
             );
         }
     }
-    /// Regression test for `landing_hit_flag_changes_cannot_create_another_smash_input_frame`.
     #[test]
     fn landing_hit_flag_changes_cannot_create_another_smash_input_frame() {
         let mut tool = FairFollowup::default();
@@ -236,7 +231,6 @@ mod tests {
             0
         );
     }
-    /// Regression test for `first_hit_waits_for_landing_then_buffers_upward_smash_without_charging`.
     #[test]
     fn first_hit_waits_for_landing_then_buffers_upward_smash_without_charging() {
         for facing in [-1.0, 1.0] {
@@ -326,7 +320,6 @@ mod tests {
             );
         }
     }
-    /// Regression test for `shield_stale_or_later_hits_and_other_moves_cannot_arm`.
     #[test]
     fn shield_stale_or_later_hits_and_other_moves_cannot_arm() {
         for c in [
@@ -351,7 +344,6 @@ mod tests {
             );
         }
     }
-    /// Regression test for `damage_still_cancels_the_confirm`.
     #[test]
     fn damage_still_cancels_the_confirm() {
         for changed in [FairContext {

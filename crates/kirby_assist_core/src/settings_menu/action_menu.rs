@@ -1,8 +1,7 @@
 use super::*;
 
-const SEQUENCE_ACTIONS: [&str; 5] = [
-    "Rename sequence", "New sequence", "Duplicate sequence", "Delete sequence", "Set as default",
-];
+const SEQUENCE_ACTIONS: [&str; 5] =
+    ["Rename sequence", "New sequence", "Duplicate sequence", "Delete sequence", "Set as default"];
 
 impl MenuSelection {
     fn editable_steps(&self) -> Option<(&editor::RecipeEditor, (usize, usize))> {
@@ -53,11 +52,7 @@ impl MenuSelection {
                     "Confirm selected item / erase character",
                     "Alphabet / term picker",
                 ]);
-            } else if self
-                .catalog
-                .as_ref()
-                .is_some_and(|c| matches!(c.mode, catalog::Mode::Delete))
-            {
+            } else if self.catalog.as_ref().is_some_and(|c| matches!(c.mode, catalog::Mode::Delete)) {
                 // Never select a destructive operation by default.
                 return vec!["Back", "Confirm selected item / erase character"];
             } else {
@@ -91,12 +86,8 @@ impl MenuSelection {
                     actions.push("Test / stop sequence");
                 }
             }
-            if matches!(
-                self.row,
-                MenuRow::RollRules
-                    | MenuRow::GrabDodge
-                    | MenuRow::OutOfShield
-            ) || self.row.slot().is_some()
+            if matches!(self.row, MenuRow::RollRules | MenuRow::GrabDodge | MenuRow::OutOfShield)
+                || self.row.slot().is_some()
             {
                 actions.push("Open rule list");
             }
@@ -151,10 +142,7 @@ impl MenuSelection {
                 "Erase character"
             }
             "Confirm selected item / erase character"
-                if self
-                    .catalog
-                    .as_ref()
-                    .is_some_and(|c| matches!(c.mode, catalog::Mode::Delete)) =>
+                if self.catalog.as_ref().is_some_and(|c| matches!(c.mode, catalog::Mode::Delete)) =>
             {
                 "Confirm deletion"
             }
@@ -166,14 +154,9 @@ impl MenuSelection {
             "Confirm focused item" if self.mode_rule_list => "Open highlighted rule",
             "Confirm focused item" if self.editable_steps().is_none() => "Switch to custom sequence",
             "Confirm focused item" if self.editor_tool_title().is_none() => "Open picker",
-            "Confirm focused item" => self
-                .editor
-                .as_ref()
-                .map_or("Apply selection", |e| e.confirm_label()),
+            "Confirm focused item" => self.editor.as_ref().map_or("Apply selection", |e| e.confirm_label()),
             "Alphabet / term picker"
-                if self
-                    .rename_presentation()
-                    .is_some_and(|(_, _, p)| p == "Alphabet") =>
+                if self.rename_presentation().is_some_and(|(_, _, p)| p == "Alphabet") =>
             {
                 "Use move names"
             }
@@ -249,11 +232,7 @@ impl MenuSelection {
         Some(s.consume(MAPPER_L))
     }
 
-    pub(super) fn navigation_command_input(
-        &mut self,
-        presets: &MenuPresets,
-        s: &Sample,
-    ) -> Option<u32> {
+    pub(super) fn navigation_command_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
@@ -263,9 +242,7 @@ impl MenuSelection {
             if vertical && (s.pad_pressed() || repeat) {
                 let previous = self.battle_log_scroll;
                 self.battle_log_scroll = if s.pad == DPAD_DOWN {
-                    previous
-                        .saturating_add(1)
-                        .min(Self::BATTLE_LOG_SCROLL_STEPS)
+                    previous.saturating_add(1).min(Self::BATTLE_LOG_SCROLL_STEPS)
                 } else {
                     previous.saturating_sub(1)
                 };
@@ -291,12 +268,7 @@ impl MenuSelection {
         if self.managing() {
             return Some(self.manage_page_input(presets, s));
         }
-        if self.recipe_editing
-            && self
-                .editor
-                .as_ref()
-                .is_some_and(|editor| editor.command_active())
-        {
+        if self.recipe_editing && self.editor.as_ref().is_some_and(|editor| editor.command_active()) {
             return self.editor_command_input(presets, s);
         }
         None
@@ -336,14 +308,15 @@ impl MenuSelection {
             self.changed();
             return;
         }
-        if self.recipe_editing && !self.managing() && !self.editor.as_ref().is_some_and(|e| e.command_active()) {
-            if matches!(action, "Steps" | "Sequence settings") {
-                if let (Some(slot), Some(editor)) = (self.row.slot(), self.editor.as_mut()) {
-                    let key = (slot as usize, self.choices[slot as usize]);
-                    if action == "Steps" { editor.focus_steps(key); } else { editor.focus_settings(key); }
-                }
-                return;
+        if matches!(action, "Steps" | "Sequence settings")
+            && self.recipe_editing && !self.managing()
+            && !self.editor.as_ref().is_some_and(|editor| editor.command_active())
+        {
+            if let (Some(slot), Some(editor)) = (self.row.slot(), self.editor.as_mut()) {
+                let key = (slot as usize, self.choices[slot as usize]);
+                if action == "Steps" { editor.focus_steps(key); } else { editor.focus_settings(key); }
             }
+            return;
         }
         let mut command = *s;
         command.pad = 0;
@@ -368,12 +341,7 @@ impl MenuSelection {
             "Confirm focused item" => {
                 self.editor_command_input(presets, &command);
             }
-            "Back"
-                if self
-                    .editor
-                    .as_ref()
-                    .is_some_and(|editor| editor.command_active()) =>
-            {
+            "Back" if self.editor.as_ref().is_some_and(|editor| editor.command_active()) => {
                 self.editor_command_input(presets, &command);
             }
             "Back" if self.managing() => {
@@ -402,9 +370,7 @@ impl MenuSelection {
                 self.changed();
             }
             "Open rule list" => self.open_mode_list(self.row),
-            "Confirm selected item / erase character"
-            | "Insert character"
-            | "Save name" => {
+            "Confirm selected item / erase character" | "Insert character" | "Save name" => {
                 self.manage_page_input(presets, &command);
             }
             "Test / stop sequence" if self.preview_allowed() => {
@@ -483,11 +449,7 @@ impl MenuSelection {
         self.pad_quarantine &= !EDITOR_OWNED_BUTTONS;
     }
     /// Assist rule lists and their menu-action commands.
-    pub(super) fn mode_rule_command_input(
-        &mut self,
-        presets: &MenuPresets,
-        s: &Sample,
-    ) -> Option<u32> {
+    pub(super) fn mode_rule_command_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
         if !(s.editing && s.navigation && s.allow_editing && !s.toggled) {
             return None;
         }

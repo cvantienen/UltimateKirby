@@ -1,7 +1,5 @@
 //! Derived settings and reaction caches, refreshed only on selection changes.
-use super::{
-    AssistSettings, FighterProfile, MenuPresets, MenuSelection, PresetSlot,
-};
+use super::{AssistSettings, FighterProfile, MenuPresets, MenuSelection, PresetSlot};
 
 /// Settings last resolved for the active fighter. They are rebuilt only when
 /// the choices, recipe revision or preview slot that produced them change.
@@ -78,12 +76,7 @@ impl RuleCache {
         *self = Self::default();
     }
     /// Resolves reaction recipes on cache misses and applies enabled controls.
-    pub(super) fn refresh(
-        &mut self,
-        kind: i32,
-        selection: &mut MenuSelection,
-        options: &MenuPresets,
-    ) {
+    pub(super) fn refresh(&mut self, kind: i32, selection: &mut MenuSelection, options: &MenuPresets) {
         if self.stamp != Some((kind, selection.recipe_revision))
             || self.uses_drafts != selection.uses_recipe_drafts()
         {

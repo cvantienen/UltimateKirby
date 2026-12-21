@@ -1,4 +1,5 @@
 //! Small revision-built observation metadata; no per-poll tape copies/scans.
+use crate::fighters::native_states::{self, situation, status};
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -8,46 +9,22 @@ pub struct SimpleStart {
     pub up_special: bool,
 }
 
-pub(super) fn needs_ground(sequence: &Sequence) -> bool {
-    sequence.actions().iter().any(|action| {
-        matches!(
-            action,
-            Action::Chase { .. }
-                | Action::Walk { .. }
-                | Action::Run { .. }
-                | Action::Approach {
-                    airborne: false,
-                    ..
-                }
-        )
-    })
-}
-
 impl Resolved {
     pub fn automatic_needs_up_special(&self, enabled_events: u8) -> bool {
         self.automatic_up_special & enabled_events != 0
     }
     pub fn simple_starts(&self) -> [Option<SimpleStart>; 3] {
-        self.simple_starts
+        std::array::from_fn(|index| self.events[index].map(|recipe| recipe.start))
     }
 
     /// Automatic grabs, their backup and grab-dodge punishment have independent
     /// switches. Their movement checks must not depend on Auto-react's toggle.
     pub fn automatic_ground_watch(&self, enabled_events: u8) -> Option<(f32, f32)> {
-        if enabled_events == 0 {
-            return None;
-        }
-        let mut result: Option<(f32, f32)> = None;
-        for (index, watch) in self.automatic_ground.iter().enumerate() {
-            if enabled_events & (1 << index) == 0 {
-                continue;
-            }
-            if let Some((distance, height)) = watch {
-                let previous = result.unwrap_or((0., 0.));
-                result = Some((previous.0.max(*distance), previous.1.max(*height)));
-            }
-        }
-        result
+        self.events.iter().enumerate().filter_map(|(index, recipe)| {
+            let recipe = recipe.as_ref()?;
+            (recipe.ground && enabled_events & (1 << index) != 0)
+                .then_some((recipe.start.distance, recipe.start.height))
+        }).reduce(|(x, y), (distance, height)| (x.max(distance), y.max(height)))
     }
 }
 
@@ -61,8 +38,10 @@ pub fn simple_readiness(
     mut shield_ready: impl FnMut() -> bool,
 ) -> [bool; 3] {
     let mut result = [false; 3];
+    let airborne = airborne_ready(c);
     if !c.gameplay
-        || !(automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne_ready(c))
+        || !c.position.iter().all(|v| v.is_finite())
+        || !(automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne)
         || starts.iter().all(Option::is_none)
     {
         return result;
@@ -75,7 +54,7 @@ pub fn simple_readiness(
         let Some(start) = starts[event] else {
             continue;
         };
-        if result[event] || !valid_event(target) || !c.position.iter().all(|v| v.is_finite()) {
+        if result[event] || !valid_event(target) {
             continue;
         }
         let reach = [start.distance, start.height];
@@ -89,7 +68,7 @@ pub fn simple_readiness(
             continue;
         }
         result[event] = if start.up_special {
-            c.can_act || airborne_ready(c)
+            c.can_act || airborne
         } else if crate::policies::out_of_shield::ground_grab_state(c.status) {
             *shield.get_or_insert_with(&mut shield_ready)
         } else {
@@ -129,12 +108,12 @@ pub fn sample_optional_simple(
 /// Maps a native status to the roll, spot dodge, or air dodge recipe slot.
 pub fn event(status: i32) -> Option<usize> {
     match status {
-        crate::fighters::native_states::ESCAPE_F
-        | crate::fighters::native_states::ESCAPE_B
-        | crate::fighters::native_states::status::PASSIVE_FB
-        | crate::fighters::native_states::status::DOWN_STAND_FB => Some(0),
-        crate::fighters::native_states::ESCAPE => Some(1),
-        crate::fighters::native_states::ESCAPE_AIR | crate::fighters::native_states::ESCAPE_AIR_SLIDE => Some(2),
+        native_states::ESCAPE_F
+        | native_states::ESCAPE_B
+        | status::PASSIVE_FB
+        | status::DOWN_STAND_FB => Some(0),
+        native_states::ESCAPE => Some(1),
+        native_states::ESCAPE_AIR | native_states::ESCAPE_AIR_SLIDE => Some(2),
         _ => None,
     }
 }
@@ -151,9 +130,9 @@ pub fn airborne_sequence(sequence: &Sequence) -> bool {
 fn airborne_ready(c: GameplayContext) -> bool {
     c.can_air_attack
         && !c.stopped
-        && c.situation == crate::fighters::native_states::situation::AIR
-        && (crate::fighters::native_states::jump_or_fall(c.status)
-            || crate::fighters::native_states::airborne_damage_input(c.status, c.situation, c.reaction_remaining))
+        && c.situation == situation::AIR
+        && (native_states::jump_or_fall(c.status)
+            || native_states::airborne_damage_input(c.status, c.situation, c.reaction_remaining))
 }
 
 /// Whether a sequence begins with an immediate upward special input.
@@ -181,14 +160,12 @@ impl Engine {
             && (automatic_start_allowed(c.status, c.situation, c.stopped, false) || airborne_ready(c));
         for &target in targets.iter().flatten() {
             let Some(index) = event(target.status) else { continue };
-            let Some(sequence) = rules.simple_sequence(index) else { continue };
+            let Some(recipe) = rules.events[index] else { continue };
             if !readiness[index] {
                 self.feedback = Feedback::Readiness;
                 continue;
             }
-            if !ready || !valid_event(&target)
-                || c.situation == crate::fighters::native_states::situation::AIR && !airborne_sequence(sequence)
-            {
+            if !ready || !valid_event(&target) || c.situation == situation::AIR && !recipe.airborne {
                 continue;
             }
             let consumed = self.tracks.iter().flatten().any(|t| t.used && t.continues(&target));
@@ -198,7 +175,8 @@ impl Engine {
             if consumed && !retry {
                 continue;
             }
-            if crate::policies::opening::Contact::offensive(sequence) {
+            let sequence = rules.simple_sequence(index)?;
+            if recipe.offensive {
                 if let Some(reason) = Self::simple_rejection(kind, c, &target, sequence) {
                     self.feedback = reason;
                     continue;
@@ -248,8 +226,7 @@ impl Engine {
         if follow.is_some_and(|enemy| {
             Some(enemy.id) == self.target
                 && !automatic_follow_target_available(enemy.status)
-                && (self.up_b.receipt_pending()
-                    || self.plan.as_ref().is_some_and(|plan| !plan.inputs_only()))
+                && (self.up_b.receipt_pending() || self.plan.as_ref().is_some_and(|plan| !plan.inputs_only()))
         }) {
             self.cancel();
             self.feedback = Feedback::MissingTarget;
@@ -331,11 +308,10 @@ impl Engine {
             Some(Feedback::IncomingThreat)
         } else if contact.startup.is_none() {
             Some(Feedback::UnknownTiming)
-        } else if !contact.opportunity(enemy, c.input_delay, 0., false)
-            .is_some_and(|mut opportunity| {
-                opportunity.cancel_unless_current(enemy, c.gameplay);
-                opportunity.within_known_opening()
-            }) {
+        } else if !contact.opportunity(enemy, c.input_delay, 0., false).is_some_and(|mut opportunity| {
+            opportunity.cancel_unless_current(enemy, c.gameplay);
+            opportunity.within_known_opening()
+        }) {
             Some(Feedback::Opening)
         } else if !contact.projected_range(&c, enemy,
             sequence.reaction.max, sequence.reaction.height, c.input_delay) {
@@ -354,12 +330,7 @@ impl Engine {
     ) -> Option<Opponent> {
         let (t, sequence) = self.simple_candidate(rules, kind, c, targets, readiness)?;
         let mut sequence = *sequence;
-        if let Some(track) = self
-            .tracks
-            .iter_mut()
-            .flatten()
-            .find(|track| track.id == t.id)
-        {
+        if let Some(track) = self.tracks.iter_mut().flatten().find(|track| track.id == t.id) {
             track.used = true;
         }
         self.generation = self.generation.wrapping_add(1);
@@ -372,7 +343,7 @@ impl Engine {
         });
         // Grounded is an admission condition, not a reason to release
         // ownership halfway through a special move.
-        if starts_direct_up_b(&sequence) && c.situation == crate::fighters::native_states::situation::GROUND {
+        if starts_direct_up_b(&sequence) && c.situation == situation::GROUND {
             sequence.ground_only = false;
             self.up_b.arm(c, false);
         } else {
@@ -381,13 +352,10 @@ impl Engine {
         // These three event families have known native situations. Keep
         // first-frame conditional checks consistent with the subsequent
         // read-only follow sample.
-        let situation = if matches!(
-            t.status,
-            crate::fighters::native_states::ESCAPE_AIR | crate::fighters::native_states::ESCAPE_AIR_SLIDE
-        ) {
-            crate::fighters::native_states::situation::AIR
+        let situation = if matches!(t.status, native_states::ESCAPE_AIR | native_states::ESCAPE_AIR_SLIDE) {
+            situation::AIR
         } else {
-            crate::fighters::native_states::situation::GROUND
+            situation::GROUND
         };
         let enemy = t.opponent(situation, None);
         self.target = Some(t.id);

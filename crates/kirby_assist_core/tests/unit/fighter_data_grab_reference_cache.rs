@@ -24,7 +24,6 @@ fn direct_stat_deserialization_preserves_catalog_values_and_validation() {
     assert_eq!(parse_fighter(invalid).unwrap_err(), "fighter kirby has a statistic with an empty key");
 }
 
-/// Regression test for `prepared_references_match_uncached_data_for_every_kind_and_status`.
 #[test]
 fn prepared_references_match_uncached_data_for_every_kind_and_status() {
     let expected = all()

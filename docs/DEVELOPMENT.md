@@ -21,7 +21,7 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Native controller layout and restoration | `src/game_reader/controller.rs` |
 | Native reads, copied observations, and recording | `src/game_reader/` |
 | Observation assembly and lazy shared spatial facts | `src/game_reader/acquisition/{snapshot,collection}.rs` |
-| Admission, shared state, reset, and Training handoff | `src/live/session/` |
+| Admission, shared state, reset, and Training handoff | `src/live/{config,runtime,state,training}.rs` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
 | Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/{cache,persistence}.rs` |
@@ -33,7 +33,7 @@ Controller-route lookup is owned by `shared/input/native_input.rs` in the core. 
 
 ## Ownership and delivery
 
-The mapper lifecycle is admission → collect copied tool proposals → select one owner → cancel incompatible work → compose and validate a physical report → run the original mapper → restore physical state → acknowledge copied mapped feedback. Fighter admission and rollback are colocated in `src/live/mapper.rs`; `src/live/mapper/standalone_menu.rs` owns controller-only fallback and cannot authorize fighter assistance. A pending delivery slot is reserved before applying a report, and contended feedback is retried before the next poll advances policies. One owner-proposal resolver supplies the selected output, analog metadata, target, and receipt requirements. Post-map feedback carries those requirements with one submission tick; action-specific acknowledgement still distinguishes grab, dodge, up-special, reflector, and counter delivery.
+The mapper lifecycle is admission → collect copied tool proposals → select one owner → cancel incompatible work → compose and validate a physical report → run the original mapper → restore physical state → acknowledge copied mapped feedback. Fighter admission and rollback are colocated in `src/live/mapper.rs`; `src/live/mapper/physical_menu.rs` owns controller-only fallback and cannot authorize fighter assistance. A pending delivery slot is reserved before applying a report, and contended feedback is retried before the next poll advances policies. One owner-proposal resolver supplies the selected output, analog metadata, target, and receipt requirements. Post-map feedback carries those requirements with one submission tick; action-specific acknowledgement still distinguishes grab, dodge, up-special, reflector, and counter delivery.
 
 Match replacement and explicit runtime resets share the allocation-preserving reaction reset in `State::reset_reusing_reactions`. Their callers still choose which session, route, and menu fields to retain; reset and temporary preemption are not interchangeable.
 

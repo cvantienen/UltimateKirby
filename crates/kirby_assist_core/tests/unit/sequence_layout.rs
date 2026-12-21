@@ -1,5 +1,4 @@
 use super::*;
-/// Regression test for `stable_grouping_and_repeat_saves`.
 #[test]
 fn stable_grouping_and_repeat_saves() {
     let source = "[universal.settings]\nenabled = true\n[kirby.roll.a]\nname = First\nactions = grab\n[yoshi.neutral.a]\nactions = grab\n[kirby.settings]\nwalk_strength = 0.4\n[kirby.roll.b]\nname = Second\nactions = grab\n";
@@ -30,7 +29,6 @@ fn oversized_comment_only_input_is_rejected_before_presentation() {
     assert!(organize(&source).is_err());
 }
 
-/// Regression test for `decorative_headers_never_reject_a_valid_near_limit_source`.
 #[test]
 fn decorative_headers_never_reject_a_valid_near_limit_source() {
     let mut source = String::from("[universal.settings]\nenabled=true\n");

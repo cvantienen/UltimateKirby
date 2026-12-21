@@ -24,6 +24,21 @@ from workbench_history import History
 
 
 class BattleAssetTests(unittest.TestCase):
+    def test_fighter_catalog_matches_manifest_and_allows_local_overrides(self):
+        root = Path(__file__).resolve().parents[2]
+        manifest = json.loads(gui.battle_definition(root, 'manifest.json'))
+        for entry in manifest['fighters']:
+            self.assertEqual(gui.battle_definition(root, entry['path'])['kind'], entry['kind'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            override = root / 'workbench_ui/battle_assets/fighters/example.json'
+            override.parent.mkdir(parents=True)
+            override.write_text('{"kind": 123}')
+            self.assertEqual(json.loads(gui.battle_definition(root, 'fighters/example.json')), {'kind': 123})
+            with self.assertRaises(ValueError):
+                gui.battle_definition(root, 'fighters/../manifest.json')
+
+
     def test_catalog_maps_existing_portraits_and_serves_only_confined_pngs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

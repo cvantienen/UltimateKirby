@@ -41,12 +41,7 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
     });
 }
 
-fn geometry_detail(
-    id: u32,
-    update: u64,
-    kind: u8,
-    args: [u64; 2],
-) -> recording::GeometryObservation {
+fn geometry_detail(id: u32, update: u64, kind: u8, args: [u64; 2]) -> recording::GeometryObservation {
     recording::GeometryObservation {
         object: id,
         update,
@@ -99,11 +94,7 @@ pub(super) fn record_grabs(snapshot: &super::super::grabs::Snapshot, update: u64
 }
 
 fn invalid_vector() -> native::Vector3 {
-    native::Vector3 {
-        x: f32::NAN,
-        y: f32::NAN,
-        z: f32::NAN,
-    }
+    native::Vector3 { x: f32::NAN, y: f32::NAN, z: f32::NAN }
 }
 
 /// Copies the pinned current attack prefix once per validated callback lease.
@@ -116,19 +107,10 @@ pub unsafe fn copied_attack_geometry(
     attack_slot: i32,
     use_secondary_slot: bool,
 ) -> Option<native::AttackGeometry> {
-    let Some(before) = permit() else {
+    let Some((lease, id)) = QueryLease::for_object(object) else {
         reader::unavailable();
         return None;
     };
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
-    let Some(id) = admitted_object(object) else {
-        reader::unavailable();
-        return None;
-    };
-    if permit() != Some(before) || CACHE.with(|cache| cache.borrow().epoch) != epoch {
-        reader::unavailable();
-        return None;
-    }
     let found = COPIED_ATTACKS.with(|entries| {
         entries
             .borrow()
@@ -155,15 +137,9 @@ pub unsafe fn copied_attack_geometry(
     } else {
         None
     };
-    let valid = admitted_object(object) == Some(id)
-        && permit() == Some(before)
-        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
-    let mut detail = geometry_detail(
-        id,
-        before.1,
-        1,
-        [attack_slot as i64 as u64, u64::from(use_secondary_slot)],
-    );
+    let valid = lease.still_admitted(object, id);
+    let mut detail =
+        geometry_detail(id, lease.stamp.1, 1, [attack_slot as i64 as u64, u64::from(use_secondary_slot)]);
     detail.availability = if !valid {
         4
     } else if copied.is_none() {
@@ -173,9 +149,7 @@ pub unsafe fn copied_attack_geometry(
     };
     if let Some(g) = copied {
         detail.node = g.node;
-        detail.floats = [
-            g.x, g.y, g.z, g.x2, g.y2, g.z2, g.size, g.power, g.slip, g.hitlag, g.sdi,
-        ];
+        detail.floats = [g.x, g.y, g.z, g.x2, g.y2, g.z2, g.size, g.power, g.slip, g.hitlag, g.sdi];
         detail.ints = [g.angle, g.kbg, g.fkb, g.bkb];
     }
     observe_geometry(detail);
@@ -184,11 +158,7 @@ pub unsafe fn copied_attack_geometry(
         return None;
     }
     COPIED_ATTACKS.with(|entries| {
-        if let Some(entry) = entries
-            .borrow_mut()
-            .iter_mut()
-            .find(|entry| entry.is_none())
-        {
+        if let Some(entry) = entries.borrow_mut().iter_mut().find(|entry| entry.is_none()) {
             *entry = Some(CopiedAttackEntry {
                 id,
                 slot: attack_slot,
@@ -230,23 +200,12 @@ unsafe fn transform_joint(
         world_position.write(invalid_vector());
         return;
     }
-    let before = permit();
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
-    let id = admitted_object(object);
-    if before.is_none()
-        || id.is_none()
-        || permit() != before
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-    {
+    let Some((lease, id)) = QueryLease::for_object(object) else {
         reader::unavailable();
         world_position.write(invalid_vector());
         return;
-    }
-    let offset = native::Vector3 {
-        x: (*local_offset).x,
-        y: (*local_offset).y,
-        z: (*local_offset).z,
     };
+    let offset = native::Vector3 { x: (*local_offset).x, y: (*local_offset).y, z: (*local_offset).z };
     if ![offset.x, offset.y, offset.z].iter().all(|v| v.is_finite()) {
         reader::unavailable();
         world_position.write(invalid_vector());
@@ -264,7 +223,7 @@ unsafe fn transform_joint(
             .borrow()
             .iter()
             .flatten()
-            .find(|entry| Some(entry.id) == id && entry.args == args)
+            .find(|entry| entry.id == id && entry.args == args)
             .map(|entry| entry.value)
     });
     if let Some([x, y, z]) = found {
@@ -282,37 +241,23 @@ unsafe fn transform_joint(
     }
     let mut result = invalid_vector();
     native::joint_position(object, joint_hash, &offset, &mut result, apply_transform);
-    if admitted_object(object) != id
-        || permit() != before
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-    {
+    if !lease.still_admitted(object, id) {
         reader::unavailable();
         result = invalid_vector();
     } else if ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
         if !hurtbox { reader::unavailable(); }
         result = invalid_vector();
     }
-    if let (Some(id), Some((_, update, _, _))) = (id, before) {
-        let mut detail = geometry_detail(id, update, 2, [joint_hash, u64::from(apply_transform)]);
-        detail.node = joint_hash;
-        detail.floats[..6]
-            .copy_from_slice(&[offset.x, offset.y, offset.z, result.x, result.y, result.z]);
-        observe_geometry(detail);
-        if result.x.is_finite() && permit() == before && CACHE.with(|cache| cache.borrow().epoch) == epoch {
-            JOINTS.with(|entries| {
-                if let Some(entry) = entries
-                    .borrow_mut()
-                    .iter_mut()
-                    .find(|entry| entry.is_none())
-                {
-                    *entry = Some(JointEntry {
-                        id,
-                        args,
-                        value: [result.x, result.y, result.z],
-                    });
-                }
-            });
-        }
+    let mut detail = geometry_detail(id, lease.stamp.1, 2, [joint_hash, u64::from(apply_transform)]);
+    detail.node = joint_hash;
+    detail.floats[..6].copy_from_slice(&[offset.x, offset.y, offset.z, result.x, result.y, result.z]);
+    observe_geometry(detail);
+    if result.x.is_finite() && lease.unchanged() {
+        JOINTS.with(|entries| {
+            if let Some(entry) = entries.borrow_mut().iter_mut().find(|entry| entry.is_none()) {
+                *entry = Some(JointEntry { id, args, value: [result.x, result.y, result.z] });
+            }
+        });
     }
     world_position.write(result);
 }
@@ -320,31 +265,20 @@ unsafe fn transform_joint(
 /// # Safety
 /// `object` must have readable native-object provenance.
 pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
-    let before = permit();
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
-    let id = admitted_object(object);
-    if before.is_none()
-        || id.is_none()
-        || permit() != before
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-    {
+    let Some((lease, id)) = QueryLease::for_object(object) else {
         reader::unavailable();
         return invalid_vector();
-    }
+    };
     if !acquire_read(None) {
         reader::unavailable();
         return invalid_vector();
     }
     let result = native::cliff_position(object);
-    let valid = admitted_object(object) == id
-        && permit() == before
-        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
-    if let (Some(id), Some((_, update, _, _))) = (id, before) {
-        let mut detail = geometry_detail(id, update, 3, [0; 2]);
-        detail.availability = if valid { 1 } else { 4 };
-        detail.floats[..3].copy_from_slice(&[result.x, result.y, result.z]);
-        observe_geometry(detail);
-    }
+    let valid = lease.still_admitted(object, id);
+    let mut detail = geometry_detail(id, lease.stamp.1, 3, [0; 2]);
+    detail.availability = if valid { 1 } else { 4 };
+    detail.floats[..3].copy_from_slice(&[result.x, result.y, result.z]);
+    observe_geometry(detail);
     if !valid || ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
         reader::unavailable();
         return invalid_vector();
@@ -369,14 +303,8 @@ pub unsafe fn ray_check(
         reader::unavailable();
         return 0;
     }
-    let origin = native::Vector2 {
-        x: (*origin).x,
-        y: (*origin).y,
-    };
-    let displacement = native::Vector2 {
-        x: (*displacement).x,
-        y: (*displacement).y,
-    };
+    let origin = native::Vector2 { x: (*origin).x, y: (*origin).y };
+    let displacement = native::Vector2 { x: (*displacement).x, y: (*displacement).y };
     let coordinates = [origin.x, origin.y, displacement.x, displacement.y];
     if !coordinates.iter().all(|v| v.is_finite()) {
         reader::unavailable();
@@ -401,22 +329,12 @@ pub unsafe fn check_dead_area(point: *const native::Vector3) -> i32 {
         reader::unavailable();
         return -1;
     }
-    let point = native::Vector3 {
-        x: (*point).x,
-        y: (*point).y,
-        z: (*point).z,
-    };
+    let point = native::Vector3 { x: (*point).x, y: (*point).y, z: (*point).z };
     if ![point.x, point.y, point.z].iter().all(|v| v.is_finite()) {
         reader::unavailable();
         return -1;
     }
-    let args = [
-        point.x.to_bits() as u64,
-        point.y.to_bits() as u64,
-        point.z.to_bits() as u64,
-        0,
-        0,
-    ];
+    let args = [point.x.to_bits() as u64, point.y.to_bits() as u64, point.z.to_bits() as u64, 0, 0];
     spatial_or_scalar(None, Query::CheckDeadArea, args, (-1_i32) as u64, || {
         native::check_dead_area(&point) as u64
     }) as i32
@@ -443,15 +361,11 @@ pub(super) unsafe fn transform_body(
 #[cfg(not(test))]
 unsafe fn collision_sample<T>(object: *mut native::Object, read: impl FnOnce(u32) -> T) -> Option<T> {
     super::optional_feature(|| {
-        let before = permit()?;
-        let epoch = CACHE.with(|cache| cache.borrow().epoch);
-        let id = admitted_object(object)?;
+        let (lease, id) = QueryLease::for_object(object)?;
         let fighter = reader::current_fighter(id)?;
         if !fighter.has_combat_state() || !super::acquire_read(None) { return None; }
         let result = read(id);
-        (reader::timing_matches(&fighter) && admitted_object(object) == Some(id)
-            && permit() == Some(before) && CACHE.with(|cache| cache.borrow().epoch) == epoch)
-            .then_some(result)
+        (reader::timing_matches(&fighter) && lease.still_admitted(object, id)).then_some(result)
     })
 }
 

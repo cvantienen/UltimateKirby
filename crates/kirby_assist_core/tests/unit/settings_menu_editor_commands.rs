@@ -1,19 +1,15 @@
 use super::*;
-/// `KEY` is a configuration value used by the Smash runtime.
 const KEY: (usize, usize) = (5, 0);
-/// Returns the `editor` result.
 fn editor() -> RecipeEditor {
     let source=crate::sequence_config::Catalog::parse("[kirby.x.test]\nstart_delay=2\nwhile_held=true\nactions=hold:a:7,wait:3,hold:b:9,wait:2,hold:r:4").unwrap().entries()[0].sequence;
     let mut e = RecipeEditor::default();
     e.ensure(KEY, source);
     e
 }
-/// Returns an optional `tap` value.
 fn tap(e: &mut RecipeEditor, button: u32) -> Option<(bool, bool)> {
     e.command_input(KEY, 0, 0);
     e.command_input(KEY, button, button)
 }
-/// Regression test for `delete_middle_preserves_following_parameters_and_undo_restores_exact_sequence`.
 #[test]
 fn delete_middle_preserves_following_parameters_and_undo_restores_exact_sequence() {
     let mut e = editor();
@@ -33,7 +29,6 @@ fn delete_middle_preserves_following_parameters_and_undo_restores_exact_sequence
     assert!(e.undo_edit(KEY));
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
-/// Regression test for `moves_duplicate_and_inserts_carry_delays_kinds_and_values`.
 #[test]
 fn moves_duplicate_and_inserts_carry_delays_kinds_and_values() {
     let mut e = editor();
@@ -53,7 +48,6 @@ fn moves_duplicate_and_inserts_carry_delays_kinds_and_values() {
     assert_eq!(r.before[1], 0);
     assert_eq!(r.before[2], 3);
 }
-/// Regression test for `full_capacity_or_expanded_limit_refuses_without_losing_original`.
 #[test]
 fn full_capacity_or_expanded_limit_refuses_without_losing_original() {
     let mut e = editor();
@@ -102,7 +96,6 @@ fn moving_identical_steps_preserves_clean_state_and_existing_undo() {
     assert_ne!(e.compiled(KEY).unwrap(), before);
 }
 
-/// Regression test for `picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay`.
 #[test]
 fn picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay() {
     let mut e = editor();
@@ -160,7 +153,6 @@ fn replacing_manual_hold_with_non_shield_input_uses_finite_duration() {
     );
 }
 
-/// Regression test for `custom_saved_inputs_remain_available_after_reorder_and_replace`.
 #[test]
 fn custom_saved_inputs_remain_available_after_reorder_and_replace() {
     let mut e = editor();
@@ -174,7 +166,6 @@ fn custom_saved_inputs_remain_available_after_reorder_and_replace() {
     let saved = candidates(r, 8)[0];
     assert_eq!(r.imported[saved - PRESETS.len()], source.actions[0]);
 }
-/// Regression test for `step_shortcuts_skip_settings_and_numeric_edits_are_undoable`.
 #[test]
 fn step_shortcuts_skip_settings_and_numeric_edits_are_undoable() {
     let mut e = editor();
@@ -206,7 +197,6 @@ fn step_reorder_is_available_in_tools_and_can_be_undone() {
     assert!(e.undo_edit(KEY));
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
-/// Regression test for `insertion_and_deleting_final_step_preserve_other_steps_and_duration`.
 #[test]
 fn insertion_and_deleting_final_step_preserve_other_steps_and_duration() {
     let mut e = editor();
@@ -223,7 +213,6 @@ fn insertion_and_deleting_final_step_preserve_other_steps_and_duration() {
     assert!(e.undo_edit(KEY));
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
-/// Regression test for `action_edits_and_undo_only_mark_affected_steps`.
 #[test]
 fn action_edits_and_undo_only_mark_affected_steps() {
     let mut e = editor();
@@ -259,7 +248,6 @@ fn copy_template_uses_unsaved_source_timings_and_preserves_destination_activatio
     assert_eq!(e.compiled(KEY).unwrap(), target_before);
     assert!(!e.apply_template(KEY, KEY, source));
 }
-/// Regression test for `button_to_ledge_copy_cannot_enable_looping_and_releases_source_list`.
 #[test]
 fn button_to_ledge_copy_cannot_enable_looping_and_releases_source_list() {
     let mut e = editor();
@@ -279,7 +267,6 @@ fn button_to_ledge_copy_cannot_enable_looping_and_releases_source_list() {
     assert_eq!(e.copy_sources.capacity(), 0);
     assert!(e.modal.is_none());
 }
-/// Regression test for `cancelling_copy_drops_temporary_names_without_changing_recipes`.
 #[test]
 fn cancelling_copy_drops_temporary_names_without_changing_recipes() {
     let mut e = editor();

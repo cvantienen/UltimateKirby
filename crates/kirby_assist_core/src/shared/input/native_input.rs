@@ -33,8 +33,7 @@ pub const MAPPER_DPAD_UP: u32 = 1;
 pub const MAPPER_DPAD_RIGHT: u32 = 1 << 1;
 pub const MAPPER_DPAD_DOWN: u32 = 1 << 2;
 pub const MAPPER_DPAD_LEFT: u32 = 1 << 3;
-pub const MAPPER_DPAD_BUTTONS: u32 =
-    MAPPER_DPAD_UP | MAPPER_DPAD_RIGHT | MAPPER_DPAD_DOWN | MAPPER_DPAD_LEFT;
+pub const MAPPER_DPAD_BUTTONS: u32 = MAPPER_DPAD_UP | MAPPER_DPAD_RIGHT | MAPPER_DPAD_DOWN | MAPPER_DPAD_LEFT;
 pub const MAPPER_STICK_CLICKS: u32 = 3 << 16;
 // Controller::ButtonBitfield l_*/r_* digital stick aliases in the pinned HDR
 // layout. A stick flick includes these as well as its analog axis.
@@ -70,8 +69,7 @@ pub const SEQUENCE_GUARD_INPUTS: u32 = SEQUENCE_GUARD_BUTTONS | SEQUENCE_GRAB_BU
 // Native Controller channels outside the ordinary face/shoulder words.
 pub const MAPPER_DIGITAL_L: u32 = 1 << 28;
 pub const MAPPER_DIGITAL_R: u32 = 1 << 29;
-pub const MAPPER_EXTRA_BUTTONS: u32 =
-    MAPPER_EXTRA_BUTTON_CHANNELS | MAPPER_DIGITAL_L | MAPPER_DIGITAL_R;
+pub const MAPPER_EXTRA_BUTTONS: u32 = MAPPER_EXTRA_BUTTON_CHANNELS | MAPPER_DIGITAL_L | MAPPER_DIGITAL_R;
 /// Native buttons that an assist policy may replace, excluding the D-pad.
 pub const ASSIST_BUTTONS: u32 = MAPPER_A
     | MAPPER_B
@@ -111,10 +109,9 @@ pub fn physical_button_aliases(mask: u32) -> u32 {
 /// The click bit is shared by the two physical shoulders on each side.
 pub fn reserved_button_aliases(mask: u32, physical: u32) -> u32 {
     let mut reserved = physical_button_aliases(mask);
-    for (buttons, alias) in [
-        (MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L),
-        (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R),
-    ] {
+    for (buttons, alias) in
+        [(MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L), (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R)]
+    {
         if physical & buttons & !mask != 0 {
             reserved &= !(alias & !mask);
         }
@@ -123,10 +120,9 @@ pub fn reserved_button_aliases(mask: u32, physical: u32) -> u32 {
 }
 
 pub fn report_trigger_axes(axes: [f32; 2], mut suppressed: u32, held: u32) -> [f32; 2] {
-    for (buttons, alias) in [
-        (MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L),
-        (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R),
-    ] {
+    for (buttons, alias) in
+        [(MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L), (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R)]
+    {
         if held & buttons & !suppressed != 0 && suppressed & alias == 0 {
             suppressed &= !(buttons | alias);
         }
@@ -138,33 +134,20 @@ pub fn report_trigger_axes(axes: [f32; 2], mut suppressed: u32, held: u32) -> [f
 /// Filter only an owned/consumed side, restoring both original axes after mapping.
 pub fn owned_trigger_axes(physical: [f32; 2], suppressed: u32) -> [f32; 2] {
     [
-        if suppressed & (MAPPER_L | MAPPER_ZL | MAPPER_DIGITAL_L) != 0 {
-            0.
-        } else {
-            physical[0]
-        },
-        if suppressed & (MAPPER_R | MAPPER_ZR | MAPPER_DIGITAL_R) != 0 {
-            0.
-        } else {
-            physical[1]
-        },
+        if suppressed & (MAPPER_L | MAPPER_ZL | MAPPER_DIGITAL_L) != 0 { 0. } else { physical[0] },
+        if suppressed & (MAPPER_R | MAPPER_ZR | MAPPER_DIGITAL_R) != 0 { 0. } else { physical[1] },
     ]
 }
 
 /// Every exclusive tape forwards the same analog packet, including neutral
 /// release frames. Partial helpers and native safety keep their existing path.
 pub fn exclusive_sequence_stick(owned: u32, stick: Option<[f32; 2]>) -> Option<[f32; 2]> {
-    stick
-        .filter(|_| fully_owned(owned))
-        .filter(|s| s.iter().all(|v| v.is_finite()))
+    stick.filter(|_| fully_owned(owned)).filter(|s| s.iter().all(|v| v.is_finite()))
 }
 
 /// Walking suppresses a dash flick; explicit full-strength Drift/Run must not.
 pub fn sequence_flick_consumption(owned: u32, walking: bool) -> u32 {
-    bits_if(
-        owned & MAPPER_LEFT_STICK_HORIZONTAL != 0 && walking,
-        MAPPER_LEFT_STICK_HORIZONTAL,
-    )
+    bits_if(owned & MAPPER_LEFT_STICK_HORIZONTAL != 0 && walking, MAPPER_LEFT_STICK_HORIZONTAL)
 }
 
 /// A fully owned input tape supplies its own buttons exclusively. Native safety
@@ -189,9 +172,7 @@ pub fn automatic_escape(
     let jumps = layout.physical_jump_buttons();
     let starting_grounded_special = grounded && requested & MAPPER_B != 0;
     held & (jumps | SEQUENCE_GRAB_BUTTONS) != 0
-        || reacting
-            && !starting_grounded_special
-            && pressed & SEQUENCE_GUARD_BUTTONS != 0
+        || reacting && !starting_grounded_special && pressed & SEQUENCE_GUARD_BUTTONS != 0
 }
 
 /// Arm a passive Up-B receipt only after final native Special + Up delivery.
@@ -278,11 +259,7 @@ pub fn selected_controller_mapper(
 ) -> Option<i32> {
     // libnx hid.h: No1..No8 = 0..7; Handheld has its own ID. It is the
     // console's local Player 1 input, rather than an additional battle slot.
-    let local_player = if controller_npad == HANDHELD_NPAD_ID {
-        0
-    } else {
-        controller_npad
-    };
+    let local_player = if controller_npad == HANDHELD_NPAD_ID { 0 } else { controller_npad };
     (selected_player < 8 && local_player == selected_player && (0..8).contains(&mapper_index))
         .then_some(mapper_index)
 }
@@ -390,6 +367,18 @@ pub struct ButtonTrace {
     pub released: u32,
 }
 
+impl ButtonTrace {
+    /// Remove a physical control and both of its edges from this poll.
+    pub fn without(self, mask: u32) -> Self {
+        Self {
+            held: self.held & !mask,
+            previous: self.previous & !mask,
+            pressed: self.pressed & !mask,
+            released: self.released & !mask,
+        }
+    }
+}
+
 /// Changes only assist-owned bits and their edge history. The caller supplies
 /// a fresh physical trace each mapping call and restores it after mapping.
 #[derive(Default)]
@@ -434,8 +423,7 @@ impl MapperButtonOverlay {
         // & !mask clears only owned bits, then | adds requested presses.
         // Buttons outside the mask are copied unchanged from the human trace.
         let held = (human.held & !owned) | requested;
-        let previous =
-            (human.previous & !affected) | (self.last_output.unwrap_or(human.previous) & affected);
+        let previous = (human.previous & !affected) | (self.last_output.unwrap_or(human.previous) & affected);
         // Rebuild edges only for affected buttons; unrelated native edge words
         // remain untouched. last_output supplies the previous GAME-visible state.
         // For an affected bit: pressed = held now AND not held previously;
@@ -476,17 +464,11 @@ mod controller_route {
         // add(offset) alone moves an address; read() follows the stored pointer.
         // A non-null pointer is still not proof of validity: native lifetime/version
         // checks remain the caller's responsibility, as documented in Safety above.
-        let control = read_native_pointer(
-            accessor,
-            MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES,
-        )?;
+        let control = read_native_pointer(accessor, MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES)?;
         let first = read_native_pointer(control, CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES)?;
         let second = read_native_pointer(first, INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES)?;
         let input = read_native_pointer(second, CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES)?;
-        let index = input
-            .add(INPUT_INDEX_FIELD_OFFSET_BYTES)
-            .cast::<i32>()
-            .read();
+        let index = input.add(INPUT_INDEX_FIELD_OFFSET_BYTES).cast::<i32>().read();
         (0..MAPPER_SLOT_COUNT).contains(&index).then_some(index)
     }
 
@@ -503,8 +485,7 @@ mod controller_route {
     /// Checks whether native pointer address.
     fn native_pointer_address(pointer: *const u8) -> bool {
         let address = pointer as usize;
-        address >= MINIMUM_NATIVE_POINTER_ADDRESS
-            && address.is_multiple_of(std::mem::align_of::<usize>())
+        address >= MINIMUM_NATIVE_POINTER_ADDRESS && address.is_multiple_of(std::mem::align_of::<usize>())
     }
 }
 pub use controller_route::controller_index;

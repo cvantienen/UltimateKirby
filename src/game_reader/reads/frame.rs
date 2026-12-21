@@ -4,9 +4,11 @@
 //! hit/contact flags and transitions remain live queries. Identical floor probes
 //! share results only within this synchronous observation, never between frames.
 use crate::game_reader as game;
+use kirby_assist_core::policies::autopilot_guard;
+use kirby_assist_core::shared::observations::{battle_objects, projectiles};
 use kirby_assist_core::shared::observations::projectile_geometry::Body;
 use kirby_assist_core::shared::observations::observation::{
-    Fact, Field, GroundSupportSnapshot, ObservationSnapshotSized, RosterSnapshot,
+    self, Fact, Field, GroundSupportSnapshot, ObservationSnapshotSized, RosterSnapshot,
 };
 /// Reads copied baseline facts first, memoizing only optional/nonbaseline native reads.
 /// Field/variant pairs keep the bounded fallback cache typed.
@@ -37,7 +39,7 @@ macro_rules! cached_reads {
 /// native observation; never persists a native accessor pointer.
 #[derive(Default)]
 pub(super) struct FrameReads {
-    projectiles: kirby_assist_core::shared::observations::projectiles::ProjectileSnapshot,
+    projectiles: projectiles::ProjectileSnapshot,
     /// Optional facts and nonbaseline actors only; baseline facts are never memoized here.
     facts: ObservationSnapshotSized<16>,
     /// Per-observation cache of swept ground-support probes.
@@ -50,7 +52,7 @@ pub(super) struct FrameReads {
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
     // Reserve the first slot for defense, even when targeting runs first.
     bodies: [std::cell::Cell<Option<(u32, Body)>>; 3],
-    guard_threat: std::cell::Cell<Option<([u32; 12], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
+    guard_threat: std::cell::Cell<Option<([u32; 12], autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
     #[cfg(test)]
@@ -94,15 +96,15 @@ impl FrameReads {
         [x, self.pos_y(object)]
     }
 
-    pub fn projectile_sources(&self) -> [Option<kirby_assist_core::shared::observations::projectiles::ProjectileKey>; 32] {
+    pub fn projectile_sources(&self) -> [Option<projectiles::ProjectileKey>; 32] {
         self.projectiles.sources(super::attack_sources::projectiles)
     }
 
     /// Validate identity before and after copying; missing evidence never proves safety.
     pub unsafe fn projectile_information(
         &self,
-        key: kirby_assist_core::shared::observations::projectiles::ProjectileKey,
-    ) -> Option<kirby_assist_core::shared::observations::projectiles::ProjectileInformation> {
+        key: projectiles::ProjectileKey,
+    ) -> Option<projectiles::ProjectileInformation> {
         use kirby_assist_core::shared::observations::projectiles::ProjectileInformation;
         self.projectiles.read(key, || {
             let id = key.id;
@@ -132,8 +134,8 @@ impl FrameReads {
     pub fn opponent_information(
         &self,
         id: u32,
-        read: impl FnOnce() -> kirby_assist_core::shared::observations::observation::OpponentInformation,
-    ) -> kirby_assist_core::shared::observations::observation::OpponentInformation {
+        read: impl FnOnce() -> observation::OpponentInformation,
+    ) -> observation::OpponentInformation {
         self.facts.opponent(id, read)
     }
 
@@ -144,12 +146,7 @@ impl FrameReads {
     }
 
     /// Resolve a hostile fighter from this observation before reading combat facts.
-    pub unsafe fn hostile_fighter(
-        &self,
-        id: u32,
-        own_id: u32,
-        team: u64,
-    ) -> Option<*mut game::Object> {
+    pub unsafe fn hostile_fighter(&self, id: u32, own_id: u32, team: u64) -> Option<*mut game::Object> {
         use kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
 
         if id == own_id || id >> 28 != OBJECT_CATEGORY_FIGHTER || !game::is_active(id) {
@@ -172,7 +169,7 @@ impl FrameReads {
         own: u32,
         position: [f32; 2],
         velocity: [f32; 2],
-        e: kirby_assist_core::policies::autopilot_guard::Envelope,
+        e: autopilot_guard::Envelope,
         scan: impl FnOnce() -> bool,
     ) -> bool {
         use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
@@ -187,9 +184,9 @@ impl FrameReads {
         own: u32,
         position: [f32; 2],
         velocity: [f32; 2],
-        e: kirby_assist_core::policies::autopilot_guard::Envelope,
-        scan: impl FnOnce() -> kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
-    ) -> kirby_assist_core::policies::autopilot_guard::IncomingAssessment {
+        e: autopilot_guard::Envelope,
+        scan: impl FnOnce() -> autopilot_guard::IncomingAssessment,
+    ) -> autopilot_guard::IncomingAssessment {
         let key = [own, position[0].to_bits(), position[1].to_bits(),
             velocity[0].to_bits(), velocity[1].to_bits(), e.recovery_depth.to_bits(),
             e.warning_x.to_bits(), e.warning_y.to_bits(),
@@ -223,7 +220,7 @@ impl FrameReads {
         &self,
         own: u32,
         source: Option<u32>,
-    ) -> Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)> {
+    ) -> Option<(u32, autopilot_guard::GuardClock)> {
         use kirby_assist_core::fighters::native_states::status;
         let clock = game::with_current(|sample, _| {
             sample.fighters.iter().flatten().find_map(|fighter| {
@@ -241,14 +238,14 @@ impl FrameReads {
             })
         }).unwrap_or_else(|| self.facts.known_progress_clock_for(own, source));
         clock.map(|(id, status, motion, frame, rate)| (id,
-            kirby_assist_core::policies::autopilot_guard::GuardClock {
+            autopilot_guard::GuardClock {
                 status, motion, frame, rate, stopped: false,
             },
         ))
     }
     /// Targets must have combat state in the current observation. Consumers
     /// still revalidate native object identity and team before reading accessors.
-    pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
+    pub fn roster(&self) -> Option<battle_objects::FightersInGame> {
         if let Some(roster) = game::with_current(|sample, now| sample.combat_roster(now)) {
             return roster;
         }
@@ -352,12 +349,7 @@ impl FrameReads {
     /// Caches and returns the two swept support results for the supplied path.
     /// # Safety
     /// `object` must be a live native object for the duration of the probe.
-    pub unsafe fn ground_support(
-        &self,
-        object: *mut game::Object,
-        position: [f32; 2],
-        vx: f32,
-    ) -> [bool; 2] {
+    pub unsafe fn ground_support(&self, object: *mut game::Object, position: [f32; 2], vx: f32) -> [bool; 2] {
         let id = game::battle_object_id(object);
         self.ground.read(id, position, vx, || {
             super::observations::ground_support(object, position, vx)
@@ -409,10 +401,7 @@ impl FrameReads {
             return fighter.previous_status;
         }
         match self.facts.read(id, Field::PreviousStatus, || {
-            Fact::Int(game::previous_status(
-                object,
-                game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX,
-            ))
+            Fact::Int(game::previous_status(object, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX))
         }) {
             Fact::Int(value) => value,
             _ => unreachable!("snapshot field type"),

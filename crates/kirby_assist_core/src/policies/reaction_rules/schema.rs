@@ -47,16 +47,9 @@ impl AutomaticEvent {
         } else {
             0
         };
-        let shield = if shield {
-            (1 << Self::ShieldGrab.index()) | (1 << Self::ShieldBackup.index())
-        } else {
-            0
-        };
-        let dodge = if grab_dodge {
-            1 << Self::GrabDodged.index()
-        } else {
-            0
-        };
+        let shield =
+            if shield { (1 << Self::ShieldGrab.index()) | (1 << Self::ShieldBackup.index()) } else { 0 };
+        let dodge = if grab_dodge { 1 << Self::GrabDodged.index() } else { 0 };
         reactions | shield | dodge
     }
 }
@@ -76,11 +69,7 @@ pub struct Rule {
 }
 impl Default for Rule {
     fn default() -> Self {
-        Self {
-            trigger: Trigger::Off,
-            max: 25.,
-            height: 12.,
-        }
+        Self { trigger: Trigger::Off, max: 25., height: 12. }
     }
 }
 impl Rule {
@@ -98,12 +87,9 @@ impl Rule {
         let d = if up { 1. } else { -1. };
         match n {
             0 => {
-                let i = Trigger::ALL
-                    .iter()
-                    .position(|t| *t == self.trigger)
-                    .unwrap_or(0);
-                self.trigger = Trigger::ALL
-                    [(i + if up { 1 } else { Trigger::ALL.len() - 1 }) % Trigger::ALL.len()];
+                let i = Trigger::ALL.iter().position(|t| *t == self.trigger).unwrap_or(0);
+                self.trigger =
+                    Trigger::ALL[(i + if up { 1 } else { Trigger::ALL.len() - 1 }) % Trigger::ALL.len()];
             }
             1 => self.max = (self.max + d).clamp(0., 100.),
             2 => self.height = (self.height + d).clamp(0., 100.),

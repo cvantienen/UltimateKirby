@@ -24,10 +24,7 @@ pub struct FighterRuntime<P> {
 
 impl<P> FighterRuntime<P> {
     const fn with_policy(policy: P) -> Self {
-        Self {
-            policy,
-            output: ControllerOutput::NONE,
-        }
+        Self { policy, output: ControllerOutput::NONE }
     }
 
     pub fn policy(&self) -> &P {

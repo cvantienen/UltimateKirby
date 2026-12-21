@@ -1,9 +1,6 @@
 use super::*;
-/// `SRC` is a configuration value used by the Smash runtime.
 const SRC: (usize, usize) = (5, 0);
-/// `DST` is a configuration value used by the Smash runtime.
 const DST: (usize, usize) = (0, 0);
-/// Returns the `recipe` result.
 fn recipe(a: &str) -> Sequence {
     crate::sequence_config::Catalog::parse(&format!(
         "[bowser.attack.test]\nstart_delay=0\nactions={a}\n"
@@ -12,12 +9,10 @@ fn recipe(a: &str) -> Sequence {
     .entries()[0]
         .sequence
 }
-/// Returns an optional `tap` value.
 fn tap(e: &mut RecipeEditor, key: (usize, usize), b: u32) -> Option<(bool, bool)> {
     e.command_input(key, 0, 0);
     e.command_input(key, b, b)
 }
-/// Regression test for `confirm_on_a_held_arrow_toggles_the_selected_button_without_moving_the_cursor`.
 #[test]
 fn confirm_on_a_held_arrow_toggles_the_selected_button_without_moving_the_cursor() {
     let mut e = RecipeEditor::default();
@@ -40,7 +35,6 @@ fn confirm_on_a_held_arrow_toggles_the_selected_button_without_moving_the_cursor
         Some(expected)
     );
 }
-/// Regression test for `step_clipboard_preserves_imported_axes_references_duration_and_delay_across_recipes`.
 #[test]
 fn step_clipboard_preserves_imported_axes_references_duration_and_delay_across_recipes() {
     let source = recipe("wait:7,controller_input:a+b:0.4:-0.2:-0.6:0.8:17:opponent:facing");
@@ -58,7 +52,6 @@ fn step_clipboard_preserves_imported_axes_references_duration_and_delay_across_r
     assert!(e.undo_edit(DST));
     assert_eq!(e.compiled(DST), Some(dest));
 }
-/// Regression test for `paste_limits_and_empty_clipboard_cannot_overwrite_or_lose_the_existing_recipe`.
 #[test]
 fn paste_limits_and_empty_clipboard_cannot_overwrite_or_lose_the_existing_recipe() {
     let mut e = RecipeEditor::default();
@@ -133,7 +126,6 @@ fn copy_category_navigation_skips_empty_groups_in_both_directions() {
     tap(&mut e, DST, DPAD_LEFT);
     assert!(matches!(e.modal, Some(Modal::Copy { group: 6, .. })));
 }
-/// Regression test for `identical_template_is_a_clean_noop_and_incompatible_copy_keeps_the_destination`.
 #[test]
 fn identical_template_is_a_clean_noop_and_incompatible_copy_keeps_the_destination() {
     let original = recipe("input:a:0:0:4");
@@ -172,7 +164,6 @@ fn onstage_direct_kind_cycle_skips_ledge_presets() {
     assert_eq!(e.recipes[&DST].sequence.actions[1], source.actions()[1]);
 }
 
-/// Regression test for `onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_there`.
 #[test]
 fn onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_there() {
     let mut source = recipe("face:opponent");

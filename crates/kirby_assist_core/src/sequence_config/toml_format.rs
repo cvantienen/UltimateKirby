@@ -5,10 +5,7 @@ use toml::Value;
 pub mod persist;
 
 pub(super) fn string_property(key: &str) -> bool {
-    matches!(
-        key,
-        "name" | "label" | "actions" | "reaction" | "mode" | "builtin" | "activation"
-    )
+    matches!(key, "name" | "label" | "actions" | "reaction" | "mode" | "builtin" | "activation")
 }
 
 fn name_property(key: &str) -> bool {
@@ -42,11 +39,7 @@ fn collect_sections(
         return Ok(());
     }
     for (key, value) in table {
-        if key.is_empty()
-            || !key
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
-        {
+        if key.is_empty() || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
             return Err(format!("Invalid table component {key:?}"));
         }
         let Value::Table(child) = value else {
@@ -85,8 +78,7 @@ pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String>
         let valid = match fighter {
             None => parts.len() == 2 && parts[0] == "template",
             Some(owner) => {
-                parts[0] == owner
-                    && ((parts.len() == 2 && parts[1] == "settings") || parts.len() == 3)
+                parts[0] == owner && ((parts.len() == 2 && parts[1] == "settings") || parts.len() == 3)
             }
         };
         if !valid {
@@ -106,9 +98,7 @@ pub(super) fn property_text(header: &str, key: &str, value: Value) -> Result<Str
         Value::Integer(number) => Ok(number.to_string()),
         Value::Float(number) if number.is_finite() => Ok(number.to_string()),
         Value::Boolean(flag) => Ok(flag.to_string()),
-        _ => Err(format!(
-            "{header}.{key}: expected a string, boolean, or finite number"
-        )),
+        _ => Err(format!("{header}.{key}: expected a string, boolean, or finite number")),
     }
 }
 
@@ -121,11 +111,7 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
         let properties = table
             .iter()
             .filter(|(key, _)| key.eq_ignore_ascii_case("mode"))
-            .chain(
-                table
-                    .iter()
-                    .filter(|(key, _)| !key.eq_ignore_ascii_case("mode")),
-            );
+            .chain(table.iter().filter(|(key, _)| !key.eq_ignore_ascii_case("mode")));
         for (key, value) in properties {
             if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
                 return Err(format!("Invalid property {key:?}"));
@@ -133,9 +119,7 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
             let key = key.to_ascii_lowercase();
             let text = property_text(&header, &key, value.clone())?;
             if text.contains(['\n', '\r', '#']) {
-                return Err(format!(
-                    "{header}.{key}: unsupported line/comment character"
-                ));
+                return Err(format!("{header}.{key}: unsupported line/comment character"));
             }
             if name_property(&key) {
                 output.push_str(&format!("{key} = \"{text}\"\n"));
@@ -223,14 +207,8 @@ impl Catalog {
         }) {
             return Err("Duplicate merged fighter choice".into());
         }
-        if other
-            .tuning
-            .keys()
-            .any(|kind| self.tuning.contains_key(kind))
-            || other
-                .templates
-                .iter()
-                .any(|item| self.templates.iter().any(|existing| existing.id == item.id))
+        if other.tuning.keys().any(|kind| self.tuning.contains_key(kind))
+            || other.templates.iter().any(|item| self.templates.iter().any(|existing| existing.id == item.id))
         {
             return Err("Duplicate merged settings or template".into());
         }
@@ -251,15 +229,11 @@ mod tests;
 pub mod layout {
     //! Bounded, save-time presentation only. Never used by input/frame processing.
     use super::super::MAX_FILE_BYTES;
-    const BORDER: &str =
-        "# ========================================================================";
+    const BORDER: &str = "# ========================================================================";
 
     /// Builds a catalog suitable for persistence from the current catalog state.
     pub fn for_save(source: &str, updated: String) -> Result<String, String> {
-        if source
-            .lines()
-            .any(|line| line.trim() == "[universal.settings]")
-        {
+        if source.lines().any(|line| line.trim() == "[universal.settings]") {
             organize(&updated)
         } else {
             Ok(updated)
@@ -305,10 +279,7 @@ pub mod layout {
         let mut fighters = Vec::new();
         for (header, _) in &sections {
             let fighter = header.split('.').next().unwrap_or("");
-            if fighter != "universal"
-                && fighter != "template"
-                && !fighters.iter().any(|f| f == fighter)
-            {
+            if fighter != "universal" && fighter != "template" && !fighters.iter().any(|f| f == fighter) {
                 fighters.push(fighter.to_owned());
             }
         }
@@ -327,10 +298,8 @@ pub mod layout {
         for fighter in fighters {
             let title = format!("# {:^70}", fighter.replace('_', " ").to_uppercase());
             output.push_str(&format!("{BORDER}\n{}\n{BORDER}\n\n", title.trim_end()));
-            let mut blocks: Vec<_> = sections
-                .iter()
-                .filter(|(h, _)| h.split('.').next() == Some(fighter.as_str()))
-                .collect();
+            let mut blocks: Vec<_> =
+                sections.iter().filter(|(h, _)| h.split('.').next() == Some(fighter.as_str())).collect();
             // Stable sort preserves each category's menu order and implicit default.
             blocks.sort_by_key(|(h, body)| {
                 assist_group(body).map_or(rank(h.split('.').nth(1).unwrap_or("")), |(n, _)| 100 + n)

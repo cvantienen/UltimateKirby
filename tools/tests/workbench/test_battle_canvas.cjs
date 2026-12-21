@@ -48,7 +48,7 @@ test('full cast renders distinct deterministic silhouettes in every core pose',(
 });
 test('individual proportions and stance overrides are validated and used',()=>{
   const assets=require('../../workbench_ui/battle_assets.js');
-  const original=require('../../workbench_ui/battle_assets/fighters/mario.json');
+  const original=require('../../workbench_ui/battle_assets/fighters.json')['fighters/mario.json'];
   const before=context();renderer.drawFighter(before,{kind:0,status_name:'WAIT'},0,0,0);
   assets.register({...original,model:{...original.model,head:1.5,shoulders:1.5,stance:-1}});
   const after=context();renderer.drawFighter(after,{kind:0,status_name:'WAIT'},0,0,0);
@@ -76,7 +76,7 @@ test('visual transitions blend poses without modifying telemetry or crossing hit
 });
 test('character asset overrides invalidate only their own cached appearance',()=>{
   const assets=require('../../workbench_ui/battle_assets.js');
-  const kirby=require('../../workbench_ui/battle_assets/fighters/kirby.json');
+  const kirby=require('../../workbench_ui/battle_assets/fighters.json')['fighters/kirby.json'];
   const mario=assets.appearance(0);
   assets.register({...kirby,body:'#123456',height:15});
   assert.equal(assets.appearance(6).body,'#123456');assert.equal(assets.appearance(0),mario);

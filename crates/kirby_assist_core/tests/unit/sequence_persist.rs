@@ -15,9 +15,7 @@ fn removed_tuning_keys_are_rejected_and_live_walk_settings_round_trip() {
     let saved = update_tuning(source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
     assert_eq!(Catalog::parse(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA], tuning);
 }
-/// `SOURCE` is a configuration value used by the Smash runtime.
 const SOURCE: &str = "# keep\n[yoshi.roll.grab]\nname = Tongue grab\ndefault=true\nstart_delay=0\nactions=grab\n\n[kirby.roll.a]\nstart_delay=0\nactions=a\n";
-/// Returns the `sequence` result.
 fn sequence(actions: &str) -> Sequence {
     Catalog::parse(&format!("[yoshi.roll.x]\nstart_delay=4\nactions={actions}"))
         .unwrap()
@@ -25,7 +23,6 @@ fn sequence(actions: &str) -> Sequence {
         .sequence
 }
 
-/// Regression test for `while_held_survives_save_and_can_be_disabled_without_duplicate_keys`.
 #[test]
 fn while_held_survives_save_and_can_be_disabled_without_duplicate_keys() {
     let mut seq = sequence("tap:a:0:-0.6:1:11:120");
@@ -53,7 +50,6 @@ fn while_held_survives_save_and_can_be_disabled_without_duplicate_keys() {
             .while_held
     );
 }
-/// Regression test for `taps_roundtrip_as_one_step_and_reject_zero_release_or_invalid_durations`.
 #[test]
 fn taps_roundtrip_as_one_step_and_reject_zero_release_or_invalid_durations() {
     let original = sequence("tap:a+b:0:-0.6:1:11:1800");
@@ -80,7 +76,6 @@ fn taps_roundtrip_as_one_step_and_reject_zero_release_or_invalid_durations() {
         );
     }
 }
-/// Regression test for `controller_and_opponent_inputs_roundtrip_without_rewriting_button_names`.
 #[test]
 fn controller_and_opponent_inputs_roundtrip_without_rewriting_button_names() {
     let original =
@@ -89,7 +84,6 @@ fn controller_and_opponent_inputs_roundtrip_without_rewriting_button_names() {
     let saved = Catalog::parse(&text).unwrap().entries()[0].sequence;
     assert_eq!(saved.actions(), original.actions());
 }
-/// Regression test for `explicit_checks_serialize_and_validate`.
 #[test]
 fn explicit_checks_serialize_and_validate() {
     let original =
@@ -207,7 +201,6 @@ fn saving_a_ledge_recipe_rejects_unsupported_button_sections() {
     assert_eq!(catalog.len(), 1);
     assert_eq!(catalog.entries()[0].sequence, sequence("hold:a:4"));
 }
-/// Regression test for `diagnostic_rename_delete_and_add_preserve_other_sections_and_validate`.
 #[test]
 fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
     let seq = sequence("grab");
@@ -248,7 +241,6 @@ fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
         assert!(update_named(SOURCE, 5, PresetSlot::Roll, "grab", seq, false, Some(bad)).is_err());
     }
 }
-/// Regression test for `saved_recipe_preserves_other_sections_label_and_default`.
 #[test]
 fn saved_recipe_preserves_other_sections_label_and_default() {
     let s = sequence("walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range");
@@ -258,7 +250,6 @@ fn saved_recipe_preserves_other_sections_label_and_default() {
     assert!(result.ends_with("[kirby.roll.a]\nstart_delay=0\nactions=a\n"));
     assert_eq!(Catalog::parse(&result).unwrap().entries()[0].sequence, s);
 }
-/// Regression test for `saved_recipe_roundtrips_palette_actions_and_custom_updates_without_duplicates`.
 #[test]
 fn saved_recipe_roundtrips_palette_actions_and_custom_updates_without_duplicates() {
     let s=sequence("facing_input:x+a:0.3:-0.5:4,input:none:0:0:2,cstick:1:0:4,walk_to_opponent:0.5:10:4,drift_to_opponent:0.5:10:4,run:ledge:4,drift:away:0.25:5,range:ignore,range:4,range:fighter_range,range:fighter_range_instant,shield_until_block:9");
@@ -277,7 +268,6 @@ fn saved_recipe_roundtrips_palette_actions_and_custom_updates_without_duplicates
         s
     );
 }
-/// Regression test for `saved_recipe_rejects_invalid_source_removed_sections_and_invalid_edits`.
 #[test]
 fn saved_recipe_rejects_invalid_source_removed_sections_and_invalid_edits() {
     let s = sequence("grab");
@@ -326,7 +316,6 @@ fn variant_index(action: &Action) -> usize {
     }
 }
 
-/// Regression test for `every_action_variant_and_direction_roundtrips_through_writer_and_parser`.
 #[test]
 fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
     let directions: Vec<Direction> = Direction::ALL.to_vec();
@@ -504,7 +493,6 @@ fn unrelated_save_preserves_authored_mode_swap_header() {
     );
 }
 
-/// Regression test for `startup_default_is_unique_and_other_fighters_categories_and_actions_are_untouched`.
 #[test]
 fn startup_default_is_unique_and_other_fighters_categories_and_actions_are_untouched() {
     let source = "# preserve\n[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.neutral.second]\nstart_delay=0\nname=Second\nactions=wait:2,jab\n[yoshi.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.x.first]\nstart_delay=0\ndefault=true\nactions=nair\n";
@@ -524,5 +512,42 @@ fn startup_default_is_unique_and_other_fighters_categories_and_actions_are_untou
     assert_eq!(
         set_default(&result, 6, PresetSlot::Neutral, "second").unwrap(),
         result
+    );
+}
+
+#[test]
+fn same_sequence_and_name_preserve_original_bytes() {
+    let original =
+        "[yoshi.neutral.test]\n# preserve formatting\nname=Grab\nstart_delay=0\nactions=grab:4\n";
+    let c = Catalog::parse(original).unwrap();
+    let seq = c.entries()[0].sequence;
+    assert_eq!(
+        update_named(
+            original,
+            5,
+            PresetSlot::Neutral,
+            "test",
+            seq,
+            false,
+            Some("Grab")
+        )
+        .unwrap(),
+        original
+    );
+    let renamed = update_named(
+        original,
+        5,
+        PresetSlot::Neutral,
+        "test",
+        seq,
+        false,
+        Some("Other grab"),
+    )
+    .unwrap();
+    assert_eq!(
+        Catalog::parse(&renamed).unwrap().entries()[0]
+            .name
+            .as_deref(),
+        Some("Other grab")
     );
 }

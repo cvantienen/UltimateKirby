@@ -147,10 +147,7 @@ pub use status::{
 /// Whether the fighter is in an ordinary jump or fall, excluding recovery,
 /// tumble, attacks, and air dodges.
 pub fn jump_or_fall(status: i32) -> bool {
-    matches!(
-        status,
-        status::JUMP | status::JUMP_AERIAL | status::FALL | status::FALL_AERIAL
-    )
+    matches!(status, status::JUMP | status::JUMP_AERIAL | status::FALL | status::FALL_AERIAL)
 }
 
 /// Special captures/final victims are not ordinary combat targets, even when a
@@ -186,8 +183,7 @@ pub fn valid_damage_reaction(frames: f32) -> bool {
 }
 
 pub fn airborne_damage(status: i32, situation: i32) -> bool {
-    situation == self::situation::AIR
-        && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&status)
+    situation == self::situation::AIR && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&status)
 }
 
 /// Ordinary airborne damage permits fresh recovery inputs only near its native

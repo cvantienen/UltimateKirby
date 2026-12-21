@@ -5,6 +5,17 @@ use super::{
 };
 use crate::game_reader::{battle_capture, recording, sampling::MatchSample};
 
+fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
+    use crate::game_reader::memory::ReadError::*;
+    match error {
+        UnsupportedLayout => 1,
+        Unreadable => 2,
+        InvalidLayout => 3,
+        InvalidGeometry => 4,
+        Changed => 5,
+    }
+}
+
 /// Optional collision diagnostics run independently of the scalar sweep.
 pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
     let Some(sample) = reader::current().filter(|_| reader::complete()) else {
@@ -16,49 +27,22 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
     {
         return;
     }
-    observe_query(
-        Key {
-            id: u32::MAX,
-            query: Query::DiagnosticCollisionStride,
-            args: [0; 5],
-        },
-        crate::game_reader::collision_stride(),
-        sample.update,
-    );
-    for fighter in sample
-        .fighters
-        .iter()
-        .flatten()
-        .filter(|f| f.has_combat_state())
-    {
+    let record = |id, query, args, value| observe_query(Key { id, query, args }, value, sample.update);
+    record(u32::MAX, Query::DiagnosticCollisionStride, [0; 5], crate::game_reader::collision_stride());
+    for fighter in sample.fighters.iter().flatten().filter(|f| f.has_combat_state()) {
         let object = native::module_accessor(fighter.id);
         if !capture_admitted(&sample, None, Some(fighter), Some(object)) {
             return;
         }
         let checkpoint = DetailCheckpoint::begin();
+        let record_fighter = |query, args, value| record(fighter.id, query, args, value);
         if recording::detail_due(sample.update, crate::game_reader::detail_stride()) {
-            observe_query(
-                Key {
-                    id: fighter.id,
-                    query: Query::CollisionSourceAccessor,
-                    args: [0; 5],
-                },
-                object as usize as u64,
-                sample.update,
-            );
+            record_fighter(Query::CollisionSourceAccessor, [0; 5], object as usize as u64);
             for (module, address) in [
                 (1, native::reflector_group_count as *const () as usize),
                 (2, native::absorber_group_count as *const () as usize),
             ] {
-                observe_query(
-                    Key {
-                        id: fighter.id,
-                        query: Query::CollisionGetterAddress,
-                        args: [module, 0, 0, 0, 0],
-                    },
-                    address as u64,
-                    sample.update,
-                );
+                record_fighter(Query::CollisionGetterAddress, [module, 0, 0, 0, 0], address as u64);
             }
         }
         match crate::game_reader::hurtboxes::read(fighter.id) {
@@ -73,52 +57,13 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
                     unavailable_observation();
                 }
                 if recording::detail_due(sample.update, crate::game_reader::detail_stride()) {
-                    observe_query(
-                        Key {
-                            id: snapshot.object,
-                            query: Query::HurtboxSourceParts,
-                            args: [0; 5],
-                        },
-                        snapshot.source_parts as u64,
-                        sample.update,
-                    );
+                    record(snapshot.object, Query::HurtboxSourceParts, [0; 5], snapshot.source_parts as u64);
                 }
-                observe_query(
-                    Key {
-                        id: snapshot.object,
-                        query: Query::HurtboxGroupZeroCount,
-                        args: [0; 5],
-                    },
-                    snapshot.count as u64,
-                    sample.update,
-                );
+                record(snapshot.object, Query::HurtboxGroupZeroCount, [0; 5], snapshot.count as u64);
             }
             Err(error) => {
-                let code = match error {
-                    crate::game_reader::hurtboxes::ReadError::UnsupportedLayout => 1,
-                    crate::game_reader::hurtboxes::ReadError::Unreadable => 2,
-                    crate::game_reader::hurtboxes::ReadError::InvalidLayout => 3,
-                    crate::game_reader::hurtboxes::ReadError::InvalidGeometry => 4,
-                    crate::game_reader::hurtboxes::ReadError::Changed => 5,
-                };
-                observe_query(
-                    Key {
-                        id: fighter.id,
-                        query: Query::HurtboxReadError,
-                        args: [0; 5],
-                    },
-                    code,
-                    sample.update,
-                );
-                observe_query(
-                    Key {
-                        id: fighter.id,
-                        query: Query::HurtboxGuardFailure,
-                        args: [0; 5],
-                    },
-                    crate::game_reader::hurtboxes::guard_failure(),
-                    sample.update,
-                );
+                record_fighter(Query::HurtboxReadError, [0; 5], error_code(error));
+                record_fighter(Query::HurtboxGuardFailure, [0; 5], crate::game_reader::hurtboxes::guard_failure());
                 unavailable_observation();
             }
         }
@@ -126,52 +71,17 @@ pub(crate) unsafe fn capture_collision_details(battle_sample: &MatchSample) {
             Ok(snapshot) => {
                 super::geometry::record_grabs(&snapshot, sample.update);
                 for grab in snapshot.slots[..snapshot.count].iter().flatten() {
-                    observe_query(
-                        Key {
-                            id: fighter.id,
-                            query: Query::GrabSlotState,
-                            args: [
-                                grab.slot as u64,
-                                u64::from(grab.target_status),
-                                u64::from(grab.situation_mask),
-                                grab.bone,
-                                0,
-                            ],
-                        },
-                        u64::from(grab.active) | (u64::from(grab.suppressed) << 1),
-                        sample.update,
-                    );
+                    let slot = grab.slot as u64;
+                    let args = [slot, u64::from(grab.target_status), u64::from(grab.situation_mask), grab.bone, 0];
+                    let flags = u64::from(grab.active) | (u64::from(grab.suppressed) << 1);
+                    record_fighter(Query::GrabSlotState, args, flags);
                     if grab.source_collision != 0 {
-                        observe_query(
-                            Key {
-                                id: fighter.id,
-                                query: Query::GrabSourceCollision,
-                                args: [grab.slot as u64, 0, 0, 0, 0],
-                            },
-                            grab.source_collision as u64,
-                            sample.update,
-                        );
+                        record_fighter(Query::GrabSourceCollision, [slot, 0, 0, 0, 0], grab.source_collision as u64);
                     }
                 }
             }
             Err(error) => {
-                use crate::game_reader::grabs::ReadError;
-                let code = match error {
-                    ReadError::UnsupportedLayout => 1,
-                    ReadError::Unreadable => 2,
-                    ReadError::InvalidLayout => 3,
-                    ReadError::InvalidGeometry => 4,
-                    ReadError::Changed => 5,
-                };
-                observe_query(
-                    Key {
-                        id: fighter.id,
-                        query: Query::GrabReadError,
-                        args: [0; 5],
-                    },
-                    code,
-                    sample.update,
-                );
+                record_fighter(Query::GrabReadError, [0; 5], error_code(error));
                 unavailable_observation();
             }
         }

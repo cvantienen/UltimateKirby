@@ -103,18 +103,13 @@ static SCENE_SAMPLE: std::sync::Mutex<Option<SceneSample>> = std::sync::Mutex::n
 /// Publishes scene facts copied by a synchronous native hook, never by a worker.
 pub(super) fn observe_scene(ready: Option<bool>, training: bool) {
     if let Ok(mut sample) = SCENE_SAMPLE.try_lock() {
-        *sample = Some(SceneSample {
-            seen: std::time::Instant::now(),
-            ready,
-            training,
-        });
+        *sample = Some(SceneSample { seen: std::time::Instant::now(), ready, training });
     }
 }
 
 fn scene_sample(now: std::time::Instant) -> Option<SceneSample> {
     let sample = (*SCENE_SAMPLE.try_lock().ok()?)?;
-    (now.saturating_duration_since(sample.seen) < std::time::Duration::from_millis(250))
-        .then_some(sample)
+    (now.saturating_duration_since(sample.seen) < std::time::Duration::from_millis(250)).then_some(sample)
 }
 
 /// Refreshes local controller presence for menu rendering.
@@ -162,9 +157,8 @@ pub(super) fn poll_maintenance() {
     let Ok(mut state) = super::STATE.try_lock() else {
         return;
     };
-    let cleanup = cleanup
-        && !state.presentation.menu_battle_active
-        && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
+    let cleanup =
+        cleanup && !state.presentation.menu_battle_active && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
     if let Some(menu) = state.presentation.settings_menu.as_mut() {
         if cleanup {
             menu.end_match();
@@ -227,26 +221,17 @@ pub(super) struct SettingsMenu {
     resume_saved_state: bool,
 }
 /// Keep physical binding edges intact, but never reserve Minus or open navigation.
-pub(super) fn bindings_only(
-    selection: &mut MenuSelection,
-    options: &MenuPresets,
-    input: MenuInput,
-) -> u32 {
+pub(super) fn bindings_only(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
     use kirby_assist_core::shared::native_input::MAPPER_MINUS;
     selection.menu_hidden = true;
     selection.block_binding_starts(input.bindings_blocked);
     selection.preserve_safety_jump(input.safety_jump);
     selection.set_binding_input(input.physical, input.layout);
-    selection.input_with_permissions(input.buttons & !MAPPER_MINUS, options, false, false)
-        & !MAPPER_MINUS
+    selection.input_with_permissions(input.buttons & !MAPPER_MINUS, options, false, false) & !MAPPER_MINUS
 }
 
 /// Routes local edits and permits live recipe tests only in Training gameplay.
-pub(super) fn route_input(
-    selection: &mut MenuSelection,
-    options: &MenuPresets,
-    input: MenuInput,
-) -> u32 {
+pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
     let MenuInput { bindings_blocked, safety_jump, buttons, physical, layout, training, .. } = input;
     // Scene permission was copied before the caller acquired STATE. Do
     // not call native game functions from this locked menu adapter.
@@ -261,10 +246,7 @@ pub(super) fn route_input(
     } else {
         selection.input_with_permissions(buttons, options, true, training)
     };
-    if !training
-        && !bindings_blocked
-        && selection.preview_slot.is_some_and(|slot| !slot.is_button())
-    {
+    if !training && !bindings_blocked && selection.preview_slot.is_some_and(|slot| !slot.is_button()) {
         selection.preview_slot = None;
     }
     // capture_binding_input already refreshed these once. Repeat only when
@@ -372,8 +354,7 @@ impl SettingsMenu {
         )
     }
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
-        self.scoped()
-            .is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
+        self.scoped().is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
     }
     pub fn manual_assist(&self) -> bool {
         self.current().is_none_or(|s| s.manual_assist)
@@ -427,15 +408,10 @@ impl SettingsMenu {
     }
     /// Returns stored tuning for `kind` only when it is the active fighter.
     pub fn fighter_tuning(&self, kind: i32) -> kirby_assist_core::config::fighter::Tuning {
-        self.for_fighter(kind)
-            .and_then(Self::current)
-            .map_or(Default::default(), |s| s.tuning)
+        self.for_fighter(kind).and_then(Self::current).map_or(Default::default(), |s| s.tuning)
     }
     /// Builds a fighter-specific reflect configuration for a live selection.
-    pub fn reflect_config(
-        &self,
-        kind: i32,
-    ) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
+    pub fn reflect_config(&self, kind: i32) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
         let selection = self.for_fighter(kind)?.scoped()?;
         if selection.reflect_unavailable || !selection.auto_reflect {
             return None;
@@ -443,10 +419,7 @@ impl SettingsMenu {
         kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
     }
     /// Builds an enabled counter from this fighter's saved settings.
-    pub fn counter_config(
-        &self,
-        kind: i32,
-    ) -> Option<kirby_assist_core::policies::counter::Config> {
+    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::policies::counter::Config> {
         let selection = self.for_fighter(kind)?.scoped()?;
         if !selection.counter_held() {
             return None;
@@ -471,22 +444,17 @@ impl SettingsMenu {
         if !self.scoped()?.grab_dodge {
             return None;
         }
-        self.current_rules()?.automatic_sequence(
-            kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged,
-        )
+        self.current_rules()?
+            .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged)
     }
     /// All Auto react recipes share a revision cache, independent of the
     /// individual mode switches that continue to control their admission.
     /// Builds the automatic-action view over the cached resolved recipes.
-    pub fn automatic_sequences(
-        &self,
-    ) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
+    pub fn automatic_sequences(&self) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
         let rules = self.current_rules();
         kirby_assist_core::policies::out_of_shield::AutomaticConfig {
             shield_grab: rules.and_then(|r| {
-                r.automatic_sequence(
-                    kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab,
-                )
+                r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab)
             }),
             backup: rules.and_then(|r| {
                 r.automatic_sequence(
@@ -501,9 +469,7 @@ impl SettingsMenu {
         [None, r.shield_grab, r.backup].map(|s| s.map(|s| (s.reaction.max, s.reaction.height)))
     }
     /// Returns cached resolved rules when at least one mode is enabled.
-    pub fn automatic_rules(
-        &self,
-    ) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
+    pub fn automatic_rules(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         self.current_rules()
     }
     /// Records physical passthrough input for the selected fighter's binding state.
@@ -620,11 +586,7 @@ impl SettingsMenu {
         {
             menu::publish_battle_hud(selection);
             if self.view_revision != Some(selection.revision)
-                && menu::publish(
-                    profile,
-                    selection,
-                    self.auto_mash.unwrap_or(input.mash_default),
-                )
+                && menu::publish(profile, selection, self.auto_mash.unwrap_or(input.mash_default))
             {
                 self.view_revision = Some(selection.revision);
             }
@@ -772,8 +734,7 @@ impl SettingsMenu {
             selection.end_playback(None);
             selection.cancel_actions();
         }
-        self.ledge_held = gameplay
-            && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
+        self.ledge_held = gameplay && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
         self.resolved.refresh(selection, profile, base);
         if menu_enabled {
             persistence::request_saves(selection, kind, options, available, &mut self.pending_batch);
@@ -830,16 +791,10 @@ impl SettingsMenu {
     pub fn settings(&self, kind: Option<i32>, startup: &AssistSettings) -> AssistSettings {
         if self.scope && self.kind == kind {
             if let Some(resolved) = self.resolved.settings.as_ref() {
-                return AssistSettings {
-                    enabled: self.sequence_enabled(startup.enabled),
-                    ..*resolved
-                };
+                return AssistSettings { enabled: self.sequence_enabled(startup.enabled), ..*resolved };
             }
             let base = super::settings_for_fighter(kind, *startup);
-            return AssistSettings {
-                enabled: self.sequence_enabled(base.enabled),
-                ..base
-            };
+            return AssistSettings { enabled: self.sequence_enabled(base.enabled), ..base };
         }
         super::settings_for_fighter(kind, *startup)
     }
@@ -876,10 +831,8 @@ fn new_selection_from_library(
         selection.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
     }
     selection.saved_tuning = selection.tuning;
-    selection.tuning_values =
-        kirby_assist_core::config::fighter::Tuning::values(profile.apply(*base));
-    selection.tuning_values[kirby_assist_core::config::fighter::GRAB_DODGE_DEFAULT] =
-        f32::from(grab_default);
+    selection.tuning_values = kirby_assist_core::config::fighter::Tuning::values(profile.apply(*base));
+    selection.tuning_values[kirby_assist_core::config::fighter::GRAB_DODGE_DEFAULT] = f32::from(grab_default);
     selection.grab_dodge = selection.tuning.grab_dodge_default(grab_default);
     selection.out_of_shield = selection.tuning.oos_default();
     #[cfg(not(test))]

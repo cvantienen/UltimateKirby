@@ -59,13 +59,7 @@ impl RawAutoControls {
 
     /// Advance once per eligible native update. Cancellation outranks cached
     /// output and restarts the cycle on the next distinct active update.
-    pub fn update(
-        &mut self,
-        settings: LiveSettings,
-        input_tick: i64,
-        object_id: u32,
-        clatter_active: bool,
-    ) {
+    pub fn update(&mut self, settings: LiveSettings, input_tick: i64, object_id: u32, clatter_active: bool) {
         if self.identity != Some(object_id) || self.last_tick.is_some_and(|tick| input_tick < tick) {
             self.reset();
             self.identity = Some(object_id);
@@ -112,9 +106,8 @@ pub mod mapper_hook {
     //! No fixed game address, pointer dereference, or instruction modification here.
 
     pub const MAPPING_NEEDLE: &[u8] = &[
-        0xff, 0x03, 0x02, 0xd1, 0xf7, 0x23, 0x00, 0xf9, 0xf6, 0x57, 0x05, 0xa9, 0xf4, 0x4f, 0x06,
-        0xa9, 0xfd, 0x7b, 0x07, 0xa9, 0xfd, 0xc3, 0x01, 0x91, 0x3f, 0x04, 0x00, 0x31, 0xe0, 0x77,
-        0x00, 0x54,
+        0xff, 0x03, 0x02, 0xd1, 0xf7, 0x23, 0x00, 0xf9, 0xf6, 0x57, 0x05, 0xa9, 0xf4, 0x4f, 0x06, 0xa9, 0xfd,
+        0x7b, 0x07, 0xa9, 0xfd, 0xc3, 0x01, 0x91, 0x3f, 0x04, 0x00, 0x31, 0xe0, 0x77, 0x00, 0x54,
     ];
 
     const AARCH64_INSTRUCTION_BYTES: usize = 4;
@@ -132,11 +125,7 @@ pub mod mapper_hook {
     const NO_OPERATION_OPCODE: u32 = 0xd503_201f;
     /// Reads one little-endian AArch64 instruction at the supplied byte offset.
     fn instruction(bytes: &[u8], offset: usize) -> u32 {
-        u32::from_le_bytes(
-            bytes[offset..offset + AARCH64_INSTRUCTION_BYTES]
-                .try_into()
-                .unwrap(),
-        )
+        u32::from_le_bytes(bytes[offset..offset + AARCH64_INSTRUCTION_BYTES].try_into().unwrap())
     }
 
     /// Accept only the original entry or Skyline's B / LDR+BR entry replacements.
@@ -159,8 +148,7 @@ pub mod mapper_hook {
                 == BRANCH_OPCODE
                 && entry[ENTRY_INSTRUCTION_1_OFFSET_BYTES..]
                     == MAPPING_NEEDLE[ENTRY_INSTRUCTION_1_OFFSET_BYTES..];
-            let absolute = instruction(entry, ENTRY_INSTRUCTION_0_OFFSET_BYTES)
-                == LOAD_X17_LITERAL_OPCODE
+            let absolute = instruction(entry, ENTRY_INSTRUCTION_0_OFFSET_BYTES) == LOAD_X17_LITERAL_OPCODE
                 && instruction(entry, ENTRY_INSTRUCTION_1_OFFSET_BYTES) == BRANCH_X17_OPCODE
                 && instruction(entry, ENTRY_INSTRUCTION_2_OFFSET_BYTES) as u64
                     | ((instruction(entry, ENTRY_INSTRUCTION_3_OFFSET_BYTES) as u64)
@@ -187,10 +175,7 @@ pub mod mapper_hook {
     }
 
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/live_input_mapper_hook.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/live_input_mapper_hook.rs"));
 }
 
 #[cfg(test)]

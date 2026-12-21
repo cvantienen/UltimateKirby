@@ -136,26 +136,14 @@ pub fn auto_walk_stick(physical: [f32; 2], percent: f32) -> [f32; 2] {
 
 /// Movement helpers must not steer a jump, shield roll, grab or attack.
 pub fn movement_only(buttons: u32, right: [f32; 2]) -> bool {
-    use crate::shared::native_input::{
-        MAPPER_A, MAPPER_B, SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS,
-    };
-    buttons
-        & (MAPPER_A
-            | MAPPER_B
-            | SEQUENCE_GUARD_INPUTS
-            | SEQUENCE_JUMP_BUTTONS
-            | RIGHT_STICK_DIRECTIONS)
+    use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
+    buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | RIGHT_STICK_DIRECTIONS)
         == 0
         && right == [0.; 2]
 }
 
 /// Manual actions retain their physical sticks; authored inputs never call this helper.
-pub fn auto_walk_input(
-    physical: [f32; 2],
-    right: [f32; 2],
-    buttons: u32,
-    percent: f32,
-) -> Option<[f32; 2]> {
+pub fn auto_walk_input(physical: [f32; 2], right: [f32; 2], buttons: u32, percent: f32) -> Option<[f32; 2]> {
     if !physical.iter().all(|axis| (-1.0..=1.0).contains(axis))
         || !(0.0..=100.0).contains(&percent)
         || !movement_only(buttons, right)
@@ -187,11 +175,7 @@ pub fn stop_walk_at_ledge_with_delay(
     stand_distance: f32,
     delay_frames: u8,
 ) -> [f32; 2] {
-    if !position
-        .iter()
-        .chain(velocity.iter())
-        .chain(spot.edge.iter())
-        .all(|v| v.is_finite())
+    if !position.iter().chain(velocity.iter()).chain(spot.edge.iter()).all(|v| v.is_finite())
         || !spot.inward.is_finite()
         || spot.inward.abs() != 1.0
         || !stand_distance.is_finite()
@@ -308,10 +292,7 @@ impl DashPivotAssist {
             self.updates_left = 0;
             self.active_direction = 0;
         }
-        if movement_status
-            && direction != 0
-            && self.last_direction != 0
-            && direction == -self.last_direction
+        if movement_status && direction != 0 && self.last_direction != 0 && direction == -self.last_direction
         {
             self.active_direction = direction;
             self.updates_left = 2;
@@ -421,8 +402,7 @@ pub struct ManualFrame {
 impl ManualFrame {
     /// Exclude recipe inputs and menu-reserved buttons from player jump intent.
     pub fn manual_jump(&self) -> bool {
-        self.buttons.held & !self.owned_buttons & crate::shared::native_input::SEQUENCE_JUMP_BUTTONS
-            != 0
+        self.buttons.held & !self.owned_buttons & crate::shared::native_input::SEQUENCE_JUMP_BUTTONS != 0
     }
 }
 
@@ -477,9 +457,7 @@ impl ManualOverlay {
         output: crate::shared::observations::gameplay::ControllerOutput,
     ) -> ManualFrame {
         use crate::shared::controller::{action_owner::Owner, mode_rules::ModeRules};
-        use crate::shared::native_input::{
-            fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS,
-        };
+        use crate::shared::native_input::{fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
         let tech = owner == Some(Owner::Safety);
         let blocked = self.guard_handoff.sample(
             tech || owner.is_some_and(ModeRules::automatic) || fully_owned(output.owned),
@@ -521,13 +499,8 @@ impl ManualOverlay {
         let previous_request = std::mem::replace(&mut self.last_requested, requested_buttons);
         // Invalid proposals relinquish stick ownership, including its prior
         // direction history, without dropping an independent button request.
-        let output =
-            TurboOutput { stick: output.stick.filter(|s| s.iter().all(|v| v.is_finite())) };
-        if output.stick.is_none()
-            && extra_consumed == 0
-            && owned_buttons == 0
-            && requested_buttons == 0
-        {
+        let output = TurboOutput { stick: output.stick.filter(|s| s.iter().all(|v| v.is_finite())) };
+        if output.stick.is_none() && extra_consumed == 0 && owned_buttons == 0 && requested_buttons == 0 {
             // One final history update releases any synthetic attack/shield
             // before returning ownership to fresh physical input.
             let buttons = self.buttons.apply_raw(human, 0, 0);
@@ -538,10 +511,9 @@ impl ManualOverlay {
         // The physical trigger was read before this call. Remove the D-pad
         // from all four words, including its history, so no taunt edge leaks.
         let physical = human.held | human.previous;
-        let consumed =
-            crate::shared::native_input::reserved_button_aliases(extra_consumed, physical);
+        let consumed = crate::shared::native_input::reserved_button_aliases(extra_consumed, physical);
         let owned_buttons = crate::shared::native_input::physical_button_aliases(owned_buttons);
-        let human = remove_consumed(human, consumed);
+        let human = human.without(consumed);
         // Raw direction bits accompany the normalized stick floats. Without
         // owning those bits, a physically held direction could disagree with
         // the automated stick value during the original mapper's button queries.
@@ -569,24 +541,11 @@ impl ManualOverlay {
             // Menu controls can share buttons with a configured recipe. Physical
             // menu presses were filtered above; retain explicitly owned macro
             // presses and their final release even when ownership ended this poll.
-            buttons: remove_consumed(
-                self.buttons.apply_raw(human, requested, owned),
-                consumed & !(owned_buttons | previous_request),
-            ),
+            buttons: self.buttons.apply_raw(human, requested, owned)
+                .without(consumed & !(owned_buttons | previous_request)),
             stick: output.stick.unwrap_or(physical_stick),
             owned_buttons: affected,
         }
-    }
-}
-
-/// Apply consumption after history reconstruction too: old native trigger
-/// history must never reappear as a synthetic taunt press/release.
-fn remove_consumed(trace: ButtonTrace, mask: u32) -> ButtonTrace {
-    ButtonTrace {
-        held: trace.held & !mask,
-        previous: trace.previous & !mask,
-        pressed: trace.pressed & !mask,
-        released: trace.released & !mask,
     }
 }
 
@@ -594,9 +553,6 @@ fn remove_consumed(trace: ButtonTrace, mask: u32) -> ButtonTrace {
 #[path = "../../../tests/unit/manual_controls.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "../../../tests/unit/manual_controls_takeover.rs"]
-mod takeover_tests;
 
 mod takeover {
     /// Constant-size physical-input history for explicit sequence handback.
@@ -625,8 +581,7 @@ mod takeover {
         }
         /// Checks whether shield input is currently held.
         pub fn shield_held(&self) -> bool {
-            self.previous
-                .is_some_and(|(buttons, _)| buttons & crate::shared::native_input::MAPPER_ZR != 0)
+            self.previous.is_some_and(|(buttons, _)| buttons & crate::shared::native_input::MAPPER_ZR != 0)
         }
         /// Recheck the latest physical report before committing a spacing poke.
         pub fn spacing_attack_clear(&self, status: i32) -> bool {
@@ -644,57 +599,37 @@ mod takeover {
                 buttons & (MAPPER_A | MAPPER_B | SEQUENCE_JUMP_BUTTONS | SEQUENCE_GRAB_BUTTONS) != 0
                     || axes[2].abs() > 0.2
                     || axes[3].abs() > 0.2
-                    || buttons & SEQUENCE_GUARD_BUTTONS != 0
-                        && (axes[0].abs() > 0.7 || axes[1] < -0.7)
+                    || buttons & SEQUENCE_GUARD_BUTTONS != 0 && (axes[0].abs() > 0.7 || axes[1] < -0.7)
             })
         }
         /// Native WAIT can lag a fresh run input. Stationary assists must inspect
         /// the physical stick too; an existing shield still permits OOS actions.
         pub fn stationary_assist(&self, status: i32) -> bool {
-            use crate::shared::native_input::*;
-            self.previous.is_some_and(|(buttons, axes)| {
-                if !axes.iter().all(|v| v.is_finite())
-                    || buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0
-                    || axes[2].abs() > 0.2
-                    || axes[3].abs() > 0.2
-                {
-                    return false;
-                }
-                let cap = if matches!(
-                    status,
-                    crate::fighters::native_states::GUARD_ON
-                        | crate::fighters::native_states::GUARD
-                ) && buttons & MAPPER_ZR != 0
-                {
-                    0.7
-                } else {
-                    0.2
-                };
-                axes[0].abs() <= cap && axes[1].abs() <= cap
-            })
+            self.assist_axes_clear(status, false)
         }
-        /// Grounded offense may use a held horizontal walk/run input. Native or
-        /// freshly pressed shield keeps the stricter tilt/roll gate; manual attacks,
-        /// C-stick, and strong vertical jump/drop intent keep player priority.
+
+        /// A grounded grab permits horizontal travel until shield is involved.
         pub fn grounded_grab_assist(&self, status: i32) -> bool {
-            use crate::shared::native_input::*;
-            self.previous.is_some_and(|(buttons, axes)| {
-                if buttons & MAPPER_ZR != 0
-                    || matches!(
-                        status,
-                        crate::fighters::native_states::GUARD_ON
-                            ..=crate::fighters::native_states::GUARD_DAMAGE
-                    )
-                {
-                    return self.stationary_assist(status);
-                }
-                axes.iter().all(|v| v.is_finite())
-                    && axes[1].abs() <= 0.7
-                    && axes[2].abs() <= 0.2
-                    && axes[3].abs() <= 0.2
-                    && buttons & (MAPPER_A | MAPPER_B | MAPPER_R) == 0
-            })
+            self.assist_axes_clear(status, true)
         }
+
+        fn assist_axes_clear(&self, status: i32, allow_travel: bool) -> bool {
+            use crate::fighters::native_states::{GUARD, GUARD_DAMAGE, GUARD_ON};
+            use crate::shared::native_input::*;
+            let Some((buttons, [x, y, right_x, right_y])) = self.previous else { return false };
+            if buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0
+                || !x.is_finite() || !(right_x.abs() <= 0.2 && right_y.abs() <= 0.2)
+            {
+                return false;
+            }
+            let shield = buttons & MAPPER_ZR != 0;
+            if allow_travel && !shield && !(GUARD_ON..=GUARD_DAMAGE).contains(&status) {
+                return y.abs() <= 0.7;
+            }
+            let cap = if shield && matches!(status, GUARD_ON | GUARD) { 0.7 } else { 0.2 };
+            x.abs() <= cap && y.abs() <= cap
+        }
+
         pub fn sample(&mut self, buttons: u32, sticks: [f32; 4]) {
             use crate::shared::native_input::*;
             let mask = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R | MAPPER_ZR | MAPPER_ZL;
@@ -705,11 +640,10 @@ mod takeover {
             };
             if let Some((old_buttons, old)) = self.previous {
                 let pressed = buttons & !old_buttons & mask != 0;
-                let moved = sticks.iter().zip(&old).any(axis_changed);
-                if pressed || moved {
+                let cstick_moved = sticks[2..].iter().zip(&old[2..]).any(axis_changed);
+                if pressed || cstick_moved || sticks[..2].iter().zip(&old[..2]).any(axis_changed) {
                     self.epoch = self.epoch.wrapping_add(1);
                 }
-                let cstick_moved = sticks[2..].iter().zip(&old[2..]).any(axis_changed);
                 if pressed || cstick_moved {
                     self.action_epoch = self.action_epoch.wrapping_add(1);
                 }

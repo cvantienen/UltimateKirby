@@ -21,9 +21,9 @@ The tables come from repository files. Compare with your installed TOML before a
 ## Code organization
 
 - `crates/kirby_assist_core/src/fighters/{kirby,lucina,game_and_watch}.rs` contains fighter-specific follow-ups, admission, and confirmed-action rules.
-- `crates/kirby_assist_core/src/policies/` contains reusable movement, ledge, reaction, and defense engines. Counter execution and threat forecasting live together in `policies/defense/counter.rs`; Lucina eligibility and aiming remain in `fighters/lucina.rs`.
+- `crates/kirby_assist_core/src/policies/` contains reusable movement, ledge, reaction, and defense engines. Counter execution and threat forecasting live together in `policies/counter.rs`; Lucina eligibility and aiming remain in `fighters/lucina.rs`.
 - `crates/kirby_assist_core/src/shared/` owns copied observations, timing, controller arbitration, and survival inputs. Native state vocabulary and fighter data remain shared references, not native gameplay writes.
-- Out-of-shield immediate grab/up-special responses share `policies/defense/out_of_shield/simple.rs`; configured responses stay in `automatic.rs`. Both retain distinct delivery receipts and yield through the same controller ownership system.
+- Out-of-shield immediate grab/up-special responses share `policies/out_of_shield/simple.rs`; configured responses stay in `automatic.rs`. Both retain distinct delivery receipts and yield through the same controller ownership system.
 
 Registered profiles do not imply that every fighter supports Counter or Oil Panic. The fighter-specific admission checks remain mandatory, including when shared engines are reused.
 

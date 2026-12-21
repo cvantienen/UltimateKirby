@@ -15,11 +15,7 @@ pub fn supports_fair_followup(kind: i32) -> bool {
 }
 
 /// Victim-side attacker attribution corroborates a fresh hit, not its exact recipient.
-pub fn trip_hit_confirmed(
-    hit_now: bool,
-    own_entry: i32,
-    attacker_entry: impl FnOnce() -> i32,
-) -> bool {
+pub fn trip_hit_confirmed(hit_now: bool, own_entry: i32, attacker_entry: impl FnOnce() -> i32) -> bool {
     hit_now && (0..8).contains(&own_entry) && attacker_entry() == own_entry
 }
 
@@ -130,9 +126,7 @@ mod fair_followup {
             self.last_velocity_y = Some(velocity_y);
             let native_progress = !ctx.stopped
                 && self.last.is_none_or(|last| {
-                    ctx.status != last.status
-                        || ctx.motion != last.motion
-                        || ctx.frame != last.frame
+                    ctx.status != last.status || ctx.motion != last.motion || ctx.frame != last.frame
                 });
             let was_queued = self.queued;
             // Native aerial status can overlap a grounded situation flag on the
@@ -159,10 +153,7 @@ mod fair_followup {
         /// Rearm on a new fair, drop the latch on a later hit, and latch the first hit.
         fn recognize(&mut self, ctx: FairContext, landed: bool) -> bool {
             let fair = ctx.is_fair();
-            let new_fair = fair
-                && self
-                    .last
-                    .is_none_or(|last| !last.is_fair() || ctx.frame < last.frame);
+            let new_fair = fair && self.last.is_none_or(|last| !last.is_fair() || ctx.frame < last.frame);
             if new_fair && self.queued {
                 self.finish();
             }
@@ -179,11 +170,8 @@ mod fair_followup {
             let landing_hit = landed
                 && ctx.status == status::LANDING_ATTACK_AIR
                 && ctx.motion == crate::shared::timing::motion_hash("landing_air_f")
-                && self
-                    .last
-                    .is_some_and(|last| last.is_fair() && FIRST_HIT_FRAMES.contains(&last.frame));
-            let recognized =
-                !self.queued && !self.spent && (first_hit || landing_hit) && ctx.hit_now;
+                && self.last.is_some_and(|last| last.is_fair() && FIRST_HIT_FRAMES.contains(&last.frame));
+            let recognized = !self.queued && !self.spent && (first_hit || landing_hit) && ctx.hit_now;
             if recognized {
                 self.queued = true;
                 self.age = 0.0;
@@ -298,10 +286,7 @@ mod fair_followup {
     }
 
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/fighter_kirby_fair_followup.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/fighter_kirby_fair_followup.rs"));
 }
 mod trip_followup {
     //! Kirby tilt-trip recognition and buffered forward-smash inputs.
@@ -403,9 +388,7 @@ mod trip_followup {
             if self.last.is_some_and(|last| {
                 last.object != ctx.object
                     || trip_tilt(ctx.status)
-                        && (last.status != ctx.status
-                            || last.motion != ctx.motion
-                            || ctx.frame < last.frame)
+                        && (last.status != ctx.status || last.motion != ctx.motion || ctx.frame < last.frame)
             }) {
                 *self = Self::default();
             }
@@ -425,9 +408,7 @@ mod trip_followup {
             }
             let native_progress = !ctx.stopped
                 && self.last.is_none_or(|last| {
-                    ctx.status != last.status
-                        || ctx.motion != last.motion
-                        || ctx.frame != last.frame
+                    ctx.status != last.status || ctx.motion != last.motion || ctx.frame != last.frame
                 });
             if self.spent && !self.queued && !native_progress {
                 self.last = Some(ctx);
@@ -456,9 +437,7 @@ mod trip_followup {
             native_progress: bool,
         ) -> ControllerOutput {
             let target_valid = ctx.targets.iter().flatten().any(|target| {
-                Some(target.id) == self.target
-                    && target.nearby(self.facing)
-                    && tripping(target.status)
+                Some(target.id) == self.target && target.nearby(self.facing) && tripping(target.status)
             });
             if ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
                 self.finish();
@@ -475,9 +454,7 @@ mod trip_followup {
             // Release between at most six smash flicks, counting native progress only.
             if !recognized {
                 self.progress += 1;
-                if self.progress >= 18
-                    || (self.attempts >= 6 && self.output.requested & MAPPER_A == 0)
-                {
+                if self.progress >= 18 || (self.attempts >= 6 && self.output.requested & MAPPER_A == 0) {
                     self.finish();
                     return hold([0.0, 0.0]);
                 }
@@ -542,10 +519,7 @@ mod trip_followup {
     }
 
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/fighter_kirby_trip_followup.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/fighter_kirby_trip_followup.rs"));
 }
 
 pub use fair_followup::{FairContext, FairFollowup};
@@ -560,17 +534,10 @@ use super::valid_facing;
 
 /// Own every competing gameplay button and the left stick, holding `stick`.
 fn hold(stick: [f32; 2]) -> ControllerOutput {
-    ControllerOutput {
-        owned: FOLLOWUP_BUTTONS,
-        stick: Some(stick),
-        ..ControllerOutput::default()
-    }
+    ControllerOutput { owned: FOLLOWUP_BUTTONS, stick: Some(stick), ..ControllerOutput::default() }
 }
 
 /// `hold`, plus one fresh A press.
 fn press_a(stick: [f32; 2]) -> ControllerOutput {
-    ControllerOutput {
-        requested: MAPPER_A,
-        ..hold(stick)
-    }
+    ControllerOutput { requested: MAPPER_A, ..hold(stick) }
 }

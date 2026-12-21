@@ -26,12 +26,7 @@ mod scope {
                 | status::OTTOTTO_WAIT
         )
     }
-    pub fn automatic_start_allowed(
-        status: i32,
-        situation: i32,
-        stopped: bool,
-        linked: bool,
-    ) -> bool {
+    pub fn automatic_start_allowed(status: i32, situation: i32, stopped: bool, linked: bool) -> bool {
         situation == situation::GROUND && !stopped && !linked && automatic_start_status(status)
     }
     /// Grab attempts may be defended/punished. Pull/hold/pummel/throw and victims
@@ -57,11 +52,7 @@ mod scope {
 
     /// Passive receipt observation is grounded and cannot admit an attack. A dodge
     /// cancel receipt belongs only to the already assisted own spot dodge.
-    pub fn automatic_up_b_receipt_status(
-        status: i32,
-        situation: i32,
-        assisted_dodge: bool,
-    ) -> bool {
+    pub fn automatic_up_b_receipt_status(status: i32, situation: i32, assisted_dodge: bool) -> bool {
         situation == situation::GROUND
             && (automatic_start_status(status)
                 || matches!(status, states::GUARD_OFF | states::GUARD_DAMAGE)
@@ -86,8 +77,7 @@ mod scope {
             if suspended || linked {
                 return Self::default();
             }
-            let follow_dodge =
-                assisted_dodge && situation == situation::GROUND && status == states::ESCAPE;
+            let follow_dodge = assisted_dodge && situation == situation::GROUND && status == states::ESCAPE;
             let follow_sequence = committed_sequence
                 && automatic_target_available(status)
                 && !crate::shared::controller::action_owner::native_grab_active(status)
@@ -116,8 +106,7 @@ mod scope {
             if suspended || linked {
                 return Self::default();
             }
-            self.follow |=
-                receipt && automatic_up_b_receipt_status(status, situation, assisted_dodge);
+            self.follow |= receipt && automatic_up_b_receipt_status(status, situation, assisted_dodge);
             self
         }
         pub fn observe_targets(self) -> bool {
@@ -254,8 +243,7 @@ pub(crate) struct Track {
     pub used: bool,
 }
 
-pub(crate) type Tracks =
-    [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
+pub(crate) type Tracks = [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 
 impl Track {
     pub fn observe(history: &Tracks, id: u32, status: i32, motion: u64, frame: f32, rate: f32) -> Self {
@@ -275,10 +263,7 @@ impl Track {
     }
 
     pub fn ended(&self, known: &[Option<(u32, i32)>]) -> bool {
-        known
-            .iter()
-            .flatten()
-            .any(|&(id, status)| id == self.id && status >= 0 && status != self.status)
+        known.iter().flatten().any(|&(id, status)| id == self.id && status >= 0 && status != self.status)
     }
 }
 
@@ -322,7 +307,7 @@ pub(crate) fn retain_missing(
 /// Sets the upper bound for rules per mode.
 pub const MAX_RULES_PER_MODE: usize = 8;
 /// Sets the upper bound for rules.
-pub const MAX_RULES: usize = 6;
+pub const MAX_RULES: usize = AutomaticEvent::ALL.len();
 
 #[path = "reaction_rules/schema.rs"]
 mod schema;
@@ -349,25 +334,22 @@ pub struct Candidate {
     pub index: usize,
     pub sequence: Sequence,
 }
+/// Index into the saved candidates. Classify each tape once per settings revision.
+#[derive(Clone, Copy)]
+struct EventRecipe {
+    rule: usize,
+    start: SimpleStart,
+    ground: bool,
+    airborne: bool,
+    offensive: bool,
+}
+
+#[derive(Default)]
 pub struct Resolved {
     pub rules: Vec<Option<Candidate>>,
     pub len: usize,
-    simple: Option<Box<[Option<Sequence>; 6]>>,
-    simple_starts: [Option<SimpleStart>; 3],
-    automatic_ground: [Option<(f32, f32)>; 6],
+    events: [Option<EventRecipe>; MAX_RULES],
     automatic_up_special: u8,
-}
-impl Default for Resolved {
-    fn default() -> Self {
-        Self {
-            rules: Vec::new(),
-            len: 0,
-            simple: None,
-            simple_starts: [None; 3],
-            automatic_ground: [None; 6],
-            automatic_up_special: 0,
-        }
-    }
 }
 impl Resolved {
     /// Returns a configured automatic sequence without exposing its array
@@ -376,45 +358,38 @@ impl Resolved {
         self.simple_sequence(event.index())
     }
     pub fn simple_sequence(&self, index: usize) -> Option<&Sequence> {
-        self.simple.as_ref().and_then(|s| s.get(index)).and_then(Option::as_ref)
+        let recipe = self.events.get(index)?.as_ref()?;
+        let sequence = &self.rules.get(recipe.rule)?.as_ref()?.sequence;
+        (sequence.reaction.trigger.simple() == Some(index)).then_some(sequence)
     }
+
     pub fn has_simple_events(&self) -> bool {
-        (0..3).any(|i| self.simple_sequence(i).is_some())
+        self.events[..3].iter().any(Option::is_some)
     }
-    pub fn add(&mut self, c: Candidate) -> Result<(), String> {
-        if !c.sequence.reaction.active() {
-            return Ok(());
+
+    pub fn add(&mut self, candidate: Candidate) -> Result<(), String> {
+        let sequence = &candidate.sequence;
+        let reaction = sequence.reaction;
+        let Some(index) = reaction.trigger.simple() else { return Ok(()) };
+        validate_response(*sequence)?;
+        if self.events[index].is_some() {
+            return Err("Auto-react supports one sequence per event; edit the existing event sequence".into());
         }
-        validate_response(c.sequence)?;
-        if let Some(event) = AutomaticEvent::from_trigger(c.sequence.reaction.trigger) {
-            let index = event.index();
-            let simple = self.simple.get_or_insert_with(|| Box::new([None; 6]));
-            if simple[index].is_some() {
-                return Err(
-                    "Auto-react supports one sequence per event; edit the existing event sequence"
-                        .into(),
-                );
-            }
-            simple[index] = Some(c.sequence);
-            let up_special = starts_direct_up_b(&c.sequence);
-            if up_special {
-                self.automatic_up_special |= 1 << index;
-            }
-            if index < 3 {
-                self.simple_starts[index] = Some(SimpleStart {
-                    distance: c.sequence.reaction.max,
-                    height: c.sequence.reaction.height,
-                    up_special,
-                });
-            }
-            if automatic_watch::needs_ground(&c.sequence) {
-                self.automatic_ground[index] =
-                    Some((c.sequence.reaction.max, c.sequence.reaction.height));
-            }
-        }
+        // Reserve before changing any watch flags so a failed allocation leaves the cache intact.
         self.rules.try_reserve(1).map_err(|_| "Not enough memory for assist rules")?;
-        self.rules.push(Some(c));
-        self.len += 1;
+        let up_special = starts_direct_up_b(sequence);
+        self.events[index] = Some(EventRecipe {
+            rule: self.rules.len(),
+            start: SimpleStart { distance: reaction.max, height: reaction.height, up_special },
+            ground: sequence.actions().iter().any(Action::moves_on_ground),
+            airborne: automatic_watch::airborne_sequence(sequence),
+            offensive: crate::policies::opening::Contact::offensive(sequence),
+        });
+        if up_special {
+            self.automatic_up_special |= 1 << index;
+        }
+        self.rules.push(Some(candidate));
+        self.len = self.rules.len();
         Ok(())
     }
 }
@@ -585,10 +560,8 @@ impl Engine {
 
     /// Delivery, including partial movement, permanently consumes this event.
     pub fn acknowledge_delivery(&mut self, generation: u64, tick: i64, delivered: bool) {
-        if let Some(acquisition) = self
-            .acquisition
-            .as_mut()
-            .filter(|a| a.generation == generation && a.pending == Some(tick))
+        if let Some(acquisition) =
+            self.acquisition.as_mut().filter(|a| a.generation == generation && a.pending == Some(tick))
         {
             acquisition.pending = None;
             acquisition.delivered |= delivered;
@@ -598,10 +571,7 @@ impl Engine {
     /// A restored report never reached the original mapper. Discard its tape,
     /// but retain eligibility for a fresh response to this still-current event.
     pub fn abandon_delivery(&mut self, generation: u64, tick: i64) {
-        if self
-            .acquisition
-            .is_some_and(|a| a.generation == generation && a.pending == Some(tick))
-        {
+        if self.acquisition.is_some_and(|a| a.generation == generation && a.pending == Some(tick)) {
             self.suspend();
             self.acknowledge_delivery(generation, tick, false);
         }
@@ -611,10 +581,7 @@ impl Engine {
         let Some(mut acquisition) = self.acquisition else {
             return;
         };
-        let current = targets
-            .iter()
-            .flatten()
-            .find(|t| valid_event(t) && acquisition.event.continues(t));
+        let current = targets.iter().flatten().find(|t| valid_event(t) && acquisition.event.continues(t));
         let Some(current) = current else {
             // A roster gap or replacement cannot reopen the old consumed event.
             self.acquisition = None;

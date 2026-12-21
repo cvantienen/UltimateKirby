@@ -6,15 +6,15 @@ use crate::sequence_config::{
 use crate::shared::native_input::*;
 use std::collections::BTreeMap;
 use std::fmt::Write;
-#[path = "editor/adjustments.rs"]
+#[path = "editor_adjustments.rs"]
 mod adjustments;
 #[cfg(test)]
 use adjustments::direction;
-use adjustments::{adjust_field, direction_mut, frames, frames_mut, scalar};
-#[path = "editor/commands.rs"]
+use adjustments::{adjust_field, frames, frames_mut, scalar};
+#[path = "editor_commands.rs"]
 mod commands;
 pub(super) use commands::Tool;
-#[path = "editor/presentation.rs"]
+#[path = "editor_presentation.rs"]
 mod presentation;
 pub use presentation::Field as RecipeField;
 use presentation::{field_slot, field_value, fields, recipe_panel, Field};
@@ -27,9 +27,9 @@ const fn key(buttons: u32, x: f32, y: f32, frames: u8) -> Action {
 }
 /// Host workbench picker uses exactly the actions offered by the in-game editor.
 pub fn action_presets() -> impl Iterator<Item = (&'static str, &'static str, Action)> {
-    PRESETS.iter().filter_map(|&(name, action)| {
-        (action != Action::Empty).then(|| (commands::GROUPS[commands::group(action)], name, action))
-    })
+    PRESETS.iter().copied()
+        .filter(|(_, action)| *action != Action::Empty)
+        .map(|(name, action)| (commands::GROUPS[commands::group(action)], name, action))
 }
 
 const fn check(condition: Condition, value: f32) -> Action {
@@ -66,10 +66,7 @@ const PRESETS: &[(&str, Action)] = &[
     ("Face direction", Action::Face(D::Opponent)),
     ("Walk to opponent", Action::Approach { airborne: false, strength: 0.8, frames: 30, gap: 10. }),
     ("Air approach", Action::Approach { airborne: true, strength: 0.5, frames: 12, gap: 3. }),
-    (
-        "Walk distance",
-        Action::Walk { direction: D::Opponent, units: 8., strength: 0.5, min_gap: None },
-    ),
+    ("Walk distance", Action::Walk { direction: D::Opponent, units: 8., strength: 0.5, min_gap: None }),
     ("Run distance", Action::Run { direction: D::Opponent, units: 8. }),
     ("Drift", Action::Drift { direction: D::Opponent, strength: 0.25, frames: 20 }),
     ("Wait for shield hit", Action::ShieldUntilBlock(90)),
@@ -86,10 +83,7 @@ const PRESETS: &[(&str, Action)] = &[
     ("Check: enemy behind", check(Condition::EnemyBehind, 0.)),
     ("Check: enemy X distance within", check(Condition::EnemyWithin, 10.)),
     ("Check: enemy X distance outside", check(Condition::EnemyOutside, 10.)),
-    (
-        "Repeated taps",
-        Action::Tap { buttons: MAPPER_A, stick: [0., 0.], hold: 1, gap: 11, frames: 120 },
-    ),
+    ("Repeated taps", Action::Tap { buttons: MAPPER_A, stick: [0., 0.], hold: 1, gap: 11, frames: 120 }),
     (
         "Controller input",
         Action::Controller {
@@ -282,11 +276,10 @@ impl Recipe {
     /// Picker index for an action: its preset, else its (deduplicated) saved-input entry.
     fn kind_for(&mut self, action: Action) -> usize {
         preset_kind(action).unwrap_or_else(|| {
-            let index =
-                self.imported.iter().position(|saved| *saved == action).unwrap_or_else(|| {
-                    self.imported.push(action);
-                    self.imported.len() - 1
-                });
+            let index = self.imported.iter().position(|saved| *saved == action).unwrap_or_else(|| {
+                self.imported.push(action);
+                self.imported.len() - 1
+            });
             PRESETS.len() + index
         })
     }
@@ -341,8 +334,7 @@ impl Recipe {
         self.sequence.len = len.saturating_sub(1).max(1) as u8;
     }
     fn compile(&self) -> Option<Sequence> {
-        let mut result =
-            Sequence { len: 0, actions: [Action::Empty; MAX_ACTIONS], ..self.sequence };
+        let mut result = Sequence { len: 0, actions: [Action::Empty; MAX_ACTIONS], ..self.sequence };
         for (i, action) in self.sequence.actions().iter().enumerate() {
             let delay = (self.before[i] > 0).then_some(Action::Wait(self.before[i]));
             let step = (*action != Action::Empty).then_some(*action);
@@ -380,8 +372,7 @@ fn action_name(r: &Recipe, i: usize) -> String {
     let action = r.sequence.actions[i];
     if let Action::Check { condition, .. } = action {
         if condition.has_distance() {
-            let comparison =
-                if condition.is_max_distance() { "within (<=)" } else { "at least (>=)" };
+            let comparison = if condition.is_max_distance() { "within (<=)" } else { "at least (>=)" };
             return format!("Check: enemy {} distance {comparison}", distance_measure(condition));
         }
     }
@@ -460,8 +451,7 @@ fn set_input_reference(a: &mut Action, r: IR, right: bool) {
                 *reference = r
             }
         }
-        Action::Input { buttons, stick, frames, .. }
-        | Action::OpponentInput { buttons, stick, frames } => {
+        Action::Input { buttons, stick, frames, .. } | Action::OpponentInput { buttons, stick, frames } => {
             *a = if r == IR::Opponent {
                 Action::OpponentInput {
                     buttons: *buttons,
@@ -469,12 +459,7 @@ fn set_input_reference(a: &mut Action, r: IR, right: bool) {
                     frames: if *frames == 0 { 4 } else { *frames },
                 }
             } else {
-                Action::Input {
-                    buttons: *buttons,
-                    stick: *stick,
-                    frames: *frames,
-                    relative: r == IR::Facing,
-                }
+                Action::Input { buttons: *buttons, stick: *stick, frames: *frames, relative: r == IR::Facing }
             };
         }
         _ => {}
@@ -591,19 +576,17 @@ impl RecipeEditor {
 
     pub fn preview_timing(sequence: Sequence) -> Vec<(u32, bool)> {
         let mut segments = vec![(u32::from(sequence.start_delay), false)];
-        segments.extend(sequence.actions().iter().filter(|action| **action != Action::Empty).map(
-            |action| {
-                let frames = presentation::scheduled_frames(*action);
-                let conditional = matches!(
-                    action,
-                    Action::IfFacingLedge { .. }
-                        | Action::IfFacingOpponent { .. }
-                        | Action::ElseFacing
-                        | Action::EndFacing
-                );
-                (frames.unwrap_or(0), frames.is_none() || conditional)
-            },
-        ));
+        segments.extend(sequence.actions().iter().filter(|action| **action != Action::Empty).map(|action| {
+            let frames = presentation::scheduled_frames(*action);
+            let conditional = matches!(
+                action,
+                Action::IfFacingLedge { .. }
+                    | Action::IfFacingOpponent { .. }
+                    | Action::ElseFacing
+                    | Action::EndFacing
+            );
+            (frames.unwrap_or(0), frames.is_none() || conditional)
+        }));
         segments
     }
     pub fn has(&self, key: (usize, usize)) -> bool {
@@ -650,12 +633,8 @@ impl RecipeEditor {
         self.last_edit = None;
     }
     /// Retains the recipes.
-    pub fn retain_recipes(
-        &mut self,
-        mut retain: impl FnMut((usize, usize), Option<Sequence>, bool) -> bool,
-    ) {
-        self.recipes
-            .retain(|key, recipe| retain(*key, recipe.compile(), recipe.modified));
+    pub fn retain_recipes(&mut self, mut retain: impl FnMut((usize, usize), Option<Sequence>, bool) -> bool) {
+        self.recipes.retain(|key, recipe| retain(*key, recipe.compile(), recipe.modified));
     }
     pub fn is_empty(&self) -> bool {
         self.recipes.is_empty()
@@ -679,8 +658,7 @@ impl RecipeEditor {
     }
 
     pub(super) fn settings_focused(&self, key: (usize, usize)) -> bool {
-        !self.compact_steps
-            && self.focused_field(key).is_some_and(|field| field_slot(field).is_none())
+        !self.compact_steps && self.focused_field(key).is_some_and(|field| field_slot(field).is_none())
     }
 
     pub(super) fn can_jump_step(&self, key: (usize, usize), forward: bool) -> bool {
@@ -708,10 +686,7 @@ impl RecipeEditor {
             self.cursor = fields(r)
                 .iter()
                 .position(|f| {
-                    matches!(
-                        f,
-                        Field::WhileHeld | Field::GroundOnly | Field::Reaction(_) | Field::Timeout
-                    )
+                    matches!(f, Field::WhileHeld | Field::GroundOnly | Field::Reaction(_) | Field::Timeout)
                 })
                 .unwrap_or(0);
         }
@@ -780,10 +755,7 @@ impl RecipeEditor {
         if !adjust_field(&mut next, f, up, onstage) {
             return false;
         }
-        if next.sequence == current.sequence
-            && next.before == current.before
-            && next.kinds == current.kinds
-        {
+        if next.sequence == current.sequence && next.before == current.before && next.kinds == current.kinds {
             self.limited = next.compile().is_none();
             return false;
         }
@@ -816,7 +788,3 @@ mod tests;
 #[cfg(test)]
 #[path = "../../tests/unit/settings_menu_editor_reaction_editor.rs"]
 mod reaction_editor_tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_editor_ledge_position_branch_editor.rs"]
-mod ledge_position_branch_editor_tests;

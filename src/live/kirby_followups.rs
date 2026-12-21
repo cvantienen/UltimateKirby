@@ -2,9 +2,7 @@
 //! Adapts native fighter observations into core Kirby trip and forward-air
 //! follow-up state machines, then returns controller outputs.
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::fighters::kirby::{
-    FairContext, FairFollowup, TripContext, TripFollowup, TripTargets,
-};
+use kirby_assist_core::fighters::kirby::{FairContext, FairFollowup, TripContext, TripFollowup, TripTargets};
 use kirby_assist_core::fighters::native_states::status;
 use kirby_assist_core::shared::timing::{motion_hash, MOTION_ATTACK_AIR_F};
 
@@ -45,10 +43,8 @@ impl Runtime {
             &mut self.fair_followup, combo_enabled && fair_enabled,
             allowed[0], fair_context, velocity_y,
         );
-        self.trip_output = trip(
-            &mut self.trip_followup, combo_enabled && trip_enabled,
-            allowed[1], trip_context,
-        );
+        self.trip_output =
+            trip(&mut self.trip_followup, combo_enabled && trip_enabled, allowed[1], trip_context);
     }
 
     pub(super) fn cancel_trip(&mut self) {
@@ -132,11 +128,7 @@ pub(super) struct Observation {
 }
 
 /// Builds a trip-policy context from the observation and target snapshot.
-pub(super) fn trip_context(
-    observation: &Observation,
-    enabled: bool,
-    targets: TripTargets,
-) -> TripContext {
+pub(super) fn trip_context(observation: &Observation, enabled: bool, targets: TripTargets) -> TripContext {
     TripContext {
         object: observation.object,
         kirby: enabled && kirby_assist_core::fighters::kirby::supports_trip_followup(observation.kind),
@@ -198,9 +190,7 @@ pub(super) fn fair(
     velocity_y: f32,
 ) -> ControllerOutput {
     if enabled && context.kirby {
-        state
-            .get_or_insert_with(FairFollowup::default)
-            .sample_with_velocity(allowed, context, velocity_y)
+        state.get_or_insert_with(FairFollowup::default).sample_with_velocity(allowed, context, velocity_y)
     } else {
         *state = None;
         ControllerOutput::default()
@@ -216,9 +206,7 @@ pub(super) fn trip(
     context: TripContext,
 ) -> ControllerOutput {
     if enabled && context.kirby {
-        state
-            .get_or_insert_with(TripFollowup::default)
-            .sample(allowed, context)
+        state.get_or_insert_with(TripFollowup::default).sample(allowed, context)
     } else {
         *state = None;
         ControllerOutput::default()

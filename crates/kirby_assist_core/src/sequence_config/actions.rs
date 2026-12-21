@@ -1,6 +1,7 @@
 //! Parse and validate authored action lists without catalog section handling.
 use super::super::*;
 use super::words_id;
+use std::borrow::Cow;
 use crate::shared::native_input::{
     MAPPER_A as A, MAPPER_B as B, MAPPER_R as R, MAPPER_X as X, MAPPER_ZR as ZR,
 };
@@ -32,38 +33,39 @@ pub(super) fn parse_actions(value: &str, line: usize) -> Result<Sequence, String
 
 /// Flat facing blocks are deliberately bounded and cannot nest.
 pub fn validate_facing_blocks(actions: &[Action]) -> Result<(), String> {
-    let mut open = false;
-    let mut otherwise = false;
-    for action in actions {
+    facing_branches(actions, |_, _| {}).map_err(String::from)
+}
+
+/// Resolve each forward jump while validating the same grammar used on load.
+/// A false condition skips to the alternative. An alternative skips to the end.
+pub(crate) fn facing_branches(
+    actions: &[Action],
+    mut jump: impl FnMut(usize, usize),
+) -> Result<(), &'static str> {
+    let mut open = None;
+    for (index, action) in actions.iter().enumerate() {
         match action {
             Action::IfFacingLedge { .. } | Action::IfFacingOpponent { .. } => {
-                if open {
-                    return Err("Facing blocks cannot nest; add end_facing first".into());
+                if open.is_some() {
+                    return Err("Facing blocks cannot nest; add end_facing first");
                 }
-                open = true;
-                otherwise = false;
+                open = Some(index);
             }
             Action::ElseFacing => {
-                if !open || otherwise {
-                    return Err(
-                        "else_facing needs an open facing block and may appear only once".into()
-                    );
-                }
-                otherwise = true;
+                let Some(start) = open.filter(|&i| actions[i] != Action::ElseFacing) else {
+                    return Err("else_facing needs an open facing block and may appear only once");
+                };
+                jump(start, index + 1);
+                open = Some(index);
             }
             Action::EndFacing => {
-                if !open {
-                    return Err("end_facing has no matching facing condition".into());
-                }
-                open = false;
+                let start = open.take().ok_or("end_facing has no matching facing condition")?;
+                jump(start, index + 1);
             }
             _ => {}
         }
     }
-    if open {
-        return Err("Facing block needs end_facing".into());
-    }
-    Ok(())
+    if open.is_some() { Err("Facing block needs end_facing") } else { Ok(()) }
 }
 
 /// Builds one input action from validated button, stick, duration, and facing values.
@@ -75,7 +77,7 @@ fn input(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Action {
 /// reports failures against the author's original text.
 struct Args<'a> {
     token: &'a str,
-    parts: Vec<&'a str>,
+    parts: &'a [&'a str],
 }
 
 impl Args<'_> {
@@ -139,8 +141,7 @@ impl Args<'_> {
     }
 
     fn direction(&self, index: usize) -> Result<Direction, String> {
-        Direction::from_token(self.parts[index])
-            .ok_or_else(|| format!("invalid direction in {}", self.token))
+        Direction::from_token(self.parts[index]).ok_or_else(|| format!("invalid direction in {}", self.token))
     }
 
     fn reference(&self, index: usize) -> Result<InputReference, String> {
@@ -166,28 +167,24 @@ fn buttons(value: &str) -> Result<u32, String> {
 
 /// Rewrite the spelled-out shortcuts that are not simple aliases of one token
 /// into the canonical `name:arg` layout used by the dispatcher below.
-fn normalize(token: &str) -> String {
-    let normalized =
-        token
-            .split(':')
-            .map(|v| {
-                if v.trim().starts_with('-') {
-                    v.trim().to_ascii_lowercase()
-                } else {
-                    words_id(v)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(":");
+fn normalize(token: &str) -> Cow<'_, str> {
+    // Borrow canonical tokens. Preserve the sign of negative stick coordinates.
+    let normalized = if token.chars().any(|c| c.is_whitespace() || c.is_ascii_uppercase() || c == '-') {
+        let fields = token.split(':').map(str::trim).map(|field| {
+            if field.starts_with('-') { field.to_ascii_lowercase() } else { words_id(field) }
+        });
+        Cow::Owned(fields.collect::<Vec<_>>().join(":"))
+    } else {
+        Cow::Borrowed(token)
+    };
     if let Some(wait) = normalized.strip_prefix("wait_") {
         format!(
             "wait:{}",
-            wait.strip_suffix("_frames")
-                .or_else(|| wait.strip_suffix("_frame"))
-                .unwrap_or(wait)
+            wait.strip_suffix("_frames").or_else(|| wait.strip_suffix("_frame")).unwrap_or(wait)
         )
+        .into()
     } else if let Some(direction) = normalized.strip_prefix("face_") {
-        format!("face:{direction}")
+        format!("face:{direction}").into()
     } else if normalized == "grab_no_range_check" {
         "grab:ignore".into()
     } else if normalized == "grab_range_verified" {
@@ -205,7 +202,14 @@ fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
         return Err("action has too many arguments".into());
     }
     let normalized = normalize(token);
-    let args = Args { token, parts: normalized.split(':').collect() };
+    // A legacy "face_..." or "wait_..." alias can introduce one extra field.
+    let mut fields = [""; 10];
+    let mut count = 0;
+    for field in normalized.split(':') {
+        fields[count] = field;
+        count += 1;
+    }
+    let args = Args { token, parts: &fields[..count] };
     let name = args.parts[0];
     let action = match name {
         "wait" | "release" => wait(&args)?,
@@ -382,9 +386,7 @@ fn walk(args: &Args) -> Result<Action, String> {
 /// Runs the to ledge.
 fn run_to_ledge(args: &Args) -> Result<Action, String> {
     if !(3..=6).contains(&args.len()) {
-        return Err(
-            "use run_to_ledge:OFFSET:STRENGTH[:TOLERANCE[:BRAKE_DISTANCE[:MAX_FRAMES]]]".into()
-        );
+        return Err("use run_to_ledge:OFFSET:STRENGTH[:TOLERANCE[:BRAKE_DISTANCE[:MAX_FRAMES]]]".into());
     }
     Ok(Action::LedgePosition {
         offset: args.float(1, 0., 200.)?,
@@ -488,9 +490,7 @@ fn pairs_with_short_hop(name: &str) -> bool {
 fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
     args.at_most(3)?;
     let mut name = args.parts[0];
-    if let Some(rest) =
-        name.strip_prefix("turnaround_").or_else(|| name.strip_prefix("turn_around_"))
-    {
+    if let Some(rest) = name.strip_prefix("turnaround_").or_else(|| name.strip_prefix("turn_around_")) {
         push(sequence, Action::Face(Direction::Backward))?;
         name = rest;
     }
@@ -509,8 +509,7 @@ fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
         args.at_most(2)?;
         return push(sequence, input(bit, [0.0; 2], args.duration(1, 1)?, false));
     }
-    let (mask, stick) =
-        named_input(name).ok_or_else(|| format!("unknown action {}", args.token))?;
+    let (mask, stick) = named_input(name).ok_or_else(|| format!("unknown action {}", args.token))?;
     if matches!(name, "full_hop" | "fullhop") && args.len() < 2 {
         return Err("full_hop requires an explicit hold duration, e.g. full_hop:4".into());
     }
@@ -541,10 +540,7 @@ fn button_alias(name: &str) -> Option<u32> {
 
 /// Parses the float.
 fn parse_float(value: &str, min: f32, max: f32, token: &str) -> Result<f32, String> {
-    let value = value
-        .strip_suffix("_units")
-        .or_else(|| value.strip_suffix("_unit"))
-        .unwrap_or(value);
+    let value = value.strip_suffix("_units").or_else(|| value.strip_suffix("_unit")).unwrap_or(value);
     let (raw, divisor) = value
         .strip_suffix('%')
         .or_else(|| value.strip_suffix("_percent"))
@@ -562,19 +558,13 @@ fn parse_float(value: &str, min: f32, max: f32, token: &str) -> Result<f32, Stri
 /// Parses the u8.
 fn parse_u8(value: &str, token: &str) -> Result<u8, String> {
     let value = value.strip_prefix("until_motion_frame_").unwrap_or(value);
-    let value = value
-        .strip_suffix("_frames")
-        .or_else(|| value.strip_suffix("_frame"))
-        .unwrap_or(value);
+    let value = value.strip_suffix("_frames").or_else(|| value.strip_suffix("_frame")).unwrap_or(value);
     value.parse().map_err(|_| format!("invalid frame count in {token}"))
 }
 
 /// Whole-action frame budgets (taps, movement timeouts): 1..=3600.
 fn parse_frames(value: &str) -> Option<u16> {
-    value
-        .parse::<u16>()
-        .ok()
-        .filter(|frames| (1..=MAX_SEQUENCE_FRAME_COUNT).contains(frames))
+    value.parse::<u16>().ok().filter(|frames| (1..=MAX_SEQUENCE_FRAME_COUNT).contains(frames))
 }
 
 #[cfg(test)]

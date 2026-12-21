@@ -38,7 +38,7 @@ mod settings_menu {
             || error.kind() == std::io::ErrorKind::Other && error.to_string() == "Result code: 514"
     }
 }
-#[path = "../../../src/live/session/config.rs"]
+#[path = "../../../src/live/config.rs"]
 mod config;
 
 #[test]

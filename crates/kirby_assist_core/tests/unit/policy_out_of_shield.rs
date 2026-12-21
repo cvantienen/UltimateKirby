@@ -541,7 +541,6 @@ fn threatened_shield_stays_held_without_a_punish_target() {
     assert_eq!(output.requested & MAPPER_ZR, MAPPER_ZR);
 }
 
-/// Regression test for `target_range_is_inclusive_and_rejects_invalid_facts`.
 #[test]
 fn target_range_is_inclusive_and_rejects_invalid_facts() {
     assert!(target_within_range([0., 0.], [3., -2.], 3., 2.));
@@ -551,7 +550,6 @@ fn target_range_is_inclusive_and_rejects_invalid_facts() {
     assert!(!target_within_range([f32::NAN, 0.], [0., 0.], 2., 2.));
 }
 
-/// Regression test for `copied_target_preserves_common_observation_facts`.
 #[test]
 fn copied_target_preserves_common_observation_facts() {
     let opponent = copied_target(&ObservedTarget {

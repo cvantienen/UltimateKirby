@@ -31,11 +31,7 @@ mod stage {
         vx: f32,
     ) -> [bool; 2] {
         // A partially initialized/reset pose must never reach native collision rays.
-        if !position
-            .iter()
-            .chain(std::iter::once(&vx))
-            .all(|value| value.is_finite())
-        {
+        if !position.iter().chain(std::iter::once(&vx)).all(|value| value.is_finite()) {
             return [false; 2];
         }
         let distance = (vx.abs() * 4.0 + 4.0).clamp(4.0, 16.0);
@@ -58,10 +54,7 @@ mod stage {
         let intervals = ((distance - 1.5) / 2.).ceil() as u32;
         (0..=intervals).all(|i| {
             let step = 1.5 + (distance - 1.5) * (i as f32 / intervals as f32);
-            let origin = game::Vector2 {
-                x: position[0] + direction * step,
-                y: position[1] + 2.0,
-            };
+            let origin = game::Vector2 { x: position[0] + direction * step, y: position[1] + 2.0 };
             let delta = game::Vector2 { x: 0.0, y: -6.0 };
             game::ray_check(object, &origin, &delta, true) != 0
         })
@@ -72,9 +65,8 @@ mod opponents;
 
 use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
 pub(crate) use identity::{
-    battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count,
-    recording_active, recording_entry_count, recording_match_result, recording_result,
-    recording_total_fighter_count,
+    battle_menu_ready_go, fighter_hit_points, fighter_is_cpu, fighter_stock_count, recording_active,
+    recording_entry_count, recording_match_result, recording_result, recording_total_fighter_count,
 };
 #[cfg(test)]
 pub(super) use opponents::spacing_opponent;
@@ -92,10 +84,6 @@ pub(crate) use roster::roster_diagnostics;
 pub(crate) use roster::{human_fighter, roster_with_missing_entries, valid_local_route};
 
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
-pub(super) fn within_observation_range(
-    origin: [f32; 2],
-    target: [f32; 2],
-    limits: [f32; 2],
-) -> bool {
+pub(super) fn within_observation_range(origin: [f32; 2], target: [f32; 2], limits: [f32; 2]) -> bool {
     (target[0] - origin[0]).abs() <= limits[0] && (target[1] - origin[1]).abs() <= limits[1]
 }

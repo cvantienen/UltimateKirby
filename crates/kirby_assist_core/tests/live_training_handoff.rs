@@ -177,7 +177,7 @@ impl State {
 
 static STATE: Mutex<State> = Mutex::new(State::new());
 
-#[path = "../../../src/live/session/training.rs"]
+#[path = "../../../src/live/training.rs"]
 mod training;
 
 fn reset() {

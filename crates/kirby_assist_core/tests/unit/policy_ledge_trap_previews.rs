@@ -6,7 +6,6 @@ use crate::policies::ledge_trap::CLIFF_WAIT;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::shared::native_input::MAPPER_A;
 use crate::sequence_config::Catalog;
-/// Regression test for `editor_previews_repeat_without_consuming_the_real_visit`.
 #[test]
 fn editor_previews_repeat_without_consuming_the_real_visit() {
     let c = Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=a:1").unwrap();
@@ -56,7 +55,6 @@ fn editor_previews_repeat_without_consuming_the_real_visit() {
         MAPPER_A
     );
 }
-/// Regression test for `opposite_ledge_replaces_inward_side_but_same_edge_motion_and_own_crossing_do_not`.
 #[test]
 fn opposite_ledge_replaces_inward_side_but_same_edge_motion_and_own_crossing_do_not() {
     let mut v = LedgeVisits::new();

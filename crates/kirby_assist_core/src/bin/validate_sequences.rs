@@ -5,10 +5,7 @@ use std::io::{self, Read};
 
 fn read_source(reader: impl Read) -> Result<String, String> {
     let mut bytes = Vec::new();
-    reader
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
+    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("Configuration exceeds the startup size limit".into());
     }
@@ -24,20 +21,11 @@ fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), St
     if editor {
         use kirby_assist_core::sequence_config::persist::action;
         for (group, name, preset) in kirby_assist_core::settings_menu::action_presets() {
-            println!(
-                "preset\t{group}\t{name}\t{}\t{}",
-                action(preset)?,
-                preset.needs_ledge()
-            );
+            println!("preset\t{group}\t{name}\t{}\t{}", action(preset)?, preset.needs_ledge());
         }
         for entry in catalog.entries() {
-            let steps = entry
-                .sequence
-                .actions()
-                .iter()
-                .copied()
-                .map(action)
-                .collect::<Result<Vec<_>, _>>()?;
+            let steps =
+                entry.sequence.actions().iter().copied().map(action).collect::<Result<Vec<_>, _>>()?;
             println!("steps\t{}\t{}", entry.table_name(), steps.join(", "));
         }
     }
@@ -65,16 +53,14 @@ fn main() {
             eprintln!("usage: --list-options PATH [FIGHTER]");
             std::process::exit(1);
         };
-        let result = std::fs::File::open(path)
-            .map_err(|e| e.to_string())
-            .and_then(|file| {
-                let source = read_source(file)?;
-                if path.ends_with(".toml") {
-                    Catalog::parse_toml(&source)
-                } else {
-                    Catalog::parse(&source)
-                }
-            });
+        let result = std::fs::File::open(path).map_err(|e| e.to_string()).and_then(|file| {
+            let source = read_source(file)?;
+            if path.ends_with(".toml") {
+                Catalog::parse_toml(&source)
+            } else {
+                Catalog::parse(&source)
+            }
+        });
         let catalog = match result {
             Ok(catalog) => catalog,
             Err(error) => {
@@ -115,9 +101,7 @@ fn main() {
     };
     match validate(owner, editor) {
         Ok((count, settings)) => {
-            println!(
-                "Validated {count} sequence sections and {settings} fighter settings sections."
-            )
+            println!("Validated {count} sequence sections and {settings} fighter settings sections.")
         }
         Err(error) => {
             eprintln!("Invalid configuration: {error}");

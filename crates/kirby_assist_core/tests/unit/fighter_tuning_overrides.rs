@@ -49,7 +49,6 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
 
 /// Startup-loaded per-fighter tuning overrides.
 const SOURCE: &str = "# keep recipes\n[kirby.neutral.nair]\nstart_delay=0\nactions=nair\n[yoshi.neutral.grab]\nstart_delay=0\nactions=grab:fighter_range\n";
-/// Regression test for `saved_overrides_are_per_fighter_and_preserve_recipes`.
 #[test]
 fn saved_overrides_are_per_fighter_and_preserve_recipes() {
     let mut tuning = Tuning::default();
@@ -90,7 +89,6 @@ fn saved_overrides_are_per_fighter_and_preserve_recipes() {
         Tuning::default()
     );
 }
-/// Regression test for `invalid_settings_reject_before_loading`.
 #[test]
 fn invalid_settings_reject_before_loading() {
     for text in [

@@ -94,12 +94,8 @@ fn collect(
     if !(0..=3).contains(&whole) || !(0..=3).contains(&global) {
         return Err(ReadError::InvalidLayout);
     }
-    let mut snapshot = HurtboxSnapshot {
-        object,
-        parts: [None; CAPACITY],
-        count: count as usize,
-        source_parts: parts,
-    };
+    let mut snapshot =
+        HurtboxSnapshot { object, parts: [None; CAPACITY], count: count as usize, source_parts: parts };
     for index in 0..count as usize {
         let part = first as usize + index;
         let offset = part.checked_mul(0x50).ok_or(ReadError::InvalidLayout)?;
@@ -109,11 +105,7 @@ fn collect(
         let end = [float(20), float(24), float(28)];
         let radius = float(32);
         let raw_status = i32::from_le_bytes(data[..4].try_into().unwrap());
-        if !start
-            .iter()
-            .chain(end.iter())
-            .chain(std::iter::once(&radius))
-            .all(|v| v.is_finite())
+        if !start.iter().chain(end.iter()).chain(std::iter::once(&radius)).all(|v| v.is_finite())
             || radius < 0.
             || !(0..=3).contains(&raw_status)
         {
@@ -170,11 +162,7 @@ use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBou
 
 impl HurtboxSnapshot {
     /// A partially transformed group would underestimate the fighter's extent.
-    pub(crate) fn body(
-        &self,
-        scale: f32,
-        mut world: impl FnMut(u64, [f32; 3]) -> [f32; 3],
-    ) -> Body {
+    pub(crate) fn body(&self, scale: f32, mut world: impl FnMut(u64, [f32; 3]) -> [f32; 3]) -> Body {
         if !(0.01..=10.).contains(&scale) || self.count == 0 || self.count > CAPACITY {
             return Body::Unknown;
         }
@@ -192,11 +180,7 @@ impl HurtboxSnapshot {
                 return Body::Unknown;
             }
             let start = world(part.bone, part.start);
-            let end = if part.start == part.end {
-                start
-            } else {
-                world(part.bone, part.end)
-            };
+            let end = if part.start == part.end { start } else { world(part.bone, part.end) };
             for axis in 0..3 {
                 if !start[axis].is_finite() || !end[axis].is_finite() {
                     return Body::Unknown;

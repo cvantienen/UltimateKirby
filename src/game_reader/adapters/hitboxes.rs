@@ -121,28 +121,16 @@ pub(super) unsafe fn world_geometry(
         return None;
     }
     let transform = |local: game::Vector3| {
-        let mut world = game::Vector3 {
-            x: f32::NAN,
-            y: f32::NAN,
-            z: f32::NAN,
-        };
+        let mut world = game::Vector3 { x: f32::NAN, y: f32::NAN, z: f32::NAN };
         game::joint_position(object, data.node, &local, &mut world, true);
         [world.x, world.y, world.z]
     };
-    let start = transform(game::Vector3 {
-        x: data.x,
-        y: data.y,
-        z: data.z,
-    });
+    let start = transform(game::Vector3 { x: data.x, y: data.y, z: data.z });
     // The pinned prefix has no verified endpoint-presence flag. Keep the
     // existing zero sentinel; do not read opaque padding as a shape flag.
     let second = [data.x2, data.y2, data.z2];
     let end = if second != [0.; 3] && second != [data.x, data.y, data.z] {
-        transform(game::Vector3 {
-            x: data.x2,
-            y: data.y2,
-            z: data.z2,
-        })
+        transform(game::Vector3 { x: data.x2, y: data.y2, z: data.z2 })
     } else {
         start
     };

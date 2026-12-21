@@ -113,11 +113,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         .is_some_and(LedgeTrap::file_timeline_active);
 
     ObservationNeeds {
-        find_trump_edge: state
-            .combat
-            .trump
-            .as_ref()
-            .is_none_or(|trump| trump.needs_edge(trump_held))
+        find_trump_edge: state.combat.trump.as_ref().is_none_or(|trump| trump.needs_edge(trump_held))
             && trump_held,
         observe_ledge: config.assist.enabled && state.combat.ledge_active,
         preview_start: preview_selected && !file_ledge_timeline,
@@ -126,17 +122,9 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
             .ledge
             .policy()
             .is_some_and(LedgeTrap::needs_response_observation),
-        literal_ledge_timeline: state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::file_inputs_only),
+        literal_ledge_timeline: state.combat.ledge.policy().is_some_and(LedgeTrap::file_inputs_only),
         file_ledge_timeline,
-        ground_ledge_timeline: state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::file_needs_ground),
+        ground_ledge_timeline: state.combat.ledge.policy().is_some_and(LedgeTrap::file_needs_ground),
         observe_trump: trump_held || state.combat.trump.as_ref().is_some_and(LedgeTrump::active),
         observe_spacing: state.spacing_allowed(),
         observe_guard: state.presentation.settings_menu.as_ref().is_some_and(|m| {
@@ -167,8 +155,7 @@ pub(super) fn resolve_observation_setup(
         .unwrap_or_else(|| settings_for_fighter(Some(fighter_kind), config.assist));
     let mut config = Config { assist, ..config };
     if let Some(menu) = state.presentation.settings_menu.as_ref() {
-        let [di, sdi] =
-            menu.damage_sticks(fighter_kind, [config.auto_di.enabled, config.auto_sdi]);
+        let [di, sdi] = menu.damage_sticks(fighter_kind, [config.auto_di.enabled, config.auto_sdi]);
         config.auto_di.enabled = di;
         config.auto_sdi = sdi;
     }
@@ -190,11 +177,10 @@ fn snapshot_observation_policy(
         .and_then(|menu| menu.for_fighter(fighter_kind));
     let reflect_config = menu.and_then(|m| m.reflect_config(fighter_kind))
         .and_then(|reflect| reflect.with_input_delay(config.sequence_input_delay_frames));
-    let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind))
-        .map(|mut counter| {
-            counter.input_delay = f32::from(config.sequence_input_delay_frames);
-            counter
-        });
+    let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind)).map(|mut counter| {
+        counter.input_delay = f32::from(config.sequence_input_delay_frames);
+        counter
+    });
     let analysis_settings = menu.map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind));
     let modes = state.held_modes();
     let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
@@ -213,20 +199,15 @@ fn snapshot_observation_policy(
         dodge_enabled,
     );
     let cached_rules = reactions.and_then(|menu| menu.automatic_rules());
-    let ground_watch =
-        cached_rules.and_then(|rules| rules.automatic_ground_watch(event_mask));
-    let want_up_special =
-        cached_rules.is_some_and(|rules| rules.automatic_needs_up_special(event_mask));
+    let ground_watch = cached_rules.and_then(|rules| rules.automatic_ground_watch(event_mask));
+    let want_up_special = cached_rules.is_some_and(|rules| rules.automatic_needs_up_special(event_mask));
     let ordinary_backup = grabs_enabled
         && cached_rules.is_some_and(|rules| {
             rules
-                .automatic_sequence(
-                    kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup,
-                )
+                .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup)
                 .is_some()
                 && !rules.automatic_needs_up_special(
-                    1 << kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup
-                        .index(),
+                    1 << kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup.index(),
                 )
         });
     let engine = state.combat.reactions.policy().filter(|_| rules.is_some());
@@ -245,17 +226,9 @@ fn snapshot_observation_policy(
         (
             distance,
             height,
-            state
-                .combat
-                .reactions
-                .policy()
-                .is_some_and(|engine| engine.needs_ground())
+            state.combat.reactions.policy().is_some_and(|engine| engine.needs_ground())
                 || state.survival.oos.policy().needs_ground()
-                || state
-                    .survival
-                    .spot_dodge
-                    .policy()
-                    .is_some_and(|dodge| dodge.needs_ground()),
+                || state.survival.spot_dodge.policy().is_some_and(|dodge| dodge.needs_ground()),
         )
     });
 
@@ -264,14 +237,11 @@ fn snapshot_observation_policy(
         guard_clock_source: state.survival.guard_hold.as_ref().and_then(|hold| hold.clock_source()),
         grab_handoff_pending: state.combat.grab_handoff.pending(),
         grab_handoff_target: state.combat.grab_handoff.target(),
-        trip_queued: !automatic_suspended
-            && kirby_followups::watching(&state.combat.kirby.trip_followup),
+        trip_queued: !automatic_suspended && kirby_followups::watching(&state.combat.kirby.trip_followup),
         grab_dodge_enabled: dodge_enabled,
         posture_modes: if !automatic_suspended {
-            let (crouch, tilts) = menu.map_or_else(
-                || (false, config.auto_tilt_settings(None)),
-                |menu| menu.posture_modes(config),
-            );
+            let (crouch, tilts) = menu
+                .map_or_else(|| (false, config.auto_tilt_settings(None)), |menu| menu.posture_modes(config));
             (crouch, tilts.any())
         } else {
             (false, false)
@@ -287,9 +257,7 @@ fn snapshot_observation_policy(
         spacing_allowed: current && state.spacing_allowed(),
         oos_enabled: grabs_enabled,
         oos_target,
-        reaction_target: state.delivery.action_owner.reaction_target(
-            rule_target, oos_target, dodge_follow,
-        ),
+        reaction_target: state.delivery.action_owner.reaction_target(rule_target, oos_target, dodge_follow),
         rules_on: rules.is_some(),
         rule_target,
         dodge_follow,
@@ -310,15 +278,12 @@ fn snapshot_observation_policy(
         want_up_special,
         ordinary_backup,
         floor_history: state.survival.floor_history,
-        auto_tech_enabled: menu.map_or(config.controls.auto_tech,
-            |m| m.auto_tech(config.controls.auto_tech)),
-        fair_pending: !automatic_suspended
-            && kirby_followups::fair_active(&state.combat.kirby.fair_followup),
+        auto_tech_enabled: menu.map_or(config.controls.auto_tech, |m| m.auto_tech(config.controls.auto_tech)),
+        fair_pending: !automatic_suspended && kirby_followups::fair_active(&state.combat.kirby.fair_followup),
         damage_geometry: state.survival.damage_geometry,
         reflect_config,
         reflect_targets: reflect_config.map(|_| state.combat.reflector.policy().targets()),
-        reflect_allowed: !automatic_suspended
-            && state.delivery.action_owner.allows(Owner::Reflect),
+        reflect_allowed: !automatic_suspended && state.delivery.action_owner.allows(Owner::Reflect),
         counter_allowed: counter_held && state.delivery.action_owner.allows(Owner::Counter),
         counter_aim_target: if counter_held && analysis_settings
             .get(kirby_assist_core::config::fighter::COUNTER_AIM_AFTER_ACTIVATION) == 1.
@@ -406,11 +371,8 @@ pub(super) unsafe fn derive_automatic_flags(
         situation,
         dodge_follow.is_some(),
     );
-    let trip_kirby = kirby_followups::trip_enabled(
-        automatic_suspended,
-        config.down_tilt_trip_smash,
-        fighter_kind,
-    );
+    let trip_kirby =
+        kirby_followups::trip_enabled(automatic_suspended, config.down_tilt_trip_smash, fighter_kind);
     let fallback_grab_range = if oos_enabled && automatic_limits[1].is_none() {
         let standing = if config.assist.fighter_kind == fighter_kind {
             config.assist.fighter.grab.standing_range
@@ -427,8 +389,6 @@ pub(super) unsafe fn derive_automatic_flags(
         scope: automatic_scope,
         trip_kirby,
         trip_watch,
-        limits: AutoGrabLimits {
-            fallback_grab_range,
-        },
+        limits: AutoGrabLimits { fallback_grab_range },
     }
 }

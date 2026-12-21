@@ -4,7 +4,7 @@ use super::*;
 use crate::config::button_bindings::Builtin;
 use crate::manual_controls::TURBO_TRIGGER;
 use crate::sequence_config::{Action, Sequence};
-use crate::shared::native_input::{ControlLayout, MAPPER_STICK_CLICKS};
+use crate::shared::native_input::{ControlLayout, MAPPER_MENU, MAPPER_STICK_CLICKS};
 use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
 
 pub const BUTTON_MASK: u32 = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | MAPPER_STICK_CLICKS;
@@ -23,6 +23,7 @@ fn is_single_jump_tape(s: &Sequence) -> bool {
                     && *buttons & !SEQUENCE_JUMP_BUTTONS == 0
                     && *stick == [0.; 2]
         )
+
 }
 
 impl MenuSelection {
@@ -57,30 +58,22 @@ impl MenuSelection {
     /// Actual manual gameplay roles after custom bindings. Automatic rule
     /// buttons are explicit commands to their own rule, not manual jump intent.
     pub fn manual_native_actions(&self, _p: &MenuPresets) -> u32 {
-        let physical = self.binding_layout.unreserved_buttons(
-            self.binding_physical,
-            self.binding_sources,
-        );
+        let physical = self.binding_layout.unreserved_buttons(self.binding_physical, self.binding_sources);
         self.native_buttons(self.binding_layout.policy_buttons(physical))
             & (MAPPER_A | MAPPER_B | MAPPER_R | SEQUENCE_JUMP_BUTTONS)
     }
-}
 
-impl MenuSelection {
     pub(super) fn latched_toggle_active(&self, sources: u32, toggled: bool) -> bool {
         sources != 0 && toggled && !self.cancel_pending
     }
     pub(super) fn physical_hold_active(&self, sources: u32) -> bool {
         !self.cancel_pending
             && (!self.binding_starts_blocked || sources & (self.counter_sources | MAPPER_L) != 0)
-            && (self.binding_physical
-                & sources
-                & !(self.button_latch | self.pad_quarantine))
-                != 0
+            && (self.binding_physical & sources & !(self.button_latch | self.pad_quarantine)) != 0
     }
     pub(super) fn release_recipe_hold_if_interrupted(&mut self) {
         let physical = self.binding_physical;
-        let exclusive = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources;
+        let exclusive = self.exclusive_buttons();
         let hold_ended = self.held_binding.is_some_and(|slot| {
             physical & slot.button() == 0
                 || physical & MAPPER_PLUS != 0
@@ -93,113 +86,66 @@ impl MenuSelection {
         }
     }
 
-    /// Refresh roles after toggles, then
-    /// consider recipe starts. Unavailable held keys must release before rearming.
+    fn exclusive_buttons(&self) -> u32 {
+        MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources
+    }
+
+    /// Resolve mode changes first. Only look up a recipe on a clean press.
     pub(super) fn process_bindings(
         &mut self,
-        p: &MenuPresets,
+        presets: &MenuPresets,
         available: bool,
         quarantined: u32,
     ) -> u32 {
         let physical = self.binding_physical;
-        let exclusive = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources;
-        self.activate_builtin_toggles_on_physical_press(available, quarantined);
-        self.refresh_native_bindings(p);
-        let sequences =
-            self.activate_recipes_on_clean_physical_press(p, available, quarantined, exclusive);
+        let exclusive = self.exclusive_buttons();
+        let pressed = physical & self.binding_pressed & !quarantined;
+        let gameplay = available && !self.menu_navigation() && physical & MAPPER_MENU == 0;
+        if gameplay && !self.cancel_pending && (physical & BUTTON_MASK).count_ones() == 1 {
+            self.apply_toggle_press(pressed);
+        }
+        self.refresh_native_bindings(presets);
         if !available {
             self.binding_ready &= !(physical & BUTTON_MASK);
             return self.builtin_consumed;
         }
-        sequences | self.builtin_consumed
-    }
-    pub(super) fn activate_builtin_toggles_on_physical_press(
-        &mut self,
-        available: bool,
-        quarantined: u32,
-    ) {
-        let source = self.binding_physical;
-        let source_pressed = self.binding_pressed;
-        let swap_sources = self.l_swap_sources;
-        let counter_sources = self.counter_toggle_sources;
-        let eligible = available
+
+        // Preview and safety jumps reserve their physical sources without starting a tape.
+        let preview = self.preview_slot.map_or(0, PresetSlot::button);
+        let reserved = preview | self.single_jump_sources;
+        let candidate = pressed & self.binding_ready & self.recipe_sources & !reserved;
+        if candidate != 0
+            && gameplay
             && !self.binding_starts_blocked
-            && !self.cancel_pending
-            && !self.menu_navigation()
-            && source & (MAPPER_MINUS | MAPPER_PLUS | self.ledge_assist_sources) == 0
-            && (source & BUTTON_MASK).count_ones() == 1;
-        let clean_toggle_press = |sources: u32| {
-            eligible && sources & source_pressed != 0 && sources & source & !quarantined != 0
-        };
-        let swap_eligible = available
-            && !self.cancel_pending
-            && !self.menu_navigation()
-            && source & (MAPPER_MINUS | MAPPER_PLUS) == 0
-            && (source & BUTTON_MASK).count_ones() == 1;
-        if swap_eligible
-            && swap_sources
-                & source_pressed
-                & source
-                & !quarantined
-                != 0
+            && physical & (MAPPER_L | self.counter_sources | self.ledge_assist_sources) == 0
+            && (physical & exclusive).count_ones() == 1
         {
+            if let Some(slot) = PresetSlot::BUTTONS.into_iter().find(|slot| slot.button() == candidate) {
+                self.start_recipe_binding(presets, slot);
+            }
+        }
+        self.recipe_sources | reserved | self.builtin_consumed
+    }
+
+    fn apply_toggle_press(&mut self, pressed: u32) {
+        if pressed & self.l_swap_sources != 0 {
             self.cancel_pending |= self.preview_slot.is_some()
                 || self.held_binding.is_some()
-                || source & MAPPER_L != 0;
+                || self.binding_physical & MAPPER_L != 0;
             self.content_changed();
             self.preview_slot = None;
             self.held_binding = None;
             self.l_spacing_selected = !self.l_spacing_selected;
             self.binding_roles_stamp = None;
         }
-        if clean_toggle_press(counter_sources) {
+        if pressed & self.counter_toggle_sources != 0
+            && !self.binding_starts_blocked
+            && self.binding_physical & self.ledge_assist_sources == 0
+        {
             self.counter_toggled = !self.counter_toggled;
         }
     }
-    /// Own every button bound to a literal recipe and start the one pressed
-    /// cleanly. Returns the owned logical buttons.
-    pub(super) fn activate_recipes_on_clean_physical_press(
-        &mut self,
-        p: &MenuPresets,
-        available: bool,
-        quarantined: u32,
-        exclusive: u32,
-    ) -> u32 {
-        let physical = self.binding_physical;
-        let can_start = available
-            && !self.binding_starts_blocked
-            && !self.menu_navigation()
-            && physical & (MAPPER_MINUS | MAPPER_PLUS) == 0
-            && physical & (MAPPER_L | self.counter_sources | self.ledge_assist_sources) == 0
-            && (physical & exclusive).count_ones() == 1;
-        let mut bound = 0;
-        for slot in PresetSlot::BUTTONS {
-            let button = slot.button();
-            if self.preview_slot == Some(slot) {
-                bound |= button;
-                continue;
-            }
-            if self.binding_safety_jump && self.single_jump_sources & button != 0 {
-                bound |= button;
-                continue; // Safety routes this literal one-frame jump as input, not a tape.
-            }
-            // Identity-only checks: never copy/format a full recipe per poll.
-            if self.recipe_sources & button == 0 {
-                continue;
-            }
-            bound |= button;
-            if can_start
-                && self.binding_ready & button != 0
-                && quarantined & button == 0
-                && physical & button != 0
-                && self.binding_pressed & button != 0
-            {
-                self.start_recipe_binding(p, slot);
-            }
-        }
-        bound
-    }
-    /// Starts the binding.
+
     pub(super) fn start_recipe_binding(&mut self, p: &MenuPresets, slot: PresetSlot) {
         self.changed();
         self.menu_preview_active = false;
@@ -216,14 +162,9 @@ impl MenuSelection {
             self.held_binding = Some(slot);
         }
     }
-}
 
-impl MenuSelection {
     pub(super) fn capture_binding_input(&mut self, buttons: u32, p: &MenuPresets) {
-        let (physical, layout) = self
-            .binding_input
-            .take()
-            .unwrap_or((buttons, ControlLayout::Default));
+        let (physical, layout) = self.binding_input.take().unwrap_or((buttons, ControlLayout::Default));
         self.binding_layout = layout;
         self.binding_physical = physical;
         self.binding_pressed = physical & !self.binding_previous.unwrap_or(physical);
@@ -232,36 +173,20 @@ impl MenuSelection {
         self.refresh_native_bindings(p);
         if self.binding_starts_blocked {
             self.binding_ready &= !physical;
-            let continuing_hop = if self.binding_safety_jump {
-                self.single_jump_sources
-            } else {
-                0
-            };
+            let continuing_hop = if self.binding_safety_jump { self.single_jump_sources } else { 0 };
             self.button_latch |= physical & BUTTON_MASK & !continuing_hop & !self.counter_sources;
         }
         if self.binding_safety_jump {
             self.button_latch &= !(physical & self.single_jump_sources);
         }
     }
-}
 
-impl MenuSelection {
     /// `None` when the selected choice is unavailable, `Some(None)` for a recipe.
-    pub(super) fn selected_builtin(
-        &self,
-        p: &MenuPresets,
-        slot: PresetSlot,
-    ) -> Option<Option<Builtin>> {
-        self.runtime_source(p, slot, self.runtime_choice_index(slot))
-            .map(|source| source.builtin())
+    pub(super) fn selected_builtin(&self, p: &MenuPresets, slot: PresetSlot) -> Option<Option<Builtin>> {
+        self.runtime_source(p, slot, self.runtime_choice_index(slot)).map(|source| source.builtin())
     }
     pub fn refresh_native_bindings(&mut self, p: &MenuPresets) {
-        let stamp = (
-            self.choices,
-            self.recipe_revision,
-            self.binding_safety_jump,
-            self.uses_recipe_drafts(),
-        );
+        let stamp = (self.choices, self.recipe_revision, self.binding_safety_jump, self.uses_recipe_drafts());
         if self.binding_roles_stamp == Some(stamp) {
             return;
         }
@@ -330,9 +255,7 @@ impl MenuSelection {
         }
     }
     fn safety_jump_sources(&self) -> u32 {
-        if !self.binding_safety_jump || self.menu_navigation()
-            || self.binding_physical & (MAPPER_MINUS | MAPPER_PLUS) != 0
-        {
+        if !self.binding_safety_jump || self.menu_navigation() || self.binding_physical & MAPPER_MENU != 0 {
             return 0;
         }
         self.single_jump_sources & self.binding_physical & !(self.button_latch | self.pad_quarantine)
@@ -354,11 +277,8 @@ impl MenuSelection {
                 result |= MAPPER_R;
             }
         }
-        let reserved = if self.menu_navigation() {
-            MENU_STICK_CLICK | MENU_L3 | MAPPER_DPAD_BUTTONS
-        } else {
-            0
-        };
+        let reserved =
+            if self.menu_navigation() { MENU_STICK_CLICK | MENU_L3 | MAPPER_DPAD_BUTTONS } else { 0 };
         let latched = self.button_latch | self.pad_quarantine;
         if self.safety_jump_sources() != 0 {
             result |= MAPPER_X;

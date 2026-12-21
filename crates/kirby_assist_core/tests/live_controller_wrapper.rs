@@ -24,7 +24,7 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
         "state.survival.di = None", "state.survival.sdi = None"] {
         assert!(!apply.contains(reset), "held mode erased safety: {reset}");
     }
-    let lifecycle = include_str!("../../../src/live/session/state.rs");
+    let lifecycle = include_str!("../../../src/live/state.rs");
     let suspend = lifecycle.split("fn suspend_automatic_punishes(").nth(1).unwrap()
         .split("fn cancel_rejected_sequence(").next().unwrap();
     for mode in ["survival.oos", "survival.spot_dodge", "combat.reactions"] {
@@ -45,7 +45,7 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
 
 #[test]
 fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
-    let lifecycle = include_str!("../../../src/live/session/state.rs");
+    let lifecycle = include_str!("../../../src/live/state.rs");
     let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
     let snapshot = include_str!("../../../src/game_reader/acquisition/snapshot.rs");
@@ -191,7 +191,7 @@ fn master_only_startup_resolves_native_presence_before_installing_the_worker() {
 
 #[test]
 fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
-    let source = include_str!("../../../src/live/session/runtime.rs");
+    let source = include_str!("../../../src/live/runtime.rs");
     let worker = source.split("pub(super) mod master_switch {").nth(1).unwrap();
     assert!(!worker.contains("observations::"));
     assert!(!worker.contains("game::module_accessor"));

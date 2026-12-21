@@ -141,10 +141,7 @@ fn build_report(section: usize) -> LogReport {
     } else if !status.enabled {
         ("Recording disabled".to_owned(), palette::muted)
     } else if let Some(error) = status.last_error {
-        (
-            format!("SD error {error:?} · Retry pending"),
-            palette::error,
-        )
+        (format!("SD error {error:?} · Retry pending"), palette::error)
     } else if let Some(error) = status.capture_error {
         (error.to_owned(), palette::warning)
     } else if status.recording && status.pending {
@@ -229,103 +226,51 @@ fn build_report(section: usize) -> LogReport {
         }
         _ if status.busy => c"",
         1 => {
-            if let Some(q) = status.quality {
-                let m = q.metrics;
-                add(c"Capture gaps", m.gaps.to_string(), m.gaps > 0);
-                add(
-                    c"Longest interval",
-                    format!("{:.1} ms", q.longest_interval_us as f64 / 1000.0),
-                    false,
-                );
-                add(
-                    c"Missing fighter samples",
-                    m.missing_fighters.to_string(),
-                    m.missing_fighters > 0,
-                );
-                add(
-                    c"Incomplete fighter states",
-                    q.incomplete_fighters.to_string(),
-                    q.incomplete_fighters > 0,
-                );
-                add(
-                    c"Unresolved roster entries",
-                    q.unresolved_roster_entries.to_string(),
-                    q.unresolved_roster_entries > 0,
-                );
-                add(
-                    c"Missing stage samples",
-                    q.missing_stage_observations.to_string(),
-                    q.missing_stage_observations > 0,
-                );
+            if let Some(quality) = status.quality {
+                let gaps = quality.metrics.gaps;
+                add(c"Capture gaps", gaps.to_string(), gaps > 0);
+                let interval_ms = quality.longest_interval_us as f64 / 1000.0;
+                add(c"Longest interval", format!("{interval_ms:.1} ms"), false);
+                for (label, count) in [
+                    (c"Missing fighter samples", quality.metrics.missing_fighters),
+                    (c"Incomplete fighter states", quality.incomplete_fighters),
+                    (c"Unresolved roster entries", quality.unresolved_roster_entries),
+                    (c"Missing stage samples", quality.missing_stage_observations),
+                ] {
+                    add(label, count.to_string(), count > 0);
+                }
             }
             c""
         }
         2 => {
-            if let Some(q) = status.quality {
-                let m = q.metrics;
-                add(
-                    c"Omitted captures",
-                    m.omitted_callbacks.to_string(),
-                    m.omitted_callbacks > 0,
-                );
-                add(
-                    c"Omitted controller packets",
-                    m.omitted_controllers.to_string(),
-                    m.omitted_controllers > 0,
-                );
-                add(
-                    c"Omitted queries",
-                    m.omitted_queries.to_string(),
-                    m.omitted_queries > 0,
-                );
-                add(
-                    c"Unavailable queries",
-                    m.omitted_unavailable_queries.to_string(),
-                    m.omitted_unavailable_queries > 0,
-                );
-                add(
-                    c"Stale or out-of-order",
-                    q.stale.saturating_add(q.out_of_order).to_string(),
-                    q.stale > 0 || q.out_of_order > 0,
-                );
-                add(
-                    c"Duplicate IDs / buffer drops",
-                    format!("{} / {}", q.duplicate_updates, m.dropped_on_full),
-                    q.duplicate_updates > 0 || m.dropped_on_full > 0,
-                );
+            if let Some(quality) = status.quality {
+                let metrics = quality.metrics;
+                for (label, count) in [
+                    (c"Omitted captures", metrics.omitted_callbacks),
+                    (c"Omitted controller packets", metrics.omitted_controllers),
+                    (c"Omitted queries", metrics.omitted_queries),
+                    (c"Unavailable queries", metrics.omitted_unavailable_queries),
+                    (c"Stale or out-of-order", quality.stale.saturating_add(quality.out_of_order)),
+                ] {
+                    add(label, count.to_string(), count > 0);
+                }
+                let duplicates = quality.duplicate_updates;
+                let drops = metrics.dropped_on_full;
+                add(c"Duplicate IDs / buffer drops", format!("{duplicates} / {drops}"), duplicates > 0 || drops > 0);
             }
             c"Counts may overlap"
         }
         3 => {
-            if let Some(q) = status.quality {
-                let seconds = q.duration.as_secs();
-                add(c"Match", q.generation.to_string(), false);
-                add(
-                    c"Stage ID",
-                    q.stage
-                        .map_or_else(|| "Unknown".into(), |id| id.to_string()),
-                    false,
-                );
-                add(
-                    c"Captured time",
-                    format!("{}m {:02}s", seconds / 60, seconds % 60),
-                    false,
-                );
-                add(
-                    c"RAM used",
-                    format!("{:.2} MiB", q.used_bytes as f64 / 1_048_576.0),
-                    false,
-                );
-                add(
-                    c"RAM limit",
-                    format!("{:.2} MiB", q.capacity as f64 / 1_048_576.0),
-                    false,
-                );
-                let percent = q
-                    .used_bytes
-                    .saturating_mul(100)
-                    .checked_div(q.capacity)
-                    .unwrap_or(0);
+            if let Some(quality) = status.quality {
+                let seconds = quality.duration.as_secs();
+                let stage = quality.stage.map_or_else(|| "Unknown".into(), |id| id.to_string());
+                let mib = |bytes: usize| format!("{:.2} MiB", bytes as f64 / 1_048_576.0);
+                let percent = quality.used_bytes.saturating_mul(100).checked_div(quality.capacity).unwrap_or(0);
+                add(c"Match", quality.generation.to_string(), false);
+                add(c"Stage ID", stage, false);
+                add(c"Captured time", format!("{}m {:02}s", seconds / 60, seconds % 60), false);
+                add(c"RAM used", mib(quality.used_bytes), false);
+                add(c"RAM limit", mib(quality.capacity), false);
                 add(c"Buffer used", format!("{percent}%"), percent >= 90);
             }
             c""
@@ -333,18 +278,10 @@ fn build_report(section: usize) -> LogReport {
         _ => {
             let records = status.quality.map_or(status.records, |q| q.metrics.records);
             add(c"Saved matches", status.saved.to_string(), false);
-            add(
-                c"Failed saves",
-                status.failed.to_string(),
-                status.failed > 0,
-            );
+            add(c"Failed saves", status.failed.to_string(), status.failed > 0);
             add(c"Retained observations", records.to_string(), false);
             add(c"Samples observed", status.samples.to_string(), false);
-            add(
-                c"Skipped captures",
-                status.skipped.to_string(),
-                status.skipped > 0,
-            );
+            add(c"Skipped captures", status.skipped.to_string(), status.skipped > 0);
             c"SD: /ultimate/kirby_assist/battle_logs/"
         }
     };
@@ -359,11 +296,7 @@ fn build_report(section: usize) -> LogReport {
             .flatten(),
         headline: CString::new(headline).unwrap_or_else(|_| c"Recorder status".to_owned()),
         tint,
-        note: if !assist && metrics.is_empty() && !status.busy {
-            c"No match data"
-        } else {
-            note
-        },
+        note: if !assist && metrics.is_empty() && !status.busy { c"No match data" } else { note },
         metrics,
     }
 }

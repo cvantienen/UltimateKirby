@@ -94,7 +94,6 @@ mod tests {
         assert_ne!(followup.sample(true, observation).owned, 0);
         assert_eq!(followup.target, Some(9));
     }
-    /// Regression test for `either_tilt_trip_flicks_in_existing_facing_and_new_tilt_rearms`.
     #[test]
     fn either_tilt_trip_flicks_in_existing_facing_and_new_tilt_rearms() {
         for status in [
@@ -149,7 +148,6 @@ mod tests {
             }
         }
     }
-    /// Regression test for `trip_takeover_suppresses_physical_actions_stick_and_taunts_through_release_gaps`.
     #[test]
     fn trip_takeover_suppresses_physical_actions_stick_and_taunts_through_release_gaps() {
         use crate::manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS};
@@ -205,7 +203,6 @@ mod tests {
         );
         assert_eq!(restored.stick, [-1.0, -1.0]);
     }
-    /// Regression test for `no_trip_no_tilt_and_non_kirby_are_inert_and_interruptions_cancel`.
     #[test]
     fn no_trip_no_tilt_and_non_kirby_are_inert_and_interruptions_cancel() {
         for sample in [

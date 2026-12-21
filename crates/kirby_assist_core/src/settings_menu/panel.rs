@@ -56,18 +56,13 @@ impl MenuSelection {
             return self.tuning_panel();
         }
         let Some(slot) = self.row.slot() else {
-            return RecipePanel {
-                header: vec![self.row.label().into()],
-                ..Default::default()
-            };
+            return RecipePanel { header: vec![self.row.label().into()], ..Default::default() };
         };
         let index = self.choices[slot as usize];
         if let Some(catalog) = self.catalog.as_ref().filter(|c| c.active()) {
             return self.catalog_panel(catalog, presets);
         }
-        let builtin = self
-            .source(presets, slot, index)
-            .and_then(|source| source.builtin());
+        let builtin = self.source(presets, slot, index).and_then(|source| source.builtin());
         if let Some(builtin) = builtin {
             return RecipePanel {
                 header: vec![builtin.label().into()],
@@ -93,10 +88,8 @@ impl MenuSelection {
     }
     fn tuning_panel(&self) -> RecipePanel {
         let row = self.tuning_visible_index(self.tuning_row);
-        let mut panel = RecipePanel {
-            header: vec!["FIGHTER SETTINGS / Explicit save".into()],
-            ..Default::default()
-        };
+        let mut panel =
+            RecipePanel { header: vec!["FIGHTER SETTINGS / Explicit save".into()], ..Default::default() };
         for i in self.tuning_rows() {
             if i == row { panel.focus = Some(panel.body.len()); }
             if i >= fighter_tuning::COUNT {
@@ -124,10 +117,7 @@ impl MenuSelection {
         } else {
             2
         };
-        let shown = if matches!(
-            i,
-            fighter_tuning::AUTO_WALK_LEDGE_PERCENT
-        ) {
+        let shown = if matches!(i, fighter_tuning::AUTO_WALK_LEDGE_PERCENT) {
             format!("{value:.0}%")
         } else if i == fighter_tuning::AUTO_SPACING_POKE {
             match value as u8 {
@@ -156,21 +146,14 @@ impl MenuSelection {
         let mut panel = catalog.panel();
         if matches!(catalog.mode, catalog::Mode::Delete) {
             if let Some(name) = self.delete_presentation(presets) {
-                panel.rows[0].widget = PanelWidget::Field {
-                    label: "Delete option".into(),
-                    value: name.to_owned(),
-                };
+                panel.rows[0].widget =
+                    PanelWidget::Field { label: "Delete option".into(), value: name.to_owned() };
             }
         }
         panel
     }
     /// The recipe editor (or its read-only preview) with the page hints around it.
-    fn recipe_editor_panel(
-        &self,
-        presets: &MenuPresets,
-        slot: PresetSlot,
-        index: usize,
-    ) -> RecipePanel {
+    fn recipe_editor_panel(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> RecipePanel {
         let key = (slot as usize, index);
         let mut panel = if let Some(editor) = self.editor.as_ref().filter(|e| e.has(key)) {
             editor.panel(key, self.recipe_editing)
@@ -188,9 +171,7 @@ impl MenuSelection {
             panel.footer.push(status.clone());
         }
         if self.testing_sequence() {
-            panel
-                .header
-                .insert(0, "TEST RUNNING | Select Test / stop sequence to stop".into());
+            panel.header.insert(0, "TEST RUNNING | Select Test / stop sequence to stop".into());
         }
         panel
     }

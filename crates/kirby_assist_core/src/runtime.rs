@@ -3,6 +3,7 @@ pub mod runtime_toggle {
     //! Deliberate master-switch gesture. Match detection is supplied by the adapter.
     use std::time::{Duration, Instant};
 
+    #[derive(Default)]
     pub struct StatusNotice {
         pending: Option<bool>,
         shown: Option<(bool, Instant)>,
@@ -10,10 +11,7 @@ pub mod runtime_toggle {
 
     impl StatusNotice {
         pub const fn new() -> Self {
-            Self {
-                pending: None,
-                shown: None,
-            }
+            Self { pending: None, shown: None }
         }
 
         pub fn publish(&mut self, enabled: bool) {
@@ -25,9 +23,7 @@ pub mod runtime_toggle {
             if let Some(enabled) = self.pending.take() {
                 self.shown = Some((enabled, now));
             }
-            self.shown = self
-                .shown
-                .filter(|(_, shown)| now.saturating_duration_since(*shown) < lifetime);
+            self.shown = self.shown.filter(|(_, shown)| now.saturating_duration_since(*shown) < lifetime);
             self.shown.map(|(enabled, _)| enabled)
         }
     }
@@ -46,12 +42,7 @@ pub mod runtime_toggle {
     }
     impl RuntimeToggle {
         pub const fn new() -> Self {
-            Self {
-                armed: true,
-                held_since: None,
-                released_since: None,
-                last_sample: None,
-            }
+            Self { armed: true, held_since: None, released_since: None, last_sample: None }
         }
         /// Clears the armed state and resets the hold and release timers.
         pub fn disarm(&mut self) {
@@ -97,10 +88,7 @@ pub mod runtime_toggle {
         }
     }
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/runtime_toggle.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/runtime_toggle.rs"));
 }
 pub mod session {
     //! Fence cached inputs across gameplay/loading transitions, even if object IDs
@@ -128,8 +116,7 @@ pub mod session {
         /// Checks whether the last fighter observation is within the freshness window.
         pub fn fresh(&self, now: Instant) -> bool {
             self.last_fighter.is_some_and(|seen| {
-                now.checked_duration_since(seen)
-                    .is_some_and(|age| age < Duration::from_millis(250))
+                now.checked_duration_since(seen).is_some_and(|age| age < Duration::from_millis(250))
             })
         }
     }
@@ -160,10 +147,7 @@ pub mod session {
     impl MatchSession {
         /// Creates a new match session with default values.
         pub const fn new() -> Self {
-            Self {
-                ready: false,
-                epoch: 0,
-            }
+            Self { ready: false, epoch: 0 }
         }
         /// Updates the match session's readiness state.
         /// # Parameters
@@ -189,10 +173,7 @@ pub mod session {
     }
 
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/runtime_session.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/runtime_session.rs"));
 }
 pub mod training_test {
     //! Training compatibility in both builds: reserve Minus for OUR menu and hand the

@@ -1,35 +1,17 @@
-//! Policies are grouped by responsibility. Re-exports keep caller paths stable.
-mod defense {
-    pub mod autopilot_guard;
-    pub mod counter;
-    pub mod defense_response;
-    pub mod out_of_shield;
-    pub mod spot_dodge;
-}
-
-mod execution {
-    pub mod grab_handoff;
-    pub mod move_input;
-    pub(crate) mod opening;
-}
-
-mod ledge {
-    pub mod ledge_trap;
-    pub mod ledge_trump;
-}
-
-mod movement {
-    pub mod auto_spacing;
-    pub mod posture;
-}
-
+//! Assistance policies driven by copied observations.
+pub mod auto_spacing;
+pub mod autopilot_guard;
+pub mod counter;
+pub mod defense_response;
+pub mod grab_handoff;
+pub mod ledge_trap;
+pub mod ledge_trump;
+pub mod move_input;
+pub(crate) mod opening;
+pub mod out_of_shield;
+pub mod posture;
 pub mod reaction_rules;
-
-pub use defense::{autopilot_guard, counter, defense_response, out_of_shield, spot_dodge};
-pub(crate) use execution::opening;
-pub use execution::{grab_handoff, move_input};
-pub use ledge::{ledge_trap, ledge_trump};
-pub use movement::{auto_spacing, posture};
+pub mod spot_dodge;
 
 use crate::shared::observations::gameplay::ControllerOutput;
 

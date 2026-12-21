@@ -112,12 +112,7 @@ pub(crate) unsafe fn roster_diagnostics() -> Option<[(i32, u64, u8); 8]> {
 /// to the same pair.
 /// # Safety
 /// The supplied object pointer must remain valid for the native reads in this call.
-unsafe fn append_partner(
-    ids: &mut FightersInGame,
-    id: u32,
-    object: *mut game::Object,
-    entry_id: i32,
-) {
+unsafe fn append_partner(ids: &mut FightersInGame, id: u32, object: *mut game::Object, entry_id: i32) {
     let kind = roster_fighter_kind(id);
     if !matches!(
         kind,

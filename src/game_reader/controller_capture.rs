@@ -26,23 +26,13 @@ pub(crate) unsafe fn begin(
                 },
             )
         });
-    RecordingLease {
-        index,
-        output,
-        physical,
-        fence,
-    }
+    RecordingLease { index, output, physical, fence }
 }
 
 pub(crate) fn mapped_state(mapped: MappedInputs) -> super::recording::ControllerState {
     super::recording::ControllerState {
         buttons: mapped.buttons as u64,
-        sticks: [
-            mapped.left_x as f32,
-            mapped.left_y as f32,
-            mapped.right_x as f32,
-            mapped.right_y as f32,
-        ],
+        sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
         triggers: [0.; 2],
     }
 }
@@ -61,11 +51,7 @@ impl Drop for RecordingLease {
             return;
         };
         if super::recording_packet_fence() != Some(fence)
-            || !physical
-                .sticks
-                .into_iter()
-                .chain(physical.triggers)
-                .all(f32::is_finite)
+            || !physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite)
         {
             super::local_packet_dropped();
             return;

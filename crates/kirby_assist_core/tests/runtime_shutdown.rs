@@ -20,7 +20,7 @@ use kirby_assist_core::shared::survival::tech_input::TechOutput;
 use kirby_assist_core::shared::timing::AnimationClock;
 #[path = "../../../src/live/kirby_followups.rs"]
 mod kirby_followups;
-#[path = "../../../src/live/session/state.rs"]
+#[path = "../../../src/live/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
 const SESSION_OBSERVATION_GAP: Duration = Duration::from_millis(250);
@@ -159,7 +159,7 @@ mod settings_menu {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }
 }
-#[path = "../../../src/live/session/runtime.rs"]
+#[path = "../../../src/live/runtime.rs"]
 mod runtime;
 
 fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
@@ -568,7 +568,7 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
 
 #[test]
 fn match_session_replacement_preserves_only_mapper_discovery_not_fighter_routes() {
-    let source = include_str!("../../../src/live/session/state.rs");
+    let source = include_str!("../../../src/live/state.rs");
     let update = source.split("pub(super) fn update_match(").nth(1).unwrap();
     let update = update
         .split("self.session_route.session.ticket()")

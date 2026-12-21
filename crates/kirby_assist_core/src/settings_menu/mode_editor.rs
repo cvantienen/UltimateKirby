@@ -71,11 +71,7 @@ impl MenuSelection {
                 if let Some(sequence) = sequence {
                     let trigger = sequence.reaction.trigger;
                     if events.contains(&trigger) {
-                        entries.push(RuleEntry {
-                            slot,
-                            index,
-                            trigger,
-                        });
+                        entries.push(RuleEntry { slot, index, trigger });
                     }
                 }
             }
@@ -115,10 +111,7 @@ impl MenuSelection {
         self.button_menu = false;
         self.menu_hidden = false;
         self.tuning_page = false;
-        self.training_category = self
-            .mode_editor_origin
-            .as_ref()
-            .map_or(2, |origin| origin.category);
+        self.training_category = self.mode_editor_origin.as_ref().map_or(2, |origin| origin.category);
         self.training_categories_active = false;
     }
 
@@ -132,14 +125,12 @@ impl MenuSelection {
     fn add_mode_rule(&mut self, presets: &MenuPresets, row: MenuRow) {
         let entries = self.mode_entries(presets, row);
         let missing = Self::missing_events(row, &entries);
-        let Some(&trigger) = missing.get(self.mode_rule_cursor.saturating_sub(entries.len()))
-        else {
+        let Some(&trigger) = missing.get(self.mode_rule_cursor.saturating_sub(entries.len())) else {
             self.save_status = Some("All events in this list already have a rule".into());
             return;
         };
         if entries.len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
-            self.save_status =
-                Some("Eight rules in this assist; delete one before adding another".into());
+            self.save_status = Some("Eight rules in this assist; delete one before adding another".into());
             return;
         }
         let slot = match trigger {
@@ -151,8 +142,7 @@ impl MenuSelection {
             self.save_status = Some("Save and restart before adding more options".into());
             return;
         }
-        let (id, _) =
-            self.fresh_choice_id(presets, slot, &format!("assist_{}", trigger.token()), next);
+        let (id, _) = self.fresh_choice_id(presets, slot, &format!("assist_{}", trigger.token()), next);
         let sequence = self.new_mode_sequence(trigger);
         self.catalog_mut().drafts.insert(
             (slot as usize, next),
@@ -172,10 +162,7 @@ impl MenuSelection {
 
     fn new_mode_sequence(&self, trigger: Trigger) -> crate::sequence_config::Sequence {
         let mut sequence = editor::RecipeEditor::custom();
-        sequence.reaction = Rule {
-            trigger,
-            ..Rule::default()
-        };
+        sequence.reaction = Rule { trigger, ..Rule::default() };
         if trigger.simple().is_some() {
             let (range, height) = match trigger {
                 Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => (
@@ -214,8 +201,7 @@ impl MenuSelection {
         if self.assist_rule_page() {
             let entries = self.mode_entries(presets, self.rule_group());
             if let Some(index) = entries.iter().position(|entry| {
-                self.row.slot() == Some(entry.slot)
-                    && self.choices[entry.slot as usize] == entry.index
+                self.row.slot() == Some(entry.slot) && self.choices[entry.slot as usize] == entry.index
             }) {
                 self.mode_rule_cursor = index;
             }
@@ -233,28 +219,19 @@ impl MenuSelection {
         let row = self.rule_group();
         let entries = self.mode_entries(presets, row);
         let missing = Self::missing_events(row, &entries);
-        let mut panel = RecipePanel {
-            header: vec![row.label().into()],
-            source_owned: true,
-            ..Default::default()
-        };
+        let mut panel =
+            RecipePanel { header: vec![row.label().into()], source_owned: true, ..Default::default() };
         for entry in &entries {
             if let Some(source) = self.source(presets, entry.slot, entry.index) {
                 let label = format!("{} / {}", entry.trigger.auto_name(), source.name());
                 panel.body.push(label.clone());
-                panel.rows.push(PanelRow {
-                    field: None,
-                    widget: PanelWidget::Action { label },
-                });
+                panel.rows.push(PanelRow { field: None, widget: PanelWidget::Action { label } });
             }
         }
         for event in missing {
             let label = format!("Add {}", event.auto_name());
             panel.body.push(label.clone());
-            panel.rows.push(PanelRow {
-                field: None,
-                widget: PanelWidget::Action { label },
-            });
+            panel.rows.push(PanelRow { field: None, widget: PanelWidget::Action { label } });
         }
         if !panel.body.is_empty() {
             panel.focus = Some(self.mode_rule_cursor.min(panel.body.len() - 1));
@@ -262,12 +239,7 @@ impl MenuSelection {
         (panel, self.selected_rule_preview(presets, &entries))
     }
 
-    pub(super) fn mode_list_input(
-        &mut self,
-        presets: &MenuPresets,
-        buttons: u32,
-        pressed: u32,
-    ) -> bool {
+    pub(super) fn mode_list_input(&mut self, presets: &MenuPresets, buttons: u32, pressed: u32) -> bool {
         if !self.mode_rule_list || self.managing() {
             return false;
         }
@@ -283,11 +255,7 @@ impl MenuSelection {
             let entries = self.mode_entries(presets, row);
             let count = entries.len() + Self::missing_events(row, &entries).len();
             if count > 0 {
-                self.mode_rule_cursor = cycle(
-                    self.mode_rule_cursor.min(count - 1),
-                    count,
-                    pad == DPAD_DOWN,
-                );
+                self.mode_rule_cursor = cycle(self.mode_rule_cursor.min(count - 1), count, pad == DPAD_DOWN);
             }
         }
         self.content_changed();

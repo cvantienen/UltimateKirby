@@ -12,7 +12,6 @@ mod tests {
         assert!(!battle_scope_active(false, Some(true), true, true));
     }
 
-    /// Regression test for `leaving_elite_warmup_expires_menu_without_another_mapper_callback`.
     #[test]
     fn leaving_elite_warmup_expires_menu_without_another_mapper_callback() {
         let now = Instant::now();
@@ -30,7 +29,6 @@ mod tests {
         presence.clear();
         assert!(!presence.fresh(now + Duration::from_secs(31)));
     }
-    /// Regression test for `live_fighter_observations_keep_menu_available_through_normal_input_pauses`.
     #[test]
     fn live_fighter_observations_keep_menu_available_through_normal_input_pauses() {
         let now = Instant::now();
@@ -41,7 +39,6 @@ mod tests {
             assert!(presence.fresh(at + Duration::from_millis(16)));
         }
     }
-    /// Regression test for `warmup_to_loading_to_match_rejects_old_observations_even_with_reused_ids`.
     #[test]
     fn warmup_to_loading_to_match_rejects_old_observations_even_with_reused_ids() {
         let mut session = MatchSession::new();
@@ -59,7 +56,6 @@ mod tests {
         assert!(!session.accepts(warmup_observation));
         assert!(session.accepts(match_observation));
     }
-    /// Regression test for `repeated_gameplay_polls_do_not_reset_current_action_history`.
     #[test]
     fn repeated_gameplay_polls_do_not_reset_current_action_history() {
         let mut session = MatchSession::new();

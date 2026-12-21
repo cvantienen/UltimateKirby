@@ -1,7 +1,5 @@
 use super::*;
-/// `KEY` is a configuration value used by the Smash runtime.
 const KEY: (usize, usize) = (5, 0);
-/// Returns the `editor` result.
 fn editor() -> RecipeEditor {
     let source =
         crate::sequence_config::Catalog::parse("[kirby.x.test]\nstart_delay=2\nactions=hold:a:7\n")
@@ -12,12 +10,10 @@ fn editor() -> RecipeEditor {
     e.ensure(KEY, source);
     e
 }
-/// Returns an optional `tap` value.
 fn tap(e: &mut RecipeEditor, b: u32) -> Option<(bool, bool)> {
     e.command_input(KEY, 0, 0);
     e.command_input(KEY, b, b)
 }
-/// Regression test for `copying_inputs_keeps_destination_reaction_conditions`.
 #[test]
 fn copying_inputs_keeps_destination_reaction_conditions() {
     let mut source = RecipeEditor::custom();
@@ -39,7 +35,6 @@ fn copying_inputs_keeps_destination_reaction_conditions() {
     }
 }
 
-/// Regression test for `fixed_picker_has_unique_actions_names_and_one_category_each`.
 #[test]
 fn fixed_picker_has_unique_actions_names_and_one_category_each() {
     let e = editor();
@@ -77,7 +72,6 @@ fn editor_cheatsheet_matches_presets_when_present() {
     }
 }
 
-/// Regression test for `button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_delay`.
 #[test]
 fn button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_delay() {
     let mut source = Sequence::default();
@@ -116,7 +110,6 @@ fn button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_dela
     assert!(e.modal.is_none());
     assert!(e.undo_edit(KEY));
 }
-/// Regression test for `jump_choices_use_distinct_pulses_instead_of_inheriting_attack_hold`.
 #[test]
 fn jump_choices_use_distinct_pulses_instead_of_inheriting_attack_hold() {
     let mut e = editor();
@@ -138,7 +131,6 @@ fn jump_choices_use_distinct_pulses_instead_of_inheriting_attack_hold() {
         );
     }
 }
-/// Regression test for `legacy_saved_actions_are_retained_without_reintroducing_fixed_duplicates`.
 #[test]
 fn legacy_saved_actions_are_retained_without_reintroducing_fixed_duplicates() {
     let source = crate::sequence_config::Catalog::parse(
@@ -175,4 +167,117 @@ fn copy_picker_keeps_authored_name_and_explicit_action_metadata() {
     assert!(
         matches!(&panel.rows[0].widget, crate::settings_menu::PanelWidget::Action { label } if label == name)
     );
+}
+
+use crate::sequence_config::Catalog;
+fn sequence(source: &str) -> Sequence {
+    Catalog::parse(source).unwrap().entries()[0].sequence
+}
+#[test]
+fn generic_copy_keeps_destination_reaction_and_activation_and_frees_dialog_names() {
+    let key = (5, 0);
+    let original=sequence("[kirby.x.custom]\nwhile_held=true\nstart_delay=0\nreaction=auto_shield_grab:20:5\nactions=grab:4\n");
+    let c = Catalog::parse("[template.fast_grab]\nname=Fast grab\nstart_delay=1\nactions=grab:2\n")
+        .unwrap();
+    let mut e = RecipeEditor::default();
+    e.ensure(key, original);
+    e.set_copy_templates(&c.templates);
+    assert!(e.apply_generic_template(key, c.templates[0].sequence));
+    let after = e.compiled(key).unwrap();
+    assert_eq!(after.reaction, original.reaction);
+    assert!(after.while_held);
+    assert_eq!(after.start_delay, 1);
+    assert_eq!(after.actions(), c.templates[0].sequence.actions());
+    assert_eq!(e.copy_templates.capacity(), 0);
+    assert_eq!(e.copy_sources.capacity(), 0);
+}
+#[test]
+fn generic_template_insertion_ignores_padding_near_capacity() {
+    let key = (5, 0);
+    let mut original = sequence("[kirby.x.custom]\nstart_delay=3\nactions=a:4\n");
+    original.len = (MAX_ACTIONS - 1) as u8;
+    let action = original.actions[0];
+    original.actions[..MAX_ACTIONS - 1].fill(action);
+    let template = Catalog::parse("[template.one]\nstart_delay=0\nactions=b:2\n").unwrap().templates[0].sequence;
+    let mut e = RecipeEditor::default();
+    e.ensure(key, original);
+    e.jump_step(key, true).unwrap();
+    e.insert_source = true;
+    assert!(e.apply_generic_template(key, template));
+    let after = e.compiled(key).unwrap();
+    assert_eq!(after.len as usize, MAX_ACTIONS);
+    assert_eq!(after.start_delay, original.start_delay);
+    assert_eq!(after.actions()[1], template.actions()[0]);
+    assert_eq!(&after.actions()[2..], &original.actions()[1..]);
+    assert!(e.undo_edit(key));
+    assert_eq!(e.compiled(key), Some(original));
+}
+
+#[test]
+fn generic_template_insertion_keeps_start_delay_and_authored_waits() {
+    let key = (5, 0);
+    let original = sequence("[kirby.x.custom]\nstart_delay=3\nactions=a:4\n");
+    let template = Catalog::parse("[template.delayed]\nstart_delay=300\nactions=wait:0,wait:7,b:2\n").unwrap().templates[0].sequence;
+    let mut e = RecipeEditor::default();
+    e.ensure(key, original);
+    e.jump_step(key, true).unwrap();
+    e.insert_source = true;
+    assert!(e.apply_generic_template(key, template));
+    let after = e.compiled(key).unwrap();
+    assert_eq!(after.start_delay, original.start_delay);
+    assert_eq!(after.actions(), &[
+        original.actions()[0], Action::Wait(255), Action::Wait(45),
+        Action::Wait(0), Action::Wait(7), template.actions()[2],
+    ]);
+}
+
+#[test]
+fn generic_template_insertion_keeps_folded_and_trailing_waits() {
+    let key = (5, 0);
+    let original = sequence("[kirby.x.custom]\nstart_delay=3\nactions=a:4\n");
+    let template = Catalog::parse("[template.delayed]\nstart_delay=2\nactions=wait:7,b:2,wait:9\n")
+        .unwrap().templates[0].sequence;
+    let mut e = RecipeEditor::default();
+    e.ensure(key, original);
+    e.jump_step(key, true).unwrap();
+    e.insert_source = true;
+    assert!(e.apply_generic_template(key, template));
+    let after = e.compiled(key).unwrap();
+    assert_eq!(after.start_delay, original.start_delay);
+    assert_eq!(after.actions(), &[
+        original.actions()[0], Action::Wait(2), Action::Wait(7),
+        template.actions()[1], Action::Wait(9),
+    ]);
+}
+
+#[test]
+fn generic_template_insertion_counts_start_delay_before_committing() {
+    let key = (5, 0);
+    let mut original = sequence("[kirby.x.custom]\nstart_delay=0\nactions=a:4\n");
+    original.len = (MAX_ACTIONS - 1) as u8;
+    let action = original.actions[0];
+    original.actions[..MAX_ACTIONS - 1].fill(action);
+    let template = Catalog::parse("[template.delayed]\nstart_delay=1\nactions=b:2\n").unwrap().templates[0].sequence;
+    let mut e = RecipeEditor::default();
+    e.ensure(key, original);
+    e.jump_step(key, true).unwrap();
+    e.insert_source = true;
+    assert!(!e.apply_generic_template(key, template));
+    assert_eq!(e.compiled(key), Some(original));
+    assert!(!e.edited(key));
+    assert!(e.undo.is_empty());
+}
+
+#[test]
+fn a_ledge_template_cannot_replace_an_automatic_punish() {
+    let key = (2, 0);
+    let original =
+        sequence("[bowser.roll.custom]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4\n");
+    let c =
+        Catalog::parse("[template.spacing]\nstart_delay=0\nactions=run_to_ledge:10:1:1:2:120\n")
+            .unwrap();
+    let mut e = RecipeEditor::default();
+    e.ensure(key, original);
+    assert!(!e.apply_generic_template(key, c.templates[0].sequence));
+    assert_eq!(e.compiled(key), Some(original));
 }

@@ -196,14 +196,11 @@ pub(super) mod counter {
             if active == Some(false) && (stopped || !policy::melee_status(enemy_status)) {
                 continue;
             }
-            let enemy_air = (!stopped && reads.situation_kind(enemy)
-                == kirby_assist_core::fighters::native_states::situation::AIR)
-                .then(|| reads.air_physics(enemy, false)).flatten();
-            let velocity = if stopped {
-                [0.; 2]
-            } else {
-                [reads.speed_x(enemy), reads.speed_y(enemy)]
-            };
+            let enemy_air = (!stopped
+                && reads.situation_kind(enemy) == kirby_assist_core::fighters::native_states::situation::AIR)
+                .then(|| reads.air_physics(enemy, false))
+                .flatten();
+            let velocity = if stopped { [0.; 2] } else { [reads.speed_x(enemy), reads.speed_y(enemy)] };
             if active == Some(false) {
                 use kirby_assist_core::policies::autopilot_guard::Strike;
                 use kirby_assist_core::shared::observations::{projectile_geometry::Body, trajectory::Motion};
@@ -329,8 +326,7 @@ pub(super) mod reflect {
         let status = reads.status_kind(own);
         let situation = reads.situation_kind(own);
         let recovery_input = super::recovery_input(own, status, situation);
-        if !(policy::input_ready(status, situation, recovery_input) || active && policy::bucket(status))
-        {
+        if !(policy::input_ready(status, situation, recovery_input) || active && policy::bucket(status)) {
             return None;
         }
         if reads.capture_link(own) {
@@ -385,13 +381,9 @@ pub(super) mod reflect {
         let origin = [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)];
         let velocity = [reads.speed_x(own), reads.speed_y(own)];
         let air = (situation == kirby_assist_core::fighters::native_states::situation::AIR)
-            .then(|| reads.air_physics(own, false)).flatten();
-        if !origin
-            .iter()
-            .chain(velocity.iter())
-            .chain([&facing])
-            .all(|v| v.is_finite())
-        {
+            .then(|| reads.air_physics(own, false))
+            .flatten();
+        if !origin.iter().chain(velocity.iter()).chain([&facing]).all(|v| v.is_finite()) {
             return None;
         }
         let team = reads.team(own);

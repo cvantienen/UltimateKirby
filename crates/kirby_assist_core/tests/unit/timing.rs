@@ -29,7 +29,6 @@ fn recovery_uses_known_cancel_or_end_without_treating_invalid_clocks_as_ready() 
     assert_eq!(recovery_frames(f32::NAN, 10., 8., 1.), None);
 }
 
-/// Regression test for `motion_event_continuation_does_not_accept_rewinds_or_nan`.
 #[test]
 fn motion_event_continuation_does_not_accept_rewinds_or_nan() {
     let previous = (7, 2, 3, 5.0);
@@ -43,7 +42,6 @@ fn motion_event_continuation_does_not_accept_rewinds_or_nan() {
     assert!(!same_motion_event(previous, (7, 2, 4, 6.0)));
 }
 
-/// Regression test for `clock_reuses_polls_freezes_in_stop_and_accepts_loops_and_identity_changes`.
 #[test]
 fn clock_reuses_polls_freezes_in_stop_and_accepts_loops_and_identity_changes() {
     let mut clock = AnimationClock::default();
@@ -92,7 +90,6 @@ fn clock_reuses_polls_freezes_in_stop_and_accepts_loops_and_identity_changes() {
         None
     );
 }
-/// Regression test for `native_timer_advances_mash_in_a_frozen_pose_without_counting_mapper_polls`.
 #[test]
 fn native_timer_advances_mash_in_a_frozen_pose_without_counting_mapper_polls() {
     let mut clock = AnimationClock::default();

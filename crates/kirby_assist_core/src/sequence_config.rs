@@ -173,19 +173,11 @@ mod library {
             if let Some(value) = self.tuning.get(&kind) {
                 tuning.insert(kind, *value);
             }
-            Catalog {
-                entries,
-                tuning,
-                ..Catalog::default()
-            }
+            Catalog { entries, tuning, ..Catalog::default() }
         }
         /// Useful for startup diagnostics/host checks, never needed by frame policy.
         pub fn action_slots(&self) -> usize {
-            self.fighters
-                .values()
-                .flat_map(|f| &f.entries)
-                .map(|e| e.sequence.actions.len())
-                .sum()
+            self.fighters.values().flat_map(|f| &f.entries).map(|e| e.sequence.actions.len()).sum()
         }
     }
 }
@@ -194,6 +186,7 @@ pub mod persist;
 pub mod toml_format;
 pub use library::SequenceLibrary;
 pub use parser::validate_facing_blocks;
+pub(crate) use parser::facing_branches;
 use parser::{parse_slot, slot_name, valid_id, words_id};
 /// Maximum number of actions in a sequence.
 pub const MAX_ACTIONS: usize = 32;
@@ -212,15 +205,15 @@ named_enum! {
     pub enum Direction {
         #[default]
         Opponent => "opponent" | "enemy" | "toward" | "towards" | "toward_opponent"
-            | "towards_opponent" | "toward_enemy" | "towards_enemy",
-        AwayFromOpponent => "away_from_opponent" | "away" | "away_from_enemy",
-        Ledge => "ledge",
-        Inward => "inward",
-        Outward => "outward",
-        Facing => "facing" | "forward",
-        Backward => "backward" | "back",
-        SavedLedge => "saved_ledge" | "toward_saved_ledge",
-        AwayFromLedge => "away_from_ledge" | "away_from_saved_ledge",
+            | "towards_opponent" | "toward_enemy" | "towards_enemy" => "Opponent",
+        AwayFromOpponent => "away_from_opponent" | "away" | "away_from_enemy" => "Away from opponent",
+        Ledge => "ledge" => "Ledge (legacy)",
+        Inward => "inward" => "Inward",
+        Outward => "outward" => "Outward",
+        Facing => "facing" | "forward" => "Facing",
+        Backward => "backward" | "back" => "Backward",
+        SavedLedge => "saved_ledge" | "toward_saved_ledge" => "Toward saved ledge",
+        AwayFromLedge => "away_from_ledge" | "away_from_saved_ledge" => "Away from saved ledge",
     }
 }
 
@@ -228,27 +221,10 @@ impl Direction {
     /// Directions resolved against saved ledge geometry; onstage reaction
     /// recipes have none.
     pub fn needs_ledge(self) -> bool {
-        matches!(
-            self,
-            Self::Ledge | Self::Inward | Self::Outward | Self::SavedLedge | Self::AwayFromLedge
-        )
-    }
-
-    /// Returns the display label for the value.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Opponent => "Opponent",
-            Self::AwayFromOpponent => "Away from opponent",
-            Self::Ledge => "Ledge (legacy)",
-            Self::Inward => "Inward",
-            Self::Outward => "Outward",
-            Self::Facing => "Facing",
-            Self::Backward => "Backward",
-            Self::SavedLedge => "Toward saved ledge",
-            Self::AwayFromLedge => "Away from saved ledge",
-        }
+        matches!(self, Self::Ledge | Self::Inward | Self::Outward | Self::SavedLedge | Self::AwayFromLedge)
     }
 }
+
 /// Specifies how to check the range for an action or condition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RangeCheck {
@@ -316,8 +292,7 @@ named_enum! {
 }
 impl InputReference {
     fn parse(s: &str) -> Result<Self, String> {
-        Self::from_token(s)
-            .ok_or_else(|| "input reference must be screen, facing or opponent".into())
+        Self::from_token(s).ok_or_else(|| "input reference must be screen, facing or opponent".into())
     }
 }
 /// Canonical button spellings, in the order saves list chords.
@@ -453,16 +428,27 @@ impl Action {
         self.literal_input().is_some_and(|(buttons, ..)| buttons & crate::shared::native_input::SEQUENCE_GRAB_BUTTONS != 0)
     }
 
+    pub(crate) fn moves_on_ground(&self) -> bool {
+        matches!(self, Self::Chase { .. } | Self::Walk { .. } | Self::Run { .. }
+            | Self::LedgePosition { .. } | Self::Approach { airborne: false, .. })
+    }
+
+    pub(crate) fn direction_mut(&mut self) -> Option<&mut Direction> {
+        match self {
+            Self::Face(direction) | Self::Walk { direction, .. }
+            | Self::Run { direction, .. } | Self::Drift { direction, .. } => Some(direction),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn direction(mut self) -> Option<Direction> {
+        self.direction_mut().copied()
+    }
+
     /// Onstage reaction recipes have no saved ledge geometry.
     pub fn needs_ledge(self) -> bool {
-        match self {
-            Self::IfFacingLedge { .. } | Self::LedgePosition { .. } => true,
-            Self::Face(direction)
-            | Self::Walk { direction, .. }
-            | Self::Run { direction, .. }
-            | Self::Drift { direction, .. } => direction.needs_ledge(),
-            _ => false,
-        }
+        matches!(self, Self::IfFacingLedge { .. } | Self::LedgePosition { .. })
+            || self.direction().is_some_and(Direction::needs_ledge)
     }
 }
 /// Bounded input tape plus activation metadata.
@@ -554,11 +540,3 @@ pub struct Catalog {
 #[cfg(test)]
 #[path = "../tests/unit/sequence_config.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../tests/unit/sequence_facing_blocks.rs"]
-mod facing_block_tests;
-
-#[cfg(test)]
-#[path = "../tests/unit/sequence_templates.rs"]
-mod generic_template_tests;

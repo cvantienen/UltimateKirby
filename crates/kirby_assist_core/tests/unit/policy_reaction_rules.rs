@@ -12,7 +12,6 @@ fn excessive_reaction_arguments_are_rejected() {
     assert!(Rule::parse("roll:grounded:0:25:12:any:1:menu:extra").is_err());
 }
 
-/// Returns the `sequence` result.
 fn sequence(trigger: &str, actions: &str) -> Sequence {
     Catalog::parse(&format!(
         "[yoshi.roll.rule]\nstart_delay=0\nreaction={trigger}\nactions={actions}\n"
@@ -21,7 +20,6 @@ fn sequence(trigger: &str, actions: &str) -> Sequence {
     .entries()[0]
         .sequence
 }
-/// Returns the `context` result.
 fn context(frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
@@ -53,7 +51,6 @@ fn target(frame: f32, x: f32) -> Target {
         actionable_in: Some(60.),
     }
 }
-/// Regression test for `event_identity_requires_matching_motion_status_and_nonrewound_frame`.
 #[test]
 fn event_identity_requires_matching_motion_status_and_nonrewound_frame() {
     let target = target(5., 1.);
@@ -113,7 +110,6 @@ fn missing_track_retention_preserves_selected_and_consumed_order() {
     assert_eq!(full[0].unwrap().id, 3);
 }
 
-/// Regression test for `simple_tracking_retains_consumed_missing_actor_until_status_changes`.
 #[test]
 fn simple_tracking_retains_consumed_missing_actor_until_status_changes() {
     let mut engine = Engine::default();
@@ -150,7 +146,6 @@ fn simple_tracking_retains_consumed_missing_actor_until_status_changes() {
     engine.observe_simple_events(&targets);
     assert!(!engine.tracks.iter().flatten().any(|t| t.id == first.id));
 }
-/// Returns the `resolved` result.
 fn resolved(s: Sequence) -> Resolved {
     let mut r = Resolved::default();
     r.add(Candidate {
@@ -504,7 +499,6 @@ fn automatic_recovery_rolls_rearm_without_confusing_getup_attacks() {
     }
 }
 
-/// Regression test for `reaction_persists_roundtrip_and_disabling_replaces_old_metadata`.
 #[test]
 fn reaction_persists_roundtrip_and_disabling_replaces_old_metadata() {
     let src="[yoshi.roll.rule]\nstart_delay=0\nactions=jab:4\n[kirby.roll.keep]\nstart_delay=0\nactions=grab\n";

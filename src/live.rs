@@ -22,7 +22,6 @@
 #[path = "game_reader/adapters/attack_sources.rs"]
 mod attack_sources;
 /// Loads and validates startup configuration before hook installation.
-#[path = "live/session/config.rs"]
 mod config;
 /// Defines the native controller layout and mapper restoration helpers.
 pub(crate) use crate::game_reader::controller;
@@ -40,7 +39,6 @@ mod frame;
 #[path = "game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
 /// Adapts Kirby observations to trip and forward-air follow-up policies.
-#[path = "live/kirby_followups.rs"]
 mod kirby_followups;
 /// Contains pinned native parameter-table and key identifiers.
 pub(crate) mod native_params {
@@ -77,11 +75,7 @@ mod reader_refresh {
         let Some(id) = candidate else {
             return;
         };
-        let object = if game::is_active(id) {
-            game::module_accessor(id)
-        } else {
-            std::ptr::null_mut()
-        };
+        let object = if game::is_active(id) { game::module_accessor(id) } else { std::ptr::null_mut() };
         let valid_route = game::object_pointer_aligned(object)
             && game::battle_object_id(object) == id
             && controller_index(object.cast()) == Some(index)
@@ -104,18 +98,15 @@ pub(crate) use reader_refresh::refresh_selected_fighter;
 #[path = "game_reader/reads/mod.rs"]
 pub(crate) mod observations;
 /// Owns runtime gates and local-session teardown.
-#[path = "live/session/runtime.rs"]
 mod runtime;
 /// Manages in-game settings state and saved menu interactions.
 pub(crate) mod settings_menu;
 /// Stores callback-shared session and policy state.
-#[path = "live/session/state.rs"]
 mod state;
 /// Reads native passive-transition eligibility for frame-by-frame auto-tech.
 #[path = "game_reader/adapters/tech.rs"]
 mod tech;
 /// Coordinates Training Modpack input handoff and passthrough state.
-#[path = "live/session/training.rs"]
 mod training;
 #[cfg(feature = "training-trace")]
 mod training_trace;
@@ -135,12 +126,9 @@ use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trump::{nearest_floor_edge, LedgeTrump};
-use kirby_assist_core::live_input::{
-    mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls,
-};
+use kirby_assist_core::live_input::{mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::{
-    DashPivotAssist,
-    ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
+    DashPivotAssist, ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
 };
 use crate::game_reader::controller_index;
 use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_PLUS, MAPPER_ZR};
@@ -207,8 +195,7 @@ pub(crate) static CONFIG: OnceLock<Box<Config>> = OnceLock::new();
 /// Immutable validated fighter-profile catalog.
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 /// Mutex-protected sequence library, updated only by explicit saves.
-static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
-    OnceLock::new();
+static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> = OnceLock::new();
 // STATE.lock() yields a guard. Rust releases the lock when the guard leaves
 // its scope (`}`); explicit small scopes below let us copy values, unlock, query
 // the game, then lock again to publish results. `if let Ok` skips poisoned locks
@@ -248,10 +235,7 @@ fn settings_for_fighter(kind: Option<i32>, base: AssistSettings) -> AssistSettin
 /// Expires stale match state before requesting a fresh session ticket.
 unsafe fn live_match_ticket() -> Option<SessionTicket> {
     let mut state = STATE.try_lock().ok()?;
-    if state
-        .delivery.request_seen
-        .is_some_and(|seen| seen.elapsed() >= SESSION_OBSERVATION_GAP)
-    {
+    if state.delivery.request_seen.is_some_and(|seen| seen.elapsed() >= SESSION_OBSERVATION_GAP) {
         state.update_match(false);
     }
     state.update_match(true)
@@ -286,8 +270,7 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    let timing = CONFIG.get().is_some_and(|config| config.decision_trace_enabled)
-        .then(Instant::now);
+    let timing = CONFIG.get().is_some_and(|config| config.decision_trace_enabled).then(Instant::now);
     let mut reader = game::Reader::new();
     game::recording_pulse(true, &mut reader);
     let capture = game::controller_capture::begin(wrapper, index, output);
@@ -444,8 +427,7 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
 }
 /// Installs the control mapper hook if the necessary conditions are met, ensuring it is only installed once.
 unsafe fn install_mapper_if_ready() {
-    if MAPPING_OFFSET.load(Ordering::Relaxed) != 0 && !MAPPER_INSTALLED.swap(true, Ordering::AcqRel)
-    {
+    if MAPPING_OFFSET.load(Ordering::Relaxed) != 0 && !MAPPER_INSTALLED.swap(true, Ordering::AcqRel) {
         println!("[kirby_assist] startup: live mapper installation begin");
         skyline::install_hook!(map_controls);
         println!("[kirby_assist] startup: live mapper installation returned");
@@ -509,9 +491,7 @@ unsafe fn resolve_battle_startup() -> Result<(), &'static str> {
     let mut slot = 0usize;
     let result = skyline::nn::ro::LookupSymbol(
         &mut slot,
-        c"_ZN3lib9SingletonIN3app14FighterManagerEE9instance_E"
-            .as_ptr()
-            .cast(),
+        c"_ZN3lib9SingletonIN3app14FighterManagerEE9instance_E".as_ptr().cast(),
     );
     if result != 0 || slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned() {
         return Err("Fighter manager symbol missing or misaligned");
@@ -535,9 +515,8 @@ pub fn install() {
         return;
     };
     let (live, menu, master_switch, recording, attack_tracking) = startup_systems(config);
-    let battle_requested = master_switch
-        || (live && config.controls.enabled)
-        || (recording && config.battle_log_enabled);
+    let battle_requested =
+        master_switch || (live && config.controls.enabled) || (recording && config.battle_log_enabled);
     if master_switch {
         // Until a native presence callback establishes scene ownership, an
         // unavailable resolver must not authorize activation inside a match.

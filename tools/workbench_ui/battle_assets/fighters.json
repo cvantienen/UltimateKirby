@@ -1,0 +1,660 @@
+{
+  "fighters/mario.json": {
+    "kind": 0, "name": "Mario", "body": "#e53032", "accent": "#245ccd",
+    "traits": ["cap", "moustache", "overalls", "big_nose"], "rig": "human", "height": 18, "width": 1.08,
+    "colors": {"hair": "#593c28", "pants": "#245ccd", "gloves": "#fff8e9", "eyes": "#257ac1", "boots": "#693a24"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.32, "shoulders": 1.1, "legs": 0.82, "hands": 1.2, "shoes": 1.15, "stance": -0.12, "lean": 0.02}
+  },
+  "fighters/donkey-kong.json": {
+    "kind": 1, "name": "Donkey Kong", "body": "#865332", "accent": "#d93632",
+    "traits": ["ape", "tie"], "rig": "creature", "height": 28, "width": 1.38,
+    "colors": {"skin": "#caa277", "muzzle": "#d8b389", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.95, "shoulders": 1.45, "legs": 0.7, "hands": 1.3, "shoes": 1.2, "stance": -0.35, "lean": 0.16}
+  },
+  "fighters/link.json": {
+    "kind": 2, "name": "Link", "body": "#43a8cb", "accent": "#eac36b",
+    "traits": ["sword", "shield", "hair", "pointed_ears"], "rig": "human", "height": 24, "width": 0.94,
+    "colors": {"hair": "#ddb762", "pants": "#e4d9bf", "boots": "#775438", "eyes": "#3b79b8"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1.05, "legs": 1.08, "hands": 1, "shoes": 1, "stance": -0.48, "lean": 0.02}
+  },
+  "fighters/samus.json": {
+    "kind": 3, "name": "Samus", "body": "#ed8b26", "accent": "#d33632",
+    "traits": ["armor", "cannon", "visor"], "rig": "human", "height": 26, "width": 1.08,
+    "colors": {"boots": "#d45924", "gloves": "#d98220", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.9, "shoulders": 1.2, "legs": 1.1, "hands": 1, "shoes": 1.15, "stance": -0.4, "lean": 0.02}
+  },
+  "fighters/dark-samus.json": {
+    "kind": 4, "name": "Dark Samus", "body": "#243d62", "accent": "#41dded",
+    "traits": ["armor", "cannon", "visor"], "rig": "human", "height": 26, "width": 1.02,
+    "colors": {"boots": "#243d62", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.9, "shoulders": 1.18, "legs": 1.1, "hands": 1, "shoes": 1.1, "stance": -0.46, "lean": 0.04}
+  },
+  "fighters/yoshi.json": {
+    "kind": 5, "name": "Yoshi", "body": "#65bd45", "accent": "#ed633d",
+    "traits": ["dinosaur", "snout", "shell"], "rig": "creature", "height": 19, "width": 1.05,
+    "colors": {"muzzle": "#65bd45", "boots": "#ec743a", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.15, "shoulders": 0.9, "legs": 0.7, "hands": 0.9, "shoes": 1.28, "stance": -0.25, "lean": 0.08}
+  },
+  "fighters/kirby.json": {
+    "kind": 6, "name": "Kirby", "body": "#f598ba", "accent": "#d93765",
+    "traits": ["round"], "rig": "round", "height": 12, "width": 1,
+    "colors": {"eyes": "#204393"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1.22, "stance": -0.1, "lean": 0}
+  },
+  "fighters/fox.json": {
+    "kind": 7, "name": "Fox", "body": "#cf9656", "accent": "#dadace",
+    "traits": ["animal", "ears", "tail", "jacket", "blaster", "muzzle"], "rig": "human", "height": 21, "width": 0.93,
+    "colors": {"skin": "#cf9656", "hair": "#cf9656", "pants": "#465843", "boots": "#b0b5b2", "eyes": "#27344b", "muzzle": "#fff1d7", "gloves": "#454651"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.15, "shoulders": 1.05, "legs": 1.08, "hands": 1.12, "shoes": 1.1, "stance": -0.38, "lean": 0.08}
+  },
+  "fighters/pikachu.json": {
+    "kind": 8, "name": "Pikachu", "body": "#ffdc38", "accent": "#b58230",
+    "traits": ["mouse", "ears", "lightning", "cheeks"], "rig": "mouse", "height": 13, "width": 0.94,
+    "colors": {"skin": "#ffdc38", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.08, "shoulders": 0.9, "legs": 0.72, "hands": 0.85, "shoes": 0.95, "stance": -0.1, "lean": 0.04}
+  },
+  "fighters/luigi.json": {
+    "kind": 9, "name": "Luigi", "body": "#39b34a", "accent": "#285aca",
+    "traits": ["cap", "moustache", "overalls", "tall", "big_nose"], "rig": "human", "height": 21, "width": 0.9,
+    "colors": {"hair": "#593c28", "pants": "#285aca", "gloves": "#fff8e9", "eyes": "#2775ae", "boots": "#643e2e"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.19, "shoulders": 0.92, "legs": 1.15, "hands": 1.18, "shoes": 1.12, "stance": -0.1, "lean": 0.01}
+  },
+  "fighters/ness.json": {
+    "kind": 10, "name": "Ness", "body": "#eccc39", "accent": "#dc393b",
+    "traits": ["cap", "stripes", "backpack"], "rig": "human", "height": 15, "width": 0.96,
+    "colors": {"hair": "#382f31", "pants": "#365583", "boots": "#d13837", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.48, "shoulders": 0.88, "legs": 0.85, "hands": 1.02, "shoes": 1.15, "stance": -0.14, "lean": 0.01}
+  },
+  "fighters/captain-falcon.json": {
+    "kind": 11, "name": "Captain Falcon", "body": "#334ca3", "accent": "#f1bd32",
+    "traits": ["helmet", "visor", "scarf"], "rig": "human", "height": 26, "width": 1.02,
+    "colors": {"skin": "#efc59e", "gloves": "#e4ae35", "boots": "#e4ae35", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.9, "shoulders": 1.25, "legs": 1.12, "hands": 1.1, "shoes": 1.15, "stance": -0.65, "lean": 0.09}
+  },
+  "fighters/jigglypuff.json": {
+    "kind": 12, "name": "Jigglypuff", "body": "#efb8d1", "accent": "#279fa6",
+    "traits": ["round", "ears", "tuft"], "rig": "round", "height": 13, "width": 1.08,
+    "colors": {"eyes": "#168d99", "boots": "#ee95b8"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.15, "lean": 0}
+  },
+  "fighters/peach.json": {
+    "kind": 13, "name": "Peach", "body": "#f291c0", "accent": "#efc95b",
+    "traits": ["dress", "crown", "hair"], "rig": "human", "height": 24, "width": 0.94,
+    "colors": {"hair": "#e9c25e", "gloves": "#fff8ef", "eyes": "#2685bb"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 0.88, "legs": 1.05, "hands": 0.9, "shoes": 1, "stance": -0.55, "lean": 0.01}
+  },
+  "fighters/daisy.json": {
+    "kind": 14, "name": "Daisy", "body": "#f5b52d", "accent": "#f7ede0",
+    "traits": ["dress", "crown", "hair", "flower"], "rig": "human", "height": 24, "width": 1.02,
+    "colors": {"hair": "#995c30", "gloves": "#fff8ea", "eyes": "#35789c"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.05, "shoulders": 0.94, "legs": 1, "hands": 0.95, "shoes": 1.06, "stance": -0.35, "lean": 0.03}
+  },
+  "fighters/bowser.json": {
+    "kind": 15, "name": "Bowser", "body": "#d1a638", "accent": "#4c9b4a",
+    "traits": ["dinosaur", "shell", "spikes", "horns"], "rig": "creature", "height": 31, "width": 1.26,
+    "colors": {"hair": "#c44429", "skin": "#d7ac42", "muzzle": "#edcf88", "eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 1.12, "shoulders": 1.4, "legs": 0.72, "hands": 1.35, "shoes": 1.3, "stance": -0.45, "lean": 0.18}
+  },
+  "fighters/sheik.json": {
+    "kind": 16, "name": "Sheik", "body": "#4e619a", "accent": "#eee8de",
+    "traits": ["ninja", "scarf"], "rig": "human", "height": 24, "width": 0.84,
+    "colors": {"hair": "#dbcaa1", "pants": "#4c5675", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.9, "shoulders": 0.88, "legs": 1.16, "hands": 0.92, "shoes": 0.98, "stance": -0.85, "lean": 0.1}
+  },
+  "fighters/zelda.json": {
+    "kind": 17, "name": "Zelda", "body": "#d9a9e5", "accent": "#d8b444",
+    "traits": ["dress", "crown", "hair"], "rig": "human", "height": 25, "width": 0.91,
+    "colors": {"hair": "#b49454", "pants": "#f4eddb", "eyes": "#387aa7"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 0.88, "legs": 1.08, "hands": 0.9, "shoes": 0.95, "stance": -0.5, "lean": 0}
+  },
+  "fighters/dr-mario.json": {
+    "kind": 18, "name": "Dr. Mario", "body": "#f4f4ed", "accent": "#776b71",
+    "traits": ["moustache", "coat", "doctor", "big_nose"], "rig": "human", "height": 18, "width": 1.08,
+    "colors": {"hair": "#593c28", "pants": "#dddde4", "gloves": "#feffff", "eyes": "#357acc"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.28, "shoulders": 1.08, "legs": 0.85, "hands": 1.2, "shoes": 1.12, "stance": -0.12, "lean": 0.01}
+  },
+  "fighters/pichu.json": {
+    "kind": 19, "name": "Pichu", "body": "#ffe548", "accent": "#493b37",
+    "traits": ["mouse", "ears", "lightning", "cheeks", "small"], "rig": "mouse", "height": 10, "width": 0.87,
+    "colors": {"skin": "#ffe548", "eyes": "#27344b", "boots": "#ffda33"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.13, "shoulders": 0.85, "legs": 0.7, "hands": 0.8, "shoes": 0.9, "stance": -0.15, "lean": 0.04}
+  },
+  "fighters/falco.json": {
+    "kind": 20, "name": "Falco", "body": "#4676c0", "accent": "#eee7db",
+    "traits": ["bird", "jacket", "blaster", "muzzle"], "rig": "human", "height": 23, "width": 0.93,
+    "colors": {"skin": "#4676c0", "pants": "#52566c", "boots": "#b1b7be", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.02, "shoulders": 1.03, "legs": 1.14, "hands": 1.08, "shoes": 1.08, "stance": -0.5, "lean": 0.1}
+  },
+  "fighters/marth.json": {
+    "kind": 21, "name": "Marth", "body": "#3148a2", "accent": "#62b5ef",
+    "traits": ["sword", "cape", "hair"], "rig": "human", "height": 25, "width": 0.9,
+    "colors": {"hair": "#30467e", "pants": "#e1d7c5", "boots": "#45383e", "eyes": "#406ab2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.94, "shoulders": 1.03, "legs": 1.13, "hands": 0.95, "shoes": 1, "stance": -0.55, "lean": 0.02}
+  },
+  "fighters/lucina.json": {
+    "kind": 22, "name": "Lucina", "body": "#263a83", "accent": "#3c75af",
+    "traits": ["sword", "cape", "hair", "tall", "long_hair"], "rig": "human", "height": 25, "width": 0.84,
+    "colors": {"hair": "#273858", "pants": "#35476d", "boots": "#423544", "eyes": "#406ab2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.96, "shoulders": 0.9, "legs": 1.16, "hands": 0.92, "shoes": 0.95, "stance": -0.65, "lean": 0.02}
+  },
+  "fighters/young-link.json": {
+    "kind": 23, "name": "Young Link", "body": "#529e3c", "accent": "#e7bd61",
+    "traits": ["cap", "sword", "shield", "small", "pointed_ears"], "rig": "human", "height": 16, "width": 0.92,
+    "colors": {"hair": "#d9b661", "pants": "#e6d4b5", "boots": "#7b5139", "eyes": "#3078aa"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.27, "shoulders": 0.9, "legs": 0.9, "hands": 1.02, "shoes": 1.06, "stance": -0.45, "lean": 0.04}
+  },
+  "fighters/ganondorf.json": {
+    "kind": 24, "name": "Ganondorf", "body": "#554773", "accent": "#cd733b",
+    "traits": ["cape", "armor", "hair", "jewel"], "rig": "human", "height": 29, "width": 1.18,
+    "colors": {"hair": "#b65332", "skin": "#849172", "pants": "#3b3542", "boots": "#5e5668", "eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 0.94, "shoulders": 1.38, "legs": 1.06, "hands": 1.12, "shoes": 1.16, "stance": -0.35, "lean": 0.09}
+  },
+  "fighters/mewtwo.json": {
+    "kind": 25, "name": "Mewtwo", "body": "#d4cee5", "accent": "#9660ba",
+    "traits": ["animal", "tail", "tall"], "rig": "human", "height": 26, "width": 0.86,
+    "colors": {"skin": "#d4cee5", "muzzle": "#d4cee5", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.02, "shoulders": 0.8, "legs": 1.15, "hands": 0.92, "shoes": 1.08, "stance": -0.62, "lean": 0.03}
+  },
+  "fighters/roy.json": {
+    "kind": 26, "name": "Roy", "body": "#335aac", "accent": "#ed6138",
+    "traits": ["sword", "cape", "hair", "spiky"], "rig": "human", "height": 24, "width": 0.98,
+    "colors": {"hair": "#bb442d", "pants": "#e5e0cf", "eyes": "#406ab2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.99, "shoulders": 1.14, "legs": 1.04, "hands": 1.04, "shoes": 1.1, "stance": -0.55, "lean": 0.06}
+  },
+  "fighters/chrom.json": {
+    "kind": 27, "name": "Chrom", "body": "#394768", "accent": "#385ba2",
+    "traits": ["sword", "cape", "hair", "spiky"], "rig": "human", "height": 26, "width": 1.01,
+    "colors": {"hair": "#303849", "pants": "#344454", "eyes": "#406ab2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.94, "shoulders": 1.2, "legs": 1.12, "hands": 1.05, "shoes": 1.08, "stance": -0.52, "lean": 0.04}
+  },
+  "fighters/mr-game-watch.json": {
+    "kind": 28, "name": "Mr. Game & Watch", "body": "#151d26", "accent": "#151d26",
+    "traits": ["flat", "cap"], "rig": "human", "height": 18, "width": 1,
+    "colors": {"eyes": "#27344b", "gloves": "#151d26"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.2, "lean": 0}
+  },
+  "fighters/meta-knight.json": {
+    "kind": 29, "name": "Meta Knight", "body": "#5765a2", "accent": "#d6dae4",
+    "traits": ["round", "mask", "wings", "sword"], "rig": "round", "height": 13, "width": 1.07,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1.1, "stance": -0.55, "lean": 0.03}
+  },
+  "fighters/pit.json": {
+    "kind": 30, "name": "Pit", "body": "#f4ece1", "accent": "#6d4b32",
+    "traits": ["wings", "hair", "bow"], "rig": "human", "height": 22, "width": 0.91,
+    "colors": {"hair": "#684638", "pants": "#f4ece1", "boots": "#7c542f", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.03, "shoulders": 0.95, "legs": 1.04, "hands": 1, "shoes": 1.05, "stance": -0.5, "lean": 0.04}
+  },
+  "fighters/dark-pit.json": {
+    "kind": 31, "name": "Dark Pit", "body": "#3e354a", "accent": "#514239",
+    "traits": ["wings", "hair", "bow"], "rig": "human", "height": 22, "width": 0.91,
+    "colors": {"hair": "#302c34", "pants": "#3e354a", "boots": "#684c36", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.03, "shoulders": 0.95, "legs": 1.04, "hands": 1, "shoes": 1.05, "stance": -0.7, "lean": 0.08}
+  },
+  "fighters/zero-suit-samus.json": {
+    "kind": 32, "name": "Zero Suit Samus", "body": "#36a8dc", "accent": "#e8cc59",
+    "traits": ["hair", "ponytail", "blaster", "tall"], "rig": "human", "height": 25, "width": 0.8,
+    "colors": {"hair": "#e8cc59", "boots": "#ca4e72", "eyes": "#358ca2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.96, "shoulders": 0.86, "legs": 1.2, "hands": 0.92, "shoes": 1.02, "stance": -0.6, "lean": 0.02}
+  },
+  "fighters/wario.json": {
+    "kind": 33, "name": "Wario", "body": "#f3d42e", "accent": "#8851bc",
+    "traits": ["cap", "moustache", "overalls", "bulky", "big_nose"], "rig": "human", "height": 20, "width": 1.4,
+    "colors": {"hair": "#513b29", "pants": "#8851bc", "gloves": "#fff4dc", "boots": "#52a534", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.26, "shoulders": 1.4, "legs": 0.65, "hands": 1.32, "shoes": 1.35, "stance": -0.3, "lean": 0.12}
+  },
+  "fighters/snake.json": {
+    "kind": 34, "name": "Snake", "body": "#596961", "accent": "#34433d",
+    "traits": ["headband", "beard", "blaster"], "rig": "human", "height": 26, "width": 0.98,
+    "colors": {"hair": "#4d392d", "pants": "#4b5b53", "gloves": "#303b34", "boots": "#303b34", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.94, "shoulders": 1.18, "legs": 1.14, "hands": 1, "shoes": 1.05, "stance": -0.6, "lean": 0.09}
+  },
+  "fighters/ike.json": {
+    "kind": 35, "name": "Ike", "body": "#334c99", "accent": "#dd7838",
+    "traits": ["sword", "cape", "hair", "bulky"], "rig": "human", "height": 27, "width": 1.14,
+    "colors": {"hair": "#273e74", "pants": "#dccba1", "boots": "#845235", "eyes": "#406ab2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.96, "shoulders": 1.3, "legs": 1.05, "hands": 1.12, "shoes": 1.15, "stance": -0.48, "lean": 0.04}
+  },
+  "fighters/squirtle.json": {
+    "kind": 36, "name": "Squirtle", "body": "#6ec9de", "accent": "#b39355",
+    "traits": ["turtle", "shell", "tail"], "rig": "creature", "height": 12, "width": 1.03,
+    "colors": {"skin": "#6ec9de", "muzzle": "#6ec9de", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.18, "shoulders": 0.9, "legs": 0.75, "hands": 0.9, "shoes": 0.98, "stance": -0.18, "lean": 0.03}
+  },
+  "fighters/ivysaur.json": {
+    "kind": 37, "name": "Ivysaur", "body": "#69b6a5", "accent": "#db658a",
+    "traits": ["quadruped", "plant"], "rig": "quadruped", "height": 15, "width": 1.06,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.7},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.1, "lean": 0.05}
+  },
+  "fighters/charizard.json": {
+    "kind": 38, "name": "Charizard", "body": "#e99339", "accent": "#4a9ea4",
+    "traits": ["dinosaur", "wings", "flame", "horns"], "rig": "creature", "height": 29, "width": 1.03,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 1.02, "shoulders": 1.1, "legs": 0.82, "hands": 1.05, "shoes": 1.18, "stance": -0.55, "lean": 0.12}
+  },
+  "fighters/diddy-kong.json": {
+    "kind": 39, "name": "Diddy Kong", "body": "#9b6137", "accent": "#e63836",
+    "traits": ["animal", "cap", "tail", "stars"], "rig": "human", "height": 16, "width": 0.89,
+    "colors": {"skin": "#d7af7f", "muzzle": "#d7af7f", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.15, "shoulders": 0.9, "legs": 0.86, "hands": 1.08, "shoes": 1.08, "stance": -0.3, "lean": 0.13}
+  },
+  "fighters/lucas.json": {
+    "kind": 40, "name": "Lucas", "body": "#e65134", "accent": "#f4d553",
+    "traits": ["stripes", "hair", "spiky"], "rig": "human", "height": 15, "width": 0.91,
+    "colors": {"hair": "#f2d453", "pants": "#4258a0", "boots": "#e45539", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.4, "shoulders": 0.88, "legs": 0.87, "hands": 1, "shoes": 1.1, "stance": -0.12, "lean": 0.01}
+  },
+  "fighters/sonic.json": {
+    "kind": 41, "name": "Sonic", "body": "#276bdd", "accent": "#e94338",
+    "traits": ["animal", "spines", "gloves", "tail"], "rig": "human", "height": 17, "width": 0.85,
+    "colors": {"skin": "#e9c49b", "muzzle": "#e9c49b", "gloves": "#f7f3e9", "boots": "#e94338", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.1, "shoulders": 0.8, "legs": 1.16, "hands": 1.3, "shoes": 1.5, "stance": -0.8, "lean": 0.15}
+  },
+  "fighters/king-dedede.json": {
+    "kind": 42, "name": "King Dedede", "body": "#dd4745", "accent": "#e3bc42",
+    "traits": ["round", "robe", "cap", "hammer", "bird"], "rig": "round", "height": 25, "width": 1.2,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1.2, "legs": 0.8, "hands": 1.1, "shoes": 1.28, "stance": -0.45, "lean": 0.08}
+  },
+  "fighters/olimar.json": {
+    "kind": 43, "name": "Olimar", "body": "#ddd4a0", "accent": "#e9544e",
+    "traits": ["helmet", "antenna", "backpack", "small"], "rig": "human", "height": 12, "width": 0.87,
+    "colors": {"skin": "#e7c7aa", "boots": "#a6633f", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.2, "shoulders": 0.9, "legs": 0.75, "hands": 0.88, "shoes": 0.9, "stance": -0.2, "lean": 0}
+  },
+  "fighters/lucario.json": {
+    "kind": 44, "name": "Lucario", "body": "#4d9ac5", "accent": "#272d42",
+    "traits": ["animal", "ears", "tail", "spikes"], "rig": "human", "height": 24, "width": 0.89,
+    "colors": {"skin": "#4d9ac5", "muzzle": "#272d42", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.08, "shoulders": 1.02, "legs": 1.16, "hands": 1.05, "shoes": 1.08, "stance": -0.75, "lean": 0.1}
+  },
+  "fighters/r-o-b.json": {
+    "kind": 45, "name": "R.O.B.", "body": "#dad8ce", "accent": "#b35953",
+    "traits": ["robot", "visor"], "rig": "robot", "height": 24, "width": 1.05,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.35, "lean": 0}
+  },
+  "fighters/toon-link.json": {
+    "kind": 46, "name": "Toon Link", "body": "#3caa53", "accent": "#ebcc55",
+    "traits": ["cap", "sword", "shield", "small", "pointed_ears"], "rig": "human", "height": 16, "width": 0.88,
+    "colors": {"hair": "#e1c16a", "pants": "#e6d4b5", "boots": "#745136", "eyes": "#202a38"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.55, "shoulders": 0.9, "legs": 0.85, "hands": 1.02, "shoes": 1.12, "stance": -0.42, "lean": 0.02}
+  },
+  "fighters/wolf.json": {
+    "kind": 47, "name": "Wolf", "body": "#8c819b", "accent": "#59446a",
+    "traits": ["animal", "ears", "tail", "jacket", "blaster", "muzzle"], "rig": "human", "height": 24, "width": 1.02,
+    "colors": {"skin": "#9b95ad", "pants": "#403943", "boots": "#8a8499", "eyes": "#ec4c55", "muzzle": "#d9d5e1"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.12, "shoulders": 1.17, "legs": 1.06, "hands": 1.12, "shoes": 1.2, "stance": -0.6, "lean": 0.12}
+  },
+  "fighters/villager.json": {
+    "kind": 48, "name": "Villager", "body": "#dd5645", "accent": "#714e37",
+    "traits": ["hair", "shirt", "pocket", "small"], "rig": "human", "height": 15, "width": 0.96,
+    "colors": {"hair": "#684434", "pants": "#343b40", "boots": "#4286bd", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.58, "shoulders": 0.88, "legs": 0.82, "hands": 1.02, "shoes": 1.1, "stance": -0.15, "lean": 0.01}
+  },
+  "fighters/mega-man.json": {
+    "kind": 49, "name": "Mega Man", "body": "#40b7ee", "accent": "#2464b5",
+    "traits": ["helmet", "cannon", "armor", "small"], "rig": "human", "height": 18, "width": 1.1,
+    "colors": {"hair": "#37333a", "skin": "#edc9aa", "boots": "#2464b5", "gloves": "#2464b5", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.05, "shoulders": 1.08, "legs": 0.87, "hands": 1.1, "shoes": 1.26, "stance": -0.4, "lean": 0.03}
+  },
+  "fighters/wii-fit-trainer.json": {
+    "kind": 50, "name": "Wii Fit Trainer", "body": "#55acc0", "accent": "#494b55",
+    "traits": ["hair", "ponytail", "pale", "tall"], "rig": "human", "height": 26, "width": 0.76,
+    "colors": {"hair": "#54463e", "skin": "#eceeeb", "pants": "#383f49", "boots": "#eceeeb", "eyes": "#358ca2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.89, "shoulders": 0.82, "legs": 1.25, "hands": 0.88, "shoes": 0.94, "stance": -0.55, "lean": 0}
+  },
+  "fighters/rosalina-luma.json": {
+    "kind": 51, "name": "Rosalina & Luma", "body": "#76d6cc", "accent": "#f2dc81",
+    "traits": ["dress", "hair", "star", "tall", "long_hair"], "rig": "human", "height": 29, "width": 0.87,
+    "colors": {"hair": "#f2dc81", "gloves": "#eeeada", "eyes": "#358ca2"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 0.96, "shoulders": 0.85, "legs": 1.2, "hands": 0.88, "shoes": 1, "stance": -0.45, "lean": 0}
+  },
+  "fighters/little-mac.json": {
+    "kind": 52, "name": "Little Mac", "body": "#394634", "accent": "#74bd4e",
+    "traits": ["boxer", "hair", "fighting_stance"], "rig": "human", "height": 23, "width": 1.08,
+    "colors": {"hair": "#282e28", "skin": "#d4a57c", "pants": "#252d2c", "gloves": "#74bd4e", "boots": "#3d4840", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.91, "shoulders": 1.28, "legs": 0.95, "hands": 1.65, "shoes": 1.12, "stance": -1.05, "lean": 0.1}
+  },
+  "fighters/greninja.json": {
+    "kind": 53, "name": "Greninja", "body": "#36559a", "accent": "#e78ba5",
+    "traits": ["animal", "scarf", "frog"], "rig": "human", "height": 24, "width": 0.84,
+    "colors": {"skin": "#36559a", "muzzle": "#d4d590", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.15, "shoulders": 0.9, "legs": 1.1, "hands": 1.15, "shoes": 1.14, "stance": -0.85, "lean": 0.22}
+  },
+  "fighters/palutena.json": {
+    "kind": 54, "name": "Palutena", "body": "#f4edd4", "accent": "#57bd83",
+    "traits": ["dress", "hair", "crown", "staff", "tall", "long_hair"], "rig": "human", "height": 28, "width": 0.86,
+    "colors": {"hair": "#57bd83", "boots": "#a78c37", "eyes": "#358ca2"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 0.94, "shoulders": 0.85, "legs": 1.18, "hands": 0.9, "shoes": 1, "stance": -0.45, "lean": 0}
+  },
+  "fighters/pac-man.json": {
+    "kind": 55, "name": "Pac-Man", "body": "#ffdb31", "accent": "#ec5732",
+    "traits": ["pac", "gloves"], "rig": "round", "height": 16, "width": 1.05,
+    "colors": {"eyes": "#27344b", "gloves": "#f48226"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1.3, "shoes": 1.25, "stance": -0.2, "lean": 0}
+  },
+  "fighters/robin.json": {
+    "kind": 56, "name": "Robin", "body": "#4b3656", "accent": "#e8e7de",
+    "traits": ["coat", "hair", "sword", "book"], "rig": "human", "height": 24, "width": 0.98,
+    "colors": {"hair": "#e8e7de", "pants": "#34313d", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1.02, "legs": 1.06, "hands": 1, "shoes": 1, "stance": -0.55, "lean": 0.02}
+  },
+  "fighters/shulk.json": {
+    "kind": 57, "name": "Shulk", "body": "#bb484b", "accent": "#edcb6d",
+    "traits": ["hair", "sword", "ring"], "rig": "human", "height": 25, "width": 0.9,
+    "colors": {"hair": "#edcb6d", "pants": "#343941", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.02, "shoulders": 1.04, "legs": 1.12, "hands": 1, "shoes": 1.04, "stance": -0.5, "lean": 0.03}
+  },
+  "fighters/bowser-jr.json": {
+    "kind": 58, "name": "Bowser Jr.", "body": "#e7c545", "accent": "#73ae49",
+    "traits": ["dinosaur", "shell", "tuft", "clown"], "rig": "clown", "height": 21, "width": 1.18,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.24, "shoulders": 1, "legs": 0.65, "hands": 1.05, "shoes": 1.1, "stance": -0.35, "lean": 0.03}
+  },
+  "fighters/duck-hunt.json": {
+    "kind": 59, "name": "Duck Hunt", "body": "#a8784a", "accent": "#4694ba",
+    "traits": ["quadruped", "ears", "bird"], "rig": "quadruped", "height": 16, "width": 1.05,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.7},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.1, "lean": 0.04}
+  },
+  "fighters/ryu.json": {
+    "kind": 60, "name": "Ryu", "body": "#eee9da", "accent": "#db413a",
+    "traits": ["gi", "headband", "hair", "fighting_stance"], "rig": "human", "height": 25, "width": 1.08,
+    "colors": {"hair": "#3e2c27", "gloves": "#bc352d", "boots": "#d79f77", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.98, "shoulders": 1.25, "legs": 1, "hands": 1.3, "shoes": 1.08, "stance": -1.05, "lean": 0.08}
+  },
+  "fighters/ken.json": {
+    "kind": 61, "name": "Ken", "body": "#e34839", "accent": "#e6c266",
+    "traits": ["gi", "hair", "fighting_stance"], "rig": "human", "height": 25, "width": 1.1,
+    "colors": {"hair": "#e6c266", "gloves": "#b54031", "boots": "#e7b68c", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.02, "shoulders": 1.24, "legs": 1.04, "hands": 1.25, "shoes": 1.08, "stance": -0.85, "lean": 0.09}
+  },
+  "fighters/cloud.json": {
+    "kind": 62, "name": "Cloud", "body": "#34364d", "accent": "#f4d56d",
+    "traits": ["hair", "spiky", "buster"], "rig": "human", "height": 27, "width": 1,
+    "colors": {"hair": "#f2d56e", "pants": "#34364d", "boots": "#403a40", "gloves": "#403a40", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.95, "shoulders": 1.18, "legs": 1.18, "hands": 1.05, "shoes": 1.08, "stance": -0.6, "lean": 0.04}
+  },
+  "fighters/corrin.json": {
+    "kind": 63, "name": "Corrin", "body": "#dddde6", "accent": "#d4d5e6",
+    "traits": ["armor", "hair", "sword", "horns"], "rig": "human", "height": 26, "width": 0.89,
+    "colors": {"hair": "#dfdde1", "pants": "#77788a", "boots": "#edc9aa", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1.04, "legs": 1.15, "hands": 0.98, "shoes": 1, "stance": -0.6, "lean": 0.03}
+  },
+  "fighters/bayonetta.json": {
+    "kind": 64, "name": "Bayonetta", "body": "#292535", "accent": "#b8b7d0",
+    "traits": ["hair", "glasses", "blaster", "tall", "long_hair"], "rig": "human", "height": 28, "width": 0.76,
+    "colors": {"hair": "#24222d", "gloves": "#292535", "boots": "#b94749", "eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 0.88, "shoulders": 0.8, "legs": 1.28, "hands": 0.88, "shoes": 1.16, "stance": -0.72, "lean": 0.02}
+  },
+  "fighters/inkling.json": {
+    "kind": 65, "name": "Inkling", "body": "#f3f1e3", "accent": "#f49b35",
+    "traits": ["tentacles", "goggles", "blaster"], "rig": "human", "height": 20, "width": 0.88,
+    "colors": {"hair": "#f49b35", "pants": "#34343a", "boots": "#f7df9b", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.25, "shoulders": 0.87, "legs": 0.96, "hands": 1.08, "shoes": 1.3, "stance": -0.55, "lean": 0.06}
+  },
+  "fighters/ridley.json": {
+    "kind": 66, "name": "Ridley", "body": "#8661a5", "accent": "#d3bd90",
+    "traits": ["dinosaur", "wings", "tail", "horns", "tall"], "rig": "creature", "height": 34, "width": 0.9,
+    "colors": {"skin": "#8661a5", "muzzle": "#d3bd90", "eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 0.92, "shoulders": 1.05, "legs": 1.15, "hands": 1.2, "shoes": 1.2, "stance": -0.75, "lean": 0.23}
+  },
+  "fighters/simon.json": {
+    "kind": 67, "name": "Simon", "body": "#a9824b", "accent": "#c7ad69",
+    "traits": ["hair", "headband", "whip", "bulky"], "rig": "human", "height": 27, "width": 1.14,
+    "colors": {"hair": "#c09a63", "pants": "#5c4235", "boots": "#70543b", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.96, "shoulders": 1.28, "legs": 1.04, "hands": 1.1, "shoes": 1.15, "stance": -0.6, "lean": 0.05}
+  },
+  "fighters/richter.json": {
+    "kind": 68, "name": "Richter", "body": "#387aaf", "accent": "#665044",
+    "traits": ["hair", "headband", "whip"], "rig": "human", "height": 26, "width": 1.04,
+    "colors": {"hair": "#634834", "pants": "#dae4e4", "boots": "#66483a", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.96, "shoulders": 1.2, "legs": 1.12, "hands": 1.05, "shoes": 1.1, "stance": -0.58, "lean": 0.04}
+  },
+  "fighters/king-k-rool.json": {
+    "kind": 69, "name": "King K. Rool", "body": "#5e9b4b", "accent": "#e7c156",
+    "traits": ["dinosaur", "cape", "crown", "belly", "bulky"], "rig": "creature", "height": 32, "width": 1.36,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 1.13, "shoulders": 1.45, "legs": 0.68, "hands": 1.3, "shoes": 1.34, "stance": -0.4, "lean": 0.13}
+  },
+  "fighters/isabelle.json": {
+    "kind": 70, "name": "Isabelle", "body": "#e6ca63", "accent": "#84bf73",
+    "traits": ["animal", "ears", "tuft", "jacket", "small"], "rig": "human", "height": 16, "width": 0.88,
+    "colors": {"skin": "#e6ca63", "hair": "#e6ca63", "pants": "#76633e", "eyes": "#27344b"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.18, "shoulders": 0.85, "legs": 0.8, "hands": 0.9, "shoes": 1, "stance": -0.2, "lean": 0.01}
+  },
+  "fighters/incineroar.json": {
+    "kind": 71, "name": "Incineroar", "body": "#db4a3c", "accent": "#2e303b",
+    "traits": ["animal", "ears", "tail", "flame", "bulky", "fighting_stance"], "rig": "human", "height": 28, "width": 1.22,
+    "colors": {"skin": "#db4a3c", "muzzle": "#c8b9ad", "boots": "#2e303b", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.02, "shoulders": 1.42, "legs": 0.9, "hands": 1.32, "shoes": 1.25, "stance": -1.0, "lean": 0.12}
+  },
+  "fighters/mii-brawler.json": {
+    "kind": 72, "name": "Mii Brawler", "body": "#db4c3d", "accent": "#584637",
+    "traits": ["hair", "gloves", "fighting_stance"], "rig": "human", "height": 22, "width": 1,
+    "colors": {"hair": "#584637", "pants": "#333748", "gloves": "#e7e7dd", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.14, "shoulders": 1.12, "legs": 0.98, "hands": 1.2, "shoes": 1.1, "stance": -0.9, "lean": 0.07}
+  },
+  "fighters/mii-swordfighter.json": {
+    "kind": 73, "name": "Mii Swordfighter", "body": "#3f72d0", "accent": "#584637",
+    "traits": ["hair", "sword"], "rig": "human", "height": 22, "width": 0.95,
+    "colors": {"hair": "#584637", "pants": "#333748", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.14, "shoulders": 1.03, "legs": 1.05, "hands": 1.08, "shoes": 1.06, "stance": -0.55, "lean": 0.03}
+  },
+  "fighters/mii-gunner.json": {
+    "kind": 74, "name": "Mii Gunner", "body": "#eab343", "accent": "#584637",
+    "traits": ["hair", "cannon"], "rig": "human", "height": 22, "width": 1.03,
+    "colors": {"hair": "#584637", "pants": "#333748", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.14, "shoulders": 1.12, "legs": 0.98, "hands": 1.15, "shoes": 1.1, "stance": -0.4, "lean": 0.04}
+  },
+  "fighters/ice-climbers-popo.json": {
+    "kind": 75, "name": "Ice Climbers' Popo", "body": "#65a9dc", "accent": "#e9decf",
+    "traits": ["hood", "hammer", "small"], "rig": "human", "height": 15, "width": 1.1,
+    "colors": {"eyes": "#27344b", "gloves": "#905838", "boots": "#784629"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.18, "shoulders": 1.15, "legs": 0.75, "hands": 1.15, "shoes": 1.2, "stance": -0.3, "lean": 0.03}
+  },
+  "fighters/ice-climbers-nana.json": {
+    "kind": 76, "name": "Ice Climbers' Nana", "body": "#ec8fac", "accent": "#e9decf",
+    "traits": ["hood", "hammer", "small"], "rig": "human", "height": 15, "width": 1.1,
+    "colors": {"eyes": "#27344b", "gloves": "#905838", "boots": "#784629"},
+    "animation": {"cadence": 0.75},
+    "model": {"head": 1.18, "shoulders": 1.15, "legs": 0.75, "hands": 1.15, "shoes": 1.2, "stance": -0.4, "lean": 0.03}
+  },
+  "fighters/giga-bowser.json": {
+    "kind": 77, "name": "Giga Bowser", "body": "#b99a44", "accent": "#489947",
+    "traits": ["dinosaur", "shell", "spikes", "horns", "bulky"], "rig": "creature", "height": 38, "width": 1.4,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 1.18, "shoulders": 1.5, "legs": 0.67, "hands": 1.45, "shoes": 1.4, "stance": -0.45, "lean": 0.2}
+  },
+  "fighters/mii-brawler-enemy.json": {
+    "kind": 78, "name": "Mii Brawler enemy", "body": "#db4c3d", "accent": "#584637",
+    "traits": ["hair", "gloves", "fighting_stance"], "rig": "human", "height": 22, "width": 1,
+    "colors": {"hair": "#584637", "pants": "#333748", "gloves": "#e7e7dd", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.14, "shoulders": 1.12, "legs": 0.98, "hands": 1.2, "shoes": 1.1, "stance": -0.9, "lean": 0.07}
+  },
+  "fighters/mii-swordfighter-enemy.json": {
+    "kind": 79, "name": "Mii Swordfighter enemy", "body": "#3f72d0", "accent": "#584637",
+    "traits": ["hair", "sword"], "rig": "human", "height": 22, "width": 0.95,
+    "colors": {"hair": "#584637", "pants": "#333748", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.14, "shoulders": 1.03, "legs": 1.05, "hands": 1.08, "shoes": 1.06, "stance": -0.55, "lean": 0.03}
+  },
+  "fighters/mii-gunner-enemy.json": {
+    "kind": 80, "name": "Mii Gunner enemy", "body": "#eab343", "accent": "#584637",
+    "traits": ["hair", "cannon"], "rig": "human", "height": 22, "width": 1.03,
+    "colors": {"hair": "#584637", "pants": "#333748", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.14, "shoulders": 1.12, "legs": 0.98, "hands": 1.15, "shoes": 1.1, "stance": -0.4, "lean": 0.04}
+  },
+  "fighters/piranha-plant.json": {
+    "kind": 81, "name": "Piranha Plant", "body": "#66a24b", "accent": "#dc514b",
+    "traits": ["plant", "pot"], "rig": "plant", "height": 23, "width": 1.08,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.3, "lean": 0}
+  },
+  "fighters/joker.json": {
+    "kind": 82, "name": "Joker", "body": "#272631", "accent": "#d34045",
+    "traits": ["coat", "hair", "mask", "long_hair"], "rig": "human", "height": 25, "width": 0.82,
+    "colors": {"hair": "#24252c", "pants": "#272631", "gloves": "#d34045", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.94, "shoulders": 0.9, "legs": 1.19, "hands": 0.95, "shoes": 1, "stance": -0.65, "lean": 0.05}
+  },
+  "fighters/hero.json": {
+    "kind": 83, "name": "Hero", "body": "#8056b0", "accent": "#634835",
+    "traits": ["hair", "sword", "shield", "pointed_ears"], "rig": "human", "height": 25, "width": 0.99,
+    "colors": {"hair": "#695145", "pants": "#5a7356", "boots": "#735340", "eyes": "#3b79b8"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1.08, "legs": 1.08, "hands": 1.02, "shoes": 1.08, "stance": -0.5, "lean": 0.03}
+  },
+  "fighters/banjo-kazooie.json": {
+    "kind": 84, "name": "Banjo & Kazooie", "body": "#ad773e", "accent": "#eec841",
+    "traits": ["animal", "backpack", "bear", "bulky"], "rig": "human", "height": 27, "width": 1.25,
+    "colors": {"skin": "#e0bd88", "pants": "#eec841", "eyes": "#27344b", "boots": "#a87342"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.04, "shoulders": 1.35, "legs": 0.85, "hands": 1.25, "shoes": 1.34, "stance": -0.3, "lean": 0.12}
+  },
+  "fighters/terry.json": {
+    "kind": 85, "name": "Terry", "body": "#d54139", "accent": "#eec965",
+    "traits": ["cap", "hair", "jacket", "gloves", "fighting_stance"], "rig": "human", "height": 26, "width": 1.09,
+    "colors": {"hair": "#eec965", "pants": "#356db8", "gloves": "#34383d", "boots": "#d54139", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1.22, "legs": 1.05, "hands": 1.3, "shoes": 1.2, "stance": -0.9, "lean": 0.09}
+  },
+  "fighters/byleth.json": {
+    "kind": 86, "name": "Byleth", "body": "#383c53", "accent": "#669d94",
+    "traits": ["coat", "hair", "sword", "long_hair"], "rig": "human", "height": 26, "width": 0.89,
+    "colors": {"hair": "#547f74", "pants": "#252d3b", "eyes": "#406ab2"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.97, "shoulders": 1.02, "legs": 1.16, "hands": 0.96, "shoes": 1.02, "stance": -0.55, "lean": 0.02}
+  },
+  "fighters/min-min.json": {
+    "kind": 87, "name": "Min Min", "body": "#79b450", "accent": "#e7b24c",
+    "traits": ["cap", "coils"], "rig": "human", "height": 24, "width": 0.92,
+    "colors": {"hair": "#e7b24c", "pants": "#333c38", "boots": "#db7540", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.07, "shoulders": 1, "legs": 0.98, "hands": 1.25, "shoes": 1.15, "stance": -0.85, "lean": 0.07}
+  },
+  "fighters/steve.json": {
+    "kind": 88, "name": "Steve", "body": "#48adad", "accent": "#75543d",
+    "traits": ["block", "pickaxe"], "rig": "block", "height": 24, "width": 0.94,
+    "colors": {"eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1, "shoulders": 1, "legs": 1, "hands": 1, "shoes": 1, "stance": -0.25, "lean": 0}
+  },
+  "fighters/sephiroth.json": {
+    "kind": 89, "name": "Sephiroth", "body": "#2d2b34", "accent": "#d7d9de",
+    "traits": ["coat", "hair", "sword", "wing", "tall", "long_hair"], "rig": "human", "height": 30, "width": 0.77,
+    "colors": {"hair": "#d3d5dc", "pants": "#2d2b34", "boots": "#2d2b34", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.88, "shoulders": 0.86, "legs": 1.28, "hands": 0.9, "shoes": 0.98, "stance": -0.5, "lean": 0.01}
+  },
+  "fighters/pyra.json": {
+    "kind": 90, "name": "Pyra", "body": "#cb4c45", "accent": "#e45642",
+    "traits": ["armor", "hair", "sword", "jewel"], "rig": "human", "height": 25, "width": 0.89,
+    "colors": {"hair": "#e45642", "pants": "#eee9d5", "boots": "#cb4c45", "eyes": "#cd383c"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.97, "shoulders": 1.0, "legs": 1.12, "hands": 0.95, "shoes": 1.06, "stance": -0.6, "lean": 0.03}
+  },
+  "fighters/mythra.json": {
+    "kind": 91, "name": "Mythra", "body": "#eeeadd", "accent": "#e8cf61",
+    "traits": ["armor", "hair", "sword", "jewel"], "rig": "human", "height": 25, "width": 0.88,
+    "colors": {"hair": "#e8cf61", "pants": "#eeeadd", "boots": "#eeeadd", "eyes": "#bf8f32"},
+    "animation": {"cadence": 0.38},
+    "model": {"head": 0.98, "shoulders": 0.96, "legs": 1.16, "hands": 0.93, "shoes": 1.03, "stance": -0.55, "lean": 0.02}
+  },
+  "fighters/kazuya.json": {
+    "kind": 92, "name": "Kazuya", "body": "#53385e", "accent": "#292632",
+    "traits": ["gi", "hair", "spiky", "gloves", "fighting_stance"], "rig": "human", "height": 26, "width": 1.12,
+    "colors": {"hair": "#292632", "skin": "#c39a7b", "pants": "#efe8df", "gloves": "#b54443", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 0.95, "shoulders": 1.34, "legs": 1.02, "hands": 1.32, "shoes": 1.08, "stance": -1.0, "lean": 0.1}
+  },
+  "fighters/sora.json": {
+    "kind": 93, "name": "Sora", "body": "#d33e39", "accent": "#93613a",
+    "traits": ["hair", "spiky", "key", "shoes"], "rig": "human", "height": 24, "width": 0.88,
+    "colors": {"hair": "#956039", "pants": "#343841", "gloves": "#e8e7e0", "boots": "#f2ce51", "eyes": "#27344b"},
+    "animation": {"cadence": 0.5},
+    "model": {"head": 1.06, "shoulders": 0.92, "legs": 1.08, "hands": 1.25, "shoes": 1.42, "stance": -0.55, "lean": 0.04}
+  }
+}

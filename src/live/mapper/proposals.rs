@@ -161,8 +161,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
         Some(Owner::Trump) => state.combat.trump_output,
         Some(Owner::Spacing) => {
             let spacing = state.combat.spacing.output();
-            metadata.right_stick = (spacing.controller.owned & MAPPER_A != 0)
-                .then_some(spacing.right_stick);
+            metadata.right_stick = (spacing.controller.owned & MAPPER_A != 0).then_some(spacing.right_stick);
             metadata.walking = !spacing.dashing && spacing.controller.stick.is_some_and(|s| s[0] != 0.);
             receipts.spacing = true;
             spacing.controller
@@ -250,10 +249,7 @@ impl OwnerProposal {
 }
 
 /// A grounded Grab packet neutralises the C-stick so the native mapper cannot read it as a smash.
-pub(super) fn grab_release_right_stick(
-    selected: ControllerOutput,
-    situation: i32,
-) -> Option<[f32; 2]> {
+pub(super) fn grab_release_right_stick(selected: ControllerOutput, situation: i32) -> Option<[f32; 2]> {
     (situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && selected.requested & kirby_assist_core::shared::native_input::SEQUENCE_GRAB_BUTTONS != 0)
         .then_some([0.; 2])
@@ -320,19 +316,14 @@ pub(super) fn arbitrate_owner(
     let DamageStickSample { di_stick, sdi_stick, .. } = samples.damage;
     let mut intents = mapper_action_intents(state, gate, samples);
     let handoff_status = manual_context.map_or(-1, |c| c.status);
-    let handoff_situation = manual_context.map_or(
-        kirby_assist_core::fighters::native_states::situation::UNAVAILABLE,
-        |c| c.situation,
-    );
-    let proposed = intents.iter().filter(|i| i.present)
-        .fold(0u16, |bits, i| bits | (1 << i.owner as u8));
+    let handoff_situation = manual_context
+        .map_or(kirby_assist_core::fighters::native_states::situation::UNAVAILABLE, |c| c.situation);
+    let proposed = intents.iter().filter(|i| i.present).fold(0u16, |bits, i| bits | (1 << i.owner as u8));
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);
-    let (mut winner, mut eligible) = state
-        .delivery
-        .action_owner
-        .select_with_mask(fresh && manual_scope && !native_grab, &intents);
+    let (mut winner, mut eligible) =
+        state.delivery.action_owner.select_with_mask(fresh && manual_scope && !native_grab, &intents);
     use kirby_assist_core::shared::reliability::Rejection;
     let mut rejection = if winner.is_some() || proposed == 0 {
         None
@@ -346,11 +337,7 @@ pub(super) fn arbitrate_owner(
     let mut proposal = owner_proposal(state, winner, samples.posture.output);
     let mut selected = proposal.grounded_output(handoff_situation);
     let selected_right = selected_owner_right_stick(proposal.metadata, selected, handoff_situation);
-    if !state
-        .combat
-        .grab_handoff
-        .permits(winner, selected, selected_right)
-    {
+    if !state.combat.grab_handoff.permits(winner, selected, selected_right) {
         // Stop the old script, not just this packet; otherwise its
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
@@ -388,11 +375,7 @@ pub(super) fn arbitrate_owner(
                 mash_stick,
                 di_stick,
                 sdi_stick,
-                state
-                    .survival
-                    .tech_input
-                    .as_ref()
-                    .is_some_and(TechInput::urgent_press),
+                state.survival.tech_input.as_ref().is_some_and(TechInput::urgent_press),
             );
     }
     // A winning response owns this report even when it has no multi-poll
@@ -414,9 +397,8 @@ pub(super) fn arbitrate_owner(
     // shield press but has no permission to suppress the player's buttons.
     let additive_tech = selected_tech.is_some_and(|tech| !tech.owns_guard);
     if !additive_tech {
-        selected = kirby_assist_core::shared::controller::action_owner::winning_output(
-            winner, held_turbo, selected,
-        );
+        selected =
+            kirby_assist_core::shared::controller::action_owner::winning_output(winner, held_turbo, selected);
     }
     let neutralize_right_stick = !additive_tech
         && kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned);
@@ -442,10 +424,7 @@ pub(super) fn arbitrate_owner(
 }
 
 /// The left-stick packet the winning owner supplies.
-pub(super) fn winner_left_stick(
-    arbitration: &Arbitration,
-    samples: &ToolSamples,
-) -> Option<[f32; 2]> {
+pub(super) fn winner_left_stick(arbitration: &Arbitration, samples: &ToolSamples) -> Option<[f32; 2]> {
     let Arbitration { winner, selected, .. } = *arbitration;
     match winner {
         Some(Owner::Safety) => selected.stick,
@@ -476,8 +455,7 @@ mod tests {
     }
 
     fn gate() -> PollGate {
-        PollGate { policy_buttons: 0, fresh: true, manual_scope: true,
-            native_grab: false, mash_stick: None }
+        PollGate { policy_buttons: 0, fresh: true, manual_scope: true, native_grab: false, mash_stick: None }
     }
 
     #[test]
@@ -546,9 +524,8 @@ mod tests {
             assert_eq!(held.selected.stick, samples.turbo_stick);
             assert_eq!(held.metadata.right_stick, Some([0.; 2]));
         }
-        state.combat.kirby.trip_output = ControllerOutput {
-            requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
-        };
+        state.combat.kirby.trip_output =
+            ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
         let mut gate = gate();
         gate.policy_buttons = MAPPER_X;
         state.delivery.action_owner.observe_manual(MAPPER_X, [0.; 4]);
@@ -615,9 +592,8 @@ mod tests {
     fn invalid_scope_and_native_grab_clear_the_entire_selected_proposal() {
         for (fresh, manual_scope, native_grab) in [(false, true, false), (true, false, false), (true, true, true)] {
             let mut state = State::new();
-            state.combat.kirby.trip_output = ControllerOutput {
-                requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
-            };
+            state.combat.kirby.trip_output =
+                ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
             let mut gate = gate();
             assert_eq!(arbitrate_owner(&mut state, &gate, &samples()).winner, Some(Owner::Trip));
             gate.fresh = fresh;
@@ -637,9 +613,8 @@ mod tests {
     #[test]
     fn pending_grab_rejects_the_same_scripts_special_and_clears_its_snapshot() {
         let mut state = State::new();
-        state.combat.kirby.trip_output = ControllerOutput {
-            requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
-        };
+        state.combat.kirby.trip_output =
+            ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
         state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
         let rejected = arbitrate_owner(&mut state, &gate(), &samples());
         assert_eq!(rejected.winner, None);
@@ -695,9 +670,8 @@ mod tests {
         assert_eq!(first.receipts.grab_target, Some(8));
         state.survival.oos.acknowledge_grab(1, 8);
         state.survival.oos.clear_output();
-        state.combat.kirby.trip_output = ControllerOutput {
-            requested: MAPPER_B, owned: MAPPER_B, ..Default::default()
-        };
+        state.combat.kirby.trip_output =
+            ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
         let wait = arbitrate_owner(&mut state, &gate(), &samples());
         assert_eq!(wait.winner, first.winner);
         assert_eq!(wait.target, first.target);
@@ -728,9 +702,8 @@ mod tests {
     #[test]
     fn safety_preempts_a_committed_packet_without_inheriting_its_receipts() {
         let mut state = State::new();
-        state.combat.kirby.trip_output = ControllerOutput {
-            requested: MAPPER_R, owned: MAPPER_R, ..Default::default()
-        };
+        state.combat.kirby.trip_output =
+            ControllerOutput { requested: MAPPER_R, owned: MAPPER_R, ..Default::default() };
         assert_eq!(arbitrate_owner(&mut state, &gate(), &samples()).winner, Some(Owner::Trip));
         state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
         state.survival.tech_output = TechOutput { press: true, owns_guard: true };

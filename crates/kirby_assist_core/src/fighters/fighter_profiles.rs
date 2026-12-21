@@ -7,43 +7,25 @@ pub mod presets {
     named_enum! {
         /// Stable menu order. Ledge responses precede physical bindings.
         pub enum PresetSlot {
-            Neutral => "neutral" | "neutral_getup",
-            Jump => "jump" | "jump_getup",
-            Roll => "roll" | "roll_getup",
-            Attack => "attack" | "getup_attack",
-            Drop => "drop" | "ledge_drop",
-            X => "x" | "button_x" | "button-x",
-            Y => "y" | "button_y" | "button-y",
-            DpadUp => "dpad_up",
-            DpadDown => "dpad_down",
-            DpadLeft => "dpad_left",
-            DpadRight => "dpad_right",
-            L3 => "l3",
-            R3 => "r3",
+            Neutral => "neutral" | "neutral_getup" => "Neutral",
+            Jump => "jump" | "jump_getup" => "Jump",
+            Roll => "roll" | "roll_getup" => "Roll",
+            Attack => "attack" | "getup_attack" => "Attack",
+            Drop => "drop" | "ledge_drop" => "Drop",
+            X => "x" | "button_x" | "button-x" => "X button",
+            Y => "y" | "button_y" | "button-y" => "Y button",
+            DpadUp => "dpad_up" => "D-pad Up",
+            DpadDown => "dpad_down" => "D-pad Down",
+            DpadLeft => "dpad_left" => "D-pad Left",
+            DpadRight => "dpad_right" => "D-pad Right",
+            L3 => "l3" => "L3 button",
+            R3 => "r3" => "R3 button",
         }
     }
     impl PresetSlot {
         pub const COUNT: usize = Self::ALL.len();
         /// Preset slots backed by physical controller buttons.
-        pub const BUTTONS: [Self; Self::COUNT - Self::X as usize] =
-            *Self::ALL.last_chunk().unwrap();
-        pub const fn label(self) -> &'static str {
-            match self {
-                Self::Neutral => "Neutral",
-                Self::Jump => "Jump",
-                Self::Roll => "Roll",
-                Self::Attack => "Attack",
-                Self::Drop => "Drop",
-                Self::X => "X button",
-                Self::Y => "Y button",
-                Self::DpadUp => "D-pad Up",
-                Self::DpadDown => "D-pad Down",
-                Self::DpadLeft => "D-pad Left",
-                Self::DpadRight => "D-pad Right",
-                Self::L3 => "L3 button",
-                Self::R3 => "R3 button",
-            }
-        }
+        pub const BUTTONS: [Self; Self::COUNT - Self::X as usize] = *Self::ALL.last_chunk().unwrap();
 
         /// Returns the button associated with the binding.
         pub fn button(self) -> u32 {
@@ -133,10 +115,7 @@ pub mod presets {
     impl SavedList {
         /// Creates a saved list using the supplied file-authored choices.
         pub const fn new(options: &'static [SavedChoice]) -> Self {
-            Self {
-                selected: 0,
-                options,
-            }
+            Self { selected: 0, options }
         }
     }
     /// All ledge-response and controller-binding choices loaded for the menu.
@@ -156,10 +135,7 @@ pub mod presets {
     }
     impl MenuPresets {
         /// Preset collection used when no file-authored choices are available.
-        pub const EMPTY: Self = Self {
-            lists: [SavedList::new(&[]); PresetSlot::COUNT],
-            templates: &[],
-        };
+        pub const EMPTY: Self = Self { lists: [SavedList::new(&[]); PresetSlot::COUNT], templates: &[] };
         /// Returns the available entries in the requested list.
         pub fn list(&self, slot: PresetSlot) -> &SavedList {
             &self.lists[slot as usize]
@@ -197,6 +173,7 @@ macro_rules! fighter_profiles {
 include!(concat!(env!("OUT_DIR"), "/fighter_profiles.rs"));
 
 use crate::config::settings::AssistSettings;
+use crate::fighters::fighter_data;
 use std::collections::BTreeMap;
 
 /// Startup and active-frame reference data for standing, dash, and pivot grabs.
@@ -225,9 +202,9 @@ pub struct FighterGrabData {
 impl FighterGrabData {
     /// Resolve simple grab facts from this fighter's canonical data row.
     pub fn from_kind(kind: i32) -> Self {
-        let grab = |status| crate::fighters::fighter_data::ordinary_grab(kind, status);
+        let grab = |status| fighter_data::ordinary_grab(kind, status);
         let standing = grab(crate::fighters::native_states::CATCH);
-        let shield = crate::fighters::fighter_data::fighter(kind)
+        let shield = fighter_data::fighter(kind)
             .and_then(|fighter| fighter.stat("outofshield.grabpostshieldstun"))
             .and_then(|value| value.parse::<u8>().ok())
             .filter(|frame| (1..=120).contains(frame));
@@ -235,8 +212,7 @@ impl FighterGrabData {
             grab: GrabTiming {
                 standing_range: standing.and_then(|facts| facts.reach).unwrap_or(0.0),
                 standing_startup: standing.map_or(0, |facts| facts.first),
-                dash_startup: grab(crate::fighters::native_states::CATCH_DASH)
-                    .map_or(0, |facts| facts.first),
+                dash_startup: grab(crate::fighters::native_states::CATCH_DASH).map_or(0, |facts| facts.first),
                 pivot_startup: grab(crate::fighters::native_states::CATCH_TURN)
                     .map_or(0, |facts| facts.first),
                 shield_startup: shield.unwrap_or(0),
@@ -259,8 +235,8 @@ pub struct FighterProfile {
 }
 impl FighterProfile {
     /// Full-roster facts are available regardless of this fighter's match role.
-    pub fn fighter_data(&self) -> Option<&'static crate::fighters::fighter_data::FighterData> {
-        crate::fighters::fighter_data::fighter(self.fighter_kind)
+    pub fn fighter_data(&self) -> Option<&'static fighter_data::FighterData> {
+        fighter_data::fighter(self.fighter_kind)
     }
     /// Applies this fighter's identity and read-only grab data.
     pub fn apply(&self, mut settings: AssistSettings) -> AssistSettings {
@@ -313,10 +289,7 @@ impl FighterProfiles {
     /// Startup only. Freeze the file-authored menus into process-lifetime
     /// storage so all existing borrowed catalog consumers stay allocation-free.
     /// The file/section/list caps bound this retained memory. Never call per frame.
-    pub fn add_sequence_choices(
-        &mut self,
-        catalog: &crate::sequence_config::Catalog,
-    ) -> Result<(), String> {
+    pub fn add_sequence_choices(&mut self, catalog: &crate::sequence_config::Catalog) -> Result<(), String> {
         catalog.validate(self)?;
         // One shared startup allocation, never duplicated per fighter or frame.
         let templates: &'static [crate::sequence_config::Template] =
@@ -325,9 +298,7 @@ impl FighterProfiles {
             profile.menu_options.templates = templates;
             for slot in presets::PresetSlot::ALL {
                 let entries = catalog.entries().iter().filter(|e| {
-                    e.fighter_kind == profile.fighter_kind
-                        && e.slot == slot
-                        && e.sequence.mode.is_none()
+                    e.fighter_kind == profile.fighter_kind && e.slot == slot && e.sequence.mode.is_none()
                 });
                 let list = &mut profile.menu_options.lists[slot as usize];
                 let mut options = Vec::new();
@@ -336,11 +307,7 @@ impl FighterProfiles {
                 for entry in entries {
                     let id = Box::leak(entry.choice.clone().into_boxed_str());
                     let name = Box::leak(
-                        entry
-                            .name
-                            .clone()
-                            .unwrap_or_else(|| entry.choice.replace('_', " "))
-                            .into_boxed_str(),
+                        entry.name.clone().unwrap_or_else(|| entry.choice.replace('_', " ")).into_boxed_str(),
                     );
                     if !entry.sequence.reaction.active() {
                         first_regular.get_or_insert(options.len());
@@ -363,13 +330,8 @@ impl FighterProfiles {
             return Err("Kirby identity/fighter-data profile is missing".into());
         }
         for (&kind, profile) in &self.profiles {
-            if profile.fighter_kind != kind
-                || profile.fighter_data().is_none_or(|data| data.kind != kind)
-            {
-                return Err(format!(
-                    "missing/mismatched fighter reference {}",
-                    profile.name
-                ));
+            if profile.fighter_kind != kind || profile.fighter_data().is_none_or(|data| data.kind != kind) {
+                return Err(format!("missing/mismatched fighter reference {}", profile.name));
             }
             let data = profile.grab;
             if data.grab.standing_range != 0.0
@@ -394,20 +356,11 @@ impl FighterProfiles {
                 let selected_is_valid = list.selected < list.options.len()
                     || slot.is_button() && list.selected < list.options.len() + slot.templates()
                     || list.selected == list.options.len()
-                        && (slot.is_button()
-                            || list.options.iter().all(|c| c.sequence.reaction.active()));
-                if list
-                    .options
-                    .iter()
-                    .filter(|c| !c.sequence.reaction.active())
-                    .count()
-                    > slot.max_choices()
+                        && (slot.is_button() || list.options.iter().all(|c| c.sequence.reaction.active()));
+                if list.options.iter().filter(|c| !c.sequence.reaction.active()).count() > slot.max_choices()
                     || !selected_is_valid
                 {
-                    return Err(format!(
-                        "invalid file response list {} / {slot:?}",
-                        profile.name
-                    ));
+                    return Err(format!("invalid file response list {} / {slot:?}", profile.name));
                 }
                 let mut ids = std::collections::BTreeSet::new();
                 for choice in list.options {
@@ -416,10 +369,7 @@ impl FighterProfiles {
                         || choice.name.contains('\0')
                         || !ids.insert(choice.id)
                     {
-                        return Err(format!(
-                            "invalid file response entry {} / {}",
-                            profile.name, choice.id
-                        ));
+                        return Err(format!("invalid file response entry {} / {}", profile.name, choice.id));
                     }
                 }
             }
@@ -459,10 +409,8 @@ impl FighterProfiles {
             Some(profile) => profile.apply(base),
             None => AssistSettings {
                 enabled: false,
-                response_choices: [None;
-                    crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
-                sequence_overrides: [None;
-                    crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+                response_choices: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+                sequence_overrides: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
                 ..base
             },
         }

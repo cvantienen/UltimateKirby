@@ -103,16 +103,10 @@ pub(super) fn micros(duration: Duration) -> u64 {
     duration.as_micros().min(u64::MAX as u128) as u64
 }
 pub(super) fn slot_mask<T, const N: usize>(slots: &[Option<T>; N]) -> u16 {
-    slots
-        .iter()
-        .enumerate()
-        .fold(0, |mask, (i, slot)| mask | (u16::from(slot.is_some()) << i))
+    slots.iter().enumerate().fold(0, |mask, (i, slot)| mask | (u16::from(slot.is_some()) << i))
 }
 fn bool_mask<const N: usize>(values: &[bool; N]) -> u16 {
-    values
-        .iter()
-        .enumerate()
-        .fold(0, |mask, (i, value)| mask | (u16::from(*value) << i))
+    values.iter().enumerate().fold(0, |mask, (i, value)| mask | (u16::from(*value) << i))
 }
 /// Each optional field contributes both its presence bit and its byte count.
 pub(super) fn fighter_layout(f: &FighterSample) -> (u16, usize) {

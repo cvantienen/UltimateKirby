@@ -176,19 +176,12 @@ pub struct FighterData {
 impl FighterData {
     /// Resolves the configured move associated with the observed motion.
     pub fn move_for_motion(&self, motion: u64) -> Option<&MoveData> {
-        unique(
-            self.moves
-                .iter()
-                .filter(|move_data| move_data.motions.contains(&motion)),
-        )
+        unique(self.moves.iter().filter(|move_data| move_data.motions.contains(&motion)))
     }
 
     /// Returns the fighter statistic selected by the key.
     pub fn stat(&self, key: &str) -> Option<&str> {
-        self.stats
-            .iter()
-            .find(|stat| stat.key == key)
-            .map(|stat| stat.value.as_str())
+        self.stats.iter().find(|stat| stat.key == key).map(|stat| stat.value.as_str())
     }
 
     /// The catalog includes jump squat in these out-of-shield startup times.
@@ -316,10 +309,7 @@ fn load_fighters() -> Result<Vec<FighterData>, String> {
     let file: DataFile = serde_json::from_str(DATA_FILE)
         .map_err(|error| format!("cannot parse embedded Ultimate_stats.json: {error}"))?;
     if file.schema_version != DATA_SCHEMA_VERSION {
-        return Err(format!(
-            "unsupported Ultimate_stats.json schema version {}",
-            file.schema_version
-        ));
+        return Err(format!("unsupported Ultimate_stats.json schema version {}", file.schema_version));
     }
     if file.fighters.len() != EXPECTED_FIGHTER_COUNT {
         return Err(format!(
@@ -329,11 +319,7 @@ fn load_fighters() -> Result<Vec<FighterData>, String> {
     }
 
     // Validate each record while converting it into the smaller runtime types.
-    let fighters = file
-        .fighters
-        .into_iter()
-        .map(parse_fighter)
-        .collect::<Result<Vec<_>, _>>()?;
+    let fighters = file.fighters.into_iter().map(parse_fighter).collect::<Result<Vec<_>, _>>()?;
 
     if !fighters.windows(2).all(|pair| pair[0].kind < pair[1].kind) {
         return Err("Ultimate_stats.json fighter records must be ordered by unique kind".into());
@@ -351,10 +337,7 @@ fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
     }
 
     if record.stats.iter().any(|stat| stat.key.is_empty()) {
-        return Err(format!(
-            "fighter {} has a statistic with an empty key",
-            record.name
-        ));
+        return Err(format!("fighter {} has a statistic with an empty key", record.name));
     }
 
     let moves = record
@@ -363,42 +346,19 @@ fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
         .map(|move_record| parse_move(&record.name, move_record))
         .collect::<Result<Vec<_>, _>>()?;
 
-    Ok(FighterData {
-        kind: record.kind,
-        name: record.name,
-        stats: record.stats,
-        moves,
-    })
+    Ok(FighterData { kind: record.kind, name: record.name, stats: record.stats, moves })
 }
 
 /// Validates one serialized move and converts its active frames and motion IDs.
 fn parse_move(fighter_name: &str, record: MoveRecord) -> Result<MoveData, String> {
-    let active = record
-        .active
-        .into_iter()
-        .map(|[first, last]| Span { first, last })
-        .collect::<Vec<_>>();
-    if active
-        .iter()
-        .any(|span| span.first == 0 || span.first > span.last)
-    {
-        return Err(format!(
-            "fighter {fighter_name} has an invalid active-frame span for {}",
-            record.name
-        ));
+    let active = record.active.into_iter().map(|[first, last]| Span { first, last }).collect::<Vec<_>>();
+    if active.iter().any(|span| span.first == 0 || span.first > span.last) {
+        return Err(format!("fighter {fighter_name} has an invalid active-frame span for {}", record.name));
     }
 
     // Convert readable motion names to hashes once, not during live lookups.
-    let motions = record
-        .motions
-        .iter()
-        .map(|name| crate::shared::timing::motion_hash(name))
-        .collect();
-    let raw = record
-        .raw
-        .into_iter()
-        .map(|(key, value)| Stat { key, value })
-        .collect();
+    let motions = record.motions.iter().map(|name| crate::shared::timing::motion_hash(name)).collect();
+    let raw = record.raw.into_iter().map(|(key, value)| Stat { key, value }).collect();
 
     Ok(MoveData {
         name: record.name,
@@ -419,10 +379,7 @@ pub fn initialize() -> Result<(), &'static str> {
 /// Attempts each eligible candidate until one is accepted.
 /// Tries the available options in order.
 fn try_all() -> Result<&'static [FighterData], &'static str> {
-    FIGHTERS
-        .get_or_init(load_fighters)
-        .as_deref()
-        .map_err(String::as_str)
+    FIGHTERS.get_or_init(load_fighters).as_deref().map_err(String::as_str)
 }
 
 /// All fighter records, independent of player/opponent role.
@@ -446,10 +403,7 @@ pub fn prepare_grab_references() -> Result<(), &'static str> {
         fighters
             .iter()
             .map(|fighter| {
-                (
-                    fighter.kind,
-                    GRAB_STATUSES.map(|status| ordinary_grab_uncached(fighter.kind, status)),
-                )
+                (fighter.kind, GRAB_STATUSES.map(|status| ordinary_grab_uncached(fighter.kind, status)))
             })
             .collect()
     });
@@ -504,21 +458,12 @@ fn ordinary_grab_uncached(kind: i32, status: i32) -> Option<GrabReference> {
     let reach = fighter
         .numeric_stat("grabs.grabrange")
         .filter(|reach| reach.is_finite() && (1.0..=60.0).contains(reach));
-    Some(GrabReference {
-        first: first as u8,
-        last: last as u8,
-        reach,
-    })
+    Some(GrabReference { first: first as u8, last: last as u8, reach })
 }
 
 /// Return one unambiguous named move; variants are never guessed.
 pub fn named_move(kind: i32, name: &str) -> Option<&'static MoveData> {
-    unique(
-        fighter(kind)?
-            .moves
-            .iter()
-            .filter(|move_data| move_data.name == name),
-    )
+    unique(fighter(kind)?.moves.iter().filter(|move_data| move_data.name == name))
 }
 
 /// The only item of `matches`; zero or several candidates are ambiguous.

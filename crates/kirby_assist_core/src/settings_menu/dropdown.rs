@@ -25,15 +25,11 @@ impl MenuSelection {
         if let Some(list) = &self.dropdown {
             return list.rows.iter().map(|(name, _)| name.clone()).collect();
         }
-        self.workspace_commands()
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
+        self.workspace_commands().into_iter().map(str::to_owned).collect()
     }
 
     pub(super) fn modified_settings(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..COUNT)
-            .filter(|&i| self.tuning_visible(i) && self.tuning.0[i] != self.saved_tuning.0[i])
+        (0..COUNT).filter(|&i| self.tuning_visible(i) && self.tuning.0[i] != self.saved_tuning.0[i])
     }
 
     pub(super) fn open_dropdown(&mut self, action: &str, presets: &MenuPresets) -> bool {
@@ -62,8 +58,7 @@ impl MenuSelection {
                         rows.extend(panel.body.into_iter().map(|line| (line, Pick::Cancel)));
                     }
                     None => rows.push((
-                        self.recipe_input_error(presets)
-                            .unwrap_or_else(|| "No sequence".into()),
+                        self.recipe_input_error(presets).unwrap_or_else(|| "No sequence".into()),
                         Pick::Cancel,
                     )),
                 }
@@ -72,10 +67,7 @@ impl MenuSelection {
             "Change fighter" if self.browsing_without_fighter => {
                 for id in self.recent_fighters.into_iter().flatten() {
                     if let Some(&(_, name)) = self.roster.iter().find(|&&(kind, _)| kind == id) {
-                        rows.push((
-                            format!("Recent / {}", name.replace('_', " ")),
-                            Pick::Fighter(id),
-                        ));
+                        rows.push((format!("Recent / {}", name.replace('_', " ")), Pick::Fighter(id)));
                     }
                 }
                 for &(kind, name) in self.roster {
@@ -117,9 +109,7 @@ impl MenuSelection {
     }
 
     pub(super) fn action_count(&self) -> usize {
-        self.dropdown
-            .as_ref()
-            .map_or_else(|| self.menu_actions().len(), |list| list.rows.len())
+        self.dropdown.as_ref().map_or_else(|| self.menu_actions().len(), |list| list.rows.len())
     }
 
     pub(super) fn choose_dropdown(&mut self, cursor: usize) -> bool {

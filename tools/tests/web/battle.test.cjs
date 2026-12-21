@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM} = require('../../workbench_ui/node_modules/jsdom');
 const root = path.resolve(__dirname,'../../workbench_ui');
+const definitions = require('../../workbench_ui/battle_assets/fighters.json');
 const summary = {duration_us:500000,count:3,finish:'Ended',event_count:1,gaps:'0',omitted_callbacks:'0',warnings:[],input_recorded:false};
 const rows = Array.from({length:3},(_,index)=>({index,update:String(index+1),time_us:index*250000,stage:null,fighters:[{slot:0,id:42,name:'<unsafe>',status_name:'Wait',status:0,damage:index*10,x:index*5,y:0,vx:0,vy:0,facing:1,frame:0,motion:'0x123'}]}));
 async function setup(offline=false, logSummary=summary, logRows=rows) {
@@ -17,7 +18,7 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
   dom.window.fetch=async (url,options)=>{
     calls.push({url,options});let result;
     if(url==='/ui/battle_assets/manifest.json')result=require('../../workbench_ui/battle_assets/manifest.json');
-    else if(url.startsWith('/ui/battle_assets/fighters/'))result=require('../../workbench_ui/battle_assets/'+url.split('/ui/battle_assets/')[1]);
+    else if(url.startsWith('/ui/battle_assets/fighters/'))result=definitions[url.slice('/ui/battle_assets/'.length)];
     else if(url==='/ui/smash-ultimate-assets/catalog.json')result={fighters:[{kind:6,path:'portraits/full/kirby.png'}],stages:[{name:'Battlefield',path:'stages/BattlefieldIconSSBU.png'},{name:'Jungle Japes',path:'stages/JungleJapesIconSSBU.png'}]};
     else if(url==='/api/battle/library')result={logs:[{id:'abc',bytes:1000}]};
     else if(url==='/api/battle')result=JSON.parse(options.body).operation==='list'?{files:['match_1.bin'],directory:'/battle_logs'}:{id:'abc'};
@@ -33,7 +34,7 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
   for(const [file,symbol] of Object.entries({battle_assets:'BattleAssets',battle_animation:'BattleAnimation',battle_fighters:'BattleFighters',battle_stages:'BattleStages',battle_objects:'BattleObjects',battle_effects:'BattleEffects',battle_canvas:'BattleCanvas'}))
     dom.window.eval(fs.readFileSync(path.join(root,file+'.js'),'utf8')+`\nwindow.${symbol}=${symbol};`);
   const manifest=require('../../workbench_ui/battle_assets/manifest.json');
-  for(const entry of manifest.fighters)dom.window.BattleAssets.register(require('../../workbench_ui/battle_assets/'+entry.path));
+  for(const entry of manifest.fighters)dom.window.BattleAssets.register(definitions[entry.path]);
   dom.window.eval(fs.readFileSync(path.join(root,'battle.js'),'utf8') + '\nwindow.__battleTestEval = expression => eval(expression);');
   dom.window.__paintCalls=[];dom.window.__fighterCalls=[];
   dom.window.__battleTestEval('const originalPaint=paint; paint=(tag,a,text)=>{window.__paintCalls.push({tag,a,text});originalPaint(tag,a,text);}; const originalFighter=BattleCanvas.drawFighter; BattleCanvas.drawFighter=(ctx,f,...rest)=>{window.__fighterCalls.push({...f});originalFighter(ctx,f,...rest);};');

@@ -45,10 +45,7 @@ impl CaptureContext<'_> {
         }
         let context = GameplayContext {
             position: self.reads.position(self.object),
-            velocity: [
-                self.reads.speed_x(self.object),
-                self.reads.speed_y(self.object),
-            ],
+            velocity: [self.reads.speed_x(self.object), self.reads.speed_y(self.object)],
             facing: self.reads.facing(self.object),
             ..self.own.gameplay_context()
         };
@@ -70,22 +67,15 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     let Some(_observation_guard) = FighterObservationGuard::acquire(&OBSERVING_FIGHTER) else {
         return;
     };
-    let Some(FighterObservation {
-        object_id,
-        index,
-        session_ticket,
-        fighter_kind,
-        tick,
-    }) = admit_fighter_observation(object, discover_roster)
+    let Some(FighterObservation { object_id, index, session_ticket, fighter_kind, tick }) =
+        admit_fighter_observation(object, discover_roster)
     else {
         return;
     };
     // Keep only the local status and sample stamp across native reads.
     let Some((baseline, local_status)) = game::with_current(|sample, now| {
         let fighter = sample.fighter(object_id, now)?;
-        (sample.local == object_id
-            && fighter.kind == fighter_kind
-            && fighter.additional.readiness.stable())
+        (sample.local == object_id && fighter.kind == fighter_kind && fighter.additional.readiness.stable())
             .then_some((sample.stamp(), fighter.status))
     }).flatten() else {
         return;
@@ -109,21 +99,12 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     let flags = derive_automatic_flags(&reads, object, &config, fighter_kind, &own, &policy);
     // A first Down input can need facing before any other assist discovered
     // opponents. Seed once here; ordinary refreshes stay on the existing path.
-    let publication = ObservationPublication {
-        snapshot: baseline.id,
-        session_ticket,
-        index,
-        tick,
-        setup_sequence,
-    };
+    let publication =
+        ObservationPublication { snapshot: baseline.id, session_ticket, index, tick, setup_sequence };
     refresh_observation_roster(discover_roster, &needs, &policy, &own, &flags, &publication);
-    let Some(observation_sequence) = begin_full_observation(
-        &publication,
-        object_id,
-        fighter_kind,
-        own.native.status,
-        discover_roster,
-    ) else {
+    let Some(observation_sequence) =
+        begin_full_observation(&publication, object_id, fighter_kind, own.native.status, discover_roster)
+    else {
         return;
     };
     if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.native.status) {
@@ -211,13 +192,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     };
     let _snapshot_only = game::queries::SnapshotOnlyLease::acquire();
     if let Ok(mut state) = STATE.try_lock() {
-        decisions::evaluate(
-            &mut state,
-            &snapshot,
-            &publication,
-            observation_sequence,
-            Instant::now(),
-        );
+        decisions::evaluate(&mut state, &snapshot, &publication, observation_sequence, Instant::now());
     }
 }
 
@@ -271,8 +246,7 @@ pub(super) struct NativeObservationBasics {
 
 impl NativeObservationBasics {
     pub(super) fn gameplay_context(&self) -> GameplayContext {
-        self.native
-            .gameplay_context(self.configured.sequence_input_delay)
+        self.native.gameplay_context(self.configured.sequence_input_delay)
     }
 }
 
@@ -304,9 +278,7 @@ pub(super) unsafe fn observe_native_basics(
         && game::is_damage_stop(object);
     NativeObservationBasics {
         native,
-        configured: ObservationConfig {
-            sequence_input_delay: f32::from(config.sequence_input_delay_frames),
-        },
+        configured: ObservationConfig { sequence_input_delay: f32::from(config.sequence_input_delay_frames) },
         derived: DerivedFighterState { damage_stop },
     }
 }
@@ -328,9 +300,8 @@ pub(super) unsafe fn observe_tech_state(
         reads,
         object,
         auto_tech_enabled,
-        (config.lookahead
-            + f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES))
-        .min(120.0),
+        (config.lookahead + f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES))
+            .min(120.0),
         f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES),
         stopped,
         tuning.tech_body(),
@@ -339,16 +310,8 @@ pub(super) unsafe fn observe_tech_state(
     let tech = !clatter && assessment.contact_in.is_some();
     let (native_guard, reaction_remaining) = tech::input_feedback(object, assessment.status);
     TechObservation {
-        native: NativeTechFacts {
-            clatter_remaining,
-            native_guard,
-            reaction_remaining,
-        },
+        native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining },
         configured: TechConfig { auto_tech_enabled },
-        derived: DerivedTechFacts {
-            assessment,
-            clatter,
-            tech,
-        },
+        derived: DerivedTechFacts { assessment, clatter, tech },
     }
 }

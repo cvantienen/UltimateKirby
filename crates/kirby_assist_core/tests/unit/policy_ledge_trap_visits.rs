@@ -17,7 +17,6 @@ fn settings() -> AssistSettings {
     s.sequence_overrides[PresetSlot::Neutral as usize] = Some(c.entries()[0].sequence);
     s
 }
-/// Returns the `ctx` result.
 fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
         motion_kind: 123,
@@ -38,7 +37,6 @@ fn pending_response_requires_selected_option_and_does_not_consume_visit() {
     assert!(!visits.pending_response(settings(), ctx(0.), getup));
 }
 
-/// Regression test for `completed_visit_stays_consumed_after_release_reset_and_sticky_previous_status`.
 #[test]
 fn completed_visit_stays_consumed_after_release_reset_and_sticky_previous_status() {
     let mut v = LedgeVisits::default();
@@ -79,7 +77,6 @@ fn completed_visit_stays_consumed_after_release_reset_and_sticky_previous_status
         trap = LedgeTrap::default(); // Also model another assist taking ownership.
     }
 }
-/// Regression test for `interrupting_an_active_response_does_not_restart_it_and_new_grab_rearms`.
 #[test]
 fn interrupting_an_active_response_does_not_restart_it_and_new_grab_rearms() {
     let mut v = LedgeVisits::default();
@@ -225,7 +222,6 @@ fn first_seen_previous_getup_catches_up_without_observed_hang() {
     );
     assert!(t.file_timeline.is_some());
 }
-/// Regression test for `ledge_attack_seen_without_its_hang_is_still_a_response_visit`.
 #[test]
 fn ledge_attack_seen_without_its_hang_is_still_a_response_visit() {
     let c = Catalog::parse("[kirby.attack.test]\nstart_delay=0\nactions=y:1").unwrap();
@@ -252,7 +248,6 @@ fn ledge_attack_seen_without_its_hang_is_still_a_response_visit() {
     assert!(!seen_hang.observe(attack, [0.0; 2]).new_visit);
     assert_eq!(seen_hang.visit_epoch(), epoch);
 }
-/// Regression test for `walking_anchor_only_comes_from_a_real_observed_hang_and_survives_input_release`.
 #[test]
 fn walking_anchor_only_comes_from_a_real_observed_hang_and_survives_input_release() {
     let mut v = LedgeVisits::default();
@@ -324,7 +319,6 @@ fn opponent_regrab_does_not_restart_committed_side_special_sequence() {
     }
     assert!(trap.complete);
 }
-/// Regression test for `completed_engine_rearms_for_next_observed_hang_without_releasing_l`.
 #[test]
 fn completed_engine_rearms_for_next_observed_hang_without_releasing_l() {
     let mut v = LedgeVisits::default();

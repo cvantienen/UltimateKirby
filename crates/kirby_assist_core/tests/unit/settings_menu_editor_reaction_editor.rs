@@ -20,7 +20,6 @@ fn assist_editor_tunes_distance_without_changing_event_or_actions() {
     assert_eq!(compiled.actions(), source.actions());
     assert_eq!(compiled.start_delay, 2);
 }
-/// Regression test for `facing_block_editor_preserves_marker_names_and_roundtrip`.
 #[test]
 fn facing_block_editor_preserves_marker_names_and_roundtrip() {
     let c=crate::sequence_config::Catalog::parse("[yoshi.neutral.test]\nstart_delay=0\nactions=if_facing_ledge, a:4, end_facing, if_back_to_ledge, b:4, end_facing").unwrap();
@@ -43,7 +42,6 @@ fn facing_block_editor_preserves_marker_names_and_roundtrip() {
     assert_eq!(d, D::Opponent);
 }
 
-/// Regression test for `shield_hold_selector_round_trips_without_losing_neighbor_actions`.
 #[test]
 fn shield_hold_selector_round_trips_without_losing_neighbor_actions() {
     let source = crate::sequence_config::Catalog::parse(
@@ -78,7 +76,6 @@ fn shield_hold_selector_round_trips_without_losing_neighbor_actions() {
     ));
 }
 
-/// Regression test for `imported_opponent_input_keeps_target_axes_and_duration_editable`.
 #[test]
 fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
     let source = crate::sequence_config::Catalog::parse(
@@ -105,7 +102,6 @@ fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
     );
 }
 
-/// Regression test for `assist_ground_only_switch_preserves_other_recipe_fields`.
 #[test]
 fn assist_ground_only_switch_preserves_other_recipe_fields() {
     let source=crate::sequence_config::Catalog::parse("[bowser.roll.test]\nstart_delay=0\nground_only=true\nactions=up_b:3\n").unwrap().entries()[0].sequence;
@@ -122,7 +118,6 @@ fn assist_ground_only_switch_preserves_other_recipe_fields() {
     assert!(editor.lines(key).join(" ").contains("Stop if airborne: OFF"));
 }
 
-/// Regression test for `both_controller_sticks_and_references_are_editable_and_keep_saved_payload`.
 #[test]
 fn both_controller_sticks_and_references_are_editable_and_keep_saved_payload() {
     let source = crate::sequence_config::Catalog::parse(
@@ -161,7 +156,6 @@ fn both_controller_sticks_and_references_are_editable_and_keep_saved_payload() {
     ));
 }
 
-/// Regression test for `invalid_draft_never_falls_back_to_the_old_recipe_snapshot`.
 #[test]
 fn invalid_draft_never_falls_back_to_the_old_recipe_snapshot() {
     let catalog = crate::sequence_config::Catalog::parse(
@@ -213,7 +207,6 @@ fn invalid_draft_never_falls_back_to_the_old_recipe_snapshot() {
         "an older saved recipe exists but must not be saved instead"
     );
 }
-/// Regression test for `rapid_axis_edits_across_drafts_compile_and_serialize_the_exact_snapshot`.
 #[test]
 fn rapid_axis_edits_across_drafts_compile_and_serialize_the_exact_snapshot() {
     let mut e = RecipeEditor::default();
@@ -258,4 +251,93 @@ fn rapid_axis_edits_across_drafts_compile_and_serialize_the_exact_snapshot() {
         );
         assert!(e.recipes.len() <= 3);
     }
+}
+
+#[test]
+fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
+    let c = crate::sequence_config::Catalog::parse(
+        "[bowser.attack.test]\nstart_delay=0\nactions=run_to_ledge:12:1:1:6:180\n",
+    )
+    .unwrap();
+    let source = c.entries()[0].sequence;
+    let key = (0, 0);
+    let mut e = RecipeEditor::default();
+    e.ensure(key, source);
+    assert!(e.recipes[&key].kinds[0] < PRESETS.len());
+    for (field, up) in [
+        (Field::Distance(0), true),
+        (Field::Strength(0), false),
+        (Field::Tolerance(0), true),
+        (Field::Brake(0), true),
+        (Field::PositionTimeout(0), true),
+    ] {
+        e.cursor = fields(&e.recipes[&key])
+            .iter()
+            .position(|f| *f == field)
+            .unwrap();
+        assert!(e.adjust(key, up));
+    }
+    let edited = e.compiled(key).unwrap();
+    assert_eq!(
+        edited.actions()[0],
+        Action::LedgePosition {
+            offset: 13.,
+            strength: 0.99,
+            tolerance: 1.1,
+            brake: 6.5,
+            frames: 181
+        }
+    );
+    let saved = crate::sequence_config::persist::update(
+        "",
+        15,
+        crate::fighters::fighter_profiles::presets::PresetSlot::Attack,
+        "test",
+        edited,
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::sequence_config::Catalog::parse(&saved)
+            .unwrap()
+            .entries()[0]
+            .sequence,
+        edited
+    );
+    e.focus_field(key, Field::Kind(0));
+    let panel = e.panel(key, true).body.join(" ");
+    for label in [
+        "Inward distance from ledge",
+        "Arrival tolerance",
+        "Braking distance",
+        "Movement timeout",
+    ] {
+        assert!(panel.contains(label), "{label}");
+    }
+}
+#[test]
+fn opponent_branch_controls_are_zero_time_and_keep_single_branch_timing_label() {
+    let cat=crate::sequence_config::Catalog::parse("[bowser.attack.test]\nstart_delay=0\nactions=if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing\n").unwrap();
+    let key = (0, 0);
+    let mut e = RecipeEditor::default();
+    e.ensure(key, cat.entries()[0].sequence);
+    assert!([0, 2, 4]
+        .into_iter()
+        .all(|i| e.recipes[&key].kinds[i] < PRESETS.len()));
+    for a in [
+        Action::IfFacingOpponent { away: false },
+        Action::ElseFacing,
+        Action::EndFacing,
+    ] {
+        assert_eq!(scheduled_frames(a), Some(0));
+    }
+    assert!(e
+        .panel(key, true)
+        .header
+        .join(" ")
+        .contains("only the matching facing block runs"));
+    assert_eq!(
+        e.compiled(key).unwrap().actions(),
+        cat.entries()[0].sequence.actions()
+    );
 }

@@ -10,10 +10,7 @@ pub mod action_owner {
     /// Native grab startup, pull, hold, pummel, release and throw belong to the
     /// player's grab interaction. No automated punish may inject a throw here.
     pub fn native_grab_active(status: i32) -> bool {
-        matches!(
-            status,
-            crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
-        )
+        matches!(status, crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW)
     }
 
     /// Discriminants are stable trace bits. Priority lives in mode_rules::feature.
@@ -101,18 +98,12 @@ pub mod action_owner {
         sdi: Option<[f32; 2]>,
         urgent: bool,
     ) -> (ControllerOutput, Option<TechOutput>) {
-        use crate::shared::native_input::{
-            MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_STICK_CLICKS, MAPPER_ZR,
-        };
+        use crate::shared::native_input::{MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_STICK_CLICKS, MAPPER_ZR};
         let tech_has_priority = mash.is_none()
             && (di.is_none() || tech.owns_guard && !tech.press || urgent && tech.press)
             && (tech.press || tech.owns_guard);
         let selected_tech = tech_has_priority.then_some(tech);
-        let requested = if selected_tech.is_some_and(|tech| tech.press) {
-            MAPPER_ZR
-        } else {
-            0
-        };
+        let requested = if selected_tech.is_some_and(|tech| tech.press) { MAPPER_ZR } else { 0 };
         let mut owned = requested | selected_tech.map_or(0, TechOutput::owned_buttons);
         if mash.is_some() {
             // A physical C-stick attack can also arrive through digital aliases.
@@ -175,11 +166,7 @@ pub mod action_owner {
         /// A bounded native receipt keeps the reservation and emits an exclusive
         /// neutral packet at the shared output boundary until success or expiry.
         pub fn sequence_receipt(owner: Owner, owned_buttons: u32, receipt: bool) -> Self {
-            Self {
-                owner,
-                present: owned_buttons != 0 || receipt,
-                committed: owned_buttons != 0 || receipt,
-            }
+            Self { owner, present: owned_buttons != 0 || receipt, committed: owned_buttons != 0 || receipt }
         }
         pub fn input_sequence(owner: Owner, owned_buttons: u32) -> Self {
             Self::sequence_receipt(owner, owned_buttons, false)
@@ -253,10 +240,7 @@ pub mod action_owner {
 
         /// An unsubmitted spacing attack may yield. Always finish a delivered
         /// attack's release even if manual attack input arrives.
-        pub fn spacing_requested(
-            manual_attack: bool,
-            output: crate::policies::auto_spacing::Output,
-        ) -> bool {
+        pub fn spacing_requested(manual_attack: bool, output: crate::policies::auto_spacing::Output) -> bool {
             let controls = output.controller;
             (controls.owned != 0 || controls.stick.is_some())
                 && (!manual_attack || !output.attack && controls.owned & crate::shared::native_input::MAPPER_A != 0)
@@ -266,9 +250,7 @@ pub mod action_owner {
         pub fn set_l_mode_hold(&mut self, mode: Option<Owner>) -> Option<Owner> {
             self.modes.ledge_priority = mode == Some(Owner::Ledge);
             self.modes.spacing_held = mode == Some(Owner::Spacing);
-            let displaced = self
-                .locked
-                .filter(|owner| ModeRules::l_hold_displaces(mode, *owner));
+            let displaced = self.locked.filter(|owner| ModeRules::l_hold_displaces(mode, *owner));
             if displaced.is_some() {
                 self.unlock();
             }
@@ -350,9 +332,8 @@ pub mod action_owner {
         pub fn set_counter_hold(&mut self, counter: bool) -> Option<Owner> {
             let previous_hold = self.modes.counter_held;
             self.modes.counter_held = counter;
-            let displaced = self
-                .locked
-                .filter(|owner| ModeRules::counter_hold_displaces(counter, previous_hold, *owner));
+            let displaced =
+                self.locked.filter(|owner| ModeRules::counter_hold_displaces(counter, previous_hold, *owner));
             if displaced.is_some() {
                 self.unlock();
             }
@@ -392,9 +373,7 @@ pub mod action_owner {
                 return (None, 0);
             }
             if self.locked.is_some_and(|owner| {
-                !intents
-                    .iter()
-                    .any(|intent| intent.owner == owner && intent.present && intent.committed)
+                !intents.iter().any(|intent| intent.owner == owner && intent.present && intent.committed)
             }) {
                 self.unlock();
             }
@@ -412,9 +391,7 @@ pub mod action_owner {
                 })
                 .max_by_key(|(intent, priority)| (*priority, intent.owner == Owner::Defense))
                 .map(|(intent, _)| intent);
-            let committed_owner = winning_intent
-                .filter(|intent| intent.committed)
-                .map(|intent| intent.owner);
+            let committed_owner = winning_intent.filter(|intent| intent.committed).map(|intent| intent.owner);
             if committed_owner != self.locked {
                 self.locked_manual = committed_owner.map(|_| self.manual);
             }
@@ -424,10 +401,7 @@ pub mod action_owner {
     }
 
     #[cfg(test)]
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/controller_action_owner_takeover.rs"
-    ));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_action_owner_takeover.rs"));
 }
 pub mod fighter_capabilities {
     //! Verified fighter-specific input adapters, not a roster of native move abilities.
@@ -455,10 +429,7 @@ pub mod fighter_capabilities {
 
     #[cfg(test)]
     mod tests {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/unit/controller_fighter_capabilities.rs"
-        ));
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_fighter_capabilities.rs"));
     }
 }
 pub mod mode_rules {
@@ -484,7 +455,7 @@ pub mod mode_rules {
 
     impl FeatureRule {
         pub fn supports_fighter(self, kind: i32) -> bool {
-            self.capability.map_or(true, |capability| {
+            self.capability.is_none_or(|capability| {
                 super::fighter_capabilities::supports(kind, capability)
             })
         }
@@ -519,13 +490,7 @@ pub mod mode_rules {
             Turbo       => ( 2, PassiveOrExplicit, false, true,  None),
             Posture     => ( 1, PassiveOrExplicit, false, true,  None),
         };
-        FeatureRule {
-            priority,
-            activation,
-            exclusive_output,
-            ledge_compatible,
-            capability,
-        }
+        FeatureRule { priority, activation, exclusive_output, ledge_compatible, capability }
     }
 
     /// Held controls are reservations only after acquisition.
@@ -653,8 +618,7 @@ pub mod mode_rules {
                     || self.spacing_held && winner == Some(Owner::Defense),
                 keep_dodge_response: winner == Some(Owner::OptionRead),
                 keep_dodge_defense: winner == Some(Owner::GrabDodge)
-                    || matches!(winner, Some(Owner::Spacing | Owner::Counter))
-                        && self.grab_dodge_enabled,
+                    || matches!(winner, Some(Owner::Spacing | Owner::Counter)) && self.grab_dodge_enabled,
             }
         }
 
@@ -678,10 +642,7 @@ pub mod mode_rules {
         }
 
         pub fn automatic(owner: Owner) -> bool {
-            matches!(
-                feature(owner).activation,
-                Activation::Automatic | Activation::HeldCounter
-            )
+            matches!(feature(owner).activation, Activation::Automatic | Activation::HeldCounter)
         }
 
         pub fn selection_priority(self, owner: Owner) -> u8 {

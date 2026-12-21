@@ -14,22 +14,14 @@ impl Motion {
         Self {
             position: c.position,
             velocity: c.velocity,
-            air: if c.situation == AIR {
-                c.air_physics
-            } else {
-                None
-            },
+            air: if c.situation == AIR { c.air_physics } else { None },
         }
     }
     pub(crate) fn target(e: &Opponent) -> Self {
         Self {
             position: e.position,
             velocity: e.velocity,
-            air: if e.situation == AIR {
-                e.air_physics
-            } else {
-                None
-            },
+            air: if e.situation == AIR { e.air_physics } else { None },
         }
     }
 
@@ -84,13 +76,7 @@ impl Motion {
         offset.iter().all(|v| v.is_finite()).then_some(offset)
     }
 
-    pub(crate) fn entry(
-        self,
-        enemy: Self,
-        bounds: [[f32; 2]; 2],
-        start: f32,
-        stop: f32,
-    ) -> Option<f32> {
+    pub(crate) fn entry(self, enemy: Self, bounds: [[f32; 2]; 2], start: f32, stop: f32) -> Option<f32> {
         if !valid_window(bounds, start, stop) {
             return None;
         }
@@ -148,9 +134,8 @@ impl Motion {
         let own_air = self.air;
         let target_air = enemy.air;
         let terminal_time = |v: f32, air: AirPhysics| {
-            ((f64::from(v) + f64::from(air.terminal_speed).max(-f64::from(v)))
-                / f64::from(air.gravity))
-            .max(0.)
+            ((f64::from(v) + f64::from(air.terminal_speed).max(-f64::from(v))) / f64::from(air.gravity))
+                .max(0.)
         };
         let mut phases = [f64::from(start), f64::from(stop), 0., 0.];
         let mut phase_count = 2;
@@ -170,11 +155,7 @@ impl Motion {
                 Some(air) if time >= terminal_time(v as f32, air) => {
                     let terminal = f64::from(air.terminal_speed).max(-v);
                     let t = terminal_time(v as f32, air);
-                    [
-                        v * t - 0.5 * f64::from(air.gravity) * t * t + terminal * t,
-                        -terminal,
-                        0.,
-                    ]
+                    [v * t - 0.5 * f64::from(air.gravity) * t * t + terminal * t, -terminal, 0.]
                 }
                 Some(air) => [0., v, -0.5 * f64::from(air.gravity)],
                 None => [0., v, 0.],
@@ -252,9 +233,7 @@ impl Motion {
 fn valid_window(bounds: [[f32; 2]; 2], start: f32, stop: f32) -> bool {
     (0.0..=240.).contains(&stop)
         && (0.0..=stop).contains(&start)
-        && bounds
-            .iter()
-            .all(|[low, high]| low.is_finite() && high.is_finite() && low <= high)
+        && bounds.iter().all(|[low, high]| low.is_finite() && high.is_finite() && low <= high)
 }
 
 #[cfg(test)]
@@ -267,25 +246,14 @@ mod tests {
         for situation in [AIR, crate::fighters::native_states::situation::CLIFF, -1] {
             let target = Opponent { situation, ..Default::default() };
             assert_eq!(Motion::contact_offset(&player, &target, 1.), None);
-            assert_eq!(
-                crate::policies::auto_spacing::proximity_entry(player, target, 1., [5., 5.]),
-                None
-            );
+            assert_eq!(crate::policies::auto_spacing::proximity_entry(player, target, 1., [5., 5.]), None);
         }
     }
 
     #[test]
     fn contact_tracks_both_terminal_speeds_and_measured_fast_fall() {
-        let player = Motion {
-            position: [0., 0.],
-            velocity: [1., 0.],
-            air: AirPhysics::new(0.5, 1.),
-        };
-        let mut target = Motion {
-            position: [0., 6.],
-            velocity: [1., 0.],
-            air: AirPhysics::new(1., 3.),
-        };
+        let player = Motion { position: [0., 0.], velocity: [1., 0.], air: AirPhysics::new(0.5, 1.) };
+        let mut target = Motion { position: [0., 6.], velocity: [1., 0.], air: AirPhysics::new(1., 3.) };
         let bounds = [[-1., 1.], [-0.5, 0.5]];
         // After frames 2 and 3 both speeds are capped. The gap is 9.5 - 2t.
         assert_eq!(player.entry(target, bounds, 0., 4.49), None);
@@ -297,16 +265,8 @@ mod tests {
 
     #[test]
     fn detects_between_frame_passes_and_rejects_invalid_observations() {
-        let player = Motion {
-            position: [0.; 2],
-            velocity: [2., 0.],
-            air: None,
-        };
-        let mut target = Motion {
-            position: [2., 0.],
-            velocity: [-2., 0.],
-            air: None,
-        };
+        let player = Motion { position: [0.; 2], velocity: [2., 0.], air: None };
+        let mut target = Motion { position: [2., 0.], velocity: [-2., 0.], air: None };
         let bounds = [[-0.5, 0.5]; 2];
         assert_eq!(player.entry(target, bounds, 0., 1.), Some(0.375));
         target.velocity[0] = f32::NAN;

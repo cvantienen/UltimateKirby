@@ -49,13 +49,7 @@ fn sample_mapper_posture(
     let Some(context) = manual_context.filter(|_| gate.fresh && gate.manual_scope) else {
         return PostureSample::default();
     };
-    let OverlayFrame {
-        config,
-        physical,
-        physical_stick,
-        physical_right_stick,
-        ..
-    } = *frame;
+    let OverlayFrame { config, physical, physical_stick, physical_right_stick, .. } = *frame;
     let (idle_crouch, tilts) = state
         .presentation
         .settings_menu
@@ -75,22 +69,11 @@ fn sample_mapper_posture(
         return PostureSample {
             manual_tilt: true,
             right_stick: tilt.right,
-            output: ControllerOutput {
-                stick: Some(tilt.left),
-                ..ControllerOutput::default()
-            },
+            output: ControllerOutput { stick: Some(tilt.left), ..ControllerOutput::default() },
         };
     }
-    let output = if idle_crouch
-        && state.combat.posture_floor_safe
-        && Posture::idle_buttons_clear(physical)
-    {
-        Posture::idle_crouch(
-            trace.held,
-            physical_stick,
-            physical_right_stick,
-            context,
-        )
+    let output = if idle_crouch && state.combat.posture_floor_safe && Posture::idle_buttons_clear(physical) {
+        Posture::idle_crouch(trace.held, physical_stick, physical_right_stick, context)
     } else {
         ControllerOutput::default()
     };
@@ -103,28 +86,17 @@ pub(super) fn manual_auto_walk(
     gate: &PollGate,
     turbo_stick: Option<[f32; 2]>,
 ) -> Option<[f32; 2]> {
-    if !gate.manual_scope
-        || !gate.fresh
-        || gate.native_grab
-        || state.combat.grab_handoff.pending()
-        || !state.combat.ledge_walk_ready
-        || turbo_stick.is_some()
-        || state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .is_some_and(|menu| menu.preview_slot().is_some())
+    let menu = state.presentation.settings_menu.as_ref();
+    if !gate.manual_scope || !gate.fresh || gate.native_grab
+        || state.combat.grab_handoff.pending() || turbo_stick.is_some()
+        || !state.combat.ledge_walk_ready || !state.combat.ledge_active
+        || gate.policy_buttons & MAPPER_L == 0
+        || menu.is_some_and(|menu| menu.preview_slot().is_some() || menu.auto_spacing_held())
     {
         return None;
     }
-    if state.presentation.settings_menu.as_ref().is_some_and(|menu| menu.auto_spacing_held())
-        || !state.combat.ledge_active || gate.policy_buttons & MAPPER_L == 0 {
-        return None;
-    }
-    let settings = state.presentation.settings_menu.as_ref().map_or(
-        &frame.config.assist,
-        |menu| menu.walk_settings(state.session_route.fighter_kind, &frame.config.assist),
-    );
+    let defaults = &frame.config.assist;
+    let settings = menu.map_or(defaults, |menu| menu.walk_settings(state.session_route.fighter_kind, defaults));
     if !settings.auto_walk || state.combat.ledge.output().stick.is_some() { return None; }
     let percent = settings.auto_walk_ledge_percent;
     let stick = kirby_assist_core::manual_controls::auto_walk_input(
@@ -133,10 +105,9 @@ pub(super) fn manual_auto_walk(
         gate.policy_buttons,
         percent,
     )?;
-    if let (Some((position, velocity)), Some(spot)) = (
-        state.combat.ledge_walk_motion,
-        state.combat.ledge_visits.walking_ledge(),
-    ) {
+    if let (Some((position, velocity)), Some(spot)) =
+        (state.combat.ledge_walk_motion, state.combat.ledge_visits.walking_ledge())
+    {
         return Some(kirby_assist_core::manual_controls::stop_walk_at_ledge_with_delay(
             stick,
             position,
@@ -164,60 +135,36 @@ pub(super) fn sample_damage_sticks(
         .as_ref()
         .zip(state.session_route.fighter_kind)
         .map_or(defaults, |(menu, kind)| menu.damage_sticks(kind, defaults));
-    let sdi_context = state.survival.sdi_context;
-    let sdi_enabled = sdi_enabled && manual_scope && fresh;
-    let di_context = state.survival.di_context;
-    let damage_trajectory = state.survival.damage_trajectory;
-    let di_stick = di_context.and_then(|context| {
-        state
-            .survival
-            .di
-            .get_or_insert_with(Default::default)
-            .sample_launch(
-                kirby_assist_core::shared::survival::auto_di::Settings {
-                    enabled: di_enabled && manual_scope && fresh,
-                    ..config.auto_di
-                },
-                context,
-                damage_trajectory,
-                f32::from(config.sequence_input_delay_frames),
-            )
-    });
-    if !di_enabled || di_context.is_none() || !manual_scope || !fresh {
-        state.survival.di = None;
-    }
-
-    // A tech deadline can precede DI; ordinary tech/release
-    // yields to launch DI. Losing modes cannot emit inputs
-    // or consume a flick as though it had been delivered.
-    let tech_owns = state.survival.tech_output.press || state.survival.tech_output.owns_guard;
-    let sdi_stick = if sdi_enabled && di_stick.is_none() && !tech_owns && mash_stick.is_none() {
-        let previous = state.delivery.last_mapped_stick.unwrap_or(physical_stick);
-        sdi_context.and_then(|context| {
-            state
-                .survival
-                .sdi
-                .get_or_insert_with(SdiState::default)
-                .sample_exclusive_with_previous(
-                    sdi_enabled,
-                    context,
-                    state.survival.damage_safety,
-                    previous,
-                )
-        })
+    let survival = &mut state.survival;
+    let di_enabled = di_enabled && manual_scope && fresh;
+    let di_stick = if let Some(context) = survival.di_context.filter(|_| di_enabled) {
+        survival.di.get_or_insert_with(Default::default).sample_launch(
+            kirby_assist_core::shared::survival::auto_di::Settings { enabled: true, ..config.auto_di },
+            context,
+            survival.damage_trajectory,
+            f32::from(config.sequence_input_delay_frames),
+        )
     } else {
-        state.survival.sdi = None;
+        survival.di = None;
         None
     };
-    let damage_stick = di_stick.or(sdi_stick);
-    if !sdi_enabled || sdi_context.is_none() {
-        state.survival.sdi = None;
-    }
-    DamageStickSample {
-        di_stick,
-        sdi_stick,
-        damage_stick,
-    }
+
+    // A losing SDI proposal must not consume a flick as though it was delivered.
+    let tech_owns = survival.tech_output.press || survival.tech_output.owns_guard;
+    let sdi_allowed = sdi_enabled && manual_scope && fresh
+        && di_stick.is_none() && !tech_owns && mash_stick.is_none();
+    let sdi_stick = if let Some(context) = survival.sdi_context.filter(|_| sdi_allowed) {
+        survival.sdi.get_or_insert_with(SdiState::default).sample_exclusive_with_previous(
+            true,
+            context,
+            survival.damage_safety,
+            state.delivery.last_mapped_stick.unwrap_or(physical_stick),
+        )
+    } else {
+        survival.sdi = None;
+        None
+    };
+    DamageStickSample { di_stick, sdi_stick, damage_stick: di_stick.or(sdi_stick) }
 }
 
 /// Samples the Turbo t-bag and dash-pivot helpers from the physical input.
@@ -226,19 +173,8 @@ pub(super) fn sample_turbo_and_pivot(
     frame: &OverlayFrame,
     gate: &PollGate,
 ) -> (Option<[f32; 2]>, Option<[f32; 2]>) {
-    let OverlayFrame {
-        config,
-        physical,
-        physical_stick,
-        physical_right_stick,
-        ..
-    } = *frame;
-    let PollGate {
-        policy_buttons,
-        fresh,
-        manual_scope,
-        ..
-    } = *gate;
+    let OverlayFrame { config, physical, physical_stick, physical_right_stick, .. } = *frame;
+    let PollGate { policy_buttons, fresh, manual_scope, .. } = *gate;
     // Compose all native requests through ONE button history.
     // Independent overlays can disagree about a release when
     // tech, mash and ledge ownership switch on the same frame.
@@ -281,9 +217,7 @@ pub(super) fn sample_turbo_and_pivot(
             && manual_scope
             && turbo_stick.is_none()
             && physical.held & !kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS == 0
-            && physical_right_stick
-                .iter()
-                .all(|v| v.is_finite() && v.abs() <= 0.1)
+            && physical_right_stick.iter().all(|v| v.is_finite() && v.abs() <= 0.1)
     });
     if pivot_context.is_none() {
         state.combat.dash_pivot = None;
@@ -293,35 +227,16 @@ pub(super) fn sample_turbo_and_pivot(
             .combat
             .dash_pivot
             .get_or_insert_with(Default::default)
-            .sample(
-                tick,
-                context.status,
-                context.situation,
-                context.stopped,
-                physical_stick,
-            )
+            .sample(tick, context.status, context.situation, context.stopped, physical_stick)
             .stick
     });
     (turbo_stick, pivot_stick)
 }
 
 /// Samples every manual tool for this poll: turbo, dash pivot, ledge walk, posture and damage sticks.
-pub(super) fn sample_tools(
-    state: &mut State,
-    frame: &OverlayFrame,
-    gate: &PollGate,
-) -> ToolSamples {
-    let OverlayFrame {
-        config,
-        physical_stick,
-        ..
-    } = *frame;
-    let PollGate {
-        fresh,
-        manual_scope,
-        mash_stick,
-        ..
-    } = *gate;
+pub(super) fn sample_tools(state: &mut State, frame: &OverlayFrame, gate: &PollGate) -> ToolSamples {
+    let OverlayFrame { config, physical_stick, .. } = *frame;
+    let PollGate { fresh, manual_scope, mash_stick, .. } = *gate;
     if fresh && manual_scope {
         state.combat.spacing.steer(physical_stick[0]);
     }
@@ -339,20 +254,6 @@ pub(super) fn sample_tools(
     }
     let manual_context = state.combat.manual_context;
     let posture = sample_mapper_posture(state, frame, &movement_gate, manual_context);
-    let damage = sample_damage_sticks(
-        state,
-        config,
-        manual_scope,
-        fresh,
-        mash_stick,
-        physical_stick,
-    );
-    ToolSamples {
-        turbo_stick,
-        pivot_stick,
-        manual_walk_stick,
-        manual_context,
-        posture,
-        damage,
-    }
+    let damage = sample_damage_sticks(state, config, manual_scope, fresh, mash_stick, physical_stick);
+    ToolSamples { turbo_stick, pivot_stick, manual_walk_stick, manual_context, posture, damage }
 }

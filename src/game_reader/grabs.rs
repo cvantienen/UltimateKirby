@@ -42,11 +42,7 @@ fn collect(
         return Err(ReadError::InvalidLayout);
     }
     let suppressed = bytes::<1>(module, 0x36f, read)?;
-    let mut snapshot = Snapshot {
-        object,
-        count: count as usize,
-        slots: [None; CAPACITY],
-    };
+    let mut snapshot = Snapshot { object, count: count as usize, slots: [None; CAPACITY] };
     if count == 0 {
         if bytes::<8>(module, 0x10, read)? != count_bytes
             || pointer(accessor, 0x158, read)? != module
@@ -80,11 +76,7 @@ fn collect(
             let delta = [float(0xb0), float(0xb4), float(0xb8)];
             let end = std::array::from_fn(|i| start[i] + delta[i]);
             let radius = float(0xa0);
-            if !start
-                .iter()
-                .chain(end.iter())
-                .chain(std::iter::once(&radius))
-                .all(|v| v.is_finite())
+            if !start.iter().chain(end.iter()).chain(std::iter::once(&radius)).all(|v| v.is_finite())
                 || radius <= 0.
             {
                 return Err(ReadError::InvalidGeometry);
@@ -172,20 +164,11 @@ impl Snapshot {
             return NoContact;
         };
         let mut earliest: Option<f32> = None;
-        for grab in slots
-            .iter()
-            .flatten()
-            .filter(|g| g.active && g.situation_mask & 1 != 0)
-        {
+        for grab in slots.iter().flatten().filter(|g| g.active && g.situation_mask & 1 != 0) {
             let Some((start, end, radius)) = grab.geometry else {
                 continue;
             };
-            let hit = Hitbox {
-                start,
-                end,
-                radius,
-                velocity,
-            };
+            let hit = Hitbox { start, end, radius, velocity };
             if let Some(time) = body_contact(
                 hit,
                 body.origin,

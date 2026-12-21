@@ -349,9 +349,8 @@ pub(super) mod standalone_menu {
             track_menu_battle(&mut state, index, true, menu_ready_go);
             let battle_active = state.presentation.menu_battle_active;
             let local_fighter_current = local_route_current(&state, index);
-            let fighter_kind = local_fighter_current
-                .then_some(state.presentation.menu_fighter_kind)
-                .flatten();
+            let fighter_kind =
+                local_fighter_current.then_some(state.presentation.menu_fighter_kind).flatten();
             // This fallback cannot deliver a sequence. Never arm a press using
             // the previous observation when the current poll was not admitted.
             let input = settings_menu::MenuInput {

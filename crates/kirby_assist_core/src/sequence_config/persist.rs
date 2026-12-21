@@ -18,12 +18,7 @@ fn button_names(buttons: u32) -> Result<String, String> {
 
 /// Text of `buttons`/`stick` chords that hold for `frames`; zero frames means
 /// "until the player takes over", which needs at least one button.
-fn input_action(
-    buttons: u32,
-    stick: [f32; 2],
-    frames: u8,
-    relative: bool,
-) -> Result<String, String> {
+fn input_action(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Result<String, String> {
     let names = button_names(buttons)?;
     if frames > 0 {
         let name = if relative { "facing_input" } else { "input" };
@@ -82,9 +77,7 @@ pub fn action(a: Action) -> Result<String, String> {
         Action::Tap { buttons, stick, hold, gap, frames } => {
             let names = button_names(buttons)?;
             if buttons == 0 || hold == 0 || gap == 0 || frames == 0 {
-                return Err(
-                    "Repeated taps require a button and positive hold, gap and duration".into()
-                );
+                return Err("Repeated taps require a button and positive hold, gap and duration".into());
             }
             format!("tap:{names}:{}:{}:{hold}:{gap}:{frames}", stick[0], stick[1])
         }
@@ -130,10 +123,8 @@ pub fn update(
 ) -> Result<String, String> {
     validate_recipe(choice, &sequence)?;
     let catalog = Catalog::parse(source)?;
-    let existing = catalog
-        .entries()
-        .iter()
-        .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice);
+    let existing =
+        catalog.entries().iter().find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice);
     if existing.is_none() && !allow_new {
         return Err("This section was removed from sequences.txt; reload before saving".into());
     }
@@ -219,9 +210,7 @@ pub(super) fn verify_recipe(
     choice: &str,
     sequence: &Sequence,
 ) -> Result<(), String> {
-    let saved = parsed
-        .find(kind, slot, choice)
-        .ok_or("Saved recipe not found after validation")?;
+    let saved = parsed.find(kind, slot, choice).ok_or("Saved recipe not found after validation")?;
     if saved.mode != sequence.mode
         || saved.builtin != sequence.builtin
         || saved.ground_only != sequence.ground_only
@@ -279,12 +268,8 @@ pub(super) fn recipe_properties(
         properties.push(("mode", PropertyValue::Text(binding.mode.id().into())));
         properties.push(("activation", PropertyValue::Text(binding.activation.id().into())));
     } else {
-        let actions = sequence
-            .actions()
-            .iter()
-            .map(|a| action(*a))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
+        let actions =
+            sequence.actions().iter().map(|a| action(*a)).collect::<Result<Vec<_>, _>>()?.join(", ");
         if sequence.while_held {
             properties.push(("while_held", PropertyValue::Bool(true)));
         }
@@ -297,7 +282,7 @@ pub(super) fn recipe_properties(
         properties.push(("ground_only", PropertyValue::Bool(true)));
     }
     if sequence.reaction != crate::policies::reaction_rules::Rule::default() {
-        properties.push(("reaction", PropertyValue::Text(sequence.reaction.token().into())));
+        properties.push(("reaction", PropertyValue::Text(sequence.reaction.token())));
     }
     Ok(properties)
 }
@@ -330,12 +315,7 @@ pub(super) fn default_choices<'a>(
 
 /// Select exactly one startup default in this fighter/category. Other sections
 /// remain byte-for-byte unchanged. Call after update_named to allow new recipes.
-pub fn set_default(
-    source: &str,
-    kind: i32,
-    slot: PresetSlot,
-    choice: &str,
-) -> Result<String, String> {
+pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> Result<String, String> {
     let catalog = Catalog::parse(source)?;
     let row = default_choices(&catalog, kind, slot, choice)?;
     let fighter = &row[0].fighter;
@@ -356,9 +336,7 @@ pub fn set_default(
                     "default = false\n"
                 });
             }
-        } else if !(selected_row
-            && clean.split_once('=').is_some_and(|(k, _)| words_id(k) == "default"))
-        {
+        } else if !(selected_row && clean.split_once('=').is_some_and(|(k, _)| words_id(k) == "default")) {
             output.push_str(line);
         }
     }
@@ -376,10 +354,7 @@ fn matches_section(clean: &str, fighter: &str, slot: PresetSlot, choice: &str) -
         return false;
     }
     let parts = clean[1..clean.len() - 1].split('.').map(words_id).collect::<Vec<_>>();
-    parts.len() == 3
-        && parts[0] == fighter
-        && parse_slot(&parts[1]) == Some(slot)
-        && parts[2] == choice
+    parts.len() == 3 && parts[0] == fighter && parse_slot(&parts[1]) == Some(slot) && parts[2] == choice
 }
 /// Parses and validates replacement text without publishing runtime menus.
 ///
@@ -460,10 +435,8 @@ pub fn delete(
     allow_missing: bool,
 ) -> Result<String, String> {
     let catalog = Catalog::parse(source)?;
-    let Some(entry) = catalog
-        .entries()
-        .iter()
-        .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
+    let Some(entry) =
+        catalog.entries().iter().find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
     else {
         if allow_missing {
             validate_catalog(&catalog)?;
@@ -491,9 +464,6 @@ pub fn delete(
 #[path = "../../tests/unit/sequence_persist.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "../../tests/unit/sequence_unchanged_save.rs"]
-mod unchanged_save_tests;
 
 /// Replace only one fighter's policy section, preserving recipes verbatim.
 pub fn update_tuning(
@@ -529,8 +499,7 @@ pub fn update_tuning(
     result.push_str(&format!("\n[{name}.settings]\n"));
     for (i, key) in KEYS.iter().enumerate() {
         if let Some(value) = tuning.saved_value(i)? {
-            let text =
-                if Tuning::is_bool(i) { (value == 1.0).to_string() } else { value.to_string() };
+            let text = if Tuning::is_bool(i) { (value == 1.0).to_string() } else { value.to_string() };
             result.push_str(&format!("# {}\n{key} = {text}\n", HINTS[i]));
         }
     }

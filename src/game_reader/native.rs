@@ -28,12 +28,7 @@ pub unsafe fn ray_check(
     ray_displacement: *const Vector2,
     check_passable_ground: bool,
 ) -> u64 {
-    native_ray_check(
-        module_accessor,
-        ray_origin,
-        ray_displacement,
-        check_passable_ground,
-    )
+    native_ray_check(module_accessor, ray_origin, ray_displacement, check_passable_ground)
 }
 // We treat game-owned objects as opaque pointers. Rust must not allocate/free
 // them or assume they remain valid across loading, respawn, or match changes.
@@ -59,11 +54,7 @@ pub const ALL_KINETIC_ENERGY_RESERVES: i32 = -1;
 /// `object` must be a live, non-null game object with the pinned ABI layout.
 #[inline]
 pub unsafe fn battle_object_id(object: *mut Object) -> u32 {
-    object
-        .cast::<u8>()
-        .add(BATTLE_OBJECT_ID_OFFSET_BYTES)
-        .cast::<u32>()
-        .read()
+    object.cast::<u8>().add(BATTLE_OBJECT_ID_OFFSET_BYTES).cast::<u32>().read()
 }
 
 // Verified in the pinned lua_const.rs; HIT is 0x2 (0x1 is not a hit mask).
@@ -173,11 +164,7 @@ pub fn attack_capabilities(_data: &AttackGeometry) -> Option<(bool, bool)> {
 /// attack record. No native call may occur between obtaining it and this copy.
 pub unsafe fn copy_attack_geometry_prefix(data: *const AttackGeometry) -> AttackGeometry {
     let mut copied: AttackGeometry = std::mem::zeroed();
-    std::ptr::copy_nonoverlapping(
-        data.cast::<u8>(),
-        (&mut copied as *mut AttackGeometry).cast::<u8>(),
-        0x54,
-    );
+    std::ptr::copy_nonoverlapping(data.cast::<u8>(), (&mut copied as *mut AttackGeometry).cast::<u8>(), 0x54);
     copied
 }
 
@@ -451,18 +438,13 @@ extern "C" {
     pub fn cliff_position(module_accessor: *mut Object) -> Vector3;
     #[link_name = "\u{1}_ZN3app8lua_bind50FighterMotionModuleImpl__get_hit_normal_frame_implEPNS_26BattleObjectModuleAccessorEN3phx6Hash40Eb"]
     /// Reads native normal-hit timing for a specified motion.
-    pub fn normal_hit_frame(module_accessor: *mut Object, motion_hash: u64, alternate: bool)
-        -> f32;
+    pub fn normal_hit_frame(module_accessor: *mut Object, motion_hash: u64, alternate: bool) -> f32;
     #[link_name = "\u{1}_ZN3app8lua_bind46FighterMotionModuleImpl__get_cancel_frame_implEPNS_26BattleObjectModuleAccessorEN3phx6Hash40Eb"]
     /// Reads the native cancel-frame value for a specified motion.
     pub fn cancel_frame(module_accessor: *mut Object, motion_hash: u64, alternate: bool) -> f32;
     #[link_name = "\u{1}_ZN3app8lua_bind32WorkModule__get_param_float_implEPNS_26BattleObjectModuleAccessorEmm"]
     /// Reads a native floating-point parameter by table and key.
-    pub fn param_float(
-        module_accessor: *mut Object,
-        parameter_table_hash: u64,
-        parameter_hash: u64,
-    ) -> f32;
+    pub fn param_float(module_accessor: *mut Object, parameter_table_hash: u64, parameter_hash: u64) -> f32;
     // WorkModule keys and transition-term IDs are version-specific constants
     // supplied by callers. They are not config values or offsets to invent.
     // Motion/position queries feed prediction; the mod never writes velocity.

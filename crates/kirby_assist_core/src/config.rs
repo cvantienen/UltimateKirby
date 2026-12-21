@@ -18,6 +18,8 @@ pub mod button_bindings {
     //! must stay aligned when adding a helper. Do not rename saved tokens to
     //! improve display wording, or expose a mode by changing this enum alone.
     //! See `docs/CONTROLS.md` and `docs/SETTINGS_REFERENCE.md` for user workflows.
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+
     named_enum! {
         pub enum Mode {
             LedgeTrap => "ledge_trap",
@@ -61,34 +63,18 @@ pub mod button_bindings {
     named_enum! {
         /// Input helpers assignable without a recipe tape.
         pub enum Builtin {
-            Normal => "normal",
-            LedgeAssist => "ledge_assist",
-            TurboTeabag => "turbo_teabag",
-            LedgeTrump => "ledge_trump",
-            Counter => "counter_hold",
-            CounterToggle => "counter_toggle",
-            LModeSwap => "l_mode_swap",
+            Normal => "normal" => "Default",
+            LedgeAssist => "ledge_assist" => "Built-in: Ledge assist / walk",
+            TurboTeabag => "turbo_teabag" => "Built-in: Turbo t-bag",
+            LedgeTrump => "ledge_trump" => "Built-in: Ledge trump",
+            Counter => "counter_hold" => "Built-in: Auto-counter (hold)",
+            CounterToggle => "counter_toggle" => "Built-in: Counter (toggle)",
+            LModeSwap => "l_mode_swap" => "Built-in: L mode swap (ledge / spacing)",
         }
     }
     impl Builtin {
         /// Selectable native helpers; other saved helpers remain loadable only.
-        pub const MENU: [Self; 4] = [
-            Self::Normal,
-            Self::LedgeTrump,
-            Self::LModeSwap,
-            Self::Counter,
-        ];
-        pub fn label(self) -> &'static str {
-            match self {
-                Self::Normal => "Default",
-                Self::LedgeAssist => "Built-in: Ledge assist / walk",
-                Self::TurboTeabag => "Built-in: Turbo t-bag",
-                Self::LedgeTrump => "Built-in: Ledge trump",
-                Self::Counter => "Built-in: Auto-counter (hold)",
-                Self::CounterToggle => "Built-in: Counter (toggle)",
-                Self::LModeSwap => "Built-in: L mode swap (ledge / spacing)",
-            }
-        }
+        pub const MENU: [Self; 4] = [Self::Normal, Self::LedgeTrump, Self::LModeSwap, Self::Counter];
         pub fn choice_id(self) -> &'static str {
             match self {
                 Self::Normal => "__normal_button",
@@ -102,15 +88,14 @@ pub mod button_bindings {
         }
         pub fn parse(value: &str) -> Option<Self> { Self::from_token(value) }
 
-        pub fn default_for(slot: crate::fighters::fighter_profiles::presets::PresetSlot) -> Self {
+        pub fn default_for(slot: PresetSlot) -> Self {
             match slot {
-                crate::fighters::fighter_profiles::presets::PresetSlot::R3 => Self::LModeSwap,
+                PresetSlot::R3 => Self::LModeSwap,
                 _ => Self::Normal,
             }
         }
         /// Returns the selected menu index for a visible button built-in.
         pub fn visible_template_offset(self) -> Option<usize> {
-            use crate::fighters::fighter_profiles::presets::PresetSlot;
             let position = Self::MENU.iter().position(|&entry| entry == self)?;
             Some(if position == 0 { 0 } else { PresetSlot::B_REVERSE_OFFSET + position })
         }
