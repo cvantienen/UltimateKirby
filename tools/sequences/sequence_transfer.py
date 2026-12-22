@@ -9,7 +9,7 @@ import ftplib
 import io
 import re
 import secrets
-from sequence_sources import MAX_BYTES, ID, write_generated
+from sequence_sources import MAX_BYTES, ID, RESERVED_FIGHTER_IDS, write_generated
 from sequence_validation import validate_document
 from lan_network import TARGETS
 from workbench_history import digest

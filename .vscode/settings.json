@@ -1,5 +1,264 @@
 {
-    "workbench.colorCustomizations": {},
-    "editor.tokenColorCustomizations": {},
-    "python.terminal.useEnvFile": true
+    // ── Files and search ─────────────────────────────────────────────
+    // Keep generated exports out of Explorer and exclude my-folder
+    // from searches and file watching.
+    "files.exclude": {
+        "exports": true
+    },
+    "search.exclude": {
+        "**/my-folder": true
+    },
+    "files.watcherExclude": {
+        "**/my-folder/**": true
+    },
+
+    // ── Window and overall layout ────────────────────────────────────
+    // Slightly smaller UI with fewer title-bar controls.
+    "window.zoomLevel": -0.5,
+    "window.commandCenter": false,
+    "workbench.layoutControl.enabled": false,
+    "workbench.statusBar.visible": true,
+    "workbench.secondarySideBar.defaultVisibility": "hidden",
+    "workbench.activityBar.location": "top",
+    "window.title": "🎵 Spotify Download — ${activeEditorShort}",
+
+    // ── Editor tabs ──────────────────────────────────────────────────
+    // One compact row; tabs shrink as more files are opened.
+    "workbench.editor.showTabs": "multiple",
+    "window.density.editorTabHeight": "compact",
+    "workbench.editor.tabSizing": "shrink",
+    "workbench.editor.pinnedTabSizing": "compact",
+    "workbench.editor.wrapTabs": false,
+    "workbench.editor.showIcons": true,
+    "workbench.editor.tabActionCloseVisibility": true,
+    "workbench.editor.tabActionUnpinVisibility": true,
+
+    // ── Editor typography and navigation ─────────────────────────────
+    // Dense, terminal-inspired text while retaining folding and numbers.
+    "editor.fontFamily": "AnonymicePro Nerd Font Mono",
+    "editor.fontSize": 12,
+    "editor.lineHeight": 18,
+    "editor.minimap.enabled": false,
+    "editor.folding": true,
+    "editor.lineNumbers": "on",
+
+    // Hides the usual breakpoint gutter; enable it when debugging.
+    "editor.glyphMargin": false,
+
+    // ── Breadcrumbs ──────────────────────────────────────────────────
+    // Show only the current filename rather than a long symbol trail.
+    "breadcrumbs.enabled": true,
+    "breadcrumbs.fontSize": 11,
+    "breadcrumbs.symbolPath": "off",
+    "breadcrumbs.filePath": "last",
+
+    // ── Explorer and tree views ──────────────────────────────────────
+    // Compact folder chains and modest indentation.
+    "explorer.compactFolders": true,
+    "workbench.tree.indent": 15,
+
+    // ── APC: typography and component sizes ──────────────────────────
+    // APC patches VS Code internals; these may need re-enabling
+    // after updates. Its header settings control editor tab headers,
+    // not the native macOS title bar.
+    "apc.font.family": "-apple-system, BlinkMacSystemFont, sans-serif",
+
+    "apc.header": {
+        "fontSize": 12,
+        "height": 28,
+        "default": 28,
+        "compact": 26
+    },
+
+    "apc.sidebar.titlebar": {
+        "fontSize": 11,
+        "height": 28
+    },
+
+    "apc.listRow": {
+        "fontSize": 12,
+        "height": 20
+    },
+
+    // APC documents sizing for the default/left and bottom activity
+    // bar; these dimensions may not affect your top activity bar.
+    "apc.activityBar": {
+        "size": 40,
+        "itemSize": 36,
+        "itemMargin": 2
+    },
+
+    "apc.statusBar": {
+        "fontSize": 11,
+        "height": 20
+    },
+
+    // ── APC: compact modern styling ──────────────────────────────────
+    // Smaller labels, tighter tab padding, and subtly rounded buttons.
+    // CSS selectors can change between VS Code releases.
+    "apc.stylesheet": {
+        ".monaco-workbench": {
+            "font-size": "12px !important"
+        },
+        ".monaco-workbench .part.editor .tabs-container .tab .tab-label": {
+            "font-size": "12px !important"
+        },
+        ".monaco-workbench .part.editor .tabs-container .tab": {
+            "padding-left": "8px !important",
+            "padding-right": "4px !important"
+        },
+        ".monaco-workbench .monaco-button": {
+            "font-size": "12px !important",
+            "padding": "3px 8px !important",
+            "border-radius": "4px !important"
+        },
+        ".monaco-workbench .monaco-toolbar .action-item": {
+            "margin-left": "1px !important",
+            "margin-right": "1px !important"
+        },
+        ".monaco-workbench .monaco-toolbar .action-label.codicon": {
+            "font-size": "14px !important"
+        },
+        ".monaco-workbench .monaco-menu .monaco-action-bar .action-label": {
+            "font-size": "12px !important"
+        }
+    },
+
+    // ── Python environment ───────────────────────────────────────────
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+
+    // ── Code Runner ──────────────────────────────────────────────────
+    // Run complete Python files through uv from the workspace root.
+    "code-runner.runInTerminal": true,
+    "code-runner.ignoreSelection": true,
+    "code-runner.fileDirectoryAsCwd": false,
+    "code-runner.cwd": "${workspaceFolder}",
+    "code-runner.executorMap": {
+        "python": "uv run --locked python -u"
+    },
+
+    // ── AI features ──────────────────────────────────────────────────
+    "chat.useAgentSkills": false,
+
+
+    // ════════════════════════════════════════════════════════════════
+    // OPTIONAL: compact, Neovim-inspired, modern refinements
+    // Nothing below is active. Try a few at a time.
+    // Replace existing values above when an option repeats a setting.
+    // ════════════════════════════════════════════════════════════════
+
+    // ── Explorer: quieter and narrower ───────────────────────────────
+    // Hide the duplicate Open Editors list; editor tabs remain.
+    // "explorer.openEditors.visible": 0,
+
+    // Reduce nested-folder indentation.
+    // "workbench.tree.indent": 12,
+
+    // Show tree guides only while hovering.
+    // "workbench.tree.renderIndentGuides": "onHover",
+
+
+    // ── Editor: terminal-inspired navigation ─────────────────────────
+    // Relative numbers work well with Vim-style movement.
+    // "editor.lineNumbers": "relative",
+
+    // Reveal folding controls only when needed.
+    // "editor.showFoldingControls": "mouseover",
+
+    // Highlight only the current line number instead of the full row.
+    // "editor.renderLineHighlight": "gutter",
+
+    // Draw whitespace only within selected text.
+    // "editor.renderWhitespace": "selection",
+
+    // Keep bracket guides useful without displaying every pair.
+    // "editor.guides.bracketPairs": "active",
+
+    // Slightly tighter code spacing without reducing the font size.
+    // "editor.lineHeight": 17,
+
+    // Restore gutter breakpoint controls if you use the debugger.
+    // "editor.glyphMargin": true,
+
+
+    // ── Tabs and breadcrumbs: less visual noise ──────────────────────
+    // Reclaim the breadcrumb row; use ⇧⌘O for symbol navigation.
+    // "breadcrumbs.enabled": false,
+
+    // Remove file icons from tabs for a more text-first appearance.
+    // "workbench.editor.showIcons": false,
+
+    // Hide tab close buttons; close the active editor with ⌘W.
+    // "workbench.editor.tabActionCloseVisibility": false,
+
+
+    // ── Terminal: compact but readable ───────────────────────────────
+    // Hide the terminal list when only one terminal exists.
+    // "terminal.integrated.tabs.hideCondition": "singleTerminal",
+
+    // Keep the active terminal accessible in the panel toolbar.
+    // "terminal.integrated.tabs.showActiveTerminal": "singleTerminal",
+
+    // Match the editor's terminal-inspired typography.
+    // "terminal.integrated.fontFamily": "AnonymicePro Nerd Font Mono",
+    // "terminal.integrated.fontSize": 12,
+    // "terminal.integrated.lineHeight": 1,
+
+    // Start terminal cursor blinking only if you prefer that look.
+    // "terminal.integrated.cursorBlinking": false,
+    // "terminal.integrated.cursorStyle": "block",
+
+
+    // ── Scrollbars: slim without becoming hard to grab ────────────────
+    // "editor.scrollbar.verticalScrollbarSize": 10,
+    // "editor.scrollbar.horizontalScrollbarSize": 10,
+
+    // Remove the scrollbar overview markers for a cleaner edge.
+    // Problems and diagnostics remain available elsewhere.
+    // "editor.overviewRulerLanes": 0,
+
+
+    // ── Sticky headers: reclaim vertical space ────────────────────────
+    // Disable persistent scope headers above code and folder trees.
+    // "editor.stickyScroll.enabled": false,
+    // "workbench.tree.enableStickyScroll": false,
+
+    // Alternatively, keep editor context limited to one sticky line.
+    // "editor.stickyScroll.maxLineCount": 1,
+
+
+    // ── APC: smaller headers and status bar ──────────────────────────
+    // Replace the corresponding APC objects above to try these sizes.
+    // Avoid shrinking further if icons or labels become clipped.
+
+    // "apc.header": {
+    //     "fontSize": 11,
+    //     "height": 24,
+    //     "default": 24,
+    //     "compact": 24
+    // },
+
+    // "apc.sidebar.titlebar": {
+    //     "fontSize": 11,
+    //     "height": 24
+    // },
+
+    // "apc.statusBar": {
+    //     "fontSize": 10,
+    //     "height": 18
+    // },
+
+
+    // ── Focus mode: more code space on demand ────────────────────────
+    // Toggle Zen Mode from the Command Palette.
+    // Keep line numbers and status information; avoid fullscreen
+    // and a narrow, centered editor.
+    // "zenMode.fullScreen": false,
+    // "zenMode.centerLayout": false,
+    // "zenMode.hideLineNumbers": false,
+    // "zenMode.hideStatusBar": false,
+
+    // Keep multiple file tabs available while in Zen Mode.
+    // "zenMode.showTabs": "multiple"
 }

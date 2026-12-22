@@ -502,12 +502,7 @@ impl Reflector {
         {
             return self.abort_polled();
         }
-        ControllerOutput {
-            requested: MAPPER_B,
-            owned: SEQUENCE_BUTTONS,
-            stick: Some([0., -1.]),
-            ..Default::default()
-        }
+        super::down_special_output()
     }
     /// Start on an observed incoming shot even if the estimated contact is
     /// sooner than startup; delaying cannot improve a late defense.

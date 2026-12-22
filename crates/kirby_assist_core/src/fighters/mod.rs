@@ -51,6 +51,15 @@ impl<P> FighterRuntime<P> {
     }
 }
 
+fn down_special_output() -> ControllerOutput {
+    ControllerOutput {
+        requested: crate::shared::native_input::MAPPER_B,
+        owned: crate::policies::ledge_trap::SEQUENCE_BUTTONS,
+        stick: Some([0., -1.]),
+        ..Default::default()
+    }
+}
+
 /// Native facing is ±1; anything else is an unreadable observation.
 pub(crate) fn valid_facing(facing: f32) -> bool {
     facing.is_finite() && facing.abs() >= 0.5

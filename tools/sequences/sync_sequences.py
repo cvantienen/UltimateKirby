@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tool_paths
 import argparse
 import re
-from sequence_sources import ROOT, SOURCE
+from sequence_sources import RESERVED_FIGHTER_IDS, ROOT, SOURCE
 from lan_network import load_routes, saved_route
 ACTIVE = '/ultimate/kirby_assist'
 BACKUP_ROOT = ROOT.parent / (ROOT.name + '-workbench-state') / 'sequence-backups'
@@ -15,7 +15,7 @@ BACKUP_ROOT = ROOT.parent / (ROOT.name + '-workbench-state') / 'sequence-backups
 
 def fighter_id(value):
     result = re.sub(r'[\s-]+', '_', value.strip().lower())
-    if not re.fullmatch(r'[a-z][a-z0-9_]*', result) or result in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+    if not re.fullmatch(r'[a-z][a-z0-9_]*', result) or result in RESERVED_FIGHTER_IDS:
         raise ValueError('Use an exact fighter ID')
     return result
 

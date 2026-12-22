@@ -504,12 +504,7 @@ impl Counter {
             self.cancel();
             return ControllerOutput::default();
         }
-        ControllerOutput {
-            requested: MAPPER_B,
-            owned: SEQUENCE_BUTTONS,
-            stick: Some([0.0, -1.0]),
-            ..Default::default()
-        }
+        super::down_special_output()
     }
 }
 impl Default for Counter {

@@ -12,8 +12,6 @@ def isolate_repository_sequence_sources(tmp_path, monkeypatch):
     (sequences.parent / "fighters").mkdir()
     monkeypatch.setattr(sources, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "SOURCE", sequences)
-    monkeypatch.setattr(workbench.sources, "ROOT", tmp_path)
-    monkeypatch.setattr(workbench.sources, "SOURCE", sequences)
     monkeypatch.setattr(workbench, "ROOT", tmp_path)
     monkeypatch.setattr(workbench, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(workbench, "DEFAULT_FILE", sequences)

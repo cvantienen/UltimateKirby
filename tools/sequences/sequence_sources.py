@@ -14,6 +14,7 @@ import tomllib
 ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).expanduser().resolve()
 SOURCE = ROOT / 'deployment/ultimate/kirby_assist/configs.toml'
 MAX_BYTES = 512 * 1024
+RESERVED_FIGHTER_IDS = ('universal', 'settings', 'menu', 'template', 'config', 'configs')
 ID = re.compile(r'[a-z][a-z0-9_]*\Z')
 NUMBER = re.compile(r'[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 
@@ -22,7 +23,7 @@ def validate_toml(data: bytes, owner: str | None = None) -> dict:
     if not data.strip() or len(data) > MAX_BYTES:
         raise ValueError('TOML file must be nonempty and at most 512 KiB')
     parsed = tomllib.loads(data.decode('utf-8'))
-    if owner in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+    if owner in RESERVED_FIGHTER_IDS:
         raise ValueError('Invalid fighter owner')
     allowed = {'settings', 'menu', 'template'} if owner is None else {owner}
     if not parsed or not set(parsed) <= allowed or any(not isinstance(value, dict) for value in parsed.values()):
@@ -131,7 +132,7 @@ def config_files(source: Path) -> dict[str, bytes]:
             continue
         name = path.relative_to(source.parent).as_posix()
         owner = None if name == 'configs.toml' else path.stem
-        if owner is not None and (not ID.fullmatch(owner) or owner in ('universal', 'settings', 'menu', 'template', 'config', 'configs')):
+        if owner is not None and (not ID.fullmatch(owner) or owner in RESERVED_FIGHTER_IDS):
             raise ValueError('Invalid fighter filename')
         data = path.read_bytes()
         validate_toml(data, owner)

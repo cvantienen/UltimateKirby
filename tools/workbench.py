@@ -31,7 +31,6 @@ import upload_switch
 import workbench_history
 from lan_network import TARGETS, lan_endpoint, saved_route, validate_distinct_hosts
 from workbench_history import History, ROOT, STATE, command
-import sequence_sources
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
@@ -323,7 +322,7 @@ class Workbench:
                 argv.append('--no-backup')
             if config_parts:
                 argv += ['--config-direction', 'repo-to-switch', '--confirm-config', '--smash-closed',
-                         '--repo-config', str(sequence_sources.SOURCE.parent)]
+                         '--repo-config', str(sources.SOURCE.parent)]
                 for part in config_parts:
                     argv += ['--config-part', part]
             details = {'version': release, 'build': label, 'target': name, 'host': host, 'command': argv}
@@ -455,10 +454,8 @@ def main():
         os.environ["KIRBY_ASSIST_STATE_DIR"] = str(state_dir)
         workbench_history.STATE = state_dir
         workbench_history.TOOLS_DIR = TOOLS_DIR
-        sequence_sources.ROOT = project
-        sequence_sources.SOURCE = project / "deployment/ultimate/kirby_assist/configs.toml"
         sources.ROOT = project
-        sources.SOURCE = sequence_sources.SOURCE
+        sources.SOURCE = DEFAULT_FILE
         upload_switch.PROJECT_ROOT = project
         upload_switch.DEFAULT_RELEASE_ROOT = project.parent
         import sequence_validation
