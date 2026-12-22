@@ -165,7 +165,9 @@ pub unsafe fn copied_attack_geometry(
         None
     };
     #[cfg(not(test))]
-    let properties = if copied.as_ref().is_some_and(native::AttackGeometry::valid_masks) {
+    let properties = if copied.as_ref().is_some_and(|geometry|
+        geometry.valid_masks() || recording && geometry.recording_mask_variant())
+    {
         super::attack_properties::copy(pointer)
     } else {
         None
@@ -173,7 +175,7 @@ pub unsafe fn copied_attack_geometry(
     let valid = lease.still_admitted(object, id);
     #[cfg(not(test))]
     let copied = copied.map(|mut geometry| {
-        if let Some(data) = properties.as_ref() {
+        if let Some(data) = properties.as_ref().filter(|_| geometry.valid_masks()) {
             super::attack_properties::apply(&mut geometry, data);
         }
         geometry

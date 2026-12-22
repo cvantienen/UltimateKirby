@@ -171,7 +171,7 @@ fn unreadable_status_does_not_rearm_a_claimed_getup() {
 }
 
 #[test]
-fn observed_hang_preserves_nonhanging_previous_option_catchup() {
+fn observed_hang_does_not_replay_a_finished_option() {
     let mut visits = LedgeVisits::default();
     let mut trap = LedgeTrap::default();
     trap.sample_with_visits(
@@ -183,7 +183,7 @@ fn observed_hang_preserves_nonhanging_previous_option_catchup() {
     };
     assert_eq!(
         trap.sample_with_visits(&mut visits, settings(), 1, ctx(1.0), Some(standing)).requested,
-        MAPPER_A
+        0
     );
 }
 
@@ -208,7 +208,7 @@ fn reliability_preempted_start_delay_is_one_attempt_per_visit() {
 }
 
 #[test]
-fn first_seen_previous_getup_catches_up_without_observed_hang() {
+fn first_seen_previous_getup_does_not_start_a_late_response() {
     let mut v = LedgeVisits::default();
     let mut t = LedgeTrap::default();
     let standing = Opponent {
@@ -218,9 +218,9 @@ fn first_seen_previous_getup_catches_up_without_observed_hang() {
     assert_eq!(
         t.sample_with_visits(&mut v, settings(), 0, ctx(0.0), Some(standing))
             .requested,
-        MAPPER_A
+        0
     );
-    assert!(t.file_timeline.is_some());
+    assert!(t.file_timeline.is_none());
 }
 #[test]
 fn ledge_attack_seen_without_its_hang_is_still_a_response_visit() {
@@ -240,44 +240,13 @@ fn ledge_attack_seen_without_its_hang_is_still_a_response_visit() {
     );
     // The same attack continuing, or following its own hang, is one visit.
     let epoch = v.visit_epoch();
-    assert!(!v.observe(attack, [0.0; 2]).new_visit);
+    assert!(!v.observe(attack).new_visit);
     assert_eq!(v.visit_epoch(), epoch);
     let mut seen_hang = LedgeVisits::default();
-    seen_hang.observe(enemy(CLIFF_WAIT, false), [0.0; 2]);
+    seen_hang.observe(enemy(CLIFF_WAIT, false));
     let epoch = seen_hang.visit_epoch();
-    assert!(!seen_hang.observe(attack, [0.0; 2]).new_visit);
+    assert!(!seen_hang.observe(attack).new_visit);
     assert_eq!(seen_hang.visit_epoch(), epoch);
-}
-#[test]
-fn walking_anchor_only_comes_from_a_real_observed_hang_and_survives_input_release() {
-    let mut v = LedgeVisits::default();
-    v.set_owner(1, 6);
-    let stand = Opponent {
-        cliff_position: Some([99.0, 20.0]),
-        ..enemy(0, true)
-    };
-    v.observe(stand, [0.0; 2]);
-    assert!(v.walking_ledge().is_none());
-    let hang = Opponent {
-        cliff_position: Some([0.0; 2]),
-        ..enemy(CLIFF_WAIT, false)
-    };
-    v.observe(hang, [10.0, 0.0]);
-    assert_eq!(
-        v.walking_ledge(),
-        Some(LedgeSpot {
-            edge: [0.0; 2],
-            inward: 1.0
-        })
-    );
-    v.observe(hang, [-2.0, 0.0]); // Never flip the ledge's inward direction at the boundary.
-    assert_eq!(v.walking_ledge().unwrap().inward, 1.0);
-    v.observe(enemy(0, true), [10.0, 0.0]);
-    assert_eq!(v.walking_ledge().unwrap().edge, [0.0; 2]);
-    v.set_owner(1, 6);
-    assert!(v.walking_ledge().is_some());
-    v.set_owner(4, 5);
-    assert!(v.walking_ledge().is_none());
 }
 #[test]
 fn opponent_regrab_does_not_restart_committed_side_special_sequence() {
@@ -378,17 +347,17 @@ fn first_seen_roll_uses_follow_range_and_finishes_once_after_option_changes() {
 
 
     settings.sequence_overrides[PresetSlot::Roll as usize] = Some(catalog.entries()[0].sequence);
-    let rolled = Opponent { previous_status: CLIFF_ESCAPE, position: [20., 0.],
-        ..enemy(0, true) };
+    let rolled = Opponent { previous_status: CLIFF_WAIT, position: [20., 0.],
+        ..enemy(CLIFF_ESCAPE, true) };
     let mut visits = LedgeVisits::default();
     let mut trap = LedgeTrap::default();
     assert_eq!(trap.sample_with_visits(&mut visits, settings, 0, ctx(0.), Some(rolled)).requested, MAPPER_A);
-    let changed = Opponent { position: [100., 0.], previous_status: 0, ..rolled };
+    let changed = Opponent { position: [100., 0.], status: 0, previous_status: CLIFF_ESCAPE, ..rolled };
     assert_eq!(trap.sample_with_visits(&mut visits, settings, 1, ctx(1.), Some(changed)).requested, MAPPER_A);
     assert_eq!(trap.sample_with_visits(&mut visits, settings, 2, ctx(2.), Some(changed)).requested, MAPPER_B);
     trap.sample_with_visits(&mut visits, settings, 3, ctx(3.), Some(changed));
     assert!(trap.complete);
-    assert_eq!(trap.sample_with_visits(&mut visits, settings, 4, ctx(4.), Some(rolled)).owned, 0);
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 4, ctx(4.), Some(changed)).owned, 0);
 }
 
 #[test]
@@ -418,9 +387,37 @@ fn claimed_options_survive_a_full_roster_rotation() {
     let mut visits = LedgeVisits::default();
     for id in 1..FIGHTER_CAPACITY as u32 {
         let option = Opponent { id, ..enemy(CLIFF_CLIMB, true) };
-        assert!(visits.observe(option, [0.; 2]).allowed);
+        assert!(visits.observe(option).allowed);
         visits.claim(id);
     }
     let first = Opponent { id: 1, ..enemy(CLIFF_CLIMB, true) };
-    assert!(!visits.observe(first, [0.; 2]).allowed);
+    assert!(!visits.observe(first).allowed);
+}
+
+#[test]
+fn idle_hang_never_locks_a_target_or_owns_movement_and_disabled_drop_stays_idle() {
+    let mut visits = LedgeVisits::default();
+    let mut trap = LedgeTrap::default();
+    let mut config = settings();
+    config.drop_defense = false;
+    config.sequence_overrides[PresetSlot::Drop as usize] = config.sequence_overrides[PresetSlot::Neutral as usize];
+    let hang = enemy(CLIFF_WAIT, false);
+    let drop = Opponent {
+        status: crate::fighters::native_states::status::FALL,
+        previous_status: CLIFF_WAIT,
+        situation: crate::fighters::native_states::situation::AIR,
+        ..hang
+    };
+    for (tick, target) in [hang, drop].into_iter().enumerate() {
+        let context = ctx(tick as f32);
+        assert!(!visits.pending_response(config, context, target));
+        let report = trap.sample_with_visits(&mut visits, config, tick as i64, context, Some(target));
+        assert_eq!(report.owned, 0);
+        assert!(report.stick.is_none());
+        assert_eq!(trap.observation_target(), None);
+    }
+    let other = Opponent { id: hang.id + 1, ..enemy(CLIFF_CLIMB, true) };
+    let report = trap.sample_with_visits(&mut visits, config, 2, ctx(2.), Some(other));
+    assert_eq!(report.requested, MAPPER_A);
+    assert_eq!(trap.observation_target(), Some(other.id));
 }

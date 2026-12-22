@@ -250,7 +250,6 @@ pub(super) fn evaluate(
     if let Some(guard) = state.survival.guard_hold.as_mut() {
         guard.begin_update();
     }
-    state.survival.oos.begin_guard_update();
     // Expire interrupted grabs before admitting any new policy. The mapper
     // must see the same reservation that the policy sampler saw.
     let mut context = snapshot.own.gameplay_context();
@@ -329,8 +328,7 @@ pub(super) fn evaluate(
         state.delivery.action_owner.release(Owner::Trip);
     }
     if let Some(context) = snapshot.facts.ledge.guard_context {
-        let ledge_active = state.combat.ledge_active;
-        sample_defensive_guard(state, snapshot, &context, ledge_active);
+        sample_defensive_guard(state, snapshot, &context);
     } else {
         state.delivery.action_owner.set_guard_threat(false);
         state.survival.clear_guard();
@@ -425,13 +423,6 @@ pub(super) fn publish_damage_contexts(state: &mut State, snapshot: &BattleSnapsh
 pub(super) fn publish_manual_context(state: &mut State, snapshot: &BattleSnapshot) {
     let stopped = snapshot.own.native.stopped;
     let TechObservation { clatter, assessment, .. } = snapshot.tech_obs;
-    // Cap grounded physical inputs during recovery too, preventing a held
-    // full stick from buffering a dash as the attack finishes. Damage/air
-    // movement and higher-priority mash/tech keep their physical inputs.
-    state.combat.ledge_walk_ready = !clatter
-        && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && (0..=kirby_assist_core::fighters::native_states::THROW).contains(&assessment.status);
-
     state.combat.manual_context = Some(snapshot.facts.manual_context);
     state.combat.posture_target = snapshot.facts.posture.target;
     state.combat.posture_floor_safe = snapshot.facts.posture.floor_safe;
@@ -445,10 +436,6 @@ pub(super) fn sample_ledge(state: &mut State, snapshot: &BattleSnapshot, tick: i
         reset_ledge_outputs(state);
         return;
     };
-    state.combat.ledge_walk_motion = state
-        .combat
-        .ledge_walk_ready
-        .then_some((context.position, context.velocity));
     let previewing = state
         .presentation
         .settings_menu
@@ -465,7 +452,6 @@ pub(super) fn reset_ledge_outputs(state: &mut State) {
     if !state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending) {
         state.delivery.action_owner.release(Owner::Ledge);
     }
-    state.combat.ledge_walk_motion = None;
     state.combat.ledge.clear_output();
     state.combat.trump_output = ControllerOutput::default();
     state.combat.trump = None; // Clear released Down history without native reads.
@@ -587,7 +573,6 @@ pub(super) fn sample_defensive_guard(
     state: &mut State,
     snapshot: &BattleSnapshot,
     context: &GameplayContext,
-    held: bool,
 ) {
     let stopped = snapshot.own.native.stopped;
     let clatter = snapshot.tech_obs.clatter;
@@ -602,7 +587,7 @@ pub(super) fn sample_defensive_guard(
             .presentation
             .settings_menu
             .as_ref()
-            .is_some_and(|m| m.auto_shield_active(held, snapshot.config.autopilot_shield))
+            .is_some_and(|m| m.auto_shield_active())
         && passive_plan
         && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && !clatter

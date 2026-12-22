@@ -1379,10 +1379,10 @@ fn effective_input_selectors_must_be_decodable_before_attachment() {
 }
 
 #[test]
-fn old_recording_intervals_are_readable_but_cannot_disable_details() {
+fn old_recording_intervals_are_rejected() {
     use kirby_assist_core::live_input::LiveConfig;
     for key in ["battle_log_detail_stride", "diagnostic_collision_stride"] {
         assert!(!LiveConfig::KEYS.contains(&key));
-        assert!(LiveConfig::parse(&format!("{key} = 60")).is_ok());
+        assert!(LiveConfig::parse(&format!("{key} = 60")).is_err());
     }
 }

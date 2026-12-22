@@ -41,6 +41,8 @@ struct Actor {
     remaining_stop: u64,
     $($stop_field: $stop_ty,)*
     reaction: f32,
+    dodge_clocks: [i32; 2],
+    changing_status: bool,
     guard: u32,
     passive_disabled: bool,
     air_escape: bool,
@@ -88,6 +90,8 @@ impl Actor {
             remaining_stop: 0,
             $($stop_field: $stop_value,)*
             reaction: 60.,
+            dodge_clocks: [0; 2],
+            changing_status: false,
             guard: 0,
             passive_disabled: false,
             air_escape: false,

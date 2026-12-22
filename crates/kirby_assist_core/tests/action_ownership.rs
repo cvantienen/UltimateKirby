@@ -904,9 +904,7 @@ fn incoming_guard_beats_ordinary_followups_but_a_tail_only_blocks_movement() {
 }
 
 #[test]
-fn grab_wait_blocks_new_inputs_and_walk_requires_free_axes() {
-    use kirby_assist_core::shared::controller::mode_rules::ModeRules;
-    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+fn grab_wait_blocks_new_inputs() {
     let mut control = ActionOwnership::new();
     control.set_l_mode_hold(Some(Owner::Spacing));
     control.set_grab_wait(true);
@@ -918,17 +916,6 @@ fn grab_wait_blocks_new_inputs_and_walk_requires_free_axes() {
     assert!(control.allows(Owner::Defense));
     control.set_grab_wait(false);
     assert!(control.allows(Owner::RollRead));
-    let mut output = ControllerOutput::NONE;
-    assert!(!ModeRules::permits_walk(Some(Owner::Defense), output));
-    for owner in [None, Some(Owner::Ledge), Some(Owner::Spacing)] {
-        assert!(ModeRules::permits_walk(owner, output));
-        output.stick = Some([0.; 2]);
-        assert!(!ModeRules::permits_walk(owner, output));
-        output.stick = None;
-        output.owned = MAPPER_A;
-        assert!(!ModeRules::permits_walk(owner, output));
-        output.owned = 0;
-    }
 }
 
 #[test]

@@ -792,17 +792,13 @@ fn standalone_auto_shield_toggle_does_not_disable_ledge_defense() {
     m.set_training_category(2);
     m.row = MenuRow::AutoShield;
     assert!(m.row_visible(MenuRow::AutoShield));
-    assert!(!m.auto_shield_active(false, true));
-    assert!(m.auto_shield_active(true, true));
+    assert!(!m.auto_shield);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
     assert!(m.auto_shield);
-    assert!(m.auto_shield_active(false, true));
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_LEFT, &p);
     assert!(!m.auto_shield);
-    assert!(m.auto_shield_active(true, true));
-    assert!(!m.auto_shield_active(true, false));
 }
 
 #[test]

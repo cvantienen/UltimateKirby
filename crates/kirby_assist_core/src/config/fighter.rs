@@ -71,7 +71,7 @@ mod base {
     pub(super) const SHIELD_BODY_HALF_WIDTH: f32 = SHIELD.half_width;
     pub(super) const SHIELD_BODY_HEIGHT: f32 = SHIELD.height;
     pub(super) const SHIELD_BODY_HALF_DEPTH: f32 = SHIELD.half_depth;
-    pub(super) const SHIELD_HOLD: f32 = crate::policies::autopilot_guard::HOLD_FRAMES;
+    pub(super) const SHIELD_HOLD: f32 = 0.;
     pub(super) const TECH_HALF_WIDTH: f32 = TECH.half_width;
     pub(super) const TECH_FLOOR_ORIGIN: f32 = TECH.floor_origin;
     pub(super) const TECH_WALL_LOW: f32 = TECH.wall[0];
@@ -200,17 +200,10 @@ impl Tuning {
 
     /// Resolves which physical C-stick tilts should face the opponent.
     pub fn tilt_turn(self, kind: i32) -> posture::TiltSettings {
-        self.tilt_turn_with_defaults(posture::TiltSettings {
-            down: tilt_turn_down_default(kind),
-            ..Default::default()
-        })
-    }
-    /// Applies the fighter's saved directions over the supplied defaults.
-    pub fn tilt_turn_with_defaults(self, defaults: posture::TiltSettings) -> posture::TiltSettings {
         posture::TiltSettings {
-            down: self.value(TILT_TURN_DOWN, f32::from(defaults.down)) == 1.0,
-            forward: self.value(TILT_TURN_FORWARD, f32::from(defaults.forward)) == 1.0,
-            up: self.value(TILT_TURN_UP, f32::from(defaults.up)) == 1.0,
+            down: self.value(TILT_TURN_DOWN, f32::from(tilt_turn_down_default(kind))) == 1.0,
+            forward: self.get(TILT_TURN_FORWARD) == 1.0,
+            up: self.get(TILT_TURN_UP) == 1.0,
         }
     }
     /// Resolves the selected wall-out attacks and their bounded coverage.
@@ -371,26 +364,14 @@ impl Tuning {
         values[SHIELD_BODY_HEIGHT] = body.height;
         values[SHIELD_BODY_HALF_DEPTH] = body.half_depth;
         values[GRAB_RANGE] = settings.fighter.grab.standing_range;
-        values[STAND_DISTANCE] = settings.stand_distance;
         values[AUTO_GRAB_CLOSE] = settings.fighter.grab.standing_range;
         values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(settings.fighter_kind));
-        values[AUTO_WALK_DEFAULT] = f32::from(settings.auto_walk);
-        values[AUTO_WALK_LEDGE_PERCENT] = settings.auto_walk_ledge_percent;
         Values(values)
     }
     /// Applies saved per-fighter overrides to the runtime assistance settings.
     pub fn apply(self, mut settings: AssistSettings) -> AssistSettings {
         if let Some(value) = self.0[GRAB_RANGE] {
             settings.fighter.grab.standing_range = value;
-        }
-        if let Some(value) = self.0[STAND_DISTANCE] {
-            settings.stand_distance = value;
-        }
-        if let Some(value) = self.0[AUTO_WALK_DEFAULT] {
-            settings.auto_walk = value == 1.;
-        }
-        if let Some(value) = self.0[AUTO_WALK_LEDGE_PERCENT] {
-            settings.auto_walk_ledge_percent = value;
         }
         settings
     }

@@ -15,6 +15,10 @@ mod frame_clock {
     pub fn counter() -> Option<u32> { TICK.get() }
 }
 mod recorder {
+    thread_local! { pub static TAIL: std::cell::Cell<Option<(u64, u64, u64)>> = const { std::cell::Cell::new(None) }; }
+    pub fn unread_tail(generation: u64, first: u64, last: u64) {
+        assert!(TAIL.replace(Some((generation, first, last))).is_none());
+    }
     thread_local! { pub static LAST_COUNTER: std::cell::Cell<(Option<u32>, Option<u32>)> = const { std::cell::Cell::new((None, None)) }; }
     pub enum CaptureAction { Enrich, Retry, Backpressure, Suspended }
     thread_local! { pub static FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -67,9 +71,13 @@ mod queries {
 }
 mod live {
     pub mod observations {
-        pub fn recording_result() -> Option<bool> { Some(false) }
+        thread_local! {
+            pub static ACTIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(Some(true)) };
+            pub static RESULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        pub fn recording_result() -> Option<bool> { Some(RESULT.get()) }
         pub fn recording_match_result() -> Option<crate::recording::MatchResult> { None }
-        pub fn recording_active() -> Option<bool> { Some(true) }
+        pub fn recording_active() -> Option<bool> { ACTIVE.get() }
         pub fn roster_with_missing_entries() -> Option<([Option<u32>; 16], u64)> {
             let mut ids = [None; 16]; ids[0] = Some(1); Some((ids, 0))
         }

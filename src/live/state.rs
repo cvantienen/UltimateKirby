@@ -107,10 +107,6 @@ pub(super) struct CombatState {
     pub(super) turbo_ready: bool,
     /// Kirby-only follow-up state and controller proposals.
     pub(super) kirby: kirby_followups::Runtime,
-    /// Native-observation gate for ledge-walk assistance.
-    pub(super) ledge_walk_ready: bool,
-    /// Current and target movement vectors for ledge walking.
-    pub(super) ledge_walk_motion: Option<([f32; 2], [f32; 2])>,
     /// Active ledge-trap response state.
     pub(super) ledge: kirby_assist_core::policies::ledge_trap::Runtime,
     /// Tracks recent ledge visits for bounded response behavior.
@@ -191,8 +187,6 @@ impl CombatState {
             posture_floor_safe: false,
             turbo_ready: false,
             kirby: kirby_followups::Runtime::new(),
-            ledge_walk_ready: false,
-            ledge_walk_motion: None,
             ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
             ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
             ledge_active: false,

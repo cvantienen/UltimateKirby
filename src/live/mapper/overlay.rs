@@ -43,12 +43,10 @@ pub(super) fn compose_native_request(
     let suppress_flick = !exclusive_sequence
         && selected.owned & kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS != 0
         && !matches!(winner, Some(Owner::Trip | Owner::Fair | Owner::Spacing));
-    let walk_cap_flick = samples.manual_walk_stick.is_some()
-        && kirby_assist_core::shared::controller::mode_rules::ModeRules::permits_walk(winner, selected);
     let consumed =
         kirby_assist_core::shared::native_input::sequence_flick_consumption(selected.owned, metadata.walking)
             | prep.menu_consumed
-            | mask_if(suppress_flick || walk_cap_flick, MAPPER_LEFT_STICK_HORIZONTAL);
+            | mask_if(suppress_flick, MAPPER_LEFT_STICK_HORIZONTAL);
     let posture_right = samples.posture.right_stick.filter(|_| winner == Some(Owner::Posture));
     NativeRequest {
         owner: winner,

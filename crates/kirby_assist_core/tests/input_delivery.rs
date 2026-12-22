@@ -384,7 +384,7 @@ fn counter_literal_delivery_survives_raw_mapping_loss() {
 }
 
 #[test]
-fn spacing_manual_walk_keeps_buttons_and_direction_but_removes_dash_flicks() {
+fn authored_walk_keeps_buttons_and_direction_but_removes_dash_flicks() {
     let cap = 0.49;
     for side in [-1., 1.] {
         let physical = MAPPER_A | MAPPER_X | MAPPER_LEFT_STICK_HORIZONTAL;
@@ -396,10 +396,7 @@ fn spacing_manual_walk_keeps_buttons_and_direction_but_removes_dash_flicks() {
             },
             [side, 0.],
             TurboOutput {
-                stick: Some(kirby_assist_core::manual_controls::auto_walk_stick(
-                    [side, 0.],
-                    cap * 100.,
-                )),
+                stick: Some([side * cap, 0.]),
                 ..Default::default()
             },
             MAPPER_LEFT_STICK_HORIZONTAL,

@@ -380,7 +380,10 @@ impl Resolved {
         let up_special = starts_direct_up_b(sequence);
         self.events[index] = Some(EventRecipe {
             rule: self.rules.len(),
-            start: SimpleStart { distance: reaction.max, height: reaction.height, up_special },
+            start: SimpleStart {
+                distance: reaction.max, height: reaction.height, up_special,
+                ground_transition: automatic_watch::first_ground_transition(sequence),
+            },
             ground: sequence.actions().iter().any(Action::moves_on_ground),
             airborne: automatic_watch::airborne_sequence(sequence),
             offensive: crate::policies::opening::Contact::offensive(sequence),

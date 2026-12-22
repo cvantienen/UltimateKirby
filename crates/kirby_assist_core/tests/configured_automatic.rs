@@ -716,16 +716,16 @@ fn configured_shield_recipes_cannot_enable_unshielded_native_automatic_inputs() 
 }
 
 #[test]
-fn shield_tail_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
+fn shield_release_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
     use kirby_assist_core::fighters::native_states::status;
     let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
     let sequence = recipe("auto_shield_grab", 20., 24., "input:r:0:0:4");
     for (startup, deadline, ready, expected) in [
         (Some(6.), Some(7.), true, MAPPER_R),
-        (Some(6.), Some(6.), true, MAPPER_ZR),
-        (None, Some(7.), true, MAPPER_ZR),
-        (Some(6.), None, true, MAPPER_ZR),
-        (Some(6.), Some(7.), false, MAPPER_ZR),
+        (Some(6.), Some(6.), true, 0),
+        (None, Some(7.), true, 0),
+        (Some(6.), None, true, 0),
+        (Some(6.), Some(7.), false, 0),
     ] {
         let mut tool = OutOfShield::new();
         let mut c = own(kind, status::GUARD_DAMAGE, 0.);
@@ -738,7 +738,7 @@ fn shield_tail_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
         enemy.actionable_in = deadline;
         enemy.vulnerable_in = Some(0.);
         let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), startup, settings(kind));
-        assert_ne!(out.requested & expected, 0, "startup {startup:?}, deadline {deadline:?}, ready {ready}");
+        assert_eq!(out.requested & (MAPPER_ZR | MAPPER_R | MAPPER_B), if expected == 0 { 0 } else { expected | MAPPER_ZR }, "startup {startup:?}, deadline {deadline:?}, ready {ready}");
     }
 }
 
@@ -759,16 +759,16 @@ fn missing_guard_clocks_release_when_native_shieldstun_ends() {
 }
 
 #[test]
-fn shield_tail_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe() {
+fn shield_release_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe() {
     use kirby_assist_core::fighters::native_states::status;
     let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
     let startup = kirby_assist_core::fighters::fighter_data::fighter(kind).unwrap()
         .numeric_stat("outofshield.1").unwrap();
     for (delay, deadline, ready, expected) in [
         (0, startup + 1., true, MAPPER_B),
-        (0, startup, true, MAPPER_ZR),
-        (0, startup + 1., false, MAPPER_ZR),
-        (1, startup + 1., true, MAPPER_ZR),
+        (0, startup, true, 0),
+        (0, startup + 1., false, 0),
+        (1, startup + 1., true, 0),
     ] {
         let mut sequence = recipe("auto_shield_backup", 20., 24., "up_b:4");
         sequence.start_delay = delay;
@@ -784,8 +784,7 @@ fn shield_tail_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe
         enemy.actionable_in = Some(deadline);
         enemy.vulnerable_in = Some(0.);
         let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), None, settings(kind));
-        assert_ne!(out.requested & expected, 0, "delay {delay}, deadline {deadline}, ready {ready}");
-        if expected == MAPPER_ZR { assert_eq!(out.requested & MAPPER_B, 0); }
+        assert_eq!(out.requested & (MAPPER_ZR | MAPPER_R | MAPPER_B), if expected == 0 { 0 } else { expected | MAPPER_ZR }, "delay {delay}, deadline {deadline}, ready {ready}");
     }
 }
 
@@ -805,7 +804,7 @@ fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
 }
 
 #[test]
-fn oos_guard_tail_expires_on_stalled_snapshots_but_never_during_hitstop() {
+fn oos_releases_on_first_clear_snapshot_but_never_during_hitstop() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::out_of_shield::Runtime;
     let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
@@ -815,7 +814,6 @@ fn oos_guard_tail_expires_on_stalled_snapshots_but_never_during_hitstop() {
     c.rate = 0.;
     let enemy = opponent(status::WAIT, 60., 0., 8.);
     let step = |runtime: &mut Runtime, c: Context, stun| {
-        runtime.begin_guard_update();
         let context = GameplayContext { shield_stun_frames: Some(stun), ..lc(c) };
         runtime.evaluate(|tool| tool.sample_automatic_configured(true, c, context, [None; 8],
             Some(enemy), true, 20., Some(6.), settings(kind), AutomaticConfig::default()));
@@ -829,9 +827,7 @@ fn oos_guard_tail_expires_on_stalled_snapshots_but_never_during_hitstop() {
     }
     c.stopped = false;
     // Zero stun can precede a status change, even without an available punish.
-    for _ in 0..10 {
-        step(&mut runtime, c, 0);
-    }
+    assert_eq!(step(&mut runtime, c, 0).owned, 0);
     assert_eq!(runtime.output().owned, 0);
     c.status = status::GUARD;
     c.threatened = true;

@@ -210,24 +210,19 @@ fn auto_tilt_switch_controls_all_configured_directions() {
     menu.scope = true;
     menu.selections.insert(kind, selection);
 
-    let config = LiveConfig {
-        auto_turn_tilts_active: true,
-        auto_turn_tilts: TiltSettings { down: false, forward: true, up: false },
-        ..LiveConfig::default()
-    };
     let expected = TiltSettings { down: true, forward: false, up: true };
-    assert_eq!(menu.posture_modes(&config).1, expected);
+    assert_eq!(menu.posture_modes().1, expected);
 
     let press = MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT;
     let selection = menu.current_mut().unwrap();
     selection.input(0, presets);
     selection.input(press, presets);
-    assert_eq!(menu.posture_modes(&config).1, TiltSettings::default());
+    assert_eq!(menu.posture_modes().1, TiltSettings::default());
 
     let selection = menu.current_mut().unwrap();
     selection.input(0, presets);
     selection.input(press, presets);
-    assert_eq!(menu.posture_modes(&config).1, expected);
+    assert_eq!(menu.posture_modes().1, expected);
 }
 
 #[test]
@@ -1238,7 +1233,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     selection.input_with_editing(0, presets, true);
     selection.show();
     selection.set_training_category(3);
-    selection.tuning.set("auto_walk_ledge_percent", "40").unwrap();
+    selection.tuning.set("auto_spacing_engagement_range", "40").unwrap();
     let mut menu = SettingsMenu {
         kind: Some(15),
         selections: [(15, selection)].into(),
@@ -1361,7 +1356,7 @@ fn batch_completion_preserves_newer_recipe_edits_before_tuning_completion() {
     for newer in [false, true] {
         let (profiles, mut menu, result, sequence) = prepared();
         let selection = menu.current_mut().unwrap();
-        selection.tuning.set("auto_walk_ledge_percent", "40").unwrap();
+        selection.tuning.set("auto_spacing_engagement_range", "40").unwrap();
         let tuning = selection.tuning;
         if newer {
             tap(selection, &profiles, kirby_assist_core::manual_controls::DPAD_RIGHT);

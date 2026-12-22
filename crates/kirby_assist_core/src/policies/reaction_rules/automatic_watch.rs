@@ -7,6 +7,44 @@ pub struct SimpleStart {
     pub distance: f32,
     pub height: f32,
     pub up_special: bool,
+    pub ground_transition: Option<i32>,
+}
+
+/// Only gate the immediate first report. Delayed steps and authored
+/// movement have their own clocks, and must not use today's permissions.
+pub(super) fn first_ground_transition(sequence: &Sequence) -> Option<i32> {
+    use native_states::transition_terms::*;
+    use crate::shared::native_input::{MAPPER_A, SEQUENCE_JUMP_BUTTONS};
+    if sequence.start_delay != 0 { return None; }
+    let actions = sequence.actions();
+    let action = *actions.first()?;
+    let first = action.literal_input()?;
+    let (buttons, stick, right, _) = first;
+    // A single neutral report resets a held direction (including idle
+    // crouch). Check the smash before taking over for that reset.
+    let strike = if first == (0, [0.; 2], [0.; 2], 1) {
+        actions.get(1)?.literal_input()?
+    } else {
+        first
+    };
+    match strike {
+        (MAPPER_A, [0., -1.], [0., 0.], _) => return Some(CONT_ATTACK_LW4_START),
+        (MAPPER_A, [0., 1.], [0., 0.], _) => return Some(CONT_ATTACK_HI4_START),
+        (MAPPER_A, [1. | -1., 0.], [0., 0.], _) => return Some(CONT_ATTACK_S4_START),
+        _ => {}
+    }
+    if buttons & SEQUENCE_JUMP_BUTTONS != 0 { return Some(CONT_JUMP_SQUAT_BUTTON); }
+    if action.requests_grab() { return Some(CONT_CATCH); }
+    if buttons != MAPPER_A || right != [0.; 2] { return None; }
+    let [x, y] = stick;
+    // A full flick may instead be a smash. Do not classify it as a tilt.
+    match x.abs().max(y.abs()) {
+        strength if strength < 0.2 => Some(CONT_ATTACK),
+        strength if !(0.3..=0.7).contains(&strength) => None,
+        _ if x.abs() > y.abs() => Some(CONT_ATTACK_S3),
+        _ if y < 0. => Some(CONT_ATTACK_LW3),
+        _ => Some(CONT_ATTACK_HI3),
+    }
 }
 
 impl Resolved {
@@ -177,7 +215,7 @@ impl Engine {
             }
             let sequence = rules.simple_sequence(index)?;
             if recipe.offensive {
-                if let Some(reason) = Self::simple_rejection(kind, context, &target, sequence) {
+                if let Some(reason) = Self::simple_rejection(kind, context, &target, sequence, recipe.start) {
                     self.feedback = reason;
                     continue;
                 }
@@ -295,7 +333,8 @@ impl Engine {
         output
     }
 
-    fn simple_rejection(kind: i32, context: GameplayContext, t: &Target, sequence: &Sequence) -> Option<Feedback> {
+    fn simple_rejection(kind: i32, context: GameplayContext, t: &Target, sequence: &Sequence, start: SimpleStart) -> Option<Feedback> {
+        use native_states::transition_terms::*;
         let enemy = t.opponent(t.situation, t.actionable_in);
         let contact = crate::policies::opening::Contact::reaction_recipe(
             sequence, kind, crate::fighters::fighter_data::standing_grab_startup(kind), context, enemy,
@@ -313,9 +352,17 @@ impl Engine {
             opportunity.within_known_opening()
         }) {
             Some(Feedback::Opening)
-        } else if !contact.projected_range(&context, enemy,
-            sequence.reaction.max, sequence.reaction.height, context.input_delay) {
+        } else if !contact.projected_range(&context, enemy, start.distance, start.height, context.input_delay) {
             Some(Feedback::Range)
+        } else if context.situation == situation::GROUND && context.velocity[0] != 0.
+            && matches!(start.ground_transition, Some(CONT_ATTACK_S4_START | CONT_ATTACK_HI4_START | CONT_ATTACK_LW4_START))
+        {
+            // A smash brakes the run. Require the target to be in reach even
+            // without relying on continued running throughout startup.
+            let mut planted = context;
+            planted.velocity[0] = 0.;
+            (!contact.projected_range(&planted, enemy, start.distance, start.height, context.input_delay))
+                .then_some(Feedback::Range)
         } else { None }
     }
 

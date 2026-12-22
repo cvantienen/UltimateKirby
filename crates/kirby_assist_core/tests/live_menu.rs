@@ -170,8 +170,7 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     sample(&mut menu, 0);
     sample(&mut menu, MAPPER_MINUS);
     sample(&mut menu, 0);
-    let config = kirby_assist_core::live_input::LiveConfig::default();
-    let posture = menu.posture_modes(&config);
+    let posture = menu.posture_modes();
     let reflect = menu.reflect_config(6).is_some();
     let damage = menu.damage_sticks(6, [false, false]);
     for _ in 0..8 {
@@ -181,7 +180,7 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
         assert!(menu.ledge_held);
         assert!(menu.auto_tech(false));
         assert!(menu.grab_dodge_enabled());
-        assert_eq!(menu.posture_modes(&config), posture);
+        assert_eq!(menu.posture_modes(), posture);
         assert_eq!(menu.reflect_config(6).is_some(), reflect);
         assert_eq!(menu.damage_sticks(6, [false, false]), damage);
         sample(&mut menu, 0);

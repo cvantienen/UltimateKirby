@@ -8,6 +8,38 @@ use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
+
+#[test]
+fn kirby_ledge_attack_rear_crossup_cancels_guard_on_recovery() {
+    use kirby_assist_core::fighters::{fighter_kinds::KIRBY, fighter_profiles::presets::PresetSlot, native_states::status};
+    let catalog = Catalog::parse_toml(include_str!(
+        "../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
+    )).unwrap();
+    let response = catalog.find(KIRBY, PresetSlot::Attack, "shield_grab").unwrap();
+    let mut mario = Opponent { id: 2, status: status::CLIFF_ATTACK, position: [81.7, 0.], ..Default::default() };
+    let mut tape = InputTimeline::new(response, mario);
+    for tick in 342..=382 {
+        let (status, frame) = match tick {
+            342 => (status::WAIT, 0),
+            343..=357 => (status::GUARD_ON, tick - 343),
+            358..=364 => (status::GUARD, 15),
+            365..=381 => (status::GUARD_DAMAGE, (tick - 372).max(0) * 2),
+            _ => (status::GUARD, 20),
+        };
+        let mut kirby = context(status, frame as f32);
+        kirby.stopped = (365..=372).contains(&tick);
+        kirby.position[0] = if tick < 373 { 77.16 } else { 73.73 };
+        kirby.motion_rate = if status == status::GUARD_DAMAGE { 2. } else { 1. };
+        if tick >= 381 { mario.position[0] = 72.59; }
+        let out = tape.sample(AssistSettings::default(), kirby, Some(mario), None, 0.);
+        if tick < 382 {
+            assert_ne!(out.requested & MAPPER_ZR, 0, "{tick} {:?}", tape.completion_reason());
+        } else {
+            assert_ne!(out.requested & MAPPER_A, 0, "{:?}", tape.completion_reason());
+            assert_ne!(out.requested & SEQUENCE_JUMP_BUTTONS, 0);
+        }
+    }
+}
 fn context(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,

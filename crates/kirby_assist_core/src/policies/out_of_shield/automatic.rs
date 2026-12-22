@@ -152,7 +152,7 @@ impl OutOfShield {
         if self.shield_up_b.receipt_pending() {
             return self.sample_backup(&facts);
         }
-        if let Some(output) = self.sample_guard_tail(&facts) {
+        if let Some(output) = self.sample_guard_lock(&facts) {
             return output;
         }
         self.sample_response_or_grab(&facts)
@@ -162,8 +162,7 @@ impl OutOfShield {
         self.simple.delivery_pending() || self.shield_up_b.receipt_pending()
     }
 
-    fn sample_guard_tail(&mut self, facts: &Sample) -> Option<ControllerOutput> {
-        use crate::policies::autopilot_guard::GuardClock;
+    fn sample_guard_lock(&mut self, facts: &Sample) -> Option<ControllerOutput> {
         let guard_status = super::shield_action_status(facts.shield.status, facts.context.shield_stun_frames);
         let threatened =
             facts.shield.threatened || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
@@ -177,53 +176,14 @@ impl OutOfShield {
             if self.configured_response && !self.simple_receipt_pending() {
                 self.cancel_pending();
             }
-            self.guard_tail_armed = true;
         }
-        let enemy = facts
-            .follow
-            .or_else(|| nearest_enemy(facts.shield.position[0], &facts.targets, None, |_| true))
-            .and_then(|opponent| {
-                let motion = opponent.motion?;
-                Some((
-                    opponent.id,
-                    GuardClock {
-                        status: opponent.status,
-                        motion: motion.kind,
-                        frame: motion.frame,
-                        rate: motion.rate,
-                        stopped: false,
-                    },
-                ))
-            });
-        let native_locked = facts.shield.stopped
-            || facts.context.stopped
+        // The auto-shield policy owns any explicit release delay. An OOS
+        // watcher must not add its own six frames or suppress the first
+        // actionable grab, jump or manual report after shieldstun.
+        let locked = facts.shield.stopped || facts.context.stopped
             || facts.context.shield_stun_frames.is_some_and(|frames| frames > 0);
-        let holding = self.guard_hold.sample_with_progress(
-            eligible,
-            facts.shield.threatened,
-            GuardClock {
-                status: guard_status,
-                motion: facts.shield.motion,
-                frame: facts.shield.frame,
-                rate: facts.shield.rate,
-                stopped: facts.shield.stopped || facts.context.stopped,
-            },
-            6.,
-            enemy,
-        );
-        let holding = holding || eligible && self.guard_tail_armed && native_locked;
-        if !eligible || !holding {
-            self.guard_tail_armed = false;
-        }
-        if holding && !native_locked && !threatened && facts.shield.shield_ready {
-            // The tail is a safety fallback once the incoming attack is clear.
-            // Run the normal timing/range checks for every configured option.
-            let output = self.sample_response_or_grab(facts);
-            if output.owned != 0 || self.configured_response || self.simple_receipt_pending() {
-                return Some(output);
-            }
-        }
-        if holding && !self.simple_receipt_pending() && !self.configured_response {
+        self.guard_locked = eligible && (threatened || self.guard_locked && locked);
+        if self.guard_locked && !self.simple_receipt_pending() && !self.configured_response {
             self.simple.cancel();
             self.shield_up_b.cancel();
             return Some(simple::shield_output(MAPPER_ZR, [0.; 2]));

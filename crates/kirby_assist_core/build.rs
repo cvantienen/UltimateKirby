@@ -148,10 +148,10 @@ fn fighter_settings() {
             if matches!(format, "Switch" | "Choice") {
                 assert!(value.fract() == 0., "non-integral default: {row}");
             }
-            // Zero selects the fighter-specific fallback for reach and ledge distance.
+            // Zero selects the fighter-specific fallback for grab reach.
             assert!(
                 (min..=max).contains(&value)
-                    || value == 0. && matches!(key, "grab_range" | "stand_distance"),
+                    || value == 0. && key == "grab_range",
                 "{row}"
             );
             format!("{value:?}")

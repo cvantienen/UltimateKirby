@@ -197,17 +197,14 @@ fn current_hang_blocks_every_previous_option_recipe() {
 }
 
 #[test]
-fn nonhanging_previous_options_still_select_their_recipes() {
-    for (previous_status, expected) in [
-        (CLIFF_CLIMB, MAPPER_A), (CLIFF_ESCAPE, MAPPER_X), (CLIFF_ATTACK, MAPPER_Y),
-        (CLIFF_JUMP1, MAPPER_B), (CLIFF_JUMP2, MAPPER_B), (CLIFF_JUMP3, MAPPER_B),
-    ] {
+fn only_current_options_select_their_recipes() {
+    for previous_status in [CLIFF_CLIMB, CLIFF_ESCAPE, CLIFF_ATTACK, CLIFF_JUMP1, CLIFF_JUMP2, CLIFF_JUMP3] {
         let mut trap = LedgeTrap::default();
         let out = trap.sample(
             input_settings(), 0, frame(0.0),
             Some(Opponent { previous_status, ..enemy(0, true) }),
         );
-        assert_eq!(out.requested, expected, "previous {previous_status:#x}");
+        assert_eq!(out.requested, 0, "previous {previous_status:#x}");
     }
     let mut trap = LedgeTrap::default();
     let out = trap.sample(

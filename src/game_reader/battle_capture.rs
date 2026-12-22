@@ -21,6 +21,7 @@ struct Capture {
     accepted: Option<u32>,
     generation: u64,
     update: u64,
+    submitted: u64,
     active: Option<bool>,
     suspended: bool,
     result: Option<Option<super::recording::MatchResult>>,
@@ -36,6 +37,7 @@ thread_local! {
         accepted: None,
         generation: 0,
         update: 0,
+        submitted: 0,
         active: None,
         suspended: false,
         result: None,
@@ -43,6 +45,17 @@ thread_local! {
 }
 // Zero is the inactive fence. Publish only after validating the battle phase.
 static ACTIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+impl Capture {
+    fn finish_reads(&mut self) {
+        // A later accepted update would normally expose a failed read as a
+        // discontinuity. At idle/result there may never be a later update.
+        if self.active == Some(true) && self.submitted < self.update {
+            recorder::unread_tail(self.generation, self.submitted + 1, self.update);
+            self.submitted = self.update;
+        }
+    }
+}
 
 pub(crate) fn packet_fence() -> Option<(u64, u64)> {
     let generation = ACTIVE_GENERATION.load(Ordering::Acquire);
@@ -71,6 +84,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     }
 
     if observations::recording_result() == Some(true) {
+        capture.finish_reads();
         Reader::clear();
         capture.accepted = None;
         capture.active = Some(false);
@@ -92,6 +106,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             if capture.active != Some(true) {
                 capture.generation = capture.generation.wrapping_add(1).max(1);
                 capture.update = 0;
+                capture.submitted = 0;
                 capture.active = Some(true);
                 capture.suspended = false;
                 capture.result = None;
@@ -99,6 +114,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             }
         }
         Some(false) => {
+            capture.finish_reads();
             Reader::clear();
             capture.accepted = None;
             ACTIVE_GENERATION.store(0, Ordering::Release);
@@ -123,6 +139,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         // Full and skipped sessions cannot resume within this generation.
         // Keep accounting for missed updates without acquiring native data.
         let empty = MatchSample { generation: capture.generation, update: capture.update, ..MatchSample::empty(now) };
+        capture.submitted = capture.update;
         recorder::observe(empty, &[], 0, from_mapper, tick, None);
         capture.accepted = tick;
         return;
@@ -179,6 +196,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         ACTIVE_GENERATION.store(0, Ordering::Release);
         return;
     }
+    capture.submitted = capture.update;
     match recorder::observe(sample, &capture.objects, unresolved_entries, from_mapper, tick, observed) {
         action @ (recorder::CaptureAction::Suspended | recorder::CaptureAction::Backpressure) => {
             // Do not count a dropped tick twice. Streaming can resume on the next tick.

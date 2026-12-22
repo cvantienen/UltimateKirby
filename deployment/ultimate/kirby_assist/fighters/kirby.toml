@@ -5,7 +5,7 @@ tilt_turn_down = true
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
-actions = "facing_input:x:0:0:1, drift:opponent:0.6:5, controller_input:a:0:0:0:0:4:screen:screen, wait:21, facing_input:none:0:-1:4"
+actions = "facing_input:x:0:0:1, wait:9, controller_input:a:0:0:0:0:1:screen:screen"
 name = "Nair"
 default = true
 
@@ -159,7 +159,7 @@ actions = "Down Special"
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
-actions = "facing_input:x+zl:0:0:1, facing_input:a:0:0:1, drift:opponent:1:4"
+actions = "facing_input:x+zl:0:0:1, facing_input:a:0:0:1"
 name = "Nair"
 default = true
 
@@ -214,7 +214,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "shield_until_block:90, grab"
+actions = "shield_until_block:90, if_facing_opponent, grab, else_facing, opponent_input:a+x:0:0:1, end_facing"
 
 [kirby.attack.shield_rear]
 start_delay = 0
@@ -288,28 +288,28 @@ ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
 [kirby.roll.auto_roll]
-name = "Down tilt"
+name = "Down smash"
 reaction = "auto_roll:12:10"
 start_delay = 0
 timeout = 240
 ground_only = true
-actions = "opponent_input:a:0:-0.6:1"
+actions = "input:none:0:0:1, input:a:0:-1:1"
 
 [kirby.roll.auto_spot_dodge]
-name = "Down tilt"
+name = "Down smash"
 reaction = "auto_spot_dodge:12:10"
 start_delay = 0
 timeout = 240
 ground_only = true
-actions = "opponent_input:a:0:-0.6:1"
+actions = "input:none:0:0:1, input:a:0:-1:1"
 
 [kirby.roll.auto_air_dodge]
-name = "Up air"
-reaction = "auto_air_dodge:12:24"
+name = "Up smash"
+reaction = "auto_air_dodge:12.5:10"
 start_delay = 0
 timeout = 240
-ground_only = false
-actions = "opponent_input:a+x:0:1:1"
+ground_only = true
+actions = "input:none:0:0:1, input:a:0:1:1"
 
 [kirby.roll.auto_grab_dodged]
 name = "Down tilt"

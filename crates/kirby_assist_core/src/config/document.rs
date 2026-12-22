@@ -79,9 +79,6 @@ pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, S
         settings.insert("battle_log_stream_enabled".into(), Value::Boolean(config.battle_log_stream_enabled));
         value.as_table_mut().unwrap().insert("settings".into(), Value::Table(settings));
     }
-    if let Some(settings) = value.get_mut("settings").and_then(Value::as_table_mut) {
-        settings.remove("ledge_grab_button");
-    }
     let menu =
         value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
     let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;

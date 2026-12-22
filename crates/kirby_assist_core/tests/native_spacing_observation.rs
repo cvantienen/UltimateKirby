@@ -246,6 +246,37 @@ fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
 }
 
 #[test]
+fn mario_roll_uses_both_native_countdowns_even_before_intangibility() {
+    use kirby_assist_core::fighters::native_states::status;
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    // Switch2, Final Destination, match 18, updates 93, 96, 97, 102 and 107.
+    // Mario's stale roll ran at 0.909x, but the counters are already in ticks.
+    for (clocks, hit, changing, expected) in [
+        ([4, 10], 0, false, Some(14.)),
+        ([1, 10], 0, false, Some(11.)),
+        ([0, 10], 2, false, Some(10.)),
+        ([0, 5], 2, false, Some(5.)),
+        ([0, 0], 0, false, Some(0.)),
+        ([0, 0], 2, false, None),
+        ([0, 5], 0, false, None),
+        ([4, 10], 0, true, None),
+        ([-1, 10], 0, false, None),
+    ] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.status = status::ESCAPE_B;
+        enemy.position = [-18.31, 0., 0.];
+        enemy.dodge_clocks = clocks;
+        enemy.hit_status = hit;
+        enemy.changing_status = changing;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+        assert_eq!(target.vulnerable_in, expected, "clocks {clocks:?}, hit {hit}, changing {changing}");
+    }
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
 fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);

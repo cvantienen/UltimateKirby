@@ -274,9 +274,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         ground_ledge_timeline: ledge.is_some_and(LedgeTrap::file_needs_ground),
         observe_trump: trump_held || trump.is_some_and(LedgeTrump::active),
         observe_spacing: state.spacing_allowed(),
-        observe_guard: menu.is_some_and(|menu| {
-            menu.auto_shield_active(state.combat.ledge_active, config.autopilot_shield)
-        }),
+        observe_guard: menu.is_some_and(|menu| menu.auto_shield_active()),
     }
 }
 
@@ -389,7 +387,7 @@ fn snapshot_observation_policy(
         grab_dodge_enabled: dodge_enabled,
         posture_modes: if !automatic_suspended {
             let (crouch, tilts) = menu
-                .map_or_else(|| (false, config.auto_tilt_settings(None)), |menu| menu.posture_modes(config));
+                .map_or_else(Default::default, |menu| menu.posture_modes());
             (crouch, tilts.any())
         } else {
             (false, false)

@@ -279,7 +279,6 @@ actions = "facing_input:b:0:1:4, drift:opponent:1:69"
 
 [bowser.settings]
 grab_range = 22
-stand_distance = 15
 grab_dodge_default = true
 out_of_shield_default = true
 grab_dodge_lookahead = 8

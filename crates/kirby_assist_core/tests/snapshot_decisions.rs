@@ -572,6 +572,47 @@ fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
     assert_eq!(replay.combat.posture_target, Some(-1.));
 }
 
+fn enable_auto_shield(state: &mut State, config: &Config) {
+    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::manual_controls::DPAD_RIGHT;
+    use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
+    use kirby_assist_core::settings_menu::{MenuSelection, MenuRow};
+    let menu = state.presentation.settings_menu.as_mut().unwrap();
+    let mut sample = |buttons| {
+        menu.input(settings_menu::MenuInput {
+            available: true,
+            gameplay: true,
+            fighter_kind: Some(6),
+            buttons,
+            physical: buttons,
+            layout: config.control_layout,
+            base: config.assist,
+            training: true,
+            ..Default::default()
+        });
+    };
+    sample(MAPPER_MINUS);
+    sample(MAPPER_L);
+    // L + ZR cycles pages directly. The toolbar no longer has a Pages action.
+    for _ in 0..MenuSelection::page_position(2) {
+        sample(MAPPER_L | MAPPER_ZR);
+        sample(MAPPER_L);
+    }
+    for row in MenuSelection::ASSIST_ROWS {
+        if row == MenuRow::AutoShield {
+            sample(MAPPER_L | DPAD_RIGHT);
+            break;
+        }
+        sample(MAPPER_L | DPAD_DOWN);
+        sample(MAPPER_L);
+    }
+    sample(0);
+    sample(MAPPER_MINUS);
+    sample(0);
+    assert!(menu.auto_shield_active());
+
+}
+
 fn guard_state(config: &Config) -> (State, ObservationPublication) {
     let (mut state, publication) = ready_state();
     PROFILES.get_or_init(FighterProfiles::default);
@@ -588,6 +629,7 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
             base: config.assist,
             ..Default::default()
         });
+    enable_auto_shield(&mut state, config);
     state.combat.ledge_active = true;
     (state, publication)
 }
@@ -730,10 +772,10 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
     use kirby_assist_core::policies::autopilot_guard::GuardClock;
     let config = Config {
-        autopilot_shield: true,
         ..Config::default()
     };
     let mut snapshot = snapshot(&config);
+    snapshot.policy.analysis_settings.0[kirby_assist_core::config::fighter::SHIELD_HOLD] = Some(4.);
     let (mut state, mut publication) = guard_state(&config);
     snapshot.own.native.status = GUARD;
     snapshot.tech_obs.assessment.status = GUARD;
@@ -848,9 +890,10 @@ fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
     use kirby_assist_core::manual_controls::TurboOutput;
     use kirby_assist_core::shared::native_input::ButtonTrace;
 
-    let config = Config { autopilot_shield: true, ..Config::default() };
+    let config = Config::default();
     let origin = Instant::now();
     let mut captured = snapshot(&config);
+    captured.policy.analysis_settings.0[kirby_assist_core::config::fighter::SHIELD_HOLD] = Some(4.);
     captured.own.native.status = GUARD;
     captured.tech_obs.assessment.status = GUARD;
     captured.tech_obs.assessment.situation = GROUND;
@@ -940,49 +983,12 @@ fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
 
 #[test]
 fn replay_auto_shield_holds_through_imminent_contact() {
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
     use kirby_assist_core::fighters::native_states::{situation::GROUND, GUARD};
     use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
-    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
-    use kirby_assist_core::manual_controls::DPAD_RIGHT;
-    use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
-    use kirby_assist_core::settings_menu::{MenuSelection, MenuRow};
     let config = Config::default();
     let (mut state, publication) = guard_state(&config);
     state.combat.ledge_active = false;
-    let menu = state.presentation.settings_menu.as_mut().unwrap();
-    let mut sample = |buttons| {
-        menu.input(settings_menu::MenuInput {
-            available: true,
-            gameplay: true,
-            fighter_kind: Some(6),
-            buttons,
-            physical: buttons,
-            layout: config.control_layout,
-            base: config.assist,
-            training: true,
-            ..Default::default()
-        });
-    };
-    sample(MAPPER_MINUS);
-    sample(MAPPER_L);
-    // L + ZR cycles pages directly. The toolbar no longer has a Pages action.
-    for _ in 0..MenuSelection::page_position(2) {
-        sample(MAPPER_L | MAPPER_ZR);
-        sample(MAPPER_L);
-    }
-    for row in MenuSelection::ASSIST_ROWS {
-        if row == MenuRow::AutoShield {
-            sample(MAPPER_L | DPAD_RIGHT);
-            break;
-        }
-        sample(MAPPER_L | DPAD_DOWN);
-        sample(MAPPER_L);
-    }
-    sample(0);
-    sample(MAPPER_MINUS);
-    sample(0);
-    assert!(menu.auto_shield_active(false, false));
-
     let mut step = snapshot(&config);
     step.own.native.status = GUARD;
     step.tech_obs.assessment.status = GUARD;
@@ -1007,12 +1013,13 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
     use kirby_assist_core::policies::autopilot_guard::GuardClock;
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_R, MAPPER_ZR};
-    let config = Config { autopilot_shield: true, ..Config::default() };
+    let config = Config::default();
     for (button, stick) in [(0, [0.; 4]), (MAPPER_A, [0.; 4]), (MAPPER_B, [0.; 4]),
         (MAPPER_R, [0.; 4]), (MAPPER_X, [0.; 4]), (0, [0., 0., 1., 0.]),
         (MAPPER_ZR, [1., 0., 0., 0.])] {
         let (mut state, mut publication) = guard_state(&config);
         let mut step = snapshot(&config);
+        step.policy.analysis_settings.0[kirby_assist_core::config::fighter::SHIELD_HOLD] = Some(4.);
         step.own.native.status = status::GUARD;
         step.tech_obs.assessment.status = status::GUARD;
         step.tech_obs.assessment.situation = GROUND;
@@ -1310,7 +1317,7 @@ mod mapper_replay {
                 situation: context.situation, grab_eligible: false, tech_press: false,
                 neutralize_right_stick: false };
             let samples = manual_tools::ToolSamples { turbo_stick: None, pivot_stick: None,
-                manual_walk_stick: None, manual_context: None, posture: Default::default(),
+                manual_context: None, posture: Default::default(),
                 damage: manual_tools::DamageStickSample { di_stick: None, sdi_stick: None,
                     damage_stick: None } };
             let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
@@ -1650,9 +1657,10 @@ mod mapper_replay {
 fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
-    let config = Config { autopilot_shield: true, ..Config::default() };
+    let config = Config::default();
     let (mut state, _) = guard_state(&config);
     let mut step = snapshot(&config);
+    step.policy.analysis_settings.0[kirby_assist_core::config::fighter::SHIELD_HOLD] = Some(4.);
     for (frame, ready) in [(1., false), (2., false), (3., true)] {
         let own = GameplayContext {
             status: if ready { status::WAIT } else { status::LANDING },
@@ -1661,7 +1669,7 @@ fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
         };
         step.facts.ledge.guard_ready = ready;
         step.facts.ledge.guard_threat = frame == 1.;
-        decisions::sample_defensive_guard(&mut state, &step, &own, true);
+        decisions::sample_defensive_guard(&mut state, &step, &own);
         assert_eq!(state.survival.guard_output.requested == MAPPER_ZR, ready);
         if !ready {
             state.cancel_non_owner(None);
@@ -1670,7 +1678,7 @@ fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
 }
 
 #[test]
-fn shieldstun_preserves_guard_without_a_target_scan() {
+fn shieldstun_without_a_target_scan_releases_on_first_safe_guard_update() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
     let config = Config::default();
@@ -1690,4 +1698,15 @@ fn shieldstun_preserves_guard_without_a_target_scan() {
     decisions::sample_grab(&mut state, &step);
     assert_eq!(state.survival.oos.output().requested, MAPPER_ZR);
     assert!(state.survival.oos.passive_guard());
+
+    // Kirby vs Link, updates 2003–2005. The first actionable GUARD
+    // must relinquish the button for GUARD_OFF on the next update.
+    step.own.native.status = status::GUARD;
+    step.own.native.shield_stun_frames = Some(0);
+    let shield = step.facts.oos_context.as_mut().unwrap();
+    shield.status = status::GUARD;
+    shield.shield_ready = true;
+    decisions::sample_grab(&mut state, &step);
+    assert_eq!(state.survival.oos.output().requested, 0);
+    assert!(!state.survival.oos.passive_guard());
 }

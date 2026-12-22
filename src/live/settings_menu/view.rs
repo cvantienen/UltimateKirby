@@ -580,7 +580,7 @@ pub(super) fn build(
             HeldLedge | AutoSpacing => "Ledge and spacing",
             AutoTech | AutoDi | AutoSdi | AutoMash => "Survival",
             ComboAssist | ManualAssist => "Follow-ups and tools",
-            TiltTurn | IdleCrouch | AutoWalk => "Movement",
+            TiltTurn | IdleCrouch => "Movement",
             CounterAim => "Counter aim",
             DpadUp | DpadDown | DpadLeft | DpadRight => "D-pad sequences",
             XSequence | YSequence | L3Sequence | R3Sequence => "Button sequences",

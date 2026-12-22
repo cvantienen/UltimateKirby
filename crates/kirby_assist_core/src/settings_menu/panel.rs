@@ -115,7 +115,6 @@ impl MenuSelection {
     pub fn tuning_row_label(i: usize) -> &'static str {
         use crate::config::fighter::*;
         match i {
-            STAND_DISTANCE => "Walk stop distance",
             CROUCH_RANGE => "Crouch horizontal gap",
             CROUCH_HEIGHT => "Crouch vertical gap",
             AUTO_GRAB_CLOSE => "Shield grab range",
@@ -123,7 +122,6 @@ impl MenuSelection {
             GRAB_DODGE_LOOKAHEAD => "Grab dodge forecast",
             AUTO_SPACING_ENGAGEMENT_RANGE => "Estimated attack reach",
             AUTO_SPACING_ENGAGEMENT_HEIGHT => "Est. cross-axis coverage",
-            AUTO_WALK_LEDGE_PERCENT => "Ledge stick cap",
             TECH_FLOOR_ORIGIN => "Floor probe origin Y",
             TECH_CEILING_ORIGIN => "Ceiling probe origin Y",
             TECH_FLOOR_PADDING => "Floor extra reach",
@@ -142,9 +140,7 @@ impl MenuSelection {
         } else {
             2
         };
-        let shown = if matches!(i, fighter_tuning::AUTO_WALK_LEDGE_PERCENT) {
-            format!("{value:.0}%")
-        } else if i == fighter_tuning::AUTO_SPACING_POKE {
+        let shown = if i == fighter_tuning::AUTO_SPACING_POKE {
             match value as u8 {
                 1 => "Forward tilt",
                 2 => "Down tilt",

@@ -17,7 +17,6 @@ enabled = true
 control_layout = "default"
 auto_mash = false
 auto_tech = true
-autopilot_shield = true
 # Both builds select this physical controller (0 is the first controller).
 player_index = 0
 takeover = true
@@ -26,8 +25,6 @@ tech_cooldown_frames = 40
 turbo_walk_strength = 0.35
 ledge_trap = true
 ledge_drop_defense = true
-ledge_stand_distance = 10.0
-ledge_grab_button = "R"
 down_tilt_trip_smash = true
 kirby_fair1_smash = true
 auto_sdi = true

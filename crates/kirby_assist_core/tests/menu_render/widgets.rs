@@ -462,7 +462,7 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     });
     let text = TRACE.with(|t| t.borrow().text.clone());
     assert!(!text.iter().any(|line| line == "REACTIONS"));
-    assert!(text.iter().any(|line| line.contains("Auto Walk")));
+    assert!(!text.iter().any(|line| line.contains("Auto Walk")));
     assert!(!text.iter().any(|line| line.starts_with("Hold L")));
     assert!(!text.iter().any(|line| line.contains("ZL/ZR: change page")));
 }

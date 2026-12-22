@@ -1,4 +1,4 @@
-//! Physical manual-tool proposals: posture, damage sticks, Turbo, pivot, and Auto Walk.
+//! Physical manual-tool proposals: posture, damage sticks, Turbo and pivot.
 use super::*;
 
 /// Each manual tool's proposal for this poll, before owner arbitration.
@@ -8,8 +8,6 @@ pub(super) struct ToolSamples {
     pub(super) turbo_stick: Option<[f32; 2]>,
     /// Dash-pivot helper's left-stick proposal.
     pub(super) pivot_stick: Option<[f32; 2]>,
-    /// Shared Auto Walk movement proposal.
-    pub(super) manual_walk_stick: Option<[f32; 2]>,
     /// Snapshot of the current native action context.
     pub(super) manual_context: Option<ManualContext>,
     /// Posture helper output and targeting metadata.
@@ -56,7 +54,7 @@ fn sample_mapper_posture(
         .settings_menu
         .as_ref()
         .and_then(|menu| menu.for_fighter(state.session_route.fighter_kind?))
-        .map_or_else(|| (false, config.auto_tilt_settings(None)), |menu| menu.posture_modes(config));
+        .map_or_else(Default::default, |menu| menu.posture_modes());
     let trace = ButtonTrace { held: gate.policy_buttons, ..physical };
     if let Some(output) = state.combat.tilt_turn.sample(
         state.delivery.raw_tick, tilts, config.auto_turn_tilts_c_stick_tilt_mapping,
@@ -85,46 +83,6 @@ fn sample_mapper_posture(
         ControllerOutput::default()
     };
     PostureSample { output, ..PostureSample::default() }
-}
-/// Caps manual ledge walking. Spacing uses the observed native walk limits.
-pub(super) fn manual_auto_walk(
-    state: &State,
-    frame: &OverlayFrame,
-    gate: &PollGate,
-    turbo_stick: Option<[f32; 2]>,
-) -> Option<[f32; 2]> {
-    let menu = state.presentation.settings_menu.as_ref();
-    if !gate.manual_scope || !gate.fresh || gate.native_grab
-        || state.combat.grab_handoff.pending() || turbo_stick.is_some()
-        || !state.combat.ledge_walk_ready || !state.combat.ledge_active
-        || gate.policy_buttons & MAPPER_L == 0
-        || menu.is_some_and(|menu| menu.preview_slot().is_some() || menu.auto_spacing_held())
-    {
-        return None;
-    }
-    let defaults = &frame.config.assist;
-    let settings = menu.map_or(defaults, |menu| menu.walk_settings(state.session_route.fighter_kind, defaults));
-    if !settings.auto_walk || state.combat.ledge.output().stick.is_some() { return None; }
-    let percent = settings.auto_walk_ledge_percent;
-    let stick = kirby_assist_core::manual_controls::auto_walk_input(
-        frame.physical_stick,
-        frame.physical_right_stick,
-        gate.policy_buttons,
-        percent,
-    )?;
-    if let (Some((position, velocity)), Some(spot)) =
-        (state.combat.ledge_walk_motion, state.combat.ledge_visits.walking_ledge())
-    {
-        return Some(kirby_assist_core::manual_controls::stop_walk_at_ledge_with_delay(
-            stick,
-            position,
-            velocity,
-            spot,
-            settings.stand_distance,
-            frame.config.sequence_input_delay_frames,
-        ));
-    }
-    Some(stick)
 }
 /// Samples the damage stick inputs for the given state and configuration, handling DI, SDI, and damage trajectory considerations.
 pub(super) fn sample_damage_sticks(
@@ -240,7 +198,7 @@ pub(super) fn sample_turbo_and_pivot(
     (turbo_stick, pivot_stick)
 }
 
-/// Samples every manual tool for this poll: turbo, dash pivot, ledge walk, posture and damage sticks.
+/// Samples every manual tool for this poll: turbo, dash pivot, posture and damage sticks.
 pub(super) fn sample_tools(state: &mut State, frame: &OverlayFrame, gate: &PollGate) -> ToolSamples {
     let OverlayFrame { config, physical_stick, .. } = *frame;
     let PollGate { fresh, manual_scope, mash_stick, .. } = *gate;
@@ -250,17 +208,9 @@ pub(super) fn sample_tools(state: &mut State, frame: &OverlayFrame, gate: &PollG
     let mut movement_gate = *gate;
     movement_gate.manual_scope &= state.presentation.settings_menu.as_ref()
         .is_none_or(|menu| menu.manual_assist());
-    let (turbo_stick, mut pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
-    let manual_walk_stick = if gate.policy_buttons & (MAPPER_A | MAPPER_B) == 0 {
-        manual_auto_walk(state, frame, &movement_gate, turbo_stick)
-    } else {
-        None
-    };
-    if manual_walk_stick.is_some() {
-        pivot_stick = None;
-    }
+    let (turbo_stick, pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
     let manual_context = state.combat.manual_context;
     let posture = sample_mapper_posture(state, frame, &movement_gate, manual_context);
     let damage = sample_damage_sticks(state, config, manual_scope, fresh, mash_stick, physical_stick);
-    ToolSamples { turbo_stick, pivot_stick, manual_walk_stick, manual_context, posture, damage }
+    ToolSamples { turbo_stick, pivot_stick, manual_context, posture, damage }
 }

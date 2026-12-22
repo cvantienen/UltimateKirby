@@ -163,19 +163,15 @@ fn all_recognized_universal_keys_are_documented() {
         let value = match key {
             "control_layout" => "default",
             "auto_di_mode" => "survival",
-            "auto_turn_tilts" => "none",
-            "ledge_grab_button" => "R",
             "player_index" | "sequence_input_delay_frames" => "0",
             "battle_log_max_mib" => "8",
             "tech_cooldown_frames" => "40",
             "tech_lookahead_frames" => "3",
             "auto_di_survival_speed" => "3",
-            "auto_walk_ledge_percent" => "35",
             "turbo_walk_strength" => "0.35",
-            "ledge_stand_distance" => "8",
             _ => "false",
         };
-        let value = if matches!(key, "control_layout" | "auto_di_mode" | "auto_turn_tilts" | "ledge_grab_button") {
+        let value = if matches!(key, "control_layout" | "auto_di_mode") {
             format!("\"{value}\"")
         } else {
             value.to_owned()

@@ -435,3 +435,36 @@ fn leaving_training_clears_handoff_without_resuming_or_opening_menu() {
     assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
     assert!(!TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));
 }
+
+#[test]
+fn training_plus_closes_on_second_press_and_resumes_without_minus_or_reset() {
+    use kirby_assist_core::shared::native_input::*;
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    let poll = |held, pressed| training::enter_passthrough(
+        ButtonTrace { held, pressed, ..Default::default() }, 0, ControlLayout::Default,
+    );
+    for _ in 0..2 {
+        assert!(poll(MAPPER_PLUS, MAPPER_PLUS));
+        assert!(poll(MAPPER_PLUS, MAPPER_PLUS)); // duplicate mapper callback
+        assert!(poll(0, 0));
+        assert!(poll(MAPPER_DPAD_DOWN, MAPPER_DPAD_DOWN));
+        assert!(poll(0, 0));
+        assert!(poll(MAPPER_PLUS, MAPPER_PLUS));
+        assert!(poll(MAPPER_PLUS, 0));
+        assert!(!poll(0, 0));
+        training::finish_passthrough(true);
+        assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+    }
+    let state = STATE.lock().unwrap();
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
+    assert_eq!((menu.resumed, menu.opened), (2, 0));
+    drop(state);
+    let recording = MAPPER_ZR | MAPPER_DPAD_UP;
+    assert!(poll(recording, recording));
+    assert!(poll(0, 0));
+    assert!(poll(MAPPER_PLUS, MAPPER_PLUS));
+    assert!(poll(0, 0));
+    assert!(!poll(MAPPER_MINUS, MAPPER_MINUS));
+    training::finish_passthrough(true);
+}

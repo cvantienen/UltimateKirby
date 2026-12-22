@@ -3,14 +3,14 @@ use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::sequence_config::layout;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Catalog;
-const SOURCE: &str = "[universal.settings]\nenabled = true\nauto_walk_ledge_percent = 35\n[kirby.neutral.first]\nname = Original\nstart_delay = 0\nactions = grab:4\n[yoshi.neutral.first]\nstart_delay = 0\nactions = grab:4\n";
+const SOURCE: &str = "[universal.settings]\nenabled = true\ntech_cooldown_frames = 35\n[kirby.neutral.first]\nname = Original\nstart_delay = 0\nactions = grab:4\n[yoshi.neutral.first]\nstart_delay = 0\nactions = grab:4\n";
 #[test]
 fn master_validates_settings_and_rejects_errors() {
     assert!(Catalog::parse(SOURCE)
         .unwrap()
         .universal
         .unwrap()
-        .contains("auto_walk_ledge_percent"));
+        .contains("tech_cooldown_frames"));
     assert!(Catalog::parse(&SOURCE.replace("enabled = true", "enabled = invalid")).is_err());
     assert!(
         Catalog::parse(&SOURCE.replace("enabled = true", "enabled = true\nenabled = false"))
@@ -35,7 +35,7 @@ fn saves_create_rename_settings_delete_in_fighter_group() {
     assert!(added.find("[kirby.roll.new]").unwrap() < added.find("[yoshi.neutral.first]").unwrap());
     assert!(added.contains("# ---- New recipe | kirby.roll.new ----"));
     let mut t = Tuning::default();
-    t.set("stand_distance", "12").unwrap();
+    t.set("auto_spacing_engagement_range", "12").unwrap();
     let tuned = persist::update_tuning(&added, 6, t).unwrap();
     assert!(tuned.find("[kirby.settings]").unwrap() < tuned.find("[kirby.neutral.first]").unwrap());
     let removed = persist::delete(&tuned, 6, PresetSlot::Roll, "new", false).unwrap();

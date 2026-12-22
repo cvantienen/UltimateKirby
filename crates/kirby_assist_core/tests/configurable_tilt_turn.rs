@@ -592,7 +592,7 @@ fn lucina_and_kirby_down_tilt_aim_before_startup_in_both_directions() {
     for kind in [KIRBY, LUCINA] {
         let mut tuning = Tuning::default();
         tuning.set("tilt_turn_down", "true").unwrap();
-        let settings = config.auto_tilt_settings(Some((kind, tuning)));
+        let settings = tuning.tilt_turn(kind);
         for side in [-1., 1.] {
             let ctx = ManualContext { facing: -side, ..context() };
             let packet = Posture::aim_tilt(settings, config.auto_turn_tilts_c_stick_tilt_mapping,

@@ -24,17 +24,15 @@ fn spacing_and_shield_are_independent_and_can_run_together() {
     let (mut m, p) = spacing_selection();
     m.auto_shield = false;
     assert!(m.auto_spacing_held());
-    assert!(!m.auto_shield_active(false, false));
-    assert!(!m.auto_shield_active(true, false));
-    assert!(m.auto_shield_active(true, true));
+    assert!(!m.auto_shield);
     m.auto_shield = true;
     assert!(m.auto_spacing_held());
-    assert!(m.auto_shield_active(false, false));
+    assert!(m.auto_shield);
     m.capture_binding_input(0, &p);
     assert!(!m.auto_spacing_held());
-    assert!(m.auto_shield_active(false, false));
+    assert!(m.auto_shield);
     m.auto_shield = false;
-    assert!(!m.auto_shield_active(false, false));
+    assert!(!m.auto_shield);
 }
 
 #[test]

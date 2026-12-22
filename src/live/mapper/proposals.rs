@@ -1,7 +1,6 @@
 //! Freshness gates, mode intents, and final exclusive owner arbitration.
 use super::*;
 use kirby_assist_core::shared::controller::action_owner::MovementProposals;
-use kirby_assist_core::shared::controller::mode_rules::ModeRules;
 
 /// Freshness and scope gates, computed once per poll.
 /// Carries validated input freshness, action scope, and native grab state.
@@ -427,9 +426,7 @@ pub(super) fn arbitrate_owner(
 pub(super) fn winner_left_stick(arbitration: &Arbitration, samples: &ToolSamples) -> Option<[f32; 2]> {
     let Arbitration { winner, selected, .. } = *arbitration;
     match winner {
-        Some(Owner::Safety) => selected.stick,
         Some(Owner::Turbo) => samples.turbo_stick.or(samples.pivot_stick),
-        _ if ModeRules::permits_walk(winner, selected) => samples.manual_walk_stick,
         _ => selected.stick,
     }
 }
@@ -444,7 +441,6 @@ mod tests {
         ToolSamples {
             turbo_stick: None,
             pivot_stick: None,
-            manual_walk_stick: None,
             manual_context: Some(ManualContext {
                 status: status::WAIT, situation: situation::GROUND,
                 motion: 1, frame: 1., rate: 1., stopped: false, facing: 1.,

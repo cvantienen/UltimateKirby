@@ -52,9 +52,9 @@ const SOURCE: &str = "# keep recipes\n[kirby.neutral.nair]\nstart_delay=0\nactio
 #[test]
 fn saved_overrides_are_per_fighter_and_preserve_recipes() {
     let mut tuning = Tuning::default();
-    tuning.set("auto_walk_ledge_percent", "28").unwrap();
+    tuning.set("auto_spacing_engagement_range", "28").unwrap();
     tuning.set("grab_range", "14.5").unwrap();
-    tuning.set("auto_walk_default", "true").unwrap();
+    tuning.set("auto_di_default", "true").unwrap();
     tuning.set("counter_aim_after_activation", "true").unwrap();
     let output = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     assert!(output.starts_with(SOURCE));
@@ -183,21 +183,18 @@ fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_ava
             assert_eq!(Tuning::visible(kind, index), crate::fighters::game_and_watch::supports(kind));
         }
         for index in [GRAB_RANGE, SHIELD_FORECAST, TECH_HALF_WIDTH,
-            AUTO_SPACING_POKE, AUTO_SPACING_AERIAL, AUTO_WALK_LEDGE_PERCENT] {
+            AUTO_SPACING_POKE, AUTO_SPACING_AERIAL] {
             assert!(Tuning::visible(kind, index));
         }
     }
 }
 
 #[test]
-fn applied_values_change_manual_caps_without_changing_recipe_inputs() {
+fn applied_values_change_grab_range_without_changing_recipe_inputs() {
     let base = AssistSettings::default();
     let mut tuning = Tuning::default();
-    tuning.set("auto_walk_ledge_percent", "28").unwrap();
     tuning.set("grab_range", "14.5").unwrap();
     let settings = tuning.apply(base);
-    assert_eq!(settings.auto_walk_ledge_percent, 28.);
-    assert_eq!(settings.auto_walk, base.auto_walk);
     assert_eq!(settings.fighter.grab.standing_range, 14.5);
     assert_eq!(settings.sequence_overrides, base.sequence_overrides);
 }

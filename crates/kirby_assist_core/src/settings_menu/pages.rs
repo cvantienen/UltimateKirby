@@ -9,7 +9,7 @@ impl MenuSelection {
     pub const TRAINING_BUTTON_ROWS: [MenuRow; PresetSlot::BUTTONS.len()] =
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
-    pub const ASSIST_ROWS: [MenuRow; 18] = [
+    pub const ASSIST_ROWS: [MenuRow; 17] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
@@ -26,7 +26,6 @@ impl MenuSelection {
         MenuRow::ManualAssist,
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
-        MenuRow::AutoWalk,
         MenuRow::CounterAim,
     ];
     pub const TRAINING_CATEGORIES: [&'static str; 6] =

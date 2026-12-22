@@ -100,7 +100,8 @@ pub mod transition_terms {
     pub const CONT_ATTACK_HI3: i32 = 0x1e000056;
     pub const CONT_ATTACK_LW3: i32 = 0x1e000057;
     pub const CONT_ATTACK_AIR: i32 = 0x1e000062;
-    /// Native transition permission to start a down smash.
+    pub const CONT_ATTACK_S4_START: i32 = 0x1e000059;
+    pub const CONT_ATTACK_HI4_START: i32 = 0x1e00005c;
     pub const CONT_ATTACK_LW4_START: i32 = 0x1e00005f;
     /// Native transition permission to perform a neutral special.
     pub const CONT_SPECIAL_N: i32 = 0x1e000063;
@@ -118,6 +119,9 @@ pub mod transition_terms {
 
 /// Native work IDs used by the read-only Switch adapter.
 pub mod work_ids {
+    /// Ground escape countdowns, in game updates, before and during intangibility.
+    pub const DODGE_XLU_FRAME: i32 = 0x11000009;
+    pub const DODGE_NORMAL_FRAME: i32 = 0x1100000a;
     /// Work integer storing repeated damage received while the fighter is downed.
     pub const FIGHTER_INSTANCE_WORK_ID_INT_DOWN_DAMAGE_COUNT: i32 = 0x1000006a;
     /// Work integer identifying the fighter credited as the latest successful attacker.

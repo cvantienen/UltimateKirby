@@ -45,7 +45,7 @@ fn assistance_and_tuning_pages_keep_fighter_adapters_local() {
         }
         assert_eq!(menu.row_visible(MenuRow::AutoReflect), kind == MR_GAME_AND_WATCH);
         for row in [MenuRow::AutoSpacing, MenuRow::TiltTurn, MenuRow::AutoShield,
-            MenuRow::AutoTech, MenuRow::GrabDodge, MenuRow::OutOfShield, MenuRow::AutoWalk] {
+            MenuRow::AutoTech, MenuRow::GrabDodge, MenuRow::OutOfShield] {
             assert!(menu.row_visible(row), "{kind}: {row:?}");
         }
         menu.set_training_category(3);
@@ -464,8 +464,8 @@ fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     assert!(menu.toggle_mash && menu.cancel_pending);
     assert_eq!(
         menu.settings(presets, AssistSettings::default())
-            .response_choices,
-        initial.response_choices
+            .sequence_overrides,
+        initial.sequence_overrides
     );
     menu.input(DPAD_RIGHT, presets);
     assert!(!menu.toggle_mash);
@@ -563,7 +563,6 @@ fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() 
     menu.input(0, presets);
     menu.input(MAPPER_Y, presets);
     assert!(!menu.ledge_held(MAPPER_Y));
-    assert!(MenuSelection::ASSIST_ROWS.contains(&MenuRow::AutoWalk));
     assert!(MenuSelection::ASSIST_ROWS.contains(&MenuRow::CounterAim));
 }
 
@@ -860,15 +859,14 @@ fn assistance_toggle_page_and_numeric_page_are_separate_and_saveable() {
     menu.input(0, &presets);
     menu.set_training_category(2);
     menu.menu_hidden = false;
-    assert!(menu.display_rows().contains(&MenuRow::AutoWalk));
     assert!(menu.display_rows().contains(&MenuRow::AutoDi));
     assert!(!menu.tuning_page);
-    menu.row = MenuRow::AutoWalk;
-    let before = menu.tuning_toggle(MenuRow::AutoWalk).unwrap();
+    menu.row = MenuRow::AutoDi;
+    let before = menu.tuning_toggle(MenuRow::AutoDi).unwrap();
     menu.input(MAPPER_L | DPAD_RIGHT, &presets);
-    assert_eq!(menu.tuning_toggle(MenuRow::AutoWalk), Some(!before));
+    assert_eq!(menu.tuning_toggle(MenuRow::AutoDi), Some(!before));
     assert_eq!(
-        menu.tuning.0[fighter_tuning::AUTO_WALK_DEFAULT],
+        menu.tuning.0[fighter_tuning::AUTO_DI_DEFAULT],
         Some(f32::from(!before))
     );
     menu.input(0, &presets);
@@ -886,7 +884,7 @@ fn assistance_toggle_page_and_numeric_page_are_separate_and_saveable() {
         .rows
         .iter()
         .any(|r| matches!(r.widget, PanelWidget::Toggle { .. })));
-    assert!(panel.body.iter().any(|s| s.contains("35%")));
+    assert!(!panel.body.iter().any(|s| s.contains("Ledge stick cap")));
     run_menu_action(&mut menu, &presets, "Save fighter settings");
     assert!(menu.tuning_save_requested);
 }

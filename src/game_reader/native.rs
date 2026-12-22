@@ -153,9 +153,19 @@ pub struct AttackGeometry {
 }
 
 impl AttackGeometry {
+    fn valid_target_fields(&self) -> bool {
+        self.target_category & !0x3f == 0 && self.situation & !7 == 0 && self.target_lr <= 1
+    }
+
     pub(crate) fn valid_masks(&self) -> bool {
-        self.target_category & !0x3f == 0 && self.target_part & !0x1f == 0
-            && self.situation & !7 == 0 && self.target_lr <= 1
+        self.valid_target_fields() && self.target_part & !0x1f == 0
+    }
+
+    // Observed on 13.0.5 Kirby attacks. Preserve the entire raw u16. The
+    // extra bits have no verified targeting semantics. Only the recorder may
+    // attempt the independently guarded copy of the remaining properties.
+    pub(crate) fn recording_mask_variant(&self) -> bool {
+        self.valid_target_fields() && self.target_part == 0xff1f
     }
 
     /// A missing tail or unsupported mask must never authorize a defensive input.
@@ -541,6 +551,26 @@ extern "C" {
 #[cfg(test)]
 mod geometry_copy_tests {
     use super::*;
+
+    #[test]
+    fn kirby_raw_mask_is_recordable_without_authorizing_assistance() {
+        let mut copied: AttackGeometry = unsafe { std::mem::zeroed() };
+        copied.target_category = 0x3f;
+        copied.situation = 3;
+        copied.target_part = 0xff1f;
+        copied.properties_known = 1;
+        copied.reflectable = 1;
+        assert!(copied.recording_mask_variant());
+        assert!(!copied.valid_masks());
+        assert_eq!(attack_capabilities(&copied), None);
+        copied.target_lr = 2;
+        assert!(!copied.recording_mask_variant());
+        copied.target_lr = 0;
+        copied.target_part = 0xffff;
+        assert!(!copied.recording_mask_variant());
+        copied.target_part = 0x1f;
+        assert_eq!(attack_capabilities(&copied), Some((true, false)));
+    }
 
     #[test]
     fn copies_only_the_pinned_fields_without_inventing_capabilities() {

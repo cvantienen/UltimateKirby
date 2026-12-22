@@ -102,7 +102,19 @@ fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
                 enemy.air_physics = kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5);
                 enemy.position[1] = 5.;
             }
-            let output = Engine::default().sample_simple(true, &rules, assist, pose, targets, None);
+            let mut engine = Engine::default();
+            let mut output = engine.sample_simple(true, &rules, assist, pose, targets, None);
+            if kind == kirby_assist_core::fighters::fighter_kinds::KIRBY {
+                // Reset the crouch stick before the smash flick.
+                assert_eq!(output.requested, 0);
+                assert_eq!(output.stick, Some([0.; 2]));
+                targets[0].as_mut().unwrap().frame += 1.;
+                let next = GameplayContext { motion_frame: pose.motion_frame + 1., ..pose };
+                output = engine.sample_simple(true, &rules, assist, next, targets, None);
+                let vertical = if event == status::ESCAPE_AIR { 1. } else { -1. };
+                assert_eq!(output.stick, Some([0., vertical]));
+                assert_eq!(output.requested, MAPPER_A);
+            }
             if output.requested & (MAPPER_A | MAPPER_B) == 0 {
                 missed.push((profile.name, label, output.requested));
             }

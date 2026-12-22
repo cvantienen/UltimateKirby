@@ -400,16 +400,14 @@ impl FighterProfiles {
         mut base: AssistSettings,
     ) -> AssistSettings {
         // A fallback may receive a previously resolved live snapshot. Selected
-        // indices and tapes belong to that identity, never the incoming one.
+        // tapes belong to that identity, never the incoming one.
         if fighter_kind != Some(base.fighter_kind) {
-            base.response_choices.fill(None);
             base.sequence_overrides.fill(None);
         }
         match fighter_kind.and_then(|kind| self.profile(kind)) {
             Some(profile) => profile.apply(base),
             None => AssistSettings {
                 enabled: false,
-                response_choices: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
                 sequence_overrides: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
                 ..base
             },

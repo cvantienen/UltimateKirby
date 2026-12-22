@@ -176,7 +176,6 @@ menu_rows! {
         RollRules = 30 => "Auto react / roll read": roll_rules,
         FighterSettings = 31 => "Fighter settings",
         AutoReflect = 34 => "Auto-reflect",
-        AutoWalk = 35 => "Auto Walk",
         AutoDi = 36 => "Auto DI (experimental)",
         AutoSdi = 37 => "Auto SDI (experimental)",
         AutoShield = 38 => "Auto-shield": auto_shield,
@@ -387,10 +386,6 @@ impl MenuSelection {
             ..Self::default()
         }
     }
-    pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
-        self.auto_shield || ledge_active && ledge_shield
-    }
-
     /// Uses the same persisted preference for both menu rendering and live input.
     pub fn damage_sticks(&self) -> [bool; 2] {
         crate::config::fighter::DAMAGE_STICKS.map(|i| self.resolved_tuning_value(i) == 1.)
@@ -412,7 +407,6 @@ impl MenuSelection {
             MenuRow::GrabDodge => GRAB_DODGE_DEFAULT,
             MenuRow::OutOfShield => OUT_OF_SHIELD_DEFAULT,
             MenuRow::AutoReflect => REFLECT_DEFAULT,
-            MenuRow::AutoWalk => AUTO_WALK_DEFAULT,
             MenuRow::AutoDi => AUTO_DI_DEFAULT,
             MenuRow::AutoSdi => AUTO_SDI_DEFAULT,
             MenuRow::CounterAim => COUNTER_AIM_AFTER_ACTIVATION,
@@ -460,7 +454,6 @@ impl MenuSelection {
         let mut s = self.tuning.apply(base);
         s.enabled = base.enabled || self.preview_slot.is_some();
         s.sequence_overrides = [None; PresetSlot::COUNT];
-        s.response_choices = [None; PresetSlot::COUNT];
         for slot in PresetSlot::ALL {
             let index = if (self.menu_preview_active || !slot.is_button()) && self.preview_slot == Some(slot) {
                 self.choices[slot as usize]
@@ -482,7 +475,6 @@ impl MenuSelection {
                 continue;
             }
             s.sequence_overrides[slot as usize] = Some(sequence);
-            s.response_choices[slot as usize] = Some(index);
         }
         s
     }

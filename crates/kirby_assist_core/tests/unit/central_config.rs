@@ -104,24 +104,11 @@ fn appearance_migrates_deprecated_help_and_repairs_unknown_scalar_preferences() 
     assert_eq!(appearance("[menu]\nshow_help=false\n").unwrap(), Appearance::default());
 }
 
-#[test]
-fn legacy_grab_button_is_validated_but_removed_by_explicit_preference_save() {
-    let source = "[settings]\nledge_grab_button='R'\nauto_tech=true\n";
-    let (config, _, warnings) = parse_for_startup(source).unwrap();
-    assert!(config.controls.auto_tech);
-    assert!(warnings.is_empty());
-    assert!(parse_for_startup("[menu]\nshow_help=false\n").unwrap().2.is_empty());
-    let saved = with_appearance(source, Appearance::default()).unwrap();
-    let value: Value = saved.parse().unwrap();
-    assert!(value["settings"].get("ledge_grab_button").is_none());
-    assert!(parse(&saved).unwrap().0.controls.auto_tech);
-    assert!(with_appearance("[settings]\nledge_grab_button='ZR'\n", Appearance::default()).is_err());
-}
 
 #[test]
 fn universal_formats_agree_on_valid_values_and_reject_unsafe_conversions() {
     let settings = "player_index=7\nauto_tech=true\ntech_cooldown_frames=65535\n\
-                    tech_lookahead_frames=3\nauto_walk_ledge_percent=37.5\n\
+                    tech_lookahead_frames=3\nturbo_walk_strength=0.375\n\
                     sequence_input_delay_frames=120\n";
     let legacy = LiveConfig::parse(&format!("{settings}auto_di_mode=escape")).unwrap();
     let (toml, _) = parse(&format!("[settings]\n{settings}auto_di_mode='escape'")).unwrap();

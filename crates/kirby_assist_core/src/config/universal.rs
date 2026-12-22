@@ -63,15 +63,9 @@ pub struct LiveConfig {
     /// Shared by two buffers; streaming rotates sealed chunks, otherwise stops
     /// and marks truncation when full. Never overwrites retained observations.
     pub battle_log_max_mib: u32,
-    /// L-held approximate defense against nearby active fighter attacks.
-    pub autopilot_shield: bool,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
     pub sequence_input_delay_frames: u8,
     pub down_tilt_trip_smash: bool,
-    /// Enable immediate physical tilt facing correction without a recipe.
-    pub auto_turn_tilts_active: bool,
-    /// Physical tilt directions eligible for facing correction.
-    pub auto_turn_tilts: crate::policies::posture::TiltSettings,
     /// Explicit confirmation that the physical C-stick is mapped to Tilt Attack.
     pub auto_turn_tilts_c_stick_tilt_mapping: bool,
     pub kirby_fair1_smash: bool,
@@ -90,21 +84,6 @@ pub struct LiveConfig {
     pub lookahead: f32,
 }
 
-impl LiveConfig {
-    /// Resolves the legacy startup directions and per-fighter overrides in one place.
-    pub fn auto_tilt_settings(
-        &self,
-        fighter: Option<(i32, crate::config::fighter::Tuning)>,
-    ) -> crate::policies::posture::TiltSettings {
-        let startup =
-            self.auto_turn_tilts_active.then_some(self.auto_turn_tilts).filter(|settings| settings.any());
-        match (fighter, startup) {
-            (Some((_, tuning)), Some(defaults)) => tuning.tilt_turn_with_defaults(defaults),
-            (Some((kind, tuning)), None) => tuning.tilt_turn(kind),
-            (None, startup) => startup.unwrap_or_default(),
-        }
-    }
-}
 
 impl Default for LiveConfig {
     fn default() -> Self {
@@ -113,11 +92,8 @@ impl Default for LiveConfig {
             battle_log_stream_enabled: true,
             decision_trace_enabled: false,
             battle_log_max_mib: 18,
-            autopilot_shield: true,
             sequence_input_delay_frames: 0,
             down_tilt_trip_smash: true,
-            auto_turn_tilts_active: false,
-            auto_turn_tilts: crate::policies::posture::TiltSettings::default(),
             auto_turn_tilts_c_stick_tilt_mapping: true,
             kirby_fair1_smash: true,
             auto_sdi: false,
@@ -187,15 +163,6 @@ impl<'a> Setting<'a> {
         }
     }
 
-    fn tilts(&self) -> Result<crate::policies::posture::TiltSettings, String> {
-        crate::policies::posture::TiltSettings::parse(self.text()?).map(Option::unwrap_or_default).map_err(
-            |error| match self {
-                Self::Text { line_number, .. } => format!("line {line_number}: {error}"),
-                Self::Toml(_) => error,
-            },
-        )
-    }
-
     fn layout(&self) -> Result<crate::shared::native_input::ControlLayout, String> {
         self.text()?
             .eq_ignore_ascii_case("default")
@@ -214,18 +181,11 @@ impl<'a> Setting<'a> {
 // One list drives both input formats and the public list of accepted keys.
 macro_rules! universal_settings {
     ($($key:literal => $($field:ident).+ : $read:ident,)+) => {
-        pub const KEYS: &'static [&'static str] = &[$($key,)+ "ledge_grab_button"];
+        pub const KEYS: &'static [&'static str] = &[$($key,)+];
 
         fn apply(&mut self, key: &str, setting: Setting<'_>) -> Result<(), String> {
             match key {
                 $($key => self.$($field).+ = setting.$read()?,)+
-                // Historical compatibility token. The grab button is fixed.
-                "ledge_grab_button" if setting.text()?.eq_ignore_ascii_case("R") => (),
-                // Existing SD configurations may still contain these retired keys.
-                "diagnostic_assistance_enabled" | "diagnostic_menu_enabled"
-                | "diagnostic_master_switch_enabled" | "diagnostic_recording_enabled"
-                | "diagnostic_attack_tracking_enabled" => { setting.boolean()?; }
-                "battle_log_detail_stride" | "diagnostic_collision_stride" => { setting.integer::<u32>()?; }
                 _ => return Err(setting.invalid()),
             }
             Ok(())
@@ -275,16 +235,11 @@ impl LiveConfig {
         "auto_di_survival_speed" => auto_di.survival_speed: number,
         "auto_sdi" => auto_sdi: boolean,
         "auto_spot_dodge" => auto_spot_dodge: boolean,
-        "autopilot_shield" => autopilot_shield: boolean,
 
         // Ledge and movement
         "ledge_trap" => assist.enabled: boolean,
         "ledge_drop_defense" => assist.drop_defense: boolean,
-        "ledge_stand_distance" => assist.stand_distance: number,
-        "auto_walk" => assist.auto_walk: boolean,
-        "auto_walk_ledge_percent" => assist.auto_walk_ledge_percent: number,
         "turbo_walk_strength" => turbo.walk_strength: number,
-        "auto_turn_tilts_active" => auto_turn_tilts_active: boolean,
         "auto_turn_tilts_c_stick_tilt_mapping" => auto_turn_tilts_c_stick_tilt_mapping: boolean,
 
         // Kirby follow-ups
@@ -298,7 +253,6 @@ impl LiveConfig {
         "battle_log_max_mib" => battle_log_max_mib: integer,
 
         // Enumerated settings
-        "auto_turn_tilts" => auto_turn_tilts: tilts,
         "auto_di_mode" => auto_di.mode: di_mode,
         "control_layout" => control_layout: layout,
     }
@@ -309,12 +263,6 @@ impl LiveConfig {
         }
         if self.sequence_input_delay_frames > 120 {
             return Err("sequence_input_delay_frames must be 0..120".into());
-        }
-        let assist = &self.assist;
-        if !(2.0..=15.).contains(&assist.stand_distance)
-            || !(0.0..=100.).contains(&assist.auto_walk_ledge_percent)
-        {
-            return Err("invalid ledge stop distance or Auto Walk percentage".into());
         }
         if !(TurboSettings::MIN_WALK_STRENGTH..=TurboSettings::MAX_WALK_STRENGTH)
             .contains(&self.turbo.walk_strength)

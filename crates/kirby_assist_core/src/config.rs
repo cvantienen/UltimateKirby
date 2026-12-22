@@ -114,9 +114,6 @@ pub mod settings {
     pub struct AssistSettings {
         /// Native fighter identity for startup-loaded file menus.
         pub fighter_kind: i32,
-        /// Indices into the fighter's startup-resolved menu lists. None preserves direct
-        /// core/legacy callers that supply settings without using the battle menu.
-        pub response_choices: [Option<usize>; PresetSlot::COUNT],
         /// Startup-parsed recipes for ledge responses and button bindings.
         /// Fixed-size copies keep text/file work out of live callbacks.
         pub sequence_overrides: [Option<crate::sequence_config::Sequence>; PresetSlot::COUNT],
@@ -126,26 +123,16 @@ pub mod settings {
         pub enabled: bool,
         /// Enable the selected response to a witnessed generic ledge release.
         pub drop_defense: bool,
-        /// Enables controller-stick walking toward a policy-selected stance.
-        pub auto_walk: bool,
-        /// Requested stick magnitude as a percentage, not world-space speed.
-        pub auto_walk_ledge_percent: f32,
-        /// Heuristic stage-side stance offset, not a universal optimal location.
-        pub stand_distance: f32,
     }
 
     impl Default for AssistSettings {
         fn default() -> Self {
             Self {
                 fighter_kind: crate::fighters::fighter_kinds::KIRBY,
-                response_choices: [None; PresetSlot::COUNT],
                 sequence_overrides: [None; PresetSlot::COUNT],
                 fighter: FighterGrabData::from_kind(crate::fighters::fighter_kinds::KIRBY),
                 enabled: false,
                 drop_defense: true,
-                auto_walk: true,
-                auto_walk_ledge_percent: 35.,
-                stand_distance: 8.0,
             }
         }
     }

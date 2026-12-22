@@ -220,7 +220,7 @@ fn known_recovery_punishes_keep_safety_and_contact_gates() {
 }
 
 #[test]
-fn actionable_idle_backup_abstains_and_preserves_only_the_existing_safety_tail() {
+fn actionable_idle_backup_releases_when_threat_clears() {
     use kirby_assist_core::fighters::native_states::status;
     for tail in [false, true] {
         for custom in [false, true] {
@@ -241,7 +241,7 @@ fn actionable_idle_backup_abstains_and_preserves_only_the_existing_safety_tail()
                 ts[0].as_mut().unwrap().actionable_in = Some(0.);
                 let output = tool.sample_automatic_configured(true, c, lc(c), ts, None,
                     true, 10., Some(12.), AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, config);
-                assert_eq!(output.requested, if tail { MAPPER_ZR } else { 0 });
+                assert_eq!(output.owned, 0);
                 assert!(!tool.shield_up_b_pending());
                 assert!(!tool.configured_committed());
             }
@@ -250,7 +250,7 @@ fn actionable_idle_backup_abstains_and_preserves_only_the_existing_safety_tail()
 }
 
 #[test]
-fn old_shield_hit_tail_does_not_turn_actionable_idle_into_a_catch() {
+fn resolved_shield_threat_does_not_turn_actionable_idle_into_a_catch() {
     use kirby_assist_core::fighters::native_states::status;
     for custom in [false, true] {
         let mut tool = OutOfShield::new();
@@ -259,8 +259,8 @@ fn old_shield_hit_tail_does_not_turn_actionable_idle_into_a_catch() {
         let mut ts = target(status::WAIT, 5., 0.);
         ts[0].as_mut().unwrap().actionable_in = Some(0.);
         assert_eq!(sample(&mut tool, c, ts, true, custom).requested, MAPPER_ZR);
-        assert_eq!(sample(&mut tool, own(status::GUARD, 1.), ts, true, custom).requested,
-            MAPPER_ZR);
+        assert_eq!(sample(&mut tool, own(status::GUARD, 1.), ts, true, custom).owned,
+            0);
     }
 }
 

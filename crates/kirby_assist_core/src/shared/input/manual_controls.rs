@@ -128,11 +128,6 @@ pub struct ManualContext {
     pub facing: f32,
 }
 
-/// Caps only physical horizontal movement without amplifying fine input.
-pub fn auto_walk_stick(physical: [f32; 2], percent: f32) -> [f32; 2] {
-    let cap = if percent.is_finite() { percent.clamp(0.0, 100.0) / 100.0 } else { 0.0 };
-    [if physical[0].is_finite() { physical[0].clamp(-cap, cap) } else { 0.0 }, physical[1]]
-}
 
 /// Movement helpers must not steer a jump, shield roll, grab or attack.
 pub fn movement_only(buttons: u32, right: [f32; 2]) -> bool {
@@ -140,59 +135,6 @@ pub fn movement_only(buttons: u32, right: [f32; 2]) -> bool {
     buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | RIGHT_STICK_DIRECTIONS)
         == 0
         && right == [0.; 2]
-}
-
-/// Manual actions retain their physical sticks; authored inputs never call this helper.
-pub fn auto_walk_input(physical: [f32; 2], right: [f32; 2], buttons: u32, percent: f32) -> Option<[f32; 2]> {
-    if !physical.iter().all(|axis| (-1.0..=1.0).contains(axis))
-        || !(0.0..=100.0).contains(&percent)
-        || !movement_only(buttons, right)
-    {
-        None
-    } else {
-        Some(auto_walk_stick(physical, percent))
-    }
-}
-
-/// Release only outward manual walking input at a known ledge gap.
-/// This uses copied motion, not geometry searches or native position writes.
-pub fn stop_walk_at_ledge(
-    stick: [f32; 2],
-    position: [f32; 2],
-    velocity: [f32; 2],
-    spot: crate::policies::ledge_trap::LedgeSpot,
-    stand_distance: f32,
-) -> [f32; 2] {
-    stop_walk_at_ledge_with_delay(stick, position, velocity, spot, stand_distance, 0)
-}
-
-/// Outward movement already queued before the release still closes the gap.
-pub fn stop_walk_at_ledge_with_delay(
-    mut stick: [f32; 2],
-    position: [f32; 2],
-    velocity: [f32; 2],
-    spot: crate::policies::ledge_trap::LedgeSpot,
-    stand_distance: f32,
-    delay_frames: u8,
-) -> [f32; 2] {
-    if !position.iter().chain(velocity.iter()).chain(spot.edge.iter()).all(|v| v.is_finite())
-        || !spot.inward.is_finite()
-        || spot.inward.abs() != 1.0
-        || !stand_distance.is_finite()
-        || stand_distance < 1.0
-        || (position[1] - spot.edge[1]).abs() > 6.0
-        || !stick[0].is_finite()
-        || stick[0] * spot.inward >= 0.0
-    {
-        return stick;
-    }
-    let clearance = (position[0] - spot.edge[0]) * spot.inward;
-    let closing_speed = (-velocity[0] * spot.inward).max(0.0);
-    let stopping_frames = 3.0 + f32::from(delay_frames);
-    if clearance - closing_speed * stopping_frames <= stand_distance + 0.1 {
-        stick[0] = 0.0;
-    }
-    stick
 }
 
 #[derive(Clone, Copy, Debug)]

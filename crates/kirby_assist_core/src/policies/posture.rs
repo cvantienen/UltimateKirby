@@ -16,26 +16,6 @@ pub struct TiltSettings {
     pub up: bool,
 }
 impl TiltSettings {
-    /// Parses configured tilt directions such as `down`, `forward,up`, or `none`.
-    pub fn parse(value: &str) -> Result<Option<Self>, String> {
-        let mut settings = Self::default();
-        let mut any = false;
-        for word in value.split([',', ' ', '|']).filter(|word| !word.is_empty()) {
-            match word.to_ascii_lowercase().as_str() {
-                "none" | "off" => return Ok(None),
-                "down" | "d" | "dtilt" => settings.down = true,
-                "forward" | "side" | "f" | "ftilt" => settings.forward = true,
-                "up" | "u" | "utilt" => settings.up = true,
-                _ => return Err(format!("unknown auto tilt direction {word}")),
-            }
-            any = true;
-        }
-        if any {
-            Ok(Some(settings))
-        } else {
-            Err("auto_tilt requires at least one direction".into())
-        }
-    }
     pub fn any(self) -> bool {
         self.down || self.forward || self.up
     }

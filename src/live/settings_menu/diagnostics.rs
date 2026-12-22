@@ -154,6 +154,8 @@ fn build_report(section: usize) -> LogReport {
         (format!("SD error {error:?} · Retry pending"), palette::error)
     } else if let Some(error) = status.capture_error {
         (error.to_owned(), palette::warning)
+    } else if status.recording && status.pending && status.free_buffers == 0 {
+        ("Recording · No spare buffers".to_owned(), palette::warning)
     } else if status.recording && status.pending {
         ("Recording match · Save queued".to_owned(), palette::action)
     } else if status.waiting_for_idle {
@@ -164,6 +166,9 @@ fn build_report(section: usize) -> LogReport {
         ("Recording match".to_owned(), palette::success)
     } else if let Some(quality) = status.quality {
         match quality.end_reason {
+            _ if quality.metrics.dropped_on_full != 0 => ("Saved with buffer drops".to_owned(), palette::warning),
+            Some(EndReason::Ended) if quality.metrics.omitted_callbacks != 0 || quality.skipped_ticks != 0 =>
+                ("Match ended with gaps".to_owned(), palette::warning),
             Some(EndReason::Ended) => ("Match ended".to_owned(), palette::success),
             Some(EndReason::Truncated) => ("Last match · Buffer full".to_owned(), palette::warning),
             Some(_) => ("Recording interrupted".to_owned(), palette::warning),
@@ -311,9 +316,10 @@ fn build_report(section: usize) -> LogReport {
                 add(c"Match / part", format!("{} / {}", quality.generation, quality.chunk_index.saturating_add(1)), false);
                 add(c"Stage ID", stage, false);
                 add(c"Captured time", format!("{}m {:02}s", seconds / 60, seconds % 60), false);
-                add(c"Part size", mib(quality.used_bytes), false);
+                add(c"Part size", format!("{} ({percent}%)", mib(quality.used_bytes)), percent >= 90);
                 add(c"Part limit", mib(quality.capacity), false);
-                add(c"Buffer used", format!("{percent}%"), percent >= 90);
+                add(c"Pending parts / free buffers", format!("{} / {}", status.pending_parts, status.free_buffers),
+                    status.pending_parts != 0 && status.free_buffers == 0);
             }
             c""
         }

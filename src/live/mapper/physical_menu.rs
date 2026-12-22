@@ -251,7 +251,6 @@ fn apply_menu_modes(state: &mut State) {
         }
 
         state.combat.ledge_active = ledge_held;
-        state.combat.ledge_walk_motion = None;
         state.survival.clear_guard();
         state.combat.ledge.reset();
     }

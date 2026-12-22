@@ -667,3 +667,116 @@ fn held_attack_releases_before_an_undelivered_one_frame_roll_read() {
         assert!(!runtime.defer_initial_press());
     }
 }
+
+#[test]
+fn grounded_kirby_up_smash_checks_zelda_air_dodge_height_at_contact() {
+    use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
+    let catalog = Catalog::parse_toml(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
+    )).unwrap();
+    let sequence = catalog.find(KIRBY, PresetSlot::Roll, "auto_air_dodge").unwrap();
+    let rules = resolved(sequence);
+    // Recorded at the neutral input preceding each up smash. The two
+    // misses landed too early or stayed intangible above the hit.
+    for (tick, dx, dy, vx, vy, own_vx, hit) in [
+        (2348, 20.076, 21.288, -1.086, -1.1716, 0., true),
+        (2428, 4.141, 5.488, -1.086, -2.16, -0.617, false),
+        (3478, -26.268, 20.642, 1.08, -2.154, 0., true),
+        (3633, -16.692, 27.253, 1.086, -0.7456, 0., false),
+    ] {
+        let enemy = Target { status: status::ESCAPE_AIR, situation: situation::AIR,
+            position: [dx, dy], velocity: [vx, vy],
+            air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.071, 1.35),
+            ..target(0., dx) };
+        let mut targets = [None; 8];
+        targets[0] = Some(enemy);
+        let kirby = GameplayContext { velocity: [own_vx, 0.], ..context(1.) };
+        let out = Engine::default().sample_simple_ready(true, &rules,
+            AssistSettings { fighter_kind: KIRBY, ..settings() }, kirby, targets, None, [true; 3]);
+        let estimate = crate::policies::opening::Contact::reaction_recipe(
+            &sequence, KIRBY, None, kirby, enemy.opponent(enemy.situation, enemy.actionable_in));
+        assert_eq!(out.owned != 0, hit, "update {tick}, timing {:?}", estimate.contact_times(0., 0., false));
+    }
+}
+
+#[test]
+fn kirby_does_not_assume_full_run_speed_through_up_smash_startup() {
+    use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
+    let catalog = Catalog::parse_toml(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
+    )).unwrap();
+    let recipe = catalog.find(KIRBY, PresetSlot::Roll, "auto_air_dodge").unwrap();
+    let rules = resolved(recipe);
+    // Final Destination, match 18, update 131. Kirby stopped at x=25.66.
+    let kirby = GameplayContext { status: status::RUN, position: [18.46, 0.01],
+        velocity: [1.727, 0.], ..context(20.3) };
+    let enemy = Target { status: status::ESCAPE_AIR, situation: situation::AIR,
+        position: [66.5, 28.61], velocity: [-1.219, -0.306],
+        air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.087, 1.5),
+        ..target(16., 66.5) };
+    let mut engine = Engine::default();
+    let mut targets = [None; 8];
+    targets[0] = Some(enemy);
+    let out = engine.sample_simple_ready(true, &rules, AssistSettings { fighter_kind: KIRBY, ..settings() },
+        kirby, targets, None, [true; 3]);
+    assert_eq!(engine.feedback, Feedback::Range);
+    assert_eq!(out.owned, 0);
+}
+
+#[test]
+fn kirby_auto_react_resets_the_stick_then_flicks_one_grounded_smash() {
+    use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
+    let catalog = Catalog::parse_toml(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
+    )).unwrap();
+    let settings = AssistSettings { fighter_kind: KIRBY, ..settings() };
+    for (key, status, direction) in [
+        ("auto_roll", ESCAPE_B, -1.),
+        ("auto_spot_dodge", status::ESCAPE, -1.),
+        ("auto_air_dodge", status::ESCAPE_AIR, 1.),
+    ] {
+        let sequence = catalog.find(KIRBY, PresetSlot::Roll, key).unwrap();
+        assert!(sequence.ground_only);
+        let rules = resolved(sequence);
+        let mut engine = Engine::default();
+        let mut opponent = Target { status, ..target(0., 6.) };
+        if status == status::ESCAPE_AIR {
+            opponent.situation = situation::AIR;
+            opponent.position[1] = 12.;
+            opponent.air_physics = crate::shared::observations::gameplay::AirPhysics::new(0.08, 1.5);
+        }
+        for tick in 0..5 {
+            opponent.frame = tick as f32;
+            opponent.vulnerable_in = Some(if tick == 0 { 20. } else { 0. });
+            let mut targets = [None; 8];
+            targets[0] = Some(opponent);
+            let out = engine.sample_simple_ready(true, &rules, settings, context(tick as f32),
+                targets, Some(opponent.opponent(opponent.situation, opponent.actionable_in)), [true; 3]);
+            assert_eq!(out.requested, if tick == 2 { MAPPER_A } else { 0 }, "{key} {tick}");
+            if tick == 1 { assert_eq!(out.stick, Some([0.; 2]), "{key}"); }
+            if tick == 2 { assert_eq!(out.stick, Some([0., direction]), "{key}"); }
+            if tick == 0 || tick == 4 { assert_eq!(out.owned, 0, "{key}"); }
+        }
+    }
+}
+
+#[test]
+fn reaction_openers_use_their_own_native_permissions() {
+    use crate::fighters::native_states::transition_terms::*;
+    for (input, expected) in [
+        ("opponent_input:a:0:-0.6:1", Some(CONT_ATTACK_LW3)),
+        ("input:a:0.6:0:1", Some(CONT_ATTACK_S3)),
+        ("input:a:0:0.6:1", Some(CONT_ATTACK_HI3)),
+        ("input:a+x:0:1:1", Some(CONT_JUMP_SQUAT_BUTTON)),
+        ("input:r:0:0:1", Some(CONT_CATCH)),
+        ("wait:2,input:a:0:0:1", None),
+        ("input:a:1:0:1", Some(CONT_ATTACK_S4_START)),
+        ("input:a:0:1:1", Some(CONT_ATTACK_HI4_START)),
+        ("input:a:0:-1:1", Some(CONT_ATTACK_LW4_START)),
+        ("input:none:0:0:1,input:a:0:-1:1", Some(CONT_ATTACK_LW4_START)),
+        ("input:a:0.9:0:1", None),
+    ] {
+        let recipe = sequence("auto_roll:12:10", input);
+        assert_eq!(automatic_watch::first_ground_transition(&recipe), expected, "{input}");
+    }
+}

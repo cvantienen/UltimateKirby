@@ -2,25 +2,8 @@ use kirby_assist_core::policies::autopilot_guard::approaching_active_attack;
 use kirby_assist_core::live_input::LiveConfig;
 
 #[test]
-fn old_configs_enable_defense_and_explicit_disable_remains_available() {
-    assert!(
-        LiveConfig::parse("enabled = true")
-            .unwrap()
-            .autopilot_shield
-    );
-    assert!(
-        !LiveConfig::parse("autopilot_shield = false")
-            .unwrap()
-            .autopilot_shield
-    );
-    assert!(LiveConfig::parse("autopilot_shield = maybe").is_err());
-    assert!(
-        kirby_assist_core::central_config::parse(include_str!(
-            "../../../deployment/ultimate/kirby_assist/configs.toml"
-        ))
-        .unwrap().0
-        .autopilot_shield
-    );
+fn ledge_mode_cannot_enable_shield_via_a_retired_setting() {
+    assert!(LiveConfig::parse("autopilot_shield = true").is_err());
 }
 
 #[test]

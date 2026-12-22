@@ -510,6 +510,8 @@ impl State {
             enabled: self.buffer.is_some() || self.writing_quality.is_some(),
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
             pending: waiting || self.writing_quality.is_some(), saved: self.saved,
+            pending_parts: self.queued.len() + usize::from(self.pending()) + usize::from(self.writing_quality.is_some()),
+            free_buffers: self.spares.len(),
             failed: self.failed, skipped: self.skipped,
             waiting_for_idle: self.phase_active && waiting
                 && !(!self.queued.is_empty() && STREAM.load(Ordering::Acquire)),
@@ -527,19 +529,38 @@ pub fn phase(active: bool) {
     }
 }
 
-// Copy only counts. No borrowed samples or controller packets outlive the poll.
-struct DeferredLoss {
-    generation: u64,
-    update: u64,
-    domain: u8,
-    queries: u64,
-    controllers: u64,
-    geometry: u64,
-    coverage: Coverage,
-    geometry_coverage: GeometryCoverage,
+pub(super) fn unread_tail(generation: u64, first: u64, last: u64) {
+    if let Some(service) = SERVICE.get() {
+        service.defer(DeferredLoss::Unread { generation, first, last });
+    }
 }
+
+// Copy only counts. No borrowed samples or controller packets outlive the poll.
+enum DeferredLoss {
+    Unread { generation: u64, first: u64, last: u64 },
+    Contended {
+        generation: u64,
+        update: u64,
+        domain: u8,
+        queries: u64,
+        controllers: u64,
+        geometry: u64,
+        coverage: Coverage,
+        geometry_coverage: GeometryCoverage,
+    },
+}
+// One sealed part can be in flight. A preempted writer can delay the
+// exchange of that part, but never holds the active capture lock.
+#[derive(Default)]
+struct Transfer {
+    job: Option<(Recording, MatchQuality)>,
+    done: Option<(Recording, Result<Arc<str>, SaveError>)>,
+}
+
 struct Service {
     lifecycle: AtomicU64,
+    transfer: Mutex<Transfer>,
+    report: Mutex<Status>,
     queue: Arc<PacketQueue>,
     state: Mutex<State>,
     losses: [Mutex<Option<DeferredLoss>>; 8],
@@ -550,6 +571,8 @@ impl Service {
     fn new(state: State) -> Self {
         Self {
             lifecycle: AtomicU64::new(ACTIVE),
+            transfer: Mutex::new(Transfer::default()),
+            report: Mutex::new(state.status()),
             queue: Arc::clone(&state.queue),
             state: Mutex::new(state),
             losses: Default::default(),
@@ -592,6 +615,44 @@ impl Service {
         self.lifecycle.load(Ordering::Acquire) & (ACTIVE | WAS_ACTIVE) != 0
     }
 
+    fn publish_status(&self, state: &State) {
+        if let Ok(mut report) = self.report.try_lock() { *report = state.status(); }
+    }
+
+    fn collect_save(&self, state: &mut State) {
+        if state.writing_quality.is_none() { return; }
+        let done = self.transfer.try_lock().ok().and_then(|mut slot| slot.done.take());
+        if let Some((buffer, outcome)) = done {
+            let result = outcome.map(|name| state.last_filename = Some(name));
+            state.complete(buffer, result);
+        }
+    }
+
+    fn offer_part(&self, state: &mut State, now: Instant) {
+        if state.queued.is_empty() || state.writing_quality.is_some() { return; }
+        let Ok(mut slot) = self.transfer.try_lock() else { return };
+        if let Some(buffer) = state.take_ready_job(now, true, true) {
+            slot.job = Some((buffer, state.writing_quality.expect("sealed part")));
+        }
+    }
+
+    fn next_save(&self) -> Option<(Recording, MatchQuality)> {
+        if let Some(job) = self.transfer.try_lock().ok()?.job.take() { return Some(job); }
+        // During play callbacks handle rotation and recycle returned buffers.
+        // Idle still needs the worker to process exit and the final grace period.
+        if self.lifecycle.load(Ordering::Acquire) & ACTIVE != 0 { return None; }
+        let mut state = self.state.try_lock().ok()?;
+        if self.lifecycle.load(Ordering::Acquire) & ACTIVE != 0 { return None; }
+        self.collect_save(&mut state);
+        self.apply_events(&mut state);
+        self.drain(&mut state);
+        let now = Instant::now();
+        state.timeout(now);
+        let job = state.take_job(now, self.active()).map(|b| (b, state.writing_quality.expect("sealed part")));
+        self.publish_status(&state);
+        job
+    }
+
     fn apply_events(&self, state: &mut State) {
         let events = self.lifecycle.fetch_and(ACTIVE, Ordering::AcqRel);
         let now = Instant::now();
@@ -615,15 +676,19 @@ impl Service {
         let Details { queries, controllers, coverage, geometry, geometry_coverage } = batch.unwrap_or_default();
         let has_geometry = !geometry.is_empty() || geometry_coverage.dropped != 0 || geometry_coverage.unavailable != 0;
         let domain = if batch.is_none() { 1 } else if has_geometry { 2 | 4 | 8 } else { 2 | 4 };
+        self.defer(DeferredLoss::Contended {
+            generation: sample.generation, update: sample.update, domain,
+            queries: queries.len() as u64, controllers: controllers.len() as u64,
+            geometry: geometry.len() as u64, coverage, geometry_coverage,
+        });
+    }
+
+    fn defer(&self, loss: DeferredLoss) {
         // Independent, bounded slots let concurrent producers skip busy entries.
         for slot in &self.losses {
             let Ok(mut entry) = slot.try_lock() else { continue };
             if entry.is_some() { continue; }
-            *entry = Some(DeferredLoss {
-                generation: sample.generation, update: sample.update, domain,
-                queries: queries.len() as u64, controllers: controllers.len() as u64,
-                geometry: geometry.len() as u64, coverage, geometry_coverage,
-            });
+            *entry = Some(loss);
             drop(entry);
             self.has_losses.store(true, Ordering::Release);
             return;
@@ -644,8 +709,21 @@ impl Service {
             };
             let Some(loss) = entry.take() else { continue };
             drop(entry);
-            if loss.generation != generation { continue; }
-            let DeferredLoss { update, queries, controllers, geometry, domain, coverage, geometry_coverage, .. } = loss;
+            if let DeferredLoss::Unread { generation: source, first, last } = loss {
+                if source != generation || first > last { continue; }
+                let count = (last - first).saturating_add(1);
+                buffer.note_omissions(count);
+                buffer.note_loss(LossObservation {
+                    reason: LossReason::UpdateDiscontinuity, domain: 1, count,
+                    generation: Some(source), updates: Some((first, last)), captured: None,
+                    queries: 0, controllers: 0, lower_bound: false,
+                });
+                state.skipped = state.skipped.saturating_add(count);
+                continue;
+            }
+            let DeferredLoss::Contended { generation: source, update, queries, controllers, geometry,
+                domain, coverage, geometry_coverage } = loss else { continue };
+            if source != generation { continue; }
             if domain != 1 {
                 buffer.note_omissions(1);
             } else if state.last_observed_update.is_none_or(|last| update > last)
@@ -677,6 +755,8 @@ impl Service {
 
 #[derive(Clone, Default)]
 pub struct Status {
+    pub pending_parts: usize,
+    pub free_buffers: usize,
     pub last_filename: Option<Arc<str>>,
     pub busy: bool,
     pub quality: Option<MatchQuality>,
@@ -764,9 +844,13 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
         service.contend(&sample, None);
         return CaptureAction::Retry;
     };
+    service.collect_save(&mut state);
     service.apply_events(&mut state);
     service.drain(&mut state);
-    state.observe_objects(sample, Instant::now(), objects, unresolved_entries, from_mapper, STREAM.load(Ordering::Acquire));
+    let streaming = STREAM.load(Ordering::Acquire);
+    let now = Instant::now();
+    state.observe_objects(sample, now, objects, unresolved_entries, from_mapper, streaming);
+    if streaming { service.offer_part(&mut state, now); }
     service.drain(&mut state);
     let action = state.capture_action(&sample);
     if action == CaptureAction::Enrich {
@@ -774,6 +858,8 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
         if let (None, Some(raw), Some(buffer)) = (tick, observed, state.buffer.as_mut()) {
             buffer.record_raw_tick(raw);
         }
+    } else {
+        service.publish_status(&state);
     }
     action
 }
@@ -789,6 +875,7 @@ pub(crate) fn enrich(sample: MatchSample, queries: &[QueryObservation], controll
     };
     service.drain(&mut state);
     enrich_state(&mut state, sample, batch);
+    service.publish_status(&state);
 }
 
 fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
@@ -802,8 +889,9 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
     };
     let mut combined = [empty; CONTROLLER_LIMIT];
     let mut len = 0;
-    let fence = super::battle_capture::packet_fence()
-        .filter(|(generation, _)| *generation == sample.generation);
+    // Already copied mapper packets carry their own generation. A boundary
+    // crossing can revoke the live fence after the matching base was accepted.
+    let fence = Some((sample.generation, 0));
     if let Some(mut packets) = state.queue.try_packets() {
         let now = Instant::now();
         let (packets, dropped) = packets.drain(fence, now);
@@ -854,36 +942,23 @@ pub fn status() -> Status {
     };
     if startup_error.is_some() { return Status { startup_error, ..Status::default() }; }
     let Some(service) = SERVICE.get() else { return Status::default(); };
-    let Ok(state) = service.state.try_lock() else { return Status { enabled: true, busy: true, ..Status::default() }; };
-    let mut status = state.status();
+    let Ok(report) = service.report.try_lock() else { return Status { enabled: true, busy: true, ..Status::default() }; };
+    let mut status = report.clone();
     status.skipped = status.skipped.saturating_add(CONTENDED_SAMPLES.load(Ordering::Relaxed));
     status
 }
 
 fn writer() {
     let mut unfinished = Vec::new();
-    let mut backlog = false;
     loop {
-        if !backlog { std::thread::sleep(Duration::from_millis(50)); }
-        backlog = false;
         let Some(service) = SERVICE.get() else { return; };
-        let job = {
-            let Ok(mut state) = service.state.try_lock() else { continue; };
-            service.apply_events(&mut state);
-            let now = Instant::now();
-            service.drain(&mut state);
-            state.timeout(now);
-            state.take_job(now, service.active()).map(|buffer| (buffer, state.writing_quality))
+        let Some((buffer, quality)) = service.next_save() else {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
         };
-        let Some((buffer, quality)) = job else { continue; };
-        let outcome = save(&buffer, quality, &mut unfinished);
-        if let Ok(mut state) = service.state.lock() {
-            let outcome = outcome.map(|name| state.last_filename = Some(name));
-            // Drain sealed parts immediately after success. Failures, activity
-            // gates and lock contention still return to the timed poll.
-            backlog = outcome.is_ok() && (!state.queued.is_empty() || state.pending());
-            state.complete(buffer, outcome);
-        }
+        let outcome = save(&buffer, Some(quality), &mut unfinished);
+        let Ok(mut slot) = service.transfer.lock() else { return };
+        slot.done = Some((buffer, outcome));
     }
 }
 

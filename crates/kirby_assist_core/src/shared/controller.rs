@@ -693,11 +693,6 @@ pub mod mode_rules {
             matches!(owner, Owner::Safety | Owner::Defense) || Some(owner) == source
         }
 
-        pub fn permits_walk(owner: Option<Owner>, output: crate::shared::observations::gameplay::ControllerOutput) -> bool {
-            matches!(owner, None | Some(Owner::Spacing | Owner::Ledge))
-                && output.owned == 0 && output.requested == 0 && output.stick.is_none()
-        }
-
         pub fn l_hold_displaces(mode: Option<Owner>, committed: Owner) -> bool {
             mode.is_some()
                 && Some(committed) != mode

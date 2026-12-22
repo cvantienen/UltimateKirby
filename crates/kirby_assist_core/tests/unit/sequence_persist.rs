@@ -1,15 +1,15 @@
 use super::*;
 
 #[test]
-fn removed_tuning_keys_are_rejected_and_live_walk_settings_round_trip() {
+fn removed_tuning_keys_are_rejected_and_spacing_settings_round_trip() {
     use crate::fighters::fighter_tuning::*;
-    for key in ["punish_down_reach", "auto_spacing_ground_move", "auto_spacing_ground_speed",
+    for key in ["stand_distance", "auto_walk_default", "auto_walk_ledge_percent", "punish_down_reach", "auto_spacing_ground_move", "auto_spacing_ground_speed",
         "horizontal_range", "follow_range", "use_range_limits", "auto_position", "counter_default", "auto_grab_dash_range"] {
         assert!(Catalog::parse(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
     }
-    let source = "[lucina.settings]\nauto_walk_default=true\nauto_walk_ledge_percent=0\nauto_spacing_engagement_range=35.5\n";
+    let source = "[lucina.settings]\nauto_spacing_engagement_range=35.5\n";
     let mut tuning = Catalog::parse(source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
-    assert_eq!(tuning.0[AUTO_WALK_LEDGE_PERCENT], Some(0.));
+    assert_eq!(tuning.0[AUTO_SPACING_ENGAGEMENT_RANGE], Some(35.5));
     assert!(!KEYS.contains(&"auto_walk_spacing_percent"));
     tuning.set("auto_spacing_engagement_height", "6").unwrap();
     let saved = update_tuning(source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();

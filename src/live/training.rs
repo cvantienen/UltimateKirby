@@ -2,11 +2,15 @@
 //! Coordinates controller passthrough transitions and associated menu
 //! state while the Training Modpack consumes input.
 use super::{settings_menu, STATE, TRAINING_MODAL_HANDOFF, TRAINING_PASSTHROUGH};
-use kirby_assist_core::shared::native_input::{ButtonTrace, ControlLayout};
+use kirby_assist_core::shared::native_input::{ButtonTrace, ControlLayout, MAPPER_PLUS};
 use kirby_assist_core::runtime::training_test;
 use std::{sync::atomic::{AtomicBool, Ordering}, time::Instant};
 
 static CANCEL_PENDING: AtomicBool = AtomicBool::new(false);
+// A second distinct Plus closes the ordinary Training menu. Other modal
+// shortcuts (e.g. recording) must still wait for an explicit Minus handoff.
+static PAUSE_OPEN: AtomicBool = AtomicBool::new(false);
+static PLUS_HELD: AtomicBool = AtomicBool::new(false);
 
 /// Lets a recognized Training shortcut receive physical input unchanged.
 ///
@@ -19,16 +23,21 @@ static CANCEL_PENDING: AtomicBool = AtomicBool::new(false);
 /// * `index` - The mapping index of the controller.
 /// * `layout` - The control layout of the controller.
 pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: ControlLayout) -> bool {
-    if !training_test::passthrough(
-        physical.held,
-        physical.pressed,
-        TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed),
-    ) {
+    let modal = TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed);
+    let plus = physical.held & MAPPER_PLUS != 0;
+    let was_held = PLUS_HELD.swap(plus, Ordering::Relaxed);
+    if !training_test::passthrough(physical.held, physical.pressed, modal) {
         return false;
     }
     settings_menu::observe_menu_controller(Instant::now());
-    if training_test::sticky_shortcut(physical.held) {
+    if training_test::sticky_shortcut(physical.held & !MAPPER_PLUS) {
+        PAUSE_OPEN.store(false, Ordering::Relaxed);
         TRAINING_MODAL_HANDOFF.store(true, Ordering::Relaxed);
+    } else if plus && (!was_held || !TRAINING_PASSTHROUGH.load(Ordering::Relaxed)) {
+        let closing = modal && PAUSE_OPEN.load(Ordering::Relaxed)
+            && physical.pressed & MAPPER_PLUS != 0;
+        PAUSE_OPEN.store(!modal, Ordering::Relaxed);
+        TRAINING_MODAL_HANDOFF.store(!closing, Ordering::Relaxed);
     }
     let entering_passthrough = !TRAINING_PASSTHROUGH.swap(true, Ordering::Relaxed);
     if entering_passthrough {
@@ -77,6 +86,8 @@ pub(super) fn finish_passthrough(training_mode: bool) {
     if CANCEL_PENDING.swap(false, Ordering::AcqRel) {
         state.cancel();
     }
+    PAUSE_OPEN.store(false, Ordering::Relaxed);
+    PLUS_HELD.store(false, Ordering::Relaxed);
     let was_modal = TRAINING_MODAL_HANDOFF.swap(false, Ordering::Relaxed);
     if training_mode {
         let menu = state

@@ -229,6 +229,7 @@ fn roll_read_observes_native_motion_and_recovery_on_the_first_poll() {
     let mut enemy = Box::new(Actor::new(2));
     enemy.status = status::ESCAPE_F;
     enemy.motion = kirby_assist_core::shared::timing::motion_hash("escape_f");
+    enemy.dodge_clocks = [4, 10];
     enemy.position = [15., 0., 0.];
     enemy.velocity = [-1.5, 0.25];
     SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
@@ -240,7 +241,7 @@ fn roll_read_observes_native_motion_and_recovery_on_the_first_poll() {
             },
         ) };
         let target = targets.into_iter().flatten().next().unwrap();
-        assert_eq!(target.vulnerable_in, Some(0.));
+        assert_eq!(target.vulnerable_in, (!stopped).then_some(14.));
         assert_eq!(target.velocity, if stopped { [0.; 2] } else { [-1.5, 0.25] });
         assert_eq!(target.actionable_in.is_some(), !stopped);
     }

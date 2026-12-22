@@ -4,6 +4,9 @@ macro_rules! observation_status_reads {
     pub unsafe fn status_kind(o: *mut Object) -> i32 {
         actor(o).status
     }
+    pub unsafe fn status_changing(o: *mut Object) -> bool {
+        actor(o).changing_status
+    }
     pub unsafe fn situation_kind(o: *mut Object) -> i32 {
         actor(o).situation
     }
@@ -48,6 +51,8 @@ macro_rules! observation_status_reads {
     pub unsafe fn work_int(o: *mut Object, key: i32) -> i32 {
         use kirby_assist_core::fighters::native_states::work_ids as w;
         match key {
+            w::DODGE_XLU_FRAME => actor(o).dodge_clocks[0],
+            w::DODGE_NORMAL_FRAME => actor(o).dodge_clocks[1],
             w::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID => actor(o).attacker_entry,
             w::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME => actor(o).reaction as i32,
             _ => panic!("unexpected native work integer {key:#x}"),

@@ -47,4 +47,20 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
     unsafe { pulse(false, &mut Reader { tick: Some(5) }); }
     assert_eq!(CAPTURE.with(|state| state.borrow().update), before + 1);
     crate::frame_clock::TICK.set(None);
+    // An unknown phase at the end never produces a fabricated fighter sample.
+    // Report the final unread IDs once even if idle and result callbacks repeat.
+    for result in [false, true] {
+        crate::live::observations::ACTIVE.set(Some(true));
+        unsafe { pulse(true, &mut Reader { tick: None }); }
+        let (generation, last) = CAPTURE.with(|state| {
+            let state = state.borrow();
+            (state.generation, state.update)
+        });
+        crate::live::observations::ACTIVE.set(None);
+        for _ in 0..2 { unsafe { pulse(false, &mut Reader { tick: None }); } }
+        crate::live::observations::ACTIVE.set(Some(false));
+        crate::live::observations::RESULT.set(result);
+        for _ in 0..2 { unsafe { pulse(false, &mut Reader { tick: None }); } }
+        assert_eq!(crate::recorder::TAIL.take(), Some((generation, last + 1, last + 2)));
+    }
 }

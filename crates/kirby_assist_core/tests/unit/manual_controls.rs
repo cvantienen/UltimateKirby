@@ -377,65 +377,6 @@ fn full_dash_then_same_direction_ease_becomes_max_walk_without_blocking_run() {
     assert_eq!(running.sample(2, 6, 0, false, [1.0, 0.0]).stick, None);
 }
 #[test]
-fn auto_walk_caps_both_sides_without_rescaling_and_preserves_vertical_control() {
-    for (input, percent, expected) in [
-        ([1.0, 0.0], 35.0, [0.35, 0.0]),
-        ([-1.0, -1.0], 35.0, [-0.35, -1.0]),
-        ([0.12, 0.7], 49.0, [0.12, 0.7]),
-        ([0.0, 0.0], 35.0, [0.0, 0.0]),
-        ([1.0, 0.8], 0.0, [0.0, 0.8]),
-        ([-1.0, 0.0], 100.0, [-1.0, 0.0]),
-        ([1.2, 0.0], 150.0, [1.0, 0.0]),
-        ([1.0, 0.0], -10.0, [0.0, 0.0]),
-    ] {
-        assert_eq!(auto_walk_stick(input, percent), expected);
-    }
-    assert_eq!(auto_walk_stick([f32::NAN, 0.7], f32::NAN), [0.0, 0.7]);
-}
-#[test]
-fn movement_helpers_yield_to_attacks_jumps_shield_grabs_and_cstick() {
-    use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR};
-    assert!(movement_only(TURBO_TRIGGER, [0.; 2]));
-    for button in [MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_Y, MAPPER_X, MAPPER_ZL, MAPPER_ZR, RIGHT_STICK_DIRECTIONS] {
-        assert!(!movement_only(TURBO_TRIGGER | button, [0.; 2]));
-        assert_eq!(
-            auto_walk_input([1.0, -0.7], [0.0; 2], button, 0.0),
-            None
-        );
-    }
-    for right in [[0.01, 0.0], [0.21, 0.0], [0.0, -1.0], [f32::NAN, 0.0]] {
-        assert_eq!(auto_walk_input([1.0, -0.7], right, 0, 0.0), None);
-    }
-    assert_eq!(
-        auto_walk_input([1.0, -0.7], [0.0; 2], 0, 49.0),
-        Some([0.49, -0.7])
-    );
-}
-#[test]
-fn walk_cap_clears_full_stick_direction_bits_and_returns_physical_input_on_exit() {
-    use crate::shared::native_input::MAPPER_A;
-    for direction in [-1.0, 1.0] {
-        let mut overlay = ManualOverlay::default();
-        let human = ButtonTrace {
-            held: MAPPER_A | LEFT_STICK_DIRECTIONS,
-            previous: MAPPER_A | LEFT_STICK_DIRECTIONS,
-            ..ButtonTrace::default()
-        };
-        let physical = [direction, 0.0];
-        let output = TurboOutput {
-            stick: Some(auto_walk_stick(physical, 35.0)),
-        };
-        let frame = overlay.apply_controls(human, physical, output, (1 << 21) | (1 << 23), 0, 0);
-        assert_eq!(frame.stick, [direction * 0.35, 0.0]);
-        assert_eq!(frame.buttons.held & LEFT_STICK_DIRECTIONS, 0);
-        assert_eq!(frame.buttons.held & MAPPER_A, MAPPER_A);
-        assert_ne!(frame.owned_buttons & LEFT_STICK_DIRECTIONS, 0);
-        let restored = overlay.apply_controls(human, physical, TurboOutput::default(), 0, 0, 0);
-        assert_eq!(restored.stick, physical);
-        assert_eq!(restored.buttons.held, human.held);
-    }
-}
-#[test]
 fn turbo_binding_creeps_in_facing_immediately_and_stops_on_release() {
     let settings = TurboSettings {
         walk_strength: 0.35,
@@ -616,38 +557,6 @@ fn menu_owned_buttons_block_human_presses_without_erasing_explicit_recipe_inputs
     }
 }
 
-#[test]
-fn held_walk_stop_preserves_retreat_and_only_applies_at_known_ledge_height() {
-    use crate::policies::ledge_trap::LedgeSpot;
-    for inward in [-1.0, 1.0] {
-        let spot = LedgeSpot {
-            edge: [0.0; 2],
-            inward,
-        };
-        let toward = [-inward * 0.3, -0.4];
-        assert_eq!(
-            stop_walk_at_ledge(toward, [inward * 8.0, 0.0], [0.0; 2], spot, 8.0),
-            [0.0, -0.4]
-        );
-        let retreat = [inward * 0.3, -0.4];
-        assert_eq!(
-            stop_walk_at_ledge(retreat, [inward * 4.0, 0.0], [0.0; 2], spot, 8.0),
-            retreat
-        );
-        assert_eq!(
-            stop_walk_at_ledge(toward, [inward * 12.0, 0.0], [0.0; 2], spot, 8.0),
-            toward
-        );
-        assert_eq!(
-            stop_walk_at_ledge(toward, [inward * 10.0, 0.0], [-inward, 0.0], spot, 8.0),
-            [0.0, -0.4]
-        );
-        assert_eq!(
-            stop_walk_at_ledge(toward, [inward * 8.0, 20.0], [0.0; 2], spot, 8.0),
-            toward
-        );
-    }
-}
 
 #[test]
 fn dash_walk_thresholds_are_mirrored_and_invalid_axes_clear_history() {

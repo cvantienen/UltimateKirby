@@ -1,7 +1,7 @@
 //! Read-only, fighter-specific instance selectors from skyline-smash d2ca90d.
 //! Work IDs overlap across kinds. Never use the selected costume or copied ability
 //! to choose a fighter's allocation layout.
-use kirby_assist_core::{fighters::fighter_kinds as kind, recording_schema::Query};
+use kirby_assist_core::{fighters::{fighter_kinds as kind, native_states::work_ids}, recording_schema::Query};
 
 type Fields = &'static [(Query, i32)];
 const FIGHTERS: &[(i32, Fields)] = &[
@@ -620,8 +620,8 @@ pub const SMASH_HOLD: Fields = &[
 
 pub const ESCAPE: Fields = &[
     (Query::DodgeFrame, 0x11000005),
-    (Query::DodgeXluFrame, 0x11000009),
-    (Query::DodgeNormalFrame, 0x1100000a),
+    (Query::DodgeXluFrame, work_ids::DODGE_XLU_FRAME),
+    (Query::DodgeNormalFrame, work_ids::DODGE_NORMAL_FRAME),
     (Query::DodgeRatePenalty, 0x1000009),
 ];
 

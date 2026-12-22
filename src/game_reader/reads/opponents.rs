@@ -121,6 +121,28 @@ unsafe fn opponent_information(
     })
 }
 
+// A ground dodge begins on a hittable frame. Its two native countdowns
+// run consecutively, even when stale rolls change the animation rate.
+// Use the post-dodge opening so a startup cannot land inside intangibility.
+unsafe fn dodge_opening(
+    enemy: *mut game::Object,
+    status: i32,
+    vulnerable: Option<bool>,
+) -> Option<f32> {
+    if game::status_changing(enemy) || game::status_kind(enemy) != status {
+        return None;
+    }
+    let before = game::work_int(enemy, work_ids::DODGE_XLU_FRAME);
+    let remaining = game::work_int(enemy, work_ids::DODGE_NORMAL_FRAME);
+    if !(0..=120).contains(&before) || !(0..=120).contains(&remaining)
+        || before + remaining > 120 || before > 0 && remaining == 0
+        || vulnerable? != (before > 0 || remaining == 0)
+    {
+        return None;
+    }
+    Some((before + remaining) as f32)
+}
+
 unsafe fn opponent_predictions(
     reads: &FrameReads,
     enemy: *mut game::Object,
@@ -163,7 +185,10 @@ unsafe fn opponent_predictions(
     gameplay::OpponentPredictions {
         motion,
         actionable_in,
-        vulnerable_in: if vulnerability == Some(true) { Some(0.0) } else if vulnerability == Some(false) && !stopped && motion.is_some() {
+        vulnerable_in: if matches!(status, status::ESCAPE | status::ESCAPE_F | status::ESCAPE_B) {
+            if stopped || situation != situation::GROUND || !running { None }
+            else { dodge_opening(enemy, status, vulnerability) }
+        } else if vulnerability == Some(true) { Some(0.0) } else if vulnerability == Some(false) && !stopped && motion.is_some() {
             frames_until(frame, game::normal_hit_frame(enemy, kind, false), rate)
         } else { None },
         air_physics: (!stopped && situation == situation::AIR)
@@ -540,16 +565,15 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
     };
     let roster = reads.roster()?;
     let position = reads.position(object);
-    let mut nearest: Option<(f32, Opponent)> = None;
-    for (_, id, enemy) in opponents(reads, roster, object, own_id, None) {
+    let mut nearest: Option<(bool, f32, Opponent)> = None;
+    for (_, id, enemy) in opponents(reads, roster, object, own_id, tracked) {
         let status = reads.status_kind(enemy);
         let previous_status = reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX);
         let on_ledge = (CLIFF_CATCH_MOVE..=CLIFF_JUMP3).contains(&status);
-        let recent_option = (status::CLIFF_ATTACK..=CLIFF_JUMP3).contains(&previous_status)
-            || settings.drop_defense
-                && reads.situation_kind(enemy) == 2
-                && (CLIFF_CATCH_MOVE..=status::CLIFF_WAIT).contains(&previous_status);
-        if !preview && !on_ledge && !recent_option && tracked != Some(id) {
+        let drop = !on_ledge && settings.drop_defense
+            && (CLIFF_CATCH_MOVE..=status::CLIFF_WAIT).contains(&previous_status)
+            && reads.situation_kind(enemy) == situation::AIR;
+        if !preview && !on_ledge && !drop && tracked != Some(id) {
             continue;
         }
         let vulnerability = target_vulnerability(reads, enemy);
@@ -662,13 +686,18 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         if tracked == Some(id) {
             return Some(opponent);
         }
-        // Squared distance ranks candidates without a square root. A tracked
-        // target returned above wins, preventing mid-option target switching.
-        if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
-            nearest = Some((distance, opponent));
+        // An idle hang must not mask another fighter's selected getup.
+        // Only an already playing timeline locks a target.
+        let slot = kirby_assist_core::policies::ledge_trap::option_slot(status)
+            .or_else(|| drop.then_some(kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Drop));
+        let responding = !preview && slot.is_some_and(|slot| settings.sequence_overrides[slot as usize].is_some());
+        if nearest.as_ref().is_none_or(|(active, best, _)| {
+            if responding == *active { distance < *best } else { responding }
+        }) {
+            nearest = Some((responding, distance, opponent));
         }
     }
-    nearest.map(|(_, opponent)| opponent)
+    nearest.map(|(_, _, opponent)| opponent)
 }
 
 /// Bounded ordinary-grab warning pass: existing roster, status filter first.

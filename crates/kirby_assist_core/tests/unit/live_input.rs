@@ -14,26 +14,12 @@ fn active_settings() -> LiveSettings {
 fn retired_diagnostic_switches_cannot_override_shared_preferences() {
     for key in ["diagnostic_assistance_enabled", "diagnostic_menu_enabled", "diagnostic_master_switch_enabled",
                 "diagnostic_recording_enabled", "diagnostic_attack_tracking_enabled"] {
-        let cfg = LiveConfig::parse(&format!("enabled = true\nbattle_log_enabled = true\n{key} = false")).unwrap();
-        assert!(cfg.controls.enabled && cfg.battle_log_enabled);
+        assert!(LiveConfig::parse(&format!("{key} = false")).is_err());
         assert!(LiveConfig::parse(&format!("{key} = enabled")).is_err());
         assert!(!LiveConfig::KEYS.contains(&key));
     }
 }
 
-#[test]
-fn legacy_diagnostic_preferences_allow_shared_menu_preference_save() {
-    use crate::config::document;
-    let source = "[settings]\nenabled = true\ndiagnostic_assistance_enabled = true\n\
-                  diagnostic_menu_enabled = true\ndiagnostic_master_switch_enabled = true\n\
-                  diagnostic_attack_tracking_enabled = true\ndiagnostic_recording_enabled = false\n\
-                  decision_trace_enabled = true\nauto_tech = true\n";
-    let saved = document::with_appearance(source, Default::default()).unwrap();
-    let (cfg, _, warnings) = document::parse_for_startup(&saved).unwrap();
-    assert!(warnings.is_empty());
-    assert!(cfg.controls.enabled && cfg.controls.auto_tech && cfg.decision_trace_enabled);
-    assert!(cfg.battle_log_enabled);
-}
 
 #[test]
 fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
@@ -221,7 +207,6 @@ fn bundled_config_keeps_analog_mash_and_extended_prediction() {
         "../../../../deployment/ultimate/kirby_assist/configs.toml"
     )).unwrap();
     assert!(config.assist.enabled);
-    assert_eq!(config.assist.stand_distance, 10.0);
     assert_eq!(config.turbo.walk_strength, 0.35);
     assert_eq!(config.lookahead, 5.0);
 }
@@ -303,7 +288,7 @@ fn retired_aerial_settings_are_rejected_and_active_ledge_settings_remain_valid()
     ] {
         assert_unsupported_setting(key, value);
     }
-    let config = LiveConfig::parse("ledge_trap = true\nledge_grab_button = r").unwrap();
+    let config = LiveConfig::parse("ledge_trap = true").unwrap();
     assert!(config.assist.enabled);
     assert!(!config.controls.auto_mash);
     assert!(!config.controls.auto_tech);
@@ -507,7 +492,8 @@ fn retired_ledge_measurements_are_rejected() {
 #[test]
 fn manual_spacing_config_rejects_nonfinite_and_dash_strength_settings() {
     for source in [
-        "ledge_walk_strength = NaN",
+        "ledge_walk_strength = NaN", "auto_walk = true", "auto_walk_ledge_percent = 40",
+        "ledge_stand_distance = 10", "ledge_grab_button = R",
         "ledge_walk_strength = 0.46",
         "ledge_walk_strength = 0.0",
         "ledge_roll_smash_range = inf",
@@ -515,10 +501,6 @@ fn manual_spacing_config_rejects_nonfinite_and_dash_strength_settings() {
     ] {
         assert!(LiveConfig::parse(source).is_err(), "{source}");
     }
-    let config =
-        LiveConfig::parse("auto_walk = true\nauto_walk_ledge_percent = 40").unwrap();
-    assert!(config.assist.auto_walk);
-    assert_eq!(config.assist.auto_walk_ledge_percent, 40.);
 }
 #[test]
 fn player_slot_accepts_canonical_key_and_rejects_legacy_alias() {
@@ -567,29 +549,9 @@ fn trip_and_sdi_defaults_disable_independently_and_reject_bad_values() {
 }
 
 #[test]
-fn standalone_turn_tilts_parse_selected_directions_without_a_recipe() {
-    for (directions, expected) in [
-        ("f", [false, true, false]),
-        ("u,d", [true, false, true]),
-        ("f,u,d", [true, true, true]),
-    ] {
-        let config = LiveConfig::parse(&format!(
-            "auto_turn_tilts_active = true\nauto_turn_tilts = {directions}\nauto_turn_tilts_c_stick_tilt_mapping = true"
-        ))
-        .unwrap();
-        assert!(config.auto_turn_tilts_active);
-        assert!(config.auto_turn_tilts_c_stick_tilt_mapping);
-        assert_eq!(
-            [
-                config.auto_turn_tilts.down,
-                config.auto_turn_tilts.forward,
-                config.auto_turn_tilts.up
-            ],
-            expected
-        );
-    }
-    assert!(!LiveConfig::default().auto_turn_tilts_active);
-    assert_unsupported_setting("auto_turn_tilit_active", "true");
+fn retired_global_tilt_directions_are_rejected() {
+    assert_unsupported_setting("auto_turn_tilts_active", "true");
+    assert_unsupported_setting("auto_turn_tilts", "down");
     assert!(
         LiveConfig::parse("auto_turn_tilts_active = true\nauto_turn_tilts = sideways").is_err()
     );

@@ -587,6 +587,51 @@ fn idle_closes_the_match_and_drains_packets_before_the_save_grace() {
 }
 
 #[test]
+fn worker_and_status_readers_cannot_block_an_active_capture() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(512).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    state.spares.push(Recording::new(512).unwrap());
+    let slot = service.transfer.lock().unwrap();
+    let report = service.report.lock().unwrap();
+    for update in 1..=5 {
+        state.observe_objects(sample(now, 7, update), now, &[], 0, true, true);
+        service.offer_part(&mut state, now);
+        service.publish_status(&state);
+    }
+    assert!(slot.job.is_none());
+    assert_eq!(state.queued.len(), 1);
+    drop(slot);
+    drop(report);
+    service.offer_part(&mut state, now);
+    // The writer can take a job while the capture thread owns its state.
+    let (first, quality) = service.next_save().unwrap();
+    assert_eq!(quality.chunk_index, 0);
+    assert_eq!(first.metrics().records, 4);
+    let mut slot = service.transfer.lock().unwrap();
+    slot.done = Some((first, Ok(Arc::from("part-0001"))));
+    service.collect_save(&mut state);
+    state.observe_objects(sample(now, 7, 6), now, &[], 0, true, true);
+    assert_eq!(state.status().records, 6);
+    assert_eq!(state.saved, 0);
+    drop(slot);
+    service.collect_save(&mut state);
+    service.publish_status(&state);
+    assert_eq!(service.report.lock().unwrap().saved, 1);
+    assert_eq!(state.spares.len(), 1);
+    assert_eq!(state.skipped, 0);
+    assert!(service.next_save().is_none());
+    service.publish_event(ENDED | IDLE | 1);
+    drop(state);
+    assert!(service.next_save().is_none());
+    service.state.lock().unwrap().inactive_since = now - SAVE_GRACE;
+    let (tail, _) = service.next_save().unwrap();
+    assert_eq!(tail.metrics().records, 2);
+    assert_eq!(tail.finish_reason(), Some(EndReason::Ended));
+    assert_eq!(tail.as_bytes()[120], 1);
+}
+
+#[test]
 fn streaming_hands_off_only_one_sealed_chunk_and_preserves_the_active_match() {
     let now = Instant::now();
     let mut state = State::new(Recording::new(512).unwrap(), now);
@@ -639,6 +684,52 @@ fn rotation_rejects_replayed_and_invalid_updates_before_sealing() {
     assert_eq!(full.duplicate_updates, 1);
     assert_eq!(full.out_of_order, 1);
     assert_eq!(full.metrics.omitted_callbacks, 3);
+}
+
+#[test]
+fn unread_tail_and_previously_fenced_polls_survive_teardown() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    let frame = sample(now, 7, 1);
+    state.observe(frame, now);
+    for generation in [6, 7] {
+        state.queue.try_packets().unwrap().push(LocalPacket {
+            fence: (generation, 0),
+            observation: ControllerObservation {
+                index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
+                physical: Some(Default::default()), mapped: Some(Default::default()),
+                detached: true, current: false,
+            },
+        });
+    }
+    enrich_state(&mut state, frame, Details {
+        coverage: Coverage { unavailable_queries: 1, ..Default::default() }, ..Default::default()
+    });
+    service.defer(DeferredLoss::Unread { generation: 6, first: 5, last: 16 });
+    service.defer(DeferredLoss::Unread { generation: 7, first: 2, last: 4 });
+    service.signal(ENDED | IDLE | 1);
+    service.apply_events(&mut state);
+    service.drain(&mut state);
+    let buffer = state.take_job(Instant::now() + SAVE_GRACE, false).unwrap();
+    assert_eq!(buffer.metrics().records, 1);
+    assert_eq!(buffer.metrics().omitted_callbacks, 3);
+    assert_eq!(buffer.metrics().omitted_controllers, 1);
+    assert_eq!(state.skipped, 3);
+    assert_eq!(buffer.as_bytes()[120], 1);
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("python3").args(["-B", "-c", r#"
+from workbench_battle import decode
+import sys
+result = decode(sys.stdin.buffer.read())
+row, = result['records']
+assert len(row['controllers']) == 1
+assert any(str(loss['from_update']) == '2' and str(loss['to_update']) == '4'
+           and loss['from_time_us'] is None for loss in row['losses'])
+"#]).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
+        .stdin(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]
@@ -831,6 +922,9 @@ fn large_stream_preserves_updates_while_the_sd_writer_holds_the_first_part() {
     assert_eq!(first.payload_limit(), 4 * 1024 * 1024);
     assert_eq!(state.queued.len(), 4);
     assert!(state.spares.is_empty());
+    assert_eq!(state.status().pending_parts, 5);
+    assert_eq!(state.status().free_buffers, 0);
+    assert_eq!(state.status().records, 750);
     // A delayed first part must remain first even after a retry.
     state.complete(first, Err(SaveError::Active));
     let mut count = 0;
@@ -845,6 +939,9 @@ fn large_stream_preserves_updates_while_the_sd_writer_holds_the_first_part() {
     assert_eq!(count + state.buffer.as_ref().unwrap().metrics().records, 750);
     assert_eq!(state.match_quality().unwrap().chunk_index, 5);
     assert_eq!(state.spares.len(), 5);
+    assert_eq!(state.status().free_buffers, 5);
+    assert_eq!(state.status().pending_parts, 0);
+    assert_eq!(state.status().records, 750);
     assert_eq!(configured_buffers(24, false).unwrap().0.payload_limit(), 12 * 1024 * 1024);
     assert_eq!(state.skipped, 0);
 }

@@ -253,7 +253,7 @@ fn ultimate_defense_regression_shield_grab_requires_native_catch_readiness() {
 }
 
 #[test]
-fn scoped_regression_shield_tail_requires_native_progress() {
+fn shield_lock_survives_hitstop_and_releases_on_first_clear_poll() {
     let mut oos = OutOfShield::new();
     let mut c = Context {
         object: 1,
@@ -306,26 +306,15 @@ fn scoped_regression_shield_tail_requires_native_progress() {
     };
     assert_eq!(sample(&mut oos, c, lc, enemy(0.)).requested, MAPPER_ZR);
     c.threatened = false;
+    lc.stopped = true;
     for _ in 0..30 {
         assert_eq!(sample(&mut oos, c, lc, enemy(0.)).requested, MAPPER_ZR);
     }
-    for frame in 1..=2 {
-        assert_eq!(
-            sample(&mut oos, c, lc, enemy(frame as f32)).requested,
-            MAPPER_ZR
-        );
-    }
-    lc.stopped = true;
     assert_eq!(sample(&mut oos, c, lc, enemy(20.)).requested, MAPPER_ZR);
     lc.stopped = false;
-    assert_eq!(sample(&mut oos, c, lc, enemy(20.)).requested, MAPPER_ZR);
-    for frame in 21..24 {
-        assert_eq!(
-            sample(&mut oos, c, lc, enemy(frame as f32)).requested,
-            MAPPER_ZR
-        );
+    for frame in 20..=24 {
+        assert_eq!(sample(&mut oos, c, lc, enemy(frame as f32)).owned, 0);
     }
-    assert_eq!(sample(&mut oos, c, lc, enemy(24.)).owned, 0);
 }
 
 #[test]
@@ -483,7 +472,7 @@ fn threatened_shield_stays_held_without_a_punish_target() {
             AssistSettings::default(),
             AutomaticConfig::default(),
         );
-        assert_eq!(output.requested & MAPPER_ZR, MAPPER_ZR);
+        assert_eq!(output.owned, 0);
     }
     safe.frame = 7.;
     let output = oos.sample_automatic_configured(

@@ -588,32 +588,3 @@ fn rear_projectile_forecast_budgets_both_queued_reports_without_early_front_inpu
     }
 }
 
-#[test]
-fn ledge_walk_brakes_for_reports_in_flight_and_always_permits_retreat() {
-    use kirby_assist_core::{
-        manual_controls::stop_walk_at_ledge_with_delay, policies::ledge_trap::LedgeSpot,
-    };
-    for link in links() {
-        for inward in [-1., 1.] {
-            let spot = LedgeSpot {
-                edge: [0.; 2],
-                inward,
-            };
-            let velocity = [-inward, 0.];
-            for (_, frame) in link.polls() {
-                let clearance = 15. + f32::from(link.delay) - f32::from(frame);
-                let position = [inward * clearance, 0.];
-                let walk = |x| {
-                    stop_walk_at_ledge_with_delay([x, 0.], position, velocity, spot, 8., link.delay)
-                };
-                assert_eq!(walk(inward * 0.4), [inward * 0.4, 0.]);
-                let expected = if frame >= 4 { 0. } else { -inward * 0.4 };
-                assert_eq!(
-                    walk(-inward * 0.4),
-                    [expected, 0.],
-                    "{link:?} frame {frame}"
-                );
-            }
-        }
-    }
-}

@@ -353,9 +353,23 @@ pub(super) unsafe fn collect_simple_readiness(
     let Some((context, targets, _)) = rule_observation else {
         return [false; 3];
     };
-    reaction_rules::simple_readiness(capture.policy.simple_starts, *context, targets, || {
+    let starts = capture.policy.simple_starts;
+    let mut ready = reaction_rules::simple_readiness(starts, *context, targets, || {
         game::transition_enabled(capture.object, CONT_CATCH) || ground_jump_ready(capture.object)
-    })
+    });
+    if context.situation == situation::GROUND {
+        for (ready, start) in ready.iter_mut().zip(starts) {
+            if !*ready { continue; }
+            if let Some(term) = start.and_then(|start| start.ground_transition) {
+                *ready = if term == transition_terms::CONT_JUMP_SQUAT_BUTTON {
+                    context.can_jump
+                } else {
+                    game::transition_enabled(capture.object, term)
+                };
+            }
+        }
+    }
+    ready
 }
 
 unsafe fn ground_jump_ready(object: *mut game::Object) -> bool {

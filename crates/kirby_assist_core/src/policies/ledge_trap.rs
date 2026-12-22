@@ -11,9 +11,8 @@ pub use file_timeline::Timeline as InputTimeline;
 mod visits {
     //! Match-owned ledge memory, independent of temporary input owners and L releases.
     //! Only already-observed opponents are inspected; no roster/geometry queries.
-    use super::LedgeSpot;
     use super::{
-        finite2, finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
+        finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
         GameplayContext, LedgeTrap, Opponent,
     };
     use crate::shared::observations::battle_objects::FIGHTER_CAPACITY;
@@ -31,7 +30,6 @@ mod visits {
         owner: Option<(u32, i32)>,
         visits: [Option<Visit>; FIGHTER_CAPACITY],
         replace: usize,
-        ledge: Option<LedgeSpot>,
         visit_epoch: u64,
     }
     #[derive(Clone, Copy)]
@@ -41,7 +39,7 @@ mod visits {
     }
     impl LedgeVisits {
         pub const fn new() -> Self {
-            Self { owner: None, visits: [None; FIGHTER_CAPACITY], replace: 0, ledge: None, visit_epoch: 0 }
+            Self { owner: None, visits: [None; FIGHTER_CAPACITY], replace: 0, visit_epoch: 0 }
         }
         /// Sets the owner.
         pub fn set_owner(&mut self, id: u32, kind: i32) {
@@ -54,9 +52,6 @@ mod visits {
         pub fn visit_epoch(&self) -> u64 {
             self.visit_epoch
         }
-        pub fn walking_ledge(&self) -> Option<LedgeSpot> {
-            self.ledge
-        }
         pub fn pending_response(
             &self,
             settings: AssistSettings,
@@ -67,15 +62,15 @@ mod visits {
                 return false;
             }
             let mut preview = self.clone();
-            if !preview.observe(enemy, ctx.position).allowed {
+            if !preview.observe(enemy).allowed {
                 return false;
             }
-            super::response_slot(enemy, is_hanging(enemy.previous_status))
+            super::response_slot(enemy, settings.drop_defense && is_hanging(enemy.previous_status))
                 .is_some_and(|slot| settings.sequence_overrides[slot as usize].is_some())
         }
 
         /// Records the time of the latest fighter observation.
-        fn observe(&mut self, e: Opponent, own: [f32; 2]) -> Observation {
+        fn observe(&mut self, e: Opponent) -> Observation {
             let index = self
                 .visits
                 .iter()
@@ -104,31 +99,12 @@ mod visits {
                 visit.armed = true;
                 visit.handled = false;
                 self.visit_epoch = self.visit_epoch.wrapping_add(1);
-                // Keep the last real grabbed edge until a fresh cliff anchor is
-                // available; a clock-only regrab observation supplies no new edge.
             } else if old.is_none_or(|visit| !visit.armed)
-                && (is_ledge_option(e.previous_status)
-                    || is_hanging(e.previous_status)
-                        && e.situation == crate::fighters::native_states::situation::AIR)
+                && is_hanging(e.previous_status)
+                && e.situation == crate::fighters::native_states::situation::AIR
             {
                 visit.armed = true;
                 self.visit_epoch = self.visit_epoch.wrapping_add(1);
-            }
-            if is_hanging(e.status) {
-                if let Some(edge) = e.cliff_position.filter(|p| finite2(*p)) {
-                    let previous = self
-                        .ledge
-                        .filter(|s| {
-                            (s.edge[0] - edge[0]).abs() <= 2.0 && (s.edge[1] - edge[1]).abs() <= 2.0
-                        })
-                        .map(|s| s.inward);
-                    let dx = own[0] - edge[0];
-                    let inward = previous
-                        .or_else(|| (dx.is_finite() && dx.abs() > 0.001).then_some(dx.signum()));
-                    if let Some(inward) = inward {
-                        self.ledge = Some(LedgeSpot { edge, inward });
-                    }
-                }
             }
             visit.last_status = e.status;
             let allowed = visit.armed && !visit.handled;
@@ -158,7 +134,7 @@ mod visits {
                 return self.sample(settings, tick, ctx, enemy);
             }
             let enemy = enemy.filter(|e| self.file_timeline.is_none() || self.target == Some(e.id));
-            let observed = enemy.filter(finite_opponent).map(|e| (e, visits.observe(e, ctx.position)));
+            let observed = enemy.filter(finite_opponent).map(|e| (e, visits.observe(e)));
             if settings.enabled && ctx.held && ctx.gameplay {
                 if let Some((e, visit)) = observed {
                     // Once selected, the response finishes even if the opponent
@@ -198,12 +174,6 @@ mod visits {
 use crate::config::settings::AssistSettings;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 pub use visits::LedgeVisits;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LedgeSpot {
-    pub edge: [f32; 2],
-    pub inward: f32,
-}
 
 pub const DPAD_DOWN: u32 = crate::shared::native_input::MAPPER_DPAD_DOWN;
 pub const LEDGE_TRIGGER: u32 = MAPPER_L;
@@ -248,7 +218,7 @@ fn usable_context(ctx: GameplayContext) -> bool {
     finite2(ctx.position) && finite2(ctx.velocity) && ctx.facing.is_finite() && ctx.facing.abs() >= 0.5
 }
 /// The ledge option slot whose input recipe answers this native status.
-fn option_slot(status: i32) -> Option<PresetSlot> {
+pub fn option_slot(status: i32) -> Option<PresetSlot> {
     match status {
         CLIFF_CLIMB => Some(PresetSlot::Neutral),
         CLIFF_ESCAPE => Some(PresetSlot::Roll),
@@ -258,7 +228,7 @@ fn option_slot(status: i32) -> Option<PresetSlot> {
     }
 }
 /// The response slot for a nonhanging opponent: a ledge option it is taking
-/// (or just took, as its sticky previous status shows), or a drop from the hang.
+/// or a drop from the hang.
 fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
     // A fresh grab can still carry the previous visit's option status.
     use crate::fighters::native_states::status;
@@ -270,7 +240,7 @@ fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
     {
         return None;
     }
-    option_slot(enemy.status).or_else(|| option_slot(enemy.previous_status)).or_else(|| {
+    option_slot(enemy.status).or_else(|| {
         (from_hang && enemy.situation == crate::fighters::native_states::situation::AIR)
             .then_some(PresetSlot::Drop)
     })
@@ -340,7 +310,7 @@ impl LedgeTrap {
         !self.complete && self.engaged()
     }
     pub fn observation_target(&self) -> Option<u32> {
-        self.target.filter(|_| self.needs_response_observation())
+        self.target.filter(|_| self.file_timeline_active())
     }
     pub fn reserves_response(&self, enemy: Option<Opponent>) -> bool {
         !self.visit_consumed
@@ -416,7 +386,7 @@ impl LedgeTrap {
         }
         let from_hang = self.target == Some(enemy.id) && is_hanging(self.last_status)
             || is_hanging(enemy.previous_status);
-        let slot = response_slot(enemy, from_hang);
+        let slot = response_slot(enemy, settings.drop_defense && from_hang);
         if hang || slot.is_some() {
             self.target = Some(enemy.id);
             if let Some(anchor) = enemy.cliff_position.filter(|p| finite2(*p)) {

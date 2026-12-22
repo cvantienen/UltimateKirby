@@ -91,13 +91,9 @@ impl Runtime {
         true
     }
 
-    pub fn begin_guard_update(&mut self) {
-        self.policy.guard_hold.begin_update();
-    }
-
     /// Passive protection must not lock out a dodge or a fresh counter.
     pub fn passive_guard(&self) -> bool {
-        self.policy.guard_tail_armed && !self.policy.configured_response
+        self.policy.guard_locked && !self.policy.configured_response
             && self.policy.target().is_none()
             && self.output.requested == crate::shared::native_input::MAPPER_ZR
     }
@@ -350,8 +346,7 @@ pub struct OutOfShield {
     configured_settling: bool,
     configured_contact: Option<Contact>,
     configured_clock: crate::shared::timing::NativeAttempt,
-    guard_hold: crate::policies::autopilot_guard::GuardHold,
-    guard_tail_armed: bool,
+    guard_locked: bool,
 }
 
 impl OutOfShield {
@@ -368,8 +363,7 @@ impl OutOfShield {
             configured_settling: false,
             configured_contact: None,
             configured_clock: crate::shared::timing::NativeAttempt::new(),
-            guard_hold: crate::policies::autopilot_guard::GuardHold::new(),
-            guard_tail_armed: false,
+            guard_locked: false,
         }
     }
 
@@ -391,8 +385,7 @@ impl OutOfShield {
     /// Ledge/manual takeover releases inputs immediately. Delivered R retains
     /// only its bounded receipt so a competing script cannot turn it into Up-B.
     pub fn suspend_automatic(&mut self) {
-        self.guard_tail_armed = false;
-        self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
+        self.guard_locked = false;
         self.shield_up_b.cancel();
         self.response.suspend();
         if !self.simple.delivery_pending() {

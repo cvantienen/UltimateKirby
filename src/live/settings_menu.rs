@@ -412,8 +412,8 @@ impl SettingsMenu {
             self.consumed & !self.builtin_consumed,
         )
     }
-    pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
-        self.scoped().is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
+    pub fn auto_shield_active(&self) -> bool {
+        self.scoped().is_some_and(|m| m.auto_shield)
     }
     pub fn manual_assist(&self) -> bool {
         self.current().is_none_or(|s| s.manual_assist)
@@ -445,12 +445,12 @@ impl SettingsMenu {
         self.resume_saved_state = true;
     }
     /// Returns idle crouch and the directions enabled by the Auto Tilt switch.
-    pub fn posture_modes(&self, config: &LiveConfig) -> (bool, TiltSettings) {
+    pub fn posture_modes(&self) -> (bool, TiltSettings) {
         let Some((kind, selection)) = self.kind.zip(self.scoped()) else {
             return (false, TiltSettings::default());
         };
         let tilts = if selection.manual_assist && selection.tilt_turn {
-            config.auto_tilt_settings(Some((kind, selection.tuning)))
+            selection.tuning.tilt_turn(kind)
         } else {
             TiltSettings::default()
         };
@@ -799,16 +799,6 @@ impl SettingsMenu {
             selection.reset_inputs();
         }
     }
-    /// Manual walking only reads movement fields. Fighter profiles change
-    /// identity and grab data, so startup movement is safe during a switch.
-    pub fn walk_settings<'a>(&'a self, kind: Option<i32>, startup: &'a AssistSettings) -> &'a AssistSettings {
-        if self.scope && self.kind == kind {
-            self.resolved.settings.as_ref().unwrap_or(startup)
-        } else {
-            startup
-        }
-    }
-
     /// Returns scoped resolved settings when available, otherwise applies startup settings.
     pub fn settings(&self, kind: Option<i32>, startup: &AssistSettings) -> AssistSettings {
         if self.scope && self.kind == kind {

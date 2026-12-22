@@ -143,7 +143,7 @@ use kirby_assist_core::manual_controls::{
     DashPivotAssist, ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
 };
 use crate::game_reader::controller_index;
-use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_PLUS, MAPPER_ZR};
+use kirby_assist_core::shared::native_input::{MAPPER_PLUS, MAPPER_ZR};
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};

@@ -737,7 +737,6 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
         .sequence;
     let mut bowser = profiles.settings_for_fighter(Some(15), AssistSettings::default());
     bowser.enabled = true;
-    bowser.response_choices[2] = Some(1);
     bowser.sequence_overrides[2] = Some(recipe);
     assert_eq!(
         profiles
@@ -755,7 +754,6 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
         Some(91),
     ] {
         let incoming = profiles.settings_for_fighter(kind, bowser);
-        assert!(incoming.response_choices.iter().all(Option::is_none));
         assert!(incoming.sequence_overrides.iter().all(Option::is_none));
         if profiles.profile(kind.unwrap_or(-1)).is_none() {
             assert!(!incoming.enabled);
