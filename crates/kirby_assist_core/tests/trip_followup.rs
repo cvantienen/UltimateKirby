@@ -7,7 +7,7 @@ use kirby_assist_core::shared::native_input::MAPPER_A;
 fn context(tilt: i32) -> TripContext {
     let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
     targets[0] = Some(TripTarget {
-        id: 2, status: 0x88,
+        id: 2, status: 0x88, body_half_width: 0.,
         relative_position: [-8.0, 0.0], grounded: true, hit_confirmed: true,
     });
     TripContext {
@@ -47,6 +47,44 @@ fn active_slip_reach_includes_forward_travel_but_excludes_prone_wait() {
             tool.sample(true, c);
             assert_eq!(tool.watching(), armed);
         }
+    }
+}
+
+#[test]
+fn replay_kirby_donkey_kong_slip_keeps_target_until_reach_can_be_measured() {
+    use kirby_assist_core::fighters::native_states::status;
+    // 13.0.5 Training. During the initial invincible frames only the root
+    // is available. Later the center and near edge move in opposite directions.
+    for facing in [-1., 1.] {
+        let mut c = context(status::ATTACK_LW3);
+        c.facing = facing;
+        c.frame = 3.;
+        c.smash_buffer_open = false;
+        let t = c.targets[0].as_mut().unwrap();
+        t.status = status::SLIP_DAMAGE;
+        t.relative_position[0] = facing * 21.7;
+        let mut tool = TripFollowup::default();
+        arm(&mut tool, c);
+        for (frame, center, width) in [(7., 24.4, 0.), (8., 27.9, 12.5), (14., 25.4, 13.2),
+                                        (22., 26.1, 10.7), (23., 28., 10.7)] {
+            c.frame = frame;
+            c.smash_buffer_open = frame == 23.;
+            let t = c.targets[0].as_mut().unwrap();
+            t.relative_position[0] = facing * center;
+            t.body_half_width = width;
+            let output = tool.sample(true, c);
+            assert!(tool.watching());
+            assert_eq!(output.requested, if frame == 23. { MAPPER_A } else { 0 });
+        }
+        let mut t = c.targets[0].unwrap();
+        for width in [0., 9.9, f32::NAN, f32::INFINITY] {
+            t.body_half_width = width;
+            assert!(!t.nearby(facing));
+        }
+        t.body_half_width = 10.7;
+        assert!(!t.nearby(-facing));
+        t.status = status::SLIP_WAIT;
+        assert!(!t.nearby(facing));
     }
 }
 

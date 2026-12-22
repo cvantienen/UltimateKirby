@@ -330,6 +330,20 @@ def query_tlv(query=5, value_type=1, value=1, args=(0, 0, 0, 0, 0), update=10, e
     return tlv(1, struct.pack('<IQQHBB6Q', object_id, update, elapsed, query, value_type, source, *args, value))
 
 
+def test_mapper_decision_is_separate_from_native_feedback_and_identifies_the_actual_pad():
+    decision = query_tlv(716, 3, 247, (0, 0, 1, 42, 1 << 10), object_id=0xffffffff)
+    result = decode(recording_v4(decision + coverage_tlv()))
+    item, = result['records'][0]['queries']
+    assert item['source'] == 'assistance'
+    assert item['arguments']['counter'] == 0
+    assert item['arguments']['npad'] == 1
+    assert item['owner'] == 'Posture'
+    assert item['flags']['manual_tilt'] and not item['flags']['training_passthrough']
+    for args in [(0, 8, 1, 42, 1), (0, 0, 8, 42, 1), (0, 0, 1, 42, 3), (0, 0, 1, 0xffffffff, 1)]:
+        with pytest.raises(ValueError, match='Invalid mapper decision'):
+            decode(recording_v4(query_tlv(716, 3, 247, args, object_id=0xffffffff) + coverage_tlv()))
+
+
 def controller_tlv(flags=15, update=10, elapsed=130, index=0):
     state = struct.pack('<Q6f', 0xffffffffffffffff, -128, 127, 0, -1, .25, .75)
     return tlv(2, struct.pack('<iIQQB', index, 42, update, elapsed, flags)
@@ -932,6 +946,49 @@ def test_attached_controller_preserves_later_mapped_timestamp():
     assert result['summary']['duration_us'] == 160
     packet = result['records'][0]['controllers'][0]
     assert (packet['object'], packet['update'], packet['time_us'], packet['mapped_time_us']) == (42, '10', '120', '160')
+
+
+@pytest.mark.parametrize('clock,source', [(16, 'validated'), (32, 'raw')])
+def test_mapper_clock_association_is_separate_from_fighter_ownership(clock, source):
+    def capture(options, elapsed=120):
+        payload = struct.pack('<iIQQBQ', 0, 0, 0, elapsed, 123, 160) + bytes(64)
+        data = bytearray(recording_v4(tlv(2, payload) + coverage_tlv(), options=8 | options))
+        struct.pack_into('<Q', data, 96, 160)
+        if options:
+            struct.pack_into('<I', data, 256 + 37, 42)
+        return bytes(data)
+    decoded = decode(capture(clock))
+    packet = decoded['records'][0]['controllers'][0]
+    assert decoded['summary']['coverage']['mapper_same_counter'] == 1
+    assert decoded['summary']['coverage']['mapper_unmatched'] == 0
+    assert packet['sample_association'] == 'same_counter'
+    assert (packet['counter_source'], packet['global_counter']) == (source, 42)
+    assert not packet['verified_current'] and packet['update'] is None
+    with pytest.raises(ValueError, match='mapper counter'):
+        decode(capture(0))
+    with pytest.raises(ValueError, match='mapper counter'):
+        decode(capture(clock, 99))
+
+
+@pytest.mark.parametrize('fault', [None, 'duplicate', 'late', 'nonzero', 'not_first', 'stale', 'unlinked'])
+def test_counter_zero_reports_need_a_complete_and_fresh_mapper_pass(fault):
+    flags = 251 if fault != 'unlinked' else 187
+    report = tlv(2, struct.pack('<iIQQBQ', 0, 0, 0, 0, flags, 101 if fault == 'late' else 50) + bytes(64))
+    update = 2 if fault == 'not_first' else 1
+    elapsed = 16001 if fault == 'stale' else 100
+    data = bytearray(recording_v4(report * (2 if fault == 'duplicate' else 1) + coverage_tlv(), options=40))
+    struct.pack_into('<3Q', data, 80, update, update, elapsed)
+    struct.pack_into('<2Q', data, 256 + 12, update, elapsed)
+    struct.pack_into('<I', data, 256 + 37, int(fault == 'nonzero'))
+    if fault:
+        with pytest.raises(ValueError, match='opening mapper'):
+            decode(bytes(data))
+    else:
+        result = decode(bytes(data))
+        report, = result['records'][0]['controllers']
+        assert report['global_counter'] == 0 and report['before_first_sample']
+        assert report['time_us'] == '0' and report['mapped_time_us'] == '50'
+        assert report['update'] is None and not report['verified_current']
 
 
 def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_coverage():

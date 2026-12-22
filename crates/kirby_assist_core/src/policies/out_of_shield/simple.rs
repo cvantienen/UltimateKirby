@@ -52,6 +52,7 @@ fn grab_distance(
     (super::can_be_vulnerable(opponent)
         && super::facing_grab_target(shield, opponent, shielded)
         && offset[0] * shield.facing > 0.
+        && super::grab_contact_height(shield, context, opponent, offset[1])
         && super::target_within_range([0.; 2], offset, range, height)
         && response_timing(context, opponent, Some(frames)))
     .then_some(offset[0].abs())

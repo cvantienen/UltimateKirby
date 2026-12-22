@@ -524,6 +524,23 @@ fn down_setting_converts_to_c_stick_and_can_be_disabled() {
 }
 
 #[test]
+fn consumed_attacks_and_disabled_turns_cannot_replay() {
+    let away = ManualContext { facing: -1., ..context() };
+    let mut turn = TiltTurn::new();
+    let mut modes = TiltSettings { down: true, up: true, forward: false };
+    let consumed = ButtonTrace { pressed: MAPPER_A, ..Default::default() };
+    assert!(turn.sample(0, modes, true, consumed, [0., -0.6], [0.; 2], Some(1.), away).is_none());
+    let toward = turn.sample(1, modes, true, Default::default(), [0.; 2], [0., -1.], Some(1.), away);
+    assert_eq!(toward.unwrap().stick, Some([0.62, 0.]));
+    modes.down = false;
+    let turned = ManualContext { facing: 1., status: status::TURN, ..away };
+    let release = turn.sample(2, modes, true, Default::default(), [0.; 2], [0.; 2], Some(1.), turned);
+    assert_eq!(release.unwrap().requested, 0);
+    modes.down = true;
+    assert!(turn.sample(3, modes, true, Default::default(), [0.; 2], [0.; 2], Some(1.), turned).is_none());
+}
+
+#[test]
 fn tap_waits_for_facing_even_after_the_physical_attack_was_released() {
     use kirby_assist_core::fighters::fighter_kinds::{KIRBY, LUCINA};
     for kind in [KIRBY, LUCINA] {

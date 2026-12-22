@@ -498,7 +498,7 @@ pub const COMMON: Fields = &[
     (Query::ShieldLocked, 0x20000092),
     (Query::GuardCaptureLockout, 0x10000078),
     (Query::CaptureLockout, 0x10000054),
-    (Query::CatchLockout, 0x1000007c),
+    (Query::CatchLockout, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME),
     (Query::AirEscapeExtraXluStart, 0x1000008a),
     (Query::LandingCancelDisabled, 0x20000003),
     (Query::MiniJumpDisabled, 0x200000b5),

@@ -483,13 +483,9 @@ pub(super) unsafe fn derive_automatic_flags(
     // Both acquisition and receipt tracking use the same scope. A held
     // mode may suspend ordinary helpers while a response remains enabled.
     let watch_responses = rules_on || oos_enabled || grab_dodge_enabled;
-    let capture_link = watch_responses
-        && (kirby_assist_core::policies::reaction_rules::automatic_start_status(native_status)
-            || native_status == kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE
-            || grab_dodge_enabled && kirby_assist_core::policies::spot_dodge::ground_status(native_status)
-            || automatic_sequence_committed
-            || native_status == kirby_assist_core::fighters::native_states::ESCAPE && dodge_follow.is_some())
-        && reads.capture_link(object);
+    // The baseline includes both capture links even with reaction rules off.
+    // Other policies need the same safety gate independently of those rules.
+    let capture_link = reads.capture_link(object);
     let automatic_scope = kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
         !watch_responses,
         native_status,

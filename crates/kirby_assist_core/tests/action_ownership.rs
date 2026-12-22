@@ -489,6 +489,7 @@ fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
             id: 2,
             status: kirby_assist_core::fighters::native_states::status::SLIP_WAIT,
             relative_position: [facing * 8.0, 0.0],
+            body_half_width: 0.,
             grounded: true,
             hit_confirmed: true,
         });

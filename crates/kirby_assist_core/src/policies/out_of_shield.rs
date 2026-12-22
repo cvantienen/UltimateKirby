@@ -234,6 +234,17 @@ fn can_be_vulnerable(enemy: Opponent) -> bool {
     enemy.vulnerable || enemy.vulnerable_in.is_some_and(|frames| frames > 0.)
 }
 
+/// A configured reaction window may be taller than the grab itself.
+fn grab_contact_height(shield: Context, context: GameplayContext, enemy: Opponent, dy: f32) -> bool {
+    if shield.kind == crate::fighters::fighter_kinds::KIRBY
+        && enemy.situation == crate::fighters::native_states::situation::AIR
+    {
+        return crate::fighters::kirby::standing_air_grab_height(context.grab_scale)
+            .is_some_and(|limit| dy.abs() <= limit);
+    }
+    true
+}
+
 fn facing_grab_target(shield: Context, enemy: Opponent, shielded: bool) -> bool {
     automatic_grab_target_status_with_shield(enemy.status, shielded)
         && shield.facing.is_finite() && shield.facing.abs() >= 0.5
@@ -551,7 +562,8 @@ impl Contact {
             simple::response_timing(context, enemy, Some(frames))
                 && simple::projected_offset(shield, context, enemy, frames).is_some_and(|offset| {
                     target_within_range([0.; 2], offset, range, height)
-                        && (!self.grab || offset[0] * shield.facing > 0.)
+                        && (!self.grab || offset[0] * shield.facing > 0.
+                            && grab_contact_height(shield, context, enemy, offset[1]))
                 })
         };
         reachable(last) && (first == last || reachable(first))

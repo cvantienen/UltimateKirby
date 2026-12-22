@@ -317,11 +317,15 @@ unsafe fn map_controls(
         } else {
             None
         };
+        let local = sample.as_ref().map(|s| s.local);
         let sampled = sample.is_some();
         let _sample_lease = game::SampleLease::install(sample);
         #[cfg(feature = "diagnostic")]
         stages.after_sample(timing);
         let poll = mapper::prepare_poll(wrapper, index, output, sampled);
+        if CONFIG.get().is_some_and(|c| c.decision_trace_enabled) {
+            poll.record_decision(&capture, local);
+        }
         #[cfg(feature = "diagnostic")]
         { route = diagnostic::Route::from(&poll); }
         let native_start = timing.map(|_| Instant::now());

@@ -131,6 +131,8 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     menu.begin_match();
     menu.input(input);
     menu.end_match();
+    assert!(!menu.manual_assist());
+    assert!(!menu.combo_assist());
     input.fighter_kind = None;
     menu.input(input);
     assert!(menu.test_view_revision().is_some());
@@ -170,6 +172,8 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     sample(&mut menu, 0);
     sample(&mut menu, MAPPER_MINUS);
     sample(&mut menu, 0);
+    assert!(menu.manual_assist());
+    assert!(menu.combo_assist());
     let posture = menu.posture_modes();
     let reflect = menu.reflect_config(6).is_some();
     let damage = menu.damage_sticks(6, [false, false]);

@@ -122,6 +122,8 @@ pub mod work_ids {
     /// Ground escape countdowns, in game updates, before and during intangibility.
     pub const DODGE_XLU_FRAME: i32 = 0x11000009;
     pub const DODGE_NORMAL_FRAME: i32 = 0x1100000a;
+    /// Remaining frames in which a standing catch cannot start, even with CONT_CATCH.
+    pub const FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME: i32 = 0x1000007c;
     /// Work integer storing repeated damage received while the fighter is downed.
     pub const FIGHTER_INSTANCE_WORK_ID_INT_DOWN_DAMAGE_COUNT: i32 = 0x1000006a;
     /// Work integer identifying the fighter credited as the latest successful attacker.

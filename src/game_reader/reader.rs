@@ -160,10 +160,10 @@ impl Reader {
             }
         };
         if index.is_none() {
-            // KO/rebirth can change the stock count while pose modules are
-            // unavailable. Only the recorder needs the validated entry facts.
+            // DEAD, STANDBY and REBIRTH retain entry resources even when
+            // pose modules are unavailable. Never carry the prior stock forward.
             for fighter in sample.fighters.iter_mut().flatten() {
-                if matches!(fighter.status, status::DEAD | status::REBIRTH)
+                if is_lifecycle_status(fighter.status)
                     && fighter.additional.entry_id.is_some() && timing_matches(fighter)
                 {
                     copy_entry_resources(fighter);

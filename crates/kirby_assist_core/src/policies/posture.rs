@@ -49,7 +49,7 @@ impl TiltTurn {
         let peak = right[0].abs().max(right[1].abs());
         let c_edge = peak > 0.5 && !self.right_held;
         self.right_held = peak > 0.5 || self.right_held && peak > 0.2;
-        let a_edge = trace.pressed & MAPPER_A != 0;
+        let a_edge = trace.held & trace.pressed & MAPPER_A != 0;
         let held = trace.held & MAPPER_A != 0 || self.right_held;
         let release = ControllerOutput {
             owned: MAPPER_A | RIGHT_STICK_DIRECTIONS,
@@ -107,7 +107,9 @@ impl TiltTurn {
         }
         let (start, toward, attack) = self.pending?;
         self.consumed = held;
-        if side != Some(toward) || !(0..=16).contains(&tick.saturating_sub(start)) {
+        let enabled = if attack[0] != 0. { settings.forward }
+            else if attack[1] > 0. { settings.up } else { settings.down };
+        if !enabled || side != Some(toward) || !(0..=16).contains(&tick.saturating_sub(start)) {
             self.pending = None;
             return Some(release);
         }

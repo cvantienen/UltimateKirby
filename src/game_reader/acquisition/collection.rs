@@ -12,6 +12,15 @@ use kirby_assist_core::shared::observations::gameplay::{ObservedOpponent, Oppone
 use kirby_assist_core::shared::survival::auto_di;
 
 impl CaptureContext<'_> {
+    // On the first frame out of shieldstun CONT_CATCH can already be
+    // enabled while INVALID_CATCH_FRAME is still counting down. Unknown
+    // work reads return -1 and must not admit a grab.
+    unsafe fn standing_catch_ready(&self) -> bool {
+        !self.own.native.stopped && !self.flags.capture_link
+            && game::transition_enabled(self.object, transition_terms::CONT_CATCH)
+            && game::work_int(self.object, native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME) == 0
+    }
+
     /// Use the same verified shield-stun boundary for dodge, reaction and grab decisions.
     fn shield_action_status(&self) -> i32 {
         shield_action_status(self.tech_obs.assessment.status, self.own.native.shield_stun_frames)
@@ -302,6 +311,8 @@ pub(super) unsafe fn collect_rule_observation(capture: &CaptureContext) -> Optio
             GameplayContext {
                 held: true,
                 manual_input_epoch: policy.manual_input_epoch,
+                grab_scale: (watch_shield_punish || policy.oos_target.is_some())
+                    .then(|| reads.scale(object)),
                 reaction_remaining,
                 // Only the measured end of hitstun has an explicit input buffer.
                 can_air_attack: airborne_reaction
@@ -355,7 +366,7 @@ pub(super) unsafe fn collect_simple_readiness(
     };
     let starts = capture.policy.simple_starts;
     let mut ready = reaction_rules::simple_readiness(starts, *context, targets, || {
-        game::transition_enabled(capture.object, CONT_CATCH) || ground_jump_ready(capture.object)
+        capture.standing_catch_ready() || ground_jump_ready(capture.object)
     });
     if context.situation == situation::GROUND {
         for (ready, start) in ready.iter_mut().zip(starts) {
@@ -363,6 +374,8 @@ pub(super) unsafe fn collect_simple_readiness(
             if let Some(term) = start.and_then(|start| start.ground_transition) {
                 *ready = if term == transition_terms::CONT_JUMP_SQUAT_BUTTON {
                     context.can_jump
+                } else if term == CONT_CATCH {
+                    capture.standing_catch_ready()
                 } else {
                     game::transition_enabled(capture.object, term)
                 };
@@ -405,10 +418,7 @@ unsafe fn collect_oos_readiness(
             follow.is_some_and(|enemy| enemy.vulnerable_in.is_some())
                 || targets.iter().flatten().any(|target| target.vulnerable_in.is_some())
         });
-    let can_grab = has_target
-        && out_of_shield::automatic_grab_ready_with_shield(grab_status, policy.self_shielded, |term| {
-            game::transition_enabled(object, term)
-        });
+    let can_grab = has_target && policy.self_shielded && capture.standing_catch_ready();
     let can_jump = has_target && policy.ordinary_backup && policy.self_shielded && ground_jump_ready(object);
     // Use the same native Up-B observation for both admission and playback.
     let can_up_special =
@@ -485,8 +495,12 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                 );
                 guard_threat = guard_assessment.imminent(capture.own.sequence_input_delay);
             }
-            // File actions are literal inputs; do not query move startup/readiness.
             let context = GameplayContext {
+                // A shielded ledge response owns its own tape even when
+                // ordinary out-of-shield assistance is disabled.
+                can_grab: needs.file_ledge_timeline
+                    && out_of_shield::ground_grab_state(capture.shield_action_status())
+                    && capture.standing_catch_ready(),
                 manual_input_epoch: capture.policy.manual_input_epoch,
                 ground_brake: if response_observation || spatial_timeline {
                     capture.reads.ground_brake(capture.object)
@@ -597,7 +611,7 @@ pub(super) unsafe fn collect_combat(capture: &CaptureContext) -> CombatFacts {
 pub(super) unsafe fn collect_posture(capture: &CaptureContext) -> PostureFacts {
     let assessment = &capture.tech_obs.assessment;
     // Capture the target before the first eligible tilt input reaches the mapper.
-    let observe_posture_target = (capture.policy.posture_modes.0
+    let observe_posture_target = !capture.flags.capture_link && (capture.policy.posture_modes.0
         || capture.policy.posture_modes.1 && assessment.situation == situation::GROUND)
         && posture::Posture::needs_configured_target(
             assessment.status,
@@ -618,7 +632,7 @@ pub(super) unsafe fn collect_posture(capture: &CaptureContext) -> PostureFacts {
         posture_opponent.map(|offset| offset[0]).filter(|x| x.is_finite() && x.abs() > 0.5).map(f32::signum);
     // A Down input on a passable platform may drop through. Leave those floors
     // free of automatic Down; walking remains capped on these floors.
-    let posture_floor_safe = capture.policy.posture_modes.0
+    let posture_floor_safe = !capture.flags.capture_link && capture.policy.posture_modes.0
         && assessment.situation == situation::GROUND
         && posture::Posture::opponent_near_with(
             posture_opponent,

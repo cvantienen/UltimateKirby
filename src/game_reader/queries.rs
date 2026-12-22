@@ -688,9 +688,12 @@ pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
 }
 
 pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
-    let query = if work_id == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID {
-        Query::AttackerEntry
-    } else { Query::WorkInt };
+    use kirby_assist_core::fighters::native_states::work_ids;
+    let query = match work_id {
+        work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID => Query::AttackerEntry,
+        work_ids::FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME => Query::CatchLockout,
+        _ => Query::WorkInt,
+    };
     scalar(object, query, arguments!(work_id), (-1_i32) as u64,
         || native::work_int(object, work_id) as u64) as i32
 }

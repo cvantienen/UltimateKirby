@@ -1,6 +1,74 @@
 //! Read-only controller observations bracketing one native mapper call.
 use super::controller::{self, MappedInputs};
-use std::{ffi::c_void, time::Instant};
+use super::recording::ControllerObservation;
+use std::{cell::{Cell, RefCell}, ffi::c_void, time::{Duration, Instant}};
+
+// The mapper can run on counter zero before a fighter roster is readable.
+// Hold only one mapper pass, without pointers or a fighter association.
+// A later battle may claim it only on its first sample at the same raw zero.
+pub(super) type Opening = [Option<ControllerObservation>; 8];
+const OPENING_MAX_AGE: Duration = Duration::from_millis(16);
+
+#[derive(Default)]
+struct Pending {
+    reports: Opening,
+    last: Option<(Instant, u32, i32)>,
+}
+
+impl Pending {
+    fn begin(&mut self, now: Instant, counter: u32, index: i32) {
+        if counter != 0 || self.last.is_none_or(|(time, raw, previous)| {
+            raw != counter || previous >= index || now.saturating_duration_since(time) > OPENING_MAX_AGE
+        }) {
+            self.reports.fill(None);
+        }
+        self.last = Some((now, counter, index));
+    }
+
+    fn finish(self, observed: Option<u32>, first: Instant) -> Option<Opening> {
+        if observed != Some(0) || self.last?.1 != 0 { return None; }
+        let reports = self.reports.map(|report| report.filter(|r| {
+            r.mapped_captured.is_some_and(|t| t >= r.captured && t <= first)
+                && first.checked_duration_since(r.captured).is_some_and(|age| age <= OPENING_MAX_AGE)
+        }));
+        reports.iter().any(Option::is_some).then_some(reports)
+    }
+}
+
+thread_local! {
+    // The sample precedes the mapper. Keep the latest decision per slot
+    // for the next sample, identified by its original counter and generation.
+    static DECISIONS: RefCell<[Option<MapperDecision>; 8]> = const { RefCell::new([None; 8]) };
+    static PENDING: RefCell<Pending> = RefCell::new(Pending::default());
+    static OPENING_FACTS: Cell<Option<(u64, [u64; 5])>> = const { Cell::new(None) };
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct MapperDecision {
+    generation: u64,
+    pub flags: u64,
+    pub args: [u64; 5],
+}
+
+pub(super) fn take_decisions(generation: u64) -> impl Iterator<Item = MapperDecision> {
+    DECISIONS.with(RefCell::take).into_iter().flatten().filter(move |d| d.generation == generation)
+}
+
+pub(super) fn opening_facts() -> Option<(u64, [u64; 5])> {
+    OPENING_FACTS.with(Cell::take)
+}
+
+pub(super) fn take_opening(observed: Option<u32>, first: Instant) -> Option<Opening> {
+    let pending = PENDING.with(RefCell::take);
+    let last = pending.last;
+    let opening = pending.finish(observed, first);
+    OPENING_FACTS.set(last.map(|(time, raw, index)| {
+        let age = first.saturating_duration_since(time).as_micros() as u64;
+        let mask = opening.iter().flatten().flatten().fold(0, |mask, p| mask | (1u64 << p.index));
+        (u64::from(raw), [age, index as u64, mask, 0, 0])
+    }));
+    opening
+}
 
 pub(crate) unsafe fn begin(
     wrapper: *mut c_void,
@@ -8,10 +76,24 @@ pub(crate) unsafe fn begin(
     output: *const c_void,
 ) -> RecordingLease {
     let fence = super::recording_packet_fence();
-    let physical = fence
-        .and_then(|_| controller::local_controller(wrapper, index))
+    let counter = super::frame_clock::counter();
+    let opening = fence.is_none() && super::recorder::enabled() && (0..8).contains(&index);
+    if opening {
+        PENDING.with(|slot| {
+            let mut pending = slot.borrow_mut();
+            if let Some(raw) = counter {
+                pending.begin(Instant::now(), raw, index);
+            } else {
+                *pending = Pending::default();
+            }
+        });
+    }
+    let mut npad = None;
+    let physical = (fence.is_some() || (opening && counter == Some(0)))
+        .then(|| controller::local_controller(wrapper, index)).flatten()
         .filter(|controller| controller::connected(*controller) != 0)
         .map(|controller| {
+            npad = Some((*controller).npad);
             (
                 Instant::now(),
                 super::recording::ControllerState {
@@ -26,7 +108,7 @@ pub(crate) unsafe fn begin(
                 },
             )
         });
-    RecordingLease { index, output, physical, fence }
+    RecordingLease { index, output, physical, fence, counter, npad }
 }
 
 pub(crate) fn mapped_state(mapped: MappedInputs) -> super::recording::ControllerState {
@@ -43,36 +125,82 @@ pub(crate) struct RecordingLease {
     output: *const c_void,
     physical: Option<(Instant, super::recording::ControllerState)>,
     fence: Option<(u64, u64)>,
+    counter: Option<u32>,
+    npad: Option<u32>,
+}
+
+impl RecordingLease {
+    pub(crate) fn decision(&self, local: Option<u32>, flags: u64, owner_mask: u16) {
+        let (Some((generation, _)), Some(tick), Some(npad)) = (self.fence, self.counter, self.npad) else {
+            return;
+        };
+        let args = [u64::from(tick), self.index as u64, u64::from(npad),
+            u64::from(local.unwrap_or(u32::MAX)), u64::from(owner_mask)];
+        DECISIONS.with(|slot| {
+            slot.borrow_mut()[self.index as usize] = Some(MapperDecision { generation, flags, args });
+        });
+    }
 }
 
 impl Drop for RecordingLease {
     fn drop(&mut self) {
-        let Some(((captured, physical), fence)) = self.physical.zip(self.fence) else {
+        let Some((captured, physical)) = self.physical else {
             return;
         };
-        if super::recording_packet_fence() != Some(fence)
+        if super::recording_packet_fence() != self.fence
             || !physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite)
         {
-            super::local_packet_dropped();
+            if self.fence.is_some() { super::local_packet_dropped(); }
             return;
         }
         let mapped = (!std::thread::panicking()
             && !self.output.is_null()
             && self.output.cast::<MappedInputs>().is_aligned())
         .then(|| mapped_state(unsafe { controller::mapped_inputs(self.output) }));
-        super::local_packet(super::LocalPacket {
-            fence,
-            observation: super::recording::ControllerObservation {
-                detached: true,
-                mapped_captured: mapped.map(|_| Instant::now()),
-                index: self.index,
-                object: 0,
-                update: 0,
-                captured,
-                current: false,
-                physical: Some(physical),
-                mapped,
-            },
-        });
+        let mapped_captured = mapped.map(|_| Instant::now());
+        let same_counter = self.counter.filter(|&tick| super::frame_clock::counter() == Some(tick));
+        let observation = ControllerObservation {
+            detached: true, mapped_captured, index: self.index, object: 0, update: 0,
+            captured, current: false, physical: Some(physical), mapped,
+        };
+        if let Some(fence) = self.fence {
+            super::local_packet(super::LocalPacket { fence, observation }, same_counter);
+        } else if same_counter == Some(0) && mapped.is_some() {
+            PENDING.with(|slot| slot.borrow_mut().reports[self.index as usize] = Some(observation));
+        }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn opening_reports_require_one_fresh_counter_zero_pass() {
+    let now = Instant::now();
+    let poll = |index, age| {
+        let captured = now - Duration::from_millis(age);
+        ControllerObservation {
+            index, captured, mapped_captured: Some(captured), detached: true,
+            current: false, object: 0, update: 0,
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+        }
+    };
+    let pass = || {
+        let mut pending = Pending::default();
+        for i in 0..2 {
+            pending.begin(now - Duration::from_millis(4), 0, i);
+            pending.reports[i as usize] = Some(poll(i, 3));
+        }
+        pending
+    };
+    assert!(pass().finish(Some(0), now).unwrap()[1].is_some());
+    let mut pending = pass();
+    pending.begin(now, 0, 0);
+    pending.reports[0] = Some(poll(0, 0));
+    let reports = pending.finish(Some(0), now).unwrap();
+    assert!(reports[0].is_some() && reports[1].is_none());
+    assert!(pass().finish(Some(0), now + Duration::from_millis(17)).is_none());
+    assert!(pass().finish(Some(1), now).is_none());
+    assert!(pass().finish(None, now).is_none());
+    let mut crossed = pass();
+    crossed.begin(now, 1, 0);
+    assert!(crossed.finish(Some(0), now).is_none());
 }

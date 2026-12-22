@@ -16,6 +16,7 @@ mod tests {
             targets: {
                 let mut targets = TripTargets::default();
                 targets[0] = Some(TripTarget {
+                    body_half_width: 0.,
                     id: 2,
                     status: target_status,
                     relative_position: [8.0, 0.0],

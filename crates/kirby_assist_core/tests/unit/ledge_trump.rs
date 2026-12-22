@@ -25,6 +25,7 @@ fn context() -> GameplayContext {
         velocity: [0.0, 0.0],
         ground_brake: Some(0.1),
         walk_stick: None,
+        grab_scale: None,
         spacing_reach: None,
         facing: -1.0,
         previous_status: crate::fighters::native_states::status::WAIT,

@@ -35,6 +35,7 @@ mod recorder {
 }
 mod native { pub fn stage_id() -> i32 { 1 } }
 mod reader {
+    thread_local! { pub static CHANGING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     pub struct SampleLease;
     impl SampleLease { pub fn install(_: Option<super::sampling::MatchSample>) -> Self { Self } }
     use super::sampling::{FighterSample, MatchSample, CAPACITY};
@@ -46,6 +47,7 @@ mod reader {
             fighter.situation = 0;
             fighter.motion = 1;
             fighter.rate = 1.;
+            fighter.additional.readiness.status_changing = Some(CHANGING.get());
             let mut fighters = [None; CAPACITY];
             fighters[0] = Some(fighter);
             let mut roster_ids = [None; CAPACITY];

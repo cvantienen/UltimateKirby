@@ -17,6 +17,10 @@ pub mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 mod objects { pub(crate) fn clear() {} }
+mod controller_capture {
+    pub type Opening = [Option<super::recording::ControllerObservation>; 8];
+    pub fn take_opening(_: Option<u32>, _: std::time::Instant) -> Option<Opening> { None }
+}
 mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None } }
 mod coordinator {
     pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }

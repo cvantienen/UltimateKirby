@@ -62,7 +62,7 @@ pub(crate) fn packet_fence() -> Option<(u64, u64)> {
     (generation != 0).then_some((generation, 0))
 }
 
-/// Accept each verified tick once. Without a verified tick, keep each valid callback.
+/// Deduplicate settled ticks only. Without a verified tick, keep each valid callback.
 pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
     if !recorder::enabled() {
         return;
@@ -209,7 +209,13 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             ACTIVE_GENERATION.store(0, Ordering::Release);
             return;
         }
-        recorder::CaptureAction::Enrich => capture.accepted = tick,
+        recorder::CaptureAction::Enrich => {
+            // The status bank can settle before the counter advances. Preserve
+            // the transition and take a separate, timestamped sample on retry.
+            capture.accepted = tick.filter(|_| !sample.fighters.iter().flatten().any(|fighter| {
+                fighter.additional.readiness.status_changing == Some(true)
+            }));
+        }
     }
 
     // The scalar cache uses a live fighter as an identity anchor. The anchor

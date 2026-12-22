@@ -72,7 +72,7 @@ impl Timeline {
             ),
             Action::IfFacingOpponent { away } => self.branch(
                 away,
-                self.opponent_facing(f, away),
+                self.opponent_facing(f, away, usize::from(self.cursor)),
                 "facing_opponent_unavailable",
                 f.now,
             ),
@@ -94,6 +94,12 @@ impl Timeline {
             Action::ShieldUntilBlock(frames) => {
                 self.observe_block(f.ctx.status, f.elapsed, frames);
                 if self.blocked && !f.ctx.shield_threat && shield_input_status(f.ctx) != GUARD_DAMAGE {
+                    if !f.ctx.can_grab && self.block_leads_to_grab(f) {
+                        if !shielding(f.ctx.status) || f.elapsed >= f32::from(frames) {
+                            return Step::Release("shield_grab_unavailable");
+                        }
+                        return Step::Output(guard_hold());
+                    }
                     Step::Advance(f.now)
                 } else if !self.blocked && f.elapsed >= f32::from(frames) {
                     Step::End("shield_wait_timeout")
@@ -262,13 +268,27 @@ impl Timeline {
     fn facing_jump(&self) -> Option<u8> {
         Some(self.facing_jumps[usize::from(self.cursor)]).filter(|jump| *jump != u8::MAX)
     }
-    fn opponent_facing(&self, f: &Frame, away: bool) -> Option<bool> {
+    // Keep the cursor on ShieldUntilBlock while a direct grab is locked.
+    // Re-evaluate the live facing branch each time in case the attacker
+    // crosses through guard. A rear jump attack needs no catch permission.
+    fn block_leads_to_grab(&self, f: &Frame) -> bool {
+        let next = usize::from(self.cursor) + 1;
+        let actions = self.sequence.actions();
+        match actions.get(next) {
+            Some(Action::IfFacingOpponent { away }) => {
+                actions.get(next + 1).is_some_and(|a| a.requests_grab())
+                    && self.opponent_facing(f, *away, next) == Some(!*away)
+            }
+            Some(action) => action.requests_grab(),
+            None => false,
+        }
+    }
+    fn opponent_facing(&self, f: &Frame, away: bool, i: usize) -> Option<bool> {
         let enemy = f.fresh?;
         let facing = facing_toward(f.ctx, enemy.position[0])?;
         // A getup attack can slide through shield after shieldstun ends.
         // Only the immediate front grab after a block needs to stay in
         // front through startup. Other branches test the current pose.
-        let i = usize::from(self.cursor);
         let actions = self.sequence.actions();
         if away || !facing || i == 0 || !matches!(actions[i - 1], Action::ShieldUntilBlock(_))
             || !actions.get(i + 1).is_some_and(|a| a.requests_grab())

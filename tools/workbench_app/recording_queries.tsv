@@ -713,3 +713,5 @@ id	variant	name	type	since	arguments	reader_fallback
 712	DefenseSpeedMultiplier	defense_speed_multiplier	4	9	module:i32,group:i32	-
 713	DefenseLifeMultiplier	defense_life_multiplier	4	9	module:i32,group:i32	-
 714	CollisionLayout	collision_layout	3	9	module:i32,stage:i32,method_rva:u32,related_rva:u32,code_check:u64	-
+715	OpeningMapperCounter	opening_mapper_counter	3	9	age_us:u64,index:i32,report_mask:u32	-
+716	MapperDecision	mapper_decision	3	9	counter:u32,index:i32,npad:u32,local_id:u32,owner_mask:u32	-

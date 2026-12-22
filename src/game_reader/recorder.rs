@@ -3,7 +3,6 @@
 //! Chunks share a generation and retain absolute update ranges, but each has
 //! its own time origin. Queue saturation remains explicit loss, never silence.
 //! The writer receives copied bytes, never game pointers.
-#[cfg(test)]
 use super::frame_clock;
 use super::recording::{
     AppendOutcome, ControllerObservation, Coverage, Details, EndReason, GeometryCoverage, GeometryObservation,
@@ -42,6 +41,13 @@ const ENDED: u64 = 1 << 10;
 const INTERRUPTED: u64 = 1 << 11;
 const WAS_ACTIVE: u64 = 1 << 12;
 const WINNERS: u64 = 0xff;
+const EXIT_COUNTER: u64 = 1 << 16;
+const EXIT_SHIFT: u32 = 32;
+
+fn exit_event(event: u64) -> u64 {
+    frame_clock::counter().map_or(event, |counter|
+        event | EXIT_COUNTER | (u64::from(counter) << EXIT_SHIFT))
+}
 static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
 
@@ -82,12 +88,32 @@ pub(crate) fn local_packet_dropped() {
     }
 }
 
-pub(crate) fn local_packet(packet: LocalPacket) {
+pub(crate) fn local_packet(packet: LocalPacket, counter: Option<u32>) {
     let Some(service) = SERVICE.get() else { return };
-    if let Some(mut packets) = service.queue.try_packets() {
-        packets.push(packet);
-    } else {
-        local_packet_dropped();
+    service.record_mapper(packet, counter);
+}
+
+impl Service {
+    fn record_mapper(&self, packet: LocalPacket, counter: Option<u32>) {
+        // The mapper runs after capture_pulse. Its completed report belongs
+        // with that counter, even if the next pulse rotates the recording.
+        if let Some(tick) = counter {
+            if let Ok(mut state) = self.state.try_lock() {
+                if state.generation == Some(packet.fence.0)
+                    && state.buffer.as_mut().is_some_and(|buffer|
+                        buffer.append_mapper_packet(packet.observation, tick, Instant::now()))
+                {
+                    return;
+                }
+            }
+        }
+        // Preserve both timestamps without assigning a counter on contention,
+        // missing clock, or a mapper call that straddles a counter change.
+        if let Some(mut packets) = self.queue.try_packets() {
+            packets.push(packet);
+        } else {
+            self.queue.contention.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -103,6 +129,7 @@ fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
 /// Update IDs count sampler observations. They are not simulation frame IDs.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct MatchQuality {
+    pub exit_counter: Option<u32>,
     pub chunk_index: u32,
     pub last_tick: Option<u32>,
     pub skipped_ticks: u64,
@@ -168,6 +195,7 @@ impl MatchQuality {
 }
 
 pub(super) struct State {
+    opening: Option<super::controller_capture::Opening>,
     queue: Arc<PacketQueue>,
     quality: Option<MatchQuality>,
     previous_parts: MatchQuality,
@@ -197,6 +225,7 @@ pub(super) struct State {
 impl State {
     pub(super) fn new(buffer: Recording, now: Instant) -> Self {
         Self {
+            opening: None,
             queue: Arc::new(PacketQueue::new()),
             quality: None, previous_parts: MatchQuality::default(), last_capture: None,
             spares: Vec::new(), queued: VecDeque::with_capacity(MAX_BUFFERS), staged: 0, writing_quality: None,
@@ -245,7 +274,9 @@ impl State {
         let Some(buffer) = self.buffer.as_mut() else { return };
         if self.generation.is_none() {
             self.skipped_generation = None;
-            if buffer.begin(&sample).is_err() {
+            let origin = self.opening.as_ref().and_then(|reports|
+                reports.iter().flatten().map(|p| p.captured).min()).unwrap_or(sample.captured);
+            if buffer.begin_at(sample.generation, origin).is_err() {
                 self.skipped = self.skipped.saturating_add(1);
                 return;
             }
@@ -537,7 +568,7 @@ impl State {
 pub fn phase(active: bool) {
     if !active { super::objects::clear(); }
     if let Some(service) = SERVICE.get() {
-        service.publish_event(if active { ACTIVE } else { IDLE });
+        service.publish_event(if active { ACTIVE } else { exit_event(IDLE) });
     }
 }
 
@@ -613,7 +644,9 @@ impl Service {
             if event & IDLE != 0 && old & ACTIVE != 0 {
                 next = (next & !ACTIVE) | WAS_ACTIVE;
             }
-            match self.lifecycle.compare_exchange_weak(old, next | event, Ordering::AcqRel, Ordering::Acquire) {
+            // A later result can arrive after the counter reset. Keep the first boundary.
+            let incoming = if old & IDLE != 0 { event & (EXIT_COUNTER - 1) } else { event };
+            match self.lifecycle.compare_exchange_weak(old, next | incoming, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => return,
                 Err(current) => old = current,
             }
@@ -696,6 +729,11 @@ impl Service {
             state.result(MatchResult { winners: (events & WINNERS) as u8 });
         }
         if events & WAS_ACTIVE != 0 { state.phase_active = true; }
+        if events & EXIT_COUNTER != 0 && state.generation.is_some() {
+            if let Some(quality) = state.quality.as_mut() {
+                quality.exit_counter = Some((events >> EXIT_SHIFT) as u32);
+            }
+        }
         if events & ENDED != 0 {
             state.ended(now);
         } else if events & IDLE != 0 {
@@ -893,6 +931,7 @@ impl State {
 pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64,
     from_mapper: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
     let Some(service) = SERVICE.get() else { return CaptureAction::Retry; };
+    let opening = if sample.update == 1 { super::controller_capture::take_opening(observed, sample.captured) } else { None };
     service.publish_event(ACTIVE);
     let Ok(mut state) = service.state.try_lock() else {
         service.contend(&sample, None);
@@ -903,6 +942,7 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
     service.drain(&mut state);
     let streaming = STREAM.load(Ordering::Acquire);
     let now = Instant::now();
+    state.opening = opening;
     state.observe_objects(sample, now, objects, unresolved_entries, from_mapper, streaming);
     if streaming { service.offer_part(&mut state, now); }
     service.drain(&mut state);
@@ -943,6 +983,13 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
     };
     let mut combined = [empty; CONTROLLER_LIMIT];
     let mut len = 0;
+    if let Some(opening) = state.opening.take() {
+        for report in opening.into_iter().flatten() {
+            combined[len] = report;
+            len += 1;
+        }
+    }
+    let opening_count = len;
     // Already copied mapper packets carry their own generation. A boundary
     // crossing can revoke the live fence after the matching base was accepted.
     let fence = Some((sample.generation, 0));
@@ -951,7 +998,7 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
         let (packets, dropped) = packets.drain(fence, now);
         coverage.controller_dropped = coverage.controller_dropped.saturating_add(dropped);
         for packet in packets.into_iter().flatten() {
-            if buffer.accepts_local_packet(&packet, now) {
+            if len < combined.len() && buffer.accepts_local_packet(&packet, now) {
                 combined[len] = packet; len += 1;
             } else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
         }
@@ -970,7 +1017,8 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
     if buffer.details_attached(sample.generation, sample.update) && batch.is_empty() {
         return;
     }
-    match buffer.attach_batch_with_policy(sample.generation, sample.update, batch, STREAM.load(Ordering::Acquire)) {
+    match buffer.attach_batch_with_policy(sample.generation, sample.update, batch,
+        STREAM.load(Ordering::Acquire), opening_count) {
         Ok(AppendOutcome::Truncated) => state.capture_error = Some("recording full"),
         Ok(_) => {}
         Err(error) => {
@@ -984,7 +1032,7 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
 pub fn ended(result: Option<MatchResult>) {
     super::objects::clear();
     if let Some(service) = SERVICE.get() {
-        service.publish_event(ENDED | IDLE | result.map_or(0, |result| u64::from(result.winners)));
+        service.publish_event(exit_event(ENDED | IDLE | result.map_or(0, |result| u64::from(result.winners))));
     }
 }
 
@@ -1138,7 +1186,8 @@ fn seal_quality(buffer: &mut Recording, quality: MatchQuality) {
         quality.missing_roster_observations, quality.missing_stage_observations,
         quality.fighter_callback_observations, quality.longest_interval_us,
         quality.metrics.omitted_queries, quality.metrics.omitted_controllers,
-        quality.metrics.omitted_unavailable_queries, 1, 0,
+        quality.metrics.omitted_unavailable_queries, 1,
+        quality.exit_counter.map_or(0, |counter| (1 << 32) | u64::from(counter)),
     ]);
 }
 

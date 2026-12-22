@@ -416,10 +416,10 @@ impl SettingsMenu {
         self.scoped().is_some_and(|m| m.auto_shield)
     }
     pub fn manual_assist(&self) -> bool {
-        self.current().is_none_or(|s| s.manual_assist)
+        self.scoped().is_some_and(|s| s.manual_assist)
     }
     pub fn combo_assist(&self) -> bool {
-        self.current().is_none_or(|s| s.combo_assist)
+        self.scoped().is_some_and(|s| s.combo_assist)
     }
     pub fn counter_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::counter_held)

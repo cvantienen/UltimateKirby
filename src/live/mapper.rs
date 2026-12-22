@@ -34,6 +34,7 @@ pub(super) struct MapperPreparation {
     feedback: MapperDeliveryFeedback,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
     decision: Option<DecisionRecord>,
+    trace_flags: u64,
 }
 
 impl MapperPreparation {
@@ -52,6 +53,21 @@ pub(super) enum Poll {
 }
 
 impl Poll {
+    /// Stable flags for the recording. Owner bits use the decision trace IDs.
+    pub(super) fn record_decision(&self, capture: &game::controller_capture::RecordingLease, local: Option<u32>) {
+        let mut flags = u64::from(RUNTIME_ENABLED.load(Ordering::Acquire))
+            | u64::from(local.is_some()) << 1
+            | u64::from(LOCAL_PARTICIPANT.load(Ordering::Acquire)) << 2
+            | u64::from(TRAINING_PASSTHROUGH.load(Ordering::Acquire)) << 3
+            | u64::from(game::complete()) << 4;
+        let mut owner = 0;
+        if let Self::Assist(_, prep, _) = self {
+            flags |= 1 << 5 | prep.trace_flags;
+            owner = prep.decision.as_ref().and_then(|d| d.owner).map_or(0, |o| 1u16 << o as u8);
+        }
+        capture.decision(local, flags, owner);
+    }
+
     pub(super) unsafe fn finish(self, output: *const c_void, index: i32) {
         match self {
             Self::Pass => {}
@@ -201,6 +217,10 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     });
     let samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples);
+    if state.delivery.trace.enabled() {
+        prep.trace_flags = u64::from(state.combat.posture_target.is_some()) << 6
+            | u64::from(samples.posture.manual_tilt) << 7;
+    }
     if state.delivery.trace.enabled() && samples.posture.manual_tilt
         && samples.posture.output.owned != 0 && samples.posture.output.stick.is_some()
     {

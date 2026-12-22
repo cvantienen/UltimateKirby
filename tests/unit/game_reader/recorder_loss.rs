@@ -384,6 +384,65 @@ fn delayed_exit_rejects_late_polls_and_other_generations() {
 }
 
 #[test]
+fn first_idle_counter_survives_a_later_result_and_counter_reset() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    state.observe(sample(now, 1, 1), now);
+    service.publish_event(ACTIVE);
+    service.publish_event(IDLE | EXIT_COUNTER | (683 << EXIT_SHIFT));
+    service.publish_event(IDLE | ENDED | EXIT_COUNTER | 1);
+    service.apply_events(&mut state);
+    assert_eq!(state.match_quality().unwrap().exit_counter, Some(683));
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(u64::from_le_bytes(buffer.as_bytes()[248..256].try_into().unwrap()), (1 << 32) | 683);
+}
+
+#[test]
+fn opening_reports_retain_earlier_timestamps_and_zero_counter_provenance() {
+    use std::{io::Write, process::{Command, Stdio}};
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(8192).unwrap(), now);
+    let mut opening = [None; 8];
+    for index in 0..2 {
+        let captured = now - Duration::from_millis(8 - index);
+        opening[index as usize] = Some(ControllerObservation {
+            index: index as i32, detached: true, captured,
+            mapped_captured: Some(captured + Duration::from_micros(100)),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+            current: false, object: 0, update: 0,
+        });
+    }
+    state.opening = Some(opening);
+    let first = sample(now, 7, 1);
+    state.observe(first, now);
+    state.record_tick(None);
+    state.buffer.as_mut().unwrap().record_raw_tick(0);
+    enrich_state(&mut state, first, Details::default());
+    state.ended(Instant::now());
+    let quality = state.match_quality().unwrap();
+    let buffer = state.buffer.as_mut().unwrap();
+    seal_quality(buffer, quality);
+    let decoder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/workbench_app");
+    let mut child = Command::new("python3").args(["-B", "-c", r#"
+import sys
+sys.path.insert(0,sys.argv[1])
+from workbench_battle import decode
+result = decode(sys.stdin.buffer.read())
+first, = result['records']
+assert first['time_us'] == 8000 and first['global_counter'] == 0
+assert result['summary']['coverage']['opening_mapper_reports'] == 2
+assert [p['time_us'] for p in first['controllers']] == ['0','1000']
+assert [p['mapped_time_us'] for p in first['controllers']] == ['100','1100']
+assert all(p['before_first_sample'] and p['sample_association']=='same_counter' and p['update'] is None
+           for p in first['controllers'])
+"#]).arg(decoder).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn slow_mapper_polls_and_final_detached_inputs_survive_the_binary_round_trip() {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -553,6 +612,63 @@ fn immediate_rematch_uses_spare_and_saves_both_in_order_after_retry() {
     assert_eq!(state.status().saved, 2);
     assert!(!state.status().pending);
     assert!(!state.spares.is_empty());
+}
+
+#[test]
+fn completed_mapper_reports_follow_their_clock_even_at_warmup_and_exit() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(8192).unwrap(), now));
+    for (update, tick) in [(1, 4), (2, 4), (3, 5), (4, 6)] {
+        let mut state = service.state.lock().unwrap();
+        let time = Instant::now();
+        state.observe(sample(time, 7, update), time);
+        state.record_tick((update >= 3).then_some(tick));
+        let buffer = state.buffer.as_mut().unwrap();
+        if update < 3 { buffer.record_raw_tick(tick); }
+        buffer.attach_observations(7, update, &[], &[], Coverage::default()).unwrap();
+        let length = buffer.as_bytes().len();
+        drop(state);
+        let observation = ControllerObservation {
+            index: 0, captured: Instant::now(), object: 0, update: 0, detached: true,
+            current: false, mapped_captured: Some(Instant::now()),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+        };
+        service.record_mapper(LocalPacket { fence: (7, 0), observation }, Some(tick));
+        let state = service.state.lock().unwrap();
+        let buffer = state.buffer.as_ref().unwrap();
+        assert!(buffer.as_bytes().len() > length);
+        assert_eq!(buffer.as_bytes()[length + 6 + 24], 1 | 2 | 8 | 16 | 32 | 64);
+        assert_eq!(buffer.metrics().omitted_controllers, 0);
+        let (queued, lost) = service.queue.try_packets().unwrap().drain(Some((7, 0)), Instant::now());
+        assert!(queued.iter().all(Option::is_none));
+        assert_eq!(lost, 0);
+    }
+}
+
+#[test]
+fn mapper_does_not_claim_a_different_clock_or_generation() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    state.observe(sample(now, 7, 1), now);
+    state.record_tick(Some(42));
+    let buffer = state.buffer.as_mut().unwrap();
+    buffer.attach_observations(7, 1, &[], &[], Coverage::default()).unwrap();
+    let length = buffer.as_bytes().len();
+    drop(state);
+    for (generation, tick) in [(7, None), (7, Some(41)), (6, Some(42))] {
+        let observation = ControllerObservation {
+            index: 0, captured: Instant::now(), object: 0, update: 0, detached: true,
+            current: false, mapped_captured: Some(Instant::now()),
+            physical: Some(Default::default()), mapped: Some(Default::default()),
+        };
+        service.record_mapper(LocalPacket { fence: (generation, 0), observation }, tick);
+    }
+    let state = service.state.lock().unwrap();
+    assert_eq!(state.buffer.as_ref().unwrap().as_bytes().len(), length);
+    let (queued, lost) = service.queue.try_packets().unwrap().drain(Some((7, 0)), Instant::now());
+    assert_eq!(queued.into_iter().flatten().count(), 2);
+    assert_eq!(lost, 1);
 }
 
 #[test]
@@ -776,7 +892,7 @@ fn streaming_pressure_keeps_the_controller_timeline_and_reports_skipped_details(
             coverage: Coverage { scope: 3, ..Default::default() }, ..Default::default()
         };
         let buffer = state.buffer.as_mut().unwrap();
-        assert!(matches!(buffer.attach_batch_with_policy(7, update, details, true),
+        assert!(matches!(buffer.attach_batch_with_policy(7, update, details, true, 0),
             Ok(AppendOutcome::Recorded)));
     }
     state.spares.push(Recording::new(1280).unwrap());

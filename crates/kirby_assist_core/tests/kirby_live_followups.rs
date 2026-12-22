@@ -124,9 +124,10 @@ fn disabling_or_disallowing_followups_releases_state_and_inputs() {
     targets[0] = Some(TripTarget {
         id: 2,
         status: status::SLIP,
-    relative_position: [8.0, 0.0],
-    grounded: true,
-    hit_confirmed: true,
+        relative_position: [8.0, 0.0],
+        body_half_width: 0.,
+        grounded: true,
+        hit_confirmed: true,
     });
     let trip = TripContext {
         smash_buffer_open: true,
@@ -206,7 +207,7 @@ fn competing_owner_cancels_a_queued_trip_during_stop() {
     use kirby_assist_core::shared::controller::action_owner::Owner;
     let mut targets = kirby_assist_core::fighters::kirby::TripTargets::default();
     targets[0] = Some(TripTarget {
-        id: 2, status: status::WAIT, relative_position: [8., 0.],
+        id: 2, status: status::WAIT, relative_position: [8., 0.], body_half_width: 0.,
         grounded: true, hit_confirmed: false,
     });
     let mut context = TripContext {

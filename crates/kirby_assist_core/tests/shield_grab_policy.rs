@@ -697,6 +697,32 @@ fn grab_ranks_front_targets_at_contact_and_rejects_crossovers() {
 }
 
 #[test]
+fn kirby_air_grab_uses_projected_capsule_height_instead_of_the_backup_window() {
+    use kirby_assist_core::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
+    use kirby_assist_core::shared::observations::gameplay::AirPhysics;
+    let grab = recipe("auto_shield_grab", 12.5, 24., "input:r:0:0:4");
+    let c = Context { kind: KIRBY, ..own(status::GUARD, 0.) };
+    for (y, scale, expected) in [
+        // The model predicts a 12.79-unit fall in ten frames.
+        (31.44, Some(1.), false), (18., Some(1.), true), (18., Some(0.5), false),
+        (18., None, false), (18., Some(f32::NAN), false),
+    ] {
+        let mut targets = target(status::ATTACK_AIR, 8.79, y);
+        let enemy = targets[0].as_mut().unwrap();
+        enemy.situation = situation::AIR;
+        enemy.air_physics = AirPhysics::new(0.087, 1.5);
+        enemy.velocity = [0., -0.88];
+        let out = OutOfShield::new().sample_automatic_configured(
+            true, c, GameplayContext { grab_scale: scale, ..lc(c) },
+            targets, None, true, 12.5, Some(10.),
+            AssistSettings { fighter_kind: KIRBY, ..Default::default() },
+            AutomaticConfig { shield_grab: Some(&grab), backup: None },
+        );
+        assert_eq!(out.requested & MAPPER_R != 0, expected, "{y} {scale:?}");
+    }
+}
+
+#[test]
 fn neutral_air_backup_needs_jump_permission_and_an_opening_through_contact() {
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_X};
     let backup = recipe("auto_shield_backup", 12., 12., "opponent_input:a+x:0:0:1");

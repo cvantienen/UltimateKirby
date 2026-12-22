@@ -375,6 +375,11 @@ pub(in super::super) unsafe fn combat_targets(
                     id,
                     status,
                     relative_position: [x - own_x, y - own_y],
+                    body_half_width: match reads.body(enemy, false) {
+                        kirby_assist_core::shared::observations::projectile_geometry::Body::Measured(bounds) =>
+                            bounds.dimensions[0],
+                        _ => 0.,
+                    },
                     grounded: reads.situation_kind(enemy) == situation::GROUND,
                     hit_confirmed,
                 });

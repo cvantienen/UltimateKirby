@@ -457,6 +457,7 @@ fn native_poll_gaps_do_not_abort_waiting_reach_or_confirmed_shield_hit_checks() 
     );
     let c = GameplayContext {
         status: kirby_assist_core::fighters::native_states::GUARD,
+        can_grab: true,
         ..own(3., 0., 1.)
     };
     assert_eq!(
@@ -546,6 +547,7 @@ fn facing_and_shield_confirmation_accept_the_deadline_but_not_later_samples() {
         }
         let c = GameplayContext {
             status: GUARD,
+            can_grab: true,
             ..own(frame + 1., 0., 1.)
         };
         let out = sample(&mut t, c, 10., None, 0.);

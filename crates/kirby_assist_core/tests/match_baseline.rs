@@ -23,13 +23,14 @@ thread_local! {
     static SITUATION: Cell<i32> = const { Cell::new(0) };
     static ITEM: Cell<u64> = const { Cell::new(0) };
     static TRANSITIONING: Cell<bool> = const { Cell::new(false) };
+    static NEXT_STATUS: Cell<i32> = const { Cell::new(18) };
 }
 mod native {
     pub unsafe fn status_changing(_: *mut Object) -> bool {
         READS.with(|r| r.borrow_mut().push("status_changing"));
         TRANSITIONING.with(Cell::get)
     }
-    pub unsafe fn next_status_kind(_: *mut Object) -> i32 { 18 }
+    pub unsafe fn next_status_kind(_: *mut Object) -> i32 { NEXT_STATUS.get() }
     pub unsafe fn previous_situation_kind(_: *mut Object) -> i32 { 0 }
     pub unsafe fn motion_ended(_: *mut Object) -> bool { false }
     use super::*;
@@ -609,6 +610,7 @@ fn reset() {
     ATTACK_MODE.with(|mode| mode.set(0));
     STATUS_CHANGE_ON_DAMAGE_READ.with(|change| change.set(None));
     TRANSITIONING.with(|changing| changing.set(false));
+    NEXT_STATUS.set(18);
     SITUATION.set(0);
     ITEM.set(0);
     game_reader::reader::invalidate();
@@ -1746,7 +1748,7 @@ fn lifecycle_snapshots_keep_status_without_combat_reads_or_losing_opponents() {
     use kirby_assist_core::fighters::native_states::{status, situation};
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    for status in [status::DEAD, status::REBIRTH] {
+    for status in [status::DEAD, status::STANDBY, status::REBIRTH] {
         WORLD.with(|world| world.borrow_mut()[0].status = status);
         READS.with(|reads| reads.borrow_mut().clear());
         let fighter = read_fighter(1);
@@ -2296,5 +2298,29 @@ fn changing_status_does_not_reinterpret_overlapping_work_slots() {
         assert!(observed(Query::KirbyCopyKind));
         assert!(!observed(Query::DamageVectorStickX));
         assert!(!observed(Query::DiveReserved));
+    });
+    let fighter = sample.fighters.iter().flatten().find(|f| f.id == 2).unwrap();
+    NEXT_STATUS.set(19);
+    assert!(!unsafe { game_reader::reader::timing_matches(fighter) });
+    drop(_lease);
+    NEXT_STATUS.set(-1);
+    let unknown = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(unknown));
+    unsafe { game_reader::queries::capture_recording_details(&unknown); }
+    game_reader::queries::observations(|queries, _, coverage| {
+        assert!(coverage.unavailable_queries > 0);
+        assert!(!queries.iter().any(|q| q.query == Query::NextStatusKind as u16));
+        assert!(!queries.iter().any(|q| q.query == Query::DiveReserved as u16));
+    });
+    drop(_lease);
+    TRANSITIONING.set(false);
+    let settled = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(settled));
+    unsafe { game_reader::queries::capture_recording_details(&settled); }
+    game_reader::queries::observations(|queries, _, _| {
+        let observed = |key: Query| queries.iter().any(|q| q.object == 2 && q.query == key as u16);
+        assert!(observed(Query::DiveReserved));
+        assert!(observed(Query::DamageVectorStickX));
+        assert!(!observed(Query::NextStatusKind));
     });
 }

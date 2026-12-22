@@ -18,6 +18,13 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
         capture.accepted = None;
     });
     let before = crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed);
+    crate::reader::CHANGING.set(true);
+    unsafe { pulse(true, &mut Reader { tick: Some(4) }); }
+    CAPTURE.with(|state| assert_eq!(state.borrow().accepted, None));
+    crate::reader::CHANGING.set(false);
+    let before = before + 1;
+    unsafe { pulse(true, &mut Reader { tick: Some(4) }); }
+    CAPTURE.with(|state| assert_eq!(state.borrow().accepted, Some(4)));
     unsafe { pulse(true, &mut Reader { tick: Some(4) }); }
     assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), before + 1);
     CAPTURE.with(|state| state.borrow_mut().accepted = None);

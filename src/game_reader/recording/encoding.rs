@@ -116,11 +116,11 @@ pub(super) fn controller_extra(controller: &ControllerObservation) -> usize {
         + usize::from(controller.mapped.is_some()) * 32
 }
 
-pub(super) fn write_controllers(out: &mut Vec<u8>, origin: Instant, controllers: &[ControllerObservation]) {
+pub(super) fn write_controllers(out: &mut Vec<u8>, origin: Instant, controllers: &[ControllerObservation], same_counter: bool, opening: bool) {
     let elapsed = |time: Instant| micros(time.duration_since(origin));
     for controller in controllers {
         let flags = bool_mask(&[controller.physical.is_some(), controller.mapped.is_some(), controller.current,
-            controller.mapped.is_some(), controller.detached, controller.mapped_captured.is_some()]) as u8;
+            controller.mapped.is_some(), controller.detached, controller.mapped_captured.is_some(), same_counter, opening]) as u8;
         wire::write_controller(out, controller.index, controller.object, controller.update, elapsed(controller.captured), flags, controller_extra(controller));
         write_optional(out, controller.mapped_captured.map(|time| elapsed(time).to_le_bytes()));
         write_states(out, controller.physical, controller.mapped);
@@ -135,7 +135,7 @@ pub(super) fn query_args(q: &QueryObservation) -> &[u64] {
 }
 
 /// Return the scope byte so a final detached packet can extend this record.
-pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'_>) -> usize {
+pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'_>, opening_count: usize) -> usize {
     let elapsed = |time: Instant| micros(time.duration_since(origin));
     for q in batch.queries {
         let args = query_args(q);
@@ -143,7 +143,9 @@ pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'
             q.value, std::mem::size_of_val(args));
         for arg in args { out.extend_from_slice(&arg.to_le_bytes()); }
     }
-    write_controllers(out, origin, batch.controllers);
+    let (opening, regular) = batch.controllers.split_at(opening_count);
+    write_controllers(out, origin, opening, true, true);
+    write_controllers(out, origin, regular, false, false);
     let coverage = batch.coverage;
     wire::write_coverage(out, coverage.scope, coverage.query_dropped,
         coverage.controller_dropped, coverage.unavailable_queries);

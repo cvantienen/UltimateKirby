@@ -925,6 +925,52 @@ fn playback_guard_wait_cannot_dodge_in_air_during_hitstop() {
 }
 
 #[test]
+fn kirby_ledge_attack_rechecks_facing_during_native_catch_lockout() {
+    use crate::fighters::native_states::status::{CLIFF_ATTACK, GUARD};
+    // Ness getup attack, counter 5998. GUARD and CONT_CATCH returned
+    // with INVALID_CATCH_FRAME still at 4 after shield pushback.
+    for crosses in [false, true] {
+        let mut target = enemy(CLIFF_ATTACK, true);
+        target.position[0] = 76.4;
+        let mut tape = Timeline::new(sequence(
+            "shield_until_block:90, if_facing_opponent, grab, else_facing, opponent_input:a+x:0:0:1, end_facing"
+        ), target);
+        let mut step = |status, frame, lockout, x| {
+            target.position[0] = x;
+            let guard = GameplayContext {
+                position: [63.4, 0.], status, can_grab: lockout == 0, ..ctx(frame)
+            };
+            tape.sample(AssistSettings::default(), guard, Some(target), None, 1.).requested
+        };
+        assert_eq!(step(GUARD_DAMAGE, 0., 4, 73.5), MAPPER_ZR);
+        for lockout in (1..=4).rev() {
+            let frame = (4 - lockout) as f32;
+            assert_eq!(step(GUARD, frame, lockout, 76.4), MAPPER_ZR);
+            assert_eq!(step(GUARD, frame, lockout, 76.4), MAPPER_ZR);
+        }
+        if crosses {
+            assert_eq!(step(GUARD, 4., 1, 61.), MAPPER_ZR | MAPPER_A | MAPPER_X);
+        } else {
+            assert_eq!(step(GUARD, 4., 0, 76.4), MAPPER_ZR | MAPPER_R);
+        }
+    }
+}
+
+#[test]
+fn blocked_grab_with_no_permission_hands_back_control_at_deadline() {
+    let mut tape = timeline("shield_until_block:4,grab");
+    let hit = GameplayContext { status: GUARD_DAMAGE, can_grab: false, ..ctx(0.) };
+    assert_eq!(sample(&mut tape, hit).requested, MAPPER_ZR);
+    for frame in 0..=6 {
+        let guard = GameplayContext {
+            status: crate::fighters::native_states::GUARD, can_grab: false, ..ctx(frame as f32)
+        };
+        assert_eq!(sample(&mut tape, guard).requested & MAPPER_R, 0);
+    }
+    assert_eq!(tape.completion_reason(), Some("shield_grab_unavailable"));
+}
+
+#[test]
 fn playback_guard_wait_requires_confirmed_zero_stun() {
     let mut tape = timeline("shield_until_block:5,grab");
     let hit = GameplayContext { status: GUARD_DAMAGE, ..ctx(0.) };

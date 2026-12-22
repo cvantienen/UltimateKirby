@@ -214,7 +214,7 @@ fn all_direct_literal_grab_forms_preserve_shield_without_a_drop_frame() {
         );
         let out = t.sample(
             AssistSettings::default(),
-            c(kirby_assist_core::fighters::native_states::GUARD, 1.),
+            GameplayContext { can_grab: true, ..c(kirby_assist_core::fighters::native_states::GUARD, 1.) },
             Some(enemy(5., 1.)),
             Some([50., 0.]),
             1.,

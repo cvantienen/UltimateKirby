@@ -648,7 +648,7 @@ thread_local! {
     static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 fn recording_packet_fence() -> Option<(u64, u64)> { CAPTURE_GENERATION.get() }
-fn local_packet(packet: LocalPacket) { PACKET.set(Some(packet)); }
+fn local_packet(packet: LocalPacket, _: Option<u32>) { PACKET.set(Some(packet)); }
 fn local_packet_dropped() { LOST.set(true); }
 
 #[test]

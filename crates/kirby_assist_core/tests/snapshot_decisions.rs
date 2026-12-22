@@ -1714,7 +1714,7 @@ fn ledge_block_case(offset: f32, velocity: f32, rear: bool) {
         step.tech_obs.assessment.status = status;
         let mut ctx = GameplayContext {
             gameplay: true, status, facing: 1., stopped, motion_kind: 1, motion_rate: 1.,
-            motion_frame: tick as f32, ..Default::default()
+            motion_frame: tick as f32, can_grab: tick == 4 && !rear, ..Default::default()
         };
         if tick == 4 {
             enemy.position[0] = offset;

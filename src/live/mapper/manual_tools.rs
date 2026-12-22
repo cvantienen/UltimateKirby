@@ -55,7 +55,13 @@ fn sample_mapper_posture(
         .as_ref()
         .and_then(|menu| menu.for_fighter(state.session_route.fighter_kind?))
         .map_or_else(Default::default, |menu| menu.posture_modes());
-    let trace = ButtonTrace { held: gate.policy_buttons, ..physical };
+    // A menu binding can consume a physical edge before gameplay.
+    let trace = ButtonTrace {
+        held: gate.policy_buttons,
+        pressed: config.control_layout.policy_buttons(physical.pressed) & gate.policy_buttons,
+        previous: config.control_layout.policy_buttons(physical.previous),
+        released: config.control_layout.policy_buttons(physical.released) & !gate.policy_buttons,
+    };
     if let Some(output) = state.combat.tilt_turn.sample(
         state.delivery.raw_tick, tilts, config.auto_turn_tilts_c_stick_tilt_mapping,
         trace, physical_stick, physical_right_stick, state.combat.posture_target, context,
@@ -207,7 +213,8 @@ pub(super) fn sample_tools(state: &mut State, frame: &OverlayFrame, gate: &PollG
     }
     let mut movement_gate = *gate;
     movement_gate.manual_scope &= state.presentation.settings_menu.as_ref()
-        .is_none_or(|menu| menu.manual_assist());
+        .and_then(|menu| menu.for_fighter(state.session_route.fighter_kind?))
+        .is_some_and(|menu| menu.manual_assist());
     let (turbo_stick, pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
     let manual_context = state.combat.manual_context;
     let posture = sample_mapper_posture(state, frame, &movement_gate, manual_context);

@@ -240,7 +240,24 @@ def capture_extension(reader, row, recording_generation):
                     or query == 45 and (args[0] > 3 or any(args[1:]))):
                 raise ValueError('Invalid effective input arguments')
             extra = {}
-            if metadata[0] == 'collision_layout':
+            if metadata[0] == 'mapper_decision':
+                # Controller routing precedes the next battle sample. Use
+                # the supplied raw counter, never the containing row's time.
+                counter, index, npad, local, owner = args
+                if (object_id != 0xffffffff or counter > 0xffffffff or index >= 8
+                        or npad not in (*range(8), 32) or local > 0xffffffff
+                        or owner > 1 << 14 or owner.bit_count() > 1
+                        or raw > 255 or bool(raw & 2) != (local != 0xffffffff)):
+                    raise ValueError('Invalid mapper decision')
+                owners = ('Safety', 'GrabDodge', 'OptionRead', 'Trip', 'Fair', 'Trump', 'Ledge',
+                          'RollRead', 'Defense', 'Turbo', 'Posture', 'OutOfShield', 'Reflect',
+                          'Counter', 'Spacing')
+                flags = ('enabled', 'sampled', 'participant', 'training_passthrough',
+                         'complete', 'admitted', 'posture_target', 'manual_tilt')
+                extra.update(source='assistance', provenance='mapper_decision',
+                             owner=owners[owner.bit_length() - 1] if owner else None,
+                             flags={name: bool(raw & (1 << bit)) for bit, name in enumerate(flags)})
+            elif metadata[0] == 'collision_layout':
                 extra['layout'] = _collision_layout(object_id, args, raw)
             elif metadata[0] == 'collision_volume_error':
                 if (not _volume_selector(*args[:3], object_id) or any(args[3:]) or raw not in VOLUME_ERRORS):
@@ -313,10 +330,21 @@ def capture_extension(reader, row, recording_generation):
             if payload_length < SECTIONS.CONTROLLER.size or len(row['controllers']) >= SECTIONS.CONTROLLER.limit:
                 raise ValueError('Invalid controller payload length or count')
             index, object_id, update, elapsed, flags = payload.take('iIQQB')
-            if not 0 <= index < 8 or flags & ~63 or bool(flags & 8) != bool(flags & 2):
+            if not 0 <= index < 8 or bool(flags & 8) != bool(flags & 2):
                 raise ValueError('Invalid controller flags or mapped trigger availability')
             detached = bool(flags & 16)
+            same_counter = bool(flags & 64)
+            opening = bool(flags & 128)
+            if same_counter and (not detached or not flags & 32 or row['global_counter'] is None
+                                 or (not opening and elapsed < row['time_us'])):
+                raise ValueError('Invalid mapper counter association')
             mapped_elapsed = payload.take('Q') if flags & 32 else None
+            if opening and (not detached or not same_counter
+                            or row['global_counter'] != 0 or row['update'] != '1'
+                            or mapped_elapsed is None or mapped_elapsed > row['time_us']
+                            or row['time_us'] - elapsed > 16000
+                            or any(c['index'] == index for c in row['controllers'])):
+                raise ValueError('Invalid opening mapper report')
             if (detached and (object_id or update or flags & 4 or not flags & 1)
                     or mapped_elapsed is not None and (not flags & 2 or mapped_elapsed < elapsed)):
                 raise ValueError('Invalid detached controller provenance or timing')
@@ -329,6 +357,11 @@ def capture_extension(reader, row, recording_generation):
                              if detached or mapped_elapsed is not None else {}),
                           **({'provenance': 'local_mapper_packet', 'update': None,
                               'sample_association': 'unverified'} if detached else {})}
+            if same_counter:
+                controller.update(sample_association='same_counter', global_counter=row['global_counter'],
+                                  counter_source=row['counter_source'])
+            if opening:
+                controller.update(before_first_sample=True, counter_source='raw')
             for bit, name in ((1, 'physical'), (2, 'mapped')):
                 if flags & bit:
                     buttons, sticks, triggers = payload.take('Q'), payload.take('4f'), payload.take('2f')
@@ -905,6 +938,27 @@ def _expand_packed_body(data):
     return bytes(raw)
 
 
+RESERVE_QUERIES = range(479, 492)  # fields::RESERVE
+
+
+def deferred_status_work(row):
+    """Identify native transition callbacks without assigning later work to them."""
+    changing, targets, work = set(), {}, set()
+    for query in row['queries']:
+        if query['update'] != row['update'] or query['source'] != 'native':
+            continue
+        obj = query['object']
+        if query['name'] == 'status_changing' and query['value'] is True:
+            changing.add(obj)
+        elif query['name'] == 'next_status_kind' and query['value'] >= 0:
+            targets[obj] = query['value']
+        elif query['query'] in RESERVE_QUERIES:
+            work.add(obj)
+    return [{'object': f['id'], 'status': f['status'], 'next_status': targets[f['id']]}
+            for f in row['fighters']
+            if f['id'] in changing and f['id'] in targets and f['id'] not in work]
+
+
 def decode(data, vocabulary=None):
     if not 12 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
         raise ValueError('Expected a KBRYREC battle log (256 bytes to 24 MiB)')
@@ -933,7 +987,9 @@ def decode(data, vocabulary=None):
     header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), omissions))
     header.update(loss_reasons=data[15], loss_domains=data[121], loss_details_incomplete=bool(flags & 64))
     quality_fields = struct.unpack_from('<16Q', data, 128)
-    if quality_fields[0] not in (0, 1) or quality_fields[-1] or (not quality_fields[0] and any(quality_fields)):
+    if (quality_fields[0] not in (0, 1)
+            or (quality_fields[-1] and (quality_fields[-1] >> 32 != 1 or reason not in (1, 2, 5)))
+            or (not quality_fields[0] and any(quality_fields))):
         raise ValueError('Invalid recorder quality availability or reserved field')
     if quality_fields[0]:
         if tuple(min(value, 65535) for value in quality_fields[11:14]) != tuple(omissions):
@@ -1003,6 +1059,7 @@ def decode(data, vocabulary=None):
                                        'active_attacks': reader.take('H')})
         if options & 8:
             capture_extension(reader, row, generation)
+        row['deferred_status_work'] = deferred_status_work(row)
         for controller in row['controllers']:
             if controller.get('provenance') == 'local_mapper_packet' and int(controller['time_us']) < max(0, retained_time):
                 raise ValueError('Detached controller timestamp predates retained observations')
@@ -1120,10 +1177,17 @@ def decode(data, vocabulary=None):
         'geometry_unavailable': sum((row['geometry_coverage'] or {}).get('unavailable', 0) for row in records),
         'query_observations': sum(len(row['queries']) for row in records),
         'controller_observations': sum(len(row['controllers']) for row in records),
+        'opening_mapper_reports': sum(bool(packet.get('before_first_sample'))
+                                      for row in records for packet in row['controllers']),
+        'mapper_same_counter': sum(packet.get('sample_association') == 'same_counter'
+                                   for row in records for packet in row['controllers']),
+        'mapper_unmatched': sum(packet.get('sample_association') == 'unverified'
+                                for row in records for packet in row['controllers']),
         'capture_records': sum(row['capture_coverage'] is not None for row in records),
         'query_dropped': sum((row['capture_coverage'] or {}).get('query_dropped', 0) for row in records),
         'controller_dropped': sum((row['capture_coverage'] or {}).get('controller_dropped', 0) for row in records),
         'unavailable_queries': sum((row['capture_coverage'] or {}).get('unavailable_queries', 0) for row in records),
+        'deferred_status_work': sum(len(row['deferred_status_work']) for row in records),
         'omitted_queries': header.get('omitted_queries', 0),
         'omitted_controllers': header.get('omitted_controllers', 0),
         'omitted_unavailable_queries': header.get('omitted_unavailable_queries', 0),
@@ -1146,6 +1210,8 @@ def decode(data, vocabulary=None):
     if any(coverage[key] for key in ('query_dropped', 'controller_dropped', 'unavailable_queries',
                                      'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries')):
         warnings.append('Capture observations were dropped or scalar queries were unavailable; coverage is incomplete')
+    if coverage['deferred_status_work']:
+        warnings.append('Status work was deferred during native transitions. Check the next stable sample for each fighter.')
     if coverage['omission_counts_saturated']:
         warnings.append('Header capture omission counters saturated; omitted counts are lower bounds')
     warnings.append('Loss details, capture coverage and header omission counters overlap; never sum them')
@@ -1186,8 +1252,10 @@ def decode(data, vocabulary=None):
                             'fighter_callback_observations', 'longest_capture_interval_us'),
                            map(str, quality_fields[2:11])))
         quality['supplemental_detail_stride'] = str(quality_fields[14])
+        if quality_fields[-1]:
+            quality['exit_counter'] = quality_fields[-1] & 0xffffffff
     quality['observation_coverage_complete'] = str(bool(quality_fields[0]) and bool(records) and reason == 1
-        and header['first_update'] == 1 and not int(coverage['update_holes'])
+        and header['first_update'] == 1 and not int(coverage['update_holes']) and not coverage['deferred_status_work']
         and not validated.count(None) and not skipped and not flags & 0b01101100
         and not data[15] & ~(1 << 5) and not any(quality_fields[2:9])
         and not any(header[key] for key in ('omitted_callbacks', 'gaps', 'full_drops', 'missing_fighters',

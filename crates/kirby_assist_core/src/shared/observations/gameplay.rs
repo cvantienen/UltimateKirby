@@ -344,6 +344,8 @@ pub struct GameplayContext {
     pub walk_stick: Option<f32>,
     /// Signed fast-retreat axis after checking the extended floor path.
     pub retreat_stick: Option<f32>,
+    /// Native body scale for projecting measured standing grab capsules.
+    pub grab_scale: Option<f32>,
     /// Scaled reach of the selected spacing opponent.
     pub spacing_reach: Option<f32>,
     /// Facing uses its sign (+right/-left); position/velocity remain absolute

@@ -2,6 +2,12 @@
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::observations::gameplay::ControllerOutput;
 
+/// 13.0.5 standing grab slot 1 (air only) has a root-relative Y of
+/// 5.5 and a radius of 1.55. The wider ground capsule cannot catch aerials.
+pub fn standing_air_grab_height(scale: Option<f32>) -> Option<f32> {
+    scale.filter(|s| (0.01..=10.).contains(s)).map(|s| (5.5 + 1.55) * s)
+}
+
 /// Kirby prefers a contacting down tilt over a forward tilt in grounded spacing.
 pub fn prefers_low_spacing(kind: i32) -> bool {
     kind == crate::fighters::fighter_kinds::KIRBY
@@ -304,6 +310,8 @@ mod trip_followup {
         pub status: i32,
         /// Opponent position relative to Kirby.
         pub relative_position: [f32; 2],
+        /// Half-width of the current vulnerable hurtboxes, zero without a measurement.
+        pub body_half_width: f32,
         /// Whether the opponent is grounded.
         pub grounded: bool,
         /// Kirby hit corroborated by attacker attribution or a verified duel slip.
@@ -311,17 +319,22 @@ mod trip_followup {
         pub hit_confirmed: bool,
     }
     impl TripTarget {
-        pub fn nearby(self, facing: f32) -> bool {
+        fn in_front(self, facing: f32) -> bool {
             let [dx, dy] = self.relative_position;
-            // Kirby travels forward during smash startup. In 13.0.5 Training
-            // he can still connect after a tipper sends the victim past 18.
-            // Only extend reach during active trip damage, never a prone wait.
-            let reach = if self.status == status::SLIP_DAMAGE { 24.0 } else { 18.0 };
-            self.grounded
-                && dx.is_finite()
-                && dy.is_finite()
-                && (0.0..=reach).contains(&(dx * facing.signum()))
-                && dy.abs() <= 8.0
+            self.grounded && valid_facing(facing) && dx.is_finite()
+                && dx * facing.signum() >= 0. && dy.abs() <= 8.
+        }
+
+        pub fn nearby(self, facing: f32) -> bool {
+            if !self.in_front(facing) { return false; }
+            let distance = self.relative_position[0].abs();
+            // A wide victim's center moves away as it tumbles. Extend the
+            // active slip check only when a measured edge is within normal
+            // reach. Prone waits retain their shorter center-based limit.
+            distance <= 18. || self.status == status::SLIP_DAMAGE && (
+                distance <= 24. || self.body_half_width.is_finite()
+                    && self.body_half_width > 0. && distance - self.body_half_width <= 18.
+            )
         }
     }
     /// One candidate per fighter object, including partners in eight-player matches.
@@ -458,7 +471,13 @@ mod trip_followup {
             native_progress: bool,
         ) -> ControllerOutput {
             let target_valid = ctx.targets.iter().flatten().any(|target| {
-                Some(target.id) == self.target && target.nearby(self.facing) && tripping(target.status)
+                // During early slip invulnerability the reader only has the
+                // root. Keep tracking this victim until the first legal buffer
+                // poll, then recheck actual reach before every smash request.
+                Some(target.id) == self.target && tripping(target.status)
+                    && (target.nearby(self.facing)
+                        || !ctx.smash_buffer_open && trip_tilt(ctx.status)
+                            && target.status == status::SLIP_DAMAGE && target.in_front(self.facing))
             });
             if ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
                 self.finish();

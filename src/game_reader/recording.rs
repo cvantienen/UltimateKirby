@@ -598,9 +598,26 @@ impl Recording {
         })
     }
 
-    /// The last mapper call can finish after the last accepted battle sample.
-    /// Preserve it as a detached TLV without inventing a new fighter update.
+    /// A matching clock anchors a physical/mapped pair in time. It does
+    /// not establish which fighter consumed the input.
+    pub(super) fn append_mapper_packet(&mut self, packet: ControllerObservation, tick: u32, now: Instant) -> bool {
+        if !self.observations_attached || self.metrics.records == 0
+            || self.bytes[self.last_record + 32] & 48 == 0
+            || self.bytes[self.last_record + 37..self.last_record + 41] != tick.to_le_bytes()
+            || packet.mapped_captured.is_none()
+            || self.last_timestamp().is_none_or(|last| packet.captured < last)
+        {
+            return false;
+        }
+        self.append_local_packet(packet, now, true)
+    }
+
+    /// Preserve a late or unmatched report at exit without inventing a tick.
     pub(super) fn append_final_packet(&mut self, packet: ControllerObservation, now: Instant) -> bool {
+        self.append_local_packet(packet, now, false)
+    }
+
+    fn append_local_packet(&mut self, packet: ControllerObservation, now: Instant, same_counter: bool) -> bool {
         if !self.is_active() || self.metrics.records == 0 || !packet.detached
             || self.controller_count >= CONTROLLER_LIMIT || !self.accepts_local_packet(&packet, now)
         {
@@ -618,11 +635,11 @@ impl Recording {
         let Some(origin) = self.origin else { return false };
         let start = self.begin_extension();
         if self.observations_attached {
-            write_controllers(&mut self.bytes, origin, controllers);
+            write_controllers(&mut self.bytes, origin, controllers, same_counter, false);
         } else {
             // A contended enrichment can leave the final base without coverage.
             // Record only the actual controller scope using the exit cutoff above.
-            self.coverage_offset = write_details(&mut self.bytes, origin, batch);
+            self.coverage_offset = write_details(&mut self.bytes, origin, batch, 0);
             self.observations_attached = true;
         }
         self.finish_extension(start, size);
@@ -654,11 +671,11 @@ impl Recording {
     pub(crate) fn attach_batch(&mut self, generation: u64, update: u64, batch: Details<'_>)
         -> Result<AppendOutcome, RecordingError>
     {
-        self.attach_batch_with_policy(generation, update, batch, false)
+        self.attach_batch_with_policy(generation, update, batch, false, 0)
     }
 
     pub(super) fn attach_batch_with_policy(&mut self, generation: u64, update: u64,
-        mut batch: Details<'_>, streaming: bool) -> Result<AppendOutcome, RecordingError>
+        mut batch: Details<'_>, streaming: bool, opening_count: usize) -> Result<AppendOutcome, RecordingError>
     {
         let Details { queries, controllers, coverage, geometry, geometry_coverage } = batch;
         let origin = self.active_origin(generation)?;
@@ -668,6 +685,12 @@ impl Recording {
         if self.observations_attached || controllers.len() > CONTROLLER_LIMIT {
             return Err(RecordingError::InvalidLimit);
         }
+        if opening_count > controllers.len() || (opening_count != 0 && (
+            update != 1 || self.metrics.records != 1 || self.bytes[self.last_record + 32] & 48 == 0
+            || self.bytes[self.last_record + 37..self.last_record + 41] != 0u32.to_le_bytes()
+            || controllers[..opening_count].iter().any(|p| !p.detached || p.mapped_captured.is_none_or(|t|
+                t < p.captured || t > self.last_timestamp().unwrap_or(origin)))
+        )) { return Err(RecordingError::InvalidLimit); }
         validate_details(batch)?;
         let now = Instant::now();
         let mut latest = self.last_elapsed;
@@ -707,7 +730,7 @@ impl Recording {
         self.observations_attached = true;
         let start = self.begin_extension();
         self.controller_count = controllers.len();
-        self.coverage_offset = write_details(&mut self.bytes, origin, batch);
+        self.coverage_offset = write_details(&mut self.bytes, origin, batch, opening_count);
         self.finish_extension(start, extension);
         if !controllers.is_empty() { self.flags |= 1; }
         self.last_elapsed = latest;

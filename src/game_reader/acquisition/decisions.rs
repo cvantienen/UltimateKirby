@@ -265,7 +265,9 @@ pub(super) fn evaluate(
     sample_ledge(state, snapshot, tick);
     admit_automatic(state, snapshot);
     sample_reactions(state, snapshot);
-    let combo_enabled = state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist());
+    let combo_enabled = state.presentation.settings_menu.as_ref()
+        .and_then(|m| m.for_fighter(snapshot.fighter_kind))
+        .is_some_and(|m| m.combo_assist());
     state.combat.kirby.sample(
         snapshot.fighter_kind,
         combo_enabled,

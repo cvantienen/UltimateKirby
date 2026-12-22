@@ -171,6 +171,16 @@ unsafe fn capture_battle_context(
             }
         }
         record(Query::RemainingMatchFrames, u64::from(context.remaining_frames));
+        for decision in crate::game_reader::controller_capture::take_decisions(sample.generation) {
+            observe_query(Key { id: recording::NO_LOCAL_FIGHTER, query: Query::MapperDecision, args: decision.args },
+                          decision.flags, sample.update);
+        }
+        if sample.update == 1 {
+            if let Some((value, args)) = crate::game_reader::controller_capture::opening_facts() {
+                observe_query(Key { id: recording::NO_LOCAL_FIGHTER, query: Query::OpeningMapperCounter, args },
+                              value, sample.update);
+            }
+        }
         if let Some((active, actor, enabled)) = observations::final_state() {
             record(Query::FinalActive, u64::from(active));
             record(Query::DiscretionFinalEnabled, u64::from(enabled));
@@ -531,9 +541,16 @@ unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterS
     }
     // Status work storage is reused. Never interpret the previous layout
     // after a change, including while the next status is being installed.
-    if !fighter.additional.readiness.stable() || native::status_changing(object)
-        || native::status_kind(object) != fighter.status {
+    let readiness = fighter.additional.readiness;
+    let changing = native::status_changing(object);
+    if readiness.status_changing != Some(changing) || native::status_kind(object) != fighter.status {
         unavailable_observation();
+        return;
+    }
+    if changing {
+        // StatusChanging + NextStatusKind describe this callback. There is no
+        // stable status bank yet. A missing target was counted by the caller,
+        // and timing_matches rechecks the target before committing the details.
         return;
     }
     let work = |keys: &[(Query, i32)]| capture_work(object, fighter.id, update, keys);

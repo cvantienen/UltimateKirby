@@ -156,7 +156,10 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
         );
         let o = t.sample(
             AssistSettings::default(),
-            context(kirby_assist_core::fighters::native_states::GUARD, 2.),
+            GameplayContext {
+                can_grab: true,
+                ..context(kirby_assist_core::fighters::native_states::GUARD, 2.)
+            },
             None,
             None,
             0.,
