@@ -897,6 +897,109 @@ for i, row in enumerate(rows, 1):
 }
 
 #[test]
+fn packed_backlog_round_trips_overlaps_raw_fallback_and_failed_enqueue_in_order() {
+    let mut queue = Backlog::new(256 * 1024 + 8192).unwrap();
+    let mut random = 1u32;
+    let noise: Vec<u8> = (0..4000).map(|_| {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        random as u8
+    }).collect();
+    let mut repeated = b"abc".repeat(5000);
+    repeated[8..10].copy_from_slice(&9u16.to_le_bytes());
+    let mut decoded = Vec::new();
+    let part = |chunk_index| MatchQuality { chunk_index, ..Default::default() };
+    for _ in 0..10 {
+        assert!(queue.push(&noise, part(1)));
+        assert!(queue.push(&repeated, part(2)));
+        assert!(!queue.push(&noise, part(3)));
+        assert_eq!(queue.pop(&mut decoded).unwrap().chunk_index, 1);
+        assert_eq!(decoded, noise);
+        assert!(queue.push(&noise, part(3)));
+        assert_eq!(queue.pop(&mut decoded).unwrap().chunk_index, 2);
+        assert_eq!(decoded[8], 10);
+        assert_eq!(recorder_backlog::expand(&decoded), repeated);
+        assert_eq!(queue.pop(&mut decoded).unwrap().chunk_index, 3);
+        assert_eq!(decoded, noise);
+        assert!(queue.pop(&mut decoded).is_none());
+    }
+}
+
+#[test]
+fn staging_recycles_the_buffer_without_reporting_a_save_before_verified_rename() {
+    let now = Instant::now();
+    let service = Service::new(State::new(Recording::new(512).unwrap(), now));
+    let mut state = service.state.lock().unwrap();
+    state.spares.push(Recording::new(512).unwrap());
+    for update in 1..=5 {
+        state.observe_objects(sample(now, 7, update), now, &[], 0, true, true);
+    }
+    service.offer_part(&mut state, now);
+    let (mut buffer, _) = service.next_save().unwrap();
+    buffer.reset();
+    {
+        let mut transfer = service.transfer.lock().unwrap();
+        transfer.recycled = Some(buffer);
+        transfer.outstanding = 1;
+    }
+    service.collect_save(&mut state);
+    assert_eq!(state.status().saved, 0);
+    assert_eq!(state.status().free_buffers, 1);
+    assert_eq!(state.status().pending_parts, 1);
+    {
+        let mut transfer = service.transfer.lock().unwrap();
+        transfer.failed += 1;
+        transfer.latest = Some(Err(std::io::ErrorKind::WriteZero.into()));
+    }
+    service.collect_save(&mut state);
+    assert_eq!(state.status().failed, 1);
+    assert!(state.status().pending);
+    {
+        let mut transfer = service.transfer.lock().unwrap();
+        transfer.outstanding -= 1;
+        transfer.saved += 1;
+        transfer.latest = Some(Ok(Arc::from("verified.bin")));
+    }
+    service.collect_save(&mut state);
+    assert_eq!(state.status().last_filename.as_deref(), Some("verified.bin"));
+    assert_eq!(state.status().saved, 1);
+    assert!(!state.status().pending);
+}
+
+#[test]
+fn packed_stream_reuses_three_capture_buffers_while_sd_is_stalled() {
+    let (buffer, spares) = allocate_buffers(3, 4 * 1024 * 1024).unwrap();
+    let mut state = State::new(buffer, Instant::now());
+    state.spares = spares;
+    let mut queue = Backlog::new(8 * 1024 * 1024).unwrap();
+    let mut output = Vec::with_capacity(4 * 1024 * 1024);
+    let mut originals = Vec::new();
+    for update in 1..=1500 {
+        let now = Instant::now();
+        state.observe_objects(sample(now, 1, update), now, &[], 0, true, true);
+        let active = state.buffer.as_mut().unwrap();
+        active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
+            &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
+        if let Some(mut sealed) = state.take_ready_job(now, true, true) {
+            let quality = state.writing_quality.take().unwrap();
+            assert!(queue.push(sealed.as_bytes(), quality));
+            originals.push(sealed.as_bytes().to_owned());
+            sealed.reset();
+            state.recycle(sealed);
+        }
+    }
+    assert!(originals.len() > 6);
+    assert_eq!(state.skipped, 0);
+    assert_eq!(state.status().records, 1500);
+    for (i, original) in originals.into_iter().enumerate() {
+        assert_eq!(queue.pop(&mut output).unwrap().chunk_index as usize, i);
+        assert_eq!(recorder_backlog::expand(&output).as_slice(), original.as_slice());
+    }
+    assert!(queue.pop(&mut output).is_none());
+}
+
+#[test]
 fn large_stream_preserves_updates_while_the_sd_writer_holds_the_first_part() {
     let now = Instant::now();
     let (buffer, spares) = configured_buffers(24, true).unwrap();

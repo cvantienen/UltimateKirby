@@ -64,6 +64,7 @@ struct Frame {
     anchor: Option<[f32; 2]>,
     inward: f32,
     grab_reach: f32,
+    fighter_kind: i32,
     /// Native frames since the tape started (rebased by each `while_held` loop).
     now: f32,
     /// Native frames the current action has been running.
@@ -368,6 +369,7 @@ impl Timeline {
             anchor,
             inward,
             grab_reach: settings.fighter.grab.standing_range,
+            fighter_kind: settings.fighter_kind,
             now,
             elapsed: 0.0,
         };

@@ -1678,6 +1678,69 @@ fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
 }
 
 #[test]
+fn ledge_block_keeps_its_own_followup_through_passive_shieldstun() {
+    ledge_block_case(-1.14, 0., true);
+    // Mario at the first actionable Guard poll in Switch2 matches 10 and 11.
+    ledge_block_case(1.54, -0.529, true);
+    ledge_block_case(2.01, -0.529, true);
+    ledge_block_case(5., -0.1, false);
+}
+
+fn ledge_block_case(offset: f32, velocity: f32, rear: bool) {
+    use kirby_assist_core::fighters::{fighter_kinds::KIRBY, fighter_profiles::presets::PresetSlot, native_states::status};
+    use kirby_assist_core::shared::{native_input::*, observations::gameplay::Opponent};
+    use kirby_assist_core::sequence_config::Catalog;
+    let mut config = Config::default();
+    config.assist.enabled = true;
+    config.assist.fighter_kind = KIRBY;
+    let catalog = Catalog::parse_toml(include_str!(
+        "../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
+    )).unwrap();
+    config.assist.sequence_overrides[PresetSlot::Attack as usize] =
+        Some(catalog.find(KIRBY, PresetSlot::Attack, "shield_grab").unwrap());
+    let (mut state, _) = ready_state();
+    state.combat.ledge_active = true;
+    let mut step = snapshot(&config);
+    step.policy.oos_enabled = true;
+    let mut enemy = Opponent { id: 8, status: status::CLIFF_ATTACK,
+        previous_status: status::CLIFF_WAIT, position: [4., 0.], ..Default::default() };
+    for (tick, status) in [status::WAIT, status::GUARD_ON, status::GUARD_DAMAGE,
+        status::GUARD_DAMAGE, status::GUARD].into_iter().enumerate()
+    {
+        let stopped = tick == 2;
+        step.policy.self_shielded = tick > 0;
+        step.own.native.status = status;
+        step.own.native.stopped = stopped;
+        step.tech_obs.assessment.status = status;
+        let mut ctx = GameplayContext {
+            gameplay: true, status, facing: 1., stopped, motion_kind: 1, motion_rate: 1.,
+            motion_frame: tick as f32, ..Default::default()
+        };
+        if tick == 4 {
+            enemy.position[0] = offset;
+            enemy.velocity[0] = velocity;
+        }
+        step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
+            object: 7, kind: KIRBY, status, motion: 1, frame: tick as f32, rate: 1.,
+            grounded: true, stopped, position: [0.; 2], facing: 1., shield_ready: tick == 4,
+            can_grab: tick == 4, can_jump: tick == 4, can_up_special: false, threatened: false,
+        });
+        decisions::sample_ledge_response(&mut state, &step, &mut ctx, Some(enemy), false, tick as i64);
+        decisions::admit_automatic(&mut state, &step);
+        decisions::sample_grab(&mut state, &step);
+        let ledge = state.combat.ledge.output();
+        assert_ne!(ledge.requested & MAPPER_ZR, 0, "{tick}");
+        assert_eq!(state.survival.oos.output().owned, 0, "{tick}");
+        if tick == 4 && rear {
+            assert_ne!(ledge.requested & MAPPER_A, 0);
+            assert_ne!(ledge.requested & SEQUENCE_JUMP_BUTTONS, 0);
+        } else if tick == 4 {
+            assert_ne!(ledge.requested & SEQUENCE_GRAB_BUTTONS, 0);
+        }
+    }
+}
+
+#[test]
 fn shieldstun_without_a_target_scan_releases_on_first_safe_guard_update() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
     use kirby_assist_core::shared::native_input::MAPPER_ZR;

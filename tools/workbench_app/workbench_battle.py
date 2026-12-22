@@ -870,15 +870,53 @@ def native_state_report(records, quality, coverage):
                             'Unsupported capabilities require verified native readers before testing.']}
 
 
+def _expand_packed_body(data):
+    """Decode the recorder's v10 body within the validated logical size."""
+    limit = struct.unpack_from('<Q', data, 16)[0]
+    length = struct.unpack_from('<Q', data, 48)[0]
+    if not len(data) < length <= limit <= MAX_BYTES:
+        raise ValueError('Invalid packed battle log length')
+    raw = bytearray(data[:256])
+    pos = 256
+    while pos < len(data):
+        tag = data[pos]
+        pos += 1
+        if tag < 128:
+            size = tag + 1
+            if pos + size > len(data) or len(raw) + size > length:
+                raise ValueError('Invalid packed battle literal')
+            raw.extend(data[pos:pos + size])
+            pos += size
+        else:
+            size = (tag & 127) + 4
+            if pos + 2 > len(data) or len(raw) + size > length:
+                raise ValueError('Invalid packed battle copy')
+            distance = data[pos] | (data[pos + 1] << 8)
+            pos += 2
+            if distance == 0 or distance > len(raw) - 256:
+                raise ValueError('Invalid packed battle distance')
+            start = len(raw) - distance
+            block = raw[start:start + size]
+            if distance < size:
+                block = (block * ((size + distance - 1) // distance))[:size]
+            raw.extend(block)
+    if len(raw) != length:
+        raise ValueError('Incomplete packed battle log')
+    return bytes(raw)
+
+
 def decode(data, vocabulary=None):
     if not 12 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
         raise ValueError('Expected a KBRYREC battle log (256 bytes to 24 MiB)')
     version, header_size = struct.unpack_from('<HH', data, 8)
-    if version != 9 or header_size != 256:
+    if version not in (9, 10) or header_size != 256:
         raise ValueError(f'Unsupported battle log version/header: received v{version}/{header_size}; '
-                         'this decoder requires v9/256. Use a matching mod build; do not reinterpret older captures.')
+                         'this decoder requires v9/256 or v10/256. Use a matching mod build.')
     if len(data) < 256 or data[12] != 1:
         raise ValueError('Unsupported battle log version, header, or time unit')
+    recording_hash = hashlib.sha256(data).hexdigest()
+    if version == 10:
+        data = _expand_packed_body(data)
     flags, reason = data[13:15]
     result_present = bool(flags & 16)
     if (flags & ~127 or reason not in REASONS or data[15] & ~127
@@ -1155,7 +1193,7 @@ def decode(data, vocabulary=None):
         and not any(header[key] for key in ('omitted_callbacks', 'gaps', 'full_drops', 'missing_fighters',
                                           'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'))).lower()
     return {'summary': {**{key: str(value) if key not in ('count', 'duration_us', 'byte_length') else value for key, value in header.items()},
-                        'recording_sha256': hashlib.sha256(data).hexdigest(),
+                        'recording_sha256': recording_hash,
                         'checksum_scope': 'captured-state-v1; stage/local/roster/fighters/objects including availability; excludes clocks, inputs and geometry',
                         'participants': participant_coverage, 'stage': stage,
                         'quality': quality, 'native_state_validation': native_state_report(records, quality, coverage),

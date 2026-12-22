@@ -72,7 +72,7 @@ impl Timeline {
             ),
             Action::IfFacingOpponent { away } => self.branch(
                 away,
-                f.fresh.and_then(|enemy| facing_toward(f.ctx, enemy.position[0])),
+                self.opponent_facing(f, away),
                 "facing_opponent_unavailable",
                 f.now,
             ),
@@ -261,6 +261,24 @@ impl Timeline {
     }
     fn facing_jump(&self) -> Option<u8> {
         Some(self.facing_jumps[usize::from(self.cursor)]).filter(|jump| *jump != u8::MAX)
+    }
+    fn opponent_facing(&self, f: &Frame, away: bool) -> Option<bool> {
+        let enemy = f.fresh?;
+        let facing = facing_toward(f.ctx, enemy.position[0])?;
+        // A getup attack can slide through shield after shieldstun ends.
+        // Only the immediate front grab after a block needs to stay in
+        // front through startup. Other branches test the current pose.
+        let i = usize::from(self.cursor);
+        let actions = self.sequence.actions();
+        if away || !facing || i == 0 || !matches!(actions[i - 1], Action::ShieldUntilBlock(_))
+            || !actions.get(i + 1).is_some_and(|a| a.requests_grab())
+            || enemy.status != crate::fighters::native_states::status::CLIFF_ATTACK
+            || enemy.velocity[0] * f.ctx.facing >= 0.
+        {
+            return Some(facing);
+        }
+        let startup = crate::fighters::fighter_data::standing_grab_startup(f.fighter_kind)?;
+        facing_toward(f.ctx, enemy.position[0] + enemy.velocity[0] * startup)
     }
     fn branch(&self, away: bool, toward: Option<bool>, missing: &'static str, now: f32) -> Step {
         let Some(jump) = self.facing_jump() else {

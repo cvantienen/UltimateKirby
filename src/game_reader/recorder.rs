@@ -26,6 +26,9 @@ const SAVE_GRACE: Duration = Duration::from_millis(500);
 // Keep readback on the 512 KiB writer stack, away from combat callbacks.
 const VERIFY_BLOCK: usize = 128 * 1024;
 const WRITE_BLOCK: usize = 512 * 1024;
+#[path = "recorder_backlog.rs"]
+mod recorder_backlog;
+use recorder_backlog::Backlog;
 static SERVICE: OnceLock<Service> = OnceLock::new();
 static STREAM: AtomicBool = AtomicBool::new(false);
 
@@ -172,6 +175,7 @@ pub(super) struct State {
     buffer: Option<Recording>,
     spares: Vec<Recording>,
     queued: VecDeque<(Recording, MatchQuality)>,
+    staged: usize,
     writing_quality: Option<MatchQuality>,
     last_observed_update: Option<u64>,
     generation: Option<u64>,
@@ -195,7 +199,7 @@ impl State {
         Self {
             queue: Arc::new(PacketQueue::new()),
             quality: None, previous_parts: MatchQuality::default(), last_capture: None,
-            spares: Vec::new(), queued: VecDeque::with_capacity(MAX_BUFFERS), writing_quality: None,
+            spares: Vec::new(), queued: VecDeque::with_capacity(MAX_BUFFERS), staged: 0, writing_quality: None,
             buffer: Some(buffer), last_observed_update: None,
             generation: None, skipped_generation: None,
             last_sample: None, inactive_since: now, phase_active: true,
@@ -481,10 +485,18 @@ impl State {
                 self.retry_after = Some(Instant::now() + Duration::from_secs(5));
             }
         }
+        if !retry {
+            self.recycle(buffer);
+        } else if self.buffer.is_none() {
+            self.buffer = Some(buffer);
+        } else {
+            self.queued.push_front((buffer, quality));
+        }
+    }
+
+    fn recycle(&mut self, buffer: Recording) {
         if self.buffer.is_none() {
             self.buffer = Some(buffer);
-        } else if retry {
-            self.queued.push_front((buffer, quality));
         } else {
             self.spares.push(buffer);
         }
@@ -509,8 +521,8 @@ impl State {
             last_filename: self.last_filename.clone(), busy: false, quality,
             enabled: self.buffer.is_some() || self.writing_quality.is_some(),
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
-            pending: waiting || self.writing_quality.is_some(), saved: self.saved,
-            pending_parts: self.queued.len() + usize::from(self.pending()) + usize::from(self.writing_quality.is_some()),
+            pending: waiting || self.writing_quality.is_some() || self.staged != 0, saved: self.saved,
+            pending_parts: self.staged + self.queued.len() + usize::from(self.pending()) + usize::from(self.writing_quality.is_some()),
             free_buffers: self.spares.len(),
             failed: self.failed, skipped: self.skipped,
             waiting_for_idle: self.phase_active && waiting
@@ -555,6 +567,11 @@ enum DeferredLoss {
 struct Transfer {
     job: Option<(Recording, MatchQuality)>,
     done: Option<(Recording, Result<Arc<str>, SaveError>)>,
+    recycled: Option<Recording>,
+    outstanding: usize,
+    saved: u64,
+    failed: u64,
+    latest: Option<Result<Arc<str>, std::io::Error>>,
 }
 
 struct Service {
@@ -620,11 +637,29 @@ impl Service {
     }
 
     fn collect_save(&self, state: &mut State) {
-        if state.writing_quality.is_none() { return; }
-        let done = self.transfer.try_lock().ok().and_then(|mut slot| slot.done.take());
-        if let Some((buffer, outcome)) = done {
+        let Ok(mut slot) = self.transfer.try_lock() else { return };
+        if let Some(buffer) = slot.recycled.take() {
+            state.writing_quality = None;
+            state.recycle(buffer);
+        }
+        if let Some((buffer, outcome)) = slot.done.take() {
             let result = outcome.map(|name| state.last_filename = Some(name));
             state.complete(buffer, result);
+        }
+        state.saved += std::mem::take(&mut slot.saved);
+        state.failed += std::mem::take(&mut slot.failed);
+        state.staged = slot.outstanding;
+        match slot.latest.take() {
+            Some(Ok(name)) => {
+                state.last_filename = Some(name);
+                state.last_error = None;
+                state.last_os_error = None;
+            }
+            Some(Err(error)) => {
+                state.last_error = Some(error.kind());
+                state.last_os_error = error.raw_os_error();
+            }
+            None => {}
         }
     }
 
@@ -784,6 +819,10 @@ fn configured_buffers(max_mib: u32, streaming: bool) -> Result<(Recording, Vec<R
     if !(1..=24).contains(&max_mib) { return Err(RecordingError::InvalidLimit); }
     let count = if streaming { (max_mib as usize / 4).clamp(2, MAX_BUFFERS) } else { 2 };
     let limit = max_mib as usize * 1024 * 1024 / count;
+    allocate_buffers(count, limit)
+}
+
+fn allocate_buffers(count: usize, limit: usize) -> Result<(Recording, Vec<Recording>), RecordingError> {
     let mut spares = Vec::with_capacity(count - 1);
     for _ in 1..count { spares.push(Recording::new(limit)?); }
     Ok((Recording::new(limit)?, spares))
@@ -791,7 +830,18 @@ fn configured_buffers(max_mib: u32, streaming: bool) -> Result<(Recording, Vec<R
 
 pub fn install(enabled: bool, max_mib: u32) {
     if !enabled || SERVICE.get().is_some() { return; }
-    let Ok((buffer, spares)) = configured_buffers(max_mib, STREAM.load(Ordering::Acquire)) else {
+    let streaming = STREAM.load(Ordering::Acquire);
+    // For larger streaming budgets split the existing reservation between
+    // three capture buffers, one readback source and the packed queue.
+    let pipeline = streaming && (12..=24).contains(&max_mib);
+    let part_mib = (max_mib / 6).min(4);
+    let capture_mib = if pipeline { 3 * part_mib } else { max_mib };
+    let buffers = if pipeline {
+        allocate_buffers(3, part_mib as usize * 1024 * 1024)
+    } else {
+        configured_buffers(max_mib, streaming)
+    };
+    let Ok((buffer, spares)) = buffers else {
         STARTUP_FAILURE.store(1, Ordering::Release);
         return;
     };
@@ -799,9 +849,13 @@ pub fn install(enabled: bool, max_mib: u32) {
     state.spares = spares;
     let service = Service::new(state);
     if SERVICE.set(service).is_err() { return; }
-    if std::thread::Builder::new().name("kirby-battle-save".into())
-        .stack_size(512 * 1024).spawn(writer).is_err()
-    {
+    let started = if pipeline {
+        start_pipeline((max_mib - capture_mib - part_mib) as usize * 1024 * 1024, part_mib as usize * 1024 * 1024)
+    } else {
+        std::thread::Builder::new().name("kirby-battle-save".into())
+            .stack_size(512 * 1024).spawn(writer).is_ok()
+    };
+    if !started {
         STARTUP_FAILURE.store(2, Ordering::Release);
         if let Some(service) = SERVICE.get() {
             if let Ok(mut state) = service.state.lock() { state.buffer = None; state.spares.clear(); }
@@ -948,6 +1002,104 @@ pub fn status() -> Status {
     status
 }
 
+// Allow only our two workers to migrate between the cores the OS grants
+// this process. Use the same SDK affinity call as Skyline's thread backend.
+fn schedule_worker(pack: bool) {
+    #[cfg(not(test))]
+    unsafe {
+        use nnsdk::nn::os;
+        unsafe extern "C" {
+            #[link_name = "_ZN2nn2os17SetThreadCoreMaskEPNS0_10ThreadTypeEim"]
+            fn set_thread_core_mask(thread: *mut os::ThreadType, ideal: i32, mask: u64);
+        }
+        let worker = os::GetCurrentThread();
+        let mask = os::GetThreadAvailableCoreMask();
+        if mask.count_ones() > 1 {
+            let ideal = if pack { 63 - mask.leading_zeros() } else { mask.trailing_zeros() };
+            set_thread_core_mask(worker, ideal as i32, mask);
+        }
+        if os::GetThreadPriority(worker) > 16 {
+            os::ChangeThreadPriority(worker, 16);
+        }
+    }
+    #[cfg(test)]
+    let _ = pack;
+}
+
+// Only background threads touch the packed queue. Backpressure leaves
+// the original sealed part with the producer until the writer frees space.
+fn start_pipeline(capacity: usize, part_size: usize) -> bool {
+    let Ok(queue) = Backlog::new(capacity) else { return false; };
+    let mut output = Vec::new();
+    if output.try_reserve_exact(part_size).is_err() { return false; }
+    let backlog = Arc::new(Mutex::new(queue));
+    let consumer = Arc::clone(&backlog);
+    if std::thread::Builder::new().name("kirby-battle-save".into())
+        .stack_size(512 * 1024).spawn(move || write_backlog(consumer, output)).is_err()
+    {
+        return false;
+    }
+    std::thread::Builder::new().name("kirby-battle-pack".into())
+        .stack_size(128 * 1024).spawn(move || stage_parts(backlog)).is_ok()
+}
+
+fn stage_parts(backlog: Arc<Mutex<Backlog>>) {
+    schedule_worker(true);
+    let Some(service) = SERVICE.get() else { return };
+    loop {
+        let Some((mut buffer, quality)) = service.next_save() else {
+            std::thread::sleep(Duration::from_millis(8));
+            continue;
+        };
+        loop {
+            let Ok(mut queue) = backlog.lock() else { return };
+            if queue.push(buffer.as_bytes(), quality) {
+                buffer.reset();
+                let Ok(mut slot) = service.transfer.lock() else { return };
+                slot.outstanding += 1;
+                slot.recycled = Some(buffer);
+                break;
+            }
+            drop(queue);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn write_backlog(backlog: Arc<Mutex<Backlog>>, mut bytes: Vec<u8>) {
+    schedule_worker(false);
+    let Some(service) = SERVICE.get() else { return };
+    let mut unfinished = Vec::new();
+    loop {
+        let Ok(mut queue) = backlog.lock() else { return };
+        let job = queue.pop(&mut bytes);
+        drop(queue);
+        let Some(quality) = job else {
+            std::thread::sleep(Duration::from_millis(12));
+            continue;
+        };
+        loop {
+            let outcome = save(&bytes, Some(quality), &mut unfinished);
+            let Ok(mut slot) = service.transfer.lock() else { return };
+            match outcome {
+                Ok(name) => {
+                    slot.outstanding -= 1;
+                    slot.saved += 1;
+                    slot.latest = Some(Ok(name));
+                    break;
+                }
+                Err(SaveError::Io(error)) => {
+                    slot.failed += 1;
+                    slot.latest = Some(Err(error));
+                }
+                Err(SaveError::Active) => {}
+            }
+            drop(slot);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
 fn writer() {
     let mut unfinished = Vec::new();
     loop {
@@ -956,7 +1108,7 @@ fn writer() {
             std::thread::sleep(Duration::from_millis(20));
             continue;
         };
-        let outcome = save(&buffer, Some(quality), &mut unfinished);
+        let outcome = save(buffer.as_bytes(), Some(quality), &mut unfinished);
         let Ok(mut slot) = service.transfer.lock() else { return };
         slot.done = Some((buffer, outcome));
     }
@@ -972,9 +1124,8 @@ impl From<std::io::Error> for SaveError {
     fn from(error: std::io::Error) -> Self { Self::Io(error) }
 }
 
-fn save(buffer: &Recording, quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
+fn save(bytes: &[u8], quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
     // The callback publishes battle activity; the worker never reads native state.
-    let bytes = buffer.as_bytes();
     save_files(LOG_DIRECTORY, bytes, quality, unfinished,
         || !STREAM.load(Ordering::Acquire) && SERVICE.get().is_some_and(Service::active),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())

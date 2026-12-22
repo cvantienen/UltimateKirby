@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import struct
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -139,6 +140,32 @@ def test_old_deployed_capture_reports_required_matching_build():
     struct.pack_into('<HH', header, 8, 8, 128)
     with pytest.raises(ValueError, match='received v8/128.*requires v9/256'):
         decode(bytes(header))
+
+
+def test_packed_recording_preserves_records_and_hashes_stored_bytes():
+    raw = recording(samples=1)
+    header = bytearray(raw[:256])
+    header[8] = 10
+    body = raw[256:]
+    # Encode zero runs as overlapping copies of one literal zero.
+    packed = bytearray(header)
+    while body:
+        count = min(len(body) - len(body.lstrip(b'\0')), 132)
+        if count >= 6:
+            packed.extend([0, 0, 128 + count - 5, 1, 0])
+            body = body[count:]
+        else:
+            size = min(128, body.find(bytes(6)) if bytes(6) in body else len(body))
+            packed.append(size - 1)
+            packed.extend(body[:size])
+            body = body[size:]
+    result = decode(bytes(packed))
+    assert result['records'] == decode(raw)['records']
+    assert result['summary']['version'] == 10
+    assert result['summary']['recording_sha256'] == hashlib.sha256(packed).hexdigest()
+    for bad in (packed[:-1], header + b'\x80\0\0', header + b'\x80\x01\0', header + b'\x7f'):
+        with pytest.raises(ValueError, match='packed battle'):
+            decode(bytes(bad))
 
 
 def test_gap_prevents_false_damage_and_stock_attribution():

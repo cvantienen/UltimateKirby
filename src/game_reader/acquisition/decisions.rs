@@ -770,6 +770,19 @@ pub(super) fn sample_grab(state: &mut State, snapshot: &BattleSnapshot) {
     let assist = snapshot.config.assist;
     let watching_shield = policy.self_shielded
         && kirby_assist_core::policies::out_of_shield::shielding(status);
+    // A ledge tape that is holding shield owns the block and its cancel.
+    // Otherwise passive OOS wins during hitstop, discards the tape and
+    // then has no eligible grab when the ledge attacker crosses behind us.
+    if watching_shield && state.combat.ledge_active
+        && state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
+        && !state.survival.oos.policy().configured_committed()
+        && !state.survival.oos.policy().grab_delivery_pending()
+        && !state.survival.oos.policy().up_b_receipt_pending()
+    {
+        state.survival.oos.reset();
+        state.delivery.action_owner.release(Owner::OutOfShield);
+        return;
+    }
     let eligible = policy.oos_enabled
         && snapshot.allows_response(state, Owner::OutOfShield)
         && (snapshot.flags.scope.observe_targets()
