@@ -20,7 +20,8 @@ def test_explicit_direction_fighter_and_confirmation_forwarded():
     with patch.object(upload, 'parse_options', return_value=options), patch.object(upload.subprocess, 'run') as run:
         run.return_value.returncode = 0
         upload.main()
-    for call in run.call_args_list:
+    for target, call in zip(('switch1', 'switch2'), run.call_args_list, strict=True):
+        assert call.args[0][call.args[0].index('--target') + 1] == target
         assert '--config-direction' in call.args[0]
         assert '--fighter' in call.args[0]
         assert '--confirm-config' in call.args[0]

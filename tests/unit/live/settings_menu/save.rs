@@ -1068,6 +1068,19 @@ fn recovery_checks_the_destination_fighter_before_promoting_or_removing_files() 
 }
 
 #[test]
+fn stale_editor_rejects_external_changes_but_not_comments() {
+    let kind = job().kind;
+    let library = kirby_assist_core::sequence_config::SequenceLibrary::from_catalog(
+        Catalog::parse_toml(SOURCE).unwrap(),
+    );
+    let baseline = library.for_fighter(kind);
+    check_edit_base(&format!("# note\n{SOURCE}"), &baseline).unwrap();
+    assert!(check_edit_base(&SOURCE.replace("Tongue grab", "Other"), &baseline).is_err());
+    assert!(check_edit_base(&SOURCE.replace("start_delay=0", "start_delay=1"), &baseline).is_err());
+    assert!(check_edit_base("", &baseline).is_err());
+}
+
+#[test]
 fn batch_commit_validates_every_entry_before_replacing_any_data() {
     let dir = Directory::new();
     let path = dir.0.join("yoshi.toml");
@@ -1083,7 +1096,13 @@ fn batch_commit_validates_every_entry_before_replacing_any_data() {
     assert!(!backup.exists());
     second.kind = job().kind;
     second.sequence.start_delay = 7;
-    let (parsed, changed) = write_batch_paths(&[job(), second], &path, &temp, &backup).unwrap();
+    assert!(write_batch_paths(&[job(), job()], &path, &temp, &backup).is_err());
+    assert!(!backup.exists());
+    let mut tuning = kirby_assist_core::config::fighter::Tuning::default();
+    tuning.set("grab_range", "14").unwrap();
+    let settings = Job::tuning(second.kind, tuning);
+    let (parsed, changed) = write_batch_paths(&[job(), second, settings], &path, &temp, &backup).unwrap();
+    assert_eq!(parsed.tuning[&job().kind], tuning);
     assert!(changed);
     assert_eq!(fs::read_to_string(backup).unwrap(), SOURCE);
     let delay = |name| parsed.entries().iter().find(|e| e.choice == name).unwrap().sequence.start_delay;

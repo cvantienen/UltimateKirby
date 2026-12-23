@@ -98,11 +98,13 @@ pub(super) unsafe fn prepare_poll(
     }
     // Apply the previous receipt before this poll changes any policy clocks.
     let Some(slot) = flush_delivery() else {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
         #[cfg(feature = "diagnostic")]
         diagnostic::DELIVERY_BUSY.fetch_add(1, Ordering::Relaxed);
         return menu();
     };
     let Some(admission) = admit_mapper_callback(wrapper, index) else {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
         #[cfg(feature = "diagnostic")]
         diagnostic::ADMISSION_FAILED.fetch_add(1, Ordering::Relaxed);
         return menu();
@@ -130,6 +132,9 @@ pub(super) unsafe fn prepare_poll(
     if enabled {
         diagnostic::ABANDONED.fetch_add(1, Ordering::Relaxed);
     }
+    if prep.restore.is_some() {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
+    }
     prep.restore_physical();
     delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
     if !enabled {
@@ -152,17 +157,20 @@ unsafe fn prepare_mapper_overlay(
     let MapperAdmission { config, controller, master_ready_go, training_mode, session_ticket } = admission;
     let mut prep = MapperPreparation::default();
     if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
         return Some(prep);
     }
     // Read physical input before applying any assist. Reusing last
     // output as "human input" would keep automated buttons latched.
     let physical = trace(controller);
     if pass_monitor_chord(config, physical) {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
         return None;
     }
     let frame = sample_physical_controller(controller, index, config, physical);
     // Menu bindings and Training shortcuts must use the same scene sample.
     let Some(menu_consumed) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
         return Some(prep);
     };
     prep.menu_consumed = menu_consumed;
@@ -172,13 +180,14 @@ unsafe fn prepare_mapper_overlay(
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)
             && controller::connected(controller) != 0
+            && game::complete()
         {
-            if game::complete() {
-                compose_overlay(&mut state, &frame, &mut prep);
-            } else {
-                state.interrupt_report();
-            }
+            compose_overlay(&mut state, &frame, &mut prep);
+        } else {
+            state.interrupt_report();
         }
+    } else {
+        INTERRUPT_PENDING.store(true, Ordering::Release);
     }
     Some(prep)
 }
@@ -309,6 +318,10 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     }
 }
 
+// A selected poll that could not acquire STATE must break playback before
+// sampling any more tools. Drain its predecessor's receipt first.
+static INTERRUPT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The validated controller, startup settings, and session for an admitted poll.
 #[derive(Clone, Copy)]
 pub(super) struct MapperAdmission {
@@ -358,6 +371,7 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     })??;
     {
         let mut state = STATE.try_lock().ok()?;
+        state.interrupt_if_pending(&INTERRUPT_PENDING);
         if !state.publish_reader_route(index, session_ticket, local, kind, Instant::now()) {
             return None;
         }

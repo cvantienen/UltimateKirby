@@ -500,8 +500,14 @@ input('ready').checked = true;
             def __exit__(self, *args): pass
             def cwd(self, path): pass
             def storbinary(self, command, handle):
-                writes.append((self.name, command[5:]))
+                assert command[5:].endswith('.pending')
                 files[self.name][command[5:]] = handle.read()
+            def rename(self, source, destination):
+                if source.endswith('.pending'):
+                    writes.append((self.name, destination))
+                files[self.name][destination] = files[self.name].pop(source)
+            def delete(self, path):
+                del files[self.name][path]
         data = {'action': 'preview', 'source': 'local', 'source_file': str(source),
                 'destination': 'both', 'destination_file': '/ultimate/kirby_assist',
                 'scope': 'fighters', 'switch1_host': '192.168.1.2', 'switch2_host': '192.168.1.3'}

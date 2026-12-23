@@ -62,7 +62,7 @@ def main() -> None:
             *( ["--workbench-helper", "upload_switch"] if bundled else [str(uploader)] ),
             host,
             "-v",
-            options.version, "--port", str(port),
+            options.version, "--port", str(port), "--target", target,
         ]
         if feature:
             command.append("--" + feature)

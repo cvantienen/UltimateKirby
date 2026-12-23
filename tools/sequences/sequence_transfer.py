@@ -247,6 +247,67 @@ def store_verified(ftp, path, data):
         raise RuntimeError('Read-back verification failed: ' + path)
 
 
+def publish_remote(ftp, changes, originals):
+    """Stage the whole selection before moving any live file on this device."""
+    token = secrets.token_hex(12)
+    staged = {}
+    moved = {}
+    published = set()
+    try:
+        for path, data in changes.items():
+            ensure_parent(ftp, path)
+            staged[path] = path + '.' + token + '.pending'
+            store_verified(ftp, staged[path], data)
+        for path, data in changes.items():
+            if remote_read(ftp, path) != originals[path]:
+                raise RuntimeError('Destination changed before overwrite: ' + path)
+            if originals[path] is not None:
+                backup = path + '.' + token + '.rollback'
+                # Keep the recovery name even if the rename succeeded but its reply was lost.
+                moved[path] = backup
+                ftp.rename(path, backup)
+                if remote_read(ftp, backup) != originals[path]:
+                    raise RuntimeError('Destination changed during replacement: ' + path)
+            ftp.rename(staged[path], path)
+            del staged[path]
+            published.add(path)
+            if remote_read(ftp, path) != data:
+                raise RuntimeError('Published file verification failed: ' + path)
+    except Exception as error:
+        failures = []
+        for path in reversed(changes):
+            try:
+                if path in published:
+                    if remote_read(ftp, path) != changes[path]:
+                        raise RuntimeError('Published file changed; refusing to remove it')
+                    ftp.delete(path)
+                if path in moved:
+                    current = remote_read(ftp, path)
+                    if current == originals[path] and remote_read(ftp, moved[path]) is None:
+                        continue
+                    if current is not None:
+                        raise RuntimeError('Destination occupied')
+                    ftp.rename(moved[path], path)
+                    if remote_read(ftp, path) != originals[path]:
+                        raise RuntimeError('Restored file differs from preview; inspect destination')
+            except Exception as failure:
+                failures.append(f'{moved.get(path, path)}: {failure}')
+        if failures:
+            raise RuntimeError(f'{error}; recovery required: ' + '; '.join(failures)) from error
+        raise
+    finally:
+        for temporary in staged.values():
+            try:
+                ftp.delete(temporary)
+            except ftplib.all_errors:
+                pass
+    for backup in moved.values():
+        try:
+            ftp.delete(backup)
+        except ftplib.all_errors as error:
+            raise RuntimeError(f'Files verified; remove retained recovery file {backup}: {error}') from error
+
+
 def ensure_parent(ftp, path):
     parent = str(PurePosixPath(path).parent)
     try:
@@ -310,20 +371,14 @@ def write_changes(plan, backup_root):
     endpoint = plan.destination
     if endpoint.kind != 'local':
         with connect(endpoint) as ftp:
-            # Recheck every selected file after the host recovery snapshot.
-            for name, original in originals.items():
-                path = path_for(endpoint, name)
-                if remote_read(ftp, path) != original:
-                    raise RuntimeError('Destination changed before backup: ' + name)
-            for name, original in originals.items():
-                if remote_read(ftp, path_for(endpoint, name)) != original:
-                    raise RuntimeError('Destination changed during backup: ' + name)
-            for name, raw in files.items():
-                path = path_for(endpoint, name)
-                if remote_read(ftp, path) != plan.originals[name]:
-                    raise RuntimeError('Destination changed before overwrite: ' + name + '; recovery: ' + str(snapshot))
-                ensure_parent(ftp, path)
-                store_verified(ftp, path, raw)
+            changes = {path_for(endpoint, name): raw for name, raw in files.items()}
+            before = {path_for(endpoint, name): raw for name, raw in originals.items()}
+            try:
+                publish_remote(ftp, changes, before)
+            except Exception as error:
+                if snapshot is not None:
+                    raise RuntimeError(f'{error}; host backup: {snapshot}') from error
+                raise
     else:
         for name, original in originals.items():
             if read_file(endpoint, name) != original:

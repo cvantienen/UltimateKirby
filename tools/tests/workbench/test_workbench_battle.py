@@ -447,6 +447,12 @@ def query_tlv(query=5, value_type=1, value=1, args=(0, 0, 0, 0, 0), update=10, e
     return tlv(1, struct.pack('<IQQHBB6Q', object_id, update, elapsed, query, value_type, source, *args, value))
 
 
+def test_auto_react_decision_is_not_reported_as_a_roll_specific_trigger():
+    decision = query_tlv(716, 3, 55, (12, 0, 1, 42, 1 << 7), object_id=0xffffffff)
+    item, = decode(recording_v4(decision + coverage_tlv()))['records'][0]['queries']
+    assert item['owner'] == 'AutoReact'
+
+
 def test_mapper_decision_is_separate_from_native_feedback_and_identifies_the_actual_pad():
     decision = query_tlv(716, 3, 247, (0, 0, 1, 42, 1 << 10), object_id=0xffffffff)
     result = decode(recording_v4(decision + coverage_tlv()))

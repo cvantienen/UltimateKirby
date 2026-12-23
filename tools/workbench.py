@@ -312,7 +312,7 @@ class Workbench:
             raise ValueError('Configuration replacement requires an upload and valid selected parts')
         failures = []
         for host, name in targets:
-            argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name))
+            argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name), '--target', name)
             if feature:
                 argv.append("--" + feature)
             if verify:

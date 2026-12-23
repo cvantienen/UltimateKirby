@@ -361,13 +361,29 @@ fn write_tuning_paths(
     write_recipe_paths(&Job::tuning(kind, tuning), path, temp, backup)
 }
 
+fn check_edit_base(source: &str, expected: &Catalog) -> Result<(), String> {
+    let disk = Catalog::parse_toml(source)?;
+    if disk.entries() != expected.entries() || disk.tuning != expected.tuning {
+        return Err("Fighter changed since loading; reload before saving edits".into());
+    }
+    Ok(())
+}
+
 fn write_updated(
+    kind: i32,
     path: &Path,
     temp: &Path,
     backup: &Path,
     update: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<(Catalog, bool), String> {
-    let (original, updated) = read_updated(path, temp, update)?;
+    // The single save worker publishes a new baseline only after verified replacement.
+    let (original, updated) = read_updated(path, temp, |source| {
+        if let Some(saved) = super::super::SEQUENCES.get() {
+            let expected = saved.lock().map_err(|_| "Fighter catalog unavailable")?.for_fighter(kind);
+            check_edit_base(source, &expected)?;
+        }
+        update(source)
+    })?;
     commit_source_paths(path, temp, backup, original.as_deref(), &updated)
 }
 
@@ -404,7 +420,7 @@ fn write_recipe_paths(
     temp: &Path,
     backup_path: &Path,
 ) -> Result<(Catalog, bool), String> {
-    write_updated(path, temp, backup_path, |original| update_job(original, job))
+    write_updated(job.kind, path, temp, backup_path, |original| update_job(original, job))
 }
 fn update_job(original: &str, job: &Job) -> Result<String, String> {
     if let Some(tuning) = job.tuning {
@@ -435,15 +451,25 @@ fn write_batch_paths(jobs: &[Job], path: &Path, temp: &Path, backup: &Path)
     -> Result<(Catalog, bool), String>
 {
     let kind = jobs.first().ok_or("No edits")?.kind;
-    write_updated(path, temp, backup, |original| {
-        let mut text = original.to_owned();
+    write_updated(kind, path, temp, backup, |original| {
+        let mut edits = Vec::with_capacity(jobs.len());
+        let mut tuning = None;
         for job in jobs {
             if job.kind != kind || job.delete || job.make_default {
                 return Err("Invalid fighter save group".into());
             }
-            text = update_job(&text, job)?;
+            if let Some(value) = job.tuning {
+                if tuning.replace(value).is_some() {
+                    return Err("Duplicate fighter settings in save group".into());
+                }
+            } else {
+                edits.push(persist::RecipeEdit {
+                    slot: job.slot, choice: &job.choice, sequence: &job.sequence,
+                    allow_new: job.allow_new, name: job.name.as_deref(),
+                });
+            }
         }
-        Ok(text)
+        persist::update_batch(original, kind, &edits, tuning)
     })
 }
 

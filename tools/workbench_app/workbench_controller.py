@@ -177,7 +177,7 @@ class Controller:
             if action in {'ship', 'upload', 'verify'}:
                 for host, name in targets:
                     self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
-                        '--port', self.app.port(name), '--dry-run',
+                        '--port', self.app.port(name), '--target', name, '--dry-run',
                         *(['--' + feature] if feature else [])),
                         {'version': release, 'build': label, 'target': name, 'host': host})
                 config_parts = [part for part in ('fighters', 'config')

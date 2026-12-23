@@ -494,8 +494,12 @@ fn missing_report_aborts_playback_but_keeps_the_grab_fence_and_route() {
     owner.acknowledge_action(Owner::Trip);
     state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
     let before = state.session_route.observation_sequence;
-    state.interrupt_report();
-    assert_ne!(state.session_route.observation_sequence, before);
+    let pending = AtomicBool::new(true);
+    state.interrupt_if_pending(&pending);
+    let interrupted = state.session_route.observation_sequence;
+    assert_ne!(interrupted, before);
+    state.interrupt_if_pending(&pending);
+    assert_eq!(state.session_route.observation_sequence, interrupted);
     assert!(state.session_route.session.accepts(ticket));
     assert!(state.combat.grab_handoff.pending());
     assert_eq!(state.delivery.action_owner.current_owner(), None);

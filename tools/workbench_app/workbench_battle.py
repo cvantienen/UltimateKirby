@@ -257,7 +257,7 @@ def capture_extension(reader, row, recording_generation):
                         or raw > 255 or bool(raw & 2) != (local != 0xffffffff)):
                     raise ValueError('Invalid mapper decision')
                 owners = ('Safety', 'GrabDodge', 'OptionRead', 'Trip', 'Fair', 'Trump', 'Ledge',
-                          'RollRead', 'Defense', 'Turbo', 'Posture', 'OutOfShield', 'Reflect',
+                          'AutoReact', 'Defense', 'Turbo', 'Posture', 'OutOfShield', 'Reflect',
                           'Counter', 'Spacing')
                 flags = ('enabled', 'sampled', 'participant', 'training_passthrough',
                          'complete', 'admitted', 'posture_target', 'manual_tilt')

@@ -688,9 +688,9 @@ pub(super) fn build(
     } else if selection.battle_logs_page() {
         c"L   Up/Down Scroll    Left/Right Report    R3 List"
     } else if selection.appearance_page() && selection.appearance_row >= 12 {
-        c"L   Up/Down Row    R3 Apply    ZL/ZR Pages"
+        c"L+Up/Down Row   L+R3 Apply   L+ZL/ZR Pages"
     } else {
-        c"- Menu    L + D-pad    R3 Actions    ZL/ZR Pages"
+        c"- Menu   L+D-pad   L+R3 Actions   L+ZL/ZR Pages"
     };
     Ok(Snapshot {
         controls_strip,

@@ -557,6 +557,12 @@ impl State {
         }
     }
 
+    pub(super) fn interrupt_if_pending(&mut self, pending: &std::sync::atomic::AtomicBool) {
+        if pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            self.interrupt_report();
+        }
+    }
+
     /// A passthrough poll breaks playback continuity, not the fighter session.
     /// Keep event memory, mapped grab fences, spacing releases and tech lockout.
     pub(super) fn interrupt_report(&mut self) {

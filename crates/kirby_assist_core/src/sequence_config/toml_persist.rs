@@ -85,22 +85,27 @@ pub fn update_named(
     allow_new: bool,
     name: Option<&str>,
 ) -> Result<String, String> {
-    recipes::validate_recipe(choice, &sequence)?;
-    let catalog = Catalog::parse_toml(source)?;
+    let edit = RecipeEdit { slot, choice, sequence: &sequence, allow_new, name };
+    update_batch(source, kind, &[edit], None)
+}
+
+fn apply_recipe(
+    document: &mut Value, catalog: &Catalog, kind: i32, slot: PresetSlot, choice: &str,
+    sequence: &Sequence, allow_new: bool, name: Option<&str>,
+) -> Result<(), String> {
+    recipes::validate_recipe(choice, sequence)?;
     let existing = catalog.entry(kind, slot, choice);
     if existing.is_none() && !allow_new {
         return Err("This section was removed from fighter TOML; reload before saving".into());
     }
     let fighter = recipes::fighter_header(kind, existing)?;
     let is_new = existing.is_none();
-    let replace_actions = existing.is_none_or(|entry| entry.sequence != sequence);
-    drop(catalog);
-    let mut document = super::document(source)?;
-    let path = recipe_path(&document, &fighter, slot, choice);
-    let table = table_mut(&mut document, &path)?;
+    let replace_actions = existing.is_none_or(|entry| entry.sequence != *sequence);
+    let path = recipe_path(document, &fighter, slot, choice);
+    let table = table_mut(document, &path)?;
     if replace_actions {
         let mut generated = toml::Table::new();
-        for (key, value) in recipes::recipe_properties(kind, slot, &sequence)? {
+        for (key, value) in recipes::recipe_properties(kind, slot, sequence)? {
             use recipes::PropertyValue;
             let value = match value {
                 PropertyValue::Text(value) => Value::String(value),
@@ -134,8 +139,36 @@ pub fn update_named(
             .map_err(|_| "Name must be 1–64 bytes without control characters")?;
         replace_property(table, "name", Value::String(name.into()));
     }
+    Ok(())
+}
+
+pub struct RecipeEdit<'a> {
+    pub slot: PresetSlot,
+    pub choice: &'a str,
+    pub sequence: &'a Sequence,
+    pub allow_new: bool,
+    pub name: Option<&'a str>,
+}
+
+/// All edits refer to distinct choices in the same original fighter catalog.
+pub fn update_batch(
+    source: &str, kind: i32, edits: &[RecipeEdit<'_>], tuning: Option<crate::config::fighter::Tuning>,
+) -> Result<String, String> {
+    let catalog = Catalog::parse_toml(source)?;
+    let mut document = super::document(source)?;
+    for (i, edit) in edits.iter().enumerate() {
+        if edits[..i].iter().any(|old| old.slot == edit.slot && old.choice == edit.choice) {
+            return Err("Duplicate recipe in save group".into());
+        }
+        apply_recipe(&mut document, &catalog, kind, edit.slot, edit.choice, edit.sequence, edit.allow_new, edit.name)?;
+    }
+    if let Some(value) = tuning {
+        apply_tuning(&mut document, kind, value)?;
+    }
     let (output, parsed) = serialize(source, document)?;
-    recipes::verify_recipe(&parsed, kind, slot, choice, &sequence)?;
+    for edit in edits {
+        recipes::verify_recipe(&parsed, kind, edit.slot, edit.choice, edit.sequence)?;
+    }
     Ok(output)
 }
 
@@ -182,9 +215,16 @@ pub fn update_tuning(
     tuning: crate::config::fighter::Tuning,
 ) -> Result<String, String> {
     validate(source)?;
+    let mut document = super::document(source)?;
+    apply_tuning(&mut document, kind, tuning)?;
+    serialize(source, document).map(|(text, _)| text)
+}
+
+fn apply_tuning(
+    document: &mut Value, kind: i32, tuning: crate::config::fighter::Tuning,
+) -> Result<(), String> {
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;
-    let mut document = super::document(source)?;
     let mut path = [fighter.into(), "settings".into()];
     let fighters = document.as_table().ok_or("Expected TOML document")?;
     for (name, slots) in fighter_tables(fighters, fighter) {
@@ -193,7 +233,7 @@ pub fn update_tuning(
             break;
         }
     }
-    let table = table_mut(&mut document, &path)?;
+    let table = table_mut(document, &path)?;
     use crate::config::fighter::{Tuning, KEYS};
     for (i, key) in KEYS.iter().enumerate() {
         if let Some(value) = tuning.saved_value(i)? {
@@ -207,5 +247,5 @@ pub fn update_tuning(
             table.retain(|candidate, _| !candidate.eq_ignore_ascii_case(key));
         }
     }
-    serialize(source, document).map(|(text, _)| text)
+    Ok(())
 }

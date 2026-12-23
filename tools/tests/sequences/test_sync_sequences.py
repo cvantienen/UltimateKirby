@@ -88,6 +88,10 @@ def test_host_backups_all_verified_before_first_config_overwrite(tmp_path, monke
         def __enter__(self): return self
         def __exit__(self, *args): pass
         def cwd(self, path): pass
+        def rename(self, source, destination):
+            files[destination] = files.pop(source)
+        def delete(self, path):
+            del files[path]
         def storbinary(self, command, handle):
             path = command[5:]
             backups = list((tmp_path / 'backups').iterdir())
@@ -104,7 +108,40 @@ def test_host_backups_all_verified_before_first_config_overwrite(tmp_path, monke
     result = transfer.commit(plan, tmp_path / 'backups')
     assert result['verified']
     assert all(not path.endswith('.bak') for _, path in events)
-    assert {path for operation, path in events if operation == 'write'} == set(files)
+    writes = [path for operation, path in events if operation == 'write']
+    assert len(writes) == len(originals) and all(path.endswith('.pending') for path in writes)
+    assert files == {transfer.ACTIVE + '/' + name: raw for name, raw in plan.source_files.items()}
+
+
+@pytest.mark.parametrize('failure', ['stage', 'publish', 'conflict', 'lost_reply'])
+def test_remote_failure_preserves_originals_and_concurrent_edits(monkeypatch, failure):
+    before = {'/a': b'old', '/b': b'prior', '/new': None}
+    files = {'/a': b'old', '/b': b'prior'}
+    monkeypatch.setattr(transfer, 'remote_read', lambda ftp, path: files.get(path))
+
+    class Peer:
+        def cwd(self, path): pass
+        def storbinary(self, command, handle):
+            path = command[5:]
+            files[path] = handle.read()
+            if path.startswith('/b.'):
+                if failure == 'stage':
+                    files[path] = b'torn'
+                if failure == 'conflict':
+                    files['/b'] = b'external edit'
+        def rename(self, source, destination):
+            if failure == 'publish' and source.endswith('.pending') and destination == '/b':
+                raise OSError('rename refused')
+            assert destination not in files
+            files[destination] = files.pop(source)
+            if failure == 'lost_reply' and source == '/b':
+                raise OSError('lost rename reply')
+        def delete(self, path):
+            del files[path]
+
+    with pytest.raises((RuntimeError, OSError)):
+        transfer.publish_remote(Peer(), {'/a': b'one', '/new': b'two', '/b': b'three'}, before)
+    assert files == {'/a': b'old', '/b': b'external edit' if failure == 'conflict' else b'prior'}
 
 
 def test_host_backup_failure_prevents_all_configuration_overwrites(tmp_path, monkeypatch):

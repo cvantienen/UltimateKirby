@@ -127,7 +127,7 @@ def selected_source(version: str, *, diagnostic=False) -> Path:
 
 def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymous',
                  password='', dry_run=False, verify_only=False, version=None,
-                 config_direction=None, fighter=None,
+                 config_direction=None, fighter=None, target=None,
                  repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None, diagnostic=False, backup=True):
     label, feature = tool_paths.release_mode(diagnostic=diagnostic)
     if type(backup) is not bool:
@@ -164,6 +164,12 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         print(f'  {remote} ({len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})', flush=True)
     if config_direction not in (None, 'repo-to-switch', 'switch-to-repo'):
         raise ValueError('Choose an explicit configuration direction')
+    if config_direction:
+        from lan_network import TARGETS
+        if target is None:
+            target = next((name for address, name in TARGETS if address == host), None)
+        if target not in ('switch1', 'switch2'):
+            raise ValueError('Specify --target switch1 or switch2 for a custom configuration route')
     if config_direction and (root != '/' or user != 'anonymous' or password):
         raise ValueError('Optional config sync currently requires default anonymous SD-root FTP')
     if config_direction and verify_only:
@@ -194,8 +200,6 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
     if config_direction:
         from sequence_transfer import Endpoint, prepare, commit
         from sequence_sources import SOURCE
-        from lan_network import TARGETS
-        target = next((name for address, name in TARGETS if address == host), 'switch1')
         local = Endpoint('local', str(repo_config or SOURCE.parent))
         remote = Endpoint(target, '/ultimate/kirby_assist', port, host)
         origin, destination = (local, remote) if config_direction == 'repo-to-switch' else (remote, local)
@@ -217,6 +221,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--root", type=ftp_root, default="/", help="Server's SD-root prefix (default: /)")
     parser.add_argument("--user", default="anonymous", help="FTP login (default: anonymous)")
     parser.add_argument("--password-env", help="Read FTP password from this environment variable")
+    parser.add_argument('--target', choices=('switch1', 'switch2'), help='Device label for custom FTP routes')
     parser.add_argument('--config-direction', choices=('repo-to-switch', 'switch-to-repo'))
     parser.add_argument('--fighter', help='only this fighter TOML; omit for the whole configuration folder')
     parser.add_argument('--repo-config', type=Path)
@@ -224,7 +229,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
                         choices=('fighters', 'config'), help='replace only selected parts; repeat to combine')
     parser.add_argument('--confirm-config', action='store_true')
     parser.add_argument('--backup', action=argparse.BooleanOptionalAction, default=True,
-                        help='Keep external recovery copies for config writes; --no-backup disables recovery')
+                        help='Keep external recovery copies; --no-backup still stages and verifies remote config writes')
     parser.add_argument('--smash-closed', action='store_true')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Check files and print paths without connecting")
@@ -245,7 +250,7 @@ def main() -> None:
                      password=os.environ[options.password_env] if options.password_env else "",
                      dry_run=options.dry_run, verify_only=options.verify_only,
                      version=options.version,
-                     config_direction=options.config_direction, fighter=options.fighter,
+                     config_direction=options.config_direction, fighter=options.fighter, target=options.target,
                      repo_config=options.repo_config,
                      config_confirmed=options.confirm_config, smash_closed=options.smash_closed,
                      config_parts=options.config_parts, diagnostic=options.diagnostic, backup=options.backup)

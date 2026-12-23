@@ -59,11 +59,12 @@ def test_optional_configuration_prepared_only_after_plugin_verification(tmp_path
         def details(self): return {}
     def prepare(*args, **kwargs):
         assert events[-1] == 'RETR /' + str(upload.PLUGIN)
+        assert args[0].kind == 'switch2' and args[0].host == '10.1.1.9'
         events.append('config-preview')
         return Plan()
     with patch.object(upload.ftplib, 'FTP', return_value=FTP(events)), patch.object(transfer, 'prepare', side_effect=prepare), \
          patch.object(transfer, 'commit', side_effect=lambda *a: events.append('config-backup-and-sync')):
-        upload.upload_files(source, '192.168.1.142', config_direction='switch-to-repo', config_confirmed=True)
+        upload.upload_files(source, '10.1.1.9', target='switch2', config_direction='switch-to-repo', config_confirmed=True)
     assert events[-2:] == ['config-preview', 'config-backup-and-sync']
 
 
@@ -73,6 +74,13 @@ def test_unsupported_config_connection_rejected_before_plugin_write(tmp_path, op
         with pytest.raises(ValueError, match='default anonymous SD-root'):
             upload.upload_files(plugin(tmp_path), '192.168.1.142',
                                 config_direction='switch-to-repo', config_confirmed=True, **options)
+        ftp.assert_not_called()
+
+
+def test_custom_config_route_needs_a_label_before_upload(tmp_path):
+    with patch.object(upload.ftplib, 'FTP') as ftp:
+        with pytest.raises(ValueError, match='--target'):
+            upload.upload_files(plugin(tmp_path), '10.1.1.9', config_direction='switch-to-repo', config_confirmed=True)
         ftp.assert_not_called()
 
 

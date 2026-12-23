@@ -167,6 +167,7 @@ class HistoryAndLauncherTests(unittest.TestCase):
                     self.assertTrue(app.upload_release('2.2.5', [(app.host(variant), variant)]))
                     argv = execute.call_args.args[0]
                     self.assertEqual(execute.call_count, 1)
+                    self.assertEqual(argv[argv.index('--target') + 1], variant)
                     self.assertNotIn('-s', argv)
                     self.assertNotIn('-d', argv)
                     self.assertNotIn('--replace-sequences', argv)
