@@ -128,7 +128,7 @@ fn config<'a>(_g: &'a Sequence, s: &'a Sequence, b: &'a Sequence) -> AutomaticCo
 fn all_current_events_roundtrip_and_reject_duplicate_recipes_in_any_slot() {
     let mut rules = Resolved::default();
     for (i, t) in Trigger::AUTO_EVENTS.into_iter().enumerate() {
-        let s = recipe(t.token(), 35., 12., "up_b:4");
+        let s = recipe(t.token(), 35., 12., "up_special:4");
         assert_eq!(s.reaction.trigger, t);
         assert_eq!(s.reaction.token(), format!("{}:35:12", t.token()));
         rules
@@ -261,7 +261,7 @@ fn configured_shield_grabs_admit_immediately_and_keep_inert_delivery_receipts() 
 
 #[test]
 fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
-    let s = recipe("auto_shield_grab", 20., 24., "input:r:0:0:1,up_b:4");
+    let s = recipe("auto_shield_grab", 20., 24., "input:r:0:0:1,up_special:4");
     let mut o = OutOfShield::new();
     let cfg = AutomaticConfig {
         shield_grab: Some(&s),
@@ -295,7 +295,7 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
 fn configurable_grab_and_backup_heights_keep_front_shield_and_vulnerability_gates() {
     let g = recipe("auto_shield_grab", 35., 2., "input:r:0:0:4");
     let s = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let b = recipe("auto_shield_backup", 20., 3., "up_b:4,drift:opponent:1:69");
+    let b = recipe("auto_shield_backup", 20., 3., "up_special:4,drift:opponent:1:69");
     for (shield, status, x, y, expected) in [
         (false, 0x1c, 10., 2., 0),
         (false, 0x1c, 10., 2.01, 0),
@@ -426,7 +426,7 @@ fn grab_dodged_recipe_uses_its_own_actions_and_range_after_native_confirmation()
 
 #[test]
 fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
-    let s = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_b:4");
+    let s = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_special:4");
     let mut d = dodged();
     let c = lc(own(15, 0, 0.));
     assert_eq!(
@@ -520,7 +520,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
         "auto_shield_backup",
         20.,
         24.,
-        "up_b:3,drift:opponent:0.5:5",
+        "up_special:3,drift:opponent:0.5:5",
     );
     let cfg = AutomaticConfig {
         backup: Some(&b),
@@ -570,7 +570,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
 
 #[test]
 fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
-    let mut b = recipe("auto_shield_backup", 20., 24., "up_b:4,drift:opponent:1:69");
+    let mut b = recipe("auto_shield_backup", 20., 24., "up_special:4,drift:opponent:1:69");
     b.timeout = 30;
     let cfg = AutomaticConfig {
         backup: Some(&b),
@@ -770,7 +770,7 @@ fn shield_release_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_rec
         (0, startup + 1., false, 0),
         (1, startup + 1., true, 0),
     ] {
-        let mut sequence = recipe("auto_shield_backup", 20., 24., "up_b:4");
+        let mut sequence = recipe("auto_shield_backup", 20., 24., "up_special:4");
         sequence.start_delay = delay;
         let config = AutomaticConfig { shield_grab: None, backup: Some(&sequence) };
         let mut tool = OutOfShield::new();
@@ -840,7 +840,7 @@ fn oos_releases_on_first_clear_snapshot_but_never_during_hitstop() {
 fn dodge_punish_requires_mapped_catch_and_cannot_leak_a_later_special() {
     use kirby_assist_core::policies::spot_dodge::Runtime;
     use kirby_assist_core::shared::native_input::{MAPPED_CATCH, MAPPED_GUARD};
-    let sequence = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_b:4");
+    let sequence = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_special:4");
     for buttons in [0, MAPPED_GUARD, MAPPED_CATCH | MAPPED_GUARD] {
         let mut runtime = Runtime::new();
         runtime.evaluate(|d| {

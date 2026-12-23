@@ -9,11 +9,11 @@ fn parse(text: &str) -> Result<Vec<Action>, String> {
 fn shortcuts_expand_to_the_documented_inputs() {
     let facing = |buttons, stick, frames| input(buttons, stick, frames, true);
     for (text, expected) in [
-        ("Short Hop", vec![facing(X, [0.0, 0.0], 1)]),
-        ("up_b:3:50%", vec![facing(B, [0.0, 0.5], 3)]),
-        ("short_hop_bair:4", vec![facing(X | A, [-1.0, 0.0], 4)]),
+        ("short_hop", vec![facing(X, [0.0, 0.0], 1)]),
+        ("up_special:3:50%", vec![facing(B, [0.0, 0.5], 3)]),
+        ("short_hop_back_air:4", vec![facing(X | A, [-1.0, 0.0], 4)]),
         (
-            "turnaround_nair",
+            "turnaround_neutral_air",
             vec![Action::Face(Direction::Backward), facing(A, [0.0, 0.0], 1)],
         ),
         (
@@ -21,14 +21,14 @@ fn shortcuts_expand_to_the_documented_inputs() {
             vec![facing(0, [1.0, 0.0], 3), facing(A, [1.0, 0.0], 2)],
         ),
         ("zr:5", vec![input(ZR, [0.0; 2], 5, false)]),
-        ("press:attack+jump", vec![input(A | X, [0.0; 2], 1, false)]),
-        ("wait_5_frames", vec![Action::Wait(5)]),
-        ("release", vec![Action::Wait(1)]),
-        ("face_away", vec![Action::Face(Direction::AwayFromOpponent)]),
+        ("press:a+x", vec![input(A | X, [0.0; 2], 1, false)]),
+        ("wait:5", vec![Action::Wait(5)]),
+        ("wait", vec![Action::Wait(1)]),
+        ("face:away_from_opponent", vec![Action::Face(Direction::AwayFromOpponent)]),
         ("grab", vec![input(R, [0.0; 2], 1, false)]),
-        ("grab_no_range_check", vec![input(R, [0.0; 2], 1, false)]),
+        ("grab:ignore", vec![input(R, [0.0; 2], 1, false)]),
         (
-            "grab:verified",
+            "grab:fighter_range",
             vec![
                 Action::Range(RangeCheck::FighterGrabRange),
                 input(R, [0.0; 2], 1, false),
@@ -75,11 +75,11 @@ fn rejected_tokens_report_the_original_wording() {
         ("tap:none:0:0:1:1:60", "line 1: tap requires a button"),
         (
             "press",
-            "line 1: use press:BUTTONS[:FRAMES] or hold:BUTTONS:FRAMES",
+            "line 1: use press:BUTTONS[:FRAMES]",
         ),
         (
-            "hold:a:0",
-            "line 1: hold:a:0: input duration must be 1..255",
+            "press:a:0",
+            "line 1: press:a:0: input duration must be 1..255",
         ),
         ("press:a+q:1", "line 1: unknown button q"),
         (
@@ -92,7 +92,7 @@ fn rejected_tokens_report_the_original_wording() {
             "line 1: hold_until_manual requires a button",
         ),
         (
-            "walk:away:5:0.5:2",
+            "walk:away_from_opponent:5:0.5:2",
             "line 1: MIN_GAP requires walk:opponent",
         ),
         (
@@ -149,7 +149,7 @@ fn shortcut_prefixes_and_button_arguments_cannot_be_silently_ignored() {
         assert!(parse(token).is_err(), "accepted malformed shortcut {token}");
     }
     assert_eq!(
-        parse("turnaround_short_hop_fair:3:0.5"),
+        parse("turnaround_short_hop_forward_air:3:0.5"),
         Ok(vec![
             Action::Face(Direction::Backward),
             input(X | A, [0.5, 0.0], 3, true),
@@ -168,7 +168,7 @@ fn the_action_budget_is_checked_after_each_expansion() {
 
 
 #[test]
-fn excessive_action_arguments_are_rejected_before_normalization() {
+fn excessive_action_arguments_are_rejected_before_dispatch() {
     let token = format!(
         "controller_input{}",
         ":".repeat(MAX_FILE_BYTES as usize - 32)

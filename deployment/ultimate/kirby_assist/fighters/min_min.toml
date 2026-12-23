@@ -116,7 +116,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_nair:4"
+actions = "short_hop_neutral_air:4"
 
 [min_min.drop.down_smash]
 name = "Low smash (spacing)"

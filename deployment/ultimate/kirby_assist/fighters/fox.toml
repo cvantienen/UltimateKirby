@@ -36,7 +36,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:27, release:1"
+actions = "opponent_input:a:0:-1:27, wait:1"
 
 [fox.attack.shield_nair]
 name = "Shield > Nair"

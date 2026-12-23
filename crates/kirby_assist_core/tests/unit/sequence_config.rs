@@ -183,7 +183,7 @@ fn unsupported_builtin_assignments_fail_but_short_hop_actions_remain_valid() {
 
 #[test]
 fn file_facing_inputs_and_special_strength_are_explicit_and_bounded() {
-    let s = parse("facing_input:A:1:-0.5:1, side_special:2:0.5");
+    let s = parse("facing_input:a:1:-0.5:1, side_special:2:0.5");
     assert_eq!(s.actions()[0], input(MAPPER_A, [1.0, -0.5], 1, true));
     assert_eq!(s.actions()[1], input(MAPPER_B, [0.5, 0.0], 2, true));
     assert!(Catalog::parse("[kirby.neutral.bad]\nstart_delay=0\nactions=full_hop").is_err());
@@ -192,7 +192,7 @@ fn file_facing_inputs_and_special_strength_are_explicit_and_bounded() {
 
 #[test]
 fn timeline_accepts_ordered_multi_move_air_specials_and_explicit_durations() {
-    let sequence = parse("Short Hop, wait:2, Up B:3, wait:6, Down Special, release, grab");
+    let sequence = parse("short_hop, wait:2, up_special:3, wait:6, down_special, wait, grab");
     assert_eq!(sequence.len, 7);
     assert_eq!(sequence.actions()[0], input(MAPPER_X, [0.0; 2], 1, true));
     assert_eq!(sequence.actions()[1], Action::Wait(2));
@@ -201,7 +201,7 @@ fn timeline_accepts_ordered_multi_move_air_specials_and_explicit_durations() {
 }
 #[test]
 fn timeline_raw_inputs_preserve_signed_axes_and_button_chords() {
-    let sequence = parse("input:A+X:-1:0.5:3, cstick:0:-1:1, hold:shield:8, press:B, stick:1:0:4");
+    let sequence = parse("input:a+x:-1:0.5:3, cstick:0:-1:1, press:zr:8, press:b, stick:1:0:4");
     assert_eq!(
         sequence.actions()[0],
         input(MAPPER_A | MAPPER_X, [-1.0, 0.5], 3, false)
@@ -226,7 +226,7 @@ fn timeline_universal_actions_validate_for_every_configured_fighter_without_hitb
         {
             continue;
         }
-        let mut catalog = Catalog::parse("[kirby.neutral.everything]\nstart_delay=0\nactions = nair, fair, bair, uair, dair, jab, ftilt, utilt, dtilt, fsmash, usmash, dsmash, neutral_special, side_special, up_special, down_special, dash_attack, shield, roll_forward, roll_backward, spot_dodge, air_dodge, grab").unwrap();
+        let mut catalog = Catalog::parse("[kirby.neutral.everything]\nstart_delay=0\nactions = neutral_air, forward_air, back_air, up_air, down_air, jab, forward_tilt, up_tilt, down_tilt, forward_smash, up_smash, down_smash, neutral_special, side_special, up_special, down_special, dash_attack, shield, roll_forward, roll_backward, spot_dodge, air_dodge, grab").unwrap();
         catalog.entries[0].fighter_kind = kind;
         catalog.validate(&profiles).unwrap();
         checked += 1;
@@ -257,7 +257,7 @@ fn timeline_file_menus_require_explicit_delays_and_have_no_code_fallback() {
         .unwrap_err()
         .contains("requires start_delay"));
     assert!(Catalog::parse("[kirby.neutral.custom]\nstart_delay=0\nactions=code:nair").is_err());
-    let catalog = Catalog::parse("[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions=jab\n[kirby.neutral.second]\nstart_delay=2\ndefault=true\nactions=up_b").unwrap();
+    let catalog = Catalog::parse("[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions=jab\n[kirby.neutral.second]\nstart_delay=2\ndefault=true\nactions=up_special").unwrap();
     assert!(catalog
         .validate(&FighterProfiles::default())
         .unwrap_err()
@@ -268,13 +268,13 @@ fn timeline_file_menus_require_explicit_delays_and_have_no_code_fallback() {
 fn timeline_bounds_unknown_names_and_nonfinite_axes_are_rejected() {
     for actions in [
         "up_special:0",
-        "input:A:NaN:0:1",
-        "input:A:2:0:1",
-        "hold:bad:2",
+        "input:a:NaN:0:1",
+        "input:a:2:0:1",
+        "press:bad:2",
         "jab,,jab",
         "cstick:0:1:256",
         "unknown",
-        "walk:away:5:0.5:2",
+        "walk:away_from_opponent:5:0.5:2",
     ] {
         assert!(
             Catalog::parse(&format!(

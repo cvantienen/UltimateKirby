@@ -1,4 +1,5 @@
 use super::*;
+use crate::shared::native_input::MAPPER_B;
 
 fn context(status: i32, frame: f32) -> Context {
     Context {

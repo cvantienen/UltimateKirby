@@ -175,7 +175,7 @@ pub(super) mod text_cache {
     owned_menu_tests! { view;
         /// Ownership and text-validity regressions for native display copies.
         mod tests {
-            include!("../../../tests/unit/live/settings_menu/view/text_cache_tests.rs");
+            include!("../../../tests/unit/live/settings_menu/presentation_cache.rs");
         }
     }
 }

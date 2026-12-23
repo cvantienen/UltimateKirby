@@ -198,7 +198,6 @@ const workspaceSections = {
       ["editor", "Fighter editor"],
       ["sequences", "TOML transfers"],
       ["lanEditor", "Training connection"],
-      ["breakdown", "Recipe import"],
     ],
   },
   releases: {

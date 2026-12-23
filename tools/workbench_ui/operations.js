@@ -13,7 +13,6 @@ let editorLoadId = null,
   editorBaseline = null,
   editorPlan = null,
   lastResultId = null;
-let breakdownPlan = null;
 $("release").value = INITIAL.version;
 $("target").value = INITIAL.target;
 $("cargo").value = INITIAL.cargo_home;
@@ -82,11 +81,6 @@ function syncLoadedFighter() {
   invalidate();
   navigateWorkspace("sequences");
 }
-$("breakdownEndpoint").add(new Option("Local legacy export", "local"));
-$("breakdownEndpoint").value = "local";
-$("breakdownEndpoint").value = INITIAL.breakdown_endpoint;
-$("breakdownFile").value = INITIAL.breakdown_file;
-$("breakdownDestination").value = INITIAL.breakdown_destination;
 $("srcVersion").textContent = "source " + INITIAL.version;
 $("projectRoot").textContent = INITIAL.project_root;
 $("lanHost").value = INITIAL.lan_editor.host;
@@ -206,7 +200,6 @@ function operationControls() {
   $("editorPreview").disabled = busy || !editorFighter || !editorLoadId;
   $("editorSave").disabled = busy || !editorPlan || !editorLoadId;
   $("commit").disabled = busy || !planId;
-  $("breakdownCommit").disabled = busy || !breakdownPlan;
   lanControls();
 }
 async function run(action, extra = {}) {
@@ -376,17 +369,12 @@ function runHelper() {
   const name = $("helper").value,
     args = $("arguments").value;
   let confirmed = false;
-  const imports =
-    name === "sequence_sources.py" &&
-    Array.from(
-      args.matchAll(/(?:^|\s)["']?(--[A-Za-z-]+)(?==|\s|["']|$)/g),
-    ).some((match) => "--import-file".startsWith(match[1]));
   if (
-    (name === "sync_sequences.py" || imports) &&
+    name === "sync_sequences.py" &&
     !["--help", "-h"].includes(args.trim())
   ) {
     confirmed = confirm(
-      `Run ${name} ${args}?\n\n${imports ? "This can replace repository fighter sources." : "This can replace saved sequences."} Confirm the direction, fighter and destination before continuing.`,
+      `Run ${name} ${args}?\n\nThis can replace saved sequences. Confirm the direction, fighter and destination before continuing.`,
     );
     if (!confirmed) return;
   }
@@ -531,13 +519,6 @@ function applyResult(state) {
       )
       .join("\n");
     $("preview").dataset.complete = "true";
-  } else if (state.action === "breakdown-commit") {
-    breakdownInvalidate();
-    showError("");
-    $("error").className = "info";
-    $("error").style.display = "block";
-    $("error").textContent =
-      `Wrote source files: ${result.created.length} new, ${result.updated.length} replaced, ${result.removed.length} removed.\nBackup: ${result.backup}`;
   }
 }
 for (const id of ["editorEndpoint", "editorFile", "editorId"])
@@ -552,65 +533,6 @@ $("editorText").addEventListener("input", () => {
   editorInvalidate();
   SequenceEditor.fromText();
 });
-function breakdownSettings() {
-  return {
-    breakdown_endpoint: $("breakdownEndpoint").value,
-    breakdown_file: $("breakdownFile").value,
-    breakdown_destination: $("breakdownDestination").value,
-  };
-}
-function breakdownInvalidate() {
-  breakdownPlan = null;
-  $("breakdownCommit").disabled = true;
-  $("breakdownPreview").style.display = "none";
-}
-function breakdownPreview() {
-  breakdownInvalidate();
-  run("breakdown-preview", breakdownSettings());
-}
-function breakdownCommitRun() {
-  if (!breakdownPlan) return;
-  const p = breakdownPlan,
-    del = p.removed.length;
-  if (
-    confirm(
-      `Write ${p.created.length + p.updated.length} source files under the repository fighters folder?\n\n` +
-        `New ${p.created.length} · Replaced ${p.updated.length} · Deleted ${del} · Unchanged ${p.unchanged.length}\n\n` +
-        (del
-          ? `DELETES: ${p.removed.map((e) => e.fighter).join(", ")}\n\n`
-          : "") +
-        "Replaced files are backed up first.\n\nContinue?",
-    )
-  )
-    run("breakdown-commit", { plan_id: p.plan_id, confirmed: true });
-}
-function drawBreakdown(p) {
-  const t = $("breakdownPreview");
-  t.replaceChildren();
-  t.style.display = "block";
-  const head = document.createElement("div");
-  head.textContent = `${p.sections.toLocaleString()} sections · ${p.bytes.toLocaleString()} bytes · ${p.fighters} fighters\n`;
-  t.append(head);
-  for (const [label, key, cls] of [
-    ["NEW", "created", "b-new"],
-    ["REPLACED", "updated", "b-upd"],
-    ["DELETED", "removed", "b-del"],
-  ]) {
-    if (!p[key].length) continue;
-    const s = document.createElement("span");
-    s.className = cls;
-    s.textContent =
-      `\n${label} (${p[key].length}): ` +
-      p[key].map((e) => `${e.fighter}[${e.sections}]`).join(", ") +
-      "\n";
-    t.append(s);
-  }
-  const u = document.createElement("span");
-  u.textContent = `\nUnchanged: ${p.unchanged.length}`;
-  t.append(u);
-}
-for (const id of ["breakdownEndpoint", "breakdownFile", "breakdownDestination"])
-  $(id).addEventListener("input", breakdownInvalidate);
 function tab(name) {
   navigateWorkspace(name);
 }
@@ -698,14 +620,6 @@ async function refresh() {
     applyResult(state);
     operationControls();
     showLanSetup(state.lan_editor);
-    const bform = breakdownSettings(),
-      bmatch =
-        state.breakdown &&
-        Object.entries(state.breakdown.form).every(([k, v]) => bform[k] === v);
-    breakdownPlan = bmatch ? state.breakdown : null;
-    $("breakdownCommit").disabled = busy || !breakdownPlan;
-    if (breakdownPlan) drawBreakdown(breakdownPlan);
-    else $("breakdownPreview").style.display = "none";
     const form = transferSettings(),
       matches =
         state.preview &&

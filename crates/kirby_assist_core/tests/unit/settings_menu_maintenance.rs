@@ -2,7 +2,7 @@ use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog;
 fn configured() -> MenuPresets {
-    let catalog=Catalog::parse("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n").unwrap();
+    let catalog=Catalog::parse("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     profiles.profile(15).unwrap().menu_options
@@ -528,7 +528,7 @@ fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction
     use crate::policies::reaction_rules::Trigger;
     use crate::sequence_config::Action;
     use crate::sequence_config::Sequence;
-    let c=Catalog::parse("[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_b:4\n[bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_b:4\n").unwrap();
+    let c=Catalog::parse("[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;

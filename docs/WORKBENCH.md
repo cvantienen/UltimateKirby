@@ -13,6 +13,8 @@ Run `python3 tools/workbench.py --web --offline-smoke` for the local UI smoke te
 
 ## Configuration transfers
 
+The combined recipe importer has been removed. [Migrate older recipes](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) before transferring. Run `python3 tools/sequences/sequence_sources.py --check` to validate local configuration without writing files.
+
 Direct plugin uploads send and verify the NRO by default. Transfer TOML separately. Check the destination and close Smash before writing active device files. A fighter-only transfer leaves the central file alone. A central transfer replaces all of `configs.toml`, including settings, appearance, and templates.
 
 ```sh

@@ -35,6 +35,18 @@ fn startup_recovery_excludes_whole_invalid_action_recipes_and_keeps_valid_entrie
 }
 
 #[test]
+fn startup_rejects_foreign_recipes_before_attempting_recovery() {
+    let source = "[kirby.neutral.valid]\nstart_delay=0\nactions='wait:1'\n\
+                  [mario.jump.invalid]\nstart_delay=0\nactions='bogus'\n";
+    for error in [
+        Catalog::load_fighter_toml(source, "kirby").unwrap_err(),
+        Catalog::parse_fighter_toml(source, "kirby").unwrap_err(),
+    ] {
+        assert!(error.contains("[mario.jump.invalid] does not belong"));
+    }
+}
+
+#[test]
 fn removed_tuning_keys_are_rejected_in_toml() {
     for key in ["auto_spacing_ground_move", "punish_down_reach", "horizontal_range", "auto_position", "auto_grab_dash_range", "counter_default"] {
         assert!(Catalog::parse_toml(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
@@ -92,7 +104,6 @@ fn mode_activation_is_independent_of_toml_property_order() {
         let source = format!("[kirby.x.walk]\n{properties}");
         let catalog = Catalog::parse_toml(&source).unwrap();
         assert_eq!(catalog.entries()[0].sequence.mode.unwrap().activation, Activation::Toggle);
-        assert_eq!(Catalog::parse(&toml_to_legacy(&source).unwrap()).unwrap(), catalog);
     }
     assert!(Catalog::parse_toml("[kirby.x.walk]\nactivation='toggle'\n").is_err());
     assert!(Catalog::parse_toml("[kirby.x.walk]\nactivation='toggle'\nACTIVATION='hold'\nmode='auto_tech'\n").is_err());
@@ -110,41 +121,28 @@ fn real_toml_roundtrip_and_ownership() {
     validate_owner(source, Some("kirby")).unwrap();
     assert!(validate_owner(source, Some("mario")).is_err());
     assert!(validate_owner(source, None).is_err());
-    let converted = legacy_to_toml(&toml_to_legacy(source).unwrap()).unwrap();
-    assert_eq!(Catalog::parse_toml(&converted).unwrap(), catalog);
+    let saved = toml::to_string(&document(source).unwrap()).unwrap();
+    assert_eq!(Catalog::parse_toml(&saved).unwrap(), catalog);
 }
+
 #[test]
-fn legacy_names_preserve_string_type_during_migration() {
-    for name in [
-        "123",
-        "true",
-        "false",
-        "1.25",
-        "NaN",
-        "Normal move",
-        "\"123\"",
-    ] {
-        let source = format!("[kirby.neutral.test]\nname={name}\nstart_delay=0\nactions=wait:1\n");
-        let expected = Catalog::parse(&source).unwrap();
-        let converted = legacy_to_toml(&source).unwrap();
-        assert_eq!(Catalog::parse_toml(&converted).unwrap(), expected, "{name}");
+fn numeric_and_boolean_names_remain_strings() {
+    for name in ["00123", "true", "false", "1.250", "NaN", "Normal move"] {
+        let source = format!("[kirby.neutral.test]\nname='{name}'\nstart_delay=0\nactions='wait:1'\n");
+        let catalog = Catalog::parse_toml(&source).unwrap();
+        assert_eq!(catalog.entries()[0].name.as_deref(), Some(name));
     }
 }
 
 #[test]
-fn legacy_name_aliases_and_case_preserve_literal_labels() {
-    for key in ["name", "NAME", "label", "LABEL"] {
-        for name in ["00123", "true", "1.250", "\"123\""] {
-            let source =
-                format!("[kirby.neutral.test]\n{key}={name}\nstart_delay=0\nactions=wait:1\n");
-            let expected = Catalog::parse(&source).unwrap();
-            let converted = legacy_to_toml(&source).unwrap();
-            assert_eq!(
-                Catalog::parse_toml(&converted).unwrap(),
-                expected,
-                "{key}={name}"
-            );
-        }
+fn retired_recipe_spellings_are_not_accepted_as_extensions() {
+    for slot in ["neutral_getup", "button_x", "ledge_drop"] {
+        assert!(Catalog::parse_toml(&format!("[kirby.{slot}.test]\nstart_delay=0\nactions='wait:1'\n")).is_err());
+    }
+    assert!(Catalog::parse_toml("[kirby.neutral.test]\nlabel='old'\nstart_delay=0\nactions='wait:1'\n").is_err());
+    for action in ["release:1", "face:enemy", "face_opponent", "short_hop_fair", "up_b", "hold:attack:2"] {
+        let source = format!("[kirby.neutral.test]\nstart_delay=0\nactions='{action}'\n");
+        assert!(Catalog::parse_toml(&source).is_err(), "{action}");
     }
 }
 
@@ -170,7 +168,6 @@ fn direct_toml_semantics_preserve_literal_names_and_extensions() {
     let source = "[kirby.neutral.first]\nname = '\"Edge #1\"'\nstart_delay = 0\nactions = 'wait:1'\nfuture = [1, 2]\nmetadata = { notes = 'keep # this' }\n";
     let catalog = Catalog::parse_toml(source).unwrap();
     assert_eq!(catalog.entries()[0].name.as_deref(), Some("\"Edge #1\""));
-    assert!(toml_to_legacy(source).is_err());
     let mut sequence = catalog.entries()[0].sequence;
     sequence.timeout = 23;
     let saved = persist::update_named(
@@ -222,7 +219,7 @@ fn removed_fighter_settings_are_rejected_in_both_formats() {
 fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    let source = "[kirby.settings]\nauto_spacing_engagement_range = 50\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nlabel = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
+    let source = "[kirby.settings]\nauto_spacing_engagement_range = 50\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nname = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
     let mut tuning = Catalog::parse_toml(source).unwrap().tuning[&KIRBY];
     tuning.0[crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE] = Some(0.75);
     let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
@@ -284,14 +281,14 @@ fn direct_toml_rejects_semantic_alias_duplicates_and_universal_line_injection() 
 }
 
 #[test]
-fn saves_keep_existing_case_and_slot_aliases_without_creating_parallel_tables() {
+fn saves_keep_existing_table_and_property_case_without_creating_parallel_tables() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
     use crate::config::fighter::{Tuning, GRAB_RANGE};
 
     let source = "[kirby.Settings]\nGrab_Range=12\n\
-                  [kirby.neutral_getup.first]\nstart_delay=0\nactions='wait:1'\n\
-                  [kirby.neutral_getup.second]\nstart_delay=0\nactions='wait:2'\n";
+                  [kirby.Neutral.first]\nstart_delay=0\nactions='wait:1'\n\
+                  [kirby.Neutral.second]\nstart_delay=0\nactions='wait:2'\n";
     let mut tuning = Tuning::default();
     tuning.0[GRAB_RANGE] = Some(14.);
     let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
@@ -300,6 +297,6 @@ fn saves_keep_existing_case_and_slot_aliases_without_creating_parallel_tables() 
     let fighter = value["kirby"].as_table().unwrap();
     assert_eq!(fighter.len(), 2);
     assert_eq!(fighter["Settings"]["Grab_Range"].as_float(), Some(14.));
-    assert_eq!(fighter["neutral_getup"]["first"]["default"].as_bool(), Some(false));
-    assert_eq!(fighter["neutral_getup"]["second"]["default"].as_bool(), Some(true));
+    assert_eq!(fighter["Neutral"]["first"]["default"].as_bool(), Some(false));
+    assert_eq!(fighter["Neutral"]["second"]["default"].as_bool(), Some(true));
 }

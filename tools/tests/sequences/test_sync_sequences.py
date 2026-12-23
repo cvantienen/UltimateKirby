@@ -162,7 +162,12 @@ def test_two_targets_recheck_before_any_write_and_skip_identical_files(tmp_path)
     source, first, second = [transfer.Endpoint('local', str(root)) for root in roots]
     backup = tmp_path / 'backups'
     pair = transfer.SwitchPair(transfer.prepare_many(source, [first, second]))
-    assert [row['status'] for row in pair.details()['files']] == ['replace', 'unchanged'] * 2
+    preview = pair.details()
+    assert [row['status'] for row in preview['files']] == ['replace', 'unchanged'] * 2
+    config_bytes = (roots[0] / 'configs.toml').stat().st_size
+    fighter_bytes = (roots[0] / 'fighters/kirby.toml').stat().st_size
+    assert preview['bytes'] == 2 * (config_bytes + fighter_bytes)
+    assert preview['changed_bytes'] == 2 * config_bytes
     original = (roots[1] / 'configs.toml').read_bytes()
     (roots[2] / 'configs.toml').write_text('[menu]\nscale=85\n')
     with pytest.raises(RuntimeError, match='Destination changed'):

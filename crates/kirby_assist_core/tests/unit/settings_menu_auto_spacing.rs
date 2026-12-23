@@ -476,7 +476,7 @@ fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges()
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(
-            &Catalog::parse("[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=fair:4\n")
+            &Catalog::parse("[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=forward_air:4\n")
                 .unwrap(),
         )
         .unwrap();
@@ -529,7 +529,7 @@ fn l_modes_reserve_custom_buttons_and_menu_states() {
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(
-            &Catalog::parse("[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=fair:4\n")
+            &Catalog::parse("[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=forward_air:4\n")
                 .unwrap(),
         )
         .unwrap();

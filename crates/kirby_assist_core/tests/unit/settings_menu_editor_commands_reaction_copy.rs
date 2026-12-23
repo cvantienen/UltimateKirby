@@ -2,7 +2,7 @@ use super::*;
 const KEY: (usize, usize) = (5, 0);
 fn editor() -> RecipeEditor {
     let source =
-        crate::sequence_config::Catalog::parse("[kirby.x.test]\nstart_delay=2\nactions=hold:a:7\n")
+        crate::sequence_config::Catalog::parse("[kirby.x.test]\nstart_delay=2\nactions=press:a:7\n")
             .unwrap()
             .entries()[0]
             .sequence;
@@ -272,7 +272,7 @@ fn generic_template_insertion_counts_start_delay_before_committing() {
 fn a_ledge_template_cannot_replace_an_automatic_punish() {
     let key = (2, 0);
     let original =
-        sequence("[bowser.roll.custom]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4\n");
+        sequence("[bowser.roll.custom]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4\n");
     let c =
         Catalog::parse("[template.spacing]\nstart_delay=0\nactions=run_to_ledge:10:1:1:2:120\n")
             .unwrap();

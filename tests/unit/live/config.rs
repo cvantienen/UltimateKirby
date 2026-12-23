@@ -29,7 +29,7 @@ fn startup_text_reader_preserves_utf8_and_reports_invalid_text_and_io_errors() {
 /// Verifies shared templates remain shared and unrelated menus stay unexpanded.
 #[test]
 fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
-    let catalog=Catalog::parse("[template.defend]\nstart_delay=0\nactions=shield:4\n[bowser.roll.spin]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[lucina.neutral.poke]\nstart_delay=23\nactions=forward_tilt:1\n").unwrap();
+    let catalog=Catalog::parse("[template.defend]\nstart_delay=0\nactions=shield:4\n[bowser.roll.spin]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[lucina.neutral.poke]\nstart_delay=23\nactions=forward_tilt:1\n").unwrap();
     let (_, profiles, library) = prepare_runtime(LiveConfig::default(), catalog).unwrap();
     let mut count = 0;
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {

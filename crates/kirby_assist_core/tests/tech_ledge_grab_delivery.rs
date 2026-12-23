@@ -400,7 +400,7 @@ fn tech_release_clears_guard_hold_and_catch_aliases_without_changing_attack_or_j
 
 #[test]
 fn delayed_native_grab_cannot_reach_a_ledge_side_b_or_up_b_after_the_r_pulse() {
-    for next in ["up_b:4", "side_b:4"] {
+    for next in ["up_special:4", "side_special:4"] {
         let cat = Catalog::parse(&format!(
             "[bowser.attack.test]\nstart_delay=0\nactions=input:r:0:0:4,{next}\n"
         ))

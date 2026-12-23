@@ -2,28 +2,8 @@
 #![allow(dead_code, unexpected_cfgs)]
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::ControlLayout;
-use kirby_assist_core::config::settings::AssistSettings;
-use std::sync::{Mutex, OnceLock};
-static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
-static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
-    OnceLock::new();
-static MASTER_IN_MATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-struct HostState {
-    presentation: PresentationState,
-}
-struct PresentationState {
-    menu_battle_active: bool,
-    settings_menu: Option<live_menu::SettingsMenu>,
-}
-static STATE: Mutex<HostState> = Mutex::new(HostState {
-    presentation: PresentationState {
-        menu_battle_active: false,
-        settings_menu: None,
-    },
-});
-fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
-    base
-}
+include!("support/menu_host.rs");
+
 // Embedded menu suites run in live_menu and menu_save_io, not this cache harness.
 macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
@@ -99,7 +79,7 @@ fn prepare_compact_library() {
     use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
     SEQUENCES.get_or_init(|| {
         let mut source=[
-            "[bowser.roll.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[bowser.roll.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_b:4\n[bowser.roll.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_b:4\n[bowser.roll.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_b:4\n[yoshi.roll.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n[mr_game_and_watch.settings]\nreflect_default=true\n",
+            "[bowser.roll.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.roll.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.roll.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.roll.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.roll.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n[mr_game_and_watch.settings]\nreflect_default=true\n",
             "\n[pyra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:a:0:0:1\n[mythra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:b:0:0:1\n",
         ].join("\n");
         for fighter in ["pyra", "mythra"] {

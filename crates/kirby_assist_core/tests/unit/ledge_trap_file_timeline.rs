@@ -277,7 +277,7 @@ fn while_held_loops_without_extra_frames_and_rebases_clock_until_released() {
 }
 #[test]
 fn taps_release_between_pulses_pause_on_hitstop_and_continue_to_next_action() {
-    let mut t = timeline("tap:a:0:-0.6:2:3:12,hold:b:1");
+    let mut t = timeline("tap:a:0:-0.6:2:3:12,press:b:1");
     for frame in 0..=12 {
         let out = sample(&mut t, ctx(frame as f32));
         let on = frame < 12 && frame % 5 < 2;
@@ -326,7 +326,7 @@ fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
         status: crate::fighters::native_states::GUARD,
         ..moving_enemy(0.)
     };
-    let mut t = Timeline::new(sequence("check:enemy_shielding,hold:a:4"), target);
+    let mut t = Timeline::new(sequence("check:enemy_shielding,press:a:4"), target);
     assert!(!t.inputs_only());
     assert!(!t.needs_ground());
     assert_eq!(
@@ -342,7 +342,7 @@ fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
             ..target
         }),
     ] {
-        let mut t = Timeline::new(sequence("check:enemy_shielding,hold:a:4"), target);
+        let mut t = Timeline::new(sequence("check:enemy_shielding,press:a:4"), target);
         assert_eq!(
             t.sample(AssistSettings::default(), ctx(0.), observation, None, 1.)
                 .requested,
@@ -351,7 +351,7 @@ fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
         assert!(t.finished(), "never use the cached or a different enemy");
     }
     let unshielded = moving_enemy(0.);
-    let mut t = timeline("check:enemy_shielding:3,hold:a:4");
+    let mut t = timeline("check:enemy_shielding:3,press:a:4");
     assert_eq!(
         t.sample(
             AssistSettings::default(),
@@ -380,7 +380,7 @@ fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
             .requested,
         MAPPER_A
     );
-    let mut t = timeline("check:enemy_shielding:2,hold:a:4");
+    let mut t = timeline("check:enemy_shielding:2,press:a:4");
     for frame in 0..=2 {
         assert_eq!(
             t.sample(
@@ -395,7 +395,7 @@ fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
         );
     }
     assert!(t.finished());
-    let mut t = timeline("check:self_grounded,hold:a:4");
+    let mut t = timeline("check:self_grounded,press:a:4");
     assert!(t.inputs_only());
     assert_eq!(
         sample(
@@ -713,7 +713,7 @@ fn locomotion_clock_still_rejects_real_gaps_and_does_not_change_attack_clock() {
 }
 #[test]
 fn file_static_pose_frame_changes_do_not_fabricate_game_frames() {
-    let mut t = timeline("wait:1,up_b");
+    let mut t = timeline("wait:1,up_special");
     let own = GameplayContext {
         motion_rate: 0.0,
         ..ctx(5.0)
@@ -764,7 +764,7 @@ fn file_zero_rate_guard_resumes_from_a_block_without_an_extra_timer_frame() {
 
 #[test]
 fn file_zero_rate_pose_uses_locked_native_actor_clock_without_counting_polls() {
-    let mut t = timeline("wait:2,up_b");
+    let mut t = timeline("wait:2,up_special");
     for (frame, expected) in [0, 0, MAPPER_B, 0].into_iter().enumerate() {
         let own = GameplayContext {
             motion_rate: 0.0,
@@ -780,7 +780,7 @@ fn file_zero_rate_pose_uses_locked_native_actor_clock_without_counting_polls() {
 }
 #[test]
 fn file_native_clocks_are_not_added_and_missing_samples_are_not_backfilled() {
-    let mut t = timeline("wait:3,up_b");
+    let mut t = timeline("wait:3,up_special");
     for frame in 0..4 {
         let out = t.sample(
             AssistSettings::default(),
@@ -791,7 +791,7 @@ fn file_native_clocks_are_not_added_and_missing_samples_are_not_backfilled() {
         );
         assert_eq!(out.requested, if frame == 3 { MAPPER_B } else { 0 });
     }
-    let mut t = timeline("wait:1,up_b");
+    let mut t = timeline("wait:1,up_special");
     let own = GameplayContext {
         motion_rate: 0.0,
         ..ctx(0.0)
@@ -833,7 +833,7 @@ fn file_native_clocks_are_not_added_and_missing_samples_are_not_backfilled() {
 }
 #[test]
 fn file_fractional_motion_rate_roundoff_does_not_add_a_wait_frame() {
-    let mut t = timeline("wait:5,up_b,wait:2,short_hop_nair");
+    let mut t = timeline("wait:5,up_special,wait:2,short_hop_neutral_air");
     let mut motion = 0.0;
     for frame in 0..=10 {
         let out = sample(
@@ -1040,7 +1040,7 @@ fn file_shield_until_block_waits_through_hitstop_and_stun_then_sends_grab() {
 
 #[test]
 fn shield_contact_uses_native_stun_and_buffers_release_followups() {
-    for action in ["up_b:4", "input:r:0:0:4", "jump:4", "down_tilt:4", "side_special:4"] {
+    for action in ["up_special:4", "input:r:0:0:4", "short_hop:4", "down_tilt:4", "side_special:4"] {
         let mut t = timeline(&format!("shield_until_block:30,{action}"));
         assert_eq!(sample(&mut t, ctx(0.)).requested, MAPPER_ZR);
         let hit = GameplayContext {
@@ -1057,7 +1057,7 @@ fn shield_contact_uses_native_stun_and_buffers_release_followups() {
             stopped: true, ..ready
         }).requested, MAPPER_ZR, "{action}: never execute in hitstop");
         let out = sample(&mut t, ready);
-        if matches!(action, "up_b:4" | "input:r:0:0:4" | "jump:4") {
+        if matches!(action, "up_special:4" | "input:r:0:0:4" | "short_hop:4") {
             assert_ne!(out.requested & !MAPPER_ZR, 0, "{action}: direct OOS");
             assert_ne!(out.requested & MAPPER_ZR, 0);
         } else {
@@ -1091,7 +1091,7 @@ fn shield_contact_can_advance_when_guard_return_was_not_observed() {
 #[test]
 fn blocked_getup_attack_cancels_shield_into_up_b_on_the_first_guard_frame() {
     for action in [
-        "up_b:1",
+        "up_special:1",
         "up_special:4",
         "input:b:0:1:4",
         "facing_input:b:0:1:4",
@@ -1171,7 +1171,7 @@ fn direct_up_b_guard_retention_is_grounded_status_scoped_and_keeps_literal_shiel
         crate::fighters::native_states::status::WAIT,
         crate::fighters::native_states::status::SPECIAL_HI,
     ] {
-        let mut t = timeline("up_b:4");
+        let mut t = timeline("up_special:4");
         assert_eq!(
             sample(&mut t, GameplayContext { status, ..ctx(0.) }).requested,
             MAPPER_B
@@ -1387,7 +1387,7 @@ fn backward_drift_recaptures_facing_for_each_step_and_leaves_facing_drift_dynami
 }
 #[test]
 fn timeline_canonical_move_direction_is_captured_at_entry() {
-    let mut t = timeline("fair:2");
+    let mut t = timeline("forward_air:2");
     assert_eq!(
         sample(
             &mut t,
@@ -1414,7 +1414,7 @@ fn timeline_canonical_move_direction_is_captured_at_entry() {
 
 #[test]
 fn timeline_inputs_are_immediate_even_without_readiness_or_ground() {
-    let mut t = timeline("up_special:2, release, down_special");
+    let mut t = timeline("up_special:2, wait, down_special");
     for frame in 0..=1 {
         let out = sample(
             &mut t,
@@ -1453,7 +1453,7 @@ fn timeline_hop_wait_up_b_and_multiple_attacks_keep_exact_boundaries() {
 #[test]
 fn timeline_online_delay_and_repeated_polls_do_not_change_frame_schedule() {
     for delay in [0.0, 2.0, 6.0, 12.0] {
-        let mut t = timeline("wait:2, up_special:2, release, jab");
+        let mut t = timeline("wait:2, up_special:2, wait, jab");
         for (frame, expected) in [0, 0, MAPPER_B, MAPPER_B, 0, MAPPER_A, 0]
             .into_iter()
             .enumerate()
@@ -1618,7 +1618,7 @@ fn special_rate_changes_keep_every_side_special_pulse() {
 }
 #[test]
 fn timeline_start_delay_and_repeated_buttons_have_explicit_release_frames() {
-    let mut s = sequence("jab, release, jab");
+    let mut s = sequence("jab, wait, jab");
     s.start_delay = 2;
     let mut t = Timeline::new(s, enemy(CLIFF_CLIMB, false));
     for (frame, expected) in [0, 0, MAPPER_A, 0, MAPPER_A, 0].into_iter().enumerate() {
@@ -1756,7 +1756,7 @@ fn timeline_groundless_raw_dash_does_not_wait_for_native_dash_or_retry() {
 fn held_a_survives_internal_observation_gaps_without_retriggering() {
     use crate::shared::native_input::ButtonTrace;
     use crate::shared::native_input::MapperButtonOverlay;
-    let mut t = timeline("hold:a:60");
+    let mut t = timeline("press:a:60");
     let mut overlay = MapperButtonOverlay::default();
     let first = sample(&mut t, ctx(0.0));
     let edge = overlay.apply_raw(ButtonTrace::default(), first.requested, first.owned);
@@ -1780,13 +1780,13 @@ fn held_a_survives_internal_observation_gaps_without_retriggering() {
 
 #[test]
 fn hold_gap_never_skips_release_or_delayed_press() {
-    for recipe in ["hold:a:3,release,hold:a:8", "wait:2,hold:a:60"] {
+    for recipe in ["press:a:3,wait,press:a:8", "wait:2,press:a:60"] {
         let mut t = timeline(recipe);
         sample(&mut t, ctx(0.));
         assert_eq!(sample(&mut t, ctx(4.)).requested, 0);
         assert!(t.finished());
     }
-    let mut t = timeline("hold:a:60");
+    let mut t = timeline("press:a:60");
     sample(&mut t, ctx(0.));
     assert_eq!(sample(&mut t, ctx(9.)).requested, 0);
     assert!(t.finished(), "invalid native progress still aborts");
@@ -1863,7 +1863,7 @@ fn explicit_saved_ledge_directions_do_not_fall_back_to_opponent() {
 #[test]
 fn confirmed_up_b_drift_keeps_the_original_deadline_and_rejects_late_inputs() {
     for (frame, expected) in [(3., 0), (4., MAPPER_A), (5., 0)] {
-        let mut tape = timeline("up_b:1,drift:opponent:1:4,a:1");
+        let mut tape = timeline("up_special:1,drift:opponent:1:4,a:1");
         let enemy = moving_enemy(0.);
         let poll = |tape: &mut Timeline, frame| {
             tape.sample(AssistSettings::default(), ctx(frame), Some(enemy), None, 0.)

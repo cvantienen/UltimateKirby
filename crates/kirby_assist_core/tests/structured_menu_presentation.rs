@@ -24,7 +24,7 @@ use view::PanelWidget;
 mod presentation;
 
 fn profiles() -> FighterProfiles {
-    let source = Catalog::parse("[bowser.neutral.first]\nname=First / recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_b:4\n").unwrap();
+    let source = Catalog::parse("[bowser.neutral.first]\nname=First / recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_special:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&source).unwrap();
     profiles

@@ -20,6 +20,7 @@ impl MenuSelection {
             };
             if editor.picker_field(key) { actions.push("Confirm focused item"); }
             actions.push("Save sequence");
+            if editor.can_append(key) { actions.push("Add step"); }
             if self.preview_allowed() { actions.push("Test / stop sequence"); }
             if editor.can_jump_step(key, false) { actions.push("Previous step"); }
             if editor.can_jump_step(key, true) { actions.push("Next step"); }

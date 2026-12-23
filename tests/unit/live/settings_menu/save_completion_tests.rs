@@ -21,7 +21,7 @@ fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
     assert!(cache.rules_for(kind, &selection).is_none());
 
     let saved = Catalog::parse(
-        "[kirby.roll.new_read]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
+        "[kirby.roll.new_read]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     ).unwrap();
     selection.load_saved_recipes(&presets, &saved, kind);
     cache.refresh_rules(kind, &mut selection, &presets);
@@ -127,7 +127,7 @@ fn saved_custom_buttons_rearm_after_browsing_navigation_and_respawn() {
     let profile = PROFILES.get_or_init(FighterProfiles::default).profile(kind).unwrap();
     let mut source = String::new();
     for name in ["x", "y", "dpad_up", "dpad_down", "dpad_left", "dpad_right", "l3", "r3"] {
-        source.push_str(&format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=0\nactions=hold:a:3\n"));
+        source.push_str(&format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=0\nactions=press:a:3\n"));
     }
     let catalog = Catalog::parse(&source).unwrap();
     let config = LiveConfig::default();
@@ -608,7 +608,7 @@ fn gameplay_button_tapes_survive_non_training_menu_routing() {
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(
-            &Catalog::parse("[kirby.x.gameplay]\ndefault=true\nstart_delay=0\nactions=hold:a:4\n")
+            &Catalog::parse("[kirby.x.gameplay]\ndefault=true\nstart_delay=0\nactions=press:a:4\n")
                 .unwrap(),
         )
         .unwrap();
@@ -1073,7 +1073,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     // A union of the host adapters' startup fixtures keeps their OnceLock
     // independent of test order. This instance loads its own editor records.
     let profiles=PROFILES.get_or_init(||{
-        let c=Catalog::parse("[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n[bowser.roll.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[bowser.roll.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_b:4\n[bowser.roll.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_b:4\n[bowser.roll.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_b:4\n[yoshi.roll.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n").unwrap();
+        let c=Catalog::parse("[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=neutral_air\n[bowser.roll.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.roll.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.roll.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.roll.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.roll.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n").unwrap();
         let mut p=FighterProfiles::default();p.add_sequence_choices(&c).unwrap();p
     });
     let presets = &profiles.profile(15).unwrap().menu_options;
@@ -1122,7 +1122,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     ];
     for event in events {
         source.push_str(&format!(
-            "[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:10:12\nactions=up_b:4\n"
+            "[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:10:12\nactions=up_special:4\n"
         ));
     }
     source.push_str("[bowser.x.builtin_normal]\nbuiltin=normal\n");

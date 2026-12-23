@@ -178,10 +178,6 @@ class GuiTests(unittest.TestCase):
 
     def test_helper_mode_flags_cannot_bypass_confirmation(self):
         with patch.object(self.app, 'run') as run:
-            for args in ('--verify-only --import-file draft.txt', '--dry-run --import-file draft.txt',
-                         '--check --import-file=draft.txt', '--help --import-file=draft.txt'):
-                with self.subTest(args=args), self.assertRaisesRegex(ValueError, 'Confirm'):
-                    self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py', 'arguments': args})
             with self.assertRaisesRegex(ValueError, 'Close Smash'):
                 self.gui.perform({'action': 'helper', 'helper': 'upload_switch.py', 'arguments': '--check'})
             run.assert_not_called()
@@ -193,17 +189,12 @@ class GuiTests(unittest.TestCase):
             for flag in ('--u', '--upl', '-u', '-upl'):
                 with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'Close Smash'):
                     self.gui.perform({'action': 'helper', 'helper': 'build.py', 'arguments': flag})
-            for flag in ('--i draft.txt', '--import draft.txt', '--import-f=draft.txt'):
-                with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'Confirm sequence'):
-                    self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py', 'arguments': flag})
             run.assert_not_called()
             self.gui.perform({'action': 'helper', 'helper': 'build.py', 'arguments': '--u', 'ready': True})
-            self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py',
-                              'arguments': '--import=draft.txt', 'confirmed': True})
-            self.assertEqual(run.call_count, 2)
+            run.assert_called_once()
 
     @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
-    def test_browser_helper_import_confirmation_and_endpoint_defaults(self):
+    def test_browser_helper_transfer_confirmation_and_endpoint_defaults(self):
         script = r'''
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -217,14 +208,15 @@ const context = {$: id => inputs[id], INITIAL: {file: '/repo/configs.toml'},
   run: (...args) => calls.push(args), invalidate: () => invalidations++};
 vm.createContext(context);
 vm.runInContext(code.slice(code.indexOf('function runHelper()'), code.indexOf('function editorSettings()')), context);
-inputs.helper.value = 'sequence_sources.py';
-for (const args of ['--import-file draft.txt', '--import=draft.txt', '"--import-file" draft.txt']) {
+inputs.helper.value = 'sync_sequences.py';
+for (const args of ['--confirm', '--dry-run', '--fighter kirby']) {
   inputs.arguments.value = args;
   context.runHelper();
 }
 assert.equal(prompts, 3); assert.equal(calls.length, 0);
 accepted = true; context.runHelper();
 assert.equal(calls[0][1].confirmed, true);
+inputs.helper.value = 'sequence_sources.py';
 inputs.arguments.value = '--check'; context.runHelper();
 assert.equal(prompts, 4); assert.equal(calls[1][1].confirmed, false);
 vm.runInContext(code.slice(code.indexOf('for (const [endpoint, file]'), code.indexOf('function previewTransfer()')), context);
@@ -279,17 +271,6 @@ input('ready').checked = true;
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''
         subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
-
-    def test_failed_breakdown_preview_cannot_restore_previous_confirmation(self):
-        self.gui.breakdown = {'old': True}
-        self.gui.breakdown_id = 'old'
-        self.gui.breakdown_preview = {'form': {}}
-        with patch.object(self.gui, 'perform', side_effect=RuntimeError('preview failed')):
-            self.gui.start({'action': 'breakdown-preview'})
-            self.gui.thread.join(timeout=2)
-        self.assertIsNone(self.gui.breakdown)
-        self.assertIsNone(self.gui.breakdown_id)
-        self.assertIsNone(self.gui.snapshot()['breakdown'])
 
     def test_diagnostic_history_survives_compaction_and_missing_target(self):
         record = {'id': 'diagnostic', 'action': 'upload', 'status': 'success',
@@ -635,87 +616,10 @@ input('ready').checked = true;
         self.assertEqual(len(snapshot['history']), 30)
         self.assertEqual(snapshot['shipped']['switch1']['details']['version'], '2.2.5')
 
-    def test_sequence_source_import_needs_confirmation_but_check_does_not(self):
-        with patch.object(self.app, 'run') as run:
-            with self.assertRaisesRegex(ValueError, 'Confirm sequence'):
-                self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py',
-                                  'arguments': '--import-file /tmp/downloaded.txt'})
-            run.assert_not_called()
-            self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py', 'arguments': '--check'})
-            run.assert_called_once()
-
-
-EDITED = b"[settings]\nx=1\n[kirby.neutral.a]\nstart_delay=0\nactions=a:4\n[yoshi.roll.p]\nstart_delay=0\nactions=b:4\n"
-
-
-class BreakdownTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.source = self.root / 'kirby_assist' / 'configs.toml'
-        (self.source.parent / 'fighters').mkdir(parents=True)
-        self.source.write_bytes(b'[settings]\nx=1\n')
-        (self.source.parent / 'fighters' / 'yoshi.toml').write_bytes(b'[yoshi.roll.p]\nstart_delay = 0\nactions = \"b:4\"\n')
-        (self.source.parent / 'fighters' / 'retired.toml').write_bytes(b'[retired.neutral.a]\nactions=\"wait:0\"\n')
-        self.app = workbench.Workbench(History(self.root / 'state'))
-        self.gui = gui.Controller(self.app)
-
-    def preview(self, combined):
-        export = self.root / 'legacy.txt'
-        export.write_bytes(combined)
-        with contextlib.redirect_stdout(io.StringIO()):
-            return self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'local',
-                                     'breakdown_file': str(export), 'breakdown_destination': str(self.source)})
-
-    def test_preview_classifies_new_replaced_and_removed_files_without_writing(self):
-        plan = self.preview(EDITED)
-        self.assertEqual([e['fighter'] for e in plan['created']], ['kirby'])
-        self.assertEqual([e['fighter'] for e in plan['removed']], ['retired'])
-        # Identical fighter bodies are reported as unchanged rather than rewritten.
-        self.assertEqual([e['fighter'] for e in plan['unchanged']], ['yoshi'])
-        self.assertFalse((self.source.parent / 'fighters' / 'kirby.toml').exists())
-        self.assertTrue((self.source.parent / 'fighters' / 'retired.toml').exists())
-
-    def test_commit_writes_sources_only_after_a_matching_confirmed_plan(self):
-        plan = self.preview(EDITED)
-        with contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaisesRegex(ValueError, 'Preview the breakdown'):
-                self.gui.perform({'action': 'breakdown-commit', 'plan_id': 'stale', 'confirmed': True})
-            with self.assertRaisesRegex(ValueError, 'Confirm replacing'):
-                self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id']})
-            self.assertTrue((self.source.parent / 'fighters' / 'retired.toml').exists())
-            result = self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id'], 'confirmed': True})
-        self.assertEqual(result['created'], ['kirby'])
-        self.assertEqual(result['removed'], ['retired'])
-        self.assertFalse((self.source.parent / 'fighters' / 'retired.toml').exists())
-        self.assertIn(b'actions = \"a:4\"', (self.source.parent / 'fighters' / 'kirby.toml').read_bytes())
-        self.assertEqual(set(gui.sources.config_files(self.source)), {"configs.toml", "fighters/kirby.toml", "fighters/yoshi.toml"})
-        self.assertTrue(Path(result['backup']).is_dir())
-
-    def test_breakdown_rejects_post_preview_edits_and_file_membership_changes(self):
-        for change in ('edit', 'add', 'remove'):
-            with self.subTest(change=change):
-                plan = self.preview(EDITED)
-                path = self.source.parent / 'fighters' / 'yoshi.toml'
-                original = path.read_bytes()
-                added = path.with_name('new_fighter.toml')
-                if change == 'edit':
-                    path.write_bytes(original + b'# concurrent edit\n')
-                elif change == 'add':
-                    added.write_bytes(b'[new_fighter.neutral.a]\nactions=\"a:4\"\n')
-                else:
-                    path.unlink()
-                before = {p.name: p.read_bytes() for p in path.parent.glob('*.toml')}
-                with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'changed'):
-                    self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id'], 'confirmed': True})
-                self.assertEqual({p.name: p.read_bytes() for p in path.parent.glob('*.toml')}, before)
-                path.write_bytes(original)
-                added.unlink(missing_ok=True)
-
-    def test_breakdown_requires_local_legacy_export(self):
-        with self.assertRaisesRegex(ValueError, 'local export'):
-            self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'switch1', 'breakdown_destination': str(self.source)})
+    def test_retired_import_actions_are_rejected(self):
+        for action in ('breakdown-preview', 'breakdown-commit'):
+            with self.assertRaisesRegex(ValueError, 'Unknown operation'):
+                self.gui.start({'action': action})
 
 
 class FighterEditorTests(unittest.TestCase):

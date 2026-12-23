@@ -187,7 +187,7 @@ fn match_single_choice_swap_is_noop_and_unavailable_choice_does_not_claim_first_
 }
 #[test]
 fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
-    let p=presets("[kirby.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=hold:a:3\n[kirby.neutral.b]\nname=Second\nstart_delay=2\nactions=hold:b:7\n[kirby.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_b:3\n[kirby.x.two]\nname=Button Two\nstart_delay=0\nactions=hold:r:4\n");
+    let p=presets("[kirby.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.neutral.b]\nname=Second\nstart_delay=2\nactions=press:b:7\n[kirby.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_special:3\n[kirby.x.two]\nname=Button Two\nstart_delay=0\nactions=press:r:4\n");
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -327,7 +327,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
         "l3",
         "r3",
     ] {
-        source.push_str(&format!("[kirby.{slot}.one]\nname={slot} One\nstart_delay=0\ndefault=true\nactions=hold:a:3\n[kirby.{slot}.two]\nname={slot} Two\nstart_delay=2\nactions=hold:b:7\n"));
+        source.push_str(&format!("[kirby.{slot}.one]\nname={slot} One\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.{slot}.two]\nname={slot} Two\nstart_delay=2\nactions=press:b:7\n"));
     }
     let p = presets(&source);
     let mut m = MenuSelection::new(&p);

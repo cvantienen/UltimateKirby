@@ -16,7 +16,6 @@ function dashboard({ fetch, offlineSmoke = false } = {}) {
     source: "local",
     destination: "local",
     editor_endpoint: "local",
-    breakdown_endpoint: "local",
   };
   const html = fs
     .readFileSync(path.join(__dirname, "../../workbench_ui/index.html"), "utf8")
@@ -88,10 +87,10 @@ test("persistent tool navigation remembers pages without starting operations", (
     assert.equal(button.getAttribute("aria-current"), "page");
     assert.equal(d.querySelectorAll("#workbenchNav .nav-tools .active").length, 1);
   }
-  w.tab("breakdown");
+  w.tab("sequences");
   w.tab("home");
   w.tab("workshop");
-  assert.equal(d.querySelector(".tab.active").id, "breakdown");
+  assert.equal(d.querySelector(".tab.active").id, "sequences");
   w.toggleSidebar();
   assert.equal(d.getElementById("sidebarToggle").getAttribute("aria-expanded"), "false");
   w.toggleSidebar();
@@ -171,9 +170,6 @@ test("grouped editing, transfer and release controls preserve preview and confir
   assert.equal(d.getElementById("commit").disabled, true);
   w.commitTransfer();
   assert.equal(calls.at(-1).action, "preview");
-  w.tab("breakdown");
-  w.breakdownPreview();
-  assert.equal(calls.at(-1).action, "breakdown-preview");
   w.tab("helpers");
   d.getElementById("helper").add(
     new w.Option("sync_sequences.py", "sync_sequences.py"),
@@ -554,9 +550,9 @@ test("static workspace removes monitoring and falls back from retired saved page
   const w = dashboard(),
     d = w.document;
   assert.equal(d.querySelectorAll("#workbenchNav [data-section]").length, 3);
-  assert.equal(d.querySelectorAll("#workbenchNav [data-page]").length, 7);
+  assert.equal(d.querySelectorAll("#workbenchNav [data-page]").length, 6);
   assert.equal(d.querySelector(".tab.active").id, "home");
-  for (const name of ["live", "connections", "telemetry", "gameLogs", "raw"]) {
+  for (const name of ["live", "connections", "telemetry", "gameLogs", "raw", "breakdown"]) {
     w.tab(name);
     assert.equal(d.querySelector(".tab.active").id, "home");
     assert.equal(d.getElementById(name), null);

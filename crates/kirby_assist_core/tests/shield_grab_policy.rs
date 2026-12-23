@@ -107,7 +107,7 @@ fn sample(
             "input:r:0:0:4"
         },
     );
-    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4,drift:opponent:1:69");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4,drift:opponent:1:69");
     let out = tool.sample_automatic_configured(
         true,
         c,
@@ -225,7 +225,7 @@ fn actionable_idle_backup_releases_when_threat_clears() {
     for tail in [false, true] {
         for custom in [false, true] {
             let backup = recipe("auto_shield_backup", 20., 12.,
-                if custom { "wait:3,up_b:4" } else { "up_b:4" });
+                if custom { "wait:3,up_special:4" } else { "up_special:4" });
             for ready in [false, true] {
                 let mut tool = OutOfShield::new();
                 let c = Context { can_grab: false, can_jump: ready, can_up_special: ready,
@@ -313,7 +313,7 @@ fn proximity_rechecks_grab_readiness_and_reach_before_delivery() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::out_of_shield::Runtime;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
     for (x, ready, expected) in [(-4., true, MAPPER_B), (14., true, MAPPER_B),
         (4., false, MAPPER_B), (25., true, 0)] {
         let mut runtime = Runtime::new();
@@ -486,7 +486,7 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
 fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
     let mut tool = OutOfShield::new();
     let shield = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4,drift:opponent:1:69");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4,drift:opponent:1:69");
     let config = AutomaticConfig {
         shield_grab: Some(&shield),
         backup: Some(&backup),
@@ -579,7 +579,7 @@ fn shield_grab_policy_tracks_facing_and_enemy_shield_release_without_switching_t
 #[test]
 fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_special() {
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "wait:3,up_b:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "wait:3,up_special:4");
     for (status, x, y) in [(0, -5., 0.), (0x36, 15., 0.), (0x53, 5., 0.), (0, 5., 8.)] {
         let mut tool = OutOfShield::new();
         let c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
@@ -638,7 +638,7 @@ fn delayed_grab_that_loses_reach_hands_off_without_an_empty_poll() {
 fn configured_backup_yields_to_a_front_grab_before_its_first_press() {
     use kirby_assist_core::fighters::native_states::status;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "wait:3,up_b:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "wait:3,up_special:4");
     let mut tool = OutOfShield::new();
     let mut poll = |frame, x| {
         let c = own(status::GUARD, frame);
@@ -653,7 +653,7 @@ fn configured_backup_yields_to_a_front_grab_before_its_first_press() {
 #[test]
 fn replay_shield_grab_takes_priority_over_a_ready_backup() {
     use kirby_assist_core::fighters::native_states::GUARD;
-    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4,drift:opponent:1:69");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4,drift:opponent:1:69");
     for (distance, expected) in [(6., MAPPER_R), (15., MAPPER_B)] {
         let mut tool = OutOfShield::new();
         let c = own(GUARD, 0.);
@@ -748,7 +748,7 @@ fn blocked_shieldstun_observation_still_delivers_grab_or_up_b_on_release() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::out_of_shield::Runtime;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
     for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B)] {
         let mut runtime = Runtime::new();
         let c = own(status::GUARD, 1.);
@@ -773,7 +773,7 @@ fn confirmed_hit_chooses_front_grab_or_configured_backup_once() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::policies::out_of_shield::Runtime;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_b:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
     for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B), (15., MAPPER_B), (30., 0)] {
         let mut runtime = Runtime::new();
         let c = own(status::GUARD, 0.);

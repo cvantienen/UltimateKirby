@@ -20,7 +20,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:1:0:21, release:1"
+actions = "opponent_input:a:1:0:21, wait:1"
 
 [pikachu.jump.up_air]
 name = "Up Air"
@@ -36,7 +36,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:25, release:1"
+actions = "opponent_input:a:0:-1:25, wait:1"
 
 [pikachu.attack.shield_nair]
 name = "Shield > Nair"

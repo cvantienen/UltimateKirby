@@ -21,31 +21,31 @@ fn serialize(source: &str, document: Value) -> Result<(String, Catalog), String>
     }
 }
 
-/// Keep the original spelling of table names, including legacy slot aliases.
-/// The catalog has already validated the document before any save.
+fn fighter_tables<'a>(
+    fighters: &'a toml::Table,
+    fighter: &'a str,
+) -> impl Iterator<Item = (&'a String, &'a toml::Table)> {
+    fighters.iter()
+        .filter(move |(name, _)| words_id(name) == fighter)
+        .filter_map(|(name, value)| value.as_table().map(|slots| (name, slots)))
+}
+
+/// Keep the original spelling of table names.
 fn recipe_path(document: &Value, fighter: &str, slot: PresetSlot, choice: &str) -> [String; 3] {
-    if let Some(fighters) = document.as_table() {
-        for (name, slots) in fighters {
-            if words_id(name) != fighter {
+    let canonical = || [fighter.into(), slot_name(slot).into(), choice.into()];
+    let Some(fighters) = document.as_table() else { return canonical() };
+    for (name, slots) in fighter_tables(fighters, fighter) {
+        for (key, recipes) in slots {
+            if parse_slot(&words_id(key)) != Some(slot) {
                 continue;
             }
-            let Some(slots) = slots.as_table() else {
-                continue;
-            };
-            for (key, recipes) in slots {
-                if parse_slot(&words_id(key)) != Some(slot) {
-                    continue;
-                }
-                let Some(recipes) = recipes.as_table() else {
-                    continue;
-                };
-                if let Some(id) = recipes.keys().find(|id| words_id(id) == choice) {
-                    return [name.clone(), key.clone(), id.clone()];
-                }
+            let Some(recipes) = recipes.as_table() else { continue };
+            if let Some(id) = recipes.keys().find(|id| words_id(id) == choice) {
+                return [name.clone(), key.clone(), id.clone()];
             }
         }
     }
-    [fighter.into(), slot_name(slot).into(), choice.into()]
+    canonical()
 }
 
 fn table_mut<'a>(document: &'a mut Value, path: &[String]) -> Result<&'a mut toml::Table, String> {
@@ -57,13 +57,10 @@ fn table_mut<'a>(document: &'a mut Value, path: &[String]) -> Result<&'a mut tom
     value.as_table_mut().ok_or_else(|| "Expected section table".into())
 }
 
-fn replace_property(table: &mut toml::Table, key: &str, value: Value, aliases: &[&str]) {
+fn replace_property(table: &mut toml::Table, key: &str, value: Value) {
     let existing = table
         .keys()
-        .find(|candidate| {
-            candidate.eq_ignore_ascii_case(key)
-                || aliases.iter().any(|alias| candidate.eq_ignore_ascii_case(alias))
-        })
+        .find(|candidate| candidate.eq_ignore_ascii_case(key))
         .cloned();
     table.insert(existing.unwrap_or_else(|| key.into()), value);
 }
@@ -120,7 +117,7 @@ pub fn update_named(
             };
             generated.insert(key.into(), value);
         }
-        // Replace in place to retain authored property order, including aliases.
+        // Replace in place to retain authored property order.
         let keys: Vec<_> = table.keys().cloned().collect();
         for key in keys {
             let Some(property) = super::super::parser::playback_key(&key.to_ascii_lowercase()) else {
@@ -143,7 +140,7 @@ pub fn update_named(
     if let Some(name) = name {
         let name = super::super::parser::validate_name(name.trim())
             .map_err(|_| "Name must be 1–64 bytes without control characters")?;
-        replace_property(table, "name", Value::String(name.into()), &["label"]);
+        replace_property(table, "name", Value::String(name.into()));
     }
     let (output, parsed) = serialize(source, document)?;
     recipes::verify_recipe(&parsed, kind, slot, choice, &sequence)?;
@@ -157,7 +154,7 @@ pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> R
     for entry in row {
         let path = recipe_path(&document, &entry.fighter, slot, &entry.choice);
         let selected = entry.choice == choice;
-        replace_property(table_mut(&mut document, &path)?, "default", Value::Boolean(selected), &[]);
+        replace_property(table_mut(&mut document, &path)?, "default", Value::Boolean(selected));
     }
     serialize(source, document).map(|(text, _)| text)
 }
@@ -202,13 +199,8 @@ pub fn update_tuning(
     let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;
     let mut document = super::document(source)?;
     let mut path = [fighter.into(), "settings".into()];
-    for (name, slots) in document.as_table().ok_or("Expected TOML document")? {
-        if words_id(name) != fighter {
-            continue;
-        }
-        let Some(slots) = slots.as_table() else {
-            continue;
-        };
+    let fighters = document.as_table().ok_or("Expected TOML document")?;
+    for (name, slots) in fighter_tables(fighters, fighter) {
         if let Some(key) = slots.keys().find(|key| key.eq_ignore_ascii_case("settings")) {
             path = [name.clone(), key.clone()];
             break;
@@ -223,7 +215,7 @@ pub fn update_tuning(
             } else {
                 Value::Float(f64::from(value))
             };
-            replace_property(table, key, value, &[]);
+            replace_property(table, key, value);
         } else {
             table.retain(|candidate, _| !candidate.eq_ignore_ascii_case(key));
         }

@@ -780,7 +780,7 @@ impl MenuSelection {
             sequence = editor::RecipeEditor::custom();
         }
         let name = if copy {
-            let base: String = current.name.chars().filter(|c| c.is_ascii()).take(55).collect();
+            let base = catalog::bounded_name(&current.name, 64 - " copy".len());
             format!("{base} copy")
         } else {
             format!("{} sequence {}", Self::QUICK_ROWS[slot as usize].label(), serial + 1)
@@ -791,8 +791,13 @@ impl MenuSelection {
         );
         self.choices[slot as usize] = next;
         self.bump_recipes();
-        self.save_status = Some("New sequence".into());
+        self.save_status = Some(if copy { "Sequence duplicated" } else { "New sequence" }.into());
         self.open_editor(presets, slot);
+        if !copy {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.jump_step((slot as usize, next), true);
+            }
+        }
     }
     pub(super) fn open_editor(&mut self, presets: &MenuPresets, slot: PresetSlot) {
         let index = self.choices[slot as usize];

@@ -7,13 +7,13 @@ pub mod presets {
     named_enum! {
         /// Stable menu order. Ledge responses precede physical bindings.
         pub enum PresetSlot {
-            Neutral => "neutral" | "neutral_getup" => "Neutral",
-            Jump => "jump" | "jump_getup" => "Jump",
-            Roll => "roll" | "roll_getup" => "Roll",
-            Attack => "attack" | "getup_attack" => "Attack",
-            Drop => "drop" | "ledge_drop" => "Drop",
-            X => "x" | "button_x" | "button-x" => "X button",
-            Y => "y" | "button_y" | "button-y" => "Y button",
+            Neutral => "neutral" => "Neutral",
+            Jump => "jump" => "Jump",
+            Roll => "roll" => "Roll",
+            Attack => "attack" => "Attack",
+            Drop => "drop" => "Drop",
+            X => "x" => "X button",
+            Y => "y" => "Y button",
             DpadUp => "dpad_up" => "D-pad Up",
             DpadDown => "dpad_down" => "D-pad Down",
             DpadLeft => "dpad_left" => "D-pad Left",

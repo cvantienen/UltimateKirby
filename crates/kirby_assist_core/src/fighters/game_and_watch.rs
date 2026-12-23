@@ -2,9 +2,7 @@
 //! No native writes or queued attacks.
 use crate::fighters::native_states::{self, situation, status};
 use crate::config::fighter::{self as tuning, Tuning};
-use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::policies::move_input::DeliveryBudget;
-use crate::shared::native_input::MAPPER_B;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::projectile_geometry::Hitbox;
 use crate::shared::timing::{AnimationClock, AnimationSample};

@@ -22,7 +22,7 @@ import shutil
 import sequence_transfer as transfer
 import sequence_validation
 from sequence_validation import MAX_BYTES, validate_sequences
-from sync_sequences import fighter_id, sections
+from sequence_sources import fighter_id, sections
 
 HEADER = re.compile(rb'^\s*\[([^\]\r\n]+)\][ \t]*(?:#[^\r\n]*)?\r?$', re.M)
 

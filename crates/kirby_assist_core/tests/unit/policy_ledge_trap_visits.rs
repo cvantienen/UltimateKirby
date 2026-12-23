@@ -7,7 +7,6 @@ use crate::policies::ledge_trap::CLIFF_WAIT;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::shared::native_input::MAPPER_A;
 use crate::sequence_config::Catalog;
-/// Returns the current settings view.
 fn settings() -> AssistSettings {
     let c = Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=a:1").unwrap();
     let mut s = AssistSettings {
@@ -420,4 +419,21 @@ fn idle_hang_never_locks_a_target_or_owns_movement_and_disabled_drop_stays_idle(
     let report = trap.sample_with_visits(&mut visits, config, 2, ctx(2.), Some(other));
     assert_eq!(report.requested, MAPPER_A);
     assert_eq!(trap.observation_target(), Some(other.id));
+}
+
+#[test]
+fn editor_previews_repeat_without_consuming_the_real_visit() {
+    let mut visits = LedgeVisits::default();
+    let hanging = Opponent { cliff_position: Some([-10., 0.]), ..enemy(CLIFF_WAIT, false) };
+    visits.observe(hanging);
+    let settings = settings();
+    for tick in [0, 1] {
+        let mut trap = LedgeTrap::default();
+        trap.request_preview(PresetSlot::Neutral);
+        let output = trap.sample_with_visits(&mut visits, settings, tick, ctx(tick as f32), Some(hanging));
+        assert_eq!(output.requested, MAPPER_A);
+    }
+    let getup = Opponent { previous_status: CLIFF_WAIT, ..enemy(CLIFF_CLIMB, true) };
+    let output = LedgeTrap::default().sample_with_visits(&mut visits, settings, 2, ctx(2.), Some(getup));
+    assert_eq!(output.requested, MAPPER_A);
 }

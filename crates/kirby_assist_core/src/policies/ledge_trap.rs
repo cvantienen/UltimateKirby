@@ -165,11 +165,6 @@ mod visits {
     mod tests {
         include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_ledge_trap_visits.rs"));
     }
-
-    #[cfg(test)]
-    mod preview_tests {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_ledge_trap_previews.rs"));
-    }
 }
 use crate::config::settings::AssistSettings;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};

@@ -611,8 +611,7 @@ fn exists(path: &Path) -> Result<bool, String> {
 fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
     let source = String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?;
     let owner = destination.file_stem().and_then(|s| s.to_str()).ok_or("Invalid fighter path")?;
-    toml_format::validate_owner(&source, Some(owner))?;
-    validated_catalog(&source).map(drop)
+    Catalog::parse_fighter_toml(&source, owner)?.validate(&FighterProfiles::default())
 }
 /// Startup/next-save recovery is inactive unless an interrupted replacement
 /// left our rollback marker. A valid published file always wins over the old one.

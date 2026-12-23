@@ -112,9 +112,9 @@ fn timing_resolver_named_moves_require_contact_inside_the_opening() {
 #[test]
 fn timing_resolver_aerials_use_current_situation_and_facing() {
     use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
-    for (action, name, facing) in [("fair", "Forward Air", 1.),
-        ("bair", "Back Air", -1.), ("uair", "Up Air", 1.),
-        ("dair", "Down Air", 1.), ("nair", "Neutral Air", 1.)] {
+    for (action, name, facing) in [("forward_air", "Forward Air", 1.),
+        ("back_air", "Back Air", -1.), ("up_air", "Up Air", 1.),
+        ("down_air", "Down Air", 1.), ("neutral_air", "Neutral Air", 1.)] {
         let catalog = Catalog::parse(&format!(
             "[lucina.roll.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions={action}:1\n"
         )).unwrap();
@@ -169,7 +169,7 @@ fn timing_resolver_cstick_checks_both_mappings_before_consuming_the_event() {
 fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
     use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
     use kirby_assist_core::sequence_config::{Action, InputReference};
-    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions=fair:1\n").unwrap();
+    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions=forward_air:1\n").unwrap();
     let first = |name| fighter_data::named_move(LUCINA, name).unwrap().active.iter()
         .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
     for (reference, facing, x, name) in [
@@ -283,7 +283,7 @@ fn custom_attacks_do_not_require_up_b_and_up_b_keeps_its_own_gate_for_every_figh
         ("auto_spot_dodge", "down_smash:1"),
         ("auto_air_dodge", "down_smash:1"),
     ]);
-    let up_b = rules(&[("auto_roll", "up_b:4")]);
+    let up_b = rules(&[("auto_roll", "up_special:4")]);
     let profiles = FighterProfiles::default();
     let mut checked = 0;
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
@@ -410,7 +410,7 @@ fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured
 #[test]
 fn up_special_availability_cannot_unlock_a_different_shield_response() {
     use kirby_assist_core::fighters::native_states::{ESCAPE, ESCAPE_F, GUARD};
-    let rules = rules(&[("auto_roll", "up_b:1"), ("auto_spot_dodge", "jab:1")]);
+    let rules = rules(&[("auto_roll", "up_special:1"), ("auto_spot_dodge", "jab:1")]);
     let mut events = targets(ESCAPE_F, 5., 0.);
     events[1] = targets(ESCAPE, 5., 0.)[0];
     let shield = GameplayContext { status: GUARD, can_act: true, ..context() };
@@ -481,7 +481,7 @@ fn grab_backup_and_grab_dodge_floor_requirements_are_independent_of_auto_react()
         }
     }
     let rules = rules(&[
-        ("auto_roll", "up_b:4,drift:opponent:1:69"),
+        ("auto_roll", "up_special:4,drift:opponent:1:69"),
         ("auto_shield_grab", "input:r:0:0:4"),
     ]);
     assert_eq!(
@@ -501,7 +501,7 @@ fn enabled_families_request_only_their_own_backup_and_dodge_observations() {
         ("auto_grab_dodged", false, true),
     ] {
         let movement = rules(&[(event, "walk:opponent:4:50%,a:1")]);
-        let special = rules(&[(event, "up_b:4")]);
+        let special = rules(&[(event, "up_special:4")]);
         for reactions in [false, true] {
             for shield_enabled in [false, true] {
                 for dodge_enabled in [false, true] {
@@ -566,7 +566,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
     let ordinary_backup = ordinary
         .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup)
         .expect("configured ordinary shield backup");
-    let up_b = rules(&[("auto_shield_backup", "up_b:4")]);
+    let up_b = rules(&[("auto_shield_backup", "up_special:4")]);
     let profiles = FighterProfiles::default();
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         if profiles.profile(kind).is_none() {
@@ -730,7 +730,7 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
     use kirby_assist_core::config::settings::AssistSettings;
     let profiles = FighterProfiles::default();
     let recipe = Catalog::parse(
-        "[bowser.roll.private]\nstart_delay=0\nactions=up_b:4,drift:opponent:1:69\n",
+        "[bowser.roll.private]\nstart_delay=0\nactions=up_special:4,drift:opponent:1:69\n",
     )
     .unwrap()
     .entries()[0]

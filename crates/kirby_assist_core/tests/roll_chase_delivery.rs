@@ -28,7 +28,7 @@ fn observed_target() -> Option<Opponent> {
     })
 }
 fn timeline() -> InputTimeline {
-    let c=Catalog::parse("[bowser.roll.chase]\nstart_delay=0\nactions=drift:opponent:1:10,up_b:4,drift:opponent:1:65\n").unwrap();
+    let c=Catalog::parse("[bowser.roll.chase]\nstart_delay=0\nactions=drift:opponent:1:10,up_special:4,drift:opponent:1:65\n").unwrap();
     InputTimeline::new(
         c.entries()[0].sequence,
         Opponent {

@@ -12,6 +12,9 @@ from workbench_wire import (CHUNK, DESKTOP_PORT, MAX_MESSAGE, SWITCH_PORT,
                             decode, editor_packet, heartbeat)
 
 
+LEASE_SECONDS = 3
+
+
 class LocalBroker:
     def __init__(self, *, route_check=None, socket_factory=None, clock=None):
         self.offline_smoke = False
@@ -128,26 +131,34 @@ class LocalBroker:
         self.socket.sendto(data, (self.target, SWITCH_PORT))
         self.sent_traffic.append((self.clock(), len(data)))
 
+    def _lease_time_locked(self, peer):
+        if self.socket is not peer:
+            return None
+        now = self.clock()
+        renewed = self.started if self.last_heartbeat is None else self.last_heartbeat
+        if now - renewed >= LEASE_SECONDS:
+            raise RuntimeError('Heartbeat lease expired; reconnect explicitly')
+        return now
+
+    def _has_fresh_session(self, now):
+        return bool(self.session) and self.last_heartbeat is not None and now - self.last_heartbeat < LEASE_SECONDS
+
     def _run(self, peer):
         next_beat = next_route_check = self.clock()
         try:
             while True:
                 with self.condition:
-                    if self.socket is not peer:
+                    now = self._lease_time_locked(peer)
+                    if now is None:
                         return
-                    now = self.clock()
-                    if now - (self.last_heartbeat if self.last_heartbeat is not None else self.started) >= 3:
-                        raise RuntimeError('Heartbeat lease expired; reconnect explicitly')
                     host = self.target
                 if now >= next_route_check:
                     self.route_check(host)
                     next_route_check = now + 1
                 with self.condition:
-                    if self.socket is not peer:
+                    now = self._lease_time_locked(peer)
+                    if now is None:
                         return
-                    now = self.clock()
-                    if now - (self.last_heartbeat if self.last_heartbeat is not None else self.started) >= 3:
-                        raise RuntimeError('Heartbeat lease expired; reconnect explicitly')
                     if now >= next_beat:
                         self.sequence += 1
                         stamp = int((now - self.started) * 1_000_000) + 1
@@ -180,7 +191,7 @@ class LocalBroker:
             now = self.clock()
             if packet['family'] == 'ASMS':
                 pending = self.pending.get(packet['ack'])
-                if pending is None or pending[0] != packet['echoed'] or now - pending[1] >= 3:
+                if pending is None or pending[0] != packet['echoed'] or now - pending[1] >= LEASE_SECONDS:
                     return False
                 if self.session and packet['session'] != self.session:
                     self._close_locked('Switch session changed; reconnect explicitly')
@@ -199,7 +210,7 @@ class LocalBroker:
                 self.pending.pop(packet['ack'], None)
                 self.condition.notify_all()
                 return True
-            if not self.session or packet['session'] != self.session or self.last_heartbeat is None or now - self.last_heartbeat >= 3:
+            if packet['session'] != self.session or not self._has_fresh_session(now):
                 return False
             if packet['family'] == 'ASRQ':
                 return self._editor_packet(packet)
@@ -256,7 +267,7 @@ class LocalBroker:
             raise RuntimeError('An editor transaction is already running')
         try:
             with self.condition:
-                if self.socket is None or host != self.target or not self.session or self.last_heartbeat is None or self.clock() - self.last_heartbeat >= 3:
+                if self.socket is None or host != self.target or not self._has_fresh_session(self.clock()):
                     raise RuntimeError('A fresh heartbeat is required before an editor request')
                 session = self.session
                 self.transaction += 1

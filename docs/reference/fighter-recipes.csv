@@ -3,12 +3,12 @@ Banjo And Kazooie,banjo_and_kazooie,84,neutral,nair,Nair,false,21,3600,60,,,,,op
 Banjo And Kazooie,banjo_and_kazooie,84,neutral,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Banjo And Kazooie,banjo_and_kazooie,84,neutral,forward_tilt,Forward tilt,true,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Banjo And Kazooie,banjo_and_kazooie,84,neutral,up_tilt,Up tilt,false,22,3600,60,,,,,opponent_input:a:0:0.6:1
-Banjo And Kazooie,banjo_and_kazooie,84,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Banjo And Kazooie,banjo_and_kazooie,84,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Banjo And Kazooie,banjo_and_kazooie,84,jump,nair,Nair,false,1,3600,60,,,,,opponent_input:a+x:0:0:1
 Banjo And Kazooie,banjo_and_kazooie,84,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Banjo And Kazooie,banjo_and_kazooie,84,jump,up_air,Up air,true,4,3600,60,,,,,opponent_input:a+x:0:1:1
 Banjo And Kazooie,banjo_and_kazooie,84,jump,up_tilt,Grounded up tilt,false,2,3600,60,,,,,opponent_input:a:0:0.6:1
-Banjo And Kazooie,banjo_and_kazooie,84,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:20, release:1"
+Banjo And Kazooie,banjo_and_kazooie,84,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:20, wait:1"
 Banjo And Kazooie,banjo_and_kazooie,84,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Banjo And Kazooie,banjo_and_kazooie,84,roll,down_tilt,Down tilt,false,19,3600,60,,,,,opponent_input:a:0:-0.6:1
 Banjo And Kazooie,banjo_and_kazooie,84,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13.2:24,,input:r:0:0:4
@@ -23,19 +23,19 @@ Banjo And Kazooie,banjo_and_kazooie,84,attack,shield_up_air,Shield > Uair,true,0
 Banjo And Kazooie,banjo_and_kazooie,84,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Banjo And Kazooie,banjo_and_kazooie,84,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Banjo And Kazooie,banjo_and_kazooie,84,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Banjo And Kazooie,banjo_and_kazooie,84,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Banjo And Kazooie,banjo_and_kazooie,84,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Banjo And Kazooie,banjo_and_kazooie,84,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Banjo And Kazooie,banjo_and_kazooie,84,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Banjo And Kazooie,banjo_and_kazooie,84,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Bayonetta,bayonetta,64,neutral,nair,Nair,false,18,3600,60,,,,,opponent_input:a+x:0:0:1
 Bayonetta,bayonetta,64,neutral,down_tilt,Down tilt,true,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Bayonetta,bayonetta,64,neutral,forward_tilt,Forward tilt 1,false,22,3600,60,,,,,opponent_input:a:0.6:0:1
 Bayonetta,bayonetta,64,neutral,up_tilt,Up tilt,false,23,3600,60,,,,,opponent_input:a:0:0.6:1
-Bayonetta,bayonetta,64,neutral,forward_smash,Wicked fist,false,0,3600,60,,,,,"opponent_input:a:1:0:17, release:1"
+Bayonetta,bayonetta,64,neutral,forward_smash,Wicked fist,false,0,3600,60,,,,,"opponent_input:a:1:0:17, wait:1"
 Bayonetta,bayonetta,64,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Bayonetta,bayonetta,64,jump,forward_air,Forward air 1,false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Bayonetta,bayonetta,64,jump,up_air,Up air,true,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Bayonetta,bayonetta,64,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Bayonetta,bayonetta,64,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:22, release:1"
+Bayonetta,bayonetta,64,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:22, wait:1"
 Bayonetta,bayonetta,64,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Bayonetta,bayonetta,64,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Bayonetta,bayonetta,64,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.5:24,,input:r:0:0:4
@@ -50,8 +50,8 @@ Bayonetta,bayonetta,64,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"s
 Bayonetta,bayonetta,64,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Bayonetta,bayonetta,64,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Bayonetta,bayonetta,64,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Bayonetta,bayonetta,64,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Bayonetta,bayonetta,64,drop,forward_air,Hop fair 1 (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Bayonetta,bayonetta,64,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Bayonetta,bayonetta,64,drop,forward_air,Hop fair 1 (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Bowser,bowser,15,neutral,down_tilt,FIRE BREATH,false,0,3600,60,,,,,"face:opponent, facing_hold_until_manual:b:0:0"
 Bowser,bowser,15,neutral,forward_tilt,DWN B,false,30,3600,60,,,,,opponent_input:b:0:-1:4
 Bowser,bowser,15,neutral,up_tilt,UP B,false,10,3600,60,,,,,"facing_input:b:0:1:4, drift:opponent:1:70"
@@ -93,12 +93,12 @@ Bowser Jr.,bowser_jr,58,neutral,nair,NAIR PLAIN,false,18,3600,60,,,,,opponent_in
 Bowser Jr.,bowser_jr,58,neutral,down_tilt,Down tilt,false,29,3600,60,,,,,opponent_input:a:0:-0.6:1
 Bowser Jr.,bowser_jr,58,neutral,forward_tilt,Forward tilt,true,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Bowser Jr.,bowser_jr,58,neutral,up_tilt,Up tilt,false,23,3600,60,,,,,opponent_input:a:0:0.6:1
-Bowser Jr.,bowser_jr,58,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, release:1"
+Bowser Jr.,bowser_jr,58,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, wait:1"
 Bowser Jr.,bowser_jr,58,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Bowser Jr.,bowser_jr,58,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Bowser Jr.,bowser_jr,58,jump,up_air,Up air,true,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Bowser Jr.,bowser_jr,58,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Bowser Jr.,bowser_jr,58,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:20, release:1"
+Bowser Jr.,bowser_jr,58,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:20, wait:1"
 Bowser Jr.,bowser_jr,58,roll,grab,Grab,false,20,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Bowser Jr.,bowser_jr,58,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Bowser Jr.,bowser_jr,58,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:18:24,,input:r:0:0:4
@@ -113,20 +113,20 @@ Bowser Jr.,bowser_jr,58,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"
 Bowser Jr.,bowser_jr,58,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Bowser Jr.,bowser_jr,58,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Bowser Jr.,bowser_jr,58,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Bowser Jr.,bowser_jr,58,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Bowser Jr.,bowser_jr,58,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Bowser Jr.,bowser_jr,58,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Bowser Jr.,bowser_jr,58,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Bowser Jr.,bowser_jr,58,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Bowser Jr.,bowser_jr,58,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Bowser Jr.,bowser_jr,58,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Byleth,byleth,86,neutral,nair,Nair,false,25,3600,60,,,,,opponent_input:a+x:0:0:1
 Byleth,byleth,86,neutral,down_tilt,Down tilt,false,20,3600,60,,,,,opponent_input:a:0:-0.6:1
 Byleth,byleth,86,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Byleth,byleth,86,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent_input:a:0:0.6:1
-Byleth,byleth,86,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:24, release:1"
+Byleth,byleth,86,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:24, wait:1"
 Byleth,byleth,86,jump,nair,Nair,false,5,3600,60,,,,,opponent_input:a+x:0:0:1
 Byleth,byleth,86,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Byleth,byleth,86,jump,up_air,Up air,true,1,3600,60,,,,,opponent_input:a+x:0:1:1
 Byleth,byleth,86,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Byleth,byleth,86,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:15, release:1, else_facing, opponent_input:a:0:-1:5, release:1, end_facing"
+Byleth,byleth,86,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:15, wait:1, else_facing, opponent_input:a:0:-1:5, wait:1, end_facing"
 Byleth,byleth,86,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Byleth,byleth,86,roll,down_tilt,Down tilt,false,18,3600,60,,,,,opponent_input:a:0:-0.6:1
 Byleth,byleth,86,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.3:24,,input:r:0:0:4
@@ -141,14 +141,14 @@ Byleth,byleth,86,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_
 Byleth,byleth,86,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Byleth,byleth,86,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Byleth,byleth,86,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Byleth,byleth,86,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Byleth,byleth,86,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Byleth,byleth,86,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Byleth,byleth,86,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Byleth,byleth,86,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Captain Falcon,captain_falcon,11,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Captain Falcon,captain_falcon,11,neutral,nair,Nair,false,17,3600,60,,,,,opponent_input:a+x:0:0:1
 Captain Falcon,captain_falcon,11,neutral,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Captain Falcon,captain_falcon,11,jump,up_air,Up Air,true,2,3600,60,,,,,opponent_input:a+x:0:1:1
-Captain Falcon,captain_falcon,11,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:23, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Captain Falcon,captain_falcon,11,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:23, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Captain Falcon,captain_falcon,11,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13:24,,input:r:0:0:4
 Captain Falcon,captain_falcon,11,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:12:12,,opponent_input:a+x:0:0:1
 Captain Falcon,captain_falcon,11,roll,auto_roll,Forward tilt,false,0,240,,True,,auto_roll:12:12,,opponent_input:a:0.6:0:1
@@ -162,12 +162,12 @@ Captain Falcon,captain_falcon,11,drop,down_tilt_shield,Down tilt > shield,false,
 Charizard,charizard,38,neutral,nair,Nair,false,17,3600,60,,,,,opponent_input:a+x:0:0:1
 Charizard,charizard,38,neutral,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Charizard,charizard,38,neutral,forward_tilt,Forward tilt,true,21,3600,60,,,,,opponent_input:a:0.6:0:1
-Charizard,charizard,38,neutral,forward_smash,Headbutt,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Charizard,charizard,38,neutral,forward_smash,Headbutt,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Charizard,charizard,38,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Charizard,charizard,38,jump,forward_air,Forward air,false,1,3600,60,,,,,opponent_input:a+x:1:0:1
 Charizard,charizard,38,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Charizard,charizard,38,jump,up_tilt,Grounded up tilt,true,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Charizard,charizard,38,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:17, release:1"
+Charizard,charizard,38,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:17, wait:1"
 Charizard,charizard,38,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Charizard,charizard,38,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Charizard,charizard,38,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:21.4:24,,input:r:0:0:4
@@ -182,20 +182,20 @@ Charizard,charizard,38,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"s
 Charizard,charizard,38,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Charizard,charizard,38,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Charizard,charizard,38,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Charizard,charizard,38,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Charizard,charizard,38,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Charizard,charizard,38,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Charizard,charizard,38,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Charizard,charizard,38,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Charizard,charizard,38,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Charizard,charizard,38,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Chrom,chrom,27,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Chrom,chrom,27,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Chrom,chrom,27,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Chrom,chrom,27,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Chrom,chrom,27,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Chrom,chrom,27,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Chrom,chrom,27,jump,nair,Nair,false,5,3600,60,,,,,opponent_input:a+x:0:0:1
 Chrom,chrom,27,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Chrom,chrom,27,jump,up_air,Up air,true,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Chrom,chrom,27,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Chrom,chrom,27,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Chrom,chrom,27,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Chrom,chrom,27,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Chrom,chrom,27,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Chrom,chrom,27,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.2:24,,input:r:0:0:4
@@ -210,18 +210,18 @@ Chrom,chrom,27,attack,shield_up_air,Shield > Uair,true,0,3600,60,,,,,"shield_unt
 Chrom,chrom,27,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Chrom,chrom,27,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Chrom,chrom,27,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Chrom,chrom,27,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Chrom,chrom,27,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Chrom,chrom,27,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Chrom,chrom,27,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Chrom,chrom,27,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Cloud,cloud,62,neutral,nair,Nair,false,21,3600,60,,,,,opponent_input:a+x:0:0:1
 Cloud,cloud,62,neutral,down_tilt,Down tilt,true,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Cloud,cloud,62,neutral,forward_tilt,Forward tilt,false,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Cloud,cloud,62,neutral,up_tilt,Up tilt,false,26,3600,60,,,,,opponent_input:a:0:0.6:1
-Cloud,cloud,62,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:20, release:1"
+Cloud,cloud,62,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:20, wait:1"
 Cloud,cloud,62,jump,nair,Nair,true,1,3600,60,,,,,opponent_input:a+x:0:0:1
 Cloud,cloud,62,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Cloud,cloud,62,jump,up_tilt,Grounded up tilt,false,7,3600,60,,,,,opponent_input:a:0:0.6:1
-Cloud,cloud,62,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:11, release:1, end_facing"
+Cloud,cloud,62,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:11, wait:1, end_facing"
 Cloud,cloud,62,roll,grab,Grab,false,22,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Cloud,cloud,62,roll,down_tilt,Down tilt,false,19,3600,60,,,,,opponent_input:a:0:-0.6:1
 Cloud,cloud,62,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -236,19 +236,19 @@ Cloud,cloud,62,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Cloud,cloud,62,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Cloud,cloud,62,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Cloud,cloud,62,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Cloud,cloud,62,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Cloud,cloud,62,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Cloud,cloud,62,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Cloud,cloud,62,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Cloud,cloud,62,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Corrin,corrin,63,neutral,nair,Nair,false,18,3600,60,,,,,opponent_input:a+x:0:0:1
 Corrin,corrin,63,neutral,down_tilt,Down tilt,false,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Corrin,corrin,63,neutral,forward_tilt,Forward tilt,false,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Corrin,corrin,63,neutral,up_tilt,Up tilt,false,22,3600,60,,,,,opponent_input:a:0:0.6:1
-Corrin,corrin,63,neutral,forward_smash,Forward smash,true,0,3600,60,,,,,"opponent_input:a:1:0:34, release:1"
+Corrin,corrin,63,neutral,forward_smash,Forward smash,true,0,3600,60,,,,,"opponent_input:a:1:0:34, wait:1"
 Corrin,corrin,63,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Corrin,corrin,63,jump,forward_air,Forward air,false,1,3600,60,,,,,opponent_input:a+x:1:0:1
 Corrin,corrin,63,jump,up_air,Up air,false,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Corrin,corrin,63,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Corrin,corrin,63,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:25, release:1"
+Corrin,corrin,63,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:25, wait:1"
 Corrin,corrin,63,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Corrin,corrin,63,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Corrin,corrin,63,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.8:24,,input:r:0:0:4
@@ -263,17 +263,17 @@ Corrin,corrin,63,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_
 Corrin,corrin,63,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Corrin,corrin,63,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Corrin,corrin,63,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Corrin,corrin,63,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Corrin,corrin,63,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Corrin,corrin,63,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Corrin,corrin,63,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Corrin,corrin,63,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Daisy,daisy,14,neutral,nair,Nair,false,19,3600,60,,,,,opponent_input:a+x:0:0:1
 Daisy,daisy,14,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Daisy,daisy,14,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Daisy,daisy,14,neutral,forward_smash,Club f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Daisy,daisy,14,neutral,forward_smash,Club f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Daisy,daisy,14,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Daisy,daisy,14,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Daisy,daisy,14,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Daisy,daisy,14,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, release:1"
+Daisy,daisy,14,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, wait:1"
 Daisy,daisy,14,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Daisy,daisy,14,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Daisy,daisy,14,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -288,19 +288,19 @@ Daisy,daisy,14,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Daisy,daisy,14,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Daisy,daisy,14,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Daisy,daisy,14,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Daisy,daisy,14,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Daisy,daisy,14,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Daisy,daisy,14,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Daisy,daisy,14,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Daisy,daisy,14,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Dark Pit,dark_pit,31,neutral,nair,Nair,false,26,3600,60,,,,,opponent_input:a+x:0:0:1
 Dark Pit,dark_pit,31,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Dark Pit,dark_pit,31,neutral,forward_tilt,Forward tilt,true,22,3600,60,,,,,opponent_input:a:0.6:0:1
 Dark Pit,dark_pit,31,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
-Dark Pit,dark_pit,31,neutral,forward_smash,Bow f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, release:1"
+Dark Pit,dark_pit,31,neutral,forward_smash,Bow f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, wait:1"
 Dark Pit,dark_pit,31,jump,nair,Nair,true,7,3600,60,,,,,opponent_input:a+x:0:0:1
 Dark Pit,dark_pit,31,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Dark Pit,dark_pit,31,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Dark Pit,dark_pit,31,jump,up_tilt,Grounded up tilt,false,7,3600,60,,,,,opponent_input:a:0:0.6:1
-Dark Pit,dark_pit,31,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:14, release:1, end_facing"
+Dark Pit,dark_pit,31,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:14, wait:1, end_facing"
 Dark Pit,dark_pit,31,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Dark Pit,dark_pit,31,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Dark Pit,dark_pit,31,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13:24,,input:r:0:0:4
@@ -315,9 +315,9 @@ Dark Pit,dark_pit,31,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shi
 Dark Pit,dark_pit,31,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Dark Pit,dark_pit,31,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Dark Pit,dark_pit,31,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Dark Pit,dark_pit,31,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Dark Pit,dark_pit,31,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Dark Pit,dark_pit,31,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Dark Pit,dark_pit,31,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Dark Pit,dark_pit,31,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Dark Pit,dark_pit,31,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Dark Pit,dark_pit,31,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Dark Samus,dark_samus,4,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Dark Samus,dark_samus,4,neutral,down_tilt,Down tilt,true,27,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -325,14 +325,14 @@ Dark Samus,dark_samus,4,neutral,forward_tilt,Forward tilt,false,25,3600,60,,,,,o
 Dark Samus,dark_samus,4,neutral,zair,Short-hop zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Dark Samus,dark_samus,4,neutral,homing_missile,Homing missile,false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
 Dark Samus,dark_samus,4,neutral,super_missile,Super missile,false,0,3600,60,,,,,"face:opponent, side_special:1"
-Dark Samus,dark_samus,4,neutral,forward_smash,Cannon f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Dark Samus,dark_samus,4,neutral,forward_smash,Cannon f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Dark Samus,dark_samus,4,jump,nair,Nair,true,2,3600,60,,,,,opponent_input:a+x:0:0:1
 Dark Samus,dark_samus,4,jump,zair,Short-hop zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Dark Samus,dark_samus,4,jump,forward_air,Flame fair,false,5,3600,60,,,,,opponent_input:a+x:1:0:1
 Dark Samus,dark_samus,4,jump,up_air,Up air,false,6,3600,60,,,,,opponent_input:a+x:0:1:1
 Dark Samus,dark_samus,4,jump,homing_missile,Homing missile,false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
 Dark Samus,dark_samus,4,jump,super_missile,Super missile,false,0,3600,60,,,,,"face:opponent, side_special:1"
-Dark Samus,dark_samus,4,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing"
+Dark Samus,dark_samus,4,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing"
 Dark Samus,dark_samus,4,roll,grab,Grab,false,16,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Dark Samus,dark_samus,4,roll,zair,Move > zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Dark Samus,dark_samus,4,roll,homing_missile,Homing (stay back),false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
@@ -355,17 +355,17 @@ Dark Samus,dark_samus,4,drop,bomb,Immediate down-B,false,0,3600,60,,,,,"face:opp
 Dark Samus,dark_samus,4,drop,zair,Short-hop zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Dark Samus,dark_samus,4,drop,homing_missile,Homing missile,false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
 Dark Samus,dark_samus,4,drop,super_missile,Super missile,false,0,3600,60,,,,,"face:opponent, side_special:1"
-Dark Samus,dark_samus,4,drop,forward_air,Flame fair (stay back),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Dark Samus,dark_samus,4,drop,forward_air,Flame fair (stay back),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Diddy Kong,diddy_kong,39,neutral,nair,Nair,false,17,3600,60,,,,,opponent_input:a+x:0:0:1
 Diddy Kong,diddy_kong,39,neutral,down_tilt,Down tilt,true,29,3600,60,,,,,opponent_input:a:0:-0.6:1
 Diddy Kong,diddy_kong,39,neutral,forward_tilt,Forward tilt,false,21,3600,60,,,,,opponent_input:a:0.6:0:1
 Diddy Kong,diddy_kong,39,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Diddy Kong,diddy_kong,39,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Diddy Kong,diddy_kong,39,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Diddy Kong,diddy_kong,39,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Diddy Kong,diddy_kong,39,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Diddy Kong,diddy_kong,39,jump,up_air,Up air,true,6,3600,60,,,,,opponent_input:a+x:0:1:1
 Diddy Kong,diddy_kong,39,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Diddy Kong,diddy_kong,39,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:21, release:1, end_facing"
+Diddy Kong,diddy_kong,39,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:21, wait:1, end_facing"
 Diddy Kong,diddy_kong,39,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Diddy Kong,diddy_kong,39,roll,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Diddy Kong,diddy_kong,39,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.5:24,,input:r:0:0:4
@@ -380,15 +380,15 @@ Diddy Kong,diddy_kong,39,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,
 Diddy Kong,diddy_kong,39,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Diddy Kong,diddy_kong,39,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Diddy Kong,diddy_kong,39,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Diddy Kong,diddy_kong,39,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Diddy Kong,diddy_kong,39,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Diddy Kong,diddy_kong,39,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Diddy Kong,diddy_kong,39,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Diddy Kong,diddy_kong,39,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Diddy Kong,diddy_kong,39,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Diddy Kong,diddy_kong,39,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Donkey Kong,donkey_kong,1,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Donkey Kong,donkey_kong,1,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Donkey Kong,donkey_kong,1,neutral,forward_tilt,Forward tilt,true,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Donkey Kong,donkey_kong,1,jump,up_air,Up Air,true,3,3600,60,,,,,opponent_input:a+x:0:1:1
-Donkey Kong,donkey_kong,1,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:21, release:1"
+Donkey Kong,donkey_kong,1,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:21, wait:1"
 Donkey Kong,donkey_kong,1,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:19.5:24,,input:r:0:0:4
 Donkey Kong,donkey_kong,1,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:14:12,,opponent_input:a+x:0:0:1
 Donkey Kong,donkey_kong,1,roll,auto_roll,Down tilt,false,0,240,,True,,auto_roll:14:10,,opponent_input:a:0:-0.6:1
@@ -403,11 +403,11 @@ Dr. Mario,dr_mario,18,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:
 Dr. Mario,dr_mario,18,neutral,down_tilt,Down tilt,true,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Dr. Mario,dr_mario,18,neutral,forward_tilt,Forward tilt,false,28,3600,60,,,,,opponent_input:a:0.6:0:1
 Dr. Mario,dr_mario,18,neutral,up_tilt,Up tilt,false,26,3600,60,,,,,opponent_input:a:0:0.6:1
-Dr. Mario,dr_mario,18,neutral,forward_smash,Electric punch,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Dr. Mario,dr_mario,18,neutral,forward_smash,Electric punch,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Dr. Mario,dr_mario,18,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Dr. Mario,dr_mario,18,jump,up_air,Up air,true,6,3600,60,,,,,opponent_input:a+x:0:1:1
 Dr. Mario,dr_mario,18,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Dr. Mario,dr_mario,18,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+Dr. Mario,dr_mario,18,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 Dr. Mario,dr_mario,18,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Dr. Mario,dr_mario,18,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Dr. Mario,dr_mario,18,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -423,20 +423,20 @@ Dr. Mario,dr_mario,18,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"sh
 Dr. Mario,dr_mario,18,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Dr. Mario,dr_mario,18,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Dr. Mario,dr_mario,18,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Dr. Mario,dr_mario,18,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Dr. Mario,dr_mario,18,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Dr. Mario,dr_mario,18,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Dr. Mario,dr_mario,18,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Dr. Mario,dr_mario,18,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Dr. Mario,dr_mario,18,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Dr. Mario,dr_mario,18,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Duck Hunt,duck_hunt,59,neutral,nair,Nair,false,9,3600,60,,,,,opponent_input:a+x:0:0:1
 Duck Hunt,duck_hunt,59,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Duck Hunt,duck_hunt,59,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Duck Hunt,duck_hunt,59,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Duck Hunt,duck_hunt,59,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, release:1"
+Duck Hunt,duck_hunt,59,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, wait:1"
 Duck Hunt,duck_hunt,59,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Duck Hunt,duck_hunt,59,jump,forward_air,Forward air,false,2,3600,60,,,,,opponent_input:a+x:1:0:1
 Duck Hunt,duck_hunt,59,jump,up_air,Up air,false,5,3600,60,,,,,opponent_input:a+x:0:1:1
 Duck Hunt,duck_hunt,59,jump,up_tilt,Grounded up tilt,false,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Duck Hunt,duck_hunt,59,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:21, release:1"
+Duck Hunt,duck_hunt,59,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:21, wait:1"
 Duck Hunt,duck_hunt,59,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Duck Hunt,duck_hunt,59,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Duck Hunt,duck_hunt,59,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.5:24,,input:r:0:0:4
@@ -451,19 +451,19 @@ Duck Hunt,duck_hunt,59,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"s
 Duck Hunt,duck_hunt,59,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Duck Hunt,duck_hunt,59,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Duck Hunt,duck_hunt,59,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Duck Hunt,duck_hunt,59,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Duck Hunt,duck_hunt,59,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Duck Hunt,duck_hunt,59,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Duck Hunt,duck_hunt,59,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Duck Hunt,duck_hunt,59,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Duck Hunt,duck_hunt,59,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Falco,falco,20,neutral,nair,Nair,false,23,3600,60,,,,,opponent_input:a+x:0:0:1
 Falco,falco,20,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Falco,falco,20,neutral,forward_tilt,Forward tilt,false,27,3600,60,,,,,opponent_input:a:0.6:0:1
 Falco,falco,20,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
-Falco,falco,20,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:24, release:1"
+Falco,falco,20,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:24, wait:1"
 Falco,falco,20,jump,nair,Nair,false,3,3600,60,,,,,opponent_input:a+x:0:0:1
 Falco,falco,20,jump,forward_air,Forward air,false,4,3600,60,,,,,opponent_input:a+x:1:0:1
 Falco,falco,20,jump,up_air,Up air,true,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Falco,falco,20,jump,up_tilt,Grounded up tilt,false,7,3600,60,,,,,opponent_input:a:0:0.6:1
-Falco,falco,20,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:23, release:1"
+Falco,falco,20,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:23, wait:1"
 Falco,falco,20,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Falco,falco,20,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Falco,falco,20,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -478,15 +478,15 @@ Falco,falco,20,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Falco,falco,20,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Falco,falco,20,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Falco,falco,20,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Falco,falco,20,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Falco,falco,20,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Falco,falco,20,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Falco,falco,20,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Falco,falco,20,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Falco,falco,20,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Falco,falco,20,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Fox,fox,7,neutral,nair,Nair,false,17,3600,60,,,,,opponent_input:a+x:0:0:1
 Fox,fox,7,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Fox,fox,7,neutral,forward_tilt,Forward tilt,true,27,3600,60,,,,,opponent_input:a:0.6:0:1
 Fox,fox,7,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
-Fox,fox,7,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, release:1"
+Fox,fox,7,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, wait:1"
 Fox,fox,7,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11:24,,input:r:0:0:4
 Fox,fox,7,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:12:12,,opponent_input:a+x:0:0:1
 Fox,fox,7,roll,auto_roll,Forward tilt,false,0,240,,True,,auto_roll:12:12,,opponent_input:a:0.6:0:1
@@ -500,10 +500,10 @@ Fox,fox,7,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_til
 Ganondorf,ganondorf,24,neutral,nair,Nair,false,9,3600,60,,,,,opponent_input:a+x:0:0:1
 Ganondorf,ganondorf,24,neutral,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ganondorf,ganondorf,24,neutral,forward_tilt,Forward tilt,true,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Ganondorf,ganondorf,24,neutral,forward_smash,DORIYAH,false,0,3600,60,,,,,"opponent_input:a:1:0:18, release:1"
+Ganondorf,ganondorf,24,neutral,forward_smash,DORIYAH,false,0,3600,60,,,,,"opponent_input:a:1:0:18, wait:1"
 Ganondorf,ganondorf,24,jump,nair,Nair,true,2,3600,60,,,,,opponent_input:a+x:0:0:1
 Ganondorf,ganondorf,24,jump,up_air,Up air,false,2,3600,60,,,,,opponent_input:a+x:0:1:1
-Ganondorf,ganondorf,24,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:19, release:1"
+Ganondorf,ganondorf,24,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:19, wait:1"
 Ganondorf,ganondorf,24,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ganondorf,ganondorf,24,roll,down_tilt,Down tilt,false,20,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ganondorf,ganondorf,24,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14:24,,input:r:0:0:4
@@ -518,18 +518,18 @@ Ganondorf,ganondorf,24,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"s
 Ganondorf,ganondorf,24,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ganondorf,ganondorf,24,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Ganondorf,ganondorf,24,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Ganondorf,ganondorf,24,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ganondorf,ganondorf,24,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Ganondorf,ganondorf,24,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Ganondorf,ganondorf,24,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ganondorf,ganondorf,24,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Ganondorf,ganondorf,24,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Ganondorf,ganondorf,24,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Greninja,greninja,53,neutral,nair,Nair,false,15,3600,60,,,,,opponent_input:a+x:0:0:1
 Greninja,greninja,53,neutral,down_tilt,Down tilt,true,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Greninja,greninja,53,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Greninja,greninja,53,neutral,forward_smash,Water blade,false,0,3600,60,,,,,"opponent_input:a:1:0:27, release:1"
+Greninja,greninja,53,neutral,forward_smash,Water blade,false,0,3600,60,,,,,"opponent_input:a:1:0:27, wait:1"
 Greninja,greninja,53,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Greninja,greninja,53,jump,up_air,Up air,true,4,3600,60,,,,,opponent_input:a+x:0:1:1
 Greninja,greninja,53,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Greninja,greninja,53,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:23, release:1"
+Greninja,greninja,53,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:23, wait:1"
 Greninja,greninja,53,roll,grab,Grab,false,21,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Greninja,greninja,53,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Greninja,greninja,53,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:18.5:24,,input:r:0:0:4
@@ -544,8 +544,8 @@ Greninja,greninja,53,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shi
 Greninja,greninja,53,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Greninja,greninja,53,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Greninja,greninja,53,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Greninja,greninja,53,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Greninja,greninja,53,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Greninja,greninja,53,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Greninja,greninja,53,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Greninja,greninja,53,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Hero,hero,83,neutral,nair,Nair,false,23,3600,60,,,,,opponent_input:a+x:0:0:1
 Hero,hero,83,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -569,17 +569,17 @@ Hero,hero,83,attack,shield_up_air,Shield > Uair,true,0,3600,60,,,,,"shield_until
 Hero,hero,83,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Hero,hero,83,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Hero,hero,83,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Hero,hero,83,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Hero,hero,83,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Hero,hero,83,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Hero,hero,83,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Hero,hero,83,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Ice Climbers (Nana),ice_climbers_nana,76,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Ice Climbers (Nana),ice_climbers_nana,76,neutral,down_tilt,Down tilt,true,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ice Climbers (Nana),ice_climbers_nana,76,neutral,forward_tilt,Forward tilt,false,24,3600,60,,,,,opponent_input:a:0.6:0:1
-Ice Climbers (Nana),ice_climbers_nana,76,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Ice Climbers (Nana),ice_climbers_nana,76,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Ice Climbers (Nana),ice_climbers_nana,76,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ice Climbers (Nana),ice_climbers_nana,76,jump,up_air,Up air,false,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Ice Climbers (Nana),ice_climbers_nana,76,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Ice Climbers (Nana),ice_climbers_nana,76,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+Ice Climbers (Nana),ice_climbers_nana,76,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 Ice Climbers (Nana),ice_climbers_nana,76,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ice Climbers (Nana),ice_climbers_nana,76,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ice Climbers (Nana),ice_climbers_nana,76,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:10:24,,input:r:0:0:4
@@ -594,17 +594,17 @@ Ice Climbers (Nana),ice_climbers_nana,76,attack,shield_up_air,Shield > Uair,fals
 Ice Climbers (Nana),ice_climbers_nana,76,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ice Climbers (Nana),ice_climbers_nana,76,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Ice Climbers (Nana),ice_climbers_nana,76,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Ice Climbers (Nana),ice_climbers_nana,76,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ice Climbers (Nana),ice_climbers_nana,76,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Ice Climbers (Nana),ice_climbers_nana,76,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ice Climbers (Nana),ice_climbers_nana,76,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Ice Climbers (Nana),ice_climbers_nana,76,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Ice Climbers (Popo),ice_climbers,75,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Ice Climbers (Popo),ice_climbers,75,neutral,down_tilt,Down tilt,true,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ice Climbers (Popo),ice_climbers,75,neutral,forward_tilt,Forward tilt,false,24,3600,60,,,,,opponent_input:a:0.6:0:1
-Ice Climbers (Popo),ice_climbers,75,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Ice Climbers (Popo),ice_climbers,75,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Ice Climbers (Popo),ice_climbers,75,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ice Climbers (Popo),ice_climbers,75,jump,up_air,Up air,false,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Ice Climbers (Popo),ice_climbers,75,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Ice Climbers (Popo),ice_climbers,75,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+Ice Climbers (Popo),ice_climbers,75,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 Ice Climbers (Popo),ice_climbers,75,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ice Climbers (Popo),ice_climbers,75,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ice Climbers (Popo),ice_climbers,75,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:10:24,,input:r:0:0:4
@@ -619,17 +619,17 @@ Ice Climbers (Popo),ice_climbers,75,attack,shield_up_air,Shield > Uair,false,0,3
 Ice Climbers (Popo),ice_climbers,75,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ice Climbers (Popo),ice_climbers,75,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Ice Climbers (Popo),ice_climbers,75,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Ice Climbers (Popo),ice_climbers,75,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ice Climbers (Popo),ice_climbers,75,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Ice Climbers (Popo),ice_climbers,75,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ice Climbers (Popo),ice_climbers,75,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Ice Climbers (Popo),ice_climbers,75,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Ike,ike,35,neutral,nair,Nair,false,12,3600,60,,,,,opponent_input:a+x:0:0:1
 Ike,ike,35,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ike,ike,35,neutral,forward_tilt,Forward tilt,false,20,3600,60,,,,,opponent_input:a:0.6:0:1
-Ike,ike,35,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, release:1"
+Ike,ike,35,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, wait:1"
 Ike,ike,35,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ike,ike,35,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Ike,ike,35,jump,up_tilt,Grounded up tilt,true,0,3600,60,,,,,opponent_input:a:0:0.6:1
-Ike,ike,35,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:4, release:1"
+Ike,ike,35,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:4, wait:1"
 Ike,ike,35,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ike,ike,35,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ike,ike,35,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.5:24,,input:r:0:0:4
@@ -644,19 +644,19 @@ Ike,ike,35,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_
 Ike,ike,35,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ike,ike,35,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Ike,ike,35,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Ike,ike,35,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ike,ike,35,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Ike,ike,35,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ike,ike,35,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Ike,ike,35,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Incineroar,incineroar,71,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Incineroar,incineroar,71,neutral,down_tilt,Down tilt,true,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Incineroar,incineroar,71,neutral,forward_tilt,Forward tilt,false,21,3600,60,,,,,opponent_input:a:0.6:0:1
 Incineroar,incineroar,71,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Incineroar,incineroar,71,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, release:1"
+Incineroar,incineroar,71,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, wait:1"
 Incineroar,incineroar,71,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Incineroar,incineroar,71,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Incineroar,incineroar,71,jump,up_air,Up air,false,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Incineroar,incineroar,71,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Incineroar,incineroar,71,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:13, release:1"
+Incineroar,incineroar,71,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:13, wait:1"
 Incineroar,incineroar,71,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Incineroar,incineroar,71,roll,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Incineroar,incineroar,71,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:16:24,,input:r:0:0:4
@@ -671,19 +671,19 @@ Incineroar,incineroar,71,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,
 Incineroar,incineroar,71,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Incineroar,incineroar,71,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Incineroar,incineroar,71,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Incineroar,incineroar,71,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Incineroar,incineroar,71,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Incineroar,incineroar,71,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Incineroar,incineroar,71,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Incineroar,incineroar,71,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Inkling,inkling,65,neutral,nair,Nair,false,23,3600,60,,,,,opponent_input:a+x:0:0:1
 Inkling,inkling,65,neutral,down_tilt,Down tilt,true,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Inkling,inkling,65,neutral,forward_tilt,Forward tilt,false,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Inkling,inkling,65,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent_input:a:0:0.6:1
-Inkling,inkling,65,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, release:1"
+Inkling,inkling,65,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, wait:1"
 Inkling,inkling,65,jump,nair,Nair,true,4,3600,60,,,,,opponent_input:a+x:0:0:1
 Inkling,inkling,65,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Inkling,inkling,65,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Inkling,inkling,65,jump,up_tilt,Grounded up tilt,false,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Inkling,inkling,65,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:20, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Inkling,inkling,65,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:20, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Inkling,inkling,65,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Inkling,inkling,65,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Inkling,inkling,65,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -698,18 +698,18 @@ Inkling,inkling,65,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shiel
 Inkling,inkling,65,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Inkling,inkling,65,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Inkling,inkling,65,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Inkling,inkling,65,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Inkling,inkling,65,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Inkling,inkling,65,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Inkling,inkling,65,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Inkling,inkling,65,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Isabelle,isabelle,70,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Isabelle,isabelle,70,neutral,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Isabelle,isabelle,70,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
-Isabelle,isabelle,70,neutral,party_popper,Party popper,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Isabelle,isabelle,70,neutral,party_popper,Party popper,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Isabelle,isabelle,70,neutral,slingshot,Slingshot,false,14,3600,60,,,,,opponent_input:a+x:1:0:1
 Isabelle,isabelle,70,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Isabelle,isabelle,70,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Isabelle,isabelle,70,jump,forward_air,Slingshot,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
-Isabelle,isabelle,70,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:23, release:1, end_facing"
+Isabelle,isabelle,70,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:23, wait:1, end_facing"
 Isabelle,isabelle,70,roll,grab,Net grab,false,17,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Isabelle,isabelle,70,roll,slingshot,Slingshot,false,12,3600,60,,,,,opponent_input:a+x:1:0:1
 Isabelle,isabelle,70,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:19:24,,input:r:0:0:4
@@ -724,17 +724,17 @@ Isabelle,isabelle,70,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shi
 Isabelle,isabelle,70,attack,slingshot,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Isabelle,isabelle,70,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Isabelle,isabelle,70,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Isabelle,isabelle,70,drop,short_hop_dair,Turnip spike (risky),false,0,3600,60,,,,,short_hop_dair:1
-Isabelle,isabelle,70,drop,slingshot,Slingshot,false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Isabelle,isabelle,70,drop,short_hop_dair,Turnip spike (risky),false,0,3600,60,,,,,short_hop_down_air:1
+Isabelle,isabelle,70,drop,slingshot,Slingshot,false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Ivysaur,ivysaur,37,neutral,nair,Nair,false,14,3600,60,,,,,opponent_input:a+x:0:0:1
 Ivysaur,ivysaur,37,neutral,down_tilt,Down tilt,true,29,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ivysaur,ivysaur,37,neutral,forward_tilt,Forward tilt,false,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Ivysaur,ivysaur,37,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent_input:a:0:0.6:1
-Ivysaur,ivysaur,37,neutral,forward_smash,Vine headbutt,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Ivysaur,ivysaur,37,neutral,forward_smash,Vine headbutt,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Ivysaur,ivysaur,37,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ivysaur,ivysaur,37,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Ivysaur,ivysaur,37,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Ivysaur,ivysaur,37,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, release:1"
+Ivysaur,ivysaur,37,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, wait:1"
 Ivysaur,ivysaur,37,roll,grab,Grab,false,18,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ivysaur,ivysaur,37,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ivysaur,ivysaur,37,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:23:24,,input:r:0:0:4
@@ -749,19 +749,19 @@ Ivysaur,ivysaur,37,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shiel
 Ivysaur,ivysaur,37,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ivysaur,ivysaur,37,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Ivysaur,ivysaur,37,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Ivysaur,ivysaur,37,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ivysaur,ivysaur,37,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Ivysaur,ivysaur,37,drop,short_hop_dair,Down burst (near),false,0,3600,60,,,,,short_hop_dair:1
+Ivysaur,ivysaur,37,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ivysaur,ivysaur,37,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Ivysaur,ivysaur,37,drop,short_hop_dair,Down burst (near),false,0,3600,60,,,,,short_hop_down_air:1
 Ivysaur,ivysaur,37,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Jigglypuff,jigglypuff,12,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Jigglypuff,jigglypuff,12,neutral,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Jigglypuff,jigglypuff,12,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
-Jigglypuff,jigglypuff,12,neutral,forward_smash,Lunge f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, release:1"
+Jigglypuff,jigglypuff,12,neutral,forward_smash,Lunge f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, wait:1"
 Jigglypuff,jigglypuff,12,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Jigglypuff,jigglypuff,12,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Jigglypuff,jigglypuff,12,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Jigglypuff,jigglypuff,12,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Jigglypuff,jigglypuff,12,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:20, release:1"
+Jigglypuff,jigglypuff,12,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:20, wait:1"
 Jigglypuff,jigglypuff,12,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Jigglypuff,jigglypuff,12,roll,down_tilt,Down tilt,false,20,3600,60,,,,,opponent_input:a:0:-0.6:1
 Jigglypuff,jigglypuff,12,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -776,20 +776,20 @@ Jigglypuff,jigglypuff,12,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,
 Jigglypuff,jigglypuff,12,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Jigglypuff,jigglypuff,12,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Jigglypuff,jigglypuff,12,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Jigglypuff,jigglypuff,12,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Jigglypuff,jigglypuff,12,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Jigglypuff,jigglypuff,12,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Jigglypuff,jigglypuff,12,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Jigglypuff,jigglypuff,12,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Jigglypuff,jigglypuff,12,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Jigglypuff,jigglypuff,12,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Joker,joker,82,neutral,nair,Nair,false,19,3600,60,,,,,opponent_input:a+x:0:0:1
 Joker,joker,82,neutral,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Joker,joker,82,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Joker,joker,82,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Joker,joker,82,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, release:1"
+Joker,joker,82,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, wait:1"
 Joker,joker,82,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Joker,joker,82,jump,forward_air,Forward air,false,4,3600,60,,,,,opponent_input:a+x:1:0:1
 Joker,joker,82,jump,up_air,Up air,true,6,3600,60,,,,,opponent_input:a+x:0:1:1
 Joker,joker,82,jump,up_tilt,Grounded up tilt,false,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Joker,joker,82,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:24, release:1, else_facing, opponent_input:a:0:-1:20, release:1, end_facing"
+Joker,joker,82,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:24, wait:1, else_facing, opponent_input:a:0:-1:20, wait:1, end_facing"
 Joker,joker,82,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Joker,joker,82,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Joker,joker,82,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.3:24,,input:r:0:0:4
@@ -804,8 +804,8 @@ Joker,joker,82,attack,shield_up_air,Shield > Uair,true,0,3600,60,,,,,"shield_unt
 Joker,joker,82,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Joker,joker,82,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Joker,joker,82,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Joker,joker,82,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Joker,joker,82,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Joker,joker,82,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Joker,joker,82,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Joker,joker,82,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Kazuya,kazuya,92,neutral,nair,Nair,false,23,3600,60,,,,,opponent_input:a+x:0:0:1
 Kazuya,kazuya,92,neutral,down_tilt,Down tilt,false,17,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -829,15 +829,15 @@ Kazuya,kazuya,92,attack,shield_up_air,Shield > Uair,true,0,3600,60,,,,,"shield_u
 Kazuya,kazuya,92,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Kazuya,kazuya,92,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Kazuya,kazuya,92,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Kazuya,kazuya,92,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Kazuya,kazuya,92,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Kazuya,kazuya,92,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Kazuya,kazuya,92,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Kazuya,kazuya,92,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
-Ken,ken,61,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Ken,ken,61,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Ken,ken,61,neutral,down_tilt,Down Tilt,true,31,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ken,ken,61,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ken,ken,61,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Ken,ken,61,jump,up_air,Up air,true,4,3600,60,,,,,opponent_input:a+x:0:1:1
-Ken,ken,61,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:28, release:1"
+Ken,ken,61,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:28, wait:1"
 Ken,ken,61,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ken,ken,61,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.6:24,,input:r:0:0:4
 Ken,ken,61,roll,auto_shield_backup,Up air,false,0,240,,True,,auto_shield_backup:10:12,,opponent_input:a+x:0:1:1
@@ -850,9 +850,9 @@ Ken,ken,61,attack,shield_grab,Shield > range-checked grab,false,0,3600,60,,,,,"s
 Ken,ken,61,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 Ken,ken,61,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ken,ken,61,drop,shield,Shield,true,0,3600,60,,,,,shield:255
-Ken,ken,61,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ken,ken,61,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Ken,ken,61,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Ken,ken,61,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ken,ken,61,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Ken,ken,61,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 King Dedede,king_dedede,42,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 King Dedede,king_dedede,42,neutral,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 King Dedede,king_dedede,42,neutral,forward_tilt,Forward tilt,true,17,3600,60,,,,,opponent_input:a:0.6:0:1
@@ -860,7 +860,7 @@ King Dedede,king_dedede,42,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent
 King Dedede,king_dedede,42,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 King Dedede,king_dedede,42,jump,up_air,Up air,false,1,3600,60,,,,,opponent_input:a+x:0:1:1
 King Dedede,king_dedede,42,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-King Dedede,king_dedede,42,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:16, release:1"
+King Dedede,king_dedede,42,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:16, wait:1"
 King Dedede,king_dedede,42,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 King Dedede,king_dedede,42,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 King Dedede,king_dedede,42,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:17:24,,input:r:0:0:4
@@ -875,18 +875,18 @@ King Dedede,king_dedede,42,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,
 King Dedede,king_dedede,42,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 King Dedede,king_dedede,42,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 King Dedede,king_dedede,42,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-King Dedede,king_dedede,42,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-King Dedede,king_dedede,42,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-King Dedede,king_dedede,42,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+King Dedede,king_dedede,42,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+King Dedede,king_dedede,42,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+King Dedede,king_dedede,42,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 King Dedede,king_dedede,42,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 King K. Rool,krool,69,neutral,nair,Nair,false,12,3600,60,,,,,opponent_input:a+x:0:0:1
 King K. Rool,krool,69,neutral,down_tilt,CAN,false,20,3600,60,,,,,opponent_input:a:0:-0.6:1
 King K. Rool,krool,69,neutral,forward_tilt,Forward tilt,true,21,3600,60,,,,,opponent_input:a:0.6:0:1
-King K. Rool,krool,69,neutral,belly_flop,Belly flop,false,0,3600,60,,,,,"opponent_input:a:0:-1:11, release:1"
+King K. Rool,krool,69,neutral,belly_flop,Belly flop,false,0,3600,60,,,,,"opponent_input:a:0:-1:11, wait:1"
 King K. Rool,krool,69,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 King K. Rool,krool,69,jump,up_air,DASH,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 King K. Rool,krool,69,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
-King K. Rool,krool,69,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:9, release:1"
+King K. Rool,krool,69,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:9, wait:1"
 King K. Rool,krool,69,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 King K. Rool,krool,69,roll,menu_added_3,CANON,false,0,3600,60,,,,,"face:away_from_opponent, facing_input:b:0:0:60"
 King K. Rool,krool,69,roll,menu_added_4,GRAB2,false,0,3600,60,,,,,"walk:away_from_opponent:12:0.8, wait:1, range:fighter_range, facing_input:r:0:0:4"
@@ -901,58 +901,58 @@ King K. Rool,krool,69,attack,shield_grab,Shield > range-checked grab,false,0,360
 King K. Rool,krool,69,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 King K. Rool,krool,69,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 King K. Rool,krool,69,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-King K. Rool,krool,69,drop,short_hop_dair,Spike (risky),false,0,3600,60,,,,,short_hop_dair:1
+King K. Rool,krool,69,drop,short_hop_dair,Spike (risky),false,0,3600,60,,,,,short_hop_down_air:1
 King K. Rool,krool,69,drop,belly_flop,Belly flop (risky),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 King K. Rool,krool,69,drop,menu_added_6,BAIR,false,0,3600,60,,,,,"face:away_from_opponent, wait:1, facing_input:x:0:0:1, facing_input:a:-1:0:2, wait:6, drift:away_from_opponent:1:8, wait:4, facing_input:none:0:-1:4"
 King K. Rool,krool,69,y,menu_custom,Down air,false,0,3600,60,,,,,"facing_input:x:0:0:1, facing_input:a:0:-0.6:4, wait:13, facing_input:none:0:-1:4"
 King K. Rool,krool,69,y,menu_added_2,Back air,false,0,3600,60,,,,,"face:away_from_opponent, wait:1, facing_input:x:0:0:1, facing_input:a:-1:0:2, wait:6, drift:away_from_opponent:1:8, wait:4, facing_input:none:0:-1:4"
-Kirby,kirby,6,neutral,nair,Nair,true,0,3600,60,,,,,"facing_input:x:0:0:1, drift:opponent:0.6:5, controller_input:a:0:0:0:0:4:screen:screen, wait:21, facing_input:none:0:-1:4"
+Kirby,kirby,6,neutral,nair,Nair,true,0,3600,60,,,,,"facing_input:x:0:0:1, wait:9, controller_input:a:0:0:0:0:1:screen:screen"
 Kirby,kirby,6,neutral,down_tilt,Rapid Jab,false,1,3600,60,,,,,"walk_to_opponent:0.8:1:10, facing_input:a:0:0:50"
 Kirby,kirby,6,neutral,down_smash,Down smash,false,15,3600,60,,,,,"wait:1, face:opponent, facing_input:a:-0.02:-1:1"
 Kirby,kirby,6,neutral,stone,Down-B / Stone,false,15,3600,60,,,,,"face:opponent, facing_input:b:0:-1:1"
 Kirby,kirby,6,neutral,inhale,Inhale,false,8,3600,60,,,,,"face:opponent, facing_input:b:0:0:1"
 Kirby,kirby,6,neutral,bair,Bair,false,0,3600,60,,,,,"wait:1, face:away_from_opponent, wait:2, facing_input:a+x:-1:0:4"
 Kirby,kirby,6,neutral,crossup_grab,Cross-up grab,false,0,3600,60,,,,,"face:opponent, wait:1, facing_input:zr:1:0:4, wait:20, check:enemy_in_front:0, wait:1, facing_input:r:0:0:4"
-Kirby,kirby,6,neutral,nair_wait,NAIR LATE,false,0,3600,60,,,,,"Short Hop, wait:5, Neutral Air, Drift:Opponent:25%:20"
-Kirby,kirby,6,neutral,nair_now,Immediate Nair,false,0,3600,60,,,,,"Short Hop, Nair, Drift:Opponent:25%:20"
-Kirby,kirby,6,neutral,nair_now_max_drift,Immediate Nair Max Drift,false,0,3600,60,,,,,"Short Hop, Nair, Drift:Opponent:100%:20"
+Kirby,kirby,6,neutral,nair_wait,NAIR LATE,false,0,3600,60,,,,,"short_hop, wait:5, neutral_air, drift:opponent:25%:20"
+Kirby,kirby,6,neutral,nair_now,Immediate Nair,false,0,3600,60,,,,,"short_hop, neutral_air, drift:opponent:25%:20"
+Kirby,kirby,6,neutral,nair_now_max_drift,Immediate Nair Max Drift,false,0,3600,60,,,,,"short_hop, neutral_air, drift:opponent:100%:20"
 Kirby,kirby,6,neutral,dash_attack,Dash Attack,false,0,3600,60,,,,,"face:opponent, dash_attack"
-Kirby,kirby,6,neutral,test_walk_ledge_grab,[TEST] Face ledge > walk 5 > grab,false,0,3600,60,,,,,"Face Ledge, Walk:Ledge:5 units:45%, Grab No Range Check"
-Kirby,kirby,6,neutral,test_run_foe_grab,[TEST] Face foe > run 10 > grab,false,0,3600,60,,,,,"Face Opponent, Run:Opponent:10 units, Grab Range Verified"
-Kirby,kirby,6,neutral,test_full_hop_bair,[TEST] Full-hop Bair + drift,false,0,3600,60,,,,,"full_hop:4, Bair, Drift:Opponent:50%:12"
-Kirby,kirby,6,neutral,test_short_hop_nair,[TEST] Short-hop Nair + delay/drift,false,0,3600,60,,,,,"Short Hop, Wait 3 frames, Nair, Drift:Opponent:25%:8"
-Kirby,kirby,6,neutral,test_turnaround_bair,[TEST] Turnaround short-hop Bair,false,0,3600,60,,,,,"Short Hop, Turn Around Bair"
-Kirby,kirby,6,neutral,test_grab_range,[TEST] Grab (verify profile range),false,0,3600,60,,,,,Grab Range Verified
-Kirby,kirby,6,neutral,test_grab_ignore_range,[TEST] Grab (ignore range),false,0,3600,60,,,,,Grab No Range Check
-Kirby,kirby,6,neutral,test_grab_20_range,[TEST] Grab (verify 20 units),false,0,3600,60,,,,,Grab:20 units
-Kirby,kirby,6,neutral,test_down_smash,[TEST] Grounded down smash,false,0,3600,60,,,,,Down Smash
-Kirby,kirby,6,neutral,test_down_special,[TEST] Grounded down special,false,0,3600,60,,,,,Down Special
-Kirby,kirby,6,jump,nair,Nair,true,0,3600,60,,,,,"facing_input:x+zl:0:0:1, facing_input:a:0:0:1, drift:opponent:1:4"
+Kirby,kirby,6,neutral,test_walk_ledge_grab,[TEST] Face ledge > walk 5 > grab,false,0,3600,60,,,,,"face:ledge, walk:ledge:5:45%, grab:ignore"
+Kirby,kirby,6,neutral,test_run_foe_grab,[TEST] Face foe > run 10 > grab,false,0,3600,60,,,,,"face:opponent, run:opponent:10, grab:fighter_range"
+Kirby,kirby,6,neutral,test_full_hop_bair,[TEST] Full-hop Bair + drift,false,0,3600,60,,,,,"full_hop:4, back_air, drift:opponent:50%:12"
+Kirby,kirby,6,neutral,test_short_hop_nair,[TEST] Short-hop Nair + delay/drift,false,0,3600,60,,,,,"short_hop, wait:3, neutral_air, drift:opponent:25%:8"
+Kirby,kirby,6,neutral,test_turnaround_bair,[TEST] Turnaround short-hop Bair,false,0,3600,60,,,,,"short_hop, turnaround_back_air"
+Kirby,kirby,6,neutral,test_grab_range,[TEST] Grab (verify profile range),false,0,3600,60,,,,,grab:fighter_range
+Kirby,kirby,6,neutral,test_grab_ignore_range,[TEST] Grab (ignore range),false,0,3600,60,,,,,grab:ignore
+Kirby,kirby,6,neutral,test_grab_20_range,[TEST] Grab (verify 20 units),false,0,3600,60,,,,,grab:20
+Kirby,kirby,6,neutral,test_down_smash,[TEST] Grounded down smash,false,0,3600,60,,,,,down_smash
+Kirby,kirby,6,neutral,test_down_special,[TEST] Grounded down special,false,0,3600,60,,,,,down_special
+Kirby,kirby,6,jump,nair,Nair,true,0,3600,60,,,,,"facing_input:x+zl:0:0:1, facing_input:a:0:0:1"
 Kirby,kirby,6,jump,bair,Inhale,false,0,3600,60,,,,,opponent_input:b:0.36:0:4
 Kirby,kirby,6,jump,nair_max_drift,BAIR,false,0,3600,60,,,,,"facing_input:x:0:0:1, facing_input:a:-1:0:2, drift:opponent:1:5"
-Kirby,kirby,6,jump,nair_half_drift,HALF NAIR,false,0,3600,60,,,,,"Short Hop, Nair, Drift:Opponent:50%:10"
+Kirby,kirby,6,jump,nair_half_drift,HALF NAIR,false,0,3600,60,,,,,"short_hop, neutral_air, drift:opponent:50%:10"
 Kirby,kirby,6,roll,down_smash,Down smash,true,0,3600,60,,,,,"walk:away_from_opponent:5:0.9, facing_input:a:0:-1:10"
 Kirby,kirby,6,roll,grab,Grab,false,10,3600,60,,,,,"walk:away_from_opponent:12:0.8, range:fighter_range, wait:1, input:r:0:0:4"
 Kirby,kirby,6,roll,dash_attack,Dash Attack,false,20,3600,60,,,,,"face:opponent, wait:1, facing_input:none:1:0:4, facing_input:a:0.79:0:1"
 Kirby,kirby,6,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.5:24,,input:r:0:0:4
 Kirby,kirby,6,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:12.5:24,,opponent_input:a+x:0:0:1
-Kirby,kirby,6,roll,auto_roll,Down tilt,false,0,240,,True,,auto_roll:12:10,,opponent_input:a:0:-0.6:1
-Kirby,kirby,6,roll,auto_spot_dodge,Down tilt,false,0,240,,True,,auto_spot_dodge:12:10,,opponent_input:a:0:-0.6:1
-Kirby,kirby,6,roll,auto_air_dodge,Up air,false,0,240,,False,,auto_air_dodge:12:24,,opponent_input:a+x:0:1:1
+Kirby,kirby,6,roll,auto_roll,Down smash,false,0,240,,True,,auto_roll:12:10,,"input:none:0:0:1, input:a:0:-1:1"
+Kirby,kirby,6,roll,auto_spot_dodge,Down smash,false,0,240,,True,,auto_spot_dodge:12:10,,"input:none:0:0:1, input:a:0:-1:1"
+Kirby,kirby,6,roll,auto_air_dodge,Up smash,false,0,240,,True,,auto_air_dodge:12.5:10,,"input:none:0:0:1, input:a:0:1:1"
 Kirby,kirby,6,roll,auto_grab_dodged,Down tilt,false,0,240,,True,,auto_grab_dodged:12:10,,opponent_input:a:0:-0.6:1
-Kirby,kirby,6,attack,shield_grab,Grab / rear nair,true,0,3600,60,,,,,"shield_until_block:90, grab"
+Kirby,kirby,6,attack,shield_grab,Grab / rear nair,true,0,3600,60,,,,,"shield_until_block:90, if_facing_opponent, grab, else_facing, opponent_input:a+x:0:0:1, end_facing"
 Kirby,kirby,6,attack,shield_rear,Grab / rear shield,false,0,3600,60,,,,,"shield_until_block:70, controller_input:a:0:0.7:0:0:30:screen:screen"
 Kirby,kirby,6,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Kirby,kirby,6,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Kirby,kirby,6,drop,short_hop_dair,Short-hop dair,false,0,3600,60,,,,,short_hop_dair:1
-Kirby,kirby,6,drop,jump_up_b,jump UP B,false,0,3600,60,,,,,"Short Hop, wait:2, up_special"
+Kirby,kirby,6,drop,short_hop_dair,Short-hop dair,false,0,3600,60,,,,,short_hop_down_air:1
+Kirby,kirby,6,drop,jump_up_b,jump UP B,false,0,3600,60,,,,,"short_hop, wait:2, up_special"
 Kirby,kirby,6,drop,up_b,UP B,false,0,3600,60,,,,,up_special
 Kirby,kirby,6,y,menu_custom,Drill,false,0,3600,60,,,,,"facing_input:a+x:0:-1:4, drift:opponent:1:4, drift:away_from_opponent:1:6, wait:13, facing_input:none:0:-1:1"
 Link,link,2,neutral,nair,Nair,true,12,3600,60,,,,,opponent_input:a+x:0:0:1
 Link,link,2,neutral,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Link,link,2,neutral,forward_tilt,Forward tilt,false,17,3600,60,,,,,opponent_input:a:0.6:0:1
 Link,link,2,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
-Link,link,2,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:23, release:1, else_facing, opponent_input:a:0:-1:11, release:1, end_facing"
+Link,link,2,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:23, wait:1, else_facing, opponent_input:a:0:-1:11, wait:1, end_facing"
 Link,link,2,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11:24,,input:r:0:0:4
 Link,link,2,roll,auto_shield_backup,Up-B,false,0,240,,True,,auto_shield_backup:18:12,,input:b:0:1:4
 Link,link,2,roll,auto_roll,Down tilt,false,0,240,,True,,auto_roll:14:10,,opponent_input:a:0:-0.6:1
@@ -967,13 +967,13 @@ Link,link,2,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_t
 Little Mac,littlemac,52,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
 Little Mac,littlemac,52,neutral,down_tilt,Down tilt,true,30,3600,60,,,,,opponent_input:a:0:-0.6:1
 Little Mac,littlemac,52,neutral,forward_tilt,Forward tilt,false,29,3600,60,,,,,opponent_input:a:0.6:0:1
-Little Mac,littlemac,52,neutral,forward_smash,Armored f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
-Little Mac,littlemac,52,neutral,low_forward_smash,Low f-smash (precise),false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Little Mac,littlemac,52,neutral,forward_smash,Armored f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
+Little Mac,littlemac,52,neutral,low_forward_smash,Low f-smash (precise),false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Little Mac,littlemac,52,neutral,nair,Tiny nair (joke),false,29,3600,60,,,,,opponent_input:a+x:0:0:1
 Little Mac,littlemac,52,jump,up_tilt,Grounded up tilt,true,7,3600,60,,,,,opponent_input:a:0:0.6:1
 Little Mac,littlemac,52,jump,up_air,Tiny up-air (joke),false,5,3600,60,,,,,opponent_input:a+x:0:1:1
 Little Mac,littlemac,52,jump,nair,Tiny nair (joke),false,9,3600,60,,,,,opponent_input:a+x:0:0:1
-Little Mac,littlemac,52,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+Little Mac,littlemac,52,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 Little Mac,littlemac,52,roll,grab,Grab,false,22,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Little Mac,littlemac,52,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.9:24,,input:r:0:0:4
 Little Mac,littlemac,52,roll,auto_shield_backup,Up-B,false,0,240,,True,,auto_shield_backup:8:12,,input:b:0:1:4
@@ -992,12 +992,12 @@ Lucario,lucario,44,neutral,nair,Nair,false,19,3600,60,,,,,opponent_input:a+x:0:0
 Lucario,lucario,44,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Lucario,lucario,44,neutral,forward_tilt,Forward tilt,false,20,3600,60,,,,,opponent_input:a:0.6:0:1
 Lucario,lucario,44,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent_input:a:0:0.6:1
-Lucario,lucario,44,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:16, release:1"
+Lucario,lucario,44,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:16, wait:1"
 Lucario,lucario,44,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Lucario,lucario,44,jump,forward_air,Forward air,false,4,3600,60,,,,,opponent_input:a+x:1:0:1
 Lucario,lucario,44,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Lucario,lucario,44,jump,up_tilt,Grounded up tilt,true,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Lucario,lucario,44,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:18, release:1"
+Lucario,lucario,44,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:18, wait:1"
 Lucario,lucario,44,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Lucario,lucario,44,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Lucario,lucario,44,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13.5:24,,input:r:0:0:4
@@ -1012,20 +1012,20 @@ Lucario,lucario,44,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shiel
 Lucario,lucario,44,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Lucario,lucario,44,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Lucario,lucario,44,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Lucario,lucario,44,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Lucario,lucario,44,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Lucario,lucario,44,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Lucario,lucario,44,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Lucario,lucario,44,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Lucario,lucario,44,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Lucario,lucario,44,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Lucas,lucas,40,neutral,nair,Nair,false,24,3600,60,,,,,opponent_input:a+x:0:0:1
 Lucas,lucas,40,neutral,down_tilt,Down tilt,true,30,3600,60,,,,,opponent_input:a:0:-0.6:1
 Lucas,lucas,40,neutral,forward_tilt,Forward tilt,false,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Lucas,lucas,40,neutral,up_tilt,Up tilt,false,22,3600,60,,,,,opponent_input:a:0:0.6:1
-Lucas,lucas,40,neutral,forward_smash,Stick reflector,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Lucas,lucas,40,neutral,forward_smash,Stick reflector,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Lucas,lucas,40,jump,nair,Nair,false,4,3600,60,,,,,opponent_input:a+x:0:0:1
 Lucas,lucas,40,jump,forward_air,Forward air,false,1,3600,60,,,,,opponent_input:a+x:1:0:1
 Lucas,lucas,40,jump,up_air,Up air,true,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Lucas,lucas,40,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Lucas,lucas,40,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:15, release:1"
+Lucas,lucas,40,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:15, wait:1"
 Lucas,lucas,40,roll,grab,Grab,false,19,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Lucas,lucas,40,roll,down_tilt,Down tilt,false,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Lucas,lucas,40,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:22.9:24,,input:r:0:0:4
@@ -1040,8 +1040,8 @@ Lucas,lucas,40,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Lucas,lucas,40,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Lucas,lucas,40,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Lucas,lucas,40,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Lucas,lucas,40,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Lucas,lucas,40,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Lucas,lucas,40,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Lucas,lucas,40,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Lucina,lucina,22,neutral,nair,SIDE B,false,18,3600,60,,,,,"controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:0:-1:0:0:1:opponent:opponent"
 Lucina,lucina,22,neutral,down_tilt,B,false,0,3600,60,,,,,opponent_input:b:0:0:26
 Lucina,lucina,22,neutral,forward_tilt,Forward tilt,false,0,3600,60,,,,,"wait:21, opponent_input:a:0.6:0:1"
@@ -1095,7 +1095,7 @@ Mario,mario,0,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Mario,mario,0,neutral,down_tilt,Down tilt,true,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mario,mario,0,neutral,forward_tilt,Forward tilt,false,28,3600,60,,,,,opponent_input:a:0.6:0:1
 Mario,mario,0,jump,up_air,Up Air,true,6,3600,60,,,,,opponent_input:a+x:0:1:1
-Mario,mario,0,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+Mario,mario,0,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 Mario,mario,0,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
 Mario,mario,0,roll,auto_shield_backup,Up-B,false,0,240,,True,,auto_shield_backup:10:12,,input:b:0:1:4
 Mario,mario,0,roll,auto_roll,Forward tilt,false,0,240,,True,,auto_roll:10:12,,opponent_input:a:0.6:0:1
@@ -1111,12 +1111,12 @@ Marth,marth,21,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Marth,marth,21,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Marth,marth,21,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Marth,marth,21,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Marth,marth,21,neutral,forward_smash,Tipper f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Marth,marth,21,neutral,forward_smash,Tipper f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Marth,marth,21,jump,nair,Nair,false,5,3600,60,,,,,opponent_input:a+x:0:0:1
 Marth,marth,21,jump,forward_air,Forward air,false,4,3600,60,,,,,opponent_input:a+x:1:0:1
 Marth,marth,21,jump,up_air,Up air,true,4,3600,60,,,,,opponent_input:a+x:0:1:1
 Marth,marth,21,jump,up_tilt,Grounded up tilt,false,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Marth,marth,21,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:29, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Marth,marth,21,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:29, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Marth,marth,21,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Marth,marth,21,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Marth,marth,21,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.5:24,,input:r:0:0:4
@@ -1132,16 +1132,16 @@ Marth,marth,21,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Marth,marth,21,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Marth,marth,21,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Marth,marth,21,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Marth,marth,21,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Marth,marth,21,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Marth,marth,21,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Marth,marth,21,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Marth,marth,21,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Marth,marth,21,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Marth,marth,21,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Mega Man,mega_man,49,neutral,down_tilt,Down tilt,true,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mega Man,mega_man,49,neutral,up_tilt,Up tilt,false,23,3600,60,,,,,opponent_input:a:0:0.6:1
-Mega Man,mega_man,49,neutral,area_smash,Arm cannon (travel),false,0,3600,60,,,,,"opponent_input:a:0:-1:13, release:1"
+Mega Man,mega_man,49,neutral,area_smash,Arm cannon (travel),false,0,3600,60,,,,,"opponent_input:a:0:-1:13, wait:1"
 Mega Man,mega_man,49,jump,forward_air,Forward air,true,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Mega Man,mega_man,49,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Mega Man,mega_man,49,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:10, release:1"
+Mega Man,mega_man,49,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:10, wait:1"
 Mega Man,mega_man,49,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Mega Man,mega_man,49,roll,down_tilt,Down tilt,false,18,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mega Man,mega_man,49,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.5:24,,input:r:0:0:4
@@ -1154,14 +1154,14 @@ Mega Man,mega_man,49,attack,shield_grab,Shield > Up-smash,true,0,3600,60,,,,,"sh
 Mega Man,mega_man,49,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Mega Man,mega_man,49,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Mega Man,mega_man,49,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Mega Man,mega_man,49,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Mega Man,mega_man,49,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Meta Knight,meta_knight,29,neutral,nair,Nair,false,18,3600,60,,,,,opponent_input:a+x:0:0:1
-Meta Knight,meta_knight,29,neutral,forward_smash,Cape slash,true,0,3600,60,,,,,"opponent_input:a:1:0:30, release:1"
+Meta Knight,meta_knight,29,neutral,forward_smash,Cape slash,true,0,3600,60,,,,,"opponent_input:a:1:0:30, wait:1"
 Meta Knight,meta_knight,29,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Meta Knight,meta_knight,29,jump,forward_air,Forward air,false,2,3600,60,,,,,opponent_input:a+x:1:0:1
 Meta Knight,meta_knight,29,jump,up_air,Up air,false,5,3600,60,,,,,opponent_input:a+x:0:1:1
 Meta Knight,meta_knight,29,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Meta Knight,meta_knight,29,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:23, release:1, end_facing"
+Meta Knight,meta_knight,29,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:23, wait:1, end_facing"
 Meta Knight,meta_knight,29,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Meta Knight,meta_knight,29,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.5:24,,input:r:0:0:4
 Meta Knight,meta_knight,29,roll,auto_shield_backup,Up-B,false,0,240,,True,,auto_shield_backup:12:12,,input:b:0:1:4
@@ -1174,18 +1174,18 @@ Meta Knight,meta_knight,29,attack,shield_grab,Shield > range-checked grab,false,
 Meta Knight,meta_knight,29,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 Meta Knight,meta_knight,29,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Meta Knight,meta_knight,29,drop,shield,Shield,true,0,3600,60,,,,,shield:255
-Meta Knight,meta_knight,29,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Meta Knight,meta_knight,29,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Meta Knight,meta_knight,29,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Meta Knight,meta_knight,29,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Meta Knight,meta_knight,29,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Mewtwo,mewtwo,25,neutral,nair,Nair,false,23,3600,60,,,,,opponent_input:a+x:0:0:1
 Mewtwo,mewtwo,25,neutral,down_tilt,Down tilt,true,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mewtwo,mewtwo,25,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Mewtwo,mewtwo,25,neutral,forward_smash,Shadow blast,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Mewtwo,mewtwo,25,neutral,forward_smash,Shadow blast,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Mewtwo,mewtwo,25,jump,nair,Nair,false,4,3600,60,,,,,opponent_input:a+x:0:0:1
 Mewtwo,mewtwo,25,jump,forward_air,Forward air,false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Mewtwo,mewtwo,25,jump,up_air,Up air,true,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Mewtwo,mewtwo,25,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Mewtwo,mewtwo,25,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, release:1"
+Mewtwo,mewtwo,25,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, wait:1"
 Mewtwo,mewtwo,25,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Mewtwo,mewtwo,25,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mewtwo,mewtwo,25,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.3:24,,input:r:0:0:4
@@ -1200,19 +1200,19 @@ Mewtwo,mewtwo,25,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_
 Mewtwo,mewtwo,25,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Mewtwo,mewtwo,25,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Mewtwo,mewtwo,25,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Mewtwo,mewtwo,25,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Mewtwo,mewtwo,25,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Mewtwo,mewtwo,25,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Mewtwo,mewtwo,25,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Mewtwo,mewtwo,25,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Mewtwo,mewtwo,25,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Mii Brawler,mii_brawler,72,neutral,nair,Nair,true,15,3600,60,,,,,opponent_input:a+x:0:0:1
 Mii Brawler,mii_brawler,72,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mii Brawler,mii_brawler,72,neutral,forward_tilt,Forward tilt,false,27,3600,60,,,,,opponent_input:a:0.6:0:1
 Mii Brawler,mii_brawler,72,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Mii Brawler,mii_brawler,72,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, release:1"
+Mii Brawler,mii_brawler,72,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:21, wait:1"
 Mii Brawler,mii_brawler,72,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Mii Brawler,mii_brawler,72,jump,forward_air,Forward air,false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Mii Brawler,mii_brawler,72,jump,up_air,Up air,false,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Mii Brawler,mii_brawler,72,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Mii Brawler,mii_brawler,72,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, release:1"
+Mii Brawler,mii_brawler,72,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, wait:1"
 Mii Brawler,mii_brawler,72,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Mii Brawler,mii_brawler,72,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mii Brawler,mii_brawler,72,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -1227,18 +1227,18 @@ Mii Brawler,mii_brawler,72,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,
 Mii Brawler,mii_brawler,72,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Mii Brawler,mii_brawler,72,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Mii Brawler,mii_brawler,72,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Mii Brawler,mii_brawler,72,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Mii Brawler,mii_brawler,72,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Mii Brawler,mii_brawler,72,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Mii Brawler,mii_brawler,72,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Mii Brawler,mii_brawler,72,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Mii Brawler,mii_brawler,72,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Mii Brawler,mii_brawler,72,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Mii Gunner,mii_gunner,74,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Mii Gunner,mii_gunner,74,neutral,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mii Gunner,mii_gunner,74,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Mii Gunner,mii_gunner,74,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
-Mii Gunner,mii_gunner,74,neutral,area_smash,Laser f-smash (travel),false,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:30, release:1, else_facing, opponent_input:a:0:-1:15, release:1, end_facing"
+Mii Gunner,mii_gunner,74,neutral,area_smash,Laser f-smash (travel),false,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:30, wait:1, else_facing, opponent_input:a:0:-1:15, wait:1, end_facing"
 Mii Gunner,mii_gunner,74,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Mii Gunner,mii_gunner,74,jump,up_tilt,Grounded up tilt,false,7,3600,60,,,,,opponent_input:a:0:0.6:1
-Mii Gunner,mii_gunner,74,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:12, release:1, end_facing"
+Mii Gunner,mii_gunner,74,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:12, wait:1, end_facing"
 Mii Gunner,mii_gunner,74,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Mii Gunner,mii_gunner,74,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mii Gunner,mii_gunner,74,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.8:24,,input:r:0:0:4
@@ -1252,19 +1252,19 @@ Mii Gunner,mii_gunner,74,attack,shield_grab,Shield > range-checked grab,false,0,
 Mii Gunner,mii_gunner,74,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 Mii Gunner,mii_gunner,74,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Mii Gunner,mii_gunner,74,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Mii Gunner,mii_gunner,74,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Mii Gunner,mii_gunner,74,drop,projectile_fair,Air shot (travel),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Mii Gunner,mii_gunner,74,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Mii Gunner,mii_gunner,74,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Mii Gunner,mii_gunner,74,drop,projectile_fair,Air shot (travel),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Mii Gunner,mii_gunner,74,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Mii Gunner,mii_gunner,74,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Mii Swordfighter,mii_swordfighter,73,neutral,nair,Nair,false,14,3600,60,,,,,opponent_input:a+x:0:0:1
 Mii Swordfighter,mii_swordfighter,73,neutral,down_tilt,Down tilt,true,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mii Swordfighter,mii_swordfighter,73,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Mii Swordfighter,mii_swordfighter,73,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, release:1"
+Mii Swordfighter,mii_swordfighter,73,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, wait:1"
 Mii Swordfighter,mii_swordfighter,73,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Mii Swordfighter,mii_swordfighter,73,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Mii Swordfighter,mii_swordfighter,73,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Mii Swordfighter,mii_swordfighter,73,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Mii Swordfighter,mii_swordfighter,73,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+Mii Swordfighter,mii_swordfighter,73,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 Mii Swordfighter,mii_swordfighter,73,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Mii Swordfighter,mii_swordfighter,73,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Mii Swordfighter,mii_swordfighter,73,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -1279,9 +1279,9 @@ Mii Swordfighter,mii_swordfighter,73,attack,shield_up_air,Shield > Uair,false,0,
 Mii Swordfighter,mii_swordfighter,73,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Mii Swordfighter,mii_swordfighter,73,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Mii Swordfighter,mii_swordfighter,73,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Mii Swordfighter,mii_swordfighter,73,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Mii Swordfighter,mii_swordfighter,73,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Mii Swordfighter,mii_swordfighter,73,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Mii Swordfighter,mii_swordfighter,73,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Mii Swordfighter,mii_swordfighter,73,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Mii Swordfighter,mii_swordfighter,73,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Mii Swordfighter,mii_swordfighter,73,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Min Min,min_min,87,neutral,nair,Nair,false,21,3600,60,,,,,opponent_input:a+x:0:0:1
 Min Min,min_min,87,neutral,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -1303,7 +1303,7 @@ Min Min,min_min,87,attack,shield_grab,Shield > range-checked grab,false,0,3600,6
 Min Min,min_min,87,attack,shield_up_air,Shield > Uair,true,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 Min Min,min_min,87,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Min Min,min_min,87,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Min Min,min_min,87,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
+Min Min,min_min,87,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
 Min Min,min_min,87,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Mr. Game & Watch,mr_game_and_watch,28,neutral,nair,HAM,false,12,3600,60,,,,,opponent_input:b:1:0:4
 Mr. Game & Watch,mr_game_and_watch,28,neutral,forward_tilt,Forward tilt,true,16,3600,60,,,,,opponent_input:a:0.6:0:1
@@ -1340,7 +1340,7 @@ Ness,ness,10,neutral,nair,Fair,false,21,3600,60,,,,,opponent_input:a+x:0:0:1
 Ness,ness,10,neutral,down_tilt,NAIR,false,30,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ness,ness,10,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Ness,ness,10,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
-Ness,ness,10,neutral,forward_smash,Bat reflector,false,0,3600,60,,,,,"opponent_input:a:1:0:22, release:1"
+Ness,ness,10,neutral,forward_smash,Bat reflector,false,0,3600,60,,,,,"opponent_input:a:1:0:22, wait:1"
 Ness,ness,10,jump,nair,Nair,true,1,3600,60,,,,,opponent_input:a+x:0:0:1
 Ness,ness,10,jump,forward_air,Forward air,false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Ness,ness,10,jump,up_air,SPIKE,false,3,3600,60,,,,,opponent_input:a+x:0:1:1
@@ -1371,12 +1371,12 @@ Olimar,olimar,43,neutral,nair,Nair,false,23,3600,60,,,,,opponent_input:a+x:0:0:1
 Olimar,olimar,43,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Olimar,olimar,43,neutral,forward_tilt,Forward tilt,false,18,3600,60,,,,,opponent_input:a:0.6:0:1
 Olimar,olimar,43,neutral,up_tilt,Up tilt,false,28,3600,60,,,,,opponent_input:a:0:0.6:1
-Olimar,olimar,43,neutral,area_smash,Pikmin f-smash,false,0,3600,60,,,,,"opponent_input:a:0:-1:28, release:1"
+Olimar,olimar,43,neutral,area_smash,Pikmin f-smash,false,0,3600,60,,,,,"opponent_input:a:0:-1:28, wait:1"
 Olimar,olimar,43,jump,nair,Nair,true,4,3600,60,,,,,opponent_input:a+x:0:0:1
 Olimar,olimar,43,jump,forward_air,Fair (Pikmin),false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Olimar,olimar,43,jump,up_air,Up air (Pikmin),false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Olimar,olimar,43,jump,up_tilt,Grounded up tilt,false,8,3600,60,,,,,opponent_input:a:0:0.6:1
-Olimar,olimar,43,roll,down_smash,Down smash (Pikmin),true,0,3600,60,,,,,"opponent_input:a:0:-1:26, release:1"
+Olimar,olimar,43,roll,down_smash,Down smash (Pikmin),true,0,3600,60,,,,,"opponent_input:a:0:-1:26, wait:1"
 Olimar,olimar,43,roll,grab,Pikmin grab,false,19,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Olimar,olimar,43,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Olimar,olimar,43,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:19.4:24,,input:r:0:0:4
@@ -1391,19 +1391,19 @@ Olimar,olimar,43,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_
 Olimar,olimar,43,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Olimar,olimar,43,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Olimar,olimar,43,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Olimar,olimar,43,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Olimar,olimar,43,drop,forward_air,Hop fair (Pikmin),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Olimar,olimar,43,drop,short_hop_dair,Hop dair (Pikmin),false,0,3600,60,,,,,short_hop_dair:1
+Olimar,olimar,43,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Olimar,olimar,43,drop,forward_air,Hop fair (Pikmin),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Olimar,olimar,43,drop,short_hop_dair,Hop dair (Pikmin),false,0,3600,60,,,,,short_hop_down_air:1
 Pac-Man,pacman,55,neutral,nair,Nair,false,20,3600,60,,,,,opponent_input:a+x:0:0:1
 Pac-Man,pacman,55,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Pac-Man,pacman,55,neutral,forward_tilt,Forward tilt,true,28,3600,60,,,,,opponent_input:a:0.6:0:1
-Pac-Man,pacman,55,neutral,ghost,Ghost f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:15, release:1"
+Pac-Man,pacman,55,neutral,ghost,Ghost f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:15, wait:1"
 Pac-Man,pacman,55,neutral,fruit_throw,Fruit (stored),false,0,3600,60,,,,,"face:opponent, neutral_special:1"
 Pac-Man,pacman,55,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Pac-Man,pacman,55,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Pac-Man,pacman,55,jump,forward_air,Forward air,false,5,3600,60,,,,,opponent_input:a+x:1:0:1
 Pac-Man,pacman,55,jump,fruit_throw,Fruit (stored),false,0,3600,60,,,,,"face:opponent, neutral_special:1"
-Pac-Man,pacman,55,roll,down_smash,Lingering ghosts,true,0,3600,60,,,,,"opponent_input:a:0:-1:13, release:1"
+Pac-Man,pacman,55,roll,down_smash,Lingering ghosts,true,0,3600,60,,,,,"opponent_input:a:0:-1:13, wait:1"
 Pac-Man,pacman,55,roll,grab,Long grab,false,19,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Pac-Man,pacman,55,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:28.2:24,,input:r:0:0:4
 Pac-Man,pacman,55,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:12:12,,opponent_input:a+x:0:0:1
@@ -1416,17 +1416,17 @@ Pac-Man,pacman,55,attack,shield_grab,Shield > range-checked grab,false,0,3600,60
 Pac-Man,pacman,55,attack,shield_up_b,Shield > Up-B,false,0,3600,60,,,,,"shield_until_block:90, input:b:0:1:1"
 Pac-Man,pacman,55,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Pac-Man,pacman,55,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Pac-Man,pacman,55,drop,forward_air,Short-hop bite,false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Pac-Man,pacman,55,drop,forward_air,Short-hop bite,false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Pac-Man,pacman,55,drop,ghosts,Low ghosts (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Palutena,palutena,54,neutral,nair,Nair,false,26,3600,60,,,,,opponent_input:a+x:0:0:1
 Palutena,palutena,54,neutral,down_tilt,Down tilt,true,13,3600,60,,,,,opponent_input:a:0:-0.6:1
 Palutena,palutena,54,neutral,forward_tilt,Forward tilt,false,9,3600,60,,,,,opponent_input:a:0.6:0:1
-Palutena,palutena,54,neutral,forward_smash,Wing f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Palutena,palutena,54,neutral,forward_smash,Wing f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Palutena,palutena,54,jump,nair,Nair,false,6,3600,60,,,,,opponent_input:a+x:0:0:1
 Palutena,palutena,54,jump,forward_air,Forward air,false,1,3600,60,,,,,opponent_input:a+x:1:0:1
 Palutena,palutena,54,jump,up_air,Up air,true,1,3600,60,,,,,opponent_input:a+x:0:1:1
 Palutena,palutena,54,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Palutena,palutena,54,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:26, release:1"
+Palutena,palutena,54,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:26, wait:1"
 Palutena,palutena,54,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Palutena,palutena,54,roll,down_tilt,Down tilt,false,11,3600,60,,,,,opponent_input:a:0:-0.6:1
 Palutena,palutena,54,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13:24,,input:r:0:0:4
@@ -1441,18 +1441,18 @@ Palutena,palutena,54,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shi
 Palutena,palutena,54,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Palutena,palutena,54,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Palutena,palutena,54,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Palutena,palutena,54,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Palutena,palutena,54,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Palutena,palutena,54,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Palutena,palutena,54,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Palutena,palutena,54,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Palutena,palutena,54,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Palutena,palutena,54,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Peach,peach,13,neutral,nair,Nair,false,19,3600,60,,,,,opponent_input:a+x:0:0:1
 Peach,peach,13,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Peach,peach,13,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Peach,peach,13,neutral,forward_smash,Club f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Peach,peach,13,neutral,forward_smash,Club f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Peach,peach,13,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Peach,peach,13,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Peach,peach,13,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Peach,peach,13,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, release:1"
+Peach,peach,13,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, wait:1"
 Peach,peach,13,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Peach,peach,13,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Peach,peach,13,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -1467,19 +1467,19 @@ Peach,peach,13,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Peach,peach,13,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Peach,peach,13,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Peach,peach,13,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Peach,peach,13,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Peach,peach,13,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Peach,peach,13,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Peach,peach,13,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Peach,peach,13,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Pichu,pichu,19,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Pichu,pichu,19,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Pichu,pichu,19,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Pichu,pichu,19,neutral,up_tilt,Up tilt,false,23,3600,60,,,,,opponent_input:a:0:0.6:1
-Pichu,pichu,19,neutral,forward_smash,Electric barrage,false,0,3600,60,,,,,"opponent_input:a:1:0:22, release:1"
+Pichu,pichu,19,neutral,forward_smash,Electric barrage,false,0,3600,60,,,,,"opponent_input:a:1:0:22, wait:1"
 Pichu,pichu,19,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Pichu,pichu,19,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Pichu,pichu,19,jump,up_air,Up air,true,5,3600,60,,,,,opponent_input:a+x:0:1:1
 Pichu,pichu,19,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Pichu,pichu,19,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, release:1"
+Pichu,pichu,19,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, wait:1"
 Pichu,pichu,19,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Pichu,pichu,19,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Pichu,pichu,19,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -1494,15 +1494,15 @@ Pichu,pichu,19,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Pichu,pichu,19,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Pichu,pichu,19,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Pichu,pichu,19,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Pichu,pichu,19,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Pichu,pichu,19,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Pichu,pichu,19,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Pichu,pichu,19,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Pichu,pichu,19,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Pichu,pichu,19,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Pichu,pichu,19,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Pikachu,pikachu,8,neutral,nair,Nair,false,26,3600,60,,,,,opponent_input:a+x:0:0:1
 Pikachu,pikachu,8,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
-Pikachu,pikachu,8,neutral,forward_smash,Forward Smash,true,0,3600,60,,,,,"opponent_input:a:1:0:21, release:1"
+Pikachu,pikachu,8,neutral,forward_smash,Forward Smash,true,0,3600,60,,,,,"opponent_input:a:1:0:21, wait:1"
 Pikachu,pikachu,8,jump,up_air,Up Air,true,5,3600,60,,,,,opponent_input:a+x:0:1:1
-Pikachu,pikachu,8,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:25, release:1"
+Pikachu,pikachu,8,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:25, wait:1"
 Pikachu,pikachu,8,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.9:24,,input:r:0:0:4
 Pikachu,pikachu,8,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:10:12,,opponent_input:a+x:0:0:1
 Pikachu,pikachu,8,roll,auto_roll,Forward tilt,false,0,240,,True,,auto_roll:10:12,,opponent_input:a:0.6:0:1
@@ -1517,12 +1517,12 @@ Piranha Plant,piranha_plant,81,neutral,nair,Nair,false,23,3600,60,,,,,opponent_i
 Piranha Plant,piranha_plant,81,neutral,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Piranha Plant,piranha_plant,81,neutral,forward_tilt,Forward tilt,true,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Piranha Plant,piranha_plant,81,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
-Piranha Plant,piranha_plant,81,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, release:1"
+Piranha Plant,piranha_plant,81,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, wait:1"
 Piranha Plant,piranha_plant,81,jump,nair,Nair,false,3,3600,60,,,,,opponent_input:a+x:0:0:1
 Piranha Plant,piranha_plant,81,jump,forward_air,Forward air,false,4,3600,60,,,,,opponent_input:a+x:1:0:1
 Piranha Plant,piranha_plant,81,jump,up_air,Up air,true,4,3600,60,,,,,opponent_input:a+x:0:1:1
 Piranha Plant,piranha_plant,81,jump,up_tilt,Grounded up tilt,false,7,3600,60,,,,,opponent_input:a:0:0.6:1
-Piranha Plant,piranha_plant,81,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:22, release:1, end_facing"
+Piranha Plant,piranha_plant,81,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:22, wait:1, end_facing"
 Piranha Plant,piranha_plant,81,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Piranha Plant,piranha_plant,81,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Piranha Plant,piranha_plant,81,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.3:24,,input:r:0:0:4
@@ -1537,19 +1537,19 @@ Piranha Plant,piranha_plant,81,attack,shield_up_air,Shield > Uair,true,0,3600,60
 Piranha Plant,piranha_plant,81,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Piranha Plant,piranha_plant,81,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Piranha Plant,piranha_plant,81,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Piranha Plant,piranha_plant,81,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Piranha Plant,piranha_plant,81,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Piranha Plant,piranha_plant,81,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Piranha Plant,piranha_plant,81,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Piranha Plant,piranha_plant,81,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Pit,pit,30,neutral,nair,Nair,false,26,3600,60,,,,,opponent_input:a+x:0:0:1
 Pit,pit,30,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Pit,pit,30,neutral,forward_tilt,Forward tilt,true,22,3600,60,,,,,opponent_input:a:0.6:0:1
 Pit,pit,30,neutral,up_tilt,Up tilt,false,27,3600,60,,,,,opponent_input:a:0:0.6:1
-Pit,pit,30,neutral,forward_smash,Bow f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, release:1"
+Pit,pit,30,neutral,forward_smash,Bow f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, wait:1"
 Pit,pit,30,jump,nair,Nair,true,7,3600,60,,,,,opponent_input:a+x:0:0:1
 Pit,pit,30,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Pit,pit,30,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Pit,pit,30,jump,up_tilt,Grounded up tilt,false,7,3600,60,,,,,opponent_input:a:0:0.6:1
-Pit,pit,30,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:14, release:1, end_facing"
+Pit,pit,30,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:14, wait:1, end_facing"
 Pit,pit,30,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Pit,pit,30,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Pit,pit,30,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13:24,,input:r:0:0:4
@@ -1564,9 +1564,9 @@ Pit,pit,30,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_
 Pit,pit,30,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Pit,pit,30,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Pit,pit,30,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Pit,pit,30,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Pit,pit,30,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Pit,pit,30,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Pit,pit,30,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Pit,pit,30,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Pit,pit,30,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Pit,pit,30,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Pyra,pyra,90,neutral,custom,Custom (edit in Training),true,0,240,60,,,,,wait:0
 Pyra,pyra,90,jump,custom,Custom (edit in Training),true,0,240,60,,,,,wait:0
@@ -1583,11 +1583,11 @@ R.O.B.,rob,45,neutral,nair,Nair,false,8,3600,60,,,,,opponent_input:a+x:0:0:1
 R.O.B.,rob,45,neutral,down_tilt,Down tilt,true,31,3600,60,,,,,opponent_input:a:0:-0.6:1
 R.O.B.,rob,45,neutral,forward_tilt,Forward tilt,false,26,3600,60,,,,,opponent_input:a:0.6:0:1
 R.O.B.,rob,45,neutral,up_tilt,Up tilt,false,28,3600,60,,,,,opponent_input:a:0:0.6:1
-R.O.B.,rob,45,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+R.O.B.,rob,45,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 R.O.B.,rob,45,jump,forward_air,Forward air,false,4,3600,60,,,,,opponent_input:a+x:1:0:1
 R.O.B.,rob,45,jump,up_air,Up air,true,4,3600,60,,,,,opponent_input:a+x:0:1:1
 R.O.B.,rob,45,jump,up_tilt,Grounded up tilt,false,9,3600,60,,,,,opponent_input:a:0:0.6:1
-R.O.B.,rob,45,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, release:1"
+R.O.B.,rob,45,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:27, wait:1"
 R.O.B.,rob,45,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 R.O.B.,rob,45,roll,down_tilt,Down tilt,false,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 R.O.B.,rob,45,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.4:24,,input:r:0:0:4
@@ -1602,17 +1602,17 @@ R.O.B.,rob,45,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_unt
 R.O.B.,rob,45,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 R.O.B.,rob,45,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 R.O.B.,rob,45,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-R.O.B.,rob,45,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-R.O.B.,rob,45,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-R.O.B.,rob,45,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+R.O.B.,rob,45,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+R.O.B.,rob,45,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+R.O.B.,rob,45,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 R.O.B.,rob,45,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Richter,richter,68,neutral,nair,Nair,false,22,3600,60,,,,,opponent_input:a+x:0:0:1
 Richter,richter,68,neutral,down_tilt,Down tilt,false,19,3600,60,,,,,opponent_input:a:0:-0.6:1
 Richter,richter,68,neutral,forward_tilt,Forward tilt,true,21,3600,60,,,,,opponent_input:a:0.6:0:1
-Richter,richter,68,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:14, release:1"
+Richter,richter,68,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:14, wait:1"
 Richter,richter,68,jump,nair,Nair,false,3,3600,60,,,,,opponent_input:a+x:0:0:1
 Richter,richter,68,jump,up_tilt,Grounded up tilt,true,0,3600,60,,,,,opponent_input:a:0:0.6:1
-Richter,richter,68,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Richter,richter,68,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Richter,richter,68,roll,grab,Grab,false,21,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Richter,richter,68,roll,down_tilt,Down tilt,false,16,3600,60,,,,,opponent_input:a:0:-0.6:1
 Richter,richter,68,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -1627,18 +1627,18 @@ Richter,richter,68,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shiel
 Richter,richter,68,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Richter,richter,68,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Richter,richter,68,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Richter,richter,68,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Richter,richter,68,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Richter,richter,68,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Richter,richter,68,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Richter,richter,68,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Ridley,ridley,66,neutral,nair,Nair,false,17,3600,60,,,,,opponent_input:a+x:0:0:1
 Ridley,ridley,66,neutral,down_tilt,Down tilt,true,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ridley,ridley,66,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Ridley,ridley,66,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:19, release:1"
+Ridley,ridley,66,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:19, wait:1"
 Ridley,ridley,66,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ridley,ridley,66,jump,forward_air,Forward air,false,1,3600,60,,,,,opponent_input:a+x:1:0:1
 Ridley,ridley,66,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Ridley,ridley,66,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Ridley,ridley,66,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:8, release:1"
+Ridley,ridley,66,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:8, wait:1"
 Ridley,ridley,66,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ridley,ridley,66,roll,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ridley,ridley,66,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:16.5:24,,input:r:0:0:4
@@ -1653,19 +1653,19 @@ Ridley,ridley,66,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_
 Ridley,ridley,66,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ridley,ridley,66,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Ridley,ridley,66,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Ridley,ridley,66,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ridley,ridley,66,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Ridley,ridley,66,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ridley,ridley,66,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Ridley,ridley,66,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Robin,robin,56,neutral,nair,Nair,false,22,3600,60,,,,,opponent_input:a+x:0:0:1
 Robin,robin,56,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Robin,robin,56,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Robin,robin,56,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent_input:a:0:0.6:1
-Robin,robin,56,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Robin,robin,56,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Robin,robin,56,jump,nair,Nair,false,3,3600,60,,,,,opponent_input:a+x:0:0:1
 Robin,robin,56,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Robin,robin,56,jump,up_air,Up air,true,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Robin,robin,56,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Robin,robin,56,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:18, release:1"
+Robin,robin,56,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:18, wait:1"
 Robin,robin,56,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Robin,robin,56,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Robin,robin,56,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:13:24,,input:r:0:0:4
@@ -1680,19 +1680,19 @@ Robin,robin,56,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Robin,robin,56,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Robin,robin,56,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Robin,robin,56,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Robin,robin,56,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Robin,robin,56,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Robin,robin,56,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Robin,robin,56,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Robin,robin,56,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Robin,robin,56,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Rosalina & Luma,rosalina_and_luma,51,neutral,nair,Nair,false,10,3600,60,,,,,opponent_input:a+x:0:0:1
 Rosalina & Luma,rosalina_and_luma,51,neutral,down_tilt,Down tilt,true,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Rosalina & Luma,rosalina_and_luma,51,neutral,forward_tilt,Forward tilt,false,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Rosalina & Luma,rosalina_and_luma,51,neutral,up_tilt,Up tilt,false,22,3600,60,,,,,opponent_input:a:0:0.6:1
-Rosalina & Luma,rosalina_and_luma,51,neutral,forward_smash,Galaxy f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Rosalina & Luma,rosalina_and_luma,51,neutral,forward_smash,Galaxy f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Rosalina & Luma,rosalina_and_luma,51,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Rosalina & Luma,rosalina_and_luma,51,jump,forward_air,Forward air,false,1,3600,60,,,,,opponent_input:a+x:1:0:1
 Rosalina & Luma,rosalina_and_luma,51,jump,up_air,Up air,true,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Rosalina & Luma,rosalina_and_luma,51,jump,up_tilt,Grounded up tilt,false,2,3600,60,,,,,opponent_input:a:0:0.6:1
-Rosalina & Luma,rosalina_and_luma,51,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing"
+Rosalina & Luma,rosalina_and_luma,51,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing"
 Rosalina & Luma,rosalina_and_luma,51,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Rosalina & Luma,rosalina_and_luma,51,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Rosalina & Luma,rosalina_and_luma,51,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14:24,,input:r:0:0:4
@@ -1707,20 +1707,20 @@ Rosalina & Luma,rosalina_and_luma,51,attack,shield_up_air,Shield > Uair,false,0,
 Rosalina & Luma,rosalina_and_luma,51,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Rosalina & Luma,rosalina_and_luma,51,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Rosalina & Luma,rosalina_and_luma,51,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Rosalina & Luma,rosalina_and_luma,51,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Rosalina & Luma,rosalina_and_luma,51,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Rosalina & Luma,rosalina_and_luma,51,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Rosalina & Luma,rosalina_and_luma,51,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Rosalina & Luma,rosalina_and_luma,51,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Rosalina & Luma,rosalina_and_luma,51,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Rosalina & Luma,rosalina_and_luma,51,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Roy,roy,26,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Roy,roy,26,neutral,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Roy,roy,26,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Roy,roy,26,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Roy,roy,26,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Roy,roy,26,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Roy,roy,26,jump,nair,Nair,false,5,3600,60,,,,,opponent_input:a+x:0:0:1
 Roy,roy,26,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Roy,roy,26,jump,up_air,Up air,true,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Roy,roy,26,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Roy,roy,26,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Roy,roy,26,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Roy,roy,26,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Roy,roy,26,roll,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Roy,roy,26,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14.2:24,,input:r:0:0:4
@@ -1735,15 +1735,15 @@ Roy,roy,26,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_
 Roy,roy,26,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Roy,roy,26,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Roy,roy,26,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Roy,roy,26,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Roy,roy,26,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Roy,roy,26,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Roy,roy,26,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Roy,roy,26,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
-Ryu,ryu,60,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, release:1"
+Ryu,ryu,60,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:23, wait:1"
 Ryu,ryu,60,neutral,down_tilt,Down Tilt,true,31,3600,60,,,,,opponent_input:a:0:-0.6:1
 Ryu,ryu,60,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Ryu,ryu,60,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Ryu,ryu,60,jump,up_air,Up air,false,1,3600,60,,,,,opponent_input:a+x:0:1:1
-Ryu,ryu,60,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:28, release:1"
+Ryu,ryu,60,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:28, wait:1"
 Ryu,ryu,60,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Ryu,ryu,60,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.6:24,,input:r:0:0:4
 Ryu,ryu,60,roll,auto_shield_backup,Up-B,false,0,240,,True,,auto_shield_backup:10:12,,input:b:0:1:4
@@ -1756,23 +1756,23 @@ Ryu,ryu,60,attack,shield_grab,Shield > range-checked grab,false,0,3600,60,,,,,"s
 Ryu,ryu,60,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 Ryu,ryu,60,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Ryu,ryu,60,drop,shield,Shield,true,0,3600,60,,,,,shield:255
-Ryu,ryu,60,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Ryu,ryu,60,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Ryu,ryu,60,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Ryu,ryu,60,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Ryu,ryu,60,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Ryu,ryu,60,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Samus,samus,3,neutral,nair,Nair,false,13,3600,60,,,,,opponent_input:a+x:0:0:1
 Samus,samus,3,neutral,down_tilt,Down tilt,true,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Samus,samus,3,neutral,forward_tilt,Forward tilt,false,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Samus,samus,3,neutral,zair,Short-hop zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Samus,samus,3,neutral,homing_missile,Homing missile,false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
 Samus,samus,3,neutral,super_missile,Super missile,false,0,3600,60,,,,,"face:opponent, side_special:1"
-Samus,samus,3,neutral,forward_smash,Cannon f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, release:1"
+Samus,samus,3,neutral,forward_smash,Cannon f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:26, wait:1"
 Samus,samus,3,jump,nair,Nair,true,2,3600,60,,,,,opponent_input:a+x:0:0:1
 Samus,samus,3,jump,zair,Short-hop zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Samus,samus,3,jump,forward_air,Flame fair,false,5,3600,60,,,,,opponent_input:a+x:1:0:1
 Samus,samus,3,jump,up_air,Up air,false,6,3600,60,,,,,opponent_input:a+x:0:1:1
 Samus,samus,3,jump,homing_missile,Homing missile,false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
 Samus,samus,3,jump,super_missile,Super missile,false,0,3600,60,,,,,"face:opponent, side_special:1"
-Samus,samus,3,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing"
+Samus,samus,3,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing"
 Samus,samus,3,roll,grab,Grab,false,16,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Samus,samus,3,roll,zair,Move > zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Samus,samus,3,roll,homing_missile,Homing (stay back),false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
@@ -1795,7 +1795,7 @@ Samus,samus,3,drop,bomb,Immediate down-B,false,0,3600,60,,,,,"face:opponent, dow
 Samus,samus,3,drop,zair,Short-hop zair,false,0,3600,60,,,,,"short_hop:1, wait:2, grab"
 Samus,samus,3,drop,homing_missile,Homing missile,false,0,3600,60,,,,,"face:opponent, side_special:1:0.5"
 Samus,samus,3,drop,super_missile,Super missile,false,0,3600,60,,,,,"face:opponent, side_special:1"
-Samus,samus,3,drop,forward_air,Flame fair (stay back),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Samus,samus,3,drop,forward_air,Flame fair (stay back),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Sephiroth,sephiroth,89,neutral,nair,Nair,false,22,3600,60,,,,,opponent_input:a+x:0:0:1
 Sephiroth,sephiroth,89,neutral,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Sephiroth,sephiroth,89,neutral,forward_tilt,Forward tilt,true,19,3600,60,,,,,opponent_input:a:0.6:0:1
@@ -1818,19 +1818,19 @@ Sephiroth,sephiroth,89,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"s
 Sephiroth,sephiroth,89,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Sephiroth,sephiroth,89,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Sephiroth,sephiroth,89,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Sephiroth,sephiroth,89,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Sephiroth,sephiroth,89,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Sephiroth,sephiroth,89,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Sephiroth,sephiroth,89,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Sephiroth,sephiroth,89,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Sheik,sheik,16,neutral,nair,Nair,false,14,3600,60,,,,,opponent_input:a+x:0:0:1
 Sheik,sheik,16,neutral,down_tilt,Down tilt,false,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Sheik,sheik,16,neutral,forward_tilt,Forward tilt,true,27,3600,60,,,,,opponent_input:a:0.6:0:1
 Sheik,sheik,16,neutral,up_tilt,Up tilt,false,14,3600,60,,,,,opponent_input:a:0:0.6:1
-Sheik,sheik,16,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Sheik,sheik,16,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Sheik,sheik,16,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Sheik,sheik,16,jump,forward_air,Forward air,false,5,3600,60,,,,,opponent_input:a+x:1:0:1
 Sheik,sheik,16,jump,up_air,Up air,false,7,3600,60,,,,,opponent_input:a+x:0:1:1
 Sheik,sheik,16,jump,up_tilt,Grounded up tilt,false,8,3600,60,,,,,opponent_input:a:0:0.6:1
-Sheik,sheik,16,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:24, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing"
+Sheik,sheik,16,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:24, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing"
 Sheik,sheik,16,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Sheik,sheik,16,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Sheik,sheik,16,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.5:24,,input:r:0:0:4
@@ -1845,15 +1845,15 @@ Sheik,sheik,16,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Sheik,sheik,16,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Sheik,sheik,16,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Sheik,sheik,16,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Sheik,sheik,16,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Sheik,sheik,16,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Sheik,sheik,16,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Sheik,sheik,16,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Sheik,sheik,16,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Shulk,shulk,57,neutral,nair,Nair,false,9,3600,60,,,,,opponent_input:a+x:0:0:1
 Shulk,shulk,57,neutral,down_tilt,Down tilt,true,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Shulk,shulk,57,neutral,forward_tilt,Forward tilt,false,21,3600,60,,,,,opponent_input:a:0.6:0:1
-Shulk,shulk,57,neutral,forward_smash,Monado f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, release:1"
+Shulk,shulk,57,neutral,forward_smash,Monado f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:27, wait:1"
 Shulk,shulk,57,jump,up_tilt,Grounded up tilt,true,0,3600,60,,,,,opponent_input:a:0:0.6:1
-Shulk,shulk,57,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:17, release:1, else_facing, opponent_input:a:0:-1:12, release:1, end_facing"
+Shulk,shulk,57,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:17, wait:1, else_facing, opponent_input:a:0:-1:12, wait:1, end_facing"
 Shulk,shulk,57,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Shulk,shulk,57,roll,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Shulk,shulk,57,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12.5:24,,input:r:0:0:4
@@ -1868,17 +1868,17 @@ Shulk,shulk,57,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Shulk,shulk,57,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Shulk,shulk,57,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Shulk,shulk,57,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Shulk,shulk,57,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Shulk,shulk,57,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Shulk,shulk,57,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Shulk,shulk,57,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Shulk,shulk,57,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Shulk,shulk,57,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Shulk,shulk,57,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Simon,simon,67,neutral,nair,Nair,false,22,3600,60,,,,,opponent_input:a+x:0:0:1
 Simon,simon,67,neutral,down_tilt,Down tilt,false,19,3600,60,,,,,opponent_input:a:0:-0.6:1
 Simon,simon,67,neutral,forward_tilt,Forward tilt,true,21,3600,60,,,,,opponent_input:a:0.6:0:1
-Simon,simon,67,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:14, release:1"
+Simon,simon,67,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:14, wait:1"
 Simon,simon,67,jump,nair,Nair,false,3,3600,60,,,,,opponent_input:a+x:0:0:1
 Simon,simon,67,jump,up_tilt,Grounded up tilt,true,0,3600,60,,,,,opponent_input:a:0:0.6:1
-Simon,simon,67,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Simon,simon,67,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Simon,simon,67,roll,grab,Grab,false,21,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Simon,simon,67,roll,down_tilt,Down tilt,false,16,3600,60,,,,,opponent_input:a:0:-0.6:1
 Simon,simon,67,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -1893,8 +1893,8 @@ Simon,simon,67,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Simon,simon,67,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Simon,simon,67,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Simon,simon,67,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Simon,simon,67,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Simon,simon,67,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Simon,simon,67,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Simon,simon,67,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Simon,simon,67,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Snake,snake,34,neutral,nair,Nair,false,20,3600,60,,,,,opponent_input:a+x:0:0:1
 Snake,snake,34,neutral,down_tilt,Down tilt,true,27,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -1903,7 +1903,7 @@ Snake,snake,34,neutral,up_tilt,Up tilt,false,24,3600,60,,,,,opponent_input:a:0:0
 Snake,snake,34,jump,nair,Nair,false,1,3600,60,,,,,opponent_input:a+x:0:0:1
 Snake,snake,34,jump,up_air,Up air,true,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Snake,snake,34,jump,up_tilt,Grounded up tilt,false,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Snake,snake,34,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:15, release:1, end_facing"
+Snake,snake,34,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:15, wait:1, end_facing"
 Snake,snake,34,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Snake,snake,34,roll,down_tilt,Down tilt,false,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Snake,snake,34,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:15.5:24,,input:r:0:0:4
@@ -1918,14 +1918,14 @@ Snake,snake,34,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Snake,snake,34,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Snake,snake,34,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Snake,snake,34,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Snake,snake,34,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Snake,snake,34,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Snake,snake,34,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Snake,snake,34,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Snake,snake,34,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Sonic,sonic,41,neutral,nair,Nair,false,9,3600,60,,,,,opponent_input:a+x:0:0:1
 Sonic,sonic,41,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
 Sonic,sonic,41,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Sonic,sonic,41,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
-Sonic,sonic,41,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, release:1"
+Sonic,sonic,41,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, wait:1"
 Sonic,sonic,41,roll,grab,Grab,false,24,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Sonic,sonic,41,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
 Sonic,sonic,41,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:12:12,,opponent_input:a+x:0:0:1
@@ -1959,19 +1959,19 @@ Sora,sora,93,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_unti
 Sora,sora,93,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Sora,sora,93,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Sora,sora,93,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Sora,sora,93,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Sora,sora,93,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Sora,sora,93,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Sora,sora,93,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Sora,sora,93,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Squirtle,squirtle,36,neutral,nair,Nair,false,16,3600,60,,,,,opponent_input:a+x:0:0:1
 Squirtle,squirtle,36,neutral,down_tilt,Down tilt,true,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Squirtle,squirtle,36,neutral,forward_tilt,Forward tilt,false,28,3600,60,,,,,opponent_input:a:0.6:0:1
 Squirtle,squirtle,36,neutral,up_tilt,Up tilt,false,28,3600,60,,,,,opponent_input:a:0:0.6:1
-Squirtle,squirtle,36,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, release:1"
+Squirtle,squirtle,36,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, wait:1"
 Squirtle,squirtle,36,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Squirtle,squirtle,36,jump,forward_air,Forward air,false,2,3600,60,,,,,opponent_input:a+x:1:0:1
 Squirtle,squirtle,36,jump,up_air,Up air,false,4,3600,60,,,,,opponent_input:a+x:0:1:1
 Squirtle,squirtle,36,jump,up_tilt,Grounded up tilt,false,9,3600,60,,,,,opponent_input:a:0:0.6:1
-Squirtle,squirtle,36,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Squirtle,squirtle,36,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Squirtle,squirtle,36,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Squirtle,squirtle,36,roll,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Squirtle,squirtle,36,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14:24,,input:r:0:0:4
@@ -1986,9 +1986,9 @@ Squirtle,squirtle,36,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shi
 Squirtle,squirtle,36,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Squirtle,squirtle,36,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Squirtle,squirtle,36,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Squirtle,squirtle,36,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Squirtle,squirtle,36,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Squirtle,squirtle,36,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Squirtle,squirtle,36,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Squirtle,squirtle,36,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Squirtle,squirtle,36,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Squirtle,squirtle,36,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Steve,steve,88,neutral,nair,Nair,false,27,3600,60,,,,,opponent_input:a+x:0:0:1
 Steve,steve,88,neutral,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -2012,8 +2012,8 @@ Steve,steve,88,attack,shield_up_air,Shield > Uair,true,0,3600,60,,,,,"shield_unt
 Steve,steve,88,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Steve,steve,88,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Steve,steve,88,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Steve,steve,88,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Steve,steve,88,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Steve,steve,88,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Steve,steve,88,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Steve,steve,88,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Terry,terry,85,neutral,nair,Nair,false,27,3600,60,,,,,opponent_input:a+x:0:0:1
 Terry,terry,85,neutral,down_tilt,Down tilt,false,27,3600,60,,,,,opponent_input:a:0:-0.6:1
@@ -2037,17 +2037,17 @@ Terry,terry,85,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Terry,terry,85,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Terry,terry,85,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Terry,terry,85,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Terry,terry,85,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Terry,terry,85,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Terry,terry,85,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Terry,terry,85,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Terry,terry,85,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Toon Link,toon_link,46,neutral,nair,Nair,false,24,3600,60,,,,,opponent_input:a+x:0:0:1
 Toon Link,toon_link,46,neutral,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Toon Link,toon_link,46,neutral,forward_tilt,Forward tilt,true,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Toon Link,toon_link,46,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, release:1"
+Toon Link,toon_link,46,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:25, wait:1"
 Toon Link,toon_link,46,jump,nair,Nair,false,5,3600,60,,,,,opponent_input:a+x:0:0:1
 Toon Link,toon_link,46,jump,up_air,Up air,true,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Toon Link,toon_link,46,jump,up_tilt,Grounded up tilt,false,4,3600,60,,,,,opponent_input:a:0:0.6:1
-Toon Link,toon_link,46,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing"
+Toon Link,toon_link,46,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing"
 Toon Link,toon_link,46,roll,grab,Grab,false,19,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Toon Link,toon_link,46,roll,down_tilt,Down tilt,false,22,3600,60,,,,,opponent_input:a:0:-0.6:1
 Toon Link,toon_link,46,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:28.2:24,,input:r:0:0:4
@@ -2062,18 +2062,18 @@ Toon Link,toon_link,46,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"s
 Toon Link,toon_link,46,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Toon Link,toon_link,46,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Toon Link,toon_link,46,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Toon Link,toon_link,46,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Toon Link,toon_link,46,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Toon Link,toon_link,46,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Toon Link,toon_link,46,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Toon Link,toon_link,46,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Villager,villager,48,neutral,nair,Nair,false,18,3600,60,,,,,opponent_input:a+x:0:0:1
 Villager,villager,48,neutral,down_tilt,Down tilt,false,24,3600,60,,,,,opponent_input:a:0:-0.6:1
 Villager,villager,48,neutral,forward_tilt,Forward tilt,true,24,3600,60,,,,,opponent_input:a:0.6:0:1
 Villager,villager,48,neutral,up_tilt,Up tilt,false,21,3600,60,,,,,opponent_input:a:0:0.6:1
-Villager,villager,48,neutral,area_smash,Bowling ball (travel),false,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:7, release:1, end_facing"
+Villager,villager,48,neutral,area_smash,Bowling ball (travel),false,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:7, wait:1, end_facing"
 Villager,villager,48,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Villager,villager,48,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Villager,villager,48,jump,up_tilt,Grounded up tilt,false,2,3600,60,,,,,opponent_input:a:0:0.6:1
-Villager,villager,48,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:24, release:1, else_facing, opponent_input:a:0:-1:4, release:1, end_facing"
+Villager,villager,48,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:24, wait:1, else_facing, opponent_input:a:0:-1:4, wait:1, end_facing"
 Villager,villager,48,roll,grab,Grab,false,17,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Villager,villager,48,roll,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Villager,villager,48,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:19:24,,input:r:0:0:4
@@ -2087,19 +2087,19 @@ Villager,villager,48,attack,shield_grab,Shield > range-checked grab,false,0,3600
 Villager,villager,48,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:0:1:1"
 Villager,villager,48,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Villager,villager,48,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Villager,villager,48,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Villager,villager,48,drop,projectile_fair,Slingshot (travel),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Villager,villager,48,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Villager,villager,48,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Villager,villager,48,drop,projectile_fair,Slingshot (travel),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Villager,villager,48,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Villager,villager,48,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Wario,wario,33,neutral,nair,Nair,false,20,3600,60,,,,,opponent_input:a+x:0:0:1
 Wario,wario,33,neutral,down_tilt,Down tilt,false,29,3600,60,,,,,opponent_input:a:0:-0.6:1
 Wario,wario,33,neutral,forward_tilt,Forward tilt,true,20,3600,60,,,,,opponent_input:a:0.6:0:1
-Wario,wario,33,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:19, release:1"
+Wario,wario,33,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:19, wait:1"
 Wario,wario,33,jump,nair,Nair,true,1,3600,60,,,,,opponent_input:a+x:0:0:1
 Wario,wario,33,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Wario,wario,33,jump,up_air,Up air,false,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Wario,wario,33,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Wario,wario,33,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:11, release:1"
+Wario,wario,33,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:11, wait:1"
 Wario,wario,33,roll,grab,Grab,false,23,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Wario,wario,33,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Wario,wario,33,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:14:24,,input:r:0:0:4
@@ -2114,19 +2114,19 @@ Wario,wario,33,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Wario,wario,33,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Wario,wario,33,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Wario,wario,33,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Wario,wario,33,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Wario,wario,33,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Wario,wario,33,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Wario,wario,33,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Wario,wario,33,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Wii Fit Trainer,wii_fit_trainer,50,neutral,nair,Nair,false,20,3600,60,,,,,opponent_input:a+x:0:0:1
 Wii Fit Trainer,wii_fit_trainer,50,neutral,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Wii Fit Trainer,wii_fit_trainer,50,neutral,forward_tilt,Forward tilt,true,26,3600,60,,,,,opponent_input:a:0.6:0:1
 Wii Fit Trainer,wii_fit_trainer,50,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Wii Fit Trainer,wii_fit_trainer,50,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, release:1"
+Wii Fit Trainer,wii_fit_trainer,50,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:22, wait:1"
 Wii Fit Trainer,wii_fit_trainer,50,jump,nair,Nair,false,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Wii Fit Trainer,wii_fit_trainer,50,jump,forward_air,Forward air,false,0,3600,60,,,,,opponent_input:a+x:1:0:1
 Wii Fit Trainer,wii_fit_trainer,50,jump,up_air,Up air,true,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Wii Fit Trainer,wii_fit_trainer,50,jump,up_tilt,Grounded up tilt,false,6,3600,60,,,,,opponent_input:a:0:0.6:1
-Wii Fit Trainer,wii_fit_trainer,50,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:16, release:1"
+Wii Fit Trainer,wii_fit_trainer,50,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:16, wait:1"
 Wii Fit Trainer,wii_fit_trainer,50,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Wii Fit Trainer,wii_fit_trainer,50,roll,down_tilt,Down tilt,false,21,3600,60,,,,,opponent_input:a:0:-0.6:1
 Wii Fit Trainer,wii_fit_trainer,50,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:11.5:24,,input:r:0:0:4
@@ -2141,20 +2141,20 @@ Wii Fit Trainer,wii_fit_trainer,50,attack,shield_up_air,Shield > Uair,false,0,36
 Wii Fit Trainer,wii_fit_trainer,50,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Wii Fit Trainer,wii_fit_trainer,50,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Wii Fit Trainer,wii_fit_trainer,50,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Wii Fit Trainer,wii_fit_trainer,50,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Wii Fit Trainer,wii_fit_trainer,50,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Wii Fit Trainer,wii_fit_trainer,50,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Wii Fit Trainer,wii_fit_trainer,50,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Wii Fit Trainer,wii_fit_trainer,50,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Wii Fit Trainer,wii_fit_trainer,50,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Wii Fit Trainer,wii_fit_trainer,50,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Wolf,wolf,47,neutral,nair,Nair,false,14,3600,60,,,,,opponent_input:a+x:0:0:1
 Wolf,wolf,47,neutral,down_tilt,Down tilt,false,28,3600,60,,,,,opponent_input:a:0:-0.6:1
 Wolf,wolf,47,neutral,forward_tilt,Forward tilt,true,25,3600,60,,,,,opponent_input:a:0.6:0:1
 Wolf,wolf,47,neutral,up_tilt,Up tilt,false,25,3600,60,,,,,opponent_input:a:0:0.6:1
-Wolf,wolf,47,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, release:1"
+Wolf,wolf,47,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:18, wait:1"
 Wolf,wolf,47,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Wolf,wolf,47,jump,forward_air,Forward air,false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Wolf,wolf,47,jump,up_air,Up air,false,3,3600,60,,,,,opponent_input:a+x:0:1:1
 Wolf,wolf,47,jump,up_tilt,Grounded up tilt,false,5,3600,60,,,,,opponent_input:a:0:0.6:1
-Wolf,wolf,47,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:12, release:1, end_facing"
+Wolf,wolf,47,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:12, wait:1, end_facing"
 Wolf,wolf,47,roll,grab,Grab,false,25,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Wolf,wolf,47,roll,down_tilt,Down tilt,false,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Wolf,wolf,47,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:12:24,,input:r:0:0:4
@@ -2169,31 +2169,31 @@ Wolf,wolf,47,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_unti
 Wolf,wolf,47,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Wolf,wolf,47,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Wolf,wolf,47,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Wolf,wolf,47,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Wolf,wolf,47,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Wolf,wolf,47,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_dair:1
+Wolf,wolf,47,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Wolf,wolf,47,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Wolf,wolf,47,drop,short_hop_dair,Hop dair (near),false,0,3600,60,,,,,short_hop_down_air:1
 Wolf,wolf,47,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Yoshi,yoshi,5,neutral,nair_ledge,Nair,true,0,3600,60,,,,,"opponent_input:x:0:0:1, drift_to_opponent:0.4:10:10, wait:8, facing_input:a:0:0:4, wait:10, facing_input:none:0:-1:4"
 Yoshi,yoshi,5,neutral,nair_oppenent,Nair2,false,0,3600,60,,,,,"facing_input:x:0:0:1, drift:away_from_opponent:0.61:4, facing_input:a:0:0:2, wait:1, drift:opponent:1:10, wait:3, facing_input:none:0:-1:4"
 Yoshi,yoshi,5,neutral,nair_v2,Fsmash,false,0,3600,60,,,,,facing_input:a:0:0:19
 Yoshi,yoshi,5,jump,nair,"Nair (instant nair, max drift)",true,0,3600,60,,,,,"facing_input:a+x:0.35:0:4, drift:opponent:1:20"
 Yoshi,yoshi,5,jump,up_air,Fw air,false,0,3600,60,,,,,"facing_input:x:0:0:1, wait:5, facing_input:a:1:0:4, drift:away_from_opponent:1:6, wait:5, facing_input:none:0:-1:4"
-Yoshi,yoshi,5,jump,forward_air,Meteor fair (spacing),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
-Yoshi,yoshi,5,jump,nair_fast,SHNAIR 1/2 DRIFT,false,0,3600,60,,,,,"short_hop_nair, drift:opponent:0.50:10"
-Yoshi,yoshi,5,jump,nair_fas-2,SHNAIR MAX DRIFT,false,0,3600,60,,,,,"short_hop, nair, drift:opponent:1:10"
-Yoshi,yoshi,5,jump,nair_fas-3,runs SHNAIR,false,0,3600,60,,,,,"drift:ledge:100%:4, short_hop_nair, drift:opponent:1:5"
+Yoshi,yoshi,5,jump,forward_air,Meteor fair (spacing),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
+Yoshi,yoshi,5,jump,nair_fast,SHNAIR 1/2 DRIFT,false,0,3600,60,,,,,"short_hop_neutral_air, drift:opponent:0.50:10"
+Yoshi,yoshi,5,jump,nair_fas-2,SHNAIR MAX DRIFT,false,0,3600,60,,,,,"short_hop, neutral_air, drift:opponent:1:10"
+Yoshi,yoshi,5,jump,nair_fas-3,runs SHNAIR,false,0,3600,60,,,,,"drift:ledge:100%:4, short_hop_neutral_air, drift:opponent:1:5"
 Yoshi,yoshi,5,roll,grab,Tongue grab,true,0,3600,60,,,,,"drift:away_from_opponent:0.61:10, wait:8, range:30, facing_input:r:0:0:4"
-Yoshi,yoshi,5,roll,grab_shuffle,grab shuffle,false,0,3600,60,,,,,"wait:1, face:away, wait:1, face:opponent, walk:opponent:10:0.4, grab:fighter_range"
+Yoshi,yoshi,5,roll,grab_shuffle,grab shuffle,false,0,3600,60,,,,,"wait:1, face:away_from_opponent, wait:1, face:opponent, walk:opponent:10:0.4, grab:fighter_range"
 Yoshi,yoshi,5,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:26:24,,input:r:0:0:4
-Yoshi,yoshi,5,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:19:24,,short_hop_nair:4
+Yoshi,yoshi,5,roll,auto_shield_backup,Neutral air,false,0,240,,False,,auto_shield_backup:19:24,,short_hop_neutral_air:4
 Yoshi,yoshi,5,roll,auto_roll,Forward tilt,false,0,240,,True,,auto_roll:14:12,,opponent_input:a:0.6:0:1
 Yoshi,yoshi,5,roll,auto_spot_dodge,Neutral air,false,0,240,,False,,auto_spot_dodge:14:12,,opponent_input:a+x:0:0:1
 Yoshi,yoshi,5,roll,auto_air_dodge,Up air,false,0,240,,False,,auto_air_dodge:14:24,,opponent_input:a+x:0:1:1
 Yoshi,yoshi,5,roll,auto_grab_dodged,Forward tilt,false,0,240,,True,,auto_grab_dodged:14:12,,opponent_input:a:0.6:0:1
-Yoshi,yoshi,5,attack,shield_nair,Shield > nair,false,0,3600,60,,,,,"shield_until_block:90, short_hop_nair:4"
+Yoshi,yoshi,5,attack,shield_nair,Shield > nair,false,0,3600,60,,,,,"shield_until_block:90, short_hop_neutral_air:4"
 Yoshi,yoshi,5,attack,shield_grab,Grab / rear nair,true,0,3600,60,,,,,"shield_until_block:90, facing_input:r:0:0:4"
 Yoshi,yoshi,5,attack,auto_oos_grab,AUTO OOS Front grab,false,0,120,60,,,off:23:19,,input:r:0:0:4
-Yoshi,yoshi,5,attack,auto_oos_nair,AUTO OOS Nair,false,0,120,60,,,off:25:20,,"short_hop_nair:4, drift:opponent:1:20"
+Yoshi,yoshi,5,attack,auto_oos_nair,AUTO OOS Nair,false,0,120,60,,,off:25:20,,"short_hop_neutral_air:4, drift:opponent:1:20"
 Yoshi,yoshi,5,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Yoshi,yoshi,5,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
 Yoshi,yoshi,5,drop,menu_added_4,D AIR,false,0,3600,60,,,,,"facing_input:x:0:0:1, facing_input:a:0:-1:4, drift:opponent:1:15"
@@ -2202,11 +2202,11 @@ Yoshi,yoshi,5,y,menu_custom,B-Reverse,false,0,3600,60,,,,,"drift:away_from_oppon
 Young Link,young_link,23,neutral,nair,Nair,false,15,3600,60,,,,,opponent_input:a+x:0:0:1
 Young Link,young_link,23,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Young Link,young_link,23,neutral,forward_tilt,Forward tilt,false,23,3600,60,,,,,opponent_input:a:0.6:0:1
-Young Link,young_link,23,neutral,forward_smash,Sword f-smash 1,false,0,3600,60,,,,,"opponent_input:a:1:0:27, release:1"
+Young Link,young_link,23,neutral,forward_smash,Sword f-smash 1,false,0,3600,60,,,,,"opponent_input:a:1:0:27, wait:1"
 Young Link,young_link,23,jump,nair,Nair,true,0,3600,60,,,,,opponent_input:a+x:0:0:1
 Young Link,young_link,23,jump,up_air,Up air,false,0,3600,60,,,,,opponent_input:a+x:0:1:1
 Young Link,young_link,23,jump,up_tilt,Grounded up tilt,false,3,3600,60,,,,,opponent_input:a:0:0.6:1
-Young Link,young_link,23,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+Young Link,young_link,23,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 Young Link,young_link,23,roll,grab,Grab,false,19,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Young Link,young_link,23,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Young Link,young_link,23,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:29.5:24,,input:r:0:0:4
@@ -2221,17 +2221,17 @@ Young Link,young_link,23,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,
 Young Link,young_link,23,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Young Link,young_link,23,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Young Link,young_link,23,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Young Link,young_link,23,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Young Link,young_link,23,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Young Link,young_link,23,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Young Link,young_link,23,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Young Link,young_link,23,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Zelda,zelda,17,neutral,nair,Nair,false,24,3600,60,,,,,opponent_input:a+x:0:0:1
 Zelda,zelda,17,neutral,down_tilt,Down tilt,true,26,3600,60,,,,,opponent_input:a:0:-0.6:1
 Zelda,zelda,17,neutral,forward_tilt,Forward tilt,false,21,3600,60,,,,,opponent_input:a:0.6:0:1
-Zelda,zelda,17,neutral,forward_smash,Magic f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:28, release:1"
+Zelda,zelda,17,neutral,forward_smash,Magic f-smash,false,0,3600,60,,,,,"opponent_input:a:1:0:28, wait:1"
 Zelda,zelda,17,jump,nair,Nair,false,5,3600,60,,,,,opponent_input:a+x:0:0:1
 Zelda,zelda,17,jump,forward_air,Forward air,false,3,3600,60,,,,,opponent_input:a+x:1:0:1
 Zelda,zelda,17,jump,up_tilt,Grounded up tilt,true,1,3600,60,,,,,opponent_input:a:0:0.6:1
-Zelda,zelda,17,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:20, release:1, end_facing"
+Zelda,zelda,17,roll,down_smash,Down smash,true,0,3600,60,,,,,"if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:20, wait:1, end_facing"
 Zelda,zelda,17,roll,grab,Grab,false,21,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Zelda,zelda,17,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Zelda,zelda,17,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:15.3:24,,input:r:0:0:4
@@ -2246,19 +2246,19 @@ Zelda,zelda,17,attack,shield_up_air,Shield > Uair,false,0,3600,60,,,,,"shield_un
 Zelda,zelda,17,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Zelda,zelda,17,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Zelda,zelda,17,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Zelda,zelda,17,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Zelda,zelda,17,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Zelda,zelda,17,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Zelda,zelda,17,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"
 Zelda,zelda,17,drop,down_smash,Low smash (spacing),false,0,3600,60,,,,,"face:opponent, down_smash:1"
 Zero Suit Samus,zero_suit_samus,32,neutral,nair,Nair,false,20,3600,60,,,,,opponent_input:a+x:0:0:1
 Zero Suit Samus,zero_suit_samus,32,neutral,down_tilt,Down tilt,true,25,3600,60,,,,,opponent_input:a:0:-0.6:1
 Zero Suit Samus,zero_suit_samus,32,neutral,forward_tilt,Forward tilt,false,27,3600,60,,,,,opponent_input:a:0.6:0:1
 Zero Suit Samus,zero_suit_samus,32,neutral,up_tilt,Up tilt,false,30,3600,60,,,,,opponent_input:a:0:0.6:1
-Zero Suit Samus,zero_suit_samus,32,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:29, release:1"
+Zero Suit Samus,zero_suit_samus,32,neutral,forward_smash,Forward smash,false,0,3600,60,,,,,"opponent_input:a:1:0:29, wait:1"
 Zero Suit Samus,zero_suit_samus,32,jump,nair,Nair,false,1,3600,60,,,,,opponent_input:a+x:0:0:1
 Zero Suit Samus,zero_suit_samus,32,jump,forward_air,Forward air,false,5,3600,60,,,,,opponent_input:a+x:1:0:1
 Zero Suit Samus,zero_suit_samus,32,jump,up_air,Up air,true,2,3600,60,,,,,opponent_input:a+x:0:1:1
 Zero Suit Samus,zero_suit_samus,32,jump,up_tilt,Grounded up tilt,false,11,3600,60,,,,,opponent_input:a:0:0.6:1
-Zero Suit Samus,zero_suit_samus,32,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, release:1"
+Zero Suit Samus,zero_suit_samus,32,roll,down_smash,Down smash,true,0,3600,60,,,,,"opponent_input:a:0:-1:24, wait:1"
 Zero Suit Samus,zero_suit_samus,32,roll,grab,Grab,false,16,3600,60,,,,,"check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1"
 Zero Suit Samus,zero_suit_samus,32,roll,down_tilt,Down tilt,false,23,3600,60,,,,,opponent_input:a:0:-0.6:1
 Zero Suit Samus,zero_suit_samus,32,roll,auto_shield_grab,Standing grab,false,0,240,,True,,auto_shield_grab:37:24,,input:r:0:0:4
@@ -2274,5 +2274,5 @@ Zero Suit Samus,zero_suit_samus,32,attack,shield_up_air,Shield > Uair,false,0,36
 Zero Suit Samus,zero_suit_samus,32,attack,shield_fair,Shield > Fair,false,0,3600,60,,,,,"shield_until_block:90, opponent_input:a+x:1:0:1"
 Zero Suit Samus,zero_suit_samus,32,drop,shield,Shield,true,0,3600,60,,,,,shield:255
 Zero Suit Samus,zero_suit_samus,32,drop,down_tilt_shield,Down tilt > shield,false,0,3600,60,,,,,"down_tilt:1, wait:30, shield:255"
-Zero Suit Samus,zero_suit_samus,32,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_nair:4
-Zero Suit Samus,zero_suit_samus,32,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_fair:1"
+Zero Suit Samus,zero_suit_samus,32,drop,drop_nair,Hop nair (near),false,0,3600,60,,,,,short_hop_neutral_air:4
+Zero Suit Samus,zero_suit_samus,32,drop,forward_air,Hop fair (near),false,0,3600,60,,,,,"face:opponent, short_hop_forward_air:1"

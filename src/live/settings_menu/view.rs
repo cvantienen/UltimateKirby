@@ -284,7 +284,7 @@ fn toggle_value(enabled: bool) -> (String, usize, usize) {
 #[cfg(test)]
 owned_menu_tests! { view;
     /// Regressions for cached menu row labels and choice positions.
-    #[path = "../../../tests/unit/live/settings_menu/view/row_tests.rs"]
+    #[path = "../../../tests/unit/live/settings_menu/view.rs"]
     mod row_tests;
 }
 
@@ -458,7 +458,9 @@ pub(super) fn build(
     } else {
         let total: u32 = timing.iter().map(|(frames, _)| frames).sum();
         text_cache::copy_text(&format!(
-            "{} scheduled frames{}",
+            "{} / {} inputs  |  {} scheduled frames{}",
+            timing.len() - 1,
+            kirby_assist_core::sequence_config::MAX_ACTIONS,
             total,
             if timing.iter().any(|(_, variable)| *variable) { " + variable checks" } else { "" }
         ))?
@@ -591,7 +593,13 @@ pub(super) fn build(
         let name = selection.row.slot().filter(|_| selection.recipe_editing)
             .and_then(|slot| selection.choice(&profile.menu_options, slot, selection.choices[slot as usize]))
             .map(|choice| choice.name).unwrap_or(selection.row.label());
-        let tool = if section == "Sequence editor" { String::new() } else { format!(" / {section}") };
+        let tool = if let Some(step) = selection.editor_picker_step() {
+            format!(" / Step {} / {section}", step + 1)
+        } else if section == "Sequence editor" {
+            String::new()
+        } else {
+            format!(" / {section}")
+        };
         format!("{} / {name}{tool}", profile.name)
     } else {
         let page = MenuSelection::TRAINING_CATEGORIES[selection.current_page() as usize];
@@ -638,8 +646,20 @@ pub(super) fn build(
         c"Hold L   Left Close   Right Open   R3 Toggle   ZL/ZR Pages"
     } else if selection.tuning_page {
         c"L   Up/Down Row    Left/Right Adjust    R3 Actions"
-    } else if selection.editor_tool_title().is_some() {
-        c"L   Up/Down Item    Left/Right Group    R3 Actions"
+    } else if let Some(tool) = selection.editor_tool_title() {
+        match tool {
+            "Button combination" => c"L   Up/Down Button   Left/Right Toggle   R3 Actions",
+            "Delete step?" => c"L   R3 Actions   Back cancels deletion",
+            _ => c"L   Up/Down Item    Left/Right Group    R3 Actions",
+        }
+    } else if selection.rename_presentation().is_some() {
+        c"L   D-pad Edit name    R3 Actions"
+    } else if selection.recipe_editing && !selection.managing() {
+        if panel.focus.is_some_and(|i| matches!(body_widgets.get(i), Some(PanelWidget::Action { .. }))) {
+            c"L   Up/Down Field   Left/Right Picker   R3 Actions"
+        } else {
+            c"L   Up/Down Field   Left/Right Adjust   R3 Actions"
+        }
     } else if selection.battle_logs_page() {
         c"L   Up/Down Scroll    Left/Right Report    R3 List"
     } else if selection.appearance_page() && selection.appearance_row >= 12 {

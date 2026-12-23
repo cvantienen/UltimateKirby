@@ -1,7 +1,5 @@
 //! Parse and validate authored action lists without catalog section handling.
 use super::super::*;
-use super::words_id;
-use std::borrow::Cow;
 use crate::shared::native_input::{
     MAPPER_A as A, MAPPER_B as B, MAPPER_R as R, MAPPER_X as X, MAPPER_ZR as ZR,
 };
@@ -73,7 +71,7 @@ fn input(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Action {
     Action::Input { buttons, stick, frames, relative }
 }
 
-/// One colon-separated action token after alias normalization. Every accessor
+/// One colon-separated action token. Every accessor
 /// reports failures against the author's original text.
 struct Args<'a> {
     token: &'a str,
@@ -149,73 +147,36 @@ impl Args<'_> {
     }
 }
 
-/// Canonical single-letter names plus the long aliases accepted in `+` lists.
 fn buttons(value: &str) -> Result<u32, String> {
+    if value == "none" {
+        return Ok(0);
+    }
     let mut mask = 0;
     for button in value.split('+') {
-        mask |= match button_alias(button) {
-            Some(bit) => bit,
-            None => BUTTON_TOKENS
-                .iter()
-                .find(|(_, token)| *token == button)
-                .map(|&(bit, _)| bit)
-                .ok_or_else(|| format!("unknown button {button}"))?,
-        };
+        let &(bit, _) = BUTTON_TOKENS.iter()
+            .find(|(_, token)| *token == button)
+            .ok_or_else(|| format!("unknown button {button}"))?;
+        mask |= bit;
     }
     Ok(mask)
 }
 
-/// Rewrite the spelled-out shortcuts that are not simple aliases of one token
-/// into the canonical `name:arg` layout used by the dispatcher below.
-fn normalize(token: &str) -> Cow<'_, str> {
-    // Borrow canonical tokens. Preserve the sign of negative stick coordinates.
-    let normalized = if token.chars().any(|c| c.is_whitespace() || c.is_ascii_uppercase() || c == '-') {
-        let fields = token.split(':').map(str::trim).map(|field| {
-            if field.starts_with('-') { field.to_ascii_lowercase() } else { words_id(field) }
-        });
-        Cow::Owned(fields.collect::<Vec<_>>().join(":"))
-    } else {
-        Cow::Borrowed(token)
-    };
-    if let Some(wait) = normalized.strip_prefix("wait_") {
-        format!(
-            "wait:{}",
-            wait.strip_suffix("_frames").or_else(|| wait.strip_suffix("_frame")).unwrap_or(wait)
-        )
-        .into()
-    } else if let Some(direction) = normalized.strip_prefix("face_") {
-        format!("face:{direction}").into()
-    } else if normalized == "grab_no_range_check" {
-        "grab:ignore".into()
-    } else if normalized == "grab_range_verified" {
-        "grab:fighter_range".into()
-    } else {
-        normalized
-    }
-}
-
 /// Parses the action.
 fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
-    // No action accepts more than nine fields. Reject before normalization
-    // allocates an owned string for every colon-separated fragment.
-    if token.split(':').take(10).count() > 9 {
-        return Err("action has too many arguments".into());
-    }
-    let normalized = normalize(token);
-    // A legacy "face_..." or "wait_..." alias can introduce one extra field.
-    let mut fields = [""; 10];
+    let mut fields = [""; 9];
     let mut count = 0;
-    for field in normalized.split(':') {
-        fields[count] = field;
+    for field in token.split(':') {
+        let slot = fields.get_mut(count).ok_or("action has too many arguments")?;
+        *slot = field.trim();
         count += 1;
     }
     let args = Args { token, parts: &fields[..count] };
     let name = args.parts[0];
     let action = match name {
-        "wait" | "release" => wait(&args)?,
-        "check" | "require" => check(&args)?,
+        "wait" => wait(&args)?,
+        "check" => check(&args)?,
         "tap" => tap(&args)?,
-        "press" | "hold" => press(&args)?,
+        "press" => press(&args)?,
         "controller_input" => controller_input(&args)?,
         "opponent_input" => opponent_input(&args)?,
         "input" | "facing_input" => {
@@ -263,7 +224,7 @@ fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
             Action::Run { direction: args.direction(1)?, units: args.float(2, 0.0, 100.0)? }
         }
         "walk_to_opponent" | "drift_to_opponent" => approach(&args)?,
-        "drift" | "drift_for" => {
+        "drift" => {
             args.exact(4)?;
             Action::Drift {
                 direction: args.direction(1)?,
@@ -325,7 +286,7 @@ fn tap(args: &Args) -> Result<Action, String> {
 
 fn press(args: &Args) -> Result<Action, String> {
     if args.len() != 2 && args.len() != 3 {
-        return Err("use press:BUTTONS[:FRAMES] or hold:BUTTONS:FRAMES".into());
+        return Err("use press:BUTTONS[:FRAMES]".into());
     }
     Ok(input(args.buttons(1)?, [0.0; 2], args.duration(2, 1)?, false))
 }
@@ -424,42 +385,37 @@ fn range_check(value: &str, token: &str) -> Result<RangeCheck, String> {
 /// `grab[:RANGE]`: an optional range gate followed by one R press.
 fn grab(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
     args.at_most(2)?;
-    let range = match args.parts.get(1).copied().unwrap_or("ignore") {
-        "no_range_check" | "unverified" => "ignore",
-        "range_verified" | "verified" => "fighter_range",
-        value => value,
-    };
-    let range = range_check(range, args.token)?;
+    let range = range_check(args.parts.get(1).copied().unwrap_or("ignore"), args.token)?;
     if range != RangeCheck::Ignore {
         push(sequence, Action::Range(range))?;
     }
     push(sequence, input(R, [0.0; 2], 1, false))
 }
 
-/// Shortcut names (`jab`, `up_b`, `short_hop_nair`, ...) that expand to a
+/// Shortcut names (`jab`, `up_special`, `short_hop_neutral_air`, ...) that expand to a
 /// facing-relative input. Returns the buttons and unit stick direction.
 fn named_input(name: &str) -> Option<(u32, [f32; 2])> {
     Some(match name {
-        "short_hop" | "shorthop" | "jump" | "full_hop" | "fullhop" => (X, [0.0; 2]),
+        "short_hop" | "full_hop" => (X, [0.0; 2]),
         "shield" => (ZR, [0.0; 2]),
-        "jab" | "attack" | "nair" | "neutral_air" | "neutral_aerial" => (A, [0.0; 2]),
-        "forward_tilt" | "f_tilt" | "ftilt" => (A, [0.6, 0.0]),
-        "up_tilt" | "u_tilt" | "utilt" => (A, [0.0, 0.6]),
-        "down_tilt" | "d_tilt" | "dtilt" => (A, [0.0, -0.6]),
-        "forward_smash" | "f_smash" | "fsmash" | "fair" | "forward_air" | "forward_aerial" => {
+        "jab" | "neutral_air" => (A, [0.0; 2]),
+        "forward_tilt" => (A, [0.6, 0.0]),
+        "up_tilt" => (A, [0.0, 0.6]),
+        "down_tilt" => (A, [0.0, -0.6]),
+        "forward_smash" | "forward_air" => {
             (A, [1.0, 0.0])
         }
-        "up_smash" | "u_smash" | "usmash" | "uair" | "up_air" | "up_aerial" => (A, [0.0, 1.0]),
-        "down_smash" | "d_smash" | "dsmash" | "dair" | "down_air" | "down_aerial" => {
+        "up_smash" | "up_air" => (A, [0.0, 1.0]),
+        "down_smash" | "down_air" => {
             (A, [0.0, -1.0])
         }
-        "bair" | "back_air" | "back_aerial" => (A, [-1.0, 0.0]),
-        "neutral_special" | "neutral_b" | "special" => (B, [0.0; 2]),
-        "side_special" | "side_b" => (B, [1.0, 0.0]),
-        "up_special" | "up_b" | "final_cutter" => (B, [0.0, 1.0]),
-        "down_special" | "down_b" | "stone" => (B, [0.0, -1.0]),
+        "back_air" => (A, [-1.0, 0.0]),
+        "neutral_special" => (B, [0.0; 2]),
+        "side_special" => (B, [1.0, 0.0]),
+        "up_special" => (B, [0.0, 1.0]),
+        "down_special" => (B, [0.0, -1.0]),
         "dash" => (0, [1.0, 0.0]),
-        "crouch" | "fast_fall" => (0, [0.0, -1.0]),
+        "crouch" => (0, [0.0, -1.0]),
         "roll_forward" => (ZR, [1.0, 0.0]),
         "roll_backward" => (ZR, [-1.0, 0.0]),
         "spot_dodge" => (ZR, [0.0, -1.0]),
@@ -470,19 +426,7 @@ fn named_input(name: &str) -> Option<(u32, [f32; 2])> {
 
 /// Only the documented aerial spellings may take the `short_hop_` prefix.
 fn pairs_with_short_hop(name: &str) -> bool {
-    matches!(
-        name,
-        "nair"
-            | "fair"
-            | "bair"
-            | "uair"
-            | "dair"
-            | "neutral_air"
-            | "forward_air"
-            | "back_air"
-            | "up_air"
-            | "down_air"
-    )
+    matches!(name, "neutral_air" | "forward_air" | "back_air" | "up_air" | "down_air")
 }
 
 /// The catch-all action family: optional `turnaround_` / `short_hop_` prefixes
@@ -490,18 +434,17 @@ fn pairs_with_short_hop(name: &str) -> bool {
 fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
     args.at_most(3)?;
     let mut name = args.parts[0];
-    if let Some(rest) = name.strip_prefix("turnaround_").or_else(|| name.strip_prefix("turn_around_")) {
+    if let Some(rest) = name.strip_prefix("turnaround_") {
         push(sequence, Action::Face(Direction::Backward))?;
         name = rest;
     }
     let (paired, name) = name
         .strip_prefix("short_hop_")
-        .or_else(|| name.strip_prefix("shorthop_"))
         .map_or((false, name), |v| (true, v));
     if paired && !pairs_with_short_hop(name) {
         return Err(format!("{}: short_hop_ requires an aerial name", args.token));
     }
-    if name == "dash_attack" || name == "dashattack" {
+    if name == "dash_attack" {
         push(sequence, input(0, [1.0, 0.0], args.duration(1, 1)?, true))?;
         return push(sequence, input(A, [1.0, 0.0], args.duration(2, 1)?, true));
     }
@@ -510,7 +453,7 @@ fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
         return push(sequence, input(bit, [0.0; 2], args.duration(1, 1)?, false));
     }
     let (mask, stick) = named_input(name).ok_or_else(|| format!("unknown action {}", args.token))?;
-    if matches!(name, "full_hop" | "fullhop") && args.len() < 2 {
+    if name == "full_hop" && args.len() < 2 {
         return Err("full_hop requires an explicit hold duration, e.g. full_hop:4".into());
     }
     let strength = args.float_or(2, 1.0, 0.0, 1.0)?;
@@ -525,26 +468,8 @@ fn named_move(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
     )
 }
 
-/// Long button spellings; the canonical letters come from `BUTTON_TOKENS`.
-fn button_alias(name: &str) -> Option<u32> {
-    Some(match name {
-        "attack" => A,
-        "special" => B,
-        "jump" => X,
-        "grab" => R,
-        "shield" => ZR,
-        "none" | "0" => 0,
-        _ => return None,
-    })
-}
-
-/// Parses the float.
 fn parse_float(value: &str, min: f32, max: f32, token: &str) -> Result<f32, String> {
-    let value = value.strip_suffix("_units").or_else(|| value.strip_suffix("_unit")).unwrap_or(value);
-    let (raw, divisor) = value
-        .strip_suffix('%')
-        .or_else(|| value.strip_suffix("_percent"))
-        .map_or((value, 1.0), |v| (v, 100.0));
+    let (raw, divisor) = value.strip_suffix('%').map_or((value, 1.0), |v| (v, 100.0));
     let value: f32 = raw.parse().map_err(|_| format!("invalid number in {token}"))?;
     let value = value / divisor;
     if value.is_finite() && (min..=max).contains(&value) {
@@ -554,11 +479,7 @@ fn parse_float(value: &str, min: f32, max: f32, token: &str) -> Result<f32, Stri
     }
 }
 
-/// Parses the u 8.
-/// Parses the u8.
 fn parse_u8(value: &str, token: &str) -> Result<u8, String> {
-    let value = value.strip_prefix("until_motion_frame_").unwrap_or(value);
-    let value = value.strip_suffix("_frames").or_else(|| value.strip_suffix("_frame")).unwrap_or(value);
     value.parse().map_err(|_| format!("invalid frame count in {token}"))
 }
 

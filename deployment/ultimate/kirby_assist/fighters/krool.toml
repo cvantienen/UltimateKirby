@@ -28,7 +28,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:0:-1:11, release:1"
+actions = "opponent_input:a:0:-1:11, wait:1"
 
 [krool.jump.nair]
 name = "Nair"
@@ -60,7 +60,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:9, release:1"
+actions = "opponent_input:a:0:-1:9, wait:1"
 
 [krool.roll.grab]
 name = "Grab"
@@ -132,7 +132,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_dair:1"
+actions = "short_hop_down_air:1"
 
 [krool.drop.belly_flop]
 name = "Belly flop (risky)"

@@ -146,7 +146,7 @@ fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_
     ))
     .unwrap();
     let templates_only =
-        Catalog::parse("[template.spin]\nstart_delay=0\nactions=up_b:4\n").unwrap();
+        Catalog::parse("[template.spin]\nstart_delay=0\nactions=up_special:4\n").unwrap();
     for c in [saved, templates_only] {
         let mut profiles = FighterProfiles::default();
         profiles.add_sequence_choices(&c).unwrap();
@@ -331,7 +331,7 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
 }
 #[test]
 fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_grab() {
-    let b=Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:25:24\nactions=up_b:4,drift:opponent:1:69\n").unwrap().entries()[0].sequence;
+    let b=Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:25:24\nactions=up_special:4,drift:opponent:1:69\n").unwrap().entries()[0].sequence;
     let mut o = OutOfShield::new();
     let c = own(15, kirby_assist_core::fighters::native_states::GUARD);
     let ts = target(0, -5.);

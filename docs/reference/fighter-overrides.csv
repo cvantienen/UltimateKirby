@@ -1,6 +1,5 @@
 fighter,profile,native_kind,key,value
 Bowser,bowser,15,grab_range,22
-Bowser,bowser,15,stand_distance,15
 Bowser,bowser,15,grab_dodge_default,true
 Bowser,bowser,15,out_of_shield_default,true
 Bowser,bowser,15,grab_dodge_lookahead,8

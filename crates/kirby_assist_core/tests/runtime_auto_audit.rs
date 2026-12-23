@@ -116,7 +116,7 @@ fn own(frame: f32, status: i32) -> GameplayContext {
     }
 }
 fn recipe(frames: u8) -> Sequence {
-    Catalog::parse(&format!("[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 fn rules(frames: u8) -> Resolved {
     let mut out = Resolved::default();

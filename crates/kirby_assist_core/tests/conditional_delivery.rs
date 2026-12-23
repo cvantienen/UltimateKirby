@@ -118,7 +118,7 @@ fn satisfied_self_enemy_and_distance_checks_add_no_input_frame() {
             status,
             ..enemy(x)
         };
-        let mut t = timeline(&format!("check:{check},up_b:4"), other);
+        let mut t = timeline(&format!("check:{check},up_special:4"), other);
         let out = t.sample(
             AssistSettings::default(),
             GameplayContext {
@@ -136,10 +136,10 @@ fn satisfied_self_enemy_and_distance_checks_add_no_input_frame() {
 #[test]
 fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
     for actions in [
-        "face:opponent,up_b:4",
-        "face:forward,check:enemy_within:20:0,up_b:4",
-        "walk_to_opponent:50%:10:20,up_b:4",
-        "chase_if_far:20:1:14,up_b:4",
+        "face:opponent,up_special:4",
+        "face:facing,check:enemy_within:20:0,up_special:4",
+        "walk_to_opponent:50%:10:20,up_special:4",
+        "chase_if_far:20:1:14,up_special:4",
     ] {
         let out = react(
             &rules("auto_roll", actions),
@@ -151,7 +151,7 @@ fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
     }
     // An actual turnaround or approach still must release shield normally.
     let other = enemy(-10.);
-    let mut t = timeline("face:opponent,up_b:4", other);
+    let mut t = timeline("face:opponent,up_special:4", other);
     let out = t.sample(
         AssistSettings::default(),
         GameplayContext {
@@ -168,9 +168,9 @@ fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
 #[test]
 fn automatic_setup_requires_currently_satisfied_goals_and_known_contact() {
     for actions in [
-        "face:backward,up_b:4",
-        "check:enemy_outside:20:0,up_b:4",
-        "wait:1,face:opponent,up_b:4",
+        "face:backward,up_special:4",
+        "check:enemy_outside:20:0,up_special:4",
+        "wait:1,face:opponent,up_special:4",
     ] {
         let out = react(&rules("auto_roll", actions),
             kirby_assist_core::fighters::native_states::ESCAPE_F,
@@ -183,7 +183,7 @@ fn automatic_setup_requires_currently_satisfied_goals_and_known_contact() {
 fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
     let c = context();
     let e = enemy(10.);
-    let mut drift = timeline("drift:opponent:1:4,up_b:4", e);
+    let mut drift = timeline("drift:opponent:1:4,up_special:4", e);
     assert_eq!(
         drift
             .sample(AssistSettings::default(), c, Some(e), None, 0.)
@@ -196,7 +196,7 @@ fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
             .stick,
         Some([-1., 0.])
     );
-    let mut face = timeline("face:opponent,up_b:4", enemy(-10.));
+    let mut face = timeline("face:opponent,up_special:4", enemy(-10.));
     assert_eq!(
         face.sample(AssistSettings::default(), c, Some(enemy(-10.)), None, 0.)
             .requested,
@@ -207,7 +207,7 @@ fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
             .requested,
         MAPPER_B
     );
-    let mut approach = timeline("walk_to_opponent:50%:10:5,up_b:4", e);
+    let mut approach = timeline("walk_to_opponent:50%:10:5,up_special:4", e);
     assert_eq!(
         approach
             .sample(AssistSettings::default(), c, Some(e), None, 0.)
@@ -220,7 +220,7 @@ fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
             .requested,
         MAPPER_B
     );
-    let mut check = timeline("check:enemy_within:5:10,up_b:4", e);
+    let mut check = timeline("check:enemy_within:5:10,up_special:4", e);
     assert_eq!(
         check
             .sample(AssistSettings::default(), c, Some(e), None, 0.)
@@ -236,7 +236,7 @@ fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
 }
 #[test]
 fn first_air_dodge_observation_has_airborne_data_before_any_follow_sample() {
-    let r = rules("auto_air_dodge", "check:enemy_airborne:0,up_b:4");
+    let r = rules("auto_air_dodge", "check:enemy_airborne:0,up_special:4");
     for status in [
         kirby_assist_core::fighters::native_states::ESCAPE_AIR,
         kirby_assist_core::fighters::native_states::ESCAPE_AIR_SLIDE,
@@ -246,7 +246,7 @@ fn first_air_dodge_observation_has_airborne_data_before_any_follow_sample() {
             MAPPER_B
         );
     }
-    let ground = rules("auto_roll", "check:enemy_grounded:0,up_b:4");
+    let ground = rules("auto_roll", "check:enemy_grounded:0,up_special:4");
     for status in [
         kirby_assist_core::fighters::native_states::ESCAPE_F,
         kirby_assist_core::fighters::native_states::ESCAPE_B,
@@ -298,7 +298,7 @@ fn distance_checks_use_the_selected_axis_and_both_velocities() {
     ] {
         let own = GameplayContext { position: [0., 3.], velocity: [2., 0.], ..context() };
         let target = Opponent { position: [x, -2.], velocity: [vx, 0.], ..enemy(x) };
-        let mut t = timeline(&format!("check:{check}:5:0,up_b:4"), target);
+        let mut t = timeline(&format!("check:{check}:5:0,up_special:4"), target);
         let out = t.sample(AssistSettings::default(), own, Some(target), None, 0.);
         assert_eq!(out.requested == MAPPER_B, expected, "{check}: {x}, {vx}");
     }
@@ -306,7 +306,7 @@ fn distance_checks_use_the_selected_axis_and_both_velocities() {
 
 #[test]
 fn chase_stops_on_the_first_observation_inside_the_gap() {
-    let mut t = timeline("chase_if_far:5:1:14,up_b:4", enemy(12.));
+    let mut t = timeline("chase_if_far:5:1:14,up_special:4", enemy(12.));
     for (x, expected) in [(12., 0), (5., MAPPER_B)] {
         let out = t.sample(AssistSettings::default(), context(), Some(enemy(x)), None, 0.);
         assert_eq!(out.requested, expected);
@@ -324,7 +324,7 @@ fn failed_or_ambiguous_conditions_never_send_the_following_input() {
     ] {
         let own = GameplayContext { facing: 0.1, ..context() };
         let target = Opponent { status: -1, ..enemy(5.) };
-        let mut t = timeline(&format!("check:{check}:0,up_b:4"), target);
+        let mut t = timeline(&format!("check:{check}:0,up_special:4"), target);
         assert_eq!(t.sample(AssistSettings::default(), own, Some(target), None, 0.).requested, 0, "{check}");
     }
 }

@@ -13,7 +13,7 @@ fn removed_pressure_triggers_are_rejected_without_reinterpreting_them() {
         "shield_pressure_vulnerable",
     ] {
         let source = format!(
-            "[bowser.attack.old_pressure]\nreaction={token}:grounded:0:10:12:front:1\nactions=hold:r:1\n"
+            "[bowser.attack.old_pressure]\nreaction={token}:grounded:0:10:12:front:1\nactions=press:r:1\n"
         );
         assert!(Catalog::parse(&source).is_err(), "accepted {token}");
     }
@@ -22,7 +22,7 @@ fn removed_pressure_triggers_are_rejected_without_reinterpreting_them() {
 #[test]
 fn authored_shield_checks_remain_saveable_without_pressure_rules() {
     let source =
-        "[bowser.attack.authored]\nstart_delay=0\nactions=check:enemy_shielding,hold:r:1\n";
+        "[bowser.attack.authored]\nstart_delay=0\nactions=check:enemy_shielding,press:r:1\n";
     let catalog = Catalog::parse(source).unwrap();
     let entry = &catalog.entries()[0];
     let saved =

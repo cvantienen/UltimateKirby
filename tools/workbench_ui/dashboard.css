@@ -377,8 +377,7 @@ textarea {
     monospace;
 }
 #preview,
-#editorDiff,
-#breakdownPreview {
+#editorDiff {
   background: #080f1c;
   border: 1px solid var(--line);
   padding: 9px;
@@ -386,10 +385,6 @@ textarea {
   margin-top: 9px;
   max-height: 340px;
   overflow: auto;
-}
-#preview,
-#editorDiff,
-#breakdownPreview {
   display: none;
 }
 #editorDiff .add {

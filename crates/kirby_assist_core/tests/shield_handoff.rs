@@ -121,7 +121,7 @@ fn block_to_down_smash_releases_shield_then_buffers_during_guard_off_with_full_d
 fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
     for (action, button) in [
         ("input:r:0:0:4", MAPPER_R),
-        ("up_b:4", MAPPER_B),
+        ("up_special:4", MAPPER_B),
         ("up_smash:4", MAPPER_A),
         ("short_hop:1", MAPPER_X),
         ("input:zl:0:0:1", MAPPER_ZL),
@@ -170,7 +170,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
 }
 #[test]
 fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
-    for action in ["down_smash:4", "side_b:4", "cstick:0:-1:4"] {
+    for action in ["down_smash:4", "side_special:4", "cstick:0:-1:4"] {
         let mut t = InputTimeline::new(sequence(action), Opponent::default());
         t.allow_continuous_progress();
         let sample = |t: &mut InputTimeline, status, frame| {
@@ -359,7 +359,7 @@ fn automatic_reaction_and_defense_keep_shield_handoff_across_observation_gaps() 
 fn shared_response_and_movement_cannot_feed_directions_into_shield() {
     for action in [
         "down_smash:4",
-        "side_b:4",
+        "side_special:4",
         "run:opponent:5",
         "drift:opponent:1:4",
         "cstick:0:-1:4",
@@ -385,7 +385,7 @@ fn shared_response_and_movement_cannot_feed_directions_into_shield() {
                 Some(enemy),
             );
             let buffers = status == kirby_assist_core::fighters::native_states::GUARD_OFF
-                && matches!(action, "down_smash:4" | "side_b:4" | "cstick:0:-1:4");
+                && matches!(action, "down_smash:4" | "side_special:4" | "cstick:0:-1:4");
             assert_eq!(o.requested != 0, buffers, "{action}");
             assert_eq!(o.requested & SEQUENCE_GUARD_INPUTS, 0, "{action}");
             if !buffers {

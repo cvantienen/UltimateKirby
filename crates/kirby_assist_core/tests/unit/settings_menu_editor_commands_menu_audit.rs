@@ -271,6 +271,39 @@ fn step_navigation_availability_matches_bounded_commands() {
 }
 
 #[test]
+fn append_preserves_trailing_waits_and_only_commits_on_confirmation() {
+    let mut editor = RecipeEditor::default();
+    let original = recipe("a:2,b:3,a:4,b:5,a:6,wait:7");
+    editor.ensure(DST, original);
+    assert_eq!(editor.apply_tool(DST, "Add step"), Some(false));
+    assert!(matches!(editor.modal, Some(Modal::Picker { slot: 6, .. })));
+    tap(&mut editor, DST, MAPPER_B);
+    assert!(!editor.edited(DST));
+    assert_eq!(editor.compiled(DST), Some(original));
+    editor.apply_tool(DST, "Add step");
+    assert_eq!(tap(&mut editor, DST, MAPPER_A), Some((true, true)));
+    let updated = editor.compiled(DST).unwrap();
+    assert_eq!(&updated.actions()[..6], original.actions());
+    assert_eq!(updated.len, 7);
+    assert_eq!(editor.selected_slot(DST), Some(6));
+    assert!(editor.undo_edit(DST));
+    assert_eq!(editor.compiled(DST), Some(original));
+    assert_eq!(editor.apply_tool(DST, "Redo"), Some(true));
+    assert_eq!(editor.compiled(DST), Some(updated));
+}
+
+#[test]
+fn append_respects_expanded_capacity_even_when_editor_slots_remain() {
+    let mut editor = RecipeEditor::default();
+    let full = recipe(&["wait:1,a:1"; MAX_ACTIONS / 2].join(","));
+    editor.ensure(DST, full);
+    assert!(!editor.can_append(DST));
+    assert_eq!(editor.apply_tool(DST, "Add step"), None);
+    assert!(!editor.command_active());
+    assert_eq!(editor.compiled(DST), Some(full));
+}
+
+#[test]
 fn favorites_and_recents_are_picker_filters_not_draft_edits() {
     let mut e = RecipeEditor::default();
     let s = recipe("input:a:0:0:1");

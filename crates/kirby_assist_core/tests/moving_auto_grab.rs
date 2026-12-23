@@ -113,7 +113,7 @@ fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_a
 
 #[test]
 fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_new_air_reactions() {
-    let cat=Catalog::parse("[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse("[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
@@ -189,7 +189,7 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
 #[test]
 fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
     let cat = Catalog::parse(
-        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
+        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
     let mut rules = Resolved::default();

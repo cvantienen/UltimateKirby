@@ -7,7 +7,7 @@ import tool_paths
 import os
 import tomllib
 import subprocess
-from sequence_sources import MAX_BYTES, validate_toml, config_files
+from sequence_sources import MAX_BYTES, config_files, read_config, validate_toml
 PROJECT_ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).resolve()
 
 
@@ -40,13 +40,22 @@ def validate_document(data: bytes, owner: str | None) -> None:
     validate_semantics(data, owner)
 
 
+def validate_folder(source: Path) -> int:
+    files = config_files(source)
+    if 'configs.toml' not in files:
+        raise ValueError('configs.toml is missing')
+    for name, data in files.items():
+        # config_files already checked TOML structure and ownership.
+        validate_semantics(data, None if name == 'configs.toml' else Path(name).stem)
+    return len(files)
+
+
 def validate_sequences(data: bytes) -> None:
     parsed = tomllib.loads(data.decode())
     owners = set(parsed) - {'settings', 'menu', 'template'}
     if len(owners) > 1 or owners and set(parsed) != owners:
         raise ValueError('Use independent configs.toml and fighter TOML files, not a combined document')
     validate_document(data, next(iter(owners)) if owners else None)
-
 
 
 def main():
@@ -56,13 +65,9 @@ def main():
     args = parser.parse_args()
     try:
         if args.file.is_dir():
-            files = config_files(args.file / 'configs.toml')
-            if 'configs.toml' not in files:
-                raise ValueError('configs.toml is missing')
-            for name, data in files.items():
-                validate_document(data, None if name == 'configs.toml' else Path(name).stem)
+            validate_folder(args.file / 'configs.toml')
         else:
-            validate_document(args.file.read_bytes(), None if args.file.name == 'configs.toml' else args.file.stem)
+            validate_document(read_config(args.file), None if args.file.name == 'configs.toml' else args.file.stem)
     except (OSError, ValueError) as error:
         parser.exit(1, str(error) + '\n')
     print('TOML checked with runtime parser/catalog; no Switch build or connection.')

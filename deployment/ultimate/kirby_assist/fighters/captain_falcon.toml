@@ -36,7 +36,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "if_facing_opponent, opponent_input:a:0:-1:23, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+actions = "if_facing_opponent, opponent_input:a:0:-1:23, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 
 [captain_falcon.attack.shield_grab]
 name = "Shield > range-checked grab"

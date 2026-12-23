@@ -9,7 +9,7 @@ import ftplib
 import io
 import re
 import secrets
-from sequence_sources import MAX_BYTES, ID, RESERVED_FIGHTER_IDS, write_generated
+from sequence_sources import MAX_BYTES, RESERVED_FIGHTER_IDS, read_config, valid_fighter_id, write_generated
 from sequence_validation import validate_document
 from lan_network import TARGETS
 from workbench_history import digest
@@ -35,7 +35,7 @@ class Endpoint:
                 raise ValueError('Symlink configuration paths are unsupported')
             path = requested.resolve()
             if path.suffix and path.name != 'configs.toml':
-                if path.suffix != '.toml' or not ID.fullmatch(path.stem) or path.stem in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+                if path.suffix != '.toml' or not valid_fighter_id(path.stem):
                     raise ValueError('Use a config folder, configs.toml or fighter TOML file')
             object.__setattr__(self, 'path', str(path))
         else:
@@ -94,12 +94,12 @@ def file_names(endpoint, fighter=None, parts=None):
                 raise ValueError('No fighter TOML files found in source')
         return sorted(names)
     if fighter:
-        if not ID.fullmatch(fighter) or fighter in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+        if not valid_fighter_id(fighter):
             raise ValueError('Invalid fighter ID')
         return ['fighters/' + fighter + '.toml'] if folder(endpoint) else [PurePosixPath(endpoint.path).name]
     if not folder(endpoint):
         name = PurePosixPath(endpoint.path).name
-        if name[:-5] in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+        if name[:-5] in RESERVED_FIGHTER_IDS:
             raise ValueError('Invalid fighter filename')
         return [name]
     names = ['configs.toml']
@@ -116,7 +116,7 @@ def file_names(endpoint, fighter=None, parts=None):
             for entry in entries:
                 name = PurePosixPath(entry.rstrip('/')).name
                 if name.endswith('.toml'):
-                    if not ID.fullmatch(name[:-5]) or name[:-5] in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+                    if not valid_fighter_id(name[:-5]):
                         raise ValueError('Invalid remote fighter filename')
                     names.append('fighters/' + name)
     return sorted(set(names))
@@ -136,18 +136,14 @@ def read_file(endpoint, name):
     if path.is_symlink() or root.is_symlink() or path.parent.is_symlink():
         raise ValueError('Symlink configuration files are unsupported')
     try:
-        with path.open('rb') as handle:
-            data = handle.read(MAX_BYTES + 1)
+        return read_config(path)
     except FileNotFoundError:
         return None
-    if len(data) > MAX_BYTES:
-        raise ValueError('Configuration exceeds 512 KiB')
-    return data
 
 
 def validate_file(name, data):
     owner = None if name == 'configs.toml' else PurePosixPath(name).stem
-    if owner in ('universal', 'settings', 'menu', 'template', 'config', 'configs') or owner is not None and not ID.fullmatch(owner):
+    if owner is not None and not valid_fighter_id(owner):
         raise ValueError('Invalid fighter filename')
     validate_document(data, owner)
 
@@ -156,6 +152,16 @@ def read(endpoint):
     """Single-document editor read; folder transfers use per-file snapshots."""
     name = 'configs.toml' if folder(endpoint) else PurePosixPath(endpoint.path).name
     return read_file(endpoint, name)
+
+
+def _transfer_details(source, destination, files):
+    return {
+        'source': source,
+        'destination': destination,
+        'files': files,
+        'bytes': sum(file['bytes'] for file in files),
+        'changed_bytes': sum(file['bytes'] for file in files if file['status'] != 'unchanged'),
+    }
 
 
 @dataclass(frozen=True)
@@ -168,16 +174,16 @@ class FolderPlan:
     description: str
     parts: tuple[str, ...] | None = None
 
-    def details(self):
-        files = []
+    def file_details(self):
         for name, data in self.source_files.items():
-            old = self.originals[name]
-            status = 'new' if old is None else 'unchanged' if old == data else 'replace'
-            files.append({'path': name, 'bytes': len(data), 'status': status,
-                          'sha256': digest(data), 'original_sha256': digest(old) if old is not None else None})
-        return {'source': self.source.label(), 'destination': self.destination.label(), 'fighter': self.fighter,
-                'bytes': sum(map(len, self.source_files.values())), 'files': files,
-                'changed_bytes': sum(f['bytes'] for f in files if f['status'] != 'unchanged')}
+            original = self.originals[name]
+            status = 'new' if original is None else 'unchanged' if original == data else 'replace'
+            yield {'path': name, 'bytes': len(data), 'status': status,
+                   'sha256': digest(data), 'original_sha256': digest(original) if original is not None else None}
+
+    def details(self):
+        return {'fighter': self.fighter, **_transfer_details(
+            self.source.label(), self.destination.label(), list(self.file_details()))}
 
 
 @dataclass(frozen=True)
@@ -189,12 +195,10 @@ class SwitchPair:
         return ' / '.join(f'{p.destination.kind}: {p.description}' for p in self.plans)
 
     def details(self):
-        files = [dict(file, device=p.destination.kind)
-                 for p in self.plans for file in p.details()['files']]
-        return {'source': self.plans[0].source.label(),
-                'destination': ' + '.join(p.destination.label() for p in self.plans),
-                'files': files, 'bytes': sum(f['bytes'] for f in files),
-                'changed_bytes': sum(f['bytes'] for f in files if f['status'] != 'unchanged')}
+        files = [dict(file, device=plan.destination.kind)
+                 for plan in self.plans for file in plan.file_details()]
+        destinations = ' + '.join(plan.destination.label() for plan in self.plans)
+        return _transfer_details(self.plans[0].source.label(), destinations, files)
 
 
 def read_files(endpoint, names):

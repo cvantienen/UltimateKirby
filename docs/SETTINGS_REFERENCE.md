@@ -143,7 +143,7 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 
 | Older item | Current path |
 | --- | --- |
-| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Author the independent TOML files above |
+| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Author the independent TOML files above and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
 | `control_layout = "brother"` | Use `"default"` and match the [controller bindings](CONTROLS.md#controller-layouts) |
 | `auto_walk_spacing_percent` | Remove this unsupported setting |
 | `npad_id` | Use `player_index` |

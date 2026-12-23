@@ -259,7 +259,7 @@ fn run_to_ledge_uses_both_stage_sides_and_approaches_the_same_point_from_either_
 }
 #[test]
 fn arrived_ledge_position_skips_shield_drop_and_brakes_only_when_configured() {
-    let seq = recipe("run_to_ledge:12:1:1:6,up_b:4");
+    let seq = recipe("run_to_ledge:12:1:1:6,up_special:4");
     let mut t = InputTimeline::new(seq, enemy(0., 100.));
     let c = GameplayContext {
         status: kirby_assist_core::fighters::native_states::GUARD,
@@ -400,7 +400,7 @@ fn braking_does_not_finish_while_fast_momentum_would_carry_the_fighter_past_the_
 #[test]
 fn reaching_the_target_in_air_never_runs_the_ground_positioning_followup() {
     for first_ground in [false, true] {
-        let mut t = InputTimeline::new(recipe("run_to_ledge:12:1,up_b:4"), enemy(0., 100.));
+        let mut t = InputTimeline::new(recipe("run_to_ledge:12:1,up_special:4"), enemy(0., 100.));
         if first_ground {
             sample(&mut t, own(0., 60., 1.), 100., Some([100., 0.]), -1.);
         }

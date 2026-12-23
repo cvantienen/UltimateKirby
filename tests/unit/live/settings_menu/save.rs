@@ -830,8 +830,7 @@ fn unchanged_recipe_save_does_not_replace_file_or_backup() {
     let temp = directory.0.join("temp");
     let backup = directory.0.join("backup");
     let mut j = job();
-    let source="[yoshi.roll.grab]\nname=Grab\nstart_delay=4\nactions=walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range\n";
-    let source = kirby_assist_core::sequence_config::toml_format::legacy_to_toml(source).unwrap();
+    let source = "[yoshi.roll.grab]\nname='Grab'\nstart_delay=4\nactions='walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range'\n";
     j.name = Some("Grab".into());
     fs::write(&path, &source).unwrap();
     fs::write(&backup, "previous backup must stay").unwrap();
@@ -850,7 +849,7 @@ fn unchanged_recipe_save_does_not_replace_file_or_backup() {
 #[test]
 /// Verifies long holds and until-takeover actions persist without expansion.
 fn long_button_holds_and_until_takeover_save_without_expanding_actions() {
-    for input in ["hold:b:160", "hold:b:255", "hold_until_manual:b:0:0"] {
+    for input in ["press:b:160", "press:b:255", "hold_until_manual:b:0:0"] {
         let directory = Directory::new();
         let path = directory.0.join("yoshi.toml");
         let temp = directory.0.join("temp");

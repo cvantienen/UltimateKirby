@@ -62,7 +62,7 @@ fn rules() -> Resolved {
         ("auto_spot_dodge", 30, 10),
         ("auto_air_dodge", 40, 20),
     ] {
-        source.push_str(&format!("[bowser.roll.{event}]\nstart_delay=0\ntimeout=180\nreaction={event}:{x}:{y}\nactions=up_b:4,drift:opponent:1:65\n"));
+        source.push_str(&format!("[bowser.roll.{event}]\nstart_delay=0\ntimeout=180\nreaction={event}:{x}:{y}\nactions=up_special:4,drift:opponent:1:65\n"));
     }
     let cat = Catalog::parse(&source).unwrap();
     let mut r = Resolved::default();
@@ -294,7 +294,7 @@ fn frozen_enemy_animation_does_not_delay_observed_dodge_response() {
 }
 #[test]
 fn duplicate_event_configs_are_rejected_instead_of_competing_by_priority() {
-    let r="[bowser.roll.a]\nstart_delay=0\nreaction=auto_roll:80:30\nactions=up_b:4\n[bowser.roll.b]\nstart_delay=0\nreaction=auto_roll:30:30\nactions=grab:4\n";
+    let r="[bowser.roll.a]\nstart_delay=0\nreaction=auto_roll:80:30\nactions=up_special:4\n[bowser.roll.b]\nstart_delay=0\nreaction=auto_roll:30:30\nactions=grab:4\n";
     let catalog = Catalog::parse(r).unwrap();
     assert!(catalog
         .validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())
@@ -843,8 +843,8 @@ fn damage_and_knockdown_do_not_admit_an_abort_then_neutral_mask() {
 fn controllable_grounded_movement_admits_authored_reactions() {
     for actions in [
         "grab:4",
-        "drift:opponent:1:10,up_b:4",
-        "up_b:4,drift:opponent:1:30",
+        "drift:opponent:1:10,up_special:4",
+        "up_special:4,drift:opponent:1:30",
     ] {
         let cat = Catalog::parse(&format!(
             "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions={actions}\n"

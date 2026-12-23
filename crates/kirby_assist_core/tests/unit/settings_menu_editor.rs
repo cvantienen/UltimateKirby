@@ -109,7 +109,7 @@ fn edited_actions_keep_their_matching_preset_kind() {
 
 fn presets() -> crate::fighters::fighter_profiles::presets::MenuPresets {
     let file = crate::sequence_config::Catalog::parse(
-        "[kirby.neutral.first]\nstart_delay=0\nactions=short_hop,wait:2,nair",
+        "[kirby.neutral.first]\nstart_delay=0\nactions=short_hop,wait:2,neutral_air",
     )
     .unwrap();
     let mut p = FighterProfiles::default();
@@ -204,7 +204,7 @@ fn copy_menu_can_template_a_button_into_ledge_without_changing_source_or_name() 
 #[test]
 fn copy_picker_visits_stick_click_recipes_and_templates_without_aliasing() {
     let file = crate::sequence_config::Catalog::parse(
-        "[kirby.neutral.target]\nstart_delay=0\nactions=grab\n[kirby.l3.left]\nname=Left click\nstart_delay=2\nactions=nair\n[kirby.r3.right]\nname=Right click\nstart_delay=3\nactions=up_b\n[template.generic]\nname=Generic\nstart_delay=4\nactions=down_b\n",
+        "[kirby.neutral.target]\nstart_delay=0\nactions=grab\n[kirby.l3.left]\nname=Left click\nstart_delay=2\nactions=neutral_air\n[kirby.r3.right]\nname=Right click\nstart_delay=3\nactions=up_special\n[template.generic]\nname=Generic\nstart_delay=4\nactions=down_special\n",
     ).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&file).unwrap();
@@ -388,7 +388,7 @@ fn repeated_tap_picker_has_only_buttons_and_tilts_with_gap_and_total_fields() {
 #[test]
 fn condition_fields_roundtrip_and_slot_growth_cannot_erase_actions() {
     let source = crate::sequence_config::Catalog::parse(
-        "[yoshi.roll.t]\nstart_delay=0\nactions=check:enemy_within:12:8,hold:a:60\n",
+        "[yoshi.roll.t]\nstart_delay=0\nactions=check:enemy_within:12:8,press:a:60\n",
     )
     .unwrap()
     .entries()[0]
@@ -444,7 +444,7 @@ fn condition_fields_roundtrip_and_slot_growth_cannot_erase_actions() {
 #[test]
 fn schedule_shows_input_frames_with_one_based_recognition_and_preserves_recipe() {
     let source = crate::sequence_config::Catalog::parse(
-        "[kirby.neutral.t]\nstart_delay=2\nactions=short_hop:1,wait:3,hold:a:4,wait:2\n",
+        "[kirby.neutral.t]\nstart_delay=2\nactions=short_hop:1,wait:3,press:a:4,wait:2\n",
     )
     .unwrap()
     .entries()[0]
@@ -863,9 +863,8 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
     tap(&mut menu, &p, MENU_STICK_CLICK);
     tap(&mut menu, &p, DPAD_DOWN); // slot 1 type
     super::super::select_menu_action(&mut menu, &p, "Confirm focused item", true);
-    for _ in 0..4 {
-        tap(&mut menu, &p, crate::manual_controls::DPAD_LEFT);
-    }
+    assert_eq!(menu.editor_tool_title(), Some("Attacks"));
+    tap(&mut menu, &p, DPAD_RIGHT);
     tap(&mut menu, &p, MAPPER_A); // Short hop.
     let k = (0, menu.choices[0]);
     {
@@ -873,9 +872,8 @@ fn recipe_editor_custom_slots_swap_actions_and_insert_exact_delays() {
         e.focus_field(k, Field::Kind(1));
     }
     super::super::select_menu_action(&mut menu, &p, "Confirm focused item", true);
-    for _ in 0..5 {
-        tap(&mut menu, &p, crate::manual_controls::DPAD_LEFT);
-    }
+    assert_eq!(menu.editor_tool_title(), Some("Recent actions"));
+    tap(&mut menu, &p, DPAD_RIGHT);
     tap(&mut menu, &p, MAPPER_A); // Neutral A.
     {
         let e = menu.editor.as_mut().unwrap();

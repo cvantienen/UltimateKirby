@@ -28,7 +28,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:15, release:1"
+actions = "opponent_input:a:1:0:15, wait:1"
 
 [pacman.neutral.fruit_throw]
 name = "Fruit (stored)"
@@ -76,7 +76,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:13, release:1"
+actions = "opponent_input:a:0:-1:13, wait:1"
 
 [pacman.roll.grab]
 name = "Long grab"
@@ -132,7 +132,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "face:opponent, short_hop_fair:1"
+actions = "face:opponent, short_hop_forward_air:1"
 
 [pacman.drop.ghosts]
 name = "Low ghosts (spacing)"

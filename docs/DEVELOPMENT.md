@@ -19,7 +19,8 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Hooks, callback admission, and mapper transaction | `src/live.rs` and `src/live/mapper.rs` |
 | Proposal selection, physical overlay, and delivery receipts | `src/live/mapper/{proposals,overlay,delivery}.rs` |
 | Native controller layout and restoration | `src/game_reader/controller.rs` |
-| Native reads, copied observations, and recording | `src/game_reader/` |
+| Native reads and copied observations | `src/game_reader/` |
+| Recording buffers and wire encoding | `src/game_reader/{recording,recording_encoding}.rs` |
 | Observation assembly and lazy shared spatial facts | `src/game_reader/acquisition/{snapshot,collection}.rs` |
 | Admission, shared state, reset, and Training handoff | `src/live/{config,runtime,state,training}.rs` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
@@ -28,7 +29,9 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Menu layout/style and cached presentation | `src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
 | File worker and appearance preferences | `src/live/settings_menu/{save,preferences}.rs` |
 | [Skyline diagnostics](DIAGNOSTICS.md) and trace storage | `src/live/diagnostic.rs` and core `shared/reliability.rs` |
-| Workbench and maintenance tools | `tools/` |
+| Fighter IDs, section boundaries and independent TOML validation | `tools/sequences/sequence_sources.py` |
+| Draft editing, transfer previews and confirmed writes | `tools/sequences/{fighter_editor,sequence_transfer}.py` |
+| Workbench and maintenance tools | `tools/workbench.py`, `tools/workbench_app/`, `tools/workbench_ui/` and `tools/maintenance/` |
 
 Controller-route lookup is owned by `shared/input/native_input.rs` in the core. The menu action dispatcher lives beside the other settings modules in `settings_menu/action_menu.rs`.
 
@@ -81,7 +84,7 @@ RUSTFLAGS='-Z unstable-options --cfg skyline_std_v3' cargo +skyline-v3 check --o
 
 Run the Standard check first to create the target file. The installed Skyline check command does not accept features, so the Diagnostic check invokes Cargo directly.
 
-Host tests and replays check deterministic policy behavior. Switch compilation checks integration. Use offline device testing for actual ABI, timing, and move acceptance. Verify `include_str!` source-contract assertions after moving files.
+The `live_menu` and `per_fighter_auto_cache` host tests share `crates/kirby_assist_core/tests/support/menu_host.rs` but run in separate binaries. Host tests and replays check deterministic policy behavior. Switch compilation checks integration. Use offline device testing for actual ABI, timing, and move acceptance. Verify `include_str!` source-contract assertions after moving files.
 
 ## Documentation maintenance
 

@@ -56,7 +56,7 @@ fn ctx(frame: f32) -> GameplayContext {
 }
 #[test]
 fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
-    let s = config("up_b:3", true, true);
+    let s = config("up_special:3", true, true);
     let mut t = InputTimeline::new(s, enemy(0.));
     assert_eq!(
         t.sample(
@@ -83,7 +83,7 @@ fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
 }
 #[test]
 fn ground_only_prevents_aerial_up_b_after_leaving_floor() {
-    let mut t = InputTimeline::new(config("run:opponent:6,up_b:3", true, true), enemy(0.));
+    let mut t = InputTimeline::new(config("run:opponent:6,up_special:3", true, true), enemy(0.));
     assert_eq!(
         t.sample(
             AssistSettings::default(),
@@ -109,7 +109,7 @@ fn ground_only_prevents_aerial_up_b_after_leaving_floor() {
 }
 #[test]
 fn existing_grounded_start_filters_do_not_cancel_aerial_sequences_without_opt_in() {
-    let mut t = InputTimeline::new(config("short_hop:1,up_b:3", false, true), enemy(0.));
+    let mut t = InputTimeline::new(config("short_hop:1,up_special:3", false, true), enemy(0.));
     t.sample(
         AssistSettings::default(),
         ctx(0.),
@@ -128,7 +128,7 @@ fn existing_grounded_start_filters_do_not_cancel_aerial_sequences_without_opt_in
         MAPPER_B
     );
     assert!(!t.finished());
-    let mut literal = InputTimeline::new(config("up_b:3", false, false), enemy(0.));
+    let mut literal = InputTimeline::new(config("up_special:3", false, false), enemy(0.));
     literal.sample(
         AssistSettings::default(),
         ctx(0.),
@@ -193,7 +193,7 @@ fn suppressed_held_shield_requires_a_real_release_and_does_not_gain_a_fresh_edge
 }
 #[test]
 fn ground_only_saves_roundtrip_without_duplicate_flags() {
-    let source="[bowser.roll.test]\nstart_delay=0\nactions=up_b:3\nreaction=auto_roll:24:10\n";
+    let source="[bowser.roll.test]\nstart_delay=0\nactions=up_special:3\nreaction=auto_roll:24:10\n";
     let entry = Catalog::parse(source).unwrap().entries()[0].clone();
     let mut s = entry.sequence;
     s.ground_only = true;
@@ -234,7 +234,7 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
     use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
     use kirby_assist_core::shared::native_input::MAPPER_MENU;
     let mut tape = InputTimeline::new(
-        config("wait:2,up_b:2,drift:opponent:1:3", false, true),
+        config("wait:2,up_special:2,drift:opponent:1:3", false, true),
         enemy(0.),
     );
     let mut noisy = ManualOverlay::default();

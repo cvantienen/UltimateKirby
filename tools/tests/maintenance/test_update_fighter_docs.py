@@ -34,7 +34,7 @@ class FighterDocsTests(unittest.TestCase):
         document = {"settings": {"grab_range": 12}, "x": {
             "normal": {"builtin": "normal", "default": True},
             "custom": {"name": "Quoted, name", "start_delay": 2, "actions": "wait:1, a:1"},
-        }, "roll": {"reaction": {"reaction": "auto_roll:35:12", "actions": "up_b:4"}}}
+        }, "roll": {"reaction": {"reaction": "auto_roll:35:12", "actions": "up_special:4"}}}
         rows = list(docs.recipe_rows(("Kirby", "kirby", 6), document))
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0][6], "true")

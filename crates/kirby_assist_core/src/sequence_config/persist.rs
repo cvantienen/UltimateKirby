@@ -363,7 +363,7 @@ pub fn update_named(
         (section_choice(header, &fighter, slot).as_deref() == Some(choice)).then(|| properties.clone())
     }, |key| {
         let key = key.to_ascii_lowercase();
-        rename.is_some() && matches!(key.as_str(), "name" | "label")
+        rename.is_some() && key == "name"
             || replace_actions && (key == "tilt_turn" || parser::playback_key(&key).is_some())
     });
     if !found {

@@ -36,7 +36,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:21, release:1"
+actions = "opponent_input:a:0:-1:21, wait:1"
 
 [donkey_kong.attack.shield_nair]
 name = "Shield > Nair"

@@ -95,7 +95,7 @@ fn automatic_grab_receipt_requires_final_native_catch_not_raw_or_stale_buttons()
 
 #[test]
 fn shared_sequence_supports_delays_holds_and_fresh_target_facing() {
-    let r = rules("auto_shield_backup", 20., "any", "wait:2, face:opponent, hold:a:3");
+    let r = rules("auto_shield_backup", 20., "any", "wait:2, face:opponent, press:a:3");
     let mut response = Response::default();
     assert!(response.start_sequence(r.rules[0].unwrap().sequence, context(0, 0.), enemy(-5., 0.)));
     for frame in 0..2 {
@@ -214,7 +214,7 @@ fn jump_startup_cancels_a_ground_request_even_if_escape_stays_enabled() {
 
 #[test]
 fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once() {
-    let r = rules("auto_grab_dodged", 12., "any", "up_b:4");
+    let r = rules("auto_grab_dodged", 12., "any", "up_special:4");
     let mut s = spot_dodge::SpotDodge::default();
     let mut targets = [None; 8];
     targets[0] = Some(grab());
@@ -278,7 +278,7 @@ fn forecast_is_bounded_and_fighter_settings_round_trip_new_defaults_as_booleans(
 
 #[test]
 fn native_actionable_dodge_cancel_can_start_without_waiting_for_idle() {
-    let r = rules("auto_grab_dodged", 12., "any", "up_b:4");
+    let r = rules("auto_grab_dodged", 12., "any", "up_special:4");
     let mut s = spot_dodge::SpotDodge::default();
     let mut targets = [None; 8];
     targets[0] = Some(grab());
@@ -302,7 +302,7 @@ fn native_actionable_dodge_cancel_can_start_without_waiting_for_idle() {
 
 #[test]
 fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
-    let r = rules("auto_grab_dodged", 12., "any", "hold:a:20");
+    let r = rules("auto_grab_dodged", 12., "any", "press:a:20");
     let mut s = spot_dodge::SpotDodge::default();
     let mut targets = [None; 8];
     targets[0] = Some(grab());
@@ -442,7 +442,7 @@ fn only_imminent_contacts_can_renew_automatic_shield() {
 #[test]
 fn released_dodge_punish_rechecks_the_original_target_before_a_one_frame_special() {
     use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
-    let rules = rules("auto_grab_dodged", 12., "any", "up_b:1");
+    let rules = rules("auto_grab_dodged", 12., "any", "up_special:1");
     let recipe = rules.automatic_sequence(AutomaticEvent::GrabDodged);
     for distance in [4., 100.] {
         let mut runtime = spot_dodge::Runtime::new();

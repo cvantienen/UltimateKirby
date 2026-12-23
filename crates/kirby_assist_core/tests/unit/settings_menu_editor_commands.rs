@@ -1,7 +1,7 @@
 use super::*;
 const KEY: (usize, usize) = (5, 0);
 fn editor() -> RecipeEditor {
-    let source=crate::sequence_config::Catalog::parse("[kirby.x.test]\nstart_delay=2\nwhile_held=true\nactions=hold:a:7,wait:3,hold:b:9,wait:2,hold:r:4").unwrap().entries()[0].sequence;
+    let source=crate::sequence_config::Catalog::parse("[kirby.x.test]\nstart_delay=2\nwhile_held=true\nactions=press:a:7,wait:3,press:b:9,wait:2,press:r:4").unwrap().entries()[0].sequence;
     let mut e = RecipeEditor::default();
     e.ensure(KEY, source);
     e

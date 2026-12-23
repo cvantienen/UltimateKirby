@@ -36,7 +36,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:21, release:1"
+actions = "opponent_input:a:1:0:21, wait:1"
 
 [duck_hunt.jump.nair]
 name = "Nair"
@@ -76,7 +76,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:21, release:1"
+actions = "opponent_input:a:0:-1:21, wait:1"
 
 [duck_hunt.roll.grab]
 name = "Grab"
@@ -148,7 +148,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_nair:4"
+actions = "short_hop_neutral_air:4"
 
 [duck_hunt.drop.forward_air]
 name = "Hop fair (near)"
@@ -156,7 +156,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "face:opponent, short_hop_fair:1"
+actions = "face:opponent, short_hop_forward_air:1"
 
 [duck_hunt.drop.short_hop_dair]
 name = "Hop dair (near)"
@@ -164,7 +164,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_dair:1"
+actions = "short_hop_down_air:1"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
 [duck_hunt.roll.auto_shield_grab]

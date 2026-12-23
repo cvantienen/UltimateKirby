@@ -56,7 +56,7 @@ fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
 #[test]
 fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_polls() {
     let cat = Catalog::parse(
-        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_b:1\n",
+        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
@@ -207,7 +207,7 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
         kirby_assist_core::fighters::native_states::status::DEAD,
         kirby_assist_core::fighters::native_states::status::REBIRTH,
     ] {
-        for actions in ["up_b:4,drift:opponent:1:65", "hold_until_manual:b:0:0"] {
+        for actions in ["up_special:4,drift:opponent:1:65", "hold_until_manual:b:0:0"] {
             let mut tape = InputTimeline::new(sequence(actions), enemy(0.));
             assert_ne!(
                 tape.sample(
@@ -248,7 +248,7 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
         kirby_assist_core::fighters::native_states::status::OTTOTTO_WAIT,
         kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
     ] {
-        let mut tape = InputTimeline::new(sequence("up_b:4"), enemy(0.));
+        let mut tape = InputTimeline::new(sequence("up_special:4"), enemy(0.));
         tape.sample(
             AssistSettings::default(),
             context(0., 0),

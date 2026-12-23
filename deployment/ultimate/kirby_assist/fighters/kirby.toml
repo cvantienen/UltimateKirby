@@ -62,21 +62,21 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "NAIR LATE"
-actions = "Short Hop, wait:5, Neutral Air, Drift:Opponent:25%:20"
+actions = "short_hop, wait:5, neutral_air, drift:opponent:25%:20"
 
 [kirby.neutral.nair_now]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "Immediate Nair"
-actions = "Short Hop, Nair, Drift:Opponent:25%:20"
+actions = "short_hop, neutral_air, drift:opponent:25%:20"
 
 [kirby.neutral.nair_now_max_drift]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "Immediate Nair Max Drift"
-actions = "Short Hop, Nair, Drift:Opponent:100%:20"
+actions = "short_hop, neutral_air, drift:opponent:100%:20"
 
 [kirby.neutral.dash_attack]
 start_delay = 0
@@ -90,70 +90,70 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Face ledge > walk 5 > grab"
-actions = "Face Ledge, Walk:Ledge:5 units:45%, Grab No Range Check"
+actions = "face:ledge, walk:ledge:5:45%, grab:ignore"
 
 [kirby.neutral.test_run_foe_grab]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Face foe > run 10 > grab"
-actions = "Face Opponent, Run:Opponent:10 units, Grab Range Verified"
+actions = "face:opponent, run:opponent:10, grab:fighter_range"
 
 [kirby.neutral.test_full_hop_bair]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Full-hop Bair + drift"
-actions = "full_hop:4, Bair, Drift:Opponent:50%:12"
+actions = "full_hop:4, back_air, drift:opponent:50%:12"
 
 [kirby.neutral.test_short_hop_nair]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Short-hop Nair + delay/drift"
-actions = "Short Hop, Wait 3 frames, Nair, Drift:Opponent:25%:8"
+actions = "short_hop, wait:3, neutral_air, drift:opponent:25%:8"
 
 [kirby.neutral.test_turnaround_bair]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Turnaround short-hop Bair"
-actions = "Short Hop, Turn Around Bair"
+actions = "short_hop, turnaround_back_air"
 
 [kirby.neutral.test_grab_range]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Grab (verify profile range)"
-actions = "Grab Range Verified"
+actions = "grab:fighter_range"
 
 [kirby.neutral.test_grab_ignore_range]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Grab (ignore range)"
-actions = "Grab No Range Check"
+actions = "grab:ignore"
 
 [kirby.neutral.test_grab_20_range]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Grab (verify 20 units)"
-actions = "Grab:20 units"
+actions = "grab:20"
 
 [kirby.neutral.test_down_smash]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Grounded down smash"
-actions = "Down Smash"
+actions = "down_smash"
 
 [kirby.neutral.test_down_special]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "[TEST] Grounded down special"
-actions = "Down Special"
+actions = "down_special"
 
 [kirby.jump.nair]
 start_delay = 0
@@ -183,7 +183,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "HALF NAIR"
-actions = "Short Hop, Nair, Drift:Opponent:50%:10"
+actions = "short_hop, neutral_air, drift:opponent:50%:10"
 
 [kirby.roll.down_smash]
 start_delay = 0
@@ -246,14 +246,14 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_dair:1"
+actions = "short_hop_down_air:1"
 
 [kirby.drop.jump_up_b]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "jump UP B"
-actions = "Short Hop, wait:2, up_special"
+actions = "short_hop, wait:2, up_special"
 
 [kirby.drop.up_b]
 start_delay = 0

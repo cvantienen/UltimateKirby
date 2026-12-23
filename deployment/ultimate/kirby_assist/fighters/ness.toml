@@ -44,7 +44,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:22, release:1"
+actions = "opponent_input:a:1:0:22, wait:1"
 
 [ness.jump.nair]
 name = "Nair"

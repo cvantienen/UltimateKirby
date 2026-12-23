@@ -6,22 +6,18 @@ use kirby_assist_core::sequence_config::Catalog;
 const SHEET: &str = include_str!("../../../docs/SEQUENCE_SYNTAX_CHEATSHEET.md");
 const SETTINGS: &str = include_str!("../../../docs/SETTINGS_REFERENCE.md");
 
-fn validate(text: &str) {
-    let parsed = Catalog::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
-    let mut profiles = FighterProfiles::default();
-    profiles
-        .add_sequence_choices(&parsed)
-        .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
-}
 fn validate_toml(text: &str) {
+    if text.trim_start().starts_with("[template.") {
+        kirby_assist_core::central_config::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+        return;
+    }
     if text.trim_start().starts_with("[settings]") || text.trim_start().starts_with("[menu]") {
         kirby_assist_core::central_config::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
         kirby_assist_core::central_config::appearance(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
         return;
     }
-    let legacy = kirby_assist_core::sequence_config::toml_format::toml_to_legacy(text)
-        .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
-    validate(&legacy);
+    let parsed = Catalog::parse_toml(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+    parsed.validate(&FighterProfiles::default()).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
 }
 fn has_word(word: &str) -> bool {
     SHEET
@@ -30,7 +26,7 @@ fn has_word(word: &str) -> bool {
 }
 
 #[test]
-fn every_copyable_action_reaction_and_ini_example_validates() {
+fn every_copyable_action_reaction_and_toml_example_validates() {
     let mut checked = 0;
     for snippet in SHEET.split('`') {
         let snippet = snippet.trim();
@@ -52,19 +48,24 @@ fn every_copyable_action_reaction_and_ini_example_validates() {
             checked += 1;
         }
     }
-    for block in SHEET.split("```ini\n").skip(1) {
-        validate_toml(block.split("```").next().unwrap());
+    for block in SHEET.split("```toml\n").skip(1) {
+        let example = block.split_once("```").expect("unclosed TOML example").0;
+        if example.starts_with("actions = ") {
+            validate_toml(&format!("[bowser.neutral.reference]\nstart_delay=0\n{example}"));
+        } else {
+            validate_toml(example);
+        }
         checked += 1;
     }
     assert!(checked >= 65, "missing copyable examples: {checked}");
-    assert!(Catalog::parse(
-        "[bowser.neutral.invalid]\nstart_delay=0\nactions=shield\nreaction=off\n"
+    assert!(Catalog::parse_toml(
+        "[bowser.neutral.invalid]\nstart_delay=0\nactions='shield'\nreaction='off'\n"
     )
     .is_err());
 }
 
 #[test]
-fn action_aliases_directions_buttons_and_conditions_from_the_parser_are_covered() {
+fn actions_directions_buttons_and_conditions_from_the_parser_are_covered() {
     let parser = include_str!("../src/sequence_config/actions.rs");
     let action_source = parser
         .split("fn parse_action(")
@@ -73,7 +74,7 @@ fn action_aliases_directions_buttons_and_conditions_from_the_parser_are_covered(
         .split("fn parse_float(")
         .next()
         .unwrap();
-    let mut checked = 0;
+    assert!(action_source.contains("match name"));
     for line in action_source
         .lines()
         .filter(|line| line.trim_start().starts_with('"') && line.contains("=>"))
@@ -88,21 +89,17 @@ fn action_aliases_directions_buttons_and_conditions_from_the_parser_are_covered(
         {
             assert!(
                 has_word(token),
-                "missing parsed action/direction alias: {token}"
+                "missing parsed action/direction: {token}"
             );
-            checked += 1;
         }
     }
-    assert!(checked > 70);
     use kirby_assist_core::sequence_config::{Condition, Direction};
     for condition in Condition::ALL {
         assert!(has_word(condition.token()), "missing condition: {condition:?}");
         assert_eq!(Condition::from_token(condition.token()), Some(condition));
     }
-    let directions: Vec<_> = Direction::ALL.into_iter().flat_map(Direction::spellings).collect();
-    assert!(directions.len() >= 20);
-    for token in directions {
-        assert!(has_word(token), "missing direction alias: {token}");
+    for direction in Direction::ALL {
+        assert!(has_word(direction.token()), "missing direction: {direction:?}");
     }
 }
 
@@ -132,7 +129,7 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
             lo.to_string()
         };
         let setting = format!("{key}={value}\n");
-        if let Err(error) = Catalog::parse(&format!("[bowser.settings]\n{setting}")) {
+        if let Err(error) = Catalog::parse_toml(&format!("[bowser.settings]\n{setting}")) {
             assert!(
                 error.contains("unknown fighter setting"),
                 "{key}: {error}"
@@ -152,7 +149,7 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
         }
         section.push_str(&setting);
     }
-    validate(&section);
+    validate_toml(&section);
 }
 
 #[test]

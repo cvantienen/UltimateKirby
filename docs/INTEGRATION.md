@@ -12,7 +12,7 @@ Use a compatible Atmosphere/Skyline setup with NRO Hook, a matching Kirby Assist
 
 Using Diagnostic? [Start Skyline Listen](DIAGNOSTICS.md) before launching Smash. Both builds use the same settings.
 
-Press **Minus** on the configured local controller. Hold **L** to navigate, then press **R3** to open Actions. Open **Edit sequence** for an existing recipe or **Open rule list** for reactions. [Controls](CONTROLS.md)
+Press **Minus** on the configured local controller. Hold **L** to navigate, then press **R3** to open Actions. Open **Open Sequence Editor** for an existing recipe or **Go to reaction rules** for reactions. [Controls](CONTROLS.md)
 
 Controller identity, game readiness, and supported native layout gate assistance. Invalid startup configuration can prevent hooks from installing. A missing fighter file leaves that profile's saved lists empty.
 

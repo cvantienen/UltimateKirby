@@ -156,7 +156,7 @@ fn jump_fence_uses_native_progress_and_resets_on_actor_or_scope_change() {
 }
 #[test]
 fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
-    for actions in ["wait:1,up_b:4", "wait:1,grab:4"] {
+    for actions in ["wait:1,up_special:4", "wait:1,grab:4"] {
         for airborne in [false, true] {
             let next = if airborne {
                 GameplayContext {
@@ -229,7 +229,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
 }
 #[test]
 fn literal_manual_tapes_retain_their_explicit_airborne_specials() {
-    let mut tape = InputTimeline::new(sequence("wait:1,up_b:4"), enemy(0.));
+    let mut tape = InputTimeline::new(sequence("wait:1,up_special:4"), enemy(0.));
     tape.sample(settings(), c(0.), Some(enemy(0.)), None, 0.);
     let out = tape.sample(
         settings(),
@@ -245,7 +245,7 @@ fn literal_manual_tapes_retain_their_explicit_airborne_specials() {
 }
 #[test]
 fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation() {
-    let s = sequence("up_b:4,drift:opponent:1:69");
+    let s = sequence("up_special:4,drift:opponent:1:69");
     let mut response = Response::default();
     assert!(response.start_up_b(s, c(0.), enemy(0.)));
     assert!(!response.up_b_delivery_started());

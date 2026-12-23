@@ -50,7 +50,7 @@ fn decorative_headers_never_reject_a_valid_near_limit_source() {
             "r3",
         ] {
             for i in 0..32 {
-                source.push_str(&format!("[{fighter}.{slot}.option_{i}]\nname = A saved option\nstart_delay=0\nactions=up_b:1\n"));
+                source.push_str(&format!("[{fighter}.{slot}.option_{i}]\nname = A saved option\nstart_delay=0\nactions=up_special:1\n"));
                 count += 1;
                 if count == 2040 {
                     break 'fighters;

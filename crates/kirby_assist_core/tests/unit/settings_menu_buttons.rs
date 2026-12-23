@@ -399,7 +399,9 @@ fn modified_setting_jump_opens_section_and_reset_is_section_scoped() {
     m.tuning.0[GRAB_RANGE] = Some(12.);
     m.tuning.0[SHIELD_FORECAST] = Some(8.);
     assert!(m.open_dropdown("Modified settings", &p));
-    let cursor = m.command_labels().iter().position(|label| label == LABELS[SHIELD_FORECAST]).unwrap();
+    let labels = m.command_labels();
+    let cursor = labels.iter().position(|label| label.starts_with(LABELS[SHIELD_FORECAST])).unwrap();
+    assert!(labels[cursor].ends_with(" -> 8"));
     m.choose_dropdown(cursor);
     assert_eq!(m.tuning_row, SHIELD_FORECAST);
     assert!(m.tuning_section_expanded(MenuSelection::tuning_section_index(SHIELD_FORECAST)));
@@ -552,7 +554,7 @@ fn compact_assigned_l_autopilot_resumes_after_navigation_and_cancels_l3_preview(
 
 #[test]
 fn fighter_button_recipe_is_one_shot_and_suppresses_held_jump_until_release() {
-    let p = presets("[kirby.x.route]\nname=My X\ndefault=true\nstart_delay=2\nactions=hold:a:4\n[kirby.y.route]\ndefault=true\nstart_delay=0\nactions=grab\n");
+    let p = presets("[kirby.x.route]\nname=My X\ndefault=true\nstart_delay=2\nactions=press:a:4\n[kirby.y.route]\ndefault=true\nstart_delay=0\nactions=grab\n");
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
     assert_ne!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
@@ -852,7 +854,7 @@ fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_previ
 fn fresh_session_loads_saved_changes_additions_deletions_and_defaults() {
     let initial = "[kirby.neutral.old]\nstart_delay=0\nname=Old\nactions=grab\n[kirby.neutral.remove]\nstart_delay=0\nactions=jab\n[kirby.x.first]\nstart_delay=0\nactions=jab\n";
     let p = presets(initial);
-    let latest = Catalog::parse("[kirby.neutral.old]\nstart_delay=0\nname=Renamed\nactions=wait:4,grab\n[kirby.neutral.new]\nstart_delay=0\nname=New\ndefault=true\nactions=nair\n[kirby.x.first]\nstart_delay=0\nactions=jab\n[kirby.x.new]\nstart_delay=0\ndefault=true\nactions=down_tilt\n").unwrap();
+    let latest = Catalog::parse("[kirby.neutral.old]\nstart_delay=0\nname=Renamed\nactions=wait:4,grab\n[kirby.neutral.new]\nstart_delay=0\nname=New\ndefault=true\nactions=neutral_air\n[kirby.x.first]\nstart_delay=0\nactions=jab\n[kirby.x.new]\nstart_delay=0\ndefault=true\nactions=down_tilt\n").unwrap();
     let mut m = MenuSelection::new(&p);
     m.load_saved_recipes(&p, &latest, 6);
     let selected = m.choice(&p, PresetSlot::Neutral, m.choices[0]).unwrap();

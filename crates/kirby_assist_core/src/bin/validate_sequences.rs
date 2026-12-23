@@ -33,16 +33,10 @@ fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), St
 }
 
 fn parse_document(source: &str, owner: Option<&str>) -> Result<Catalog, String> {
-    if owner == Some("config") {
-        let (_, catalog) = kirby_assist_core::config::document::parse(source)?;
-        kirby_assist_core::config::document::appearance(source)?;
-        return Ok(catalog);
-    }
-    if let Some(owner) = owner {
-        kirby_assist_core::sequence_config::toml_format::validate_owner(source, Some(owner))?;
-        Catalog::parse_toml(source)
-    } else {
-        Catalog::parse(source)
+    match owner {
+        Some("config") => kirby_assist_core::central_config::parse(source).map(|(_, catalog)| catalog),
+        Some(fighter) => Catalog::parse_fighter_toml(source, fighter),
+        None => Catalog::parse(source),
     }
 }
 
@@ -111,5 +105,20 @@ fn main() {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/validate_sequences.rs"]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toml_validation_checks_ownership_and_original_semantics() {
+        let valid = "[kirby.x.saved]\nname=\"Saved\"\nstart_delay=0\nactions=\"wait:1\"\n";
+        let profiles = FighterProfiles::default();
+        parse_document(valid, Some("kirby"))
+            .unwrap()
+            .validate(&profiles)
+            .unwrap();
+        assert!(parse_document(valid, Some("config")).is_err());
+        assert!(parse_document(&valid.replace("wait:1", "made_up_action"), Some("kirby")).is_err());
+        assert!(parse_document("[kirby.settings]\nunknown_tuning=1\n", Some("kirby")).is_err());
+        assert!(parse_document(&valid.replace("Saved", &"x".repeat(65)), Some("kirby")).is_err());
+    }
+}

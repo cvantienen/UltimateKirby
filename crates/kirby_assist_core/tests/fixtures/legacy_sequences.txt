@@ -56,7 +56,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [banjo_and_kazooie.jump.nair]
 name = Nair
@@ -96,7 +96,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:20, release:1
+actions = opponent_input:a:0:-1:20, wait:1
 
 [banjo_and_kazooie.roll.grab]
 name = Grab
@@ -168,7 +168,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [banjo_and_kazooie.drop.forward_air]
 name = Hop fair (near)
@@ -176,7 +176,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [banjo_and_kazooie.drop.down_smash]
 name = Low smash (spacing)
@@ -283,7 +283,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:17, release:1
+actions = opponent_input:a:1:0:17, wait:1
 
 [bayonetta.jump.nair]
 name = Nair
@@ -323,7 +323,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:22, release:1
+actions = opponent_input:a:0:-1:22, wait:1
 
 [bayonetta.roll.grab]
 name = Grab
@@ -395,7 +395,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [bayonetta.drop.forward_air]
 name = Hop fair 1 (near)
@@ -403,7 +403,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [bayonetta.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -805,7 +805,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:21, release:1
+actions = opponent_input:a:1:0:21, wait:1
 
 [bowser_jr.jump.nair]
 name = Nair
@@ -845,7 +845,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:20, release:1
+actions = opponent_input:a:0:-1:20, wait:1
 
 [bowser_jr.roll.grab]
 name = Grab
@@ -917,7 +917,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [bowser_jr.drop.forward_air]
 name = Hop fair (near)
@@ -925,7 +925,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [bowser_jr.drop.short_hop_dair]
 name = Hop dair (near)
@@ -933,7 +933,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [bowser_jr.drop.down_smash]
 name = Low smash (spacing)
@@ -1040,7 +1040,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:24, release:1
+actions = opponent_input:a:1:0:24, wait:1
 
 [byleth.jump.nair]
 name = Nair
@@ -1080,7 +1080,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:15, release:1, else_facing, opponent_input:a:0:-1:5, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:15, wait:1, else_facing, opponent_input:a:0:-1:5, wait:1, end_facing
 
 [byleth.roll.grab]
 name = Grab
@@ -1152,7 +1152,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [byleth.drop.forward_air]
 name = Hop fair (near)
@@ -1160,7 +1160,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [byleth.drop.down_smash]
 name = Low smash (spacing)
@@ -1267,7 +1267,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:23, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:23, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [captain_falcon.attack.shield_grab]
 name = Shield > range-checked grab
@@ -1390,7 +1390,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [charizard.jump.nair]
 name = Nair
@@ -1430,7 +1430,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:17, release:1
+actions = opponent_input:a:0:-1:17, wait:1
 
 [charizard.roll.grab]
 name = Grab
@@ -1502,7 +1502,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [charizard.drop.forward_air]
 name = Hop fair (near)
@@ -1510,7 +1510,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [charizard.drop.short_hop_dair]
 name = Hop dair (near)
@@ -1518,7 +1518,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [charizard.drop.down_smash]
 name = Low smash (spacing)
@@ -1625,7 +1625,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [chrom.jump.nair]
 name = Nair
@@ -1665,7 +1665,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [chrom.roll.grab]
 name = Grab
@@ -1737,7 +1737,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [chrom.drop.forward_air]
 name = Hop fair (near)
@@ -1745,7 +1745,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [chrom.drop.down_smash]
 name = Low smash (spacing)
@@ -1852,7 +1852,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:20, release:1
+actions = opponent_input:a:1:0:20, wait:1
 
 [cloud.jump.nair]
 name = Nair
@@ -1884,7 +1884,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:11, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:11, wait:1, end_facing
 
 [cloud.roll.grab]
 name = Grab
@@ -1956,7 +1956,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [cloud.drop.forward_air]
 name = Hop fair (near)
@@ -1964,7 +1964,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [cloud.drop.down_smash]
 name = Low smash (spacing)
@@ -2071,7 +2071,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:1:0:34, release:1
+actions = opponent_input:a:1:0:34, wait:1
 
 [corrin.jump.nair]
 name = Nair
@@ -2111,7 +2111,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:25, release:1
+actions = opponent_input:a:0:-1:25, wait:1
 
 [corrin.roll.grab]
 name = Grab
@@ -2183,7 +2183,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [corrin.drop.forward_air]
 name = Hop fair (near)
@@ -2191,7 +2191,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [corrin.drop.down_smash]
 name = Low smash (spacing)
@@ -2290,7 +2290,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [daisy.jump.nair]
 name = Nair
@@ -2322,7 +2322,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:27, release:1
+actions = opponent_input:a:0:-1:27, wait:1
 
 [daisy.roll.grab]
 name = Grab
@@ -2394,7 +2394,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [daisy.drop.forward_air]
 name = Hop fair (near)
@@ -2402,7 +2402,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [daisy.drop.down_smash]
 name = Low smash (spacing)
@@ -2509,7 +2509,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:27, release:1
+actions = opponent_input:a:1:0:27, wait:1
 
 [dark_pit.jump.nair]
 name = Nair
@@ -2549,7 +2549,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:14, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:14, wait:1, end_facing
 
 [dark_pit.roll.grab]
 name = Grab
@@ -2621,7 +2621,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [dark_pit.drop.forward_air]
 name = Hop fair (near)
@@ -2629,7 +2629,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [dark_pit.drop.short_hop_dair]
 name = Hop dair (near)
@@ -2637,7 +2637,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [dark_pit.drop.down_smash]
 name = Low smash (spacing)
@@ -2760,7 +2760,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [dark_samus.jump.nair]
 name = Nair
@@ -2816,7 +2816,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing
 
 [dark_samus.roll.grab]
 name = Grab
@@ -2952,7 +2952,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [dark_samus.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -3051,7 +3051,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [diddy_kong.jump.nair]
 name = Nair
@@ -3091,7 +3091,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:21, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:21, wait:1, end_facing
 
 [diddy_kong.roll.grab]
 name = Grab
@@ -3163,7 +3163,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [diddy_kong.drop.forward_air]
 name = Hop fair (near)
@@ -3171,7 +3171,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [diddy_kong.drop.short_hop_dair]
 name = Hop dair (near)
@@ -3179,7 +3179,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [diddy_kong.drop.down_smash]
 name = Low smash (spacing)
@@ -3286,7 +3286,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:21, release:1
+actions = opponent_input:a:0:-1:21, wait:1
 
 [donkey_kong.attack.shield_nair]
 name = Shield > Nair
@@ -3417,7 +3417,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [dr_mario.jump.nair]
 name = Nair
@@ -3449,7 +3449,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing
 
 [dr_mario.roll.grab]
 name = Grab
@@ -3529,7 +3529,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [dr_mario.drop.forward_air]
 name = Hop fair (near)
@@ -3537,7 +3537,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [dr_mario.drop.short_hop_dair]
 name = Hop dair (near)
@@ -3545,7 +3545,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [dr_mario.drop.down_smash]
 name = Low smash (spacing)
@@ -3652,7 +3652,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:21, release:1
+actions = opponent_input:a:1:0:21, wait:1
 
 [duck_hunt.jump.nair]
 name = Nair
@@ -3692,7 +3692,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:21, release:1
+actions = opponent_input:a:0:-1:21, wait:1
 
 [duck_hunt.roll.grab]
 name = Grab
@@ -3764,7 +3764,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [duck_hunt.drop.forward_air]
 name = Hop fair (near)
@@ -3772,7 +3772,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [duck_hunt.drop.short_hop_dair]
 name = Hop dair (near)
@@ -3780,7 +3780,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [duck_hunt.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -3879,7 +3879,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:24, release:1
+actions = opponent_input:a:1:0:24, wait:1
 
 [falco.jump.nair]
 name = Nair
@@ -3919,7 +3919,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:23, release:1
+actions = opponent_input:a:0:-1:23, wait:1
 
 [falco.roll.grab]
 name = Grab
@@ -3991,7 +3991,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [falco.drop.forward_air]
 name = Hop fair (near)
@@ -3999,7 +3999,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [falco.drop.short_hop_dair]
 name = Hop dair (near)
@@ -4007,7 +4007,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [falco.drop.down_smash]
 name = Low smash (spacing)
@@ -4114,7 +4114,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:27, release:1
+actions = opponent_input:a:0:-1:27, wait:1
 
 [fox.attack.shield_nair]
 name = Shield > Nair
@@ -4237,7 +4237,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:18, release:1
+actions = opponent_input:a:1:0:18, wait:1
 
 [ganondorf.jump.nair]
 name = Nair
@@ -4261,7 +4261,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:19, release:1
+actions = opponent_input:a:0:-1:19, wait:1
 
 [ganondorf.roll.grab]
 name = Grab
@@ -4333,7 +4333,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ganondorf.drop.forward_air]
 name = Hop fair (near)
@@ -4341,7 +4341,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ganondorf.drop.short_hop_dair]
 name = Hop dair (near)
@@ -4349,7 +4349,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [ganondorf.drop.down_smash]
 name = Low smash (spacing)
@@ -4448,7 +4448,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:27, release:1
+actions = opponent_input:a:1:0:27, wait:1
 
 [greninja.jump.nair]
 name = Nair
@@ -4480,7 +4480,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:23, release:1
+actions = opponent_input:a:0:-1:23, wait:1
 
 [greninja.roll.grab]
 name = Grab
@@ -4552,7 +4552,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [greninja.drop.forward_air]
 name = Hop fair (near)
@@ -4560,7 +4560,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [greninja.drop.down_smash]
 name = Low smash (spacing)
@@ -4763,7 +4763,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [hero.drop.forward_air]
 name = Hop fair (near)
@@ -4771,7 +4771,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [hero.drop.down_smash]
 name = Low smash (spacing)
@@ -4870,7 +4870,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [ice_climbers.jump.nair]
 name = Nair
@@ -4902,7 +4902,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing
 
 [ice_climbers.roll.grab]
 name = Grab
@@ -4974,7 +4974,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ice_climbers.drop.forward_air]
 name = Hop fair (near)
@@ -4982,7 +4982,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ice_climbers.drop.down_smash]
 name = Low smash (spacing)
@@ -5081,7 +5081,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [ice_climbers_nana.jump.nair]
 name = Nair
@@ -5113,7 +5113,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing
 
 [ice_climbers_nana.roll.grab]
 name = Grab
@@ -5185,7 +5185,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ice_climbers_nana.drop.forward_air]
 name = Hop fair (near)
@@ -5193,7 +5193,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ice_climbers_nana.drop.down_smash]
 name = Low smash (spacing)
@@ -5292,7 +5292,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:21, release:1
+actions = opponent_input:a:1:0:21, wait:1
 
 [ike.jump.nair]
 name = Nair
@@ -5324,7 +5324,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:4, release:1
+actions = opponent_input:a:0:-1:4, wait:1
 
 [ike.roll.grab]
 name = Grab
@@ -5396,7 +5396,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ike.drop.forward_air]
 name = Hop fair (near)
@@ -5404,7 +5404,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ike.drop.down_smash]
 name = Low smash (spacing)
@@ -5511,7 +5511,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:18, release:1
+actions = opponent_input:a:1:0:18, wait:1
 
 [incineroar.jump.nair]
 name = Nair
@@ -5551,7 +5551,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:13, release:1
+actions = opponent_input:a:0:-1:13, wait:1
 
 [incineroar.roll.grab]
 name = Grab
@@ -5623,7 +5623,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [incineroar.drop.forward_air]
 name = Hop fair (near)
@@ -5631,7 +5631,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [incineroar.drop.down_smash]
 name = Low smash (spacing)
@@ -5738,7 +5738,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:22, release:1
+actions = opponent_input:a:1:0:22, wait:1
 
 [inkling.jump.nair]
 name = Nair
@@ -5778,7 +5778,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:20, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:20, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [inkling.roll.grab]
 name = Grab
@@ -5850,7 +5850,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [inkling.drop.forward_air]
 name = Hop fair (near)
@@ -5858,7 +5858,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [inkling.drop.down_smash]
 name = Low smash (spacing)
@@ -5957,7 +5957,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [isabelle.neutral.slingshot]
 name = Slingshot
@@ -5997,7 +5997,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:23, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:23, wait:1, end_facing
 
 [isabelle.roll.grab]
 name = Net grab
@@ -6069,7 +6069,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [isabelle.drop.slingshot]
 name = Slingshot
@@ -6077,7 +6077,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [isabelle.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -6176,7 +6176,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [ivysaur.jump.nair]
 name = Nair
@@ -6208,7 +6208,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:24, release:1
+actions = opponent_input:a:0:-1:24, wait:1
 
 [ivysaur.roll.grab]
 name = Grab
@@ -6280,7 +6280,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ivysaur.drop.forward_air]
 name = Hop fair (near)
@@ -6288,7 +6288,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ivysaur.drop.short_hop_dair]
 name = Down burst (near)
@@ -6296,7 +6296,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [ivysaur.drop.down_smash]
 name = Low smash (spacing)
@@ -6395,7 +6395,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:18, release:1
+actions = opponent_input:a:1:0:18, wait:1
 
 [jigglypuff.jump.nair]
 name = Nair
@@ -6435,7 +6435,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:20, release:1
+actions = opponent_input:a:0:-1:20, wait:1
 
 [jigglypuff.roll.grab]
 name = Grab
@@ -6507,7 +6507,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [jigglypuff.drop.forward_air]
 name = Hop fair (near)
@@ -6515,7 +6515,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [jigglypuff.drop.short_hop_dair]
 name = Hop dair (near)
@@ -6523,7 +6523,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [jigglypuff.drop.down_smash]
 name = Low smash (spacing)
@@ -6630,7 +6630,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:22, release:1
+actions = opponent_input:a:1:0:22, wait:1
 
 [joker.jump.nair]
 name = Nair
@@ -6670,7 +6670,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:24, release:1, else_facing, opponent_input:a:0:-1:20, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:24, wait:1, else_facing, opponent_input:a:0:-1:20, wait:1, end_facing
 
 [joker.roll.grab]
 name = Grab
@@ -6742,7 +6742,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [joker.drop.forward_air]
 name = Hop fair (near)
@@ -6750,7 +6750,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [joker.drop.down_smash]
 name = Low smash (spacing)
@@ -6953,7 +6953,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [kazuya.drop.forward_air]
 name = Hop fair (near)
@@ -6961,7 +6961,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [kazuya.drop.down_smash]
 name = Low smash (spacing)
@@ -7036,7 +7036,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [ken.neutral.down_tilt]
 name = Down Tilt
@@ -7076,7 +7076,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:28, release:1
+actions = opponent_input:a:0:-1:28, wait:1
 
 [ken.roll.grab]
 name = Grab
@@ -7132,7 +7132,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ken.drop.forward_air]
 name = Hop fair (near)
@@ -7140,7 +7140,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ken.drop.short_hop_dair]
 name = Hop dair (near)
@@ -7148,7 +7148,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [ken.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -7271,7 +7271,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:16, release:1
+actions = opponent_input:a:0:-1:16, wait:1
 
 [king_dedede.roll.grab]
 name = Grab
@@ -7343,7 +7343,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [king_dedede.drop.forward_air]
 name = Hop fair (near)
@@ -7351,7 +7351,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [king_dedede.drop.short_hop_dair]
 name = Hop dair (near)
@@ -7359,7 +7359,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [king_dedede.drop.down_smash]
 name = Low smash (spacing)
@@ -7489,21 +7489,21 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = NAIR LATE
-actions = Short Hop, wait:5, Neutral Air, Drift:Opponent:25%:20
+actions = short_hop, wait:5, neutral_air, drift:opponent:25%:20
 
 [kirby.neutral.nair_now]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = Immediate Nair
-actions = Short Hop, Nair, Drift:Opponent:25%:20
+actions = short_hop, neutral_air, drift:opponent:25%:20
 
 [kirby.neutral.nair_now_max_drift]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = Immediate Nair Max Drift
-actions = Short Hop, Nair, Drift:Opponent:100%:20
+actions = short_hop, neutral_air, drift:opponent:100%:20
 
 [kirby.neutral.dash_attack]
 start_delay = 0
@@ -7517,70 +7517,70 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Face ledge > walk 5 > grab
-actions = Face Ledge, Walk:Ledge:5 units:45%, Grab No Range Check
+actions = face:ledge, walk:ledge:5:45%, grab:ignore
 
 [kirby.neutral.test_run_foe_grab]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Face foe > run 10 > grab
-actions = Face Opponent, Run:Opponent:10 units, Grab Range Verified
+actions = face:opponent, run:opponent:10, grab:fighter_range
 
 [kirby.neutral.test_full_hop_bair]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Full-hop Bair + drift
-actions = full_hop:4, Bair, Drift:Opponent:50%:12
+actions = full_hop:4, back_air, drift:opponent:50%:12
 
 [kirby.neutral.test_short_hop_nair]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Short-hop Nair + delay/drift
-actions = Short Hop, Wait 3 frames, Nair, Drift:Opponent:25%:8
+actions = short_hop, wait:3, neutral_air, drift:opponent:25%:8
 
 [kirby.neutral.test_turnaround_bair]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Turnaround short-hop Bair
-actions = Short Hop, Turn Around Bair
+actions = short_hop, turnaround_back_air
 
 [kirby.neutral.test_grab_range]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Grab (verify profile range)
-actions = Grab Range Verified
+actions = grab:fighter_range
 
 [kirby.neutral.test_grab_ignore_range]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Grab (ignore range)
-actions = Grab No Range Check
+actions = grab:ignore
 
 [kirby.neutral.test_grab_20_range]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Grab (verify 20 units)
-actions = Grab:20 units
+actions = grab:20
 
 [kirby.neutral.test_down_smash]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Grounded down smash
-actions = Down Smash
+actions = down_smash
 
 [kirby.neutral.test_down_special]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = [TEST] Grounded down special
-actions = Down Special
+actions = down_special
 
 [kirby.jump.nair]
 start_delay = 0
@@ -7610,7 +7610,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = HALF NAIR
-actions = Short Hop, Nair, Drift:Opponent:50%:10
+actions = short_hop, neutral_air, drift:opponent:50%:10
 
 [kirby.roll.down_smash]
 start_delay = 0
@@ -7673,14 +7673,14 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [kirby.drop.jump_up_b]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = jump UP B
-actions = Short Hop, wait:2, up_special
+actions = short_hop, wait:2, up_special
 
 [kirby.drop.up_b]
 start_delay = 0
@@ -7713,7 +7713,7 @@ timeout = 240
 spatial_timeout = 60
 default = false
 reaction = auto_shield_backup:12.5:24
-actions = up_b:4
+actions = up_special:4
 
 [krool.neutral.nair]
 name = Nair
@@ -7745,7 +7745,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:0:-1:11, release:1
+actions = opponent_input:a:0:-1:11, wait:1
 
 [krool.jump.nair]
 name = Nair
@@ -7777,7 +7777,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:9, release:1
+actions = opponent_input:a:0:-1:9, wait:1
 
 [krool.roll.grab]
 name = Grab
@@ -7849,7 +7849,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [krool.drop.belly_flop]
 name = Belly flop (risky)
@@ -7980,7 +7980,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:23, release:1, else_facing, opponent_input:a:0:-1:11, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:23, wait:1, else_facing, opponent_input:a:0:-1:11, wait:1, end_facing
 
 [link.attack.shield_nair]
 name = Shield > Nair
@@ -8111,7 +8111,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [littlemac.neutral.low_forward_smash]
 name = Low f-smash (precise)
@@ -8119,7 +8119,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [littlemac.neutral.nair]
 name = Tiny nair (joke)
@@ -8159,7 +8159,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing
 
 [littlemac.roll.grab]
 name = Grab
@@ -8322,7 +8322,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:16, release:1
+actions = opponent_input:a:1:0:16, wait:1
 
 [lucario.jump.nair]
 name = Nair
@@ -8362,7 +8362,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:18, release:1
+actions = opponent_input:a:0:-1:18, wait:1
 
 [lucario.roll.grab]
 name = Grab
@@ -8434,7 +8434,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [lucario.drop.forward_air]
 name = Hop fair (near)
@@ -8442,7 +8442,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [lucario.drop.short_hop_dair]
 name = Hop dair (near)
@@ -8450,7 +8450,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [lucario.drop.down_smash]
 name = Low smash (spacing)
@@ -8557,7 +8557,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [lucas.jump.nair]
 name = Nair
@@ -8597,7 +8597,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:15, release:1
+actions = opponent_input:a:0:-1:15, wait:1
 
 [lucas.roll.grab]
 name = Grab
@@ -8669,7 +8669,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [lucas.drop.forward_air]
 name = Hop fair (near)
@@ -8677,7 +8677,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [lucas.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -9748,7 +9748,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing
 
 [mario.attack.shield_nair]
 name = Shield > Nair
@@ -9887,7 +9887,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [marth.jump.nair]
 name = Nair
@@ -9927,7 +9927,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:29, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:29, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [marth.roll.grab]
 name = Grab
@@ -10008,7 +10008,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
@@ -10018,7 +10018,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
@@ -10028,7 +10028,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
@@ -10133,7 +10133,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:0:-1:13, release:1
+actions = opponent_input:a:0:-1:13, wait:1
 
 [mega_man.jump.forward_air]
 name = Forward air
@@ -10157,7 +10157,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:10, release:1
+actions = opponent_input:a:0:-1:10, wait:1
 
 [mega_man.roll.grab]
 name = Grab
@@ -10213,7 +10213,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [mega_man.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -10288,7 +10288,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:1:0:30, release:1
+actions = opponent_input:a:1:0:30, wait:1
 
 [meta_knight.jump.nair]
 name = Nair
@@ -10328,7 +10328,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:23, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:23, wait:1, end_facing
 
 [meta_knight.roll.grab]
 name = Grab
@@ -10384,7 +10384,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [meta_knight.drop.forward_air]
 name = Hop fair (near)
@@ -10392,7 +10392,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [meta_knight.drop.down_smash]
 name = Low smash (spacing)
@@ -10491,7 +10491,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [mewtwo.jump.nair]
 name = Nair
@@ -10531,7 +10531,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:24, release:1
+actions = opponent_input:a:0:-1:24, wait:1
 
 [mewtwo.roll.grab]
 name = Grab
@@ -10603,7 +10603,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [mewtwo.drop.forward_air]
 name = Hop fair (near)
@@ -10611,7 +10611,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [mewtwo.drop.short_hop_dair]
 name = Hop dair (near)
@@ -10619,7 +10619,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [mewtwo.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -10718,7 +10718,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:21, release:1
+actions = opponent_input:a:1:0:21, wait:1
 
 [mii_brawler.jump.nair]
 name = Nair
@@ -10758,7 +10758,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:24, release:1
+actions = opponent_input:a:0:-1:24, wait:1
 
 [mii_brawler.roll.grab]
 name = Grab
@@ -10830,7 +10830,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [mii_brawler.drop.forward_air]
 name = Hop fair (near)
@@ -10838,7 +10838,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [mii_brawler.drop.short_hop_dair]
 name = Hop dair (near)
@@ -10846,7 +10846,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [mii_brawler.drop.down_smash]
 name = Low smash (spacing)
@@ -10953,7 +10953,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = if_facing_opponent, opponent_input:a:0:-1:30, release:1, else_facing, opponent_input:a:0:-1:15, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:30, wait:1, else_facing, opponent_input:a:0:-1:15, wait:1, end_facing
 
 [mii_gunner.jump.nair]
 name = Nair
@@ -10977,7 +10977,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:12, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:12, wait:1, end_facing
 
 [mii_gunner.roll.grab]
 name = Grab
@@ -11041,7 +11041,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [mii_gunner.drop.projectile_fair]
 name = Air shot (travel)
@@ -11049,7 +11049,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [mii_gunner.drop.short_hop_dair]
 name = Hop dair (near)
@@ -11057,7 +11057,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [mii_gunner.drop.down_smash]
 name = Low smash (spacing)
@@ -11156,7 +11156,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:27, release:1
+actions = opponent_input:a:1:0:27, wait:1
 
 [mii_swordfighter.jump.nair]
 name = Nair
@@ -11196,7 +11196,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing
 
 [mii_swordfighter.roll.grab]
 name = Grab
@@ -11268,7 +11268,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [mii_swordfighter.drop.forward_air]
 name = Hop fair (near)
@@ -11276,7 +11276,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [mii_swordfighter.drop.short_hop_dair]
 name = Hop dair (near)
@@ -11284,7 +11284,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [mii_swordfighter.drop.down_smash]
 name = Low smash (spacing)
@@ -11471,7 +11471,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [min_min.drop.down_smash]
 name = Low smash (spacing)
@@ -11788,7 +11788,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:22, release:1
+actions = opponent_input:a:1:0:22, wait:1
 
 [ness.jump.nair]
 name = Nair
@@ -12047,7 +12047,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:0:-1:28, release:1
+actions = opponent_input:a:0:-1:28, wait:1
 
 [olimar.jump.nair]
 name = Nair
@@ -12087,7 +12087,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:26, release:1
+actions = opponent_input:a:0:-1:26, wait:1
 
 [olimar.roll.grab]
 name = Pikmin grab
@@ -12159,7 +12159,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [olimar.drop.forward_air]
 name = Hop fair (Pikmin)
@@ -12167,7 +12167,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [olimar.drop.short_hop_dair]
 name = Hop dair (Pikmin)
@@ -12175,7 +12175,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [olimar.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -12266,7 +12266,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:15, release:1
+actions = opponent_input:a:1:0:15, wait:1
 
 [pacman.neutral.fruit_throw]
 name = Fruit (stored)
@@ -12314,7 +12314,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:13, release:1
+actions = opponent_input:a:0:-1:13, wait:1
 
 [pacman.roll.grab]
 name = Long grab
@@ -12370,7 +12370,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [pacman.drop.ghosts]
 name = Low ghosts (spacing)
@@ -12469,7 +12469,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [palutena.jump.nair]
 name = Nair
@@ -12509,7 +12509,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:26, release:1
+actions = opponent_input:a:0:-1:26, wait:1
 
 [palutena.roll.grab]
 name = Grab
@@ -12581,7 +12581,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [palutena.drop.forward_air]
 name = Hop fair (near)
@@ -12589,7 +12589,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [palutena.drop.short_hop_dair]
 name = Hop dair (near)
@@ -12597,7 +12597,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [palutena.drop.down_smash]
 name = Low smash (spacing)
@@ -12696,7 +12696,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [peach.jump.nair]
 name = Nair
@@ -12728,7 +12728,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:27, release:1
+actions = opponent_input:a:0:-1:27, wait:1
 
 [peach.roll.grab]
 name = Grab
@@ -12800,7 +12800,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [peach.drop.forward_air]
 name = Hop fair (near)
@@ -12808,7 +12808,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [peach.drop.down_smash]
 name = Low smash (spacing)
@@ -12915,7 +12915,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:22, release:1
+actions = opponent_input:a:1:0:22, wait:1
 
 [pichu.jump.nair]
 name = Nair
@@ -12955,7 +12955,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:27, release:1
+actions = opponent_input:a:0:-1:27, wait:1
 
 [pichu.roll.grab]
 name = Grab
@@ -13027,7 +13027,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [pichu.drop.forward_air]
 name = Hop fair (near)
@@ -13035,7 +13035,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [pichu.drop.short_hop_dair]
 name = Hop dair (near)
@@ -13043,7 +13043,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [pichu.drop.down_smash]
 name = Low smash (spacing)
@@ -13134,7 +13134,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:1:0:21, release:1
+actions = opponent_input:a:1:0:21, wait:1
 
 [pikachu.jump.up_air]
 name = Up Air
@@ -13150,7 +13150,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:25, release:1
+actions = opponent_input:a:0:-1:25, wait:1
 
 [pikachu.attack.shield_nair]
 name = Shield > Nair
@@ -13281,7 +13281,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:22, release:1
+actions = opponent_input:a:1:0:22, wait:1
 
 [piranha_plant.jump.nair]
 name = Nair
@@ -13321,7 +13321,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:22, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:22, wait:1, end_facing
 
 [piranha_plant.roll.grab]
 name = Grab
@@ -13393,7 +13393,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [piranha_plant.drop.forward_air]
 name = Hop fair (near)
@@ -13401,7 +13401,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [piranha_plant.drop.down_smash]
 name = Low smash (spacing)
@@ -13508,7 +13508,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:27, release:1
+actions = opponent_input:a:1:0:27, wait:1
 
 [pit.jump.nair]
 name = Nair
@@ -13548,7 +13548,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:14, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:14, wait:1, end_facing
 
 [pit.roll.grab]
 name = Grab
@@ -13620,7 +13620,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [pit.drop.forward_air]
 name = Hop fair (near)
@@ -13628,7 +13628,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [pit.drop.short_hop_dair]
 name = Hop dair (near)
@@ -13636,7 +13636,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [pit.drop.down_smash]
 name = Low smash (spacing)
@@ -13775,7 +13775,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:14, release:1
+actions = opponent_input:a:1:0:14, wait:1
 
 [richter.jump.nair]
 name = Nair
@@ -13799,7 +13799,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [richter.roll.grab]
 name = Grab
@@ -13871,7 +13871,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [richter.drop.forward_air]
 name = Hop fair (near)
@@ -13879,7 +13879,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [richter.drop.down_smash]
 name = Low smash (spacing)
@@ -13978,7 +13978,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:19, release:1
+actions = opponent_input:a:1:0:19, wait:1
 
 [ridley.jump.nair]
 name = Nair
@@ -14018,7 +14018,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:8, release:1
+actions = opponent_input:a:0:-1:8, wait:1
 
 [ridley.roll.grab]
 name = Grab
@@ -14090,7 +14090,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ridley.drop.forward_air]
 name = Hop fair (near)
@@ -14098,7 +14098,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ridley.drop.down_smash]
 name = Low smash (spacing)
@@ -14205,7 +14205,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [rob.jump.forward_air]
 name = Forward air
@@ -14237,7 +14237,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:27, release:1
+actions = opponent_input:a:0:-1:27, wait:1
 
 [rob.roll.grab]
 name = Grab
@@ -14309,7 +14309,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [rob.drop.forward_air]
 name = Hop fair (near)
@@ -14317,7 +14317,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [rob.drop.short_hop_dair]
 name = Hop dair (near)
@@ -14325,7 +14325,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [rob.drop.down_smash]
 name = Low smash (spacing)
@@ -14432,7 +14432,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [robin.jump.nair]
 name = Nair
@@ -14472,7 +14472,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:18, release:1
+actions = opponent_input:a:0:-1:18, wait:1
 
 [robin.roll.grab]
 name = Grab
@@ -14544,7 +14544,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [robin.drop.forward_air]
 name = Hop fair (near)
@@ -14552,7 +14552,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [robin.drop.short_hop_dair]
 name = Hop dair (near)
@@ -14560,7 +14560,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [robin.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -14659,7 +14659,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [rosalina_and_luma.jump.nair]
 name = Nair
@@ -14699,7 +14699,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing
 
 [rosalina_and_luma.roll.grab]
 name = Grab
@@ -14771,7 +14771,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [rosalina_and_luma.drop.forward_air]
 name = Hop fair (near)
@@ -14779,7 +14779,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [rosalina_and_luma.drop.short_hop_dair]
 name = Hop dair (near)
@@ -14787,7 +14787,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [rosalina_and_luma.drop.down_smash]
 name = Low smash (spacing)
@@ -14894,7 +14894,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [roy.jump.nair]
 name = Nair
@@ -14934,7 +14934,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [roy.roll.grab]
 name = Grab
@@ -15006,7 +15006,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [roy.drop.forward_air]
 name = Hop fair (near)
@@ -15014,7 +15014,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [roy.drop.down_smash]
 name = Low smash (spacing)
@@ -15089,7 +15089,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:23, release:1
+actions = opponent_input:a:1:0:23, wait:1
 
 [ryu.neutral.down_tilt]
 name = Down Tilt
@@ -15129,7 +15129,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:28, release:1
+actions = opponent_input:a:0:-1:28, wait:1
 
 [ryu.roll.grab]
 name = Grab
@@ -15185,7 +15185,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [ryu.drop.forward_air]
 name = Hop fair (near)
@@ -15193,7 +15193,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [ryu.drop.short_hop_dair]
 name = Hop dair (near)
@@ -15201,7 +15201,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [ryu.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -15316,7 +15316,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:26, release:1
+actions = opponent_input:a:1:0:26, wait:1
 
 [samus.jump.nair]
 name = Nair
@@ -15372,7 +15372,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing
 
 [samus.roll.grab]
 name = Grab
@@ -15508,7 +15508,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [samus.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -15703,7 +15703,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [sephiroth.drop.forward_air]
 name = Hop fair (near)
@@ -15711,7 +15711,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [sephiroth.drop.down_smash]
 name = Low smash (spacing)
@@ -15818,7 +15818,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [sheik.jump.nair]
 name = Nair
@@ -15858,7 +15858,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:24, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:24, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing
 
 [sheik.roll.grab]
 name = Grab
@@ -15930,7 +15930,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [sheik.drop.forward_air]
 name = Hop fair (near)
@@ -15938,7 +15938,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [sheik.drop.down_smash]
 name = Low smash (spacing)
@@ -16037,7 +16037,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:27, release:1
+actions = opponent_input:a:1:0:27, wait:1
 
 [shulk.jump.up_tilt]
 name = Grounded up tilt
@@ -16053,7 +16053,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:17, release:1, else_facing, opponent_input:a:0:-1:12, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:17, wait:1, else_facing, opponent_input:a:0:-1:12, wait:1, end_facing
 
 [shulk.roll.grab]
 name = Grab
@@ -16125,7 +16125,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [shulk.drop.forward_air]
 name = Hop fair (near)
@@ -16133,7 +16133,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [shulk.drop.short_hop_dair]
 name = Hop dair (near)
@@ -16141,7 +16141,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [shulk.drop.down_smash]
 name = Low smash (spacing)
@@ -16240,7 +16240,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:14, release:1
+actions = opponent_input:a:1:0:14, wait:1
 
 [simon.jump.nair]
 name = Nair
@@ -16264,7 +16264,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [simon.roll.grab]
 name = Grab
@@ -16336,7 +16336,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [simon.drop.forward_air]
 name = Hop fair (near)
@@ -16344,7 +16344,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [simon.drop.down_smash]
 name = Low smash (spacing)
@@ -16475,7 +16475,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:15, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:15, wait:1, end_facing
 
 [snake.roll.grab]
 name = Grab
@@ -16547,7 +16547,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [snake.drop.forward_air]
 name = Hop fair (near)
@@ -16555,7 +16555,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [snake.drop.down_smash]
 name = Low smash (spacing)
@@ -16662,7 +16662,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:24, release:1
+actions = opponent_input:a:0:-1:24, wait:1
 
 [sonic.roll.grab]
 name = Grab
@@ -16897,7 +16897,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [sora.drop.forward_air]
 name = Hop fair (near)
@@ -16905,7 +16905,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [sora.drop.down_smash]
 name = Low smash (spacing)
@@ -17012,7 +17012,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:18, release:1
+actions = opponent_input:a:1:0:18, wait:1
 
 [squirtle.jump.nair]
 name = Nair
@@ -17052,7 +17052,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [squirtle.roll.grab]
 name = Grab
@@ -17124,7 +17124,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [squirtle.drop.forward_air]
 name = Hop fair (near)
@@ -17132,7 +17132,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [squirtle.drop.short_hop_dair]
 name = Hop dair (near)
@@ -17140,7 +17140,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [squirtle.drop.down_smash]
 name = Low smash (spacing)
@@ -17343,7 +17343,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [steve.drop.forward_air]
 name = Hop fair (near)
@@ -17351,7 +17351,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [steve.drop.down_smash]
 name = Low smash (spacing)
@@ -17554,7 +17554,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [terry.drop.forward_air]
 name = Hop fair (near)
@@ -17562,7 +17562,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [terry.drop.down_smash]
 name = Low smash (spacing)
@@ -17661,7 +17661,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:25, release:1
+actions = opponent_input:a:1:0:25, wait:1
 
 [toon_link.jump.nair]
 name = Nair
@@ -17693,7 +17693,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:17, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:17, wait:1, end_facing
 
 [toon_link.roll.grab]
 name = Grab
@@ -17765,7 +17765,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [toon_link.drop.forward_air]
 name = Hop fair (near)
@@ -17773,7 +17773,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [toon_link.drop.down_smash]
 name = Low smash (spacing)
@@ -17880,7 +17880,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = if_facing_opponent, opponent_input:a:0:-1:27, release:1, else_facing, opponent_input:a:0:-1:7, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:27, wait:1, else_facing, opponent_input:a:0:-1:7, wait:1, end_facing
 
 [villager.jump.nair]
 name = Nair
@@ -17912,7 +17912,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:24, release:1, else_facing, opponent_input:a:0:-1:4, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:24, wait:1, else_facing, opponent_input:a:0:-1:4, wait:1, end_facing
 
 [villager.roll.grab]
 name = Grab
@@ -17976,7 +17976,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [villager.drop.projectile_fair]
 name = Slingshot (travel)
@@ -17984,7 +17984,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [villager.drop.short_hop_dair]
 name = Hop dair (near)
@@ -17992,7 +17992,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [villager.drop.down_smash]
 name = Low smash (spacing)
@@ -18091,7 +18091,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:19, release:1
+actions = opponent_input:a:1:0:19, wait:1
 
 [wario.jump.nair]
 name = Nair
@@ -18131,7 +18131,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:11, release:1
+actions = opponent_input:a:0:-1:11, wait:1
 
 [wario.roll.grab]
 name = Grab
@@ -18203,7 +18203,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [wario.drop.forward_air]
 name = Hop fair (near)
@@ -18211,7 +18211,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [wario.drop.down_smash]
 name = Low smash (spacing)
@@ -18318,7 +18318,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:22, release:1
+actions = opponent_input:a:1:0:22, wait:1
 
 [wii_fit_trainer.jump.nair]
 name = Nair
@@ -18358,7 +18358,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:16, release:1
+actions = opponent_input:a:0:-1:16, wait:1
 
 [wii_fit_trainer.roll.grab]
 name = Grab
@@ -18430,7 +18430,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [wii_fit_trainer.drop.forward_air]
 name = Hop fair (near)
@@ -18438,7 +18438,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [wii_fit_trainer.drop.short_hop_dair]
 name = Hop dair (near)
@@ -18446,7 +18446,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [wii_fit_trainer.drop.down_smash]
 name = Low smash (spacing)
@@ -18553,7 +18553,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:18, release:1
+actions = opponent_input:a:1:0:18, wait:1
 
 [wolf.jump.nair]
 name = Nair
@@ -18593,7 +18593,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:12, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:12, wait:1, end_facing
 
 [wolf.roll.grab]
 name = Grab
@@ -18665,7 +18665,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [wolf.drop.forward_air]
 name = Hop fair (near)
@@ -18673,7 +18673,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [wolf.drop.short_hop_dair]
 name = Hop dair (near)
@@ -18681,7 +18681,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_dair:1
+actions = short_hop_down_air:1
 
 [wolf.drop.down_smash]
 name = Low smash (spacing)
@@ -18795,28 +18795,28 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [yoshi.jump.nair_fast]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = SHNAIR 1/2 DRIFT
-actions = short_hop_nair, drift:opponent:0.50:10
+actions = short_hop_neutral_air, drift:opponent:0.50:10
 
 [yoshi.jump.nair_fas-2]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = SHNAIR MAX DRIFT
-actions = short_hop, nair, drift:opponent:1:10
+actions = short_hop, neutral_air, drift:opponent:1:10
 
 [yoshi.jump.nair_fas-3]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = runs SHNAIR
-actions = drift:ledge:100%:4, short_hop_nair, drift:opponent:1:5
+actions = drift:ledge:100%:4, short_hop_neutral_air, drift:opponent:1:5
 
 [yoshi.roll.grab]
 start_delay = 0
@@ -18831,7 +18831,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = grab shuffle
-actions = wait:1, face:away, wait:1, face:opponent, walk:opponent:10:0.4, grab:fighter_range
+actions = wait:1, face:away_from_opponent, wait:1, face:opponent, walk:opponent:10:0.4, grab:fighter_range
 
 [yoshi.attack.shield_nair]
 name = Shield > nair
@@ -18839,7 +18839,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = shield_until_block:90, short_hop_nair:4
+actions = shield_until_block:90, short_hop_neutral_air:4
 
 [yoshi.attack.shield_grab]
 start_delay = 0
@@ -18905,7 +18905,7 @@ timeout = 240
 spatial_timeout = 60
 default = false
 reaction = auto_shield_backup:19:24
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [young_link.neutral.nair]
 name = Nair
@@ -18937,7 +18937,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:27, release:1
+actions = opponent_input:a:1:0:27, wait:1
 
 [young_link.jump.nair]
 name = Nair
@@ -18969,7 +18969,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:25, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:25, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing
 
 [young_link.roll.grab]
 name = Grab
@@ -19041,7 +19041,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [young_link.drop.forward_air]
 name = Hop fair (near)
@@ -19049,7 +19049,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [young_link.drop.down_smash]
 name = Low smash (spacing)
@@ -19148,7 +19148,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:28, release:1
+actions = opponent_input:a:1:0:28, wait:1
 
 [zelda.jump.nair]
 name = Nair
@@ -19180,7 +19180,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = if_facing_opponent, opponent_input:a:0:-1:28, release:1, else_facing, opponent_input:a:0:-1:20, release:1, end_facing
+actions = if_facing_opponent, opponent_input:a:0:-1:28, wait:1, else_facing, opponent_input:a:0:-1:20, wait:1, end_facing
 
 [zelda.roll.grab]
 name = Grab
@@ -19252,7 +19252,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [zelda.drop.forward_air]
 name = Hop fair (near)
@@ -19260,7 +19260,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [zelda.drop.down_smash]
 name = Low smash (spacing)
@@ -19367,7 +19367,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = opponent_input:a:1:0:29, release:1
+actions = opponent_input:a:1:0:29, wait:1
 
 [zero_suit_samus.jump.nair]
 name = Nair
@@ -19407,7 +19407,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = opponent_input:a:0:-1:24, release:1
+actions = opponent_input:a:0:-1:24, wait:1
 
 [zero_suit_samus.roll.grab]
 name = Grab
@@ -19487,7 +19487,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = short_hop_nair:4
+actions = short_hop_neutral_air:4
 
 [zero_suit_samus.drop.forward_air]
 name = Hop fair (near)
@@ -19495,7 +19495,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = face:opponent, short_hop_fair:1
+actions = face:opponent, short_hop_forward_air:1
 
 [zero_suit_samus.roll.auto_shield_grab]
 name = Automatic grab (shielded)

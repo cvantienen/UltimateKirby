@@ -479,11 +479,27 @@ pub(super) fn recipe_panel(
 impl RecipeEditor {
     pub(in crate::settings_menu) fn step_list(&self, key: (usize, usize)) -> Option<RecipePanel> {
         let recipe = self.recipes.get(&key)?;
-        let body = (0..usize::from(recipe.sequence.len))
-            .map(|i| format!("{:02}  {}{}", i + 1, action_name(recipe, i),
-                if recipe.edited & (1 << i) != 0 { " *" } else { "" }))
+        let mut body: Vec<_> = (0..usize::from(recipe.sequence.len))
+            .map(|i| {
+                let delay = recipe.before[i];
+                let action = recipe.sequence.actions[i];
+                let mut line = format!("{:02}  ", i + 1);
+                if delay > 0 {
+                    let _ = write!(line, "Wait {delay}f");
+                    if action != Action::Empty { line.push_str(" + "); }
+                }
+                if action != Action::Empty || delay == 0 {
+                    line.push_str(&action_name(recipe, i));
+                }
+                if recipe.edited & (1 << i) != 0 { line.push_str(" *"); }
+                line
+            })
             .collect();
-        Some(RecipePanel { body, focus: self.focused_field(key).and_then(field_slot), ..Default::default() })
+        let focus = self.picker_slot().or_else(|| self.focused_field(key).and_then(field_slot));
+        if focus == Some(body.len()) {
+            body.push(format!("{:02}  Add step", body.len() + 1));
+        }
+        Some(RecipePanel { body, focus, ..Default::default() })
     }
 
     pub(in crate::settings_menu) fn fields_panel(&self, key: (usize, usize), editing: bool) -> RecipePanel {

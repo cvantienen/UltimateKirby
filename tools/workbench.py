@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
 import fcntl
 import json
 import os
@@ -334,39 +333,6 @@ class Workbench:
         print(('Plugins and selected configuration verified.' if config_parts else 'Plugins verified; configuration untouched.')
               if not failures else 'Failed/unconfirmed targets: ' + ', '.join(failures))
         return not failures
-
-
-    def breakdown_plan(self, endpoint, source=None):
-        """Explicit LOCAL legacy import; never downloads a combined runtime file."""
-        if endpoint.kind != 'local':
-            raise ValueError('Legacy import requires a local sequences.txt export')
-        source = Path(source or sources.SOURCE)
-        original = Path(endpoint.path).read_bytes()
-        plan = sources.plan_breakdown(source, original)
-        plan['original'] = plan['original_files']
-        plan['origin'] = endpoint.label()
-        plan['import_file'] = endpoint.path
-        plan['import_original'] = original
-        return plan
-
-    def breakdown_commit(self, plan):
-        """Replace the split sources from a reviewed plan, with backups and readback."""
-        source = Path(plan['source'])
-        if Path(plan['import_file']).read_bytes() != plan['import_original']:
-            raise RuntimeError('Legacy import file changed after preview; nothing overwritten')
-        backup_root = self.history.directory / "source-breakdowns"
-        backup_root.mkdir(parents=True, exist_ok=True)
-        backup = Path(tempfile.mkdtemp(
-            prefix=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-"), dir=backup_root))
-        sources.replace_sources(source, plan["data"], backup,
-                                expected=plan["original"], expected_files=plan["original_files"])
-        written = len(plan["created"]) + len(plan["updated"])
-        print(f"Wrote {written} source files; {len(plan['removed'])} removed. Backup: {backup}")
-        return {"source": str(source), "origin": plan.get("origin"), "backup": str(backup),
-                "created": [e["fighter"] for e in plan["created"]],
-                "updated": [e["fighter"] for e in plan["updated"]],
-                "removed": [e["fighter"] for e in plan["removed"]],
-                "sections": plan["sections"], "bytes": plan["bytes"]}
 
 
     def show_history(self):

@@ -1,6 +1,6 @@
 "use strict";
 // The TOML draft is the only save buffer. Patch one property in one table,
-// retaining unrelated settings, comments, table order and untouched aliases.
+// retaining unrelated settings, comments and table order.
 const SequenceEditor = (() => {
   const slots = [
     "neutral",
@@ -200,7 +200,7 @@ const SequenceEditor = (() => {
   }
   function describe(token) {
     const [op, arg] = token.split(":");
-    if (op === "check" || op === "require") {
+    if (op === "check") {
       const c = checkParts(token);
       if (c.condition) return title(c.condition);
       return measures[c.measure] + " " + (c.comparison === "within" ? "≤" : "≥") + " " + c.limit;
@@ -252,7 +252,7 @@ const SequenceEditor = (() => {
       }
       parent.append(box);
     };
-    if (op === "check" || op === "require") {
+    if (op === "check") {
       const c = checkParts(token);
       const change = (k, v, redraw) => {
         c[k] = v;
@@ -387,7 +387,6 @@ const SequenceEditor = (() => {
         if (Number.isFinite(Number(arg))) num(1, "Maximum X distance", 0, 60, "any");
         break;
       case "wait":
-      case "release":
         num(1, "Delay (frames)", 0, 255);
         break;
       case "shield_until_block":
@@ -428,7 +427,7 @@ const SequenceEditor = (() => {
     toolbar.className = "actions";
     host.append(toolbar);
     const label = (t) => {
-      const name = read(t.body, "name", read(t.body, "label", t.choice));
+      const name = read(t.body, "name", t.choice);
       return title(t.slot) + " · " + name + (name !== t.choice ? " (" + t.choice + ")" : "");
     };
     if (t)
@@ -491,15 +490,14 @@ const SequenceEditor = (() => {
     if (!t) return;
     const actions = steps(t),
       reaction = read(t.body, "reaction", "").split(":");
-    const name = el("input"),
-      nameKey = property("label").test(t.body) ? "label" : "name";
-    name.value = read(t.body, nameKey, t.choice);
+    const name = el("input");
+    name.value = read(t.body, "name", t.choice);
     name.maxLength = 64;
     name.required = true;
     name.oninput = () => {
       editorInvalidate();
       name.setCustomValidity(name.value.trim() ? "" : "Enter a sequence name.");
-      if (name.value.trim()) change(nameKey, name.value);
+      if (name.value.trim()) change("name", name.value);
     };
     name.onchange = () => {
       const option = toolbar.querySelector("select")?.selectedOptions[0];

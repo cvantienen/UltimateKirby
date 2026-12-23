@@ -17,13 +17,13 @@ The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**,
 
 ## Edit and save a recipe
 
-1. Select a ledge row or button assignment and choose **Actions → Edit sequence**. To create, duplicate, rename, or delete a manual recipe, use **Manage recipe**.
-2. With L held, move between fields with Up/Down and use Left/Right to edit. On an action or button field, Left/Right opens its picker.
-3. **Step tools** inserts, duplicates, moves and deletes steps. It also offers **Copy step**, **Paste step before/after**, **Copy recipe / use template…**, and **Undo last edit**. Copying a recipe keeps the destination name, activation, and reaction settings.
-4. In active Training gameplay, choose **Test / stop sequence** to run a live preview. Review the step timeline while editing in other scenes.
-5. Choose **Save sequence** and wait for confirmation. **Save as startup default** separately controls the recipe selected on startup.
+1. Select a ledge row or button assignment. Choose **Actions → Create sequence** to start on step 1, or **Open Sequence Editor** to edit a saved sequence.
+2. Hold L. Up/Down moves between fields. Left/Right adjusts a value or opens the action or button picker. In the action picker, Left/Right changes groups and Up/Down selects a move. Choose **Actions → Use selected action** to confirm. Empty steps open on Favorites, then Recent actions, then Attacks, skipping unavailable groups.
+3. Choose **Add step** to append after the last action or delay. **Back to sequence** cancels without changing the draft. The timeline counts inputs against the 32-input limit, including separate waits but not the start delay. Use **Browse steps** to skip fields. Insert, duplicate, move, delete, copy, paste, **Undo last edit** and **Redo** are directly in Actions when available. **Use sequence or template** keeps the destination name, activation and reaction settings.
+4. In active Training gameplay, choose **Test sequence** or **Stop test** to run a live preview. Review the step timeline while editing in other scenes.
+5. Choose **Save sequence** and wait for confirmation. **Set startup default** separately controls the recipe selected on startup.
 
-Use the same Actions menu for **Open rule list**. Select an existing rule to edit it, or use the **Add** row and Left/Right to choose a missing event. The rule editor offers **Rename rule** and **Delete rule**. Save with **Save sequence**. **Back** returns through the rule list to the page you opened it from.
+Choose **Go to reaction rules** from Actions; shield and grab dodge rows have their own rule shortcuts. Select an existing rule to edit it, or use the **Add** row and Left/Right to choose a missing event. The rule editor offers **Rename rule** and **Delete rule**. Save with **Save sequence**. **Back** returns through the rule list to the page you opened it from.
 
 Editing, saving, and deleting are available wherever the local menu is available. Outside Training, gameplay uses saved recipes while you edit drafts. An acknowledgment saves the submitted version and leaves newer edits unsaved. See [recipe syntax](SEQUENCE_SYNTAX_CHEATSHEET.md) and [reaction conditions](ASSISTS.md#reaction-rules).
 
@@ -41,4 +41,4 @@ In Training, **ZL + Up/Down** passes through while held. **Plus**, **B + Up/Down
 
 ## Fighter settings and appearance
 
-Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. **Save appearance** updates only `[menu]` in the central TOML. [Settings reference](SETTINGS_REFERENCE.md)
+Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. **Save appearance** updates only `[menu]` in the central TOML. [Settings reference](SETTINGS_REFERENCE.md)

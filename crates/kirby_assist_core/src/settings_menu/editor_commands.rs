@@ -231,6 +231,13 @@ impl RecipeEditor {
     pub fn command_active(&self) -> bool {
         self.modal.is_some()
     }
+    pub(in crate::settings_menu) fn picker_slot(&self) -> Option<usize> {
+        match self.modal {
+            Some(Modal::Picker { slot, .. } | Modal::Buttons { slot, .. }) => Some(slot),
+            _ => None,
+        }
+    }
+
     pub(super) fn focused_field(&self, key: (usize, usize)) -> Option<Field> {
         let recipe = self.recipes.get(&key)?;
         Some(focus(&fields(recipe), self.cursor))
@@ -248,10 +255,41 @@ impl RecipeEditor {
         self.modal = None;
         self.return_modal = None;
     }
+    fn open_empty_picker(&mut self, recipe_key: (usize, usize), slot: usize) {
+        let Some(recipe) = self.recipes.get(&recipe_key) else { return };
+        let group = [FAVORITES, RECENT].into_iter()
+            .find(|&group| !self.picker_items(recipe, group).is_empty())
+            .unwrap_or(0);
+        self.open(Modal::Picker { slot, group, item: 0 });
+    }
+
+    fn append_slot(&self, key: (usize, usize)) -> Option<usize> {
+        let recipe = self.recipes.get(&key)?;
+        let len = usize::from(recipe.sequence.len);
+        let mut used = 0;
+        let mut next = 0;
+        for slot in 0..len {
+            if !recipe.unused(slot) {
+                next = slot + 1;
+                used += usize::from(recipe.before[slot] != 0)
+                    + usize::from(recipe.sequence.actions[slot] != Action::Empty);
+            }
+        }
+        (next < MAX_ACTIONS && used < MAX_ACTIONS).then_some(next)
+    }
+
+    pub(in crate::settings_menu) fn can_append(&self, key: (usize, usize)) -> bool {
+        self.append_slot(key).is_some()
+    }
+
     fn open_picker(&mut self, key: (usize, usize), slot: usize) {
         let Some(recipe) = self.recipes.get(&key) else {
             return;
         };
+        if slot >= usize::from(recipe.sequence.len) || recipe.sequence.actions[slot] == Action::Empty {
+            self.open_empty_picker(key, slot);
+            return;
+        }
         let kind = current_preset(recipe, slot).unwrap_or(recipe.kinds[slot]);
         let category = if kind >= PRESETS.len() { SAVED_INPUTS_GROUP } else { group(PRESETS[kind].1) };
         let item = candidates(recipe, category).iter().position(|k| *k == kind).unwrap_or(0);
@@ -394,6 +432,12 @@ impl RecipeEditor {
     }
 
     pub(in crate::settings_menu) fn apply_tool(&mut self, key: (usize, usize), name: &str) -> Option<bool> {
+        if name == "Add step" {
+            let slot = self.append_slot(key)?;
+            // Leave the draft and cursor untouched until the picker is confirmed.
+            self.open_empty_picker(key, slot);
+            return Some(false);
+        }
         if name == "Mark range" || name == "Copy range" {
             self.copy_range(key, self.selected_slot(key)?);
             return Some(false);
@@ -602,7 +646,7 @@ impl RecipeEditor {
             return None;
         };
         let i = *self.picker_items(self.recipes.get(&key)?, group).get(item)?;
-        (i < PRESETS.len()).then_some(i)
+        (i < PRESETS.len() && PRESETS[i].1 != Action::Empty).then_some(i)
     }
 
     pub(in crate::settings_menu) fn favorite_command(&self, key: (usize, usize)) -> Option<&'static str> {
@@ -647,28 +691,36 @@ impl RecipeEditor {
     }
     fn apply_kind(&mut self, key: (usize, usize), slot: usize, kind: usize) -> Option<(bool, bool)> {
         let recipe = self.recipes.get(&key)?;
-        if kind < PRESETS.len() {
+        if kind < PRESETS.len() && PRESETS[kind].1 != Action::Empty {
             self.recent.retain(|&i| i != kind);
             self.recent.insert(0, kind);
             self.recent.truncate(8);
         }
-        let previous = recipe.sequence.actions[slot];
+        let extending = slot >= usize::from(recipe.sequence.len);
+        let previous = if extending { Action::Empty } else { recipe.sequence.actions[slot] };
         let mut action = recipe.action_for(kind);
         if previous == action
-            || current_preset(recipe, slot) == Some(kind)
-            || (recipe.kinds[slot] == kind && matches!(previous, Action::Controller { .. }))
+            || !extending && (current_preset(recipe, slot) == Some(kind)
+                || recipe.kinds[slot] == kind && matches!(previous, Action::Controller { .. }))
         {
             self.dismiss();
             return Some((true, false));
         }
         if kind < PRESETS.len() && !matches!(action, Action::Input { buttons: MAPPER_X, .. }) {
-            carry_hold(recipe.sequence.actions[slot], &mut action);
+            carry_hold(previous, &mut action);
         }
         let mut next = recipe.clone();
+        let adding = extending || recipe.unused(slot);
+        if extending {
+            next.sequence.len = (slot + 1) as u8;
+            next.before[slot] = 0;
+        }
         next.kinds[slot] = kind;
         next.sequence.actions[slot] = action;
-        let changed = self.commit_command(key, next, slot, "Changed action; kept its delay");
+        let message = if adding { "Step added" } else { "Changed action; kept its delay" };
+        let changed = self.commit_command(key, next, slot, message);
         if changed {
+            self.compact_steps = false;
             self.dismiss();
         }
         Some((true, changed))

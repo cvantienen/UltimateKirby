@@ -1189,7 +1189,7 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
     }
     assert_eq!(tool.sample(true, context(0.), roster(t)).owned, 0);
     let s = Catalog::parse(
-        "[bowser.roll.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_b:4\n",
+        "[bowser.roll.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n",
     )
     .unwrap()
     .entries()[0]

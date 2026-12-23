@@ -291,7 +291,7 @@ fn dpad_sequences_use_each_authored_slot_and_do_not_repeat_when_held() {
         ("dpad_right", PresetSlot::DpadRight),
     ] {
         let (p, mut m) = setup(
-            &format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=2\nactions=hold:a:4\n"),
+            &format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=2\nactions=press:a:4\n"),
             6,
         );
         m.input(0, &p);
@@ -355,7 +355,7 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
 }
 #[test]
 fn legacy_mode_keeps_unselected_recipes_available_without_binding_them() {
-    let text = "[yoshi.x.recipe]\ndefault=false\nstart_delay=0\nactions=short_hop_nair:4\n\
+    let text = "[yoshi.x.recipe]\ndefault=false\nstart_delay=0\nactions=short_hop_neutral_air:4\n\
         [yoshi.x.old_mode]\ndefault=true\nmode=out_of_shield\nactivation=toggle\n\
         [yoshi.x.old_ledge]\nmode=ledge_trap\nactivation=toggle\n";
     let (p, mut m) = setup(text, 5);
@@ -403,7 +403,7 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
         let mut profiles = FighterProfiles::default();
         profiles.add_sequence_choices(&c).unwrap();
         profiles.validate().unwrap();
-        let actions = Catalog::parse("[kirby.x.actions]\nstart_delay=3\nactions=hold:a:4\n")
+        let actions = Catalog::parse("[kirby.x.actions]\nstart_delay=3\nactions=press:a:4\n")
             .unwrap()
             .entries()[0]
             .sequence;

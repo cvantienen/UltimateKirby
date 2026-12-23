@@ -305,6 +305,7 @@ unsafe fn draw_card_contents(view: &Snapshot, scale: f32, log: Option<&LogReport
     let controls = if measure_text(view.controls_strip, f32::MAX).x <= width {
         view.controls_strip
     } else if view.command_cursor.is_some() { c"L + R3 OK   Left Back" }
+    else if view.editor_workspace { c"L + D-pad   R3 Actions" }
     else if view.mode == 3 && view.focus.is_some_and(|focus| matches!(view.body_widgets.get(focus), Some(view::PanelWidget::Action { .. }))) {
         c"L + Left/Right or R3"
     } else if view.mode == 3 { c"L + R3 Actions" }

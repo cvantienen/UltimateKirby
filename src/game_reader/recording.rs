@@ -966,6 +966,6 @@ impl Recording {
     }
 }
 
-#[path = "recording/encoding.rs"]
+#[path = "recording_encoding.rs"]
 mod encoding;
 use encoding::*;

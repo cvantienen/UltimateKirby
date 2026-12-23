@@ -322,17 +322,13 @@ fn counter_scan_with(reads: &frame::FrameReads, own: &mut Actor) -> Option<kirby
     }
 }
 
-#[test]
-fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
-    let _fixture = observation_test();
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
+fn airborne_counter_scenario() -> Actor {
+    use kirby_assist_core::fighters::native_states::{situation, status};
     let mut own = Actor::new(1);
     own.situation = situation::AIR;
     own.special_enabled = false;
     let mut enemy = Box::new(Actor::new(2));
     enemy.status = status::ATTACK_LW3;
-    enemy.active = false;
     enemy.active = true;
     enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
     enemy.position[0] = 11.;
@@ -341,6 +337,14 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
     enemy.motion = 0;
     enemy.frame = 0.;
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+    own
+}
+
+#[test]
+fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::status;
+    let mut own = airborne_counter_scenario();
     for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
         own.status = state;
         for remaining in [9., 1., 0., -1.] {
@@ -383,23 +387,10 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
 fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_press() {
     let _fixture = observation_test();
     use kirby_assist_core::policies::counter::{Config, Counter};
-    use kirby_assist_core::fighters::{fighter_kinds::LUCINA, native_states::{situation, status}};
+    use kirby_assist_core::fighters::{fighter_kinds::LUCINA, native_states::status};
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     use kirby_assist_core::shared::native_input::MAPPER_B;
-    let mut own = Actor::new(1);
-    own.situation = situation::AIR;
-    own.special_enabled = false;
-    let mut enemy = Box::new(Actor::new(2));
-    enemy.status = status::ATTACK_LW3;
-    enemy.active = false;
-    enemy.active = true;
-    enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
-    enemy.position[0] = 11.;
-    enemy.velocity[0] = -1.;
-    enemy.id = 0x1000_0002;
-    enemy.motion = 0;
-    enemy.frame = 0.;
-    SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+    let mut own = airborne_counter_scenario();
     let config = Config::for_fighter(LUCINA, Default::default()).unwrap();
     for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
         for releasing in [false, true] {

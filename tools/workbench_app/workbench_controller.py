@@ -50,9 +50,6 @@ class Controller:
         self.result = None
         self.editor = fighter_editor.Session(app.history.directory / 'fighter-edits')
         self.editor_fighter = None
-        self.breakdown = None
-        self.breakdown_id = None
-        self.breakdown_preview = None
         self.result_id = None
         self.action = None
 
@@ -73,7 +70,7 @@ class Controller:
                     "result": self.result, "result_id": self.result_id, "action": self.action,
                     "preview": self.preview, "plan_id": self.plan_id,
                     "editor": self.editor.metadata(), "editor_fighter": self.editor_fighter,
-                    "breakdown": self.breakdown_preview, "lan_editor": self.app.lan_editor_state(),
+                    "lan_editor": self.app.lan_editor_state(),
                     "history": [compact(r) for r in self.rows[-30:]], "shipped": shipped}
 
     def start(self, data):
@@ -82,7 +79,7 @@ class Controller:
         if not isinstance(data, dict) or not isinstance(data.get('action'), str) or data['action'] not in {
             'ship', 'build', 'upload', 'verify', 'validate', 'preview', 'commit', 'helper', 'connection-settings',
             'editor-load', 'editor-fighter', 'editor-preview', 'editor-commit', 'editor-discard',
-            'breakdown-preview', 'breakdown-commit', 'lan-editor-configure'}:
+            'lan-editor-configure'}:
             raise ValueError('Unknown operation')
         with self.lock:
             if self.busy:
@@ -94,8 +91,6 @@ class Controller:
             # Prevent a previous preview being mistaken for a newly failed one.
             if data['action'] == 'preview':
                 self.plan = self.plan_id = self.preview = None
-            if data['action'] == 'breakdown-preview':
-                self.breakdown = self.breakdown_id = self.breakdown_preview = None
             self.thread = threading.Thread(target=self._worker, args=(dict(data),), daemon=False)
             self.thread.start()
 
@@ -242,8 +237,6 @@ class Controller:
                 lambda: transfer.commit(plan, self.app.history.directory / 'sequence-backups'))
         if action.startswith('editor-'):
             return self.edit(action, data)
-        if action.startswith('breakdown-'):
-            return self.split(action, data)
         if action == 'helper':
             name = data.get('helper')
             if name not in HELPERS:
@@ -254,58 +247,12 @@ class Controller:
                 or name == 'build.py' and any(
                     len(a) > 1 and a.startswith('-') and any(flag.startswith(a) for flag in ('--upload', '-upload'))
                     for a in args))
-            # --import-file rewrites the repository fighter sources, so it is confirmed too.
-            imports = not readonly and name == 'sequence_sources.py' and any(
-                a.startswith('--') and len(a.split('=', 1)[0]) > 2
-                and '--import-file'.startswith(a.split('=', 1)[0]) for a in args)
-            sequence_write = (writes and name == 'sync_sequences.py') or imports
             if writes and data.get('ready') is not True:
                 raise ValueError('Close Smash and open FTP first')
-            if sequence_write and data.get('confirmed') is not True:
+            if writes and name == 'sync_sequences.py' and data.get('confirmed') is not True:
                 raise ValueError('Confirm sequence transfer/replacement before running this helper')
             return self.app.run('advanced', helper(name, *args), {'helper': name})
         raise ValueError('Unknown action')
-
-    def split(self, action, data):
-        """Break a combined sequence file into the repository's per-fighter sources."""
-        if action == 'breakdown-preview':
-            if data.get('breakdown_endpoint') != 'local':
-                raise ValueError('Legacy import requires a local export')
-            class ImportEndpoint:
-                kind = 'local'
-                path = str(Path(data.get('breakdown_file', '')).expanduser().resolve())
-                def label(self):
-                    return self.path
-            endpoint = ImportEndpoint()
-            destination = str(data.get('breakdown_destination', '')).strip() or str(sources.SOURCE)
-            for key in ('breakdown_endpoint', 'breakdown_file', 'breakdown_destination'):
-                self.app.preferences['gui_' + key] = data.get(key, '')
-            self.app.save_preferences()
-            plans = []
-            def prepare():
-                plan = self.app.breakdown_plan(endpoint, destination)
-                plans.append(plan)
-                print(sources.describe_breakdown(plan))
-                return {k: v for k, v in plan.items() if k not in {'data', 'original', 'original_files', 'import_original'}}
-            summary = self.app.history.perform(
-                'breakdown-preview', {'source': endpoint.label(), 'destination': destination}, prepare)
-            self.breakdown = plans[0]
-            self.breakdown_id = secrets.token_hex(16)
-            self.breakdown_preview = {**summary, 'plan_id': self.breakdown_id,
-                                      'description': sources.describe_breakdown(plans[0]),
-                                      'form': {k: data.get(k, '') for k in
-                                               ('breakdown_endpoint', 'breakdown_file', 'breakdown_destination')}}
-            return self.breakdown_preview
-        if not self.breakdown or data.get('plan_id') != self.breakdown_id:
-            raise ValueError('Preview the breakdown before writing source files')
-        if data.get('confirmed') is not True:
-            raise ValueError('Confirm replacing the repository fighter sources')
-        plan = self.breakdown
-        result = self.app.history.perform(
-            'breakdown', {'source': plan.get('origin'), 'destination': plan['source']},
-            lambda: self.app.breakdown_commit(plan))
-        self.breakdown = self.breakdown_id = self.breakdown_preview = None
-        return result
 
     def edit(self, action, data):
         """Single-fighter editing against one immutable snapshot of the chosen file."""

@@ -10,47 +10,25 @@ pub(super) fn context() -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        manual_input_epoch: 0,
         can_act: true,
         can_control: true,
-        stopped: false,
         status: crate::fighters::native_states::status::WAIT,
         situation: crate::fighters::native_states::situation::GROUND,
-        motion_frame: 0.0,
         motion_kind: crate::shared::timing::NO_MOTION_KIND,
         motion_rate: 1.0,
-        position: [0.0, 0.0],
-        velocity: [0.0, 0.0],
         ground_brake: Some(0.1),
-        walk_stick: None,
-        grab_scale: None,
-        spacing_reach: None,
         facing: 1.0,
         previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
         can_tilt: true,
-        can_forward_tilt: None,
-        can_up_tilt: None,
         can_down_tilt: true,
         can_down_special: true,
         can_dash_attack: true,
-        input_delay: 0.0,
-        sequence_input_delay: 0.0,
         can_down_smash: true,
         can_jump: true,
         can_air_attack: true,
-        air_physics: None,
-        short_hop_speed: None,
-        full_hop_speed: None,
-        shield_stun_frames: None,
-        shield_threat: false,
-        shield_hit: false,
-        shield_proximity: false,
-        retreat_stick: None,
-        shield_attacker: None,
-        reaction_remaining: None,
-        hit_confirmed: false,
         safe_ground: [true, true],
+        ..GameplayContext::default()
     }
 }
 pub(super) fn enemy(status: i32, vulnerable: bool) -> Opponent {
@@ -463,7 +441,7 @@ fn walk_to_opponent_preserves_low_strength_until_its_explicit_frame_limit() {
 
 #[test]
 fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readiness() {
-    let c = crate::sequence_config::Catalog::parse("[kirby.x.route]\ndefault=true\nstart_delay=2\nactions=hold:a:3\n[kirby.y.route]\ndefault=true\nstart_delay=0\nactions=hold:b:2\n").unwrap();
+    let c = crate::sequence_config::Catalog::parse("[kirby.x.route]\ndefault=true\nstart_delay=2\nactions=press:a:3\n[kirby.y.route]\ndefault=true\nstart_delay=0\nactions=press:b:2\n").unwrap();
     let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(6).unwrap();

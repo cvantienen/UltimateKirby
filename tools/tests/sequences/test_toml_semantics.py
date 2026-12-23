@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import subprocess
 import pytest
 import sequence_validation as validation
-import sequence_sources as sources
 import sequence_transfer as transfer
 from fighter_editor import Session
 
@@ -29,7 +28,7 @@ def test_frozen_bytes_and_exact_owner_are_sent_to_runtime(monkeypatch):
     assert options['capture_output'] is True
 
 
-def test_semantic_rejection_blocks_transfer_import_and_editor_before_write(tmp_path, monkeypatch):
+def test_semantic_rejection_blocks_transfer_and_editor_before_write(tmp_path, monkeypatch):
     def reject(data, owner):
         raise ValueError('Unknown action; no configuration overwritten')
     monkeypatch.setattr(validation, 'validate_semantics', reject)
@@ -41,9 +40,6 @@ def test_semantic_rejection_blocks_transfer_import_and_editor_before_write(tmp_p
     before = (destination / 'fighters/kirby.toml').read_bytes()
     with pytest.raises(ValueError, match='Unknown action'):
         transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), 'kirby')
-    assert (destination / 'fighters/kirby.toml').read_bytes() == before
-    with pytest.raises(ValueError, match='Unknown action'):
-        sources.plan_breakdown(destination / 'configs.toml', b'[settings]\nenabled=true\n[kirby.neutral.test]\nactions=unknown_action:1\n')
     assert (destination / 'fighters/kirby.toml').read_bytes() == before
     editor = Session(tmp_path / 'editor')
     endpoint = transfer.Endpoint('local', str(destination / 'fighters/kirby.toml'))
@@ -65,7 +61,7 @@ def test_exact_runtime_rejects_invalid_action_and_unknown_setting(monkeypatch):
         with pytest.raises(ValueError, match='No configuration was overwritten'):
             validation.validate_document(raw, owner)
     validation.validate_document(b'[kirby.neutral.test]\nstart_delay=0\nname="Example"\nactions="wait:1"\n', 'kirby')
-    validation.validate_document(b'[settings]\nenabled=true\n[menu]\nscale=100\n[template.jump]\nstart_delay=0\nname="Jump"\nactions="jump:2"\n', None)
+    validation.validate_document(b'[settings]\nenabled=true\n[menu]\nscale=100\n[template.jump]\nstart_delay=0\nname="Jump"\nactions="short_hop:2"\n', None)
 
 
 def test_web_editor_distance_conditions_survive_runtime_save_and_reload(tmp_path, monkeypatch):

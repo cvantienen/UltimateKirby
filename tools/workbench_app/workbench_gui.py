@@ -113,9 +113,6 @@ def launch(app):
                'editor_endpoint': app.preferences.get('gui_editor_endpoint', 'local'),
                'editor_file': app.preferences.get('gui_editor_file', str(sources.SOURCE.parent / 'fighters/kirby.toml')),
                'editor_fighter': app.preferences.get('gui_editor_fighter', ''),
-               'breakdown_endpoint': 'local',
-               'breakdown_file': app.preferences.get('gui_breakdown_file', ''),
-               'breakdown_destination': app.preferences.get('gui_breakdown_destination', str(sources.SOURCE)),
                'switch1_port': app.port('switch1'), 'switch2_port': app.port('switch2'),
                'switch1_host': app.host('switch1'), 'switch2_host': app.host('switch2'),
                'lan_editor': app.lan_editor_state(), 'helpers': list(HELPERS)}

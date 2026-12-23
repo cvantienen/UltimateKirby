@@ -87,7 +87,7 @@ fn controller_and_opponent_inputs_roundtrip_without_rewriting_button_names() {
 #[test]
 fn explicit_checks_serialize_and_validate() {
     let original =
-        sequence("check:enemy_within:12:4,check:enemy_shielding,check:self_grounded:255,hold:a:60");
+        sequence("check:enemy_within:12:4,check:enemy_shielding,check:self_grounded:255,press:a:60");
     let text = update(SOURCE, 5, PresetSlot::Roll, "grab", original, false).unwrap();
     let parsed = Catalog::parse(&text).unwrap();
     assert_eq!(parsed.entries()[0].sequence.actions(), original.actions());
@@ -156,7 +156,7 @@ fn saving_rejects_invalid_tap_instead_of_silently_normalizing_it() {
 #[test]
 fn saved_range_and_condition_options_keep_immediate_defaults() {
     let original = sequence(
-        "range:ignore,range:5,range:fighter_range,range:fighter_range_instant,check:self_grounded,check:enemy_within:10,grab:verified",
+        "range:ignore,range:5,range:fighter_range,range:fighter_range_instant,check:self_grounded,check:enemy_within:10,grab:fighter_range",
     );
     assert!(matches!(
         original.actions()[4],
@@ -182,7 +182,7 @@ fn saving_a_ledge_recipe_rejects_unsupported_button_sections() {
         6,
         PresetSlot::Neutral,
         "keep",
-        sequence("hold:a:4"),
+        sequence("press:a:4"),
         false,
     )
     .unwrap_err();
@@ -193,13 +193,13 @@ fn saving_a_ledge_recipe_rejects_unsupported_button_sections() {
         6,
         PresetSlot::Neutral,
         "keep",
-        sequence("hold:a:4"),
+        sequence("press:a:4"),
         false,
     )
     .unwrap();
     let catalog = Catalog::parse(&updated).unwrap();
     assert_eq!(catalog.len(), 1);
-    assert_eq!(catalog.entries()[0].sequence, sequence("hold:a:4"));
+    assert_eq!(catalog.entries()[0].sequence, sequence("press:a:4"));
 }
 #[test]
 fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
@@ -252,7 +252,7 @@ fn saved_recipe_preserves_other_sections_label_and_default() {
 }
 #[test]
 fn saved_recipe_roundtrips_palette_actions_and_custom_updates_without_duplicates() {
-    let s=sequence("facing_input:x+a:0.3:-0.5:4,input:none:0:0:2,cstick:1:0:4,walk_to_opponent:0.5:10:4,drift_to_opponent:0.5:10:4,run:ledge:4,drift:away:0.25:5,range:ignore,range:4,range:fighter_range,range:fighter_range_instant,shield_until_block:9");
+    let s=sequence("facing_input:x+a:0.3:-0.5:4,input:none:0:0:2,cstick:1:0:4,walk_to_opponent:0.5:10:4,drift_to_opponent:0.5:10:4,run:ledge:4,drift:away_from_opponent:0.25:5,range:ignore,range:4,range:fighter_range,range:fighter_range_instant,shield_until_block:9");
     let first = update(SOURCE, 5, PresetSlot::Roll, "menu_custom", s, true).unwrap();
     let second = update(&first, 5, PresetSlot::Roll, "menu_custom", s, true).unwrap();
     assert_eq!(first, second);
@@ -482,7 +482,7 @@ fn unrelated_save_preserves_authored_mode_swap_header() {
         crate::fighters::fighter_kinds::KIRBY,
         PresetSlot::Neutral,
         "keep",
-        sequence("hold:a:4"),
+        sequence("press:a:4"),
         false,
     )
     .unwrap();
@@ -495,7 +495,7 @@ fn unrelated_save_preserves_authored_mode_swap_header() {
 
 #[test]
 fn startup_default_is_unique_and_other_fighters_categories_and_actions_are_untouched() {
-    let source = "# preserve\n[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.neutral.second]\nstart_delay=0\nname=Second\nactions=wait:2,jab\n[yoshi.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.x.first]\nstart_delay=0\ndefault=true\nactions=nair\n";
+    let source = "# preserve\n[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.neutral.second]\nstart_delay=0\nname=Second\nactions=wait:2,jab\n[yoshi.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.x.first]\nstart_delay=0\ndefault=true\nactions=neutral_air\n";
     let result = set_default(source, 6, PresetSlot::Neutral, "second").unwrap();
     let parsed = Catalog::parse(&result).unwrap();
     assert!(!parsed.entries()[0].default);

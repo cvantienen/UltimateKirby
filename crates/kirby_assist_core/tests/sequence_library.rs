@@ -77,7 +77,7 @@ fn test_prefixed_ids_and_test_names_remain_available_in_library_and_menus() {
 
 #[test]
 fn compact_storage_preserves_all_timing_binding_and_reaction_fields() {
-    let source="[template.held]\nname=Generic hold\nstart_delay=3\nactions=hold_until_manual:a:0:0\n[kirby.x.track]\nname=Custom\nstart_delay=4\ntimeout=99\nspatial_timeout=13\nground_only=true\nwhile_held=true\nactions=controller_input:a:0.2:0.6:1:0:4:opponent:facing,wait:2\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[kirby.y.normal]\nbuiltin=normal\ndefault=true\n[kirby.dpad_up.mode]\nmode=ledge_trap\nactivation=toggle\n[kirby.settings]\nauto_spacing_engagement_range=30\n[bowser.settings]\nauto_spacing_engagement_range=40\n";
+    let source="[template.held]\nname=Generic press\nstart_delay=3\nactions=hold_until_manual:a:0:0\n[kirby.x.track]\nname=Custom\nstart_delay=4\ntimeout=99\nspatial_timeout=13\nground_only=true\nwhile_held=true\nactions=controller_input:a:0.2:0.6:1:0:4:opponent:facing,wait:2\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[kirby.y.normal]\nbuiltin=normal\ndefault=true\n[kirby.dpad_up.mode]\nmode=ledge_trap\nactivation=toggle\n[kirby.settings]\nauto_spacing_engagement_range=30\n[bowser.settings]\nauto_spacing_engagement_range=40\n";
     let catalog = Catalog::parse(source).unwrap();
     let library = SequenceLibrary::from_catalog(catalog.clone());
     for kind in [
@@ -122,44 +122,21 @@ fn every_registered_fighter_reference_belongs_to_the_same_native_identity() {
 }
 
 #[test]
-fn split_toml_roster_matches_legacy_semantics_and_replacing_one_fighter_retains_shared_data() {
-    use kirby_assist_core::sequence_config::toml_format::{legacy_to_toml, validate_owner};
-    use std::collections::BTreeMap;
+fn replacing_one_fighter_retains_other_fighters_and_shared_templates() {
+    use kirby_assist_core::sequence_config::toml_format::validate_owner;
 
-    let fixture = concat!(
-        include_str!("fixtures/legacy_sequences.txt"),
-        "\n[template.shared_wait]\nstart_delay=0\nactions=wait:1\n",
-    );
-    let converted = legacy_to_toml(fixture).unwrap();
-    let mut files = BTreeMap::<&str, String>::new();
-    let mut owner = "";
-    for line in converted.lines() {
-        if let Some(header) = line.strip_prefix('[') {
-            owner = header.split('.').next().unwrap();
-        }
-        let file = files.entry(owner).or_default();
-        file.push_str(line);
-        file.push('\n');
-    }
-    let templates = files.remove("template").unwrap();
-    let (_, mut merged) = kirby_assist_core::central_config::parse(&templates).unwrap();
-    // Legacy universal recipes were represented as runtime settings in the
-    // split layout. This test compares templates, tuning and fighter entries.
-    files.remove("universal");
-    let profiles = FighterProfiles::default();
-    for (fighter, source) in files {
+    let templates = "[template.shared_wait]\nstart_delay=0\nactions='wait:1'\n";
+    let (_, mut merged) = kirby_assist_core::central_config::parse(templates).unwrap();
+    for fighter in ["kirby", "mario"] {
+        let source = format!("[{fighter}.settings]\nauto_spacing_engagement_range=50\n\
+                              [{fighter}.neutral.first]\nstart_delay=0\nactions='wait:2'\n");
         validate_owner(&source, Some(fighter)).unwrap();
-        merged.merge(Catalog::parse_toml(&source).unwrap()).unwrap();
+        let catalog = Catalog::parse_toml(&source).unwrap();
+        merged.merge(catalog.clone()).unwrap();
+        assert!(merged.entries().contains(&catalog.entries()[0]));
+        assert!(catalog.tuning.iter().all(|(kind, tuning)| merged.tuning.get(kind) == Some(tuning)));
     }
-    merged.validate(&profiles).unwrap();
-    let legacy = Catalog::parse(fixture).unwrap();
-    assert_eq!(merged.len(), legacy.len());
-    for entry in legacy.entries() {
-        let actual = merged.entries().iter().find(|candidate| candidate.fighter_kind == entry.fighter_kind && candidate.slot == entry.slot && candidate.choice == entry.choice).unwrap();
-        assert_eq!(actual, entry);
-    }
-    assert_eq!(merged.templates, legacy.templates);
-    assert_eq!(merged.tuning, legacy.tuning);
+    merged.validate(&FighterProfiles::default()).unwrap();
     let mut library = SequenceLibrary::from_catalog(merged);
     let kirby = kirby_assist_core::fighters::fighter_kinds::KIRBY;
     let mario = kirby_assist_core::fighters::fighter_kinds::MARIO;

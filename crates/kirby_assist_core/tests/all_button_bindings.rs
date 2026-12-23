@@ -60,7 +60,7 @@ fn every_physical_button_runs_only_its_custom_recipe() {
     let layout = ControlLayout::Default;
     for slot in PresetSlot::BUTTONS {
         let p = presets(&format!(
-            "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
+            "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_special:4\n",
             token(slot)
         ));
         let mut m = MenuSelection::new(&p);
@@ -86,7 +86,7 @@ fn battle_button_sequences_survive_committed_polls() {
     for slot in PresetSlot::BUTTONS {
         for held in [false, true] {
             let p = presets(&format!(
-                "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
+                "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_special:4\n",
                 token(slot)
             ));
             let mut m = MenuSelection::new(&p);
@@ -123,7 +123,7 @@ fn battle_button_sequences_survive_committed_polls() {
 
 #[test]
 fn battle_still_cancels_training_only_previews_and_editors() {
-    let p = presets("[bowser.y.saved]\ndefault=true\nstart_delay=0\nactions=up_b:4\n");
+    let p = presets("[bowser.y.saved]\ndefault=true\nstart_delay=0\nactions=up_special:4\n");
     for editor_open in [false, true] {
         let mut m = MenuSelection::new(&p);
         m.input_with_editing(0, &p, true);
@@ -342,7 +342,7 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
 #[test]
 fn builtins_cannot_be_configured_as_conditioned_or_timed_attack_recipes() {
     for extra in [
-        "actions=up_b:4",
+        "actions=up_special:4",
         "start_delay=1",
         "ground_only=true",
         "while_held=true",
@@ -505,7 +505,7 @@ fn busy_owner_does_not_queue_custom_buttons_or_resurrect_held_helpers() {
     let layout = ControlLayout::Default;
     for slot in PresetSlot::BUTTONS {
         let p = presets(&format!(
-            "[bowser.{}.test]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
+            "[bowser.{}.test]\nstart_delay=0\ndefault=true\nactions=up_special:4\n",
             token(slot)
         ));
         let mut m = MenuSelection::new(&p);
@@ -920,7 +920,7 @@ fn safety_does_not_run_attacks_or_conditioned_or_delayed_jump_tapes() {
         "start_delay=0\nactions=grab:4",
         "start_delay=2\nactions=short_hop:1",
         "start_delay=0\nactions=check:enemy_within:30:0,short_hop:1",
-        "start_delay=0\nactions=short_hop:1,up_b:4",
+        "start_delay=0\nactions=short_hop:1,up_special:4",
     ] {
         let p = presets(&format!("[bowser.r3.saved]\ndefault=true\n{recipe}\n"));
         let mut m = MenuSelection::new(&p);

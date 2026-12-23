@@ -5,11 +5,7 @@ use toml::Value;
 pub mod persist;
 
 pub(super) fn string_property(key: &str) -> bool {
-    matches!(key, "name" | "label" | "actions" | "reaction" | "mode" | "builtin" | "activation")
-}
-
-fn name_property(key: &str) -> bool {
-    matches!(key, "name" | "label")
+    matches!(key, "name" | "actions" | "reaction" | "mode" | "builtin" | "activation")
 }
 
 pub(super) fn document(source: &str) -> Result<Value, String> {
@@ -72,23 +68,29 @@ fn sections(source: &str) -> Result<Vec<(String, toml::Table)>, String> {
     Ok(output)
 }
 
-pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String> {
-    for (header, _) in sections(source)? {
-        let parts: Vec<_> = header.split('.').collect();
+fn owned_sections(source: &str, fighter: Option<&str>) -> Result<Vec<(String, toml::Table)>, String> {
+    let sections = sections(source)?;
+    for (header, _) in &sections {
+        let mut parts = header.split('.');
+        let owner = parts.next();
+        let slot = parts.next();
+        let recipe = parts.next();
         let valid = match fighter {
-            None => parts.len() == 2 && parts[0] == "template",
-            Some(owner) => {
-                parts[0] == owner && ((parts.len() == 2 && parts[1] == "settings") || parts.len() == 3)
-            }
+            None => owner == Some("template") && slot.is_some() && recipe.is_none(),
+            Some(expected) => owner == Some(expected) && (slot == Some("settings") || recipe.is_some()),
         };
         if !valid {
             return Err(format!("Table [{header}] does not belong to this file"));
         }
     }
-    Ok(())
+    Ok(sections)
 }
 
-/// Both direct parsing and legacy export accept the same scalar property types.
+pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String> {
+    owned_sections(source, fighter).map(drop)
+}
+
+/// Decode scalar recipe properties without losing string values.
 pub(super) fn property_text(header: &str, key: &str, value: Value) -> Result<String, String> {
     if string_property(key) && !value.is_str() {
         return Err(format!("{header}.{key}: expected a TOML string"));
@@ -102,83 +104,16 @@ pub(super) fn property_text(header: &str, key: &str, value: Value) -> Result<Str
     }
 }
 
-/// Decode real TOML values into the existing semantic parser's section grammar.
-pub fn toml_to_legacy(source: &str) -> Result<String, String> {
-    let mut output = String::new();
-    for (header, table) in sections(source)? {
-        output.push_str(&format!("[{header}]\n"));
-        // The legacy grammar requires mode before activation, unlike TOML.
-        let properties = table
-            .iter()
-            .filter(|(key, _)| key.eq_ignore_ascii_case("mode"))
-            .chain(table.iter().filter(|(key, _)| !key.eq_ignore_ascii_case("mode")));
-        for (key, value) in properties {
-            if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-                return Err(format!("Invalid property {key:?}"));
-            }
-            let key = key.to_ascii_lowercase();
-            let text = property_text(&header, &key, value.clone())?;
-            if text.contains(['\n', '\r', '#']) {
-                return Err(format!("{header}.{key}: unsupported line/comment character"));
-            }
-            if name_property(&key) {
-                output.push_str(&format!("{key} = \"{text}\"\n"));
-            } else {
-                output.push_str(&format!("{key} = {text}\n"));
-            }
-        }
-        output.push('\n');
-    }
-    if output.len() as u64 > MAX_FILE_BYTES {
-        return Err("Decoded catalog exceeds 512 KiB".into());
-    }
-    Ok(output)
-}
-
-/// Explicit migration/serialization only, never an implicit runtime fallback.
-pub fn legacy_to_toml(source: &str) -> Result<String, String> {
-    Catalog::parse(source)?;
-    let mut output = String::new();
-    for line in source.lines() {
-        let line = super::parser::strip_comment(line);
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('[') {
-            output.push_str(line);
-            output.push('\n');
-        } else {
-            let (key, raw) = line.split_once('=').ok_or("Invalid legacy property")?;
-            let key = key.trim().to_ascii_lowercase();
-            let raw = raw.trim();
-            let value = if string_property(&key) {
-                let text = if name_property(&key) {
-                    raw.strip_prefix('"')
-                        .and_then(|v| v.strip_suffix('"'))
-                        .unwrap_or(raw)
-                } else {
-                    raw
-                };
-                Value::String(text.to_owned()).to_string()
-            } else if raw == "true" || raw == "false" || raw.parse::<i64>().is_ok() {
-                raw.to_owned()
-            } else if let Ok(number) = raw.parse::<f64>() {
-                if !number.is_finite() {
-                    return Err("Nonfinite numeric value".into());
-                }
-                // TOML requires a decimal part for floating point values.
-                format!("{number:?}")
-            } else {
-                Value::String(raw.to_owned()).to_string()
-            };
-            output.push_str(&format!("{} = {value}\n", key.trim()));
-        }
-    }
-    Catalog::parse_toml(&output)?;
-    Ok(output)
-}
-
 impl Catalog {
+    pub fn parse_fighter_toml(source: &str, owner: &str) -> Result<Self, String> {
+        Self::parse_sections(owned_sections(source, Some(owner))?)
+    }
+
+    /// Check file ownership before startup recovery can discard invalid recipes.
+    pub fn load_fighter_toml(source: &str, owner: &str) -> Result<(Self, Vec<String>), String> {
+        Self::recover_sections(owned_sections(source, Some(owner))?)
+    }
+
     pub fn parse_toml(source: &str) -> Result<Self, String> {
         Self::parse_sections(sections(source)?)
     }
@@ -300,7 +235,7 @@ pub mod layout {
             let rank = match slot {
                 _ if automatic => 100,
                 "settings" => 0,
-                // Only canonical slots through D-pad Right have a fixed legacy rank.
+                // Only canonical slots through D-pad Right have a fixed display rank.
                 _ => PresetSlot::ALL[..=PresetSlot::DpadRight as usize].iter()
                     .position(|preset| preset.token() == slot).map_or(99, |i| i + 1),
             };

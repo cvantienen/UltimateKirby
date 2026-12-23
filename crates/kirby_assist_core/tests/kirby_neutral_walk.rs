@@ -69,7 +69,7 @@ fn changing_only_the_file_changes_the_start_and_each_inter_action_delay() {
     for (start, wait) in [(0, 0), (1, 1), (2, 2)] {
         let file = Catalog::parse(
             &format!(
-                "[kirby.neutral.test]\\nstart_delay={start}\\nactions=short_hop,wait:{wait},nair"
+                "[kirby.neutral.test]\\nstart_delay={start}\\nactions=short_hop,wait:{wait},neutral_air"
             )
             .replace("\\n", "\n"),
         )

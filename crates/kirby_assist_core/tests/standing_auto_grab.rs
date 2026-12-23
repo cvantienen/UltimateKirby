@@ -573,7 +573,7 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
     use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse("[bowser.roll.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse("[bowser.roll.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
@@ -656,7 +656,7 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse("[bowser.roll.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse("[bowser.roll.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
@@ -888,7 +888,7 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
     use kirby_assist_core::policies::reaction_rules::Engine;
     use kirby_assist_core::config::settings::AssistSettings;
     use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
-    let rules = automatic_roll_rules("up_b:4,drift:opponent:1:30");
+    let rules = automatic_roll_rules("up_special:4,drift:opponent:1:30");
     for delivered in [false, true] {
         for other_target in [false, true] {
             let context = GameplayContext {

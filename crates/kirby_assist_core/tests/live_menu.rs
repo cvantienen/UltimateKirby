@@ -1,28 +1,8 @@
 #![allow(unexpected_cfgs, dead_code)]
 // Compile the production menu adapter without the Switch/ImGui runtime.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::config::settings::AssistSettings;
-use std::sync::{Mutex, OnceLock};
-static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
-static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
-    OnceLock::new();
-static MASTER_IN_MATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-struct HostState {
-    presentation: PresentationState,
-}
-struct PresentationState {
-    menu_battle_active: bool,
-    settings_menu: Option<live_menu::SettingsMenu>,
-}
-static STATE: Mutex<HostState> = Mutex::new(HostState {
-    presentation: PresentationState {
-        menu_battle_active: false,
-        settings_menu: None,
-    },
-});
-fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
-    base
-}
+include!("support/menu_host.rs");
+
 // Own adapter/preferences and view suites while leaving save I/O to menu_save_io.
 macro_rules! owned_menu_tests {
     (adapter; $($items:item)*) => { $($items)* };
@@ -98,18 +78,22 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
     assert!(selection.menu_action_cursor.is_none(), "Back dismisses actions");
 }
 
-#[test]
-fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_scope() {
-    let _save_guard = live_menu::save_test_guard();
+fn menu_with_jump_choices() -> live_menu::SettingsMenu {
     PROFILES.get_or_init(|| {
         let catalog = kirby_assist_core::sequence_config::Catalog::parse(
-            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n",
+            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=neutral_air\n",
         ).unwrap();
         let mut profiles = FighterProfiles::default();
         profiles.add_sequence_choices(&catalog).unwrap();
         profiles
     });
-    let mut menu = live_menu::SettingsMenu::default();
+    live_menu::SettingsMenu::default()
+}
+
+#[test]
+fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_scope() {
+    let _save_guard = live_menu::save_test_guard();
+    let mut menu = menu_with_jump_choices();
     let mut input = live_menu::MenuInput {
         available: true,
         bindings_blocked: true,
@@ -151,15 +135,7 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     use kirby_assist_core::shared::native_input::MAPPER_A;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     let _save_guard = live_menu::save_test_guard();
-    PROFILES.get_or_init(|| {
-        let catalog = kirby_assist_core::sequence_config::Catalog::parse(
-            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n",
-        ).unwrap();
-        let mut profiles = FighterProfiles::default();
-        profiles.add_sequence_choices(&catalog).unwrap();
-        profiles
-    });
-    let mut menu = live_menu::SettingsMenu::default();
+    let mut menu = menu_with_jump_choices();
     let sample = |menu: &mut live_menu::SettingsMenu, buttons| {
         menu.input(live_menu::MenuInput {
             available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
@@ -200,15 +176,7 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
 #[test]
 fn inherited_damage_defaults_invalidate_content_only_when_changed() {
     let _save_guard = live_menu::save_test_guard();
-    PROFILES.get_or_init(|| {
-        let catalog = kirby_assist_core::sequence_config::Catalog::parse(
-            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n",
-        ).unwrap();
-        let mut profiles = FighterProfiles::default();
-        profiles.add_sequence_choices(&catalog).unwrap();
-        profiles
-    });
-    let mut menu = live_menu::SettingsMenu::default();
+    let mut menu = menu_with_jump_choices();
     let mut input = live_menu::MenuInput {
         available: true,
         gameplay: true,

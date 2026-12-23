@@ -27,7 +27,7 @@ fn ctx(status: i32, frame: f32) -> GameplayContext {
 }
 fn tape() -> InputTimeline {
     let c =
-        Catalog::parse("[bowser.roll.test]\nstart_delay=0\nactions=up_b:4,drift:opponent:1:69\n")
+        Catalog::parse("[bowser.roll.test]\nstart_delay=0\nactions=up_special:4,drift:opponent:1:69\n")
             .unwrap();
     InputTimeline::new(
         c.entries()[0].sequence,

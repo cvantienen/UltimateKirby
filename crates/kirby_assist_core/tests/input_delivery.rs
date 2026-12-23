@@ -615,7 +615,7 @@ fn context(frame: f32) -> GameplayContext {
 #[test]
 fn full_drift_keeps_the_dash_edge_and_exact_strength_while_walk_suppresses_it() {
     for actions in [
-        "drift:opponent:1:1, up_b:4",
+        "drift:opponent:1:1, up_special:4",
         "run:opponent:10",
         "chase_if_far:5:1:14",
         "walk:opponent:10:50%",
@@ -662,7 +662,7 @@ fn full_drift_keeps_the_dash_edge_and_exact_strength_while_walk_suppresses_it() 
 }
 #[test]
 fn a_one_frame_dash_advances_directly_to_up_b_without_manual_guard_or_jump() {
-    let mut t = tape("drift:opponent:1:1, up_b:4, drift:opponent:1:65");
+    let mut t = tape("drift:opponent:1:1, up_special:4, drift:opponent:1:65");
     let a = t.sample(
         AssistSettings::default(),
         context(0.),
@@ -769,7 +769,7 @@ fn explicit_shield_jump_and_cstick_commands_survive_the_final_exclusive_filter()
 
 #[test]
 fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input() {
-    let mut t = tape("drift:opponent:1:1, up_b:4, drift:opponent:1:65");
+    let mut t = tape("drift:opponent:1:1, up_special:4, drift:opponent:1:65");
     t.allow_continuous_progress();
     assert_eq!(
         t.sample(
@@ -807,7 +807,7 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
     assert_eq!(out.stick, Some([1., 0.]));
     assert!(!t.finished());
     // Ledge/button tapes keep strict gap handling unless explicitly opted in.
-    let mut strict = tape("drift:opponent:1:1, up_b:4");
+    let mut strict = tape("drift:opponent:1:1, up_special:4");
     strict.sample(
         AssistSettings::default(),
         context(0.),
@@ -1059,7 +1059,7 @@ fn up_b_mapper_filter_removes_unrequested_jump_guard_but_preserves_native_grab_a
 #[test]
 fn a_recent_but_previous_update_packet_cannot_replay_a_dash_grab_or_special() {
     use kirby_assist_core::shared::observations::observation::input_update_current;
-    for actions in ["up_b:4", "side_b:4", "grab:4", "drift:opponent:1:4"] {
+    for actions in ["up_special:4", "side_special:4", "grab:4", "drift:opponent:1:4"] {
         let mut timeline = tape(actions);
         let proposed = timeline.sample(
             AssistSettings::default(),

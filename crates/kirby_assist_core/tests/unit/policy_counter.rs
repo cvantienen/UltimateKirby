@@ -1,4 +1,5 @@
 use super::*;
+use crate::shared::native_input::MAPPER_B;
 use crate::fighters::lucina::{can_request, aim_confirmed, ready};
 
 fn config() -> Config {
@@ -532,13 +533,7 @@ fn imminent_contact_requests_best_effort_counter_on_ground_or_in_air() {
 
 #[test]
 fn moving_with_direction_requests_down_special_and_releases_on_receipt() {
-    let threat = Threat {
-        id: 7,
-        motion: 9,
-        status: crate::fighters::native_states::status::ATTACK,
-        frame: 3.0,
-        in_frames: 6.0,
-    };
+    let threat = threat(7);
     for status in [
         crate::fighters::native_states::status::WAIT,
         crate::fighters::native_states::status::WALK,
@@ -579,13 +574,7 @@ fn moving_with_direction_requests_down_special_and_releases_on_receipt() {
 
 #[test]
 fn air_jump_and_fall_request_counter_but_guard_does_not() {
-    let threat = Threat {
-        id: 7,
-        motion: 9,
-        status: crate::fighters::native_states::status::ATTACK_AIR,
-        frame: 3.0,
-        in_frames: 6.0,
-    };
+    let threat = Threat { status: crate::fighters::native_states::status::ATTACK_AIR, ..threat(7) };
     for status in [
         crate::fighters::native_states::status::JUMP,
         crate::fighters::native_states::status::JUMP_AERIAL,
@@ -626,27 +615,9 @@ fn air_jump_and_fall_request_counter_but_guard_does_not() {
 #[test]
 fn retries_once_after_mapped_input_fails_to_start_counter() {
     let mut counter = Counter::new();
-    let threat = Threat {
-        id: 7,
-        motion: 9,
-        status: crate::fighters::native_states::status::ATTACK,
-        frame: 3.0,
-        in_frames: 7.0,
-    };
-    let mut context = Context {
-        kind: crate::fighters::fighter_kinds::LUCINA,
-        situation: crate::fighters::native_states::situation::GROUND,
-        recovery_input: false,
-        can_special: true,
-        stopped: false,
-        animation: AnimationSample {
-            object: 1,
-            status: crate::fighters::native_states::status::RUN,
-            kind: 1,
-            frame: 1.0,
-            auxiliary: 0.0,
-        },
-    };
+    let threat = Threat { in_frames: 7., ..threat(7) };
+    let mut context = context();
+    context.animation.status = crate::fighters::native_states::status::RUN;
     assert_ne!(
         counter
             .sample(true, Some(config()), context, Some(threat))
@@ -706,27 +677,8 @@ fn retries_once_after_mapped_input_fails_to_start_counter() {
 #[test]
 fn a_temporarily_missing_hitbox_does_not_rearm_the_same_counter_attempt() {
     let mut counter = Counter::new();
-    let threat = Threat {
-        id: 7,
-        motion: 9,
-        status: crate::fighters::native_states::status::ATTACK,
-        frame: 3.0,
-        in_frames: 6.0,
-    };
-    let mut context = Context {
-        kind: crate::fighters::fighter_kinds::LUCINA,
-        situation: crate::fighters::native_states::situation::GROUND,
-        recovery_input: false,
-        can_special: true,
-        stopped: false,
-        animation: AnimationSample {
-            object: 1,
-            status: crate::fighters::native_states::status::WAIT,
-            kind: 1,
-            frame: 1.0,
-            auxiliary: 0.0,
-        },
-    };
+    let threat = threat(7);
+    let mut context = context();
     assert_ne!(
         counter
             .sample(true, Some(config()), context, Some(threat))
@@ -780,27 +732,9 @@ fn a_temporarily_missing_hitbox_does_not_rearm_the_same_counter_attempt() {
 #[test]
 fn never_retries_when_native_counter_has_started() {
     let mut counter = Counter::new();
-    let threat = Threat {
-        id: 7,
-        motion: 9,
-        status: crate::fighters::native_states::status::ATTACK,
-        frame: 3.0,
-        in_frames: 7.0,
-    };
-    let mut context = Context {
-        kind: crate::fighters::fighter_kinds::LUCINA,
-        situation: crate::fighters::native_states::situation::GROUND,
-        recovery_input: false,
-        can_special: true,
-        stopped: false,
-        animation: AnimationSample {
-            object: 1,
-            status: crate::fighters::native_states::status::RUN,
-            kind: 1,
-            frame: 1.0,
-            auxiliary: 0.0,
-        },
-    };
+    let threat = Threat { in_frames: 7., ..threat(7) };
+    let mut context = context();
+    context.animation.status = crate::fighters::native_states::status::RUN;
     counter.sample(true, Some(config()), context, Some(threat));
     counter.mapped();
     context.animation.status = crate::fighters::native_states::status::SPECIAL_LW;

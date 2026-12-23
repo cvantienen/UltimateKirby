@@ -41,7 +41,10 @@ impl MenuSelection {
                     if self.tuning_row == i {
                         cursor = rows.len();
                     }
-                    rows.push((LABELS[i].to_owned(), Pick::Setting(i)));
+                    let saved = self.setting_value(&self.saved_tuning, i);
+                    let current = self.resolved_tuning_value(i);
+                    let state = if self.tuning.0[i].is_none() { " (base)" } else { "" };
+                    rows.push((format!("{}: {saved} -> {current}{state}", LABELS[i]), Pick::Setting(i)));
                 }
                 "Modified settings"
             }

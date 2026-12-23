@@ -28,7 +28,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:14, release:1"
+actions = "opponent_input:a:1:0:14, wait:1"
 
 [simon.jump.nair]
 name = "Nair"
@@ -52,7 +52,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "if_facing_opponent, opponent_input:a:0:-1:19, release:1, else_facing, opponent_input:a:0:-1:13, release:1, end_facing"
+actions = "if_facing_opponent, opponent_input:a:0:-1:19, wait:1, else_facing, opponent_input:a:0:-1:13, wait:1, end_facing"
 
 [simon.roll.grab]
 name = "Grab"
@@ -124,7 +124,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_nair:4"
+actions = "short_hop_neutral_air:4"
 
 [simon.drop.forward_air]
 name = "Hop fair (near)"
@@ -132,7 +132,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "face:opponent, short_hop_fair:1"
+actions = "face:opponent, short_hop_forward_air:1"
 
 [simon.drop.down_smash]
 name = "Low smash (spacing)"

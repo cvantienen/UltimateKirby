@@ -1035,6 +1035,36 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
 }
 
 #[test]
+fn new_sequence_opens_on_first_step_and_held_picker_shortcut_cannot_edit_it() {
+    use kirby_assist_core::manual_controls::DPAD_RIGHT;
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    direct_command(&mut menu, profile, "New sequence", true);
+    let initial = view::build(profile, &menu, false, 0).unwrap();
+    assert_eq!(initial.draft_focus, Some(0));
+    let revision = menu.recipe_revision;
+    for _ in 0..60 {
+        input(&mut menu, profile, MAPPER_L | DPAD_RIGHT, true);
+    }
+    assert_eq!(menu.editor_tool_title(), Some("Attacks"));
+    assert_eq!(menu.recipe_revision, revision);
+    direct_command(&mut menu, profile, "Confirm focused item", true);
+    direct_command(&mut menu, profile, "Add step", true);
+    assert_eq!(menu.editor_tool_title(), Some("Recent actions"));
+    let picker = view::build(profile, &menu, false, 0).unwrap();
+    assert_eq!(picker.draft_focus, Some(1));
+    assert!(picker.location.to_str().unwrap().contains("Step 2"));
+    direct_command(&mut menu, profile, "Confirm focused item", true);
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    assert_eq!(snapshot.draft_focus, Some(1));
+    assert!(snapshot.timing_label.unwrap().to_str().unwrap().contains("2 / 32 inputs"));
+    assert!(!menu.save_requested && menu.preview_slot.is_none());
+}
+
+#[test]
 fn controller_only_editor_routes_return_to_the_selected_sequence() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();

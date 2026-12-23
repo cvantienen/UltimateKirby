@@ -28,7 +28,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:18, release:1"
+actions = "opponent_input:a:1:0:18, wait:1"
 
 [jigglypuff.jump.nair]
 name = "Nair"
@@ -68,7 +68,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "opponent_input:a:0:-1:20, release:1"
+actions = "opponent_input:a:0:-1:20, wait:1"
 
 [jigglypuff.roll.grab]
 name = "Grab"
@@ -140,7 +140,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_nair:4"
+actions = "short_hop_neutral_air:4"
 
 [jigglypuff.drop.forward_air]
 name = "Hop fair (near)"
@@ -148,7 +148,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "face:opponent, short_hop_fair:1"
+actions = "face:opponent, short_hop_forward_air:1"
 
 [jigglypuff.drop.short_hop_dair]
 name = "Hop dair (near)"
@@ -156,7 +156,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "short_hop_dair:1"
+actions = "short_hop_down_air:1"
 
 [jigglypuff.drop.down_smash]
 name = "Low smash (spacing)"

@@ -50,7 +50,7 @@ fn compact_status_is_cached_without_help() {
 #[test]
 fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
     let catalog = kirby_assist_core::sequence_config::Catalog::parse(
-        "[kirby.neutral.preview]\nstart_delay=3\nactions=wait:2,nair\n",
+        "[kirby.neutral.preview]\nstart_delay=3\nactions=wait:2,neutral_air\n",
     ).unwrap();
     let mut profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();

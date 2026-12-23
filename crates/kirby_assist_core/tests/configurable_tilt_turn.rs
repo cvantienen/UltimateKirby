@@ -224,7 +224,7 @@ fn fighter_tilt_settings_are_independent_of_ledge_recipes() {
     let catalog = Catalog::parse(
         "[kirby.settings]\ntilt_turn_down=true\ntilt_turn_forward=true\ntilt_turn_up=true\n\
          [kirby.neutral.down_tilt]\nstart_delay=1\nactions=walk_to_opponent:0.8:1:10, facing_input:a:0:0:50\n\
-         [kirby.neutral.nair]\nstart_delay=0\nactions=short_hop_nair:4\ndefault=true\n",
+         [kirby.neutral.nair]\nstart_delay=0\nactions=short_hop_neutral_air:4\ndefault=true\n",
     )
     .unwrap();
     let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;

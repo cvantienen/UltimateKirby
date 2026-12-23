@@ -75,15 +75,20 @@ fn previous_character(text: &[u8], cursor: usize) -> usize {
     }
     start
 }
-fn rename_seed(name: &str) -> Vec<u8> {
+pub(super) fn bounded_name(name: &str, limit: usize) -> String {
     let mut value = name.chars().filter(|c| !c.is_control()).collect::<String>();
-    if value.len() > 64 {
-        let mut end = 64;
+    if value.len() > limit {
+        let mut end = limit;
         while !value.is_char_boundary(end) {
             end -= 1;
         }
         value.truncate(end);
     }
+    value
+}
+
+fn rename_seed(name: &str) -> Vec<u8> {
+    let value = bounded_name(name, 64);
     if value.is_empty() {
         vec![b'A']
     } else {

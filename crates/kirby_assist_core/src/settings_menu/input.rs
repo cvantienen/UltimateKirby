@@ -125,8 +125,15 @@ mod editor_commands {
             let mut edited = false;
             if let Some(editor) = self.editor.as_mut() {
                 if sample.pad & DPAD_SIDES != 0 {
-                    edited = !editor.picker_field(key) && (sample.pad_pressed() || editor.repeatable(key))
-                        && editor.adjust(key, sample.pad == DPAD_RIGHT);
+                    if editor.picker_field(key) {
+                        if sample.pad_pressed() && sample.allow_editing {
+                            editor.command_input(key, MAPPER_A, MAPPER_A);
+                            self.navigation_blocked |= sample.pad;
+                            self.hold.reset();
+                        }
+                    } else if sample.pad_pressed() || editor.repeatable(key) {
+                        edited = editor.adjust(key, sample.pad == DPAD_RIGHT);
+                    }
                 } else {
                     editor.navigate(key, sample.pad == DPAD_DOWN);
                 }

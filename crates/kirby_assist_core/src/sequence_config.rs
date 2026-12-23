@@ -162,16 +162,15 @@ named_enum! {
     #[derive(Default)]
     pub enum Direction {
         #[default]
-        Opponent => "opponent" | "enemy" | "toward" | "towards" | "toward_opponent"
-            | "towards_opponent" | "toward_enemy" | "towards_enemy" => "Opponent",
-        AwayFromOpponent => "away_from_opponent" | "away" | "away_from_enemy" => "Away from opponent",
+        Opponent => "opponent" => "Opponent",
+        AwayFromOpponent => "away_from_opponent" => "Away from opponent",
         Ledge => "ledge" => "Ledge (legacy)",
         Inward => "inward" => "Inward",
         Outward => "outward" => "Outward",
-        Facing => "facing" | "forward" => "Facing",
-        Backward => "backward" | "back" => "Backward",
-        SavedLedge => "saved_ledge" | "toward_saved_ledge" => "Toward saved ledge",
-        AwayFromLedge => "away_from_ledge" | "away_from_saved_ledge" => "Away from saved ledge",
+        Facing => "facing" => "Facing",
+        Backward => "backward" => "Backward",
+        SavedLedge => "saved_ledge" => "Toward saved ledge",
+        AwayFromLedge => "away_from_ledge" => "Away from saved ledge",
     }
 }
 

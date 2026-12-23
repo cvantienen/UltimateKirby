@@ -80,7 +80,7 @@ fn job_at(
     })
 }
 
-pub(super) fn save_all(
+fn save_all(
     selection: &mut MenuSelection,
     kind: i32,
     options: &MenuPresets,
@@ -91,7 +91,7 @@ pub(super) fn save_all(
         let mut jobs = Vec::new();
         for (slot, index) in selection.modified_recipes(options) {
             let job = job_at(selection, kind, slot, index, options)?;
-            if job.sequence.len == 0 || job.sequence.actions().iter().all(|a| *a == kirby_assist_core::sequence_config::Action::Empty) {
+            if job.sequence.actions().iter().all(|action| *action == kirby_assist_core::sequence_config::Action::Empty) {
                 return Err(format!("{} needs an action", job.choice));
             }
             kirby_assist_core::policies::reaction_rules::validate_response(job.sequence)
@@ -123,29 +123,30 @@ impl SettingsMenu {
         profiles: Option<&FighterProfiles>,
     ) {
         let result_kind = result.kind;
-        if self.pending_batch.as_ref().is_some_and(|jobs| jobs.first().is_some_and(|job| job.kind == result_kind)) {
-            let jobs = self.pending_batch.take().unwrap();
-            if result.success {
-                for job in jobs.iter() {
-                    self.apply_one_result(save::ResultMessage {
-                        kind: job.kind, slot: job.slot, index: job.index, tuning: job.tuning,
-                        choice: Some(job.choice.clone()), deleted: false, success: true,
-                        message: "Fighter edits saved".into(),
-                        snapshot: job.tuning.is_none().then(|| (job.sequence, job.name.clone())),
-                    }, profiles);
-                }
-                if let Some(saved) = self.selections.get_mut(&result_kind) {
-                    saved.save_status = Some(if saved.has_edits() {
-                        "Fighter snapshots saved; newer edits are unsaved".into()
-                    } else {
-                        "Fighter edits saved".into()
-                    });
-                    saved.content_changed();
-                }
-                return;
-            }
+        let batch = self.pending_batch.take_if(|jobs| {
+            jobs.first().is_some_and(|job| job.kind == result_kind)
+        });
+        let Some(jobs) = batch.filter(|_| result.success) else {
+            self.apply_one_result(result, profiles);
+            return;
+        };
+
+        for job in jobs.iter() {
+            self.apply_one_result(save::ResultMessage {
+                kind: job.kind, slot: job.slot, index: job.index, tuning: job.tuning,
+                choice: Some(job.choice.clone()), deleted: false, success: true,
+                message: "Fighter edits saved".into(),
+                snapshot: job.tuning.is_none().then(|| (job.sequence, job.name.clone())),
+            }, profiles);
         }
-        self.apply_one_result(result, profiles);
+        if let Some(saved) = self.selections.get_mut(&result_kind) {
+            saved.save_status = Some(if saved.has_edits() {
+                "Fighter snapshots saved; newer edits are unsaved".into()
+            } else {
+                "Fighter edits saved".into()
+            });
+            saved.content_changed();
+        }
     }
 
     fn apply_one_result(&mut self, result: save::ResultMessage, profiles: Option<&FighterProfiles>) {

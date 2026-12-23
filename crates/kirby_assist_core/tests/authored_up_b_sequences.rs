@@ -21,7 +21,7 @@ use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 fn recipe(event: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_b:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_special:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 mod support;
 use support::bowser_settings as settings;
@@ -629,7 +629,7 @@ fn delivered_roll_and_grab_dodge_receipts_survive_hitstop_without_resending_b() 
 #[test]
 fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
     let b = Catalog::parse(
-        "[bowser.roll.backup]\nstart_delay=0\ntimeout=120\nreaction=auto_shield_backup:22:35\nactions=up_b:4\n",
+        "[bowser.roll.backup]\nstart_delay=0\ntimeout=120\nreaction=auto_shield_backup:22:35\nactions=up_special:4\n",
     )
     .unwrap()
     .entries()[0]

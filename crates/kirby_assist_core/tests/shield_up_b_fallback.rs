@@ -133,7 +133,7 @@ fn explicit_backup() -> AutomaticConfig<'static> {
     AutomaticConfig{shield_grab:Some(GRAB.get_or_init(||{
         Catalog::parse("[bowser.roll.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
     })),backup:Some(BACKUP.get_or_init(||{
-        Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_b:4\n").unwrap().entries()[0].sequence
+        Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_special:4\n").unwrap().entries()[0].sequence
     })),..Default::default()}
 }
 #[test]
@@ -373,7 +373,7 @@ fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() 
 #[test]
 fn roll_up_b_wins_before_new_shield_fallback_and_only_delivery_locks_the_fallback() {
     let cat = Catalog::parse(
-        "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
+        "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
@@ -502,7 +502,7 @@ fn cancelled_fallback_can_choose_a_new_legal_grab_without_an_empty_decision_fram
 #[test]
 fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
     let cat = Catalog::parse(
-        "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n",
+        "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
@@ -639,8 +639,8 @@ fn releasing_a_held_button_keeps_one_frame_shield_responses_and_rechecks_range()
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
     use kirby_assist_core::policies::out_of_shield::Runtime;
     for (actions, x, button) in [
-        ("up_b:1", -8., MAPPER_B),
-        ("up_b:1,wait:2", -8., MAPPER_B),
+        ("up_special:1", -8., MAPPER_B),
+        ("up_special:1,wait:2", -8., MAPPER_B),
         ("input:r:0:0:1", 8., MAPPER_R),
     ] {
         let backup = button == MAPPER_B;

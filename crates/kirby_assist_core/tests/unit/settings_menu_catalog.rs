@@ -48,9 +48,9 @@ fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
 }
 fn choose_short_hop(menu: &mut MenuSelection, presets: &MenuPresets) {
     run_action(menu, presets, "Confirm focused item");
-    for _ in 0..4 {
-        tap(menu, presets, DPAD_LEFT);
-    }
+    assert_eq!(menu.editor_tool_title(), Some("Attacks"));
+    tap(menu, presets, crate::manual_controls::DPAD_RIGHT);
+    assert_eq!(menu.editor_tool_title(), Some("Jumps"));
     run_action(menu, presets, "Confirm focused item");
 }
 fn menu(p: &MenuPresets) -> MenuSelection {
@@ -101,7 +101,6 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     assert_eq!(m.choices[0], 3);
     assert_ne!(m.input(MAPPER_L, &p) & MENU_STICK_CLICK, 0); // navigation owns the stick click
     m.input(0, &p);
-    tap(&mut m, &p, DPAD_DOWN);
     choose_short_hop(&mut m, &p);
     let first_new = m.choices[0];
     let configured = m.settings(&p, AssistSettings::default()).sequence_overrides[0].unwrap();
@@ -130,6 +129,20 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 0).unwrap().id, "alpha");
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 1).unwrap().id, "beta");
 }
+#[test]
+fn duplicating_a_long_unicode_name_keeps_whole_characters_and_the_copy_suffix() {
+    let name = "星".repeat(21);
+    let file = FileCatalog::parse(&format!("[yoshi.neutral.stars]\nname={name}\nstart_delay=0\nactions=a\n")).unwrap();
+    let mut profiles = FighterProfiles::default();
+    profiles.add_sequence_choices(&file).unwrap();
+    let presets = &profiles.profile(5).unwrap().menu_options;
+    let mut selection = menu(presets);
+    run_action(&mut selection, presets, "Duplicate sequence");
+    let copy = selection.choice(presets, PresetSlot::Neutral, selection.choices[0]).unwrap();
+    assert_eq!(copy.name, format!("{} copy", "星".repeat(19)));
+    assert!(!selection.save_requested);
+}
+
 #[test]
 fn diagnostic_rename_changes_label_not_id_and_requires_explicit_file_save() {
     let p = presets();
@@ -195,7 +208,6 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
         tap(&mut m, presets, B);
         tap(&mut m, presets, DPAD_DOWN);
         tap(&mut m, presets, A); // add a distinct editable draft
-        tap(&mut m, presets, DPAD_DOWN);
         choose_short_hop(&mut m, presets);
         let index = m.choices[0];
         let choice = m.choice(presets, PresetSlot::Neutral, index).unwrap();

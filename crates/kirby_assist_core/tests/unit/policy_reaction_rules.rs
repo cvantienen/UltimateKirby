@@ -203,12 +203,12 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
     use crate::fighters::native_states::situation;
     use crate::fighters::native_states::status;
     for (actions, ground_only, reaction_remaining, accepted) in [
-        ("nair:3", false, Some(9.), true),
-        ("nair:3", false, Some(10.), false),
-        ("nair:3", false, None, false),
-        ("up_b:3", false, Some(0.), false),
+        ("neutral_air:3", false, Some(9.), true),
+        ("neutral_air:3", false, Some(10.), false),
+        ("neutral_air:3", false, None, false),
+        ("up_special:3", false, Some(0.), false),
         ("grab:1", false, Some(0.), false),
-        ("nair:3", true, Some(0.), false),
+        ("neutral_air:3", true, Some(0.), false),
     ] {
         let mut seq = sequence("auto_roll:20:12", actions);
         seq.ground_only = ground_only;
@@ -358,7 +358,7 @@ fn preempted_neutral_wait_restarts_from_fresh_acquisition_not_old_tape() {
 
 #[test]
 fn preempted_delivered_reaction_never_replays_even_without_native_confirmation() {
-    for actions in ["jab:4", "up_b:4"] {
+    for actions in ["jab:4", "up_special:4"] {
         let rules = resolved(sequence("auto_roll:20:12", actions));
         let mut engine = Engine::default();
         let t = target(0., 5.);
@@ -433,7 +433,7 @@ fn reliability_literal_reaction_tail_survives_missing_follow_and_does_not_retime
 
 #[test]
 fn reliability_pending_up_b_receipt_still_requires_locked_follow() {
-    let rules = resolved(sequence("auto_roll:20:12", "up_b:1,jab:4"));
+    let rules = resolved(sequence("auto_roll:20:12", "up_special:1,jab:4"));
     let mut engine = Engine::default();
     let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
     let c = GameplayContext { can_act: true, ..context(0.) };
@@ -568,7 +568,7 @@ fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
 #[test]
 fn completed_attack_does_not_delay_a_different_ready_button_on_a_new_target() {
     let mut rules = resolved(sequence("auto_roll:20:12", "jab:1"));
-    rules.add(Candidate { slot: 1, index: 0, sequence: sequence("auto_spot_dodge:20:12", "up_b:4") }).unwrap();
+    rules.add(Candidate { slot: 1, index: 0, sequence: sequence("auto_spot_dodge:20:12", "up_special:4") }).unwrap();
     let mut engine = Engine::default();
     let first = target(1., 4.);
     assert_ne!(sample(&mut engine, &rules, context(1.), first).requested & MAPPER_A, 0);
@@ -646,7 +646,7 @@ fn timed_reaction_range_requires_air_kinetics_for_either_actor() {
 
 #[test]
 fn held_attack_releases_before_an_undelivered_one_frame_roll_read() {
-    for (action, button) in [("jab:1", MAPPER_A), ("up_b:1,jab:4", MAPPER_B)] {
+    for (action, button) in [("jab:1", MAPPER_A), ("up_special:1,jab:4", MAPPER_B)] {
         let rules = resolved(sequence("auto_roll:20:12", action));
         let mut runtime = super::Runtime::new();
         let observe = |runtime: &mut super::Runtime, frame| {

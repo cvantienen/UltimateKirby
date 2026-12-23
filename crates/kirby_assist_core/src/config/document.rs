@@ -37,35 +37,32 @@ fn settings(value: &Value) -> Result<LiveConfig, String> {
     Ok(config)
 }
 
+fn menu_appearance(value: &Value) -> Result<Appearance, String> {
+    match value.get("menu") {
+        Some(section) => Appearance::from_toml_value(section.clone()).map_err(|e| format!("menu: {e}")),
+        None => Ok(Appearance::default()),
+    }
+}
+
 /// Recover invalid recipes and appearance without weakening gameplay settings validation.
 pub fn parse_for_startup(source: &str) -> Result<(LiveConfig, Catalog, Vec<String>), String> {
     let value = document(source)?;
     let config = settings(&value)?;
     let (catalog, mut warnings) = Catalog::recover_sections(template_sections(&value)?)?;
-    if let Some(menu) = value.get("menu") {
-        if let Err(error) = Appearance::from_toml_value(menu.clone()) {
-            warnings.push(format!("menu: {error}; using safe appearance defaults"));
-        }
+    if let Err(error) = menu_appearance(&value) {
+        warnings.push(format!("{error}; using safe appearance defaults"));
     }
     Ok((config, catalog, warnings))
 }
 
 pub fn parse(source: &str) -> Result<(LiveConfig, Catalog), String> {
     let value = document(source)?;
-    if let Some(menu) = value.get("menu") {
-        Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
-    }
+    menu_appearance(&value)?;
     Ok((settings(&value)?, Catalog::parse_sections(template_sections(&value)?)?))
 }
 
 pub fn appearance(source: &str) -> Result<Appearance, String> {
-    let value = document(source)?;
-    match value.get("menu") {
-        Some(section) => {
-            Appearance::from_toml_value(section.clone()).map_err(|e| format!("menu: {e}"))
-        }
-        None => Ok(Appearance::default()),
-    }
+    menu_appearance(&document(source)?)
 }
 
 /// Replace known preferences, repairing invalid appearance fields while preserving
@@ -74,13 +71,13 @@ pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, S
     let mut value = document(source)?;
     let config = settings(&value)?;
     Catalog::parse_sections(template_sections(&value)?)?;
-    if value.as_table().is_some_and(|root| root.is_empty()) {
+    let root = value.as_table_mut().ok_or("Expected TOML document")?;
+    if root.is_empty() {
         let mut settings = toml::Table::new();
         settings.insert("battle_log_stream_enabled".into(), Value::Boolean(config.battle_log_stream_enabled));
-        value.as_table_mut().unwrap().insert("settings".into(), Value::Table(settings));
+        root.insert("settings".into(), Value::Table(settings));
     }
-    let menu =
-        value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
+    let menu = root.entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
     let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;
     // Unknown scalar preferences cannot be interpreted by this version. Preserve
     // structured extensions, but do not leave a repaired menu invalid on restart.
@@ -88,9 +85,8 @@ pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, S
     table.retain(|key, value| {
         replacement.get(key).is_some() || value.is_table() || value.is_array()
     });
-    for (key, field) in replacement.as_table().unwrap() {
-        table.insert(key.clone(), field.clone());
-    }
+    let Value::Table(fields) = replacement else { return Err("menu: expected a TOML table".into()) };
+    table.extend(fields);
     Appearance::from_toml_value(Value::Table(table.clone()))?;
     let text = toml::to_string_pretty(&value).map_err(|e| e.to_string())?;
     if text.len() as u64 > crate::sequence_config::MAX_FILE_BYTES {

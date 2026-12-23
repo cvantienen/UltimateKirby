@@ -49,7 +49,7 @@ fn saves_create_rename_settings_delete_in_fighter_group() {
 
 #[test]
 fn default_save_cannot_replace_ledge_defaults_with_an_assist_rule() {
-    let source=format!("{SOURCE}[kirby.neutral.oos]\nstart_delay=0\nreaction=auto_shield_backup:12:18\nactions=up_b:4\n");
+    let source=format!("{SOURCE}[kirby.neutral.oos]\nstart_delay=0\nreaction=auto_shield_backup:12:18\nactions=up_special:4\n");
     assert!(persist::set_default(&source, 6, PresetSlot::Neutral, "oos").is_err());
     let saved = persist::set_default(&source, 6, PresetSlot::Neutral, "first").unwrap();
     let catalog = Catalog::parse(&saved).unwrap();

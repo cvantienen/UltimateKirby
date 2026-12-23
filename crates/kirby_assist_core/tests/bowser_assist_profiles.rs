@@ -8,7 +8,7 @@ use kirby_assist_core::sequence_config::Catalog;
 fn source() -> String {
     let mut s=String::from("[bowser.neutral.keep]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n[bowser.y.keep]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
-        s.push_str(&format!("[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=up_b:4,drift:opponent:1:30\n"));
+        s.push_str(&format!("[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=up_special:4,drift:opponent:1:30\n"));
     }
     s
 }

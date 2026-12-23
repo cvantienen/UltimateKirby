@@ -28,7 +28,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:23, release:1"
+actions = "opponent_input:a:1:0:23, wait:1"
 
 [littlemac.neutral.low_forward_smash]
 name = "Low f-smash (precise)"
@@ -36,7 +36,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "opponent_input:a:1:0:23, release:1"
+actions = "opponent_input:a:1:0:23, wait:1"
 
 [littlemac.neutral.nair]
 name = "Tiny nair (joke)"
@@ -76,7 +76,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = true
-actions = "if_facing_opponent, opponent_input:a:0:-1:26, release:1, else_facing, opponent_input:a:0:-1:19, release:1, end_facing"
+actions = "if_facing_opponent, opponent_input:a:0:-1:26, wait:1, else_facing, opponent_input:a:0:-1:19, wait:1, end_facing"
 
 [littlemac.roll.grab]
 name = "Grab"

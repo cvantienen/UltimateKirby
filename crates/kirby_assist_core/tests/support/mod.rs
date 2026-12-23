@@ -56,7 +56,7 @@ pub fn vulnerable_opponent(frame: f32, status: i32) -> Opponent {
 }
 
 pub fn dodge_followup() -> Sequence {
-    Catalog::parse("[bowser.roll.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_b:4,drift:opponent:1:69\n")
+    Catalog::parse("[bowser.roll.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_special:4,drift:opponent:1:69\n")
         .unwrap().entries()[0].sequence
 }
 

@@ -4,7 +4,6 @@ use crate::config::fighter::{self as tuning, Tuning};
 use crate::policies::counter::Threat;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::policies::move_input::DeliveryBudget;
-use crate::shared::native_input::MAPPER_B;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::{AnimationClock, AnimationSample};
 

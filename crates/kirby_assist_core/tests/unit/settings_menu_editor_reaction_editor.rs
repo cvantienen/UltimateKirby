@@ -104,7 +104,7 @@ fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
 
 #[test]
 fn assist_ground_only_switch_preserves_other_recipe_fields() {
-    let source=crate::sequence_config::Catalog::parse("[bowser.roll.test]\nstart_delay=0\nground_only=true\nactions=up_b:3\n").unwrap().entries()[0].sequence;
+    let source=crate::sequence_config::Catalog::parse("[bowser.roll.test]\nstart_delay=0\nground_only=true\nactions=up_special:3\n").unwrap().entries()[0].sequence;
     let key = (0, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, source);

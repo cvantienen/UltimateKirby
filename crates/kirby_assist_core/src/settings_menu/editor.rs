@@ -660,6 +660,7 @@ impl RecipeEditor {
     fn commit_edit(&mut self, key: (usize, usize), mut next: Recipe) -> bool {
         self.limited = next.compile().is_none();
         if self.limited {
+            self.last_edit = Some("Input limit reached; remove an action or delay first".into());
             return false;
         }
         let Some(current) = self.recipes.get_mut(&key) else {

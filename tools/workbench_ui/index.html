@@ -312,56 +312,6 @@
     </div>
   </section>
 
-  <section id="breakdown" class="tab">
-    <div class="card">
-      <h2>Import local recipe text</h2>
-      <p class="muted">
-        Explicitly import local recipe text into <code>configs.toml</code> plus
-        independent <code>fighters/*.toml</code>. General tables must use
-        <code>[settings]</code>, <code>[menu]</code> or <code>[template.id]</code>.
-        Text values are quoted; numbers and booleans remain typed.
-        Old general configuration files are not migrated.
-      </p>
-
-      <div class="row">
-        <div class="field">
-          <label for="breakdownEndpoint">Combined file to break down</label
-          ><select id="breakdownEndpoint" size="3"></select>
-        </div>
-        <div class="field">
-          <label for="breakdownFile">Computer file</label
-          ><input id="breakdownFile" spellcheck="false" />
-        </div>
-      </div>
-      <div class="row" style="margin-top: 12px">
-        <div class="field">
-          <label for="breakdownDestination"
-            >Repository general config · its <code>fighters/</code> folder
-            receives the files</label
-          ><input id="breakdownDestination" spellcheck="false" />
-        </div>
-      </div>
-      <div class="actions">
-        <button data-run onclick="breakdownPreview()">Preview split</button
-        ><button
-          data-run
-          id="breakdownCommit"
-          class="primary"
-          disabled
-          onclick="breakdownCommitRun()"
-        >
-          Write source files…
-        </button>
-      </div>
-      <pre id="breakdownPreview"></pre>
-      <p class="help">
-        Nothing is written until you confirm. Every replaced file is backed up
-        under <code>.mod-workbench/source-breakdowns/</code>, and every
-        independent TOML file is read back afterwards. Fighters absent from the
-        combined file are deleted from <code>fighters/</code>.
-      </p>
-    </div>
-  </section>
   <section id="sequences" class="tab">
     <div class="card">
       <h2>Sync sequences</h2>

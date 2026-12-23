@@ -11,14 +11,8 @@
 use std::io::{self, Read};
 
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-
 use kirby_assist_core::live_input::LiveConfig;
-
-use kirby_assist_core::sequence_config::Catalog;
-
-use kirby_assist_core::sequence_config::SequenceLibrary;
-
-use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
+use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary, MAX_FILE_BYTES};
 
 /// SD-card path for the optional sequence catalog.
 const CONFIG_PATH: &str = kirby_assist_core::config::document::CONFIG_PATH;
@@ -119,8 +113,7 @@ fn merge_fighter_file(
     owner: &str,
     source: &str,
 ) -> Result<Vec<String>, String> {
-    kirby_assist_core::sequence_config::toml_format::validate_owner(source, Some(owner))?;
-    let (candidate, warnings) = Catalog::parse_toml_for_startup(source)?;
+    let (candidate, warnings) = Catalog::load_fighter_toml(source, owner)?;
     candidate.validate(profiles)?;
     catalog.merge(candidate)?;
     Ok(warnings)

@@ -12,6 +12,11 @@ impl MenuSelection {
         editor.last_change().filter(|note| !note.starts_with("Last change: "))
     }
 
+    pub fn editor_picker_step(&self) -> Option<usize> {
+        if !self.recipe_editing || self.managing() { return None; }
+        self.editor.as_ref()?.picker_slot()
+    }
+
     pub fn editor_tool_title(&self) -> Option<&'static str> {
         if !self.recipe_editing || self.managing() { return None; }
         self.editor.as_ref()?.tool_title()

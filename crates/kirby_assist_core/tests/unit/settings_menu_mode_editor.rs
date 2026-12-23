@@ -90,7 +90,7 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
 
 #[test]
 fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
-    let source="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.attack.oos]\nstart_delay=0\nreaction=auto_shield_grab:12:18\nactions=up_b:4\n[bowser.drop.regrab]\nstart_delay=0\nreaction=auto_shield_backup:18:30\nactions=down_smash:4\n[bowser.roll.late]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=grab:4\n[bowser.attack.first]\nstart_delay=0\nreaction=auto_roll:12:18\nactions=up_b:4\n";
+    let source="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.attack.oos]\nstart_delay=0\nreaction=auto_shield_grab:12:18\nactions=up_special:4\n[bowser.drop.regrab]\nstart_delay=0\nreaction=auto_shield_backup:18:30\nactions=down_smash:4\n[bowser.roll.late]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=grab:4\n[bowser.attack.first]\nstart_delay=0\nreaction=auto_roll:12:18\nactions=up_special:4\n";
     let catalog = crate::sequence_config::Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
@@ -168,7 +168,7 @@ fn new_oos_rule_and_duplicate_keep_their_family_and_never_enter_ledge_choices() 
 }
 #[test]
 fn r3_edits_menu_responses_cycles_them_and_restores_manual_choices() {
-    let text="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.roll.first]\nstart_delay=0\nreaction=auto_roll:20:18\nactions=down_smash:4\n[bowser.attack.second]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=up_b:4\n";
+    let text="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.roll.first]\nstart_delay=0\nreaction=auto_roll:20:18\nactions=down_smash:4\n[bowser.attack.second]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=up_special:4\n";
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(&crate::sequence_config::Catalog::parse(text).unwrap())
@@ -226,7 +226,7 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
 }
 #[test]
 fn shield_events_share_the_right_menu_and_save_roundtrip() {
-    let source="[bowser.attack.oos]\nstart_delay=0\nreaction=auto_shield_grab:22:12\nactions=input:r:0:0:4\n[bowser.attack.spot]\nstart_delay=0\nreaction=auto_shield_backup:30:12\nactions=up_b:4\n";
+    let source="[bowser.attack.oos]\nstart_delay=0\nreaction=auto_shield_grab:22:12\nactions=input:r:0:0:4\n[bowser.attack.spot]\nstart_delay=0\nreaction=auto_shield_backup:30:12\nactions=up_special:4\n";
     let c = Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
@@ -379,7 +379,7 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
             if t == Trigger::AutoShieldGrab {
                 "input:r:0:0:4"
             } else {
-                "up_b:4"
+                "up_special:4"
             }
         ));
     }
@@ -443,7 +443,7 @@ fn automatic_menu_opens_configured_grab_lists() {
     let mut text = String::new();
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
         text.push_str(&format!(
-            "[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:80:30\nactions=up_b:4\n"
+            "[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:80:30\nactions=up_special:4\n"
         ));
     }
     let catalog = crate::sequence_config::Catalog::parse(&text).unwrap();
@@ -546,8 +546,8 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
 #[test]
 fn conflicting_draft_suspends_only_the_ambiguous_event() {
     let catalog = Catalog::parse(
-        "[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_b:4\n\
-         [bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_b:4\n",
+        "[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n\
+         [bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n",
     ).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();

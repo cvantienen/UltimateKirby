@@ -43,28 +43,28 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "face:opponent, short_hop_fair:1"
+actions = "face:opponent, short_hop_forward_air:1"
 
 [yoshi.jump.nair_fast]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "SHNAIR 1/2 DRIFT"
-actions = "short_hop_nair, drift:opponent:0.50:10"
+actions = "short_hop_neutral_air, drift:opponent:0.50:10"
 
 [yoshi.jump.nair_fas-2]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "SHNAIR MAX DRIFT"
-actions = "short_hop, nair, drift:opponent:1:10"
+actions = "short_hop, neutral_air, drift:opponent:1:10"
 
 [yoshi.jump.nair_fas-3]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "runs SHNAIR"
-actions = "drift:ledge:100%:4, short_hop_nair, drift:opponent:1:5"
+actions = "drift:ledge:100%:4, short_hop_neutral_air, drift:opponent:1:5"
 
 [yoshi.roll.grab]
 start_delay = 0
@@ -79,7 +79,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 name = "grab shuffle"
-actions = "wait:1, face:away, wait:1, face:opponent, walk:opponent:10:0.4, grab:fighter_range"
+actions = "wait:1, face:away_from_opponent, wait:1, face:opponent, walk:opponent:10:0.4, grab:fighter_range"
 
 [yoshi.attack.shield_nair]
 name = "Shield > nair"
@@ -87,7 +87,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "shield_until_block:90, short_hop_nair:4"
+actions = "shield_until_block:90, short_hop_neutral_air:4"
 
 [yoshi.attack.shield_grab]
 start_delay = 0
@@ -153,7 +153,7 @@ timeout = 120
 spatial_timeout = 60
 default = false
 reaction = "off:25:20"
-actions = "short_hop_nair:4, drift:opponent:1:20"
+actions = "short_hop_neutral_air:4, drift:opponent:1:20"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
 [yoshi.roll.auto_shield_grab]
@@ -170,7 +170,7 @@ reaction = "auto_shield_backup:19:24"
 start_delay = 0
 timeout = 240
 ground_only = false
-actions = "short_hop_nair:4"
+actions = "short_hop_neutral_air:4"
 
 [yoshi.roll.auto_roll]
 name = "Forward tilt"

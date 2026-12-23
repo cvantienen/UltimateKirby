@@ -237,7 +237,7 @@ mod full {
 
 include!("menu_render/navigation.rs");
 fn profiles() -> FighterProfiles {
-    let source=Catalog::parse("[bowser.neutral.first]\nname=First recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_b:4\n").unwrap();
+    let source=Catalog::parse("[bowser.neutral.first]\nname=First recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_special:4\n").unwrap();
     let mut p = FighterProfiles::default();
     p.add_sequence_choices(&source).unwrap();
     p

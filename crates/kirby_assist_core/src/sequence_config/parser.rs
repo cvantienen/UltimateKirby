@@ -79,9 +79,9 @@ enum Body {
 }
 
 named_enum! {
-    /// Each key may appear once per section. Aliases share a duplicate check.
+    /// Each key may appear once per section.
     enum RecipeKey {
-        Name => "name" | "label",
+        Name => "name",
         Builtin => "builtin",
         Mode => "mode",
         Activation => "activation",
@@ -513,7 +513,7 @@ impl Catalog {
                 };
                 if !known {
                     if matches!(parser.body, Body::Tuning(_)) && !value.is_table() && !value.is_array()
-                        || matches!(key.as_str(), "auto_tilt" | "auto_tilts" | "tilt_turn")
+                        || matches!(key.as_str(), "label" | "auto_tilt" | "auto_tilts" | "tilt_turn")
                     {
                         return Err(format!("{header}.{key}: unknown property"));
                     }
