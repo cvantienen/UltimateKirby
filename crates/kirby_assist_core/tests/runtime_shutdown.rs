@@ -11,8 +11,7 @@ use kirby_assist_core::manual_controls::{DashPivotAssist, ManualContext, ManualO
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
 use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
-#[path = "../../../src/live/kirby_followups.rs"]
-mod kirby_followups;
+use kirby_assist_core::fighters::kirby as kirby_followups;
 #[path = "../../../src/live/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
@@ -108,11 +107,11 @@ fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
     state.session_route.fighter_kind = Some(15);
     state.session_route.associated_object = Some(7);
     state.presentation.menu_battle_active = true;
-    state.presentation.menu_intro_object = Some(7);
     state.session_route.mapping_index = Some(0);
     state.session_route.human_routes[0] = Some((7, Instant::now()));
-    state.survival.guard_output.requested = u32::MAX;
-    state.survival.guard_output.owned = u32::MAX;
+    state.survival.guard.evaluate(|_| ControllerOutput {
+        requested: u32::MAX, owned: u32::MAX, ..ControllerOutput::NONE
+    });
     state.session_route.observed_object = Some(7);
     state.session_route.session.ticket().unwrap()
 }
@@ -138,9 +137,8 @@ fn assert_clean(old: kirby_assist_core::runtime::session::SessionTicket) {
     assert!(state.session_route.associated_object.is_none());
     assert!(!state.presentation.menu_battle_active && state.session_route.mapping_index.is_none());
     assert_eq!(state.session_route.human_routes, [None; 8]);
-    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert_eq!(state.survival.guard.output(), ControllerOutput::NONE);
     assert!(state.session_route.observed_object.is_none());
-    assert!(state.presentation.menu_intro_object.is_none());
 }
 
 #[test]
@@ -271,9 +269,8 @@ fn stale_established_route_retains_discovery_but_revokes_old_policy_and_session(
     assert!(!state.session_route.session.accepts(old));
     assert!(state.session_route.associated_object.is_none());
     assert_eq!(state.session_route.human_routes, [None; 8]);
-    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert_eq!(state.survival.guard.output(), ControllerOutput::NONE);
     assert!(state.session_route.observed_object.is_none());
-    assert!(state.presentation.menu_intro_object.is_none());
     assert!(state
         .presentation
         .settings_menu
@@ -335,7 +332,7 @@ fn native_route_admission_skips_busy_state_without_blocking_or_authorizing_work(
     let state = STATE.lock().unwrap();
     assert!(!state.session_route.session.accepts(old));
     assert!(state.presentation.menu_battle_active);
-    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert_eq!(state.survival.guard.output(), ControllerOutput::NONE);
 }
 
 #[test]
@@ -425,7 +422,7 @@ fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() 
     MASTER_IN_MATCH.store(true, Ordering::Release);
     runtime::set_runtime_enabled(true);
     assert!(runtime::feature_activity_allowed());
-    assert_eq!(STATE.lock().unwrap().survival.guard_output.requested, u32::MAX);
+    assert_eq!(STATE.lock().unwrap().survival.guard.output().requested, u32::MAX);
     assert_eq!(CLEANUPS.load(Ordering::Relaxed), 0);
     MASTER_IN_MATCH.store(false, Ordering::Release);
 }
@@ -878,13 +875,12 @@ fn rejected_followup_clears_only_its_output_and_keeps_session() {
 #[test]
 fn guard_clear_preserves_other_survival_state() {
     let mut state = State::new();
-    state.survival.autopilot_guarding = true;
-    state.survival.guard_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    state.survival.guard.evaluate(|_| ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
     state.survival.tech_input = Some(TechInput::default());
-    state.survival.clear_guard();
-    assert!(!state.survival.autopilot_guarding);
-    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
-    assert!(state.survival.guard_hold.is_none());
+    state.survival.guard.reset();
+    assert!(!state.survival.guard.guarding());
+    assert_eq!(state.survival.guard.output(), ControllerOutput::NONE);
+    assert!(state.survival.guard.policy().is_none());
     assert!(state.survival.tech_input.is_some());
 }
 
@@ -928,16 +924,15 @@ fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
     let packet = ControllerOutput { owned: 1, requested: 1, stick: Some([1., 0.]), ..ControllerOutput::NONE };
     for winner in [Owner::Spacing, Owner::Defense, Owner::GrabDodge, Owner::Safety] {
-        state.survival.guard_output = packet;
-        state.survival.autopilot_guarding = true;
+        state.survival.guard.evaluate(|_| packet);
         state.survival.oos.evaluate(|_| packet);
         state.survival.spot_dodge.evaluate(|_| packet);
         state.combat.ledge.evaluate(|_| packet);
         state.combat.counter.evaluate(|_| packet);
         for _ in 0..2 {
             state.cancel_non_owner(Some(winner));
-            assert_eq!(state.survival.autopilot_guarding, winner == Owner::Defense);
-            assert_eq!(state.survival.guard_output.owned != 0, winner == Owner::Defense);
+            assert_eq!(state.survival.guard.guarding(), winner == Owner::Defense);
+            assert_eq!(state.survival.guard.output().owned != 0, winner == Owner::Defense);
             assert_eq!(state.survival.spot_dodge.output().owned != 0, winner == Owner::GrabDodge);
             assert_eq!(state.survival.oos.output().owned, 0);
             assert_eq!(state.combat.ledge.output().owned, 0);

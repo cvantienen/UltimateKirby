@@ -116,7 +116,10 @@ unsafe fn poll_scene_menu() {
         return;
     }
     // A background presentation poll must never clear fighter routes or input owners.
-    let battle = state.presentation.menu_battle_active && ready != Some(false);
+    let battle = state.presentation.menu_battle_active;
+    if battle && !kirby_assist_core::runtime::session::battle_scope_active(true, ready, battle, false) {
+        return;
+    }
     let menu = state
         .presentation.settings_menu
         .get_or_insert_with(super::SettingsMenu::default);

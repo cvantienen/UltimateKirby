@@ -1,4 +1,6 @@
 //! Kirby-specific input-only follow-ups.
+use crate::fighters::native_states::status;
+use crate::shared::timing::{motion_hash, MOTION_ATTACK_AIR_F};
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::observations::gameplay::ControllerOutput;
 
@@ -36,6 +38,274 @@ pub fn supports_trip_followup(kind: i32) -> bool {
         kind,
         crate::fighters::capabilities::Capability::TripFollowup,
     )
+}
+
+/// Permissions and copied facts for a single controller update.
+pub struct FollowupSample {
+    pub kind: i32,
+    pub combo_enabled: bool,
+    pub fair_enabled: bool,
+    pub trip_enabled: bool,
+    pub allow_fair: bool,
+    pub allow_trip: bool,
+    pub fair: FairContext,
+    pub velocity_y: f32,
+    pub trip: TripContext,
+}
+
+/// Kirby-owned state and proposals, reset with the local fighter association.
+#[derive(Default)]
+pub struct Runtime {
+    pub fair_followup: Option<FairFollowup>,
+    pub fair_output: ControllerOutput,
+    pub trip_followup: Option<TripFollowup>,
+    pub trip_output: ControllerOutput,
+}
+
+impl Runtime {
+    pub const fn new() -> Self {
+        Self {
+            fair_followup: None,
+            fair_output: ControllerOutput::NONE,
+            trip_followup: None,
+            trip_output: ControllerOutput::NONE,
+        }
+    }
+
+    pub fn sample(&mut self, input: FollowupSample) {
+        if !is_kirby(input.kind) {
+            *self = Self::new();
+            return;
+        }
+        self.fair_output = fair(
+            &mut self.fair_followup,
+            input.combo_enabled && input.fair_enabled,
+            input.allow_fair,
+            input.fair,
+            input.velocity_y,
+        );
+        self.trip_output = trip(
+            &mut self.trip_followup,
+            input.combo_enabled && input.trip_enabled,
+            input.allow_trip,
+            input.trip,
+        );
+    }
+
+    pub fn watching_trip(&self) -> bool {
+        watching(&self.trip_followup)
+    }
+
+    pub fn fair_pending(&self) -> bool {
+        fair_active(&self.fair_followup)
+    }
+
+    pub fn record_training(
+        &self,
+        diagnostics: &mut crate::shared::reliability::TrainingDiagnostics,
+        context: &TripContext,
+        combo_enabled: bool,
+    ) {
+        if matches!(context.status, status::ATTACK_LW3 | status::ATTACK_S3 | status::ATTACK_HI3) {
+            diagnostics.tilt = Some(match context.status {
+                status::ATTACK_LW3 => "Down tilt",
+                status::ATTACK_S3 => "Forward tilt",
+                _ => "Up tilt",
+            });
+            if context.frame < 1. {
+                diagnostics.trip = Some(if !context.kirby || context.status == status::ATTACK_HI3 { "Inactive" }
+                    else if !combo_enabled { "Combos off" } else { "No trip" });
+                diagnostics.trip_contact = None;
+                diagnostics.buffer_frame = None;
+                diagnostics.smash = None;
+            }
+            if context.kirby && context.smash_buffer_open && context.status != status::ATTACK_HI3 {
+                diagnostics.buffer_frame.get_or_insert(context.frame as u16);
+            }
+            if let Some(target) = context.targets.iter().flatten().find(|target| matches!(target.status, status::SLIP..=status::SLIP_WAIT)) {
+                if target.hit_confirmed || diagnostics.trip_contact.is_none() {
+                    diagnostics.trip_contact = Some(if !target.hit_confirmed { "No matching hit" }
+                        else if !target.grounded { "Target airborne" }
+                        else if !target.nearby(context.facing) { "Outside reach" }
+                        else { "Grounded hit" });
+                }
+                if self.watching_trip() {
+                    diagnostics.trip = Some("Confirmed");
+                } else if diagnostics.trip != Some("Confirmed") && combo_enabled {
+                    diagnostics.trip = Some("Slip unconfirmed");
+                }
+            } else if context.targets.iter().flatten().any(|target| target.hit_confirmed) {
+                diagnostics.trip = Some("Hit without slip");
+            }
+        }
+        if self.trip_output.requested != 0 {
+            diagnostics.smash = Some("Input requested");
+        } else if diagnostics.smash.is_some() && matches!(context.status, status::ATTACK_S4_START..=status::ATTACK_S4) {
+            diagnostics.smash = Some("Startup observed");
+        }
+    }
+
+    pub fn cancel_trip(&mut self) {
+        if let Some(tool) = self.trip_followup.as_mut() {
+            tool.cancel_pending();
+        }
+        self.trip_output = ControllerOutput::NONE;
+    }
+
+    pub fn cancel_fair(&mut self) {
+        if let Some(tool) = self.fair_followup.as_mut() {
+            tool.cancel_pending();
+        }
+        self.fair_output = ControllerOutput::NONE;
+    }
+
+    pub fn cancel_non_owner(
+        &mut self,
+        keep: Option<crate::shared::controller::action_owner::Owner>,
+    ) {
+        use crate::shared::controller::action_owner::Owner;
+        if keep != Some(Owner::Trip) && self.trip_output.owned != 0 {
+            self.cancel_trip();
+        }
+        if keep != Some(Owner::Fair) && self.fair_output.owned != 0 {
+            self.cancel_fair();
+        }
+    }
+}
+
+pub use self::supports_fair_followup as is_kirby;
+
+/// Only configured, unsuspended Kirby sessions can watch for a trip.
+pub fn trip_enabled(suspended: bool, enabled: bool, kind: i32) -> bool {
+    !suspended && enabled && supports_trip_followup(kind)
+}
+
+/// Admits trip watching for enabled side/down tilts or a queued follow-up.
+///
+/// Watching means gathering target facts; it does not yet authorize an attack.
+/// The core state machine checks those facts and returns a controller proposal.
+/// Callers must still apply mode, session, and competing-owner admission.
+pub fn trip_watch(enabled: bool, status: i32, queued: bool) -> bool {
+    enabled && (matches!(status, status::ATTACK_S3 | status::ATTACK_LW3) || queued)
+}
+
+/// Reads the core trip-follow-up watch state when one exists.
+pub fn watching(state: &Option<TripFollowup>) -> bool {
+    state.as_ref().is_some_and(TripFollowup::watching)
+}
+
+/// Reads the core forward-air follow-up active state when one exists.
+pub fn fair_active(state: &Option<FairFollowup>) -> bool {
+    state.as_ref().is_some_and(FairFollowup::active)
+}
+
+/// Stores the copied native fighter fields consumed by follow-up policies.
+pub struct Observation {
+    /// Native battle-object ID for the observed fighter.
+    pub object: u32,
+    /// Native fighter-kind value used for fighter-specific policy gates.
+    pub kind: i32,
+    /// Native status identifier at observation time.
+    pub status: i32,
+    /// Native ground/air situation identifier.
+    pub situation: i32,
+    /// Hash of the current native motion.
+    pub motion: u64,
+    /// Current frame position within the native motion.
+    pub frame: f32,
+    /// Native motion playback-rate value.
+    pub rate: f32,
+    /// Whether native game stop is active for this fighter.
+    pub stopped: bool,
+    /// Native facing direction used by directional follow-up logic.
+    pub facing: f32,
+}
+
+/// Builds a trip-policy context from the observation and target snapshot.
+pub fn trip_context(observation: &Observation, enabled: bool, targets: TripTargets) -> TripContext {
+    TripContext {
+        object: observation.object,
+        kirby: enabled && supports_trip_followup(observation.kind),
+        status: observation.status,
+        motion: observation.motion,
+        frame: observation.frame,
+        grounded: observation.situation == crate::fighters::native_states::situation::GROUND,
+        stopped: observation.stopped,
+        facing: observation.facing,
+        targets,
+        smash_buffer_open: !matches!(observation.status, status::ATTACK_LW3 | status::ATTACK_S3),
+    }
+}
+
+/// Builds a forward-air policy context and evaluates hit state only inside
+/// the supplied hit window.
+pub fn fair_context(
+    observation: &Observation,
+    hit_window: bool,
+    hit: impl FnOnce() -> bool,
+) -> FairContext {
+    let kirby = is_kirby(observation.kind);
+    FairContext {
+        object: observation.object,
+        kirby,
+        status: observation.status,
+        motion: observation.motion,
+        frame: observation.frame,
+        rate: observation.rate,
+        grounded: observation.situation == crate::fighters::native_states::situation::GROUND,
+        stopped: observation.stopped,
+        facing: observation.facing,
+        hit_now: kirby && hit_window && hit(),
+    }
+}
+
+/// Admits forward-air hit observation only for enabled Kirby forward-air
+/// or its landing status when assistance is not suspended.
+pub fn fair_hit_window(
+    suspended: bool,
+    is_kirby: bool,
+    enabled: bool,
+    status: i32,
+    motion: u64,
+) -> bool {
+    !suspended
+        && is_kirby
+        && enabled
+        && (status == status::ATTACK_AIR && motion == MOTION_ATTACK_AIR_F
+            || status == status::LANDING_ATTACK_AIR && motion == motion_hash("landing_air_f"))
+}
+
+/// Samples or clears the fair-follow-up state machine and returns its
+/// controller output.
+pub fn fair(
+    state: &mut Option<FairFollowup>,
+    enabled: bool,
+    allowed: bool,
+    context: FairContext,
+    velocity_y: f32,
+) -> ControllerOutput {
+    if enabled && context.kirby {
+        state.get_or_insert_with(FairFollowup::default).sample_with_velocity(allowed, context, velocity_y)
+    } else {
+        *state = None;
+        ControllerOutput::default()
+    }
+}
+
+/// Samples or clears the trip-follow-up state machine and returns its
+/// controller output.
+pub fn trip(
+    state: &mut Option<TripFollowup>,
+    enabled: bool,
+    allowed: bool,
+    context: TripContext,
+) -> ControllerOutput {
+    if enabled && context.kirby {
+        state.get_or_insert_with(TripFollowup::default).sample(allowed, context)
+    } else {
+        *state = None;
+        ControllerOutput::default()
+    }
 }
 
 mod fair_followup {

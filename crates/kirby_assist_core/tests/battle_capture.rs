@@ -20,13 +20,15 @@ mod recorder {
         assert!(TAIL.replace(Some((generation, first, last))).is_none());
     }
     thread_local! { pub static LAST_COUNTER: std::cell::Cell<(Option<u32>, Option<u32>)> = const { std::cell::Cell::new((None, None)) }; }
-    pub enum CaptureAction { Enrich, Retry, Backpressure, Suspended }
+    thread_local! { pub static BUSY_OPENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    pub enum CaptureAction { RetryOpening, Enrich, Retry, Backpressure, Suspended }
     thread_local! { pub static FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     pub fn enabled() -> bool { true }
     pub fn phase(_: bool) {}
     pub fn ended(_: Option<super::recording::MatchResult>) {}
     pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample], _: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
         LAST_COUNTER.set((tick, observed));
+        if BUSY_OPENING.take() { return CaptureAction::RetryOpening; }
         if FULL.get() { CaptureAction::Backpressure } else { CaptureAction::Enrich }
     }
     pub fn enrich(_: super::sampling::MatchSample, _: &[super::recording::QueryObservation], _: &[super::recording::ControllerObservation], _: super::recording::Coverage, _: &[super::recording::GeometryObservation], _: super::recording::GeometryCoverage) {

@@ -41,13 +41,16 @@ fn mapped_feedback_cannot_confirm_or_revive_stale_actions() {
 fn disabled_and_saturated_trace_never_invent_records() {
     let record = DecisionRecord { snapshot: SnapshotId { generation: 1, update: 2, local: 3 },
         input_tick: 4, owner: Some(Owner::Ledge), target: Some(5), phase: ActionPhase::Mapped,
-        clock: ClockDomain::DeliveryPoll, requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 };
+        clock: ClockDomain::DeliveryPoll, requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0, grab_blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 };
     let competition = DecisionRecord {
         proposed: (1 << Owner::Ledge as u8) | (1 << Owner::Spacing as u8) | (1 << Owner::Turbo as u8),
         blocked: 1 << Owner::Spacing as u8,
         ..record
     };
     assert_eq!(competition.blocked_reason(Owner::Spacing), Some(Rejection::Ownership));
+    let grab = DecisionRecord { owner: Some(Owner::Safety), grab_blocked: competition.blocked, ..competition };
+    assert_eq!(grab.blocked_reason(Owner::Spacing), Some(Rejection::GrabWait));
+    assert_eq!(grab.blocked_reason(Owner::Turbo), Some(Rejection::Priority));
     assert_eq!(competition.blocked_reason(Owner::Turbo), Some(Rejection::Priority));
     assert_eq!(competition.priority_lost(), 1 << Owner::Turbo as u8);
     assert_eq!(competition.blocked_reason(Owner::Ledge), None);
@@ -85,7 +88,7 @@ fn diagnostic_outcome_survives_new_proposals_only_while_retained() {
         input_tick: 4, owner: Some(Owner::Ledge), target: None,
         phase: ActionPhase::Rejected, rejection: Some(Rejection::MappingMismatch),
         clock: ClockDomain::DeliveryPoll, requested: 1, observed: 0,
-        proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0,
+        proposed: 0, blocked: 0, grab_blocked: 0, tech_reason: Default::default(), tech_cooldown: 0,
     };
     let mut trace = DecisionTrace::<6>::new();
     trace.set_enabled(true);
@@ -116,7 +119,7 @@ fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_ident
     let record = DecisionRecord {
         snapshot, input_tick: 20, owner: Some(Owner::GrabDodge), target: Some(2),
         phase: ActionPhase::Mapped, clock: ClockDomain::DeliveryPoll, requested: 1,
-        observed: 2, rejection: None, proposed: 2, blocked: 0,
+        observed: 2, rejection: None, proposed: 2, blocked: 0, grab_blocked: 0,
         tech_reason: Default::default(), tech_cooldown: 0,
     };
     let mut trace = DecisionTrace::<4>::new();
@@ -170,7 +173,7 @@ fn delayed_unrelated_startup_cannot_confirm_an_old_request() {
     let record = DecisionRecord {
         snapshot, input_tick: 1, owner: Some(Owner::GrabDodge), target: Some(2),
         phase: ActionPhase::Mapped, clock: ClockDomain::DeliveryPoll,
-        requested: 1, observed: 1, rejection: None, proposed: 1, blocked: 0,
+        requested: 1, observed: 1, rejection: None, proposed: 1, blocked: 0, grab_blocked: 0,
         tech_reason: Default::default(), tech_cooldown: 0,
     };
     let mut trace = DecisionTrace::<4>::new();

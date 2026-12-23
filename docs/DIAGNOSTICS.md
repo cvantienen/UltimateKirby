@@ -14,6 +14,12 @@ cargo skyline listen --ip SWITCH_IP
 
 The listener reports about every two seconds. `interval_ms` gives the actual window. Counts describe callbacks, not game frames. No battle recording or separate status file is required.
 
+## Offline Training regression checks
+
+- With `enabled = false`, check that Custom buttons and Mode status show disabled, not a missing fighter. Failed shared-file recovery also disables assistance and recording until a successful restart. Preserve recovery files before repairing the configuration.
+- With assistance enabled, disconnect and reconnect the selected pad during a sequence. Verify physical control returns without replaying the previous action. Repeat during hitstop and after a rematch; compare mapper timing and mapped requests with observed startup.
+- Record two matches with streaming enabled. Check both recordings in Workbench for correct generation, ordered chunks and reported omissions. Repeat with streaming off and wait for idle before checking files. Simulate storage failures in the host tests, not by removing a live SD card.
+
 ## Reading the output
 
 | Symptom or field | What to check |

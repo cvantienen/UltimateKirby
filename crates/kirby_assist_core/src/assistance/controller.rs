@@ -115,10 +115,12 @@ pub mod action_owner {
         urgent: bool,
     ) -> (ControllerOutput, Option<TechOutput>) {
         use crate::shared::native_input::{MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_STICK_CLICKS, MAPPER_ZR};
-        let tech_has_priority = mash.is_none()
-            && (di.is_none() || tech.owns_guard && !tech.press || urgent && tech.press)
-            && (tech.press || tech.owns_guard);
-        let selected_tech = tech_has_priority.then_some(tech);
+        let select_tech = if tech.press {
+            urgent || di.is_none()
+        } else {
+            tech.owns_guard
+        };
+        let selected_tech = (mash.is_none() && select_tech).then_some(tech);
         let requested = if selected_tech.is_some_and(|tech| tech.press) { MAPPER_ZR } else { 0 };
         let mut owned = requested | selected_tech.map_or(0, TechOutput::owned_buttons);
         if mash.is_some() {
@@ -234,25 +236,20 @@ pub mod action_owner {
             self.set_ledge_priority(ledge_priority);
 
             let ledge_committed = input.ledge_pending || ledge_buttons;
-            // A blocked shield proposal cannot suppress both movement and its own output.
+            // A blocked shield proposal cannot suppress movement.
             let shield_blocks = input.out_of_shield_owns_buttons && self.allows(Owner::OutOfShield);
-            // An idle ledge watch yields to defense and Turbo.
-            let ledge_admitted = ledge_committed
-                || !input.auto_guarding && (ledge_priority || !input.turbo_active && !shield_blocks);
+            let movement_free = !input.auto_guarding && !shield_blocks;
+            let ledge_movement = input.ledge.stick.is_some() && !input.auto_guarding
+                && (ledge_priority || !input.turbo_active && !shield_blocks);
             [
                 Intent {
                     owner: Owner::Ledge,
-                    present: input.eligible && input.ledge_active
-                        && ledge_admitted
-                        && (ledge_buttons || input.ledge.stick.is_some() || input.ledge_pending),
+                    present: input.eligible && input.ledge_active && (ledge_committed || ledge_movement),
                     committed: ledge_committed,
                 },
                 Intent {
                     owner: Owner::Spacing,
-                    present: input.eligible && input.spacing_held
-                        && input.spacing_requested
-                        && !input.auto_guarding
-                        && !shield_blocks,
+                    present: input.eligible && input.spacing_held && input.spacing_requested && movement_free,
                     committed: input.spacing_committed,
                 },
             ]
@@ -271,11 +268,7 @@ pub mod action_owner {
             self.modes.ledge_priority = mode == Some(Owner::Ledge);
             self.modes.ledge_held = self.modes.ledge_priority;
             self.modes.spacing_held = mode == Some(Owner::Spacing);
-            let displaced = self.locked.filter(|owner| !self.delivered && ModeRules::l_hold_displaces(mode, *owner));
-            if displaced.is_some() {
-                self.unlock();
-            }
-            displaced
+            self.displace_pending(|owner| ModeRules::l_hold_displaces(mode, owner))
         }
 
         pub fn set_grab_wait(&mut self, pending: bool) {
@@ -336,7 +329,7 @@ pub mod action_owner {
             if self.locked != Some(from) {
                 return false;
             }
-            if !self.admissible(to) {
+            if !self.modes.admits(to) {
                 self.unlock();
                 return false;
             }
@@ -387,16 +380,16 @@ pub mod action_owner {
         pub fn set_counter_hold(&mut self, counter: bool) -> Option<Owner> {
             let previous_hold = self.modes.counter_held;
             self.modes.counter_held = counter;
-            let displaced =
-                self.locked.filter(|owner| !self.delivered && ModeRules::counter_hold_displaces(counter, previous_hold, *owner));
-            if displaced.is_some() {
-                self.unlock();
-            }
-            displaced
+            self.displace_pending(|owner| ModeRules::counter_hold_displaces(counter, previous_hold, owner))
         }
-        /// Scope-independent admission gates shared by every owner.
-        fn admissible(&self, owner: Owner) -> bool {
-            self.rules().admits(owner)
+
+        fn displace_pending(&mut self, displaces: impl FnOnce(Owner) -> bool) -> Option<Owner> {
+            let owner = self.locked?;
+            if self.delivered || !displaces(owner) {
+                return None;
+            }
+            self.unlock();
+            Some(owner)
         }
 
         /// Read the complete admission policy without mutating ownership.
@@ -420,7 +413,7 @@ pub mod action_owner {
             if self.locked != Some(releasing) {
                 return self.allows(owner);
             }
-            self.admissible(owner)
+            self.modes.admits(owner)
         }
 
         pub fn select(&mut self, valid_scope: bool, intents: &[Intent]) -> Option<Owner> {
@@ -671,10 +664,6 @@ pub mod mode_rules {
             self.spacing_held || self.ledge_held || self.ledge_priority || self.automatic_suspended
         }
 
-        // A movement reservation may yield to defense, never an unrelated punish.
-        fn spacing_response(owner: Owner) -> bool {
-            matches!(owner, Owner::Defense | Owner::Reflect | Owner::GrabDodge | Owner::Counter)
-        }
 
         /// Rank fresh responses separately from delivered sequences.
         pub fn priority_response(owner: Owner) -> bool {
@@ -722,7 +711,8 @@ pub mod mode_rules {
                 Some(active) if Self::priority_response(owner) || owner == Owner::Counter
                     || owner == Owner::Defense && self.guard_threat =>
                     self.selection_priority(owner) > self.selection_priority(active),
-                Some(Owner::Spacing) => self.spacing_held && Self::spacing_response(owner),
+                // Grab dodge and counter already use the priority comparison above.
+                Some(Owner::Spacing) => self.spacing_held && matches!(owner, Owner::Defense | Owner::Reflect),
                 _ => false,
             }
         }

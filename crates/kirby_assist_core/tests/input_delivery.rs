@@ -49,7 +49,7 @@ fn reliability_replay_preserves_reports_and_delivery_identity() {
             trace.push(DecisionRecord { snapshot, input_tick: tick as i64,
                 owner: Some(Owner::Ledge), target: None, phase: ActionPhase::Mapped,
                 clock: ClockDomain::DeliveryPoll, requested, observed: report.buttons.held,
-                rejection: None, proposed: 0, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 });
+                rejection: None, proposed: 0, blocked: 0, grab_blocked: 0, tech_reason: Default::default(), tech_cooldown: 0 });
             reports.push(report.buttons);
         }
         (reports, trace.records().copied().collect::<Vec<_>>())

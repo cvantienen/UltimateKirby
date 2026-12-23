@@ -123,22 +123,23 @@ mod publisher {
             assert!(publish(p, &m, false));
             DROP_THREAD.store(0, Ordering::Relaxed);
             DROP_TARGET.store(VIEW.lock().unwrap().as_ref().unwrap().location.as_ptr() as usize, Ordering::Relaxed);
-            let ready = std::sync::Barrier::new(2);
-            let cleared = std::sync::Barrier::new(2);
+            let (ready, drawn_ready) = std::sync::mpsc::channel();
+            let (cleared, view_cleared) = std::sync::mpsc::channel();
+            let timeout = std::time::Duration::from_secs(5);
             std::thread::scope(|scope| {
-                let render = scope.spawn(|| {
+                let render = scope.spawn(move || {
                     PUBLICATION_THREAD.with(|role| role.set(1));
                     RENDER_HEAP_OPS.with(|count| count.set(0));
                     let drawn = render_snapshot(&VIEW, &mut RENDER_VIEW.try_lock().unwrap()).unwrap();
                     PUBLICATION_THREAD.with(|role| role.set(0));
-                    ready.wait();
-                    cleared.wait();
+                    ready.send(()).unwrap();
+                    view_cleared.recv_timeout(timeout).expect("publisher did not clear the view");
                     PUBLICATION_THREAD.with(|role| role.set(1));
                     drop(drawn);
                     assert_eq!(RENDER_HEAP_OPS.with(|count| count.get()), 0);
                     PUBLICATION_THREAD.with(|role| role.set(0));
                 });
-                ready.wait();
+                drawn_ready.recv_timeout(timeout).expect("renderer did not acquire the view");
                 // Rapid replacement retires the draw's old card; clearing also
                 // releases RENDER_VIEW while its local draw owner is still alive.
                 for _ in 0..replacements {
@@ -151,7 +152,7 @@ mod publisher {
                 assert!(RENDER_VIEW.lock().unwrap().is_none());
                 reclaim_retired_views();
                 assert_eq!(DROP_THREAD.load(Ordering::Relaxed), 0);
-                cleared.wait();
+                cleared.send(()).unwrap();
                 render.join().unwrap();
             });
             assert_eq!(DROP_THREAD.load(Ordering::Relaxed), 0);

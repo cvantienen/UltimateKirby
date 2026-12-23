@@ -166,6 +166,36 @@ impl Runtime {
         Self::with_policy(Counter::new())
     }
 
+    pub fn reserves_input(&self) -> bool {
+        self.policy.active() || self.output.owned != 0
+    }
+
+    pub fn sample_counter(
+        &mut self,
+        allowed: bool,
+        observation: Option<(Config, Context, Option<Threat>)>,
+        attacker_poses: &[Option<(u32, i32, u64, f32)>],
+        aim_direction: Option<f32>,
+    ) {
+        for &pose in attacker_poses.iter().flatten() {
+            self.policy.observe_attacker_pose(pose);
+        }
+        let Some((config, context, threat)) = observation else {
+            self.cancel();
+            return;
+        };
+        self.output = self.policy.sample(allowed, Some(config), context, threat);
+        if let Some(direction) = aim_direction {
+            let aim = aim_confirmed(
+                context.kind, context.animation.status, context.animation.kind,
+                allowed && self.policy.confirmed_target().is_some(), direction,
+            );
+            if aim.owned != 0 {
+                self.output = aim;
+            }
+        }
+    }
+
     pub fn policy_mut(&mut self) -> &mut Counter {
         &mut self.policy
     }

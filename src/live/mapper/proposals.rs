@@ -27,6 +27,7 @@ pub(super) struct Arbitration {
     pub(super) proposed: u16,
     pub(super) rejection: Option<kirby_assist_core::shared::reliability::Rejection>,
     pub(super) blocked: u16,
+    pub(super) grab_blocked: u16,
     /// Controller output selected for the winning owner.
     pub(super) selected: ControllerOutput,
     pub(super) metadata: kirby_assist_core::shared::native_input::ProposalMetadata,
@@ -78,16 +79,13 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         spacing_held: spacing_active,
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
         spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing),
-        auto_guarding: state.survival.autopilot_guarding,
+        auto_guarding: state.survival.guard.guarding(),
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
         turbo_active,
     });
     [
-        committed_intent(
-            Owner::Reflect,
-            state.combat.reflector.output().owned != 0 || state.combat.reflector.policy().active(),
-        ),
-        committed_intent(Owner::Counter, state.combat.counter_reserved()),
+        committed_intent(Owner::Reflect, state.combat.reflector.reserves_input()),
+        committed_intent(Owner::Counter, state.combat.counter.reserves_input()),
         // An outstanding receipt reserves the neutral wait between pulses.
         Intent {
             owner: Owner::OutOfShield,
@@ -103,7 +101,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ),
         committed_intent(Owner::Trip, state.combat.kirby.trip_output.owned != 0),
         committed_intent(Owner::Fair, state.combat.kirby.fair_output.owned != 0),
-        committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
+        committed_intent(Owner::Trump, state.combat.trump.output().owned != 0),
         spacing_intent,
         ledge_intent,
         committed_intent(Owner::AutoReact, state.combat.reactions.reserves_input()),
@@ -111,7 +109,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         committed_intent(Owner::OptionRead, dodge == Some(Owner::OptionRead)),
         passive_intent(
             Owner::Defense,
-            state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
+            state.survival.guard.guarding(),
         ),
         passive_intent(Owner::Turbo, turbo_active || (!manual_action && samples.pivot_stick.is_some())),
         passive_intent(
@@ -154,7 +152,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
         }
         Some(Owner::Trip) => state.combat.kirby.trip_output,
         Some(Owner::Fair) => state.combat.kirby.fair_output,
-        Some(Owner::Trump) => state.combat.trump_output,
+        Some(Owner::Trump) => state.combat.trump.output(),
         Some(Owner::Spacing) => {
             let spacing = state.combat.spacing.output();
             metadata.right_stick = (spacing.controller.owned & MAPPER_A != 0).then_some(spacing.right_stick);
@@ -186,7 +184,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
         }
         Some(Owner::Defense) => {
             metadata.right_stick = Some([0.; 2]);
-            state.survival.guard_output
+            state.survival.guard.output()
         }
         Some(Owner::AutoReact) => {
             if let Some(rule) = state.combat.reactions.policy() {
@@ -331,7 +329,8 @@ pub(super) fn arbitrate_owner(
         .fold(0u16, |mask, intent| mask | (1 << intent.owner as u8));
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
-    state.combat.grab_handoff.restrict(&mut intents);
+    let mut grab_blocked = state.combat.grab_handoff.restrict(&mut intents);
+    if !eligible { grab_blocked = 0; }
     let (mut winner, mut eligible_mask) =
         state.delivery.action_owner.select_with_mask(eligible, &intents);
     use kirby_assist_core::shared::reliability::Rejection;
@@ -352,6 +351,7 @@ pub(super) fn arbitrate_owner(
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
             rejection = Some(Rejection::GrabWait);
+            grab_blocked |= 1 << owner as u8;
             eligible_mask &= !(1 << owner as u8);
             state.cancel_rejected_sequence(owner);
         }
@@ -405,6 +405,7 @@ pub(super) fn arbitrate_owner(
         winner,
         target: proposal.target,
         proposed: proposed_mask,
+        grab_blocked,
         blocked: proposed_mask & !eligible_mask,
         rejection,
         selected,

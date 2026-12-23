@@ -58,7 +58,7 @@ fn tracing_mapped_grabs_and_confirmations_does_not_allocate() {
         let record = DecisionRecord {
             snapshot, input_tick: update as i64, owner: Some(Owner::OutOfShield),
             target: Some(2), phase: ActionPhase::Mapped, clock: ClockDomain::DeliveryPoll,
-            requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0,
+            requested: 1, observed: 2, rejection: None, proposed: 0, blocked: 0, grab_blocked: 0,
             tech_reason: Default::default(), tech_cooldown: 0,
         };
         trace.push(record);

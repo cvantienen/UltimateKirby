@@ -93,6 +93,7 @@ pub struct DecisionRecord {
     /// Bit positions follow Owner. Eligible non-winners lost on priority.
     pub proposed: u16,
     pub blocked: u16,
+    pub grab_blocked: u16,
     pub tech_reason: crate::shared::survival::tech_input::TechReason,
     pub tech_cooldown: u16,
 }
@@ -111,7 +112,7 @@ impl DecisionRecord {
         } else if self.blocked & bit != 0 {
             // A later mapping failure applies to the winner only.
             Some(match self.rejection {
-                Some(Rejection::GrabWait) => Rejection::GrabWait,
+                _ if self.grab_blocked & bit != 0 => Rejection::GrabWait,
                 Some(Rejection::Interrupted) if self.owner.is_none() => Rejection::Interrupted,
                 _ => Rejection::Ownership,
             })

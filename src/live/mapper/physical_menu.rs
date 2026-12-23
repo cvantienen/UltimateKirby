@@ -37,9 +37,6 @@ pub(super) fn track_menu_battle(
     // A vanished local fighter is expected through death/respawn and does not
     // end presentation while the selected controller remains connected in an
     // already-established Ready-Go match.
-    if menu_ready_go != Some(false) {
-        state.presentation.menu_intro_object = None;
-    }
     let menu_battle_active = kirby_assist_core::runtime::session::battle_scope_active(
         connected,
         menu_ready_go,
@@ -204,7 +201,7 @@ fn apply_menu_modes(state: &mut State) {
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
     let modes = state.held_modes();
     let counter_watch = modes.counter_watch;
-    let counter_active = counter_watch && state.combat.counter_reserved();
+    let counter_active = counter_watch && state.combat.counter.reserves_input();
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(true);
     state.delivery.action_owner.set_counter_watch(counter_watch);
@@ -234,7 +231,7 @@ fn apply_menu_modes(state: &mut State) {
         }
 
         state.combat.ledge_active = ledge_held;
-        state.survival.clear_guard();
+        state.survival.guard.reset();
         state.combat.ledge.reset();
     }
     if state.combat.ledge_active && state.combat.ledge.policy().is_none() {

@@ -15,11 +15,7 @@ pub(crate) fn feature_activity_allowed() -> bool {
     RUNTIME_ENABLED.load(Ordering::Acquire) && LOCAL_PARTICIPANT.load(Ordering::Acquire)
 }
 
-/// Bind the selected mapper without creating a menu or starting an assistance
-/// policy. A later native fighter callback supplies ownership; the next mapper
-/// poll revalidates its copied ID before allowing any feature work.
-/// Selects a fresh callback-discovered route only when its mapper
-/// index and associated fighter still match.
+/// Revalidate the route published by this mapper sample before allowing assistance.
 pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
     if !RUNTIME_ENABLED.load(Ordering::Acquire) || !(0..8).contains(&index) {
         return None;
@@ -60,7 +56,6 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     let sequence = state.session_route.observation_sequence.wrapping_add(1);
     state.reset_reusing_reactions();
     state.session_route.observation_sequence = sequence;
-    state.presentation.menu_intro_object = None;
     if !retain_battle_presentation {
         state.presentation.menu_fighter_kind = None;
         state.presentation.menu_battle_active = false;
@@ -154,6 +149,10 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     let Some(_command) = controller::CallbackGuard::acquire(&COMMAND_CALLBACK) else {
         return false;
     };
+    // A callback may have published GO between the gesture and guard acquisition.
+    if enabled && MASTER_IN_MATCH.load(Ordering::Acquire) {
+        return true;
+    }
     RUNTIME_ENABLED.store(false, Ordering::Release);
 
     LOCAL_PARTICIPANT.store(false, Ordering::Release);

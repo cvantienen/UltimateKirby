@@ -6,6 +6,9 @@ macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
 }
 
+#[cfg(test)]
+macro_rules! owned_recorder_tests { () => {}; }
+
 #[link(name = "imgui_smash", kind = "static")]
 extern "C" {}
 

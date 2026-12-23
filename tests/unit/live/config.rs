@@ -1,6 +1,14 @@
 use super::*;
 
 #[test]
+fn failed_shared_recovery_does_not_enable_first_run_defaults() {
+    let (failed, _) = load_shared(Err("rollback unreadable".into())).unwrap();
+    assert!(!failed.controls.enabled && !failed.battle_log_enabled);
+    let (missing, _) = load_shared(Ok(None)).unwrap();
+    assert!(missing.controls.enabled && missing.battle_log_enabled);
+}
+
+#[test]
 fn startup_text_reader_accepts_limit_and_rejects_oversize_without_reading_the_tail() {
     let limit = MAX_FILE_BYTES as usize;
     let source = vec![b'a'; limit];

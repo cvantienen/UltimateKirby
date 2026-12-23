@@ -1,4 +1,26 @@
 use super::*;
+
+#[test]
+fn invalid_chunk_order_cannot_block_later_matches_forever() {
+    let mut writer = MatchWriter::default();
+    let orphan = MatchQuality { generation: 1, chunk_index: 2, ..Default::default() };
+    for _ in 0..2 {
+        assert!(matches!(writer.save_at("", b"", orphan, Duration::ZERO), Err(SaveError::Io(_))));
+    }
+    assert!(matches!(writer.save_at("", b"", orphan, Duration::ZERO), Err(SaveError::LostPrefix)));
+    let next = MatchQuality { generation: 2, ..orphan };
+    assert!(matches!(writer.save_at("", b"", next, Duration::ZERO), Err(SaveError::Io(_))));
+}
+
+#[test]
+fn skyline_file_results_distinguish_missing_from_collision() {
+    use std::io::Error;
+    for error in [Error::from_raw_os_error(0x402), Error::other("Result code: 1026")] {
+        assert!(filesystem::already_exists(&error));
+        assert!(!filesystem::is_not_found(&error));
+    }
+    assert!(!filesystem::already_exists(&Error::other("Result code: 514")));
+}
 fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
     MatchSample { generation, update, captured: now, local: 1, context: Default::default(), stage_id: None,
         roster_ids: [None; 16], fighters: [None; 16] }
@@ -417,6 +439,32 @@ fn delayed_exit_rejects_late_polls_and_other_generations() {
     let buffer = state.buffer.as_ref().unwrap();
     assert_eq!(buffer.metrics().omitted_controllers, 3);
     assert_eq!(buffer.captured_duration(), Duration::from_millis(250));
+}
+
+#[test]
+fn idle_tail_accepts_delayed_results_but_eventually_saves_without_them() {
+    for result in [true, false] {
+        let now = Instant::now();
+        let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
+        let mut state = service.state.lock().unwrap();
+        state.observe(sample(now, 1, 1), now);
+        service.publish_event(ACTIVE);
+        service.publish_event(IDLE | EXIT_COUNTER | (450 << EXIT_SHIFT));
+        service.apply_events(&mut state);
+        let idle = state.inactive_since;
+        assert!(state.take_job(idle + Duration::from_secs(2), false).is_none());
+        if result {
+            service.publish_event(IDLE | ENDED | 2);
+            service.apply_events(&mut state);
+            let saved = state.take_job(idle + Duration::from_secs(3), false).unwrap();
+            assert_eq!(saved.finish_reason(), Some(EndReason::Ended));
+            assert_eq!(saved.as_bytes()[120], 2);
+        } else {
+            let saved = state.take_job(idle + Duration::from_secs(9), false).unwrap();
+            assert_eq!(saved.finish_reason(), Some(EndReason::Interrupted));
+            assert_eq!(saved.as_bytes()[120], 0);
+        }
+    }
 }
 
 #[test]
@@ -959,6 +1007,35 @@ assert data['summary']['quality']['observation_coverage_complete'] == 'false'
 }
 
 #[test]
+fn lost_stream_prefix_does_not_block_the_next_match() {
+    for missing in [false, true] {
+        let dir = std::env::temp_dir().join(format!("kirby-prefix-{}-{}",
+            std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let mut writer = MatchWriter::default();
+        let mut save = |generation, chunk_index, end_reason| {
+            let q = MatchQuality { generation, chunk_index, end_reason: Some(end_reason), ..Default::default() };
+            writer.save_at(dir.to_str().unwrap(), b"chunk", q, Duration::ZERO)
+        };
+        let name = save(1, 0, EndReason::Continued).ok().unwrap();
+        let temp = dir.join(format!("{name}.tmp"));
+        if missing {
+            fs::remove_file(&temp).unwrap();
+            for _ in 0..2 {
+                assert!(matches!(save(1, 1, EndReason::Continued), Err(SaveError::Io(_))));
+            }
+        } else {
+            fs::write(&temp, b"short").unwrap();
+        }
+        assert!(matches!(save(1, 1, EndReason::Continued), Err(SaveError::LostPrefix)));
+        assert!(matches!(save(1, 2, EndReason::Ended), Err(SaveError::LostPrefix)));
+        assert!(!dir.join(&*name).exists());
+        if !missing { assert_eq!(fs::read(temp).unwrap(), b"short"); }
+        assert!(save(2, 0, EndReason::Ended).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn stream_rejects_wrong_generation_and_preserves_a_late_filename_collision() {
     let dir = std::env::temp_dir().join(format!("kirby-set-{}-{}", std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
@@ -1010,6 +1087,12 @@ fn stalled_stream_retries_without_duplicate_chunks_or_files_across_rematch() {
                     .find(|path| path.extension().is_some_and(|ext| ext == "tmp")).unwrap();
                 // Simulate an interrupted write and temporary SD unavailability.
                 OpenOptions::new().append(true).open(&temporary).unwrap().write_all(b"partial").unwrap();
+                let unavailable = dir.with_extension("unavailable");
+                fs::rename(&dir, &unavailable).unwrap();
+                for _ in 0..5 {
+                    assert!(matches!(writer.save_at(directory, &bytes, q, Duration::ZERO), Err(SaveError::Io(_))));
+                }
+                fs::rename(unavailable, &dir).unwrap();
                 let offline = temporary.with_extension("offline");
                 fs::rename(&temporary, &offline).unwrap();
                 assert!(matches!(writer.save_at(directory, &bytes, q, Duration::ZERO), Err(SaveError::Io(_))));
@@ -1491,6 +1574,8 @@ fn tick_values(bytes: &[u8]) -> Vec<Option<u32>> {
     while !remaining.is_empty() {
         ticks.push((remaining[32] & 16 != 0).then(|| u32::from_le_bytes(remaining[37..41].try_into().unwrap())));
         let length = u32::from_le_bytes(remaining[..4].try_into().unwrap()) as usize;
+        assert!((super::super::recording::RECORD_BASE_LEN..=remaining.len()).contains(&length),
+            "invalid recording length {length} at record {}", ticks.len());
         remaining = &remaining[length..];
     }
     ticks

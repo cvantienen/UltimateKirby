@@ -8,12 +8,15 @@
 //! Fighter tuning and match-session controls are applied separately after load.
 //! The worker joins before hooks are installed; text parsing and file recovery
 //! do not belong in a per-frame callback.
+#[cfg(test)]
 use std::io::{self, Read};
+#[cfg(test)]
+use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 
-use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
+use kirby_assist_core::config::document::{read_bounded_text, CONFIG_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::live_input::LiveConfig;
-use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary, MAX_FILE_BYTES};
+use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
 
 type LoadedConfig = (Box<LiveConfig>, FighterProfiles, SequenceLibrary);
 
@@ -40,8 +43,8 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
         .map_err(|error| format!("fighter catalog: {error}"))?;
     kirby_assist_core::fighters::fighter_data::prepare_grab_references()
         .map_err(|error| format!("grab references: {error}"))?;
-    super::settings_menu::recover_saved_file();
-    let (config, sequences) = load_catalog()?;
+    let source = super::settings_menu::recover_saved_file().and_then(|()| read_optional_text(CONFIG_PATH));
+    let (config, sequences) = load_catalog(source)?;
     if let Ok(mut state) = super::STATE.lock() {
         state.combat.reactions.prepare();
         state
@@ -53,17 +56,15 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
     prepare_runtime(config, sequences)
 }
 
-fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
-    let source = read_optional_text(CONFIG_PATH);
+fn load_shared(source: Result<Option<String>, String>) -> Result<(LiveConfig, Catalog), String> {
     #[cfg(feature = "diagnostic")]
     if matches!(&source, Ok(None)) {
         skyline_log!("[kirby_assist] WARN missing {CONFIG_PATH}, using shared defaults");
     }
-    let mut bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
     let parsed = source.and_then(|source| {
         kirby_assist_core::config::document::parse_for_startup(source.as_deref().unwrap_or_default())
     });
-    let (config, mut catalog) = match parsed {
+    Ok(match parsed {
         Ok((config, catalog, warnings)) => {
             log_config_warnings(CONFIG_PATH, warnings);
             (config, catalog)
@@ -75,7 +76,12 @@ fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
             config.battle_log_enabled = false;
             (config, Catalog::parse_toml("")?)
         }
-    };
+    })
+}
+
+fn load_catalog(source: Result<Option<String>, String>) -> Result<(LiveConfig, Catalog), String> {
+    let mut bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
+    let (config, mut catalog) = load_shared(source)?;
     let profiles = FighterProfiles::default();
     for profile in profiles.all_profiles() {
         let path = format!("{FIGHTERS_PATH}/{}.toml", profile.name);
@@ -123,13 +129,6 @@ fn read_optional_text(path: &str) -> Result<Option<String>, String> {
         Err(error) => return Err(format!("{path}: {error}")),
     };
     read_bounded_text(file).map(Some).map_err(|error| format!("{path}: {error}"))
-}
-
-fn read_bounded_text(reader: impl Read) -> io::Result<String> {
-    let bytes = read_bounded_bytes(reader)?.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, format!("file exceeds {MAX_FILE_BYTES} bytes"))
-    })?;
-    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 fn prepare_runtime(config: LiveConfig, sequences: Catalog) -> Result<LoadedConfig, String> {

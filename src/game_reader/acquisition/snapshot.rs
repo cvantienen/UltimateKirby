@@ -44,7 +44,7 @@ pub(super) struct ObservationPublication {
 }
 impl ObservationPublication {
     /// Recheck the publication after native calls, without holding the state lock across them.
-    pub(super) fn begin(&self, fighter_kind: i32, native_status: i32) -> Option<u64> {
+    pub(super) fn begin(&self, fighter_kind: i32) -> Option<u64> {
         let object_id = self.snapshot.local;
         let mut state = STATE.try_lock().ok()?;
         if !self.accepts_at(&state, self.setup_sequence) {
@@ -58,11 +58,6 @@ impl ObservationPublication {
         state.combat.ledge_visits.set_owner(object_id, fighter_kind);
         state.session_route.fighter_kind = Some(fighter_kind);
         state.presentation.menu_fighter_kind = Some(fighter_kind);
-        if native_status == kirby_assist_core::fighters::native_states::status::ENTRY
-            && !state.presentation.menu_battle_active
-        {
-            state.presentation.menu_intro_object = Some(object_id);
-        }
         if state.delivery.evaluated_tick == Some(self.tick)
             && state.session_route.observed_object == Some(object_id)
         {
@@ -277,19 +272,19 @@ pub(super) struct ObservationPolicySnapshot {
 /// Determines the observation needs based on the current state and configuration.
 pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNeeds {
     let menu = state.presentation.settings_menu.as_ref();
-    let trump = state.combat.trump.as_ref();
+    let trump = &state.combat.trump;
     let ledge = state.combat.ledge.policy();
     let trump_held = menu.is_some_and(|menu| menu.ledge_trump_held());
     let file_ledge_timeline = ledge.is_some_and(LedgeTrap::file_timeline_active);
 
     ObservationNeeds {
-        find_trump_edge: trump_held && trump.is_none_or(|trump| trump.needs_edge(trump_held)),
+        find_trump_edge: trump.needs_edge(trump_held),
         observe_ledge: config.assist.enabled && state.combat.ledge_active,
         continue_ledge_response: ledge.is_some_and(LedgeTrap::needs_response_observation),
         literal_ledge_timeline: ledge.is_some_and(LedgeTrap::file_inputs_only),
         file_ledge_timeline,
         ground_ledge_timeline: ledge.is_some_and(LedgeTrap::file_needs_ground),
-        observe_trump: trump_held || trump.is_some_and(LedgeTrump::active),
+        observe_trump: trump_held || trump.active(),
         observe_spacing: state.spacing_allowed(),
         observe_guard: menu.is_some_and(|menu| menu.auto_shield_active()),
     }
@@ -404,11 +399,11 @@ fn snapshot_observation_policy(
 
     ObservationPolicySnapshot {
         automatic_suspended,
-        guard_clock_source: state.survival.guard_hold.as_ref().and_then(|hold| hold.clock_source()),
+        guard_clock_source: state.survival.guard.policy().and_then(|hold| hold.clock_source()),
         grab_handoff_pending: state.combat.grab_handoff.pending(),
         grab_handoff_target: state.combat.grab_handoff.target(),
         trip_queued: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Trip))
-            && kirby_followups::watching(&state.combat.kirby.trip_followup),
+            && state.combat.kirby.watching_trip(),
         grab_dodge_enabled: dodge_enabled,
         posture_modes: if !automatic_suspended {
             let (crouch, tilts) = menu
@@ -446,7 +441,7 @@ fn snapshot_observation_policy(
         floor_history: state.survival.floor_history,
         auto_tech_enabled: menu.map_or(config.controls.auto_tech, |m| m.auto_tech(config.controls.auto_tech)),
         fair_pending: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Fair))
-            && kirby_followups::fair_active(&state.combat.kirby.fair_followup),
+            && state.combat.kirby.fair_pending(),
         damage_geometry: state.survival.damage_geometry,
         reflect_config,
         reflect_targets: reflect_config.map(|_| state.combat.reflector.policy().targets()),

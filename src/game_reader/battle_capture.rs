@@ -201,6 +201,13 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             ACTIVE_GENERATION.store(0, Ordering::Release);
             return;
         }
+        recorder::CaptureAction::RetryOpening => {
+            // The recorder did not acquire state. Opening packets require update one.
+            capture.update = 0;
+            capture.submitted = 0;
+            ACTIVE_GENERATION.store(0, Ordering::Release);
+            return;
+        }
         recorder::CaptureAction::Retry => {
             ACTIVE_GENERATION.store(0, Ordering::Release);
             return;

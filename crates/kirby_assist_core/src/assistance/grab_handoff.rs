@@ -156,14 +156,17 @@ impl GrabHandoff {
             && out.stick.is_none_or(|s| s == [0.; 2])
             && right.is_none_or(|s| s == [0.; 2])
     }
-    pub fn restrict(&self, intents: &mut [Intent]) {
+    pub fn restrict(&self, intents: &mut [Intent]) -> u16 {
+        let mut blocked = 0;
         if self.pending {
             for i in intents {
                 if !crate::shared::controller::mode_rules::ModeRules::permits_grab_wait(i.owner, self.owner) {
+                    if i.present { blocked |= 1 << i.owner as u8; }
                     i.present = false;
                 }
             }
         }
+        blocked
     }
     /// Same owner's remaining neutral-axis Grab pulse is safe. At its first
     /// other action, abort playback and retain only this input-free receipt.

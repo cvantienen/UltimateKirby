@@ -48,8 +48,7 @@ mod settings_menu;
 #[path = "../../../src/live/state.rs"]
 mod state;
 use state::State;
-#[path = "../../../src/live/kirby_followups.rs"]
-mod kirby_followups;
+use kirby_assist_core::fighters::kirby as kirby_followups;
 mod damage {
     pub(crate) type GeometryCache = (
         u32,
@@ -804,8 +803,8 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
         },
     ));
     decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
-    assert!(state.survival.autopilot_guarding);
-    assert_ne!(state.survival.guard_output.requested, 0);
+    assert!(state.survival.guard.guarding());
+    assert_ne!(state.survival.guard.output().requested, 0);
     snapshot.facts.ledge.guard_threat = false;
     snapshot.guard_clock.as_mut().unwrap().1.frame = 2.;
     publication.tick += 1;
@@ -815,7 +814,7 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     snapshot.provenance.id = publication.snapshot;
     decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert!(
-        state.survival.autopilot_guarding,
+        state.survival.guard.guarding(),
         "one copied native frame preserves the shield tail"
     );
     snapshot.guard_clock.as_mut().unwrap().1.frame = 7.;
@@ -826,10 +825,10 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     snapshot.provenance.id = publication.snapshot;
     decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert!(
-        !state.survival.autopilot_guarding,
+        !state.survival.guard.guarding(),
         "opponent progress expires the tail without own motion progress"
     );
-    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert_eq!(state.survival.guard.output(), ControllerOutput::NONE);
 }
 
 #[test]
@@ -928,7 +927,7 @@ fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
             }));
             decisions::evaluate(&mut state, &step, &publication, 11, now);
             let requested = if state.delivery.evaluated_tick == Some(publication.tick) {
-                state.survival.guard_output
+                state.survival.guard.output()
             } else {
                 ControllerOutput::NONE
             };
@@ -1003,9 +1002,9 @@ fn replay_auto_shield_holds_through_imminent_contact() {
         source: Some(8), time: Some(1.), hit: true,
     };
     state.delivery.last_mapped_guard = true;
-    state.survival.autopilot_guarding = true;
+    state.survival.guard.evaluate(|_| ControllerOutput { requested: MAPPER_ZR, owned: MAPPER_ZR, ..ControllerOutput::NONE });
     decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
-    assert_eq!(state.survival.guard_output.requested, MAPPER_ZR);
+    assert_eq!(state.survival.guard.output().requested, MAPPER_ZR);
 }
 
 #[test]
@@ -1044,9 +1043,9 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
             }
             let manual = button != 0 || stick != [0.; 4];
             if update == 0 || update == 24 || update == 1 && !manual {
-                assert_eq!(state.survival.guard_output.requested, MAPPER_ZR);
+                assert_eq!(state.survival.guard.output().requested, MAPPER_ZR);
             } else if manual || update >= 20 {
-                assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+                assert_eq!(state.survival.guard.output(), ControllerOutput::NONE);
             }
         }
     }
@@ -1158,20 +1157,17 @@ fn ledge_trump_pauses_during_stop_but_never_resumes_after_preemption() {
         gameplay: true, can_act: true, facing: 1., motion_kind: 1, motion_rate: 1.,
         ..Default::default()
     };
-    let mut trump = LedgeTrump::default();
-    let run = trump.sample(true, 1, true, context, Some([5., 0.]));
+    let run = state.combat.trump.sample(true, 1, true, context, Some([5., 0.]));
     assert_ne!(run.owned, 0);
-    state.combat.trump_output = trump.sample(true, 2, false,
+    state.combat.trump.sample(true, 2, false,
         GameplayContext { stopped: true, can_act: false, ..context }, None);
-    assert_eq!(state.combat.trump_output.owned, 0);
-    state.combat.trump = Some(trump);
+    assert_eq!(state.combat.trump.output().owned, 0);
     state.cancel_non_owner(None);
-    let resumed = state.combat.trump.as_mut().unwrap().sample(true, 3, false, context, None);
+    let resumed = state.combat.trump.sample(true, 3, false, context, None);
     assert_eq!(resumed.stick, run.stick);
-    state.combat.trump_output = resumed;
     state.cancel_non_owner(Some(Owner::Safety));
-    assert!(!state.combat.trump.as_ref().unwrap().active());
-    assert_eq!(state.combat.trump_output.owned, 0);
+    assert!(!state.combat.trump.active());
+    assert_eq!(state.combat.trump.output().owned, 0);
 }
 
 #[path = "../../../src/game_reader/controller.rs"]
@@ -1297,7 +1293,7 @@ mod mapper_replay {
             let selected = state.combat.reactions.output();
             assert_ne!(selected.requested & MAPPER_A, 0);
             let arbitration = proposals::Arbitration { winner: Some(Owner::AutoReact),
-                target: Some(8), proposed: 0, rejection: None, blocked: 0,
+                target: Some(8), proposed: 0, rejection: None, blocked: 0, grab_blocked: 0,
                 selected, metadata: Default::default(), receipts: Default::default(),
                 situation: context.situation, grab_eligible: false, tech_press: false,
                 neutralize_right_stick: false };
@@ -1661,7 +1657,7 @@ fn idle_mapper_preserves_a_measured_threat_until_guard_becomes_ready() {
         step.facts.ledge.guard_ready = ready;
         step.facts.ledge.guard_threat = frame == 1.;
         decisions::sample_defensive_guard(&mut state, &step, &own);
-        assert_eq!(state.survival.guard_output.requested == MAPPER_ZR, ready);
+        assert_eq!(state.survival.guard.output().requested == MAPPER_ZR, ready);
         if !ready {
             state.cancel_non_owner(None);
         }

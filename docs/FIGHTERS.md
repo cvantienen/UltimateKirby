@@ -20,7 +20,9 @@ The tables come from repository files. Compare with your installed TOML before a
 
 ## Code organization
 
-- `crates/kirby_assist_core/src/fighters/{kirby,lucina,game_and_watch}.rs` contains fighter-specific follow-ups, admission, and confirmed-action rules.
+Start in `crates/kirby_assist_core/src/fighters/`. Each fighter’s `Runtime` owns its current proposals and attempt history. Follow `sample` in `kirby.rs` for forward-air and trip follow-ups, `sample_counter` in `lucina.rs` for counter and confirmed aim, or `sample_reflect` in `game_and_watch.rs` for Oil Panic. Clearing a proposal does not necessarily cancel an attempt.
+
+- `src/game_reader/acquisition/collection.rs` reads native facts. `decisions.rs` passes copied facts and ownership permissions to each runtime. Only the mapper applies controller inputs.
 - `crates/kirby_assist_core/src/assistance/` contains reusable movement, ledge, reaction, and defense engines. `assistance/controller.rs` arbitrates proposals. `assistance/counter.rs` forecasts threats; Lucina execution, eligibility and aiming live in `fighters/lucina.rs`.
 - `crates/kirby_assist_core/src/shared/` owns copied observations, controller input types and timing. Native state vocabulary and fighter data remain shared references, not native gameplay writes.
 - Out-of-shield immediate grab/up-special responses share `assistance/out_of_shield/simple.rs`; configured responses stay in `automatic.rs`. Both retain distinct delivery receipts and yield through the same controller ownership system.

@@ -6,6 +6,13 @@ mod sampling;
 mod recording;
 #[path = "../../../src/game_reader/frame_clock.rs"]
 mod frame_clock;
+macro_rules! owned_recorder_tests {
+    () => {
+        mod loss_tests {
+            include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/unit/game_reader/recorder_loss.rs"));
+        }
+    };
+}
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
 

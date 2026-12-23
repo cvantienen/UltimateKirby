@@ -331,6 +331,53 @@ pub struct GuardHold {
     stalled_updates: u8,
     ready: bool,
 }
+pub type Runtime = super::OptionalRuntime<GuardHold>;
+
+pub struct GuardSample<'a> {
+    pub eligible: bool,
+    pub ready: bool,
+    pub threat: bool,
+    pub context: &'a gameplay::GameplayContext,
+    pub stopped: bool,
+    pub manual_shield: bool,
+    pub hold: f32,
+    pub enemy: Option<(u32, GuardClock)>,
+}
+
+impl Runtime {
+    pub fn guarding(&self) -> bool {
+        self.output().owned != 0
+    }
+
+    /// Return immediate threat priority separately from the lingering shield input.
+    pub fn sample_guard(&mut self, input: GuardSample<'_>) -> bool {
+        use crate::fighters::native_states::{GUARD, GUARD_DAMAGE, GUARD_ON};
+        use crate::shared::native_input::{ASSIST_BUTTONS, MAPPER_LEFT_STICK_DIRECTIONS, MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_ZR};
+        let GuardSample { eligible, ready, threat, context, stopped, manual_shield, hold, enemy } = input;
+        let status = super::out_of_shield::shield_action_status(context.status, context.shield_stun_frames);
+        let hand_back = !threat && !stopped && status != GUARD_DAMAGE && manual_shield;
+        let eligible = eligible && !hand_back;
+        let ready = eligible && ready;
+        let clock = GuardClock {
+            status, motion: context.motion_kind, frame: context.motion_frame, rate: context.motion_rate, stopped,
+        };
+        let enemy = enemy.filter(|_| ready && matches!(status, GUARD_ON | GUARD));
+        self.evaluate(|guard| {
+            if !guard.sample_when_ready(eligible, ready, threat, clock, hold, enemy) {
+                return gameplay::ControllerOutput::NONE;
+            }
+            gameplay::ControllerOutput {
+                consume_trigger: true,
+                requested: MAPPER_ZR,
+                owned: ASSIST_BUTTONS | MAPPER_LEFT_STICK_DIRECTIONS | MAPPER_RIGHT_STICK_DIRECTIONS,
+                stick: Some([0., 0.]),
+                native_short_hop: false,
+            }
+        });
+        ready && threat
+    }
+}
+
 impl GuardHold {
     pub const fn clock_source(&self) -> Option<u32> {
         match self.previous_enemy {

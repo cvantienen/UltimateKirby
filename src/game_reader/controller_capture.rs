@@ -36,38 +36,67 @@ impl Pending {
 }
 
 thread_local! {
-    // The sample precedes the mapper. Keep the latest decision per slot
-    // for the next sample, identified by its original counter and generation.
-    static DECISIONS: RefCell<[Option<MapperDecision>; 8]> = const { RefCell::new([None; 8]) };
+    static DECISIONS: RefCell<DecisionQueue> = const { RefCell::new(DecisionQueue::new()) };
     static PENDING: RefCell<Pending> = RefCell::new(Pending::default());
     static OPENING_FACTS: Cell<Option<(u64, [u64; 5])>> = const { Cell::new(None) };
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct MapperDecision {
-    generation: u64,
     pub flags: u64,
     pub args: [u64; 5],
 }
 
-pub(super) fn take_decisions(generation: u64) -> impl Iterator<Item = MapperDecision> {
-    DECISIONS.with(RefCell::take).into_iter().flatten().filter(move |d| d.generation == generation)
+struct DecisionQueue {
+    generation: u64,
+    entries: [Option<MapperDecision>; 32],
+    len: usize,
+    dropped: u32,
+}
+
+impl DecisionQueue {
+    const fn new() -> Self {
+        Self { generation: 0, entries: [None; 32], len: 0, dropped: 0 }
+    }
+
+    fn push(&mut self, generation: u64, decision: MapperDecision) {
+        if self.generation != generation {
+            self.generation = generation;
+            self.len = 0;
+            self.dropped = 0;
+        }
+        if self.len == self.entries.len() {
+            self.dropped = self.dropped.saturating_add(1);
+        } else {
+            self.entries[self.len] = Some(decision);
+            self.len += 1;
+        }
+    }
+}
+
+pub(super) fn take_decisions(generation: u64) -> (impl Iterator<Item = MapperDecision>, u32) {
+    let queue = DECISIONS.with(|slot| slot.replace(DecisionQueue::new()));
+    let current = queue.generation == generation;
+    (queue.entries.into_iter().take(if current { queue.len } else { 0 }).flatten(),
+        if current { queue.dropped } else { 0 })
 }
 
 pub(super) fn opening_facts() -> Option<(u64, [u64; 5])> {
     OPENING_FACTS.with(Cell::take)
 }
 
-pub(super) fn take_opening(observed: Option<u32>, first: Instant) -> Option<Opening> {
+pub(super) fn take_opening(observed: Option<u32>, first: Instant) -> (Option<Opening>, u64) {
     let pending = PENDING.with(RefCell::take);
     let last = pending.last;
+    let count = pending.reports.iter().flatten().count();
     let opening = pending.finish(observed, first);
+    let expired = count - opening.iter().flatten().flatten().count();
     OPENING_FACTS.set(last.map(|(time, raw, index)| {
         let age = first.saturating_duration_since(time).as_micros() as u64;
         let mask = opening.iter().flatten().flatten().fold(0, |mask, p| mask | (1u64 << p.index));
         (u64::from(raw), [age, index as u64, mask, 0, 0])
     }));
-    opening
+    (opening, expired as u64)
 }
 
 pub(crate) unsafe fn begin(
@@ -137,7 +166,7 @@ impl RecordingLease {
         let args = [u64::from(tick), self.index as u64, u64::from(npad),
             u64::from(local.unwrap_or(u32::MAX)), u64::from(owner_mask)];
         DECISIONS.with(|slot| {
-            slot.borrow_mut()[self.index as usize] = Some(MapperDecision { generation, flags, args });
+            slot.borrow_mut().push(generation, MapperDecision { flags, args });
         });
     }
 }
@@ -173,6 +202,20 @@ impl Drop for RecordingLease {
 
 #[cfg(test)]
 #[test]
+fn repeated_mapper_decisions_keep_order_and_account_for_overflow() {
+    let mut lease = RecordingLease { index: 0, output: std::ptr::null(), physical: None,
+        fence: Some((1, 0)), counter: Some(12), npad: Some(0) };
+    lease.decision(None, 99, 0);
+    lease.fence = Some((2, 0));
+    for flags in 0..35 { lease.decision(None, flags, 1); }
+    let (records, dropped) = take_decisions(2);
+    assert!(records.map(|d| d.flags).eq(0..32));
+    assert_eq!(dropped, 3);
+    assert_eq!(take_decisions(2).0.count(), 0);
+}
+
+#[cfg(test)]
+#[test]
 fn opening_reports_require_one_fresh_counter_zero_pass() {
     let now = Instant::now();
     let poll = |index, age| {
@@ -200,6 +243,9 @@ fn opening_reports_require_one_fresh_counter_zero_pass() {
     assert!(pass().finish(Some(0), now + Duration::from_millis(17)).is_none());
     assert!(pass().finish(Some(1), now).is_none());
     assert!(pass().finish(None, now).is_none());
+    PENDING.with(|slot| *slot.borrow_mut() = pass());
+    assert_eq!(take_opening(Some(0), now + Duration::from_millis(17)).1, 2);
+    assert_eq!(take_opening(Some(0), now).1, 0);
     let mut crossed = pass();
     crossed.begin(now, 1, 0);
     assert!(crossed.finish(Some(0), now).is_none());

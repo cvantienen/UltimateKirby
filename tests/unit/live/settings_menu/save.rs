@@ -274,9 +274,9 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
     let _guard = WORKER_TEST.lock().unwrap();
     claim_worker(true).unwrap();
     assert!(try_ui_edit().is_none());
-    let posted = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let release = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let (a, b) = (posted.clone(), release.clone());
+    let (posted, result_ready) = std::sync::mpsc::channel();
+    let (release, finish) = std::sync::mpsc::channel();
+    let timeout = std::time::Duration::from_secs(5);
     let handle = std::thread::spawn(move || {
         let result = ResultMessage {
             choice: Some("grab".into()),
@@ -289,8 +289,8 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
             snapshot: None,
             tuning: None,
         };
-        a.wait();
-        b.wait(); // The result cannot be consumed before teardown.
+        posted.send(()).unwrap();
+        finish.recv_timeout(timeout).expect("save teardown was not released");
         result
     });
     *WORKER.lock().unwrap() = Some(Worker {
@@ -303,13 +303,13 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
         }
         .identity(),
     });
-    posted.wait();
+    result_ready.recv_timeout(timeout).expect("save worker did not prepare its result");
     assert!(!has_result());
     assert!(poll().is_none());
     assert!(busy());
     assert!(try_ui_edit().is_none());
     assert!(request(job(), true).contains("retry"));
-    release.wait();
+    release.send(()).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
         if let Some(result) = poll() {
@@ -513,6 +513,9 @@ fn interrupted_first_save_publishes_valid_temporary_and_allows_next_save() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
     fs::write(&temp, SOURCE).unwrap();
+    assert!(recover_paths(&path, &temp).is_err());
+    assert!(!path.exists());
+    fs::rename(&temp, verified_path(&temp)).unwrap();
     recover_paths(&path, &temp).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
     assert!(!temp.exists());
@@ -866,9 +869,6 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
     for (tuning, delete) in [(None, false), (None, true), (Some(settings), false)] {
         claim_worker(true).unwrap();
         let handle = std::thread::spawn(|| panic!("worker exited before returning a result"));
-        while !handle.is_finished() {
-            std::thread::yield_now();
-        }
         *WORKER.lock().unwrap() = Some(Worker {
             handle,
             identity: Job {
@@ -881,7 +881,7 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
             }
             .identity(),
         });
-        assert!(has_result());
+        wait_for_result();
         let result = poll().unwrap();
         assert!(!result.success);
         assert_eq!((result.kind, result.index), (5, 9));
@@ -1107,4 +1107,24 @@ fn batch_commit_validates_every_entry_before_replacing_any_data() {
     assert_eq!(fs::read_to_string(backup).unwrap(), SOURCE);
     let delay = |name| parsed.entries().iter().find(|e| e.choice == name).unwrap().sequence.start_delay;
     assert_eq!((delay("grab"), delay("other")), (4, 7));
+}
+
+#[test]
+fn projected_budget_counts_shared_and_fighter_files_once() {
+    let directory = Directory::new();
+    let shared = directory.0.join("configs.toml");
+    let fighter = directory.0.join("kirby.toml");
+    fs::write(&shared, b"123").unwrap();
+    fs::write(&fighter, b"12345").unwrap();
+    assert!(check_projected_bytes(&fighter, 7, &shared, &directory.0, 10).is_ok());
+    assert!(check_projected_bytes(&fighter, 8, &shared, &directory.0, 10).is_err());
+    assert!(check_projected_bytes(&shared, 6, &shared, &directory.0, 10).is_err());
+}
+
+#[test]
+fn catalog_limit_counts_replacements_not_just_additions() {
+    use kirby_assist_core::sequence_config::MAX_ENTRIES;
+    assert!(check_entry_limit(MAX_ENTRIES, 2, 3).is_err());
+    assert!(check_entry_limit(MAX_ENTRIES, 2, 2).is_ok());
+    assert!(check_entry_limit(MAX_ENTRIES + 1, 3, 2).is_ok());
 }

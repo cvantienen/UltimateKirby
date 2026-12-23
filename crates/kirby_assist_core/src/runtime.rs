@@ -123,6 +123,10 @@ pub mod session {
             })
         }
     }
+    pub fn master_locked(ready: Option<bool>, recent_presence: bool) -> bool {
+        ready != Some(false) || recent_presence
+    }
+
     /// A fresh local route starts battle scope; respawn gaps only retain an
     /// already-started scope while the native manager still reports Ready-Go.
     pub fn battle_scope_active(

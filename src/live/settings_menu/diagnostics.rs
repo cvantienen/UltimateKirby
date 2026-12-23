@@ -175,6 +175,11 @@ fn build_report(section: usize) -> LogReport {
             metrics.push(LogMetric { label, value, flagged });
         }
     };
+    let add_blocks = |add: &mut dyn FnMut(&'static CStr, String, bool), blocked: u16, grab: u16| {
+        let rules = blocked & !grab;
+        add(c"Blocked by rules", assist_names(rules), rules != 0);
+        if grab != 0 { add(c"Waiting for grab", assist_names(grab), true); }
+    };
     let note = match section {
         5 => {
             if let Some(r) = report.filter(|r| r.enabled) {
@@ -184,7 +189,7 @@ fn build_report(section: usize) -> LogReport {
                 if let Some(event) = d.conflict {
                     add(c"Last conflict", format!("Poll {}", event.input_tick), false);
                     add(c"Selected", assist_name(event.owner).into(), false);
-                    add(c"Blocked by rules", assist_names(event.blocked), event.blocked != 0);
+                    add_blocks(&mut add, event.blocked, event.grab_blocked);
                     add(c"Lost priority", assist_names(event.priority_lost()), false);
                     if let Some(reason) = event.rejection {
                         add(c"Reason", format!("{reason:?}"), true);
@@ -227,7 +232,7 @@ fn build_report(section: usize) -> LogReport {
                     add(c"Tick / target", format!("{} / {}", last.input_tick,
                         last.target.map_or_else(|| "-".into(), |id| id.to_string())), false);
                     add(c"Proposed", assist_names(last.proposed), false);
-                    add(c"Blocked by rules", assist_names(last.blocked), last.blocked != 0);
+                    add_blocks(&mut add, last.blocked, last.grab_blocked);
                     if last.priority_lost() != 0 {
                         add(c"Lost priority", assist_names(last.priority_lost()), false);
                     }
@@ -321,6 +326,9 @@ fn build_report(section: usize) -> LogReport {
         _ => {
             add(c"Saved files", status.saved.to_string(), false);
             add(c"Failed saves", status.failed.to_string(), status.failed > 0);
+            if let Some(generation) = status.incomplete_generation {
+                add(c"Incomplete recording", format!("Match {generation} · Save incomplete"), true);
+            }
             add(c"Retained observations", status.records.to_string(), false);
             add(c"Samples observed", status.samples.to_string(), false);
             add(c"Skipped captures", status.skipped.to_string(), status.skipped > 0);

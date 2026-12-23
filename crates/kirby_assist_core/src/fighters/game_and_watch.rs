@@ -296,6 +296,36 @@ impl Runtime {
         self.clear_output();
     }
 
+    pub fn reserves_input(&self) -> bool {
+        self.policy.active() || self.output.owned != 0
+    }
+
+    pub fn sample_reflect(&mut self, allowed: bool, observation: Option<(Config, Context, Option<Threat>)>) {
+        if let Some((config, context, threat)) = observation {
+            self.output = self.policy.sample(allowed, Some(config), context, threat);
+        } else {
+            self.missing_observation();
+        }
+    }
+
+    /// Confirmation and interruption still matter when the projectile scan was skipped.
+    pub fn release_if_finished(
+        &mut self,
+        pose: crate::shared::observations::gameplay::NativeFighterPose,
+        reaction_remaining: Option<f32>,
+        captured: bool,
+    ) -> bool {
+        if !self.policy.active() {
+            return false;
+        }
+        let recovery = native_states::airborne_damage_input(pose.status, pose.situation, reaction_remaining);
+        if captured || bucket(pose.status) || !input_ready(pose.status, pose.situation, recovery) {
+            self.cancel();
+            return true;
+        }
+        false
+    }
+
     pub fn missing_observation(&mut self) {
         if !self.policy.awaiting_receipt() {
             self.policy.cancel();

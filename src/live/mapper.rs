@@ -277,6 +277,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
             requested: arbitration.selected.requested, observed: 0,
             proposed: arbitration.proposed,
             blocked: arbitration.blocked,
+            grab_blocked: arbitration.grab_blocked,
             rejection: arbitration.rejection,
             tech_reason: state.survival.tech_input.as_ref()
                 .map(|t| t.diagnostic().reason).unwrap_or_default(),

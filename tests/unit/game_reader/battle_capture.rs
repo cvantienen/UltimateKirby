@@ -4,7 +4,12 @@ use super::*;
 fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
     let observe = |mapper, tick| unsafe { pulse(mapper, &mut Reader { tick }) };
     let finished = || crate::FINISHED.load(Ordering::Relaxed);
-    observe(true, None);
+    crate::frame_clock::TICK.set(Some(0));
+    crate::recorder::BUSY_OPENING.set(true);
+    observe(true, Some(0));
+    assert_eq!(finished(), 0);
+    observe(true, Some(0));
+    CAPTURE.with(|state| assert_eq!(state.borrow().update, 1));
     assert_eq!(finished(), 1);
     crate::frame_clock::TICK.set(Some(4));
     // A real counter during clock warm-up is evidence, never a cache key.

@@ -4,6 +4,7 @@
 //! its own time origin. Queue saturation remains explicit loss, never silence.
 //! The writer receives copied bytes, never game pointers.
 use super::frame_clock;
+use kirby_assist_core::shared::filesystem;
 use super::recording::{
     AppendOutcome, ControllerObservation, Coverage, Details, EndReason, GeometryCoverage, GeometryObservation,
     LocalPacket, LocalPackets, LossObservation, LossReason, MatchResult, QueryObservation, Recording,
@@ -214,6 +215,7 @@ pub(super) struct State {
     last_filename: Option<Arc<str>>,
     saved: u64,
     failed: u64,
+    incomplete_generation: Option<u64>,
     skipped: u64,
     retry_after: Option<Instant>,
     last_error: Option<std::io::ErrorKind>,
@@ -232,7 +234,7 @@ impl State {
             buffer: Some(buffer), last_observed_update: None,
             generation: None, skipped_generation: None,
             last_sample: None, inactive_since: now, phase_active: true,
-            last_filename: None, saved: 0, failed: 0, skipped: 0, retry_after: None,
+            last_filename: None, saved: 0, failed: 0, incomplete_generation: None, skipped: 0, retry_after: None,
             last_error: None, last_os_error: None, samples: 0, capture_error: None,
             counted_contention: [None; 8],
         }
@@ -494,6 +496,14 @@ impl State {
         } else {
             if !self.pending() { return None; }
             let quality = self.match_quality()?;
+            // Ready-Go can clear several seconds before the results screen.
+            // Keep only the final buffer available for a late native winner.
+            if quality.end_reason == Some(EndReason::Interrupted)
+                && quality.exit_counter.is_some()
+                && now.saturating_duration_since(self.inactive_since) < Duration::from_secs(8)
+            {
+                return None;
+            }
             self.quality = Some(quality);
             let buffer = std::mem::replace(&mut self.buffer, self.spares.pop())?;
             (buffer, quality)
@@ -513,6 +523,15 @@ impl State {
                 self.retry_after = None;
                 self.last_error = None;
                 self.last_os_error = None;
+                buffer.reset();
+                return self.recycle(buffer);
+            }
+            Err(SaveError::LostPrefix) => {
+                self.failed = self.failed.saturating_add(1);
+                self.incomplete_generation = Some(quality.generation);
+                self.last_error = None;
+                self.last_os_error = None;
+                self.retry_after = None;
                 buffer.reset();
                 return self.recycle(buffer);
             }
@@ -562,7 +581,7 @@ impl State {
             pending: waiting || self.writing_quality.is_some() || self.staged != 0, saved: self.saved,
             pending_parts: self.staged + self.queued.len() + usize::from(pending) + usize::from(self.writing_quality.is_some()),
             free_buffers: self.spares.len(),
-            failed: self.failed, skipped: self.skipped,
+            failed: self.failed, skipped: self.skipped, incomplete_generation: self.incomplete_generation,
             waiting_for_idle: self.phase_active && waiting
                 && (self.queued.is_empty() || !STREAM.load(Ordering::Acquire)),
             last_error: self.last_error, last_os_error: self.last_os_error,
@@ -609,6 +628,7 @@ struct Transfer {
     outstanding: usize,
     saved: u64,
     failed: u64,
+    incomplete_generation: Option<u64>,
     last_filename: Option<Arc<str>>,
     last_error: Option<std::io::Error>,
 }
@@ -698,6 +718,11 @@ impl Service {
         state.saved += std::mem::take(&mut slot.saved);
         state.failed += std::mem::take(&mut slot.failed);
         state.staged = slot.outstanding;
+        if let Some(generation) = slot.incomplete_generation.take() {
+            state.incomplete_generation = Some(generation);
+            state.last_error = None;
+            state.last_os_error = None;
+        }
         if let Some(name) = slot.last_filename.take() {
             state.last_filename = Some(name);
             state.last_error = None;
@@ -855,6 +880,7 @@ pub struct Status {
     pub pending: bool,
     pub saved: u64,
     pub failed: u64,
+    pub incomplete_generation: Option<u64>,
     pub skipped: u64,
     pub waiting_for_idle: bool,
     pub last_error: Option<std::io::ErrorKind>,
@@ -925,6 +951,7 @@ pub(crate) fn enabled() -> bool { SERVICE.get().is_some() && STARTUP_FAILURE.loa
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CaptureAction {
+    RetryOpening,
     Enrich,
     Retry,
     Backpressure,
@@ -951,21 +978,32 @@ impl State {
 pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample],
     from_mapper: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
     let Some(service) = SERVICE.get() else { return CaptureAction::Retry; };
-    let opening = if sample.update == 1 { super::controller_capture::take_opening(observed, sample.captured) } else { None };
     service.publish_event(ACTIVE);
     let Ok(mut state) = service.state.try_lock() else {
         service.contend(&sample, None);
-        return CaptureAction::Retry;
+        return if sample.update == 1 && observed == Some(0) {
+            CaptureAction::RetryOpening
+        } else {
+            CaptureAction::Retry
+        };
     };
     service.refresh_state(&mut state);
     let streaming = STREAM.load(Ordering::Acquire);
     let now = Instant::now();
+    let (opening, expired) = if sample.update == 1 {
+        super::controller_capture::take_opening(observed, sample.captured)
+    } else { (None, 0) };
     state.opening = opening;
     state.observe_objects(sample, now, objects, from_mapper, streaming);
     if streaming { service.offer_part(&mut state, now); }
     service.drain(&mut state);
     let action = state.capture_action(&sample);
     if action == CaptureAction::Enrich {
+        if expired != 0 {
+            if let Some(buffer) = state.buffer.as_mut() {
+                buffer.note_observation_omissions(0, expired, Default::default());
+            }
+        }
         state.record_tick(tick);
         if let (None, Some(raw), Some(buffer)) = (tick, observed, state.buffer.as_mut()) {
             buffer.record_raw_tick(raw);
@@ -1184,6 +1222,13 @@ fn write_backlog(backlog: Arc<Mutex<Backlog>>, mut bytes: Vec<u8>) {
                     slot.failed += 1;
                     slot.last_error = Some(error);
                 }
+                Err(SaveError::LostPrefix) => {
+                    slot.outstanding -= 1;
+                    slot.failed += 1;
+                    slot.incomplete_generation = Some(quality.generation);
+                    slot.last_error = None;
+                    break;
+                }
                 Err(SaveError::Active) => {}
             }
             drop(slot);
@@ -1207,10 +1252,9 @@ fn writer() {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/game_reader/recorder_loss.rs"]
-mod loss_tests;
+owned_recorder_tests!();
 
-pub(super) enum SaveError { Active, Io(std::io::Error) }
+pub(super) enum SaveError { Active, LostPrefix, Io(std::io::Error) }
 
 impl From<std::io::Error> for SaveError {
     fn from(error: std::io::Error) -> Self { Self::Io(error) }
@@ -1265,17 +1309,6 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
     unfinished: &mut Vec<String>, active: impl Fn() -> bool, stamp: Duration) -> Result<Arc<str>, SaveError> {
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
     idle()?;
-    // Only retry cleanup of files this writer created. Never scan or delete
-    // other temporary files. All cleanup runs on the save worker.
-    for index in (0..unfinished.len()).rev() {
-        idle()?;
-        // A locked orphan must not prevent saving the retained recording.
-        if let Err(error) = fs::remove_file(&unfinished[index]) {
-            if error.kind() != std::io::ErrorKind::NotFound { continue; }
-        }
-        unfinished.swap_remove(index);
-    }
-    idle()?;
     fs::create_dir_all(directory)?;
     let descriptor = details.map(|q| {
         let stage = q.stage.map_or_else(|| "unknown".to_owned(), |id| id.to_string());
@@ -1291,11 +1324,9 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         };
         format!("_match-{}_stage-{stage}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
     }).unwrap_or_default();
-    // Bound cleanup work even if the filesystem permanently refuses deletion.
-    if unfinished.len() >= 16 { unfinished.remove(0); }
     let (path, temporary, file) = reserve(directory, &descriptor, stamp, unfinished, &idle)?;
     write_verified(file, &temporary, 0, &[], bytes, &idle)?;
-    if std::path::Path::new(&path).try_exists()? {
+    if filesystem::exists(&path)? {
         return Err(SaveError::Io(std::io::ErrorKind::AlreadyExists.into()));
     }
     idle()?;
@@ -1306,6 +1337,15 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
 
 fn reserve(directory: &str, descriptor: &str, stamp: Duration, unfinished: &mut Vec<String>,
     idle: impl Fn() -> Result<(), SaveError>) -> Result<(String, String, fs::File), SaveError> {
+    // Only clean failed reservations from this writer, never an active stream prefix.
+    for index in (0..unfinished.len()).rev() {
+        idle()?;
+        if let Err(error) = fs::remove_file(&unfinished[index]) {
+            if !filesystem::is_not_found(&error) { continue; }
+        }
+        unfinished.swap_remove(index);
+    }
+    if unfinished.len() >= 16 { unfinished.remove(0); }
     let mut attempt = 0u64;
     loop {
         idle()?;
@@ -1320,11 +1360,11 @@ fn reserve(directory: &str, descriptor: &str, stamp: Duration, unfinished: &mut 
         // Skyline requires create even when exclusive creation is requested.
         let file = match OpenOptions::new().write(true).create(true).create_new(true).open(&temporary) {
             Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) if filesystem::already_exists(&error) => continue,
             Err(error) => return Err(SaveError::Io(error)),
         };
         unfinished.push(temporary.clone());
-        if !std::path::Path::new(&path).try_exists()? {
+        if !filesystem::exists(&path)? {
             return Ok((path, temporary, file));
         }
         drop(file);

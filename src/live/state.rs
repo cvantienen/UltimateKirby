@@ -139,11 +139,8 @@ pub(super) struct CombatState {
     /// Projectile-reflector policy state, including receipts.
     pub(super) reflector: kirby_assist_core::fighters::game_and_watch::Runtime,
     /// Counter policy and current controller proposal.
-    pub(super) counter: kirby_assist_core::policies::counter::Runtime,
-    /// Optional ledge-trump timing and ownership state.
-    pub(super) trump: Option<LedgeTrump>,
-    /// Current ledge-trump controller proposal.
-    pub(super) trump_output: ControllerOutput,
+    pub(super) counter: kirby_assist_core::fighters::lucina::Runtime,
+    pub(super) trump: LedgeTrump,
     pub(super) spacing: kirby_assist_core::policies::auto_spacing::Runtime,
     /// Optional reaction-rule engine for configured matchup responses.
     pub(super) reactions: kirby_assist_core::policies::reaction_rules::Runtime,
@@ -171,11 +168,7 @@ pub(super) struct SurvivalState {
     pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::shared::survival::auto_di::BlastZone>)>,
     /// Out-of-shield response policy state.
     pub(super) oos: kirby_assist_core::policies::out_of_shield::Runtime,
-    /// Whether automatic defense currently owns a guard hold.
-    pub(super) autopilot_guarding: bool,
-    pub(super) guard_output: ControllerOutput,
-    /// Persistent guard-hold scheduler for a defended threat.
-    pub(super) guard_hold: Option<kirby_assist_core::policies::autopilot_guard::GuardHold>,
+    pub(super) guard: kirby_assist_core::policies::autopilot_guard::Runtime,
     /// Optional spot-dodge policy and target state.
     pub(super) spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime,
 }
@@ -190,10 +183,6 @@ pub(super) struct PresentationState {
     pub(super) menu_fighter_kind: Option<i32>,
     /// Whether menu rendering is in an active battle context.
     pub(super) menu_battle_active: bool,
-    // Intro permission is tied to a real local ENTRY object and fresh route,
-    // then discarded at GO. Retained CSS roster data cannot reopen the menu.
-    /// Validated object ID that can authorize an intro menu.
-    pub(super) menu_intro_object: Option<u32>,
 }
 
 impl CombatState {
@@ -214,23 +203,11 @@ impl CombatState {
             ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
             ledge_active: false,
             reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
-            counter: kirby_assist_core::policies::counter::Runtime::new(),
-            trump: None,
-            trump_output: ControllerOutput::NONE,
+            counter: kirby_assist_core::fighters::lucina::Runtime::new(),
+            trump: LedgeTrump::new(),
             spacing: kirby_assist_core::policies::auto_spacing::Runtime::new(),
             reactions: kirby_assist_core::policies::reaction_rules::Runtime::new(),
         }
-    }
-
-    pub(super) fn counter_reserved(&self) -> bool {
-        self.counter.policy().active() || self.counter.output().owned != 0
-    }
-
-    fn cancel_trump(&mut self) {
-        if let Some(tool) = self.trump.as_mut() {
-            tool.cancel_pending();
-        }
-        self.trump_output = ControllerOutput::NONE;
     }
 }
 
@@ -248,17 +225,9 @@ impl SurvivalState {
             damage_trajectory: None,
             damage_geometry: None,
             oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
-            autopilot_guarding: false,
-            guard_output: ControllerOutput::NONE,
-            guard_hold: None,
+            guard: kirby_assist_core::policies::autopilot_guard::Runtime::new(),
             spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime::new(),
         }
-    }
-
-    pub(super) fn clear_guard(&mut self) {
-        self.autopilot_guarding = false;
-        self.guard_output = ControllerOutput::NONE;
-        self.guard_hold = None;
     }
 }
 
@@ -324,7 +293,7 @@ impl State {
         kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_controller(
             self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
             menu.is_some_and(|m| m.counter_held()),
-            self.combat.counter_reserved(),
+            self.combat.counter.reserves_input(),
             menu.is_some_and(|m| m.auto_spacing_held()),
             menu.is_some_and(|m| m.ledge_held),
             menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
@@ -389,11 +358,11 @@ impl State {
             Owner::OptionRead | Owner::GrabDodge => self.survival.spot_dodge.preempt(false),
             Owner::Trip => self.combat.kirby.cancel_trip(),
             Owner::Fair => self.combat.kirby.cancel_fair(),
-            Owner::Trump => self.combat.cancel_trump(),
+            Owner::Trump => self.combat.trump.cancel_pending(),
             Owner::Reflect => self.combat.reflector.cancel(),
             Owner::Counter => self.combat.counter.cancel(),
             Owner::Spacing => self.combat.spacing.suspend_for_manual(),
-            Owner::Defense => self.survival.clear_guard(),
+            Owner::Defense => self.survival.guard.reset(),
             Owner::Safety | Owner::Posture | Owner::Turbo => {}
         }
         self.delivery.action_owner.release(owner);
@@ -440,7 +409,7 @@ impl State {
             // An idle poll can be waiting for CONT_GUARD_ON. Keep its
             // bounded threat history until a competing action takes over.
             if winning_owner.is_some() {
-                self.survival.guard_hold = None;
+                self.survival.guard.reset();
             }
         }
         if !cleanup_plan.keep_out_of_shield
@@ -456,8 +425,7 @@ impl State {
             self.combat.ledge.clear_output();
         }
         if winning_owner != Some(Owner::Defense) {
-            self.survival.autopilot_guarding = false;
-            self.survival.guard_output = ControllerOutput::NONE;
+            self.survival.guard.clear_output();
         }
         if !cleanup_plan.keep_dodge_response {
             self.survival.spot_dodge.preempt(cleanup_plan.keep_dodge_defense);
@@ -470,8 +438,8 @@ impl State {
         }
         // A viable trump pauses without a packet during native stop.
         // A competing winner still cancels it immediately.
-        if winning_owner != Some(Owner::Trump) && (winning_owner.is_some() || self.combat.trump_output.owned != 0) {
-            self.combat.cancel_trump();
+        if winning_owner != Some(Owner::Trump) && (winning_owner.is_some() || self.combat.trump.output().owned != 0) {
+            self.combat.trump.cancel_pending();
         }
     }
     // `const fn` allows the global Mutex to be initialized before startup.
@@ -514,7 +482,6 @@ impl State {
                 settings_menu: None,
                 menu_fighter_kind: None,
                 menu_battle_active: false,
-                menu_intro_object: None,
             },
         }
     }
@@ -538,7 +505,7 @@ impl State {
         self.combat.turbo = None;
         self.combat.dash_pivot = None;
         self.combat.ledge.reset();
-        self.survival.clear_guard();
+        self.survival.guard.reset();
         self.survival.tech_output = TechOutput::default();
         if let Some(tech) = self.survival.tech_input.as_mut() {
             tech.cancel_request();
@@ -574,7 +541,7 @@ impl State {
         }
         self.combat.manual_context = None;
         self.combat.turbo_ready = false;
-        self.combat.cancel_trump();
+        self.combat.trump.cancel_pending();
         self.combat.spacing.suspend_for_manual();
         self.combat.kirby.cancel_trip();
         self.combat.kirby.cancel_fair();
@@ -600,8 +567,7 @@ impl State {
         self.survival.floor_history = Default::default();
         self.survival.spot_dodge.reset();
         self.combat.reactions.reset();
-        self.combat.trump = None;
-        self.combat.trump_output = ControllerOutput::default();
+        self.combat.trump = LedgeTrump::new();
         self.combat.spacing.reset();
         self.combat.kirby = kirby_followups::Runtime::new();
     }

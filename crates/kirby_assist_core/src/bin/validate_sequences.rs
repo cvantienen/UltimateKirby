@@ -1,5 +1,5 @@
 //! Host-only startup validation for the exact bytes about to be uploaded.
-use kirby_assist_core::config::document::read_bounded_bytes;
+use kirby_assist_core::config::document::read_bounded_text;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::sequence_config::Catalog;
 use std::io::{self, Read};
@@ -8,10 +8,7 @@ use std::io::{self, Read};
 mod migration;
 
 fn read_source(reader: impl Read) -> Result<String, String> {
-    let bytes = read_bounded_bytes(reader)
-        .map_err(|error| error.to_string())?
-        .ok_or("Configuration exceeds the startup size limit")?;
-    String::from_utf8(bytes).map_err(|error| format!("invalid UTF-8: {error}"))
+    read_bounded_text(reader).map_err(|error| error.to_string())
 }
 
 fn validate(toml_owner: &str, editor: bool) -> Result<(usize, usize), String> {

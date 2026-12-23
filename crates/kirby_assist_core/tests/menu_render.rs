@@ -10,6 +10,8 @@
 extern crate self as imgui_api;
 #[path = "../../../src/game_reader/frame_clock.rs"]
 mod frame_clock;
+// The menu needs production recorder status, not a second copy of battle_recorder's tests.
+macro_rules! owned_recorder_tests { () => {}; }
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
 #[path = "../../../src/game_reader/recording.rs"]
@@ -19,7 +21,7 @@ mod sampling;
 mod objects { pub(crate) fn clear() {} }
 mod controller_capture {
     pub type Opening = [Option<super::recording::ControllerObservation>; 8];
-    pub fn take_opening(_: Option<u32>, _: std::time::Instant) -> Option<Opening> { None }
+    pub fn take_opening(_: Option<u32>, _: std::time::Instant) -> (Option<Opening>, u64) { (None, 0) }
 }
 mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None } }
 mod coordinator {

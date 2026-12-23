@@ -1,5 +1,4 @@
-#[path = "../../../src/live/kirby_followups.rs"]
-mod followups;
+use kirby_assist_core::fighters::kirby as followups;
 
 use kirby_assist_core::fighters::fighter_kinds;
 
@@ -196,7 +195,17 @@ fn foreign_fighters_cannot_query_or_retain_kirby_followups() {
     runtime.trip_output = runtime.fair_output;
     let claimed_fair = FairContext { kirby: true, ..fair };
     let claimed_trip = TripContext { kirby: true, ..trip };
-    runtime.sample(fighter_kinds::YOSHI, true, true, true, [true; 2], claimed_fair, -1., claimed_trip);
+    runtime.sample(followups::FollowupSample {
+        kind: fighter_kinds::YOSHI,
+        combo_enabled: true,
+        fair_enabled: true,
+        trip_enabled: true,
+        allow_fair: true,
+        allow_trip: true,
+        fair: claimed_fair,
+        velocity_y: -1.,
+        trip: claimed_trip,
+    });
     assert_eq!(runtime.fair_output, ControllerOutput::NONE);
     assert_eq!(runtime.trip_output, ControllerOutput::NONE);
     assert!(runtime.fair_followup.is_none() && runtime.trip_followup.is_none());

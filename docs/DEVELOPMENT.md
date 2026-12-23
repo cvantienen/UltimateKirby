@@ -22,6 +22,10 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Native reads and copied observations | `src/game_reader/` |
 | Recording buffers and wire encoding | `src/game_reader/{recording,recording_encoding}.rs` |
 | Observation assembly and lazy shared spatial facts | `src/game_reader/acquisition/{snapshot,collection}.rs` |
+| Battle update order and cross-feature gates | `src/game_reader/acquisition/decisions.rs` → `evaluate` |
+| Fighter-specific observation adapters, policy state and proposals | Core `fighters/{kirby,lucina,game_and_watch}.rs` → `Runtime` |
+| Shield timing, manual handback and guard input | Core `assistance/autopilot_guard.rs` → `Runtime::sample_guard` |
+| Ledge-trump movement, cancellation and current proposal | Core `assistance/ledge_trump.rs` → `LedgeTrump` |
 | Admission, shared state, reset, and Training handoff | `src/live/{config,runtime,state,training}.rs` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{assistance,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
@@ -74,6 +78,8 @@ A callback need not equal a simulation frame. Keep deadlines and freshness disti
 5. Run the relevant offline check. Leave build packaging, uploads, and console verification as separate operations.
 
 ## Verification
+
+Run `cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml -- --format terse` to see progress by binary. To isolate a slow suite, add `--test live_menu` before `--` and `--test-threads=1` after it, replacing `live_menu` with the affected suite. `battle_recorder` owns the recorder loss tests; `menu_render` imports production recorder status without running those tests again.
 
 ```sh
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist

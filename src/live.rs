@@ -52,8 +52,7 @@ mod frame;
 /// Converts copied native attack geometry for shared defense observations.
 #[path = "game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
-/// Adapts Kirby observations to trip and forward-air follow-up policies.
-mod kirby_followups;
+use kirby_assist_core::fighters::kirby as kirby_followups;
 /// Contains pinned native parameter-table and key identifiers.
 pub(crate) mod native_params {
     /// Native ground-braking parameter key.
@@ -150,13 +149,16 @@ static MASTER_PRESENCE: Mutex<kirby_assist_core::runtime::session::MenuPresence>
     Mutex::new(kirby_assist_core::runtime::session::MenuPresence::new());
 
 /// Refreshes the conservative match lock from Ready-Go and recent presence.
-fn refresh_master_match_lock(ready_go: Option<bool>) {
+unsafe fn refresh_master_match_lock(ready_go: Option<bool>) {
     // Paused matches retain GO; intro callbacks supply a short conservative
     // lease before GO. No assist observation/state is required while OFF.
     let presence_is_recent = MASTER_PRESENCE
         .try_lock()
         .map_or(true, |presence| presence.fresh(Instant::now()));
-    let match_is_active = ready_go == Some(true) || presence_is_recent;
+    let ready = ready_go.or_else(|| observations::battle_phase().map(|phase| {
+        matches!(phase, observations::BattlePhase::Playing)
+    }));
+    let match_is_active = kirby_assist_core::runtime::session::master_locked(ready, presence_is_recent);
     MASTER_IN_MATCH.store(match_is_active, Ordering::Release);
 }
 // OnceLock publishes one immutable startup config. The Mutex protects mutable
@@ -307,17 +309,28 @@ unsafe fn map_controls(
 fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
     let state = STATE.try_lock().ok()?;
     let mut report = state.delivery.trace.report(state.delivery.latency);
-    report.active_owner = state.delivery.action_owner.current_owner();
-    report.binding_status = Some(if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        "Assistance disabled"
+    let inactive = if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        Some("Assistance disabled")
+    } else if !CONFIG.get().is_some_and(|config| config.controls.enabled) {
+        Some("Assistance disabled in settings")
+    } else if passive_execution() {
+        Some("Assistance unavailable")
     } else if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
-        "Training passthrough"
+        Some("Training passthrough")
     } else if !LOCAL_PARTICIPANT.load(Ordering::Acquire) {
-        "Waiting for local fighter"
+        Some("Waiting for local fighter")
     } else {
-        state.presentation.settings_menu.as_ref()
-            .map_or("Waiting for controller", settings_menu::SettingsMenu::binding_status)
-    });
+        None
+    };
+    if let Some(reason) = inactive {
+        report.pending_action = None;
+        report.binding_status = Some(reason);
+        report.mode_status = Some(reason);
+        return Some(report);
+    }
+    report.active_owner = state.delivery.action_owner.current_owner();
+    report.binding_status = Some(state.presentation.settings_menu.as_ref()
+        .map_or("Waiting for controller", settings_menu::SettingsMenu::binding_status));
     report.mode_status = Some(if !state.delivery.raw_connected || state.session_route.fighter_kind.is_none() {
         "Waiting for local fighter"
     } else if !state.delivery.request_seen.is_some_and(|seen| seen.elapsed() < REQUEST_LIFETIME) {

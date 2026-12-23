@@ -83,7 +83,7 @@ pub(super) unsafe fn refresh_selected_fighter(index: i32) {
         return;
     }
     let flags = derive_automatic_flags(&reads, object, &config, fighter_kind, &own, &policy);
-    let Some(observation_sequence) = publication.begin(fighter_kind, local_status) else { return };
+    let Some(observation_sequence) = publication.begin(fighter_kind) else { return };
     let cancel_if_current = || {
         if let Ok(mut state) = STATE.try_lock() {
             if publication.accepts_at(&state, observation_sequence) {

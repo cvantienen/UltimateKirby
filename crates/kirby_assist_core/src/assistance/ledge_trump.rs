@@ -153,7 +153,6 @@ impl Attempt {
 /// in-flight attempt, and holding it cannot start a second one. The adapter
 /// supplies a floor edge found at activation. A collision edge is only a
 /// candidate, not proof that Smash permits ledge catch or opponent displacement.
-#[derive(Default)]
 pub struct LedgeTrump {
     held: bool,
     attempt: Option<Attempt>,
@@ -162,8 +161,24 @@ pub struct LedgeTrump {
     output: ControllerOutput,
 }
 
+impl Default for LedgeTrump {
+    fn default() -> Self { Self::new() }
+}
+
 impl LedgeTrump {
-    /// Cancels the pending.
+    pub const fn new() -> Self {
+        Self {
+            held: false,
+            attempt: None,
+            last_tick: None,
+            last_context: None,
+            output: ControllerOutput::NONE,
+        }
+    }
+
+    pub fn output(&self) -> ControllerOutput { self.output }
+
+    /// Cancel the attempt without treating a held trigger as a fresh press.
     pub fn cancel_pending(&mut self) {
         self.attempt = None;
         self.output = ControllerOutput::default(); // Keep held-Down history.

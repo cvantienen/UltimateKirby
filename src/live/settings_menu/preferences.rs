@@ -1,6 +1,6 @@
 use super::MenuSelection;
 use kirby_assist_core::settings_menu::Appearance;
-use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH as PATH};
+use kirby_assist_core::config::document::{read_bounded_text, CONFIG_PATH as PATH};
 use std::{io, sync::Mutex};
 
 const MAX_BYTES: usize = kirby_assist_core::sequence_config::MAX_FILE_BYTES as usize;
@@ -137,10 +137,7 @@ fn save_value(path: &str, value: Appearance) -> Result<Appearance, String> {
 }
 
 fn read_bounded(path: &str) -> io::Result<String> {
-    let bytes = read_bounded_bytes(std::fs::File::open(path)?)?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Configuration file too large"))?;
-    String::from_utf8(bytes)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Configuration file is not UTF-8"))
+    read_bounded_text(std::fs::File::open(path)?)
 }
 
 fn write_atomic(path: &str, text: &str, expected_source: Option<&str>) -> Result<(), String> {

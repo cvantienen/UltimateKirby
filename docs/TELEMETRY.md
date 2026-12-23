@@ -4,7 +4,11 @@ For live debugging, use [Skyline diagnostics](DIAGNOSTICS.md). For file recordin
 
 Both builds collect available scalar and collision details on every accepted capture. A verified tick is recorded once. When the counter is unavailable, each valid callback can produce a record. Full detail can fill the buffer quickly.
 
-The writer truncates at the byte limit. By default it saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. A preallocated spare permits an immediate rematch while the preceding recording remains queued. If both buffers are occupied, the next recording is explicitly skipped. Saving uses a verified temporary binary file followed by an atomic rename; failed saves retain the buffer for retry outside combat.
+With streaming off, the writer truncates at the byte limit and saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. A spare permits an immediate rematch; when both buffers are occupied, the next recording is explicitly skipped.
+
+Both modes verify temporary files before renaming. Transient SD errors retain the job for retry. Three consecutive permanent failures on the same chunk (invalid input or path type, unsupported operation) mark the match incomplete and unblock later matches. A missing stream prefix is checked three times with the directory accessible; a shortened prefix is rejected immediately.
+
+With decision tracing enabled, up to 32 mapper decisions are queued in poll order between captures. Overflow counts toward dropped queries; decisions never carry into the next match.
 
 With `battle_log_stream_enabled = true`, the background writer can save sealed chunks to SD during play. Each chunk has its own time origin. Match the generation and update ranges across chunks.
 

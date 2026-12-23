@@ -311,6 +311,9 @@ fn appearance_first_save_recovers_verified_temporary_and_cleans_stale_rollback()
     let rollback = directory.join("configs.toml.menu.rollback");
     let source = "[settings]\nauto_tech=true\n[menu]\ntheme=3\n";
     std::fs::write(&temporary, source).unwrap();
+    assert!(recover(path.to_str().unwrap()).is_err());
+    assert!(!path.exists());
+    std::fs::rename(&temporary, temporary.with_added_extension("verified")).unwrap();
     recover(path.to_str().unwrap()).unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
     assert!(!temporary.exists());

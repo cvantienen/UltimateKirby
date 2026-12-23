@@ -799,7 +799,7 @@ fn scripted_grabs_from_neutral_keep_their_owner_and_block_competing_inputs() {
         assert!(handoff.permits(winner, packet, Some([0.; 2])));
 
         handoff.mapped(1, winner, true, true, true);
-        handoff.restrict(&mut requests);
+        assert_eq!(handoff.restrict(&mut requests), 1 << Owner::Posture as u8);
         assert!(requests[0].present && !requests[1].present);
         handoff.observe(true, status::CATCH, situation::GROUND);
         assert!(!handoff.pending());

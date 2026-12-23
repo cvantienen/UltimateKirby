@@ -174,10 +174,10 @@ pub(super) fn completed(route: Route, us: u64, stages: Stages, trace: Option<Tra
 
 fn decision(seconds: u64, record: DecisionRecord, expected: Option<ExpectedAction>, status: Option<i32>) {
     let priority_lost = record.priority_lost();
-    skyline_log!("[kirby_assist] t={seconds}s decision generation={} update={} tick={} clock={:?} local={} target={:?} owner={:?} phase={:?} reason={:?} requested={:#x} mapped={:#x} proposed={:#x} blocked={:#x} priority_lost={priority_lost:#x} expected={expected:?} result_status={status:?} tech={:?} tech_cooldown={}",
+    skyline_log!("[kirby_assist] t={seconds}s decision generation={} update={} tick={} clock={:?} local={} target={:?} owner={:?} phase={:?} reason={:?} requested={:#x} mapped={:#x} proposed={:#x} blocked={:#x} grab_blocked={:#x} priority_lost={priority_lost:#x} expected={expected:?} result_status={status:?} tech={:?} tech_cooldown={}",
         record.snapshot.generation, record.snapshot.update, record.input_tick, record.clock, record.snapshot.local,
         record.target, record.owner, record.phase, record.rejection, record.requested,
-        record.observed, record.proposed, record.blocked, record.tech_reason, record.tech_cooldown);
+        record.observed, record.proposed, record.blocked, record.grab_blocked, record.tech_reason, record.tech_cooldown);
 }
 
 fn worker() {

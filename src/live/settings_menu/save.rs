@@ -24,8 +24,7 @@ fn fighter_paths(kind: i32) -> Result<(PathBuf, PathBuf, PathBuf), String> {
 }
 /// Stack allocation reserved for the save worker thread.
 const WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
-/// Switch filesystem error code for an already-existing file.
-const RAW_OS_ERROR_ALREADY_EXISTS: i32 = 0x402;
+pub(super) use kirby_assist_core::shared::filesystem::is_not_found;
 /// Immutable request data captured for one explicit save operation.
 #[derive(Clone)]
 pub(super) struct Job {
@@ -287,9 +286,9 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
 fn completion_message(job: &Job, outcome: &Result<bool, String>) -> String {
     match outcome {
         Ok(false) => "Already saved; file unchanged".into(),
-        Ok(true) if job.delete => "Deleted from fighter TOML (backup created)".into(),
-        Ok(true) if job.make_default => "Saved as startup default (backup created)".into(),
-        Ok(true) => "Saved to fighter TOML (backup created)".into(),
+        Ok(true) if job.delete => "Deleted from fighter TOML".into(),
+        Ok(true) if job.make_default => "Saved as startup default".into(),
+        Ok(true) => "Saved to fighter TOML".into(),
         Err(error) => format!("Save failed: {error}"),
     }
 }
@@ -384,6 +383,11 @@ fn write_updated(
         }
         update(source)
     })?;
+    if let Some(saved) = super::super::SEQUENCES.get() {
+        let count = Catalog::parse_toml(&updated)?.entries().len();
+        let library = saved.lock().map_err(|_| "Fighter catalog unavailable")?;
+        check_entry_limit(library.len(), library.fighter_entries(kind), count)?;
+    }
     commit_source_paths(path, temp, backup, original.as_deref(), &updated)
 }
 
@@ -556,6 +560,45 @@ fn commit_source_paths(
     Ok((candidate, true))
 }
 
+fn check_entry_limit(total: usize, old: usize, new: usize) -> Result<(), String> {
+    if new > old && total - old + new > kirby_assist_core::sequence_config::MAX_ENTRIES {
+        return Err("Save exceeds the startup recipe limit".into());
+    }
+    Ok(())
+}
+
+// Only workers check disk usage. Shrinking a file must remain possible even over budget.
+fn check_size_limit(path: &Path, old: usize, new: usize) -> Result<(), String> {
+    use kirby_assist_core::config::document::{CONFIG_PATH, MAX_AGGREGATE_BYTES};
+    if new <= old { return Ok(()); }
+    let shared = Path::new(CONFIG_PATH);
+    let fighters = Path::new(FIGHTERS_PATH);
+    if path != shared && path.parent() != Some(fighters) { return Ok(()); }
+    check_projected_bytes(path, new, shared, fighters, MAX_AGGREGATE_BYTES)
+}
+
+fn check_projected_bytes(path: &Path, new: usize, shared: &Path, fighters: &Path, limit: u64) -> Result<(), String> {
+    let profiles = FighterProfiles::default();
+    let paths = profiles.all_profiles().map(|p| fighters.join(format!("{}.toml", p.name)));
+    let mut bytes = new as u64;
+    for other in std::iter::once(shared.to_owned()).chain(paths) {
+        if other == path { continue; }
+        match fs::metadata(&other) {
+            Ok(meta) => bytes = bytes.saturating_add(meta.len()),
+            Err(error) if is_not_found(&error) => continue,
+            Err(error) => return Err(format!("Cannot inspect {}: {error}", other.display())),
+        }
+        if bytes > limit {
+            return Err("Save exceeds the startup configuration size limit".into());
+        }
+    }
+    Ok(())
+}
+
+fn verified_path(temp: &Path) -> PathBuf {
+    temp.with_added_extension("verified")
+}
+
 /// Appearance and fighter saves share the same verified replacement and rollback.
 fn publish_file(
     path: &Path,
@@ -564,6 +607,7 @@ fn publish_file(
     updated: &str,
     backup_path: Option<&Path>,
 ) -> Result<(), String> {
+    check_size_limit(path, original.map_or(0, str::len), updated.len())?;
     // Refuse to reuse an unclaimed temporary file. Replacement preserves the
     // original under a recovery name when Switch cannot overwrite by rename.
     let temporary = OpenOptions::new()
@@ -583,7 +627,11 @@ fn publish_file(
         write_verified(temporary, temp, updated.as_bytes(), failure)?;
         ensure_source_unchanged(path, original)?;
         let Some(original) = original else {
-            return fs::rename(temp, path).map_err(|e| {
+            let verified = verified_path(temp);
+            if exists(&verified)? { return Err("Previous verified save needs recovery".into()); }
+            fs::rename(temp, &verified).map_err(|e| format!("Cannot mark verified save: {e}"))?;
+            ensure_source_unchanged(path, None)?;
+            return fs::rename(&verified, path).map_err(|e| {
                 if backup_path.is_some() { format!("Cannot publish first save: {e}") } else { e.to_string() }
             });
         };
@@ -614,19 +662,9 @@ pub(super) fn ensure_parent_directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn is_not_found(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::NotFound
-        || error.raw_os_error() == Some(0x202)
-        || error.kind() == io::ErrorKind::Other && error.to_string() == "Result code: 514"
-}
-
-/// Checks path existence while distinguishing absence from filesystem errors.
 fn exists(path: &Path) -> Result<bool, String> {
-    match fs::metadata(path) {
-        Ok(_) => Ok(true),
-        Err(e) if is_not_found(&e) => Ok(false),
-        Err(e) => Err(format!("Cannot inspect {}: {e}", path.display())),
-    }
+    kirby_assist_core::shared::filesystem::exists(path)
+        .map_err(|e| format!("Cannot inspect {}: {e}", path.display()))
 }
 /// Bounded-reads and validates persisted sequence syntax.
 fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
@@ -634,8 +672,6 @@ fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
     let owner = destination.file_stem().and_then(|s| s.to_str()).ok_or("Invalid fighter path")?;
     Catalog::parse_fighter_toml(&source, owner)?.validate(&FighterProfiles::default())
 }
-/// Startup/next-save recovery is inactive unless an interrupted replacement
-/// left our rollback marker. A valid published file always wins over the old one.
 /// Restores or cleans an interrupted replacement before normal use.
 pub(super) fn recover() {
     let profiles = FighterProfiles::default();
@@ -662,10 +698,19 @@ pub(super) fn recover_with(
 ) -> Result<(), String> {
     let rollback = recovery_path(path);
     if !exists(&rollback)? {
+        let verified = verified_path(temp);
+        if exists(&verified)? {
+            if exists(path)? {
+                validate(path)?;
+                fs::remove_file(&verified).map_err(|e| format!("Cannot clean verified save: {e}"))?;
+            } else {
+                validate(&verified)?;
+                fs::rename(&verified, path).map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
+            }
+        }
         if exists(temp)? {
             if !exists(path)? {
-                validate(temp)?;
-                fs::rename(temp, path).map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
+                return Err(format!("Unverified draft retained at {}; review before retrying", temp.display()));
             } else {
                 // An existing valid canonical file wins over an unfinished draft.
                 validate(path)?;
@@ -700,9 +745,7 @@ where
 {
     match rename(temp, path) {
         Ok(()) => return Ok(()),
-        Err(e)
-            if e.kind() == io::ErrorKind::AlreadyExists
-                || e.raw_os_error() == Some(RAW_OS_ERROR_ALREADY_EXISTS) => {}
+        Err(e) if kirby_assist_core::shared::filesystem::already_exists(&e) => {}
         Err(e) => {
             return Err(format!(
                 "Could not replace {}; original retained: {e}",

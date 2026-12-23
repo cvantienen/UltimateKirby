@@ -13,7 +13,7 @@ fn repeated_polls_and_route_loss_preserve_recent_distinct_outcomes() {
             input_tick: tick as i64, owner: Some(Owner::OutOfShield), target: Some(65536),
             phase: ActionPhase::Cancelled, clock: ClockDomain::DeliveryPoll,
             requested: 0xa00, observed: 0x18, rejection: Some(Rejection::OwnerChanged),
-            proposed: 0x900, blocked: 0, tech_reason: Default::default(), tech_cooldown: 0,
+            proposed: 0x900, blocked: 0, grab_blocked: 0, tech_reason: Default::default(), tech_cooldown: 0,
         };
         for _ in 0..3 {
             window.observe_trace(Trace {

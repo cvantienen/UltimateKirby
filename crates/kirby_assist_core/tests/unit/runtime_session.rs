@@ -1,6 +1,14 @@
 mod tests {
     use super::*;
     #[test]
+    fn expired_presence_alone_cannot_unlock_the_master_switch() {
+        assert!(master_locked(None, false));
+        assert!(master_locked(Some(true), false));
+        assert!(master_locked(Some(false), true));
+        assert!(!master_locked(Some(false), false));
+    }
+
+    #[test]
     fn fresh_local_fighter_starts_battle_scope_without_previous_activation() {
         assert!(!battle_scope_active(true, Some(true), false, false));
         assert!(battle_scope_active(true, Some(true), false, true));
