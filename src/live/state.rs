@@ -13,6 +13,29 @@ pub(super) struct State {
     pub(super) presentation: PresentationState,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MapperPublication {
+    pub(super) observation_sequence: u64,
+    pub(super) raw_tick: i64,
+    pub(super) object_id: u32,
+}
+
+impl MapperPublication {
+    pub(super) fn matches_route(self, state: &State, index: i32, ticket: SessionTicket) -> bool {
+        let route = &state.session_route;
+        route.session.accepts(ticket)
+            && route.mapping_index == Some(index)
+            && route.associated_object == Some(self.object_id)
+            && route.observed_object == Some(self.object_id)
+    }
+
+    pub(super) fn is_current(self, state: &State, index: i32, ticket: SessionTicket) -> bool {
+        self.matches_route(state, index, ticket)
+            && state.session_route.observation_sequence == self.observation_sequence
+            && state.delivery.raw_tick == self.raw_tick
+    }
+}
+
 pub(super) struct SessionRouteState {
     /// Match-session generation and lifecycle state.
     pub(super) session: MatchSession,
@@ -236,6 +259,20 @@ impl SurvivalState {
 }
 
 impl State {
+    /// Retain the receipt on contention and reserve the empty slot until the poll finishes.
+    pub(super) fn drain_delivery<'a, T>(
+        pending: &'a std::sync::Mutex<Option<T>>,
+        state: &std::sync::Mutex<Self>,
+        apply: impl FnOnce(&mut Self, T),
+    ) -> Option<std::sync::MutexGuard<'a, Option<T>>> {
+        let mut slot = pending.try_lock().ok()?;
+        if slot.is_some() {
+            let mut state = state.try_lock().ok()?;
+            apply(&mut state, slot.take()?);
+        }
+        Some(slot)
+    }
+
     pub(super) fn auto_mash_enabled(&self, startup_default: bool) -> bool {
         self.presentation.settings_menu.as_ref()
             .map_or(startup_default, |menu| menu.auto_mash(startup_default))
@@ -246,20 +283,20 @@ impl State {
         use kirby_assist_core::shared::native_input::{MAPPED_JUMP, MAPPED_JUMP_MINI};
         use kirby_assist_core::shared::observations::gameplay::GameplayContext;
         let held = submitted && mapped & (MAPPED_JUMP | MAPPED_JUMP_MINI) != 0;
-        let (Some(object), Some(kind), Some(c)) = (
+        let (Some(object_id), Some(fighter_kind), Some(context)) = (
             self.session_route.associated_object, self.session_route.fighter_kind, self.combat.manual_context,
         ) else {
             self.combat.manual_jump_fence = Default::default();
             return;
         };
-        self.combat.manual_jump_fence.sample(object, kind, held, GameplayContext {
+        self.combat.manual_jump_fence.sample(object_id, fighter_kind, held, GameplayContext {
             gameplay: true,
-            status: c.status,
-            situation: c.situation,
-            motion_kind: c.motion,
-            motion_frame: c.frame,
-            motion_rate: c.rate,
-            stopped: c.stopped,
+            status: context.status,
+            situation: context.situation,
+            motion_kind: context.motion,
+            motion_frame: context.frame,
+            motion_rate: context.rate,
+            stopped: context.stopped,
             ..Default::default()
         });
     }

@@ -78,38 +78,14 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     }
 }
 
-/// Retain the queued receipt on contention. The next mapper poll retries before
-/// advancing any input or policy state. The lock is held only by that callback.
-pub(super) fn drain_delivery<'a, T>(
-    pending: &'a std::sync::Mutex<Option<T>>,
-    state: &std::sync::Mutex<State>,
-    apply: impl FnOnce(&mut State, T),
-) -> Option<std::sync::MutexGuard<'a, Option<T>>> {
-    let mut slot = pending.try_lock().ok()?;
-    if slot.is_some() {
-        let mut state = state.try_lock().ok()?;
-        apply(&mut state, slot.take()?);
-    }
-    // Reserve the empty slot before any physical report is overlaid.
-    Some(slot)
-}
-
 /// Accept feedback only for the session and observation that submitted the report.
 pub(super) fn mapper_output_current(
     state: &State,
     index: i32,
     ticket: SessionTicket,
-    publication: Option<(u64, i64, u32)>,
+    publication: Option<MapperPublication>,
 ) -> bool {
-    publication.is_some_and(|(sequence, tick, object)| {
-        feature_activity_allowed()
-            && state.session_route.session.accepts(ticket)
-            && state.session_route.mapping_index == Some(index)
-            && state.session_route.observation_sequence == sequence
-            && state.delivery.raw_tick == tick
-            && state.session_route.associated_object == Some(object)
-            && state.session_route.observed_object == Some(object)
-    })
+    publication.is_some_and(|published| feature_activity_allowed() && published.is_current(state, index, ticket))
 }
 /// A missing sample can also mean that another controller is being mapped.
 /// # Safety

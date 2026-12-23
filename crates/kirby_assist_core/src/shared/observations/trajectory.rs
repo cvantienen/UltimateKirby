@@ -2,6 +2,21 @@
 use super::gameplay::{AirPhysics, GameplayContext, Opponent};
 use crate::fighters::native_states::situation::{AIR, GROUND};
 
+/// Restrict the time window to overlap along one axis, with finite inputs.
+#[inline]
+pub(super) fn clip_axis(
+    [enter, leave]: [f64; 2], [min, max]: [f64; 2], [low, high]: [f64; 2], speed: f64,
+) -> Option<[f64; 2]> {
+    if speed == 0. {
+        return (max >= low && min <= high).then_some([enter, leave]);
+    }
+    let low_crossing = (low - max) / speed;
+    let high_crossing = (high - min) / speed;
+    let enter = enter.max(low_crossing.min(high_crossing));
+    let leave = leave.min(low_crossing.max(high_crossing));
+    (enter <= leave).then_some([enter, leave])
+}
+
 #[derive(Clone, Copy)]
 pub struct Motion {
     pub position: [f32; 2],
@@ -17,11 +32,11 @@ impl Motion {
             air: if context.situation == AIR { context.air_physics } else { None },
         }
     }
-    pub(crate) fn target(e: &Opponent) -> Self {
+    pub(crate) fn target(enemy: &Opponent) -> Self {
         Self {
-            position: e.position,
-            velocity: e.velocity,
-            air: if e.situation == AIR { e.air_physics } else { None },
+            position: enemy.position,
+            velocity: enemy.velocity,
+            air: if enemy.situation == AIR { enemy.air_physics } else { None },
         }
     }
 
@@ -30,8 +45,8 @@ impl Motion {
         Self::timed(Self::player(context), context.situation)
     }
 
-    pub(crate) fn timed_target(e: &Opponent) -> Option<Self> {
-        Self::timed(Self::target(e), e.situation)
+    pub(crate) fn timed_target(enemy: &Opponent) -> Option<Self> {
+        Self::timed(Self::target(enemy), enemy.situation)
     }
 
     /// A timed action must have valid air kinetics on both sides. Roll
@@ -77,32 +92,19 @@ impl Motion {
     }
 
     pub(crate) fn entry(self, enemy: Self, bounds: [[f32; 2]; 2], start: f32, stop: f32) -> Option<f32> {
-        if !valid_window(bounds, start, stop) {
-            return None;
-        }
         if self.air.is_none() && enemy.air.is_none() {
-            // Grounded motion only needs the intersection of two linear time intervals.
-            let mut enter = f64::from(start);
-            let mut leave = f64::from(stop);
-            self.offset_to(enemy, start)?;
-            for (axis, [low, high]) in bounds.into_iter().enumerate() {
-                let p = f64::from(enemy.position[axis]) - f64::from(self.position[axis]);
-                let v = f64::from(enemy.velocity[axis]) - f64::from(self.velocity[axis]);
-                if v == 0. {
-                    if !(f64::from(low)..=f64::from(high)).contains(&p) {
-                        return None;
-                    }
-                } else {
-                    let a = (f64::from(low) - p) / v;
-                    let b = (f64::from(high) - p) / v;
-                    enter = enter.max(a.min(b));
-                    leave = leave.min(a.max(b));
-                    if enter > leave {
-                        return None;
-                    }
-                }
+            if !valid_window(bounds, start, stop) {
+                return None;
             }
-            return Some(enter as f32);
+            // Grounded motion only needs the intersection of two linear time intervals.
+            let mut window = [f64::from(start), f64::from(stop)];
+            self.offset_to(enemy, start)?;
+            for (axis, limits) in bounds.into_iter().enumerate() {
+                let position = f64::from(enemy.position[axis]) - f64::from(self.position[axis]);
+                let speed = f64::from(enemy.velocity[axis]) - f64::from(self.velocity[axis]);
+                window = clip_axis(window, [position; 2], limits.map(f64::from), speed)?;
+            }
+            return Some(window[0] as f32);
         }
         self.search(enemy, bounds, start, stop, |time| {
             self.offset_to(enemy, time)?
@@ -130,40 +132,35 @@ impl Motion {
         if let Some(contact) = eligible(start) {
             return Some(contact);
         }
-        let own_air = self.air;
-        let target_air = enemy.air;
-        let terminal_time = |v: f32, air: AirPhysics| {
-            ((f64::from(v) + f64::from(air.terminal_speed).max(-f64::from(v))) / f64::from(air.gravity))
-                .max(0.)
-        };
         let mut phases = [f64::from(start), f64::from(stop), 0., 0.];
         let mut phase_count = 2;
-        for (v, air) in [(self.velocity[1], own_air), (enemy.velocity[1], target_air)] {
-            if let Some(air) = air {
-                let time = terminal_time(v, air);
+        let mut vertical_curve = |motion: Self| {
+            let speed = f64::from(motion.velocity[1]);
+            let fall = motion.air.map(|air| {
+                let gravity = f64::from(air.gravity);
+                let terminal = f64::from(air.terminal_speed).max(-speed);
+                let time = ((speed + terminal) / gravity).max(0.);
                 if time > f64::from(start) && time < f64::from(stop) {
                     phases[phase_count] = time;
                     phase_count += 1;
                 }
-            }
-        }
-        phases[..phase_count].sort_unstable_by(f64::total_cmp);
-        let displacement = |v: f32, air: Option<AirPhysics>, time: f64| {
-            let v = f64::from(v);
-            match air {
-                Some(air) if time >= terminal_time(v as f32, air) => {
-                    let terminal = f64::from(air.terminal_speed).max(-v);
-                    let t = terminal_time(v as f32, air);
-                    [v * t - 0.5 * f64::from(air.gravity) * t * t + terminal * t, -terminal, 0.]
+                (gravity, terminal, time)
+            });
+            move |frame: f64| match fall {
+                Some((gravity, terminal, time)) if frame >= time => {
+                    [speed * time - 0.5 * gravity * time * time + terminal * time, -terminal, 0.]
                 }
-                Some(air) => [0., v, -0.5 * f64::from(air.gravity)],
-                None => [0., v, 0.],
+                Some((gravity, ..)) => [0., speed, -0.5 * gravity],
+                None => [0., speed, 0.],
             }
         };
+        let own_curve = vertical_curve(self);
+        let target_curve = vertical_curve(enemy);
+        phases[..phase_count].sort_unstable_by(f64::total_cmp);
         for phase in phases[..phase_count].windows(2) {
             let middle = (phase[0] + phase[1]) * 0.5;
-            let own = displacement(self.velocity[1], own_air, middle);
-            let target = displacement(enemy.velocity[1], target_air, middle);
+            let own = own_curve(middle);
+            let target = target_curve(middle);
             let curves = [
                 [
                     f64::from(enemy.position[0]) - f64::from(self.position[0]),

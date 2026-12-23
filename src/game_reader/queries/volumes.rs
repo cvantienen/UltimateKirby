@@ -80,10 +80,14 @@ pub(crate) unsafe fn bucket_inactive(object: *mut native::Object) -> bool {
     }) == Some(true)
 }
 
+fn record_query(id: u32, update: u64, query: Query, args: [u64; 5], value: u64) {
+    observe_query(Key { id, query, args }, value, update);
+}
+
 pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) {
     use Defense::*;
-    let record = |query, args, value| observe_query(Key { id, query, args }, value, update);
-    for (module, groups, parts, active) in [
+    let record = |query, args, value| record_query(id, update, query, args, value);
+    for (module, groups, parts_query, active_query) in [
         (
             Shield,
             super::shield_group_count(object),
@@ -133,14 +137,14 @@ pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) 
         };
         record(Query::DefenseTeam, [module as u64, 0, 0, 0, 0], team as u64);
         for group in 0..groups as i32 {
-            let count = module.parts(object, group);
-            if count > 64 {
+            let part_count = module.parts(object, group);
+            if part_count > 64 {
                 unavailable_observation();
                 continue;
             }
-            record(parts, [group as u64, 0, 0, 0, 0], count);
-            let mut any = false;
-            for part in 0..count as i32 {
+            record(parts_query, [group as u64, 0, 0, 0, 0], part_count);
+            let mut has_active_part = false;
+            for part in 0..part_count as i32 {
                 // Native selector order is part, group. Wire order is group, part.
                 let enabled = module.active(object, group, part);
                 #[cfg(not(test))]
@@ -157,7 +161,7 @@ pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) 
                         return;
                     }
                     let still_active = module.active(object, group, part);
-                    if !any && still_active {
+                    if !has_active_part && still_active {
                         record_layout(id, update, module as u64, evidence);
                     }
                     volume(id, update, module as u8, group, part, still_active, shape);
@@ -165,10 +169,10 @@ pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) 
                         continue;
                     }
                 }
-                record(active, [group as u64, part as u64, 0, 0, 0], u64::from(enabled));
-                any |= enabled;
+                record(active_query, [group as u64, part as u64, 0, 0, 0], u64::from(enabled));
+                has_active_part |= enabled;
             }
-            if !any {
+            if !has_active_part {
                 continue;
             }
             let args = [module as u64, group as u64, 0, 0, 0];
@@ -224,8 +228,8 @@ pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) 
                     Query::DefenseSpeedMultiplier,
                     Query::DefenseLifeMultiplier,
                 ];
-                let count = if matches!(module, Shield) { 3 } else { 6 };
-                for (key, value) in keys.into_iter().zip(values).take(count) {
+                let value_count = if matches!(module, Shield) { 3 } else { 6 };
+                for (key, value) in keys.into_iter().zip(values).take(value_count) {
                     if let Some(value) = value {
                         record(key, args, u64::from(value.to_bits()));
                     } else {
@@ -265,17 +269,7 @@ pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) 
 unsafe fn guard_joint(object: *mut native::Object, id: u32, update: u64) {
     const THROW: u64 = 0x54f934137;
     const COMMON: u64 = 0x6e5ec7051;
-    let record = |query, value| {
-        observe_query(
-            Key {
-                id,
-                query,
-                args: [0; 5],
-            },
-            value,
-            update,
-        )
-    };
+    let record = |query, value| record_query(id, update, query, [0; 5], value);
     for (query, table, key) in [
         (Query::ShieldBaseRadius, 0xd8b96a1e1, 0),
         (Query::ShieldBaseScale, 0xcd611bcfe, 0),
@@ -312,15 +306,7 @@ fn record_layout(id: u32, update: u64, module: u64, evidence: crate::game_reader
         evidence.related,
         evidence.check,
     ];
-    observe_query(
-        Key {
-            id,
-            query: Query::CollisionLayout,
-            args,
-        },
-        evidence.fields,
-        update,
-    );
+    record_query(id, update, Query::CollisionLayout, args, evidence.fields);
 }
 
 #[cfg(not(test))]
@@ -342,15 +328,7 @@ fn volume(
         super::geometry::record_local_volume(id, update, module, group, part, &data);
         if module == 3 {
             let args = [part as u64, 0, 0, 0, 0];
-            observe_query(
-                Key {
-                    id,
-                    query: Query::SearchRadius,
-                    args,
-                },
-                u64::from(data.local[6].to_bits()),
-                update,
-            );
+            record_query(id, update, Query::SearchRadius, args, u64::from(data.local[6].to_bits()));
         }
         data.world
     });
@@ -358,14 +336,12 @@ fn volume(
         Ok(data) => super::geometry::record_volume(id, update, module, group, part, data),
         Err(error) => {
             let args = [u64::from(module), group as u64, part as u64, 0, 0];
-            observe_query(
-                Key {
-                    id,
-                    query: Query::CollisionVolumeError,
-                    args,
-                },
-                super::collisions::error_code(error),
+            record_query(
+                id,
                 update,
+                Query::CollisionVolumeError,
+                args,
+                super::collisions::error_code(error),
             );
             // The failure query was available. Charge the missing volume to geometry.
             super::OBSERVATIONS.with(|observations| {
@@ -378,46 +354,34 @@ fn volume(
 }
 
 pub(super) unsafe fn environment(object: *mut native::Object, id: u32, update: u64) {
-    let record = |query, value| {
-        observe_query(
-            Key {
-                id,
-                query,
-                args: [0; 5],
-            },
-            value,
-            update,
-        )
-    };
+    let record = |query, value| record_query(id, update, query, [0; 5], value);
     // COLLISION_KIND_MASK_* bits 0..6. Include the native status latch
     // even on a frame where the corresponding volume has just disappeared.
     for mask in [1, 2, 4, 8, 16, 32, 64] {
         super::attack_infliction_now(object, mask);
         let args = [mask as u64, 0, 0, 0, 0];
-        observe_query(
-            Key {
-                id,
-                query: Query::ContactLatched,
-                args,
-            },
-            u64::from(native::contact_latched(object, mask)),
+        record_query(
+            id,
             update,
+            Query::ContactLatched,
+            args,
+            u64::from(native::contact_latched(object, mask)),
         );
     }
-    let searches = super::search_active_part_count(object);
+    let active_search_count = super::search_active_part_count(object);
     record(Query::SearchInflict, u64::from(native::search_inflict(object)));
-    if searches != 0 && searches != u64::MAX {
+    if active_search_count != 0 && active_search_count != u64::MAX {
         record(
             Query::SearchInvalidAttackMask,
             native::search_invalid_attack_mask(object),
         );
         record(Query::SearchSituation, native::search_situation(object));
         #[cfg(not(test))]
-        let limit = crate::game_reader::native_volumes::capacity(object as usize, 3).unwrap_or(0) as i32;
+        let slot_count = crate::game_reader::native_volumes::capacity(object as usize, 3).unwrap_or(0) as i32;
         #[cfg(test)]
-        let limit = 3i32;
+        let slot_count = 3i32;
         #[cfg(not(test))]
-        if limit == 0 {
+        if slot_count == 0 {
             record_layout(
                 id,
                 update,
@@ -428,8 +392,8 @@ pub(super) unsafe fn environment(object: *mut native::Object, id: u32, update: u
                 },
             );
         }
-        let mut observed = 0;
-        for part in 0..limit {
+        let mut observed_active_count = 0;
+        for part in 0..slot_count {
             let active = native::search_active(object, part);
             let args = [part as u64, 0, 0, 0, 0];
             #[cfg(not(test))]
@@ -446,7 +410,7 @@ pub(super) unsafe fn environment(object: *mut native::Object, id: u32, update: u
                     return;
                 }
                 let stable = native::search_active(object, part);
-                if stable && observed == 0 {
+                if stable && observed_active_count == 0 {
                     record_layout(id, update, 3, evidence);
                 }
                 volume(id, update, 3, 0, part, stable, shape);
@@ -454,26 +418,18 @@ pub(super) unsafe fn environment(object: *mut native::Object, id: u32, update: u
                     continue;
                 }
             }
-            observe_query(
-                Key {
-                    id,
-                    query: Query::SearchActive,
-                    args,
-                },
-                u64::from(active),
-                update,
-            );
-            observed += u64::from(active);
+            record_query(id, update, Query::SearchActive, args, u64::from(active));
+            observed_active_count += u64::from(active);
         }
-        if observed != searches {
+        if observed_active_count != active_search_count {
             unavailable_observation();
         }
     }
     let velocity = native::sum_speed_vector(object, native::ALL_KINETIC_ENERGY_RESERVES);
     record(Query::VelocityZ, u64::from(velocity.z.to_bits()));
-    let shape = native::ground_shape_kind(object) as i32;
-    record(Query::GroundShapeKind, shape as u64);
-    if !(0..=4).contains(&shape) {
+    let ground_shape = native::ground_shape_kind(object) as i32;
+    record(Query::GroundShapeKind, ground_shape as u64);
+    if !(0..=4).contains(&ground_shape) {
         return;
     }
     record(
@@ -485,7 +441,7 @@ pub(super) unsafe fn environment(object: *mut native::Object, id: u32, update: u
         u64::from(native::ground_offset_y(object).to_bits()),
     );
     // GRCORRECT_SHAPE_CIRCLE and CIRCLE_FOLLOW_NODE.
-    if matches!(shape, 3 | 4) {
+    if matches!(ground_shape, 3 | 4) {
         let radius = native::ground_circle_radius(object);
         if radius >= 0. {
             record(Query::GroundCircleRadius, u64::from(radius.to_bits()));
@@ -507,22 +463,20 @@ pub(super) unsafe fn environment(object: *mut native::Object, id: u32, update: u
             unavailable_observation();
             continue;
         }
-        let v = ptr.read();
-        let components = [v.x, v.y, v.z, v.w];
-        if !components.iter().all(|v| v.is_finite()) {
+        let rhombus = ptr.read();
+        let components = [rhombus.x, rhombus.y, rhombus.z, rhombus.w];
+        if !components.iter().all(|component| component.is_finite()) {
             unavailable_observation();
             continue;
         }
         for (index, component) in components.into_iter().enumerate() {
             let args = [u64::from(alternate), index as u64, 0, 0, 0];
-            observe_query(
-                Key {
-                    id,
-                    query: Query::GroundRhombusComponent,
-                    args,
-                },
-                u64::from(component.to_bits()),
+            record_query(
+                id,
                 update,
+                Query::GroundRhombusComponent,
+                args,
+                u64::from(component.to_bits()),
             );
         }
     }

@@ -42,17 +42,6 @@ impl MenuSelection {
         self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
     }
 
-    pub fn page_title(&self) -> String {
-        if self.tuning_page {
-            "Fighter settings".to_owned()
-        } else {
-            Self::TRAINING_CATEGORIES
-                .get(self.training_category as usize)
-                .unwrap_or(&"Kirby Assist")
-                .to_string()
-        }
-    }
-
     pub fn current_page(&self) -> u8 {
         if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
             self.training_category

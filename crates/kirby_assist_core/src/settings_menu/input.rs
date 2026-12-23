@@ -493,7 +493,7 @@ impl MenuSelection {
                 || self.recipe_editing
                 || self.mode_editor_origin.is_some()
                 || self.managing()
-                || self.editor.as_ref().is_some_and(|e| e.command_active()));
+                || self.editor_command_active());
         if cancel {
             self.cancel_training_tools(presets);
         }

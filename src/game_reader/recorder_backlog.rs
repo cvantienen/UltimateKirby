@@ -6,7 +6,8 @@ use super::{MatchQuality, RecordingError};
 use super::super::recording::HEADER_LEN;
 use std::collections::VecDeque;
 
-const HASHES: usize = 65536;
+const HASH_SLOTS: usize = 1 << 16;
+const PACKED_VERSION: [u8; 2] = 10u16.to_le_bytes();
 const MAX_PARTS: usize = 256;
 
 struct Part {
@@ -24,12 +25,12 @@ pub(super) struct Backlog {
 
 impl Backlog {
     pub(super) fn new(bytes: usize) -> Result<Self, RecordingError> {
-        let limit = bytes.checked_sub(HASHES * 4).ok_or(RecordingError::InvalidLimit)?;
+        let limit = bytes.checked_sub(HASH_SLOTS * std::mem::size_of::<u32>()).ok_or(RecordingError::InvalidLimit)?;
         let mut data = Vec::new();
         data.try_reserve_exact(limit).map_err(RecordingError::Allocation)?;
         let mut positions = Vec::new();
-        positions.try_reserve_exact(HASHES).map_err(RecordingError::Allocation)?;
-        positions.resize(HASHES, 0);
+        positions.try_reserve_exact(HASH_SLOTS).map_err(RecordingError::Allocation)?;
+        positions.resize(HASH_SLOTS, 0);
         Ok(Self { data, limit, start: 0, parts: VecDeque::with_capacity(MAX_PARTS), positions })
     }
 
@@ -43,14 +44,16 @@ impl Backlog {
         let offset = self.data.len();
         let end = self.limit.min(offset + input.len());
         if end - offset < HEADER_LEN { return false; }
-        self.data.extend_from_slice(&input[..HEADER_LEN]);
-        let body = &input[HEADER_LEN..];
+        let (header, body) = input.split_at(HEADER_LEN);
+        self.data.extend_from_slice(header);
         if !body.is_empty() && pack(body, &mut self.data, end, &mut self.positions) {
-            self.data[offset + 8..offset + 10].copy_from_slice(&10u16.to_le_bytes());
-        } else {
+            self.data[offset + 8..offset + 10].copy_from_slice(&PACKED_VERSION);
+        } else if end - offset < input.len() {
             self.data.truncate(offset);
-            if end - offset < input.len() { return false; }
-            self.data.extend_from_slice(input);
+            return false;
+        } else {
+            self.data.truncate(offset + HEADER_LEN);
+            self.data.extend_from_slice(body);
         }
         self.parts.push_back(Part { quality, size: self.data.len() - offset });
         true
@@ -59,8 +62,7 @@ impl Backlog {
     pub(super) fn pop(&mut self, output: &mut Vec<u8>) -> Option<MatchQuality> {
         let part = self.parts.pop_front()?;
         output.clear();
-        let bytes = &self.data[self.start..self.start + part.size];
-        output.extend_from_slice(bytes);
+        output.extend_from_slice(&self.data[self.start..self.start + part.size]);
         self.start += part.size;
         if self.parts.is_empty() {
             self.start = 0;
@@ -75,32 +77,32 @@ impl Backlog {
 fn pack(src: &[u8], dst: &mut Vec<u8>, end: usize, table: &mut [u32]) -> bool {
     table.fill(u32::MAX);
     let mut i = 0;
-    let mut literal = 0;
-    while i + 4 <= src.len() {
+    let mut literal_start = 0;
+    // Four-byte matches are legal but the encoder only emits runs of at least five.
+    while i + 5 <= src.len() {
         let word = u32::from_le_bytes(src[i..i+4].try_into().unwrap());
         let hash = (word.wrapping_mul(0x9e3779b1) >> 16) as usize;
         let prev = std::mem::replace(&mut table[hash], i as u32) as usize;
-        if prev >= i || i - prev > u16::MAX as usize || src[prev..prev+4] != src[i..i+4] {
+        if prev >= i || i - prev > u16::MAX as usize || src[prev..prev+5] != src[i..i+5] {
             i += 1;
             continue;
         }
-        let mut len = 4;
+        let mut len = 5;
         let bound = (src.len() - i).min(131);
         while len + 8 <= bound && src[prev+len..prev+len+8] == src[i+len..i+len+8] {
             len += 8;
         }
         while len < bound && src[prev+len] == src[i+len] { len += 1; }
-        if len < 5 { i += 1; continue; }
-        if !literals(&src[literal..i], dst, end) || dst.len() + 3 >= end { return false; }
+        if !write_literals(&src[literal_start..i], dst, end) || dst.len() + 3 >= end { return false; }
         dst.push(128 | (len - 4) as u8);
         dst.extend_from_slice(&((i - prev) as u16).to_le_bytes());
         i += len;
-        literal = i;
+        literal_start = i;
     }
-    literals(&src[literal..], dst, end)
+    write_literals(&src[literal_start..], dst, end)
 }
 
-fn literals(bytes: &[u8], dst: &mut Vec<u8>, end: usize) -> bool {
+fn write_literals(bytes: &[u8], dst: &mut Vec<u8>, end: usize) -> bool {
     for chunk in bytes.chunks(128) {
         if dst.len() + 1 + chunk.len() >= end { return false; }
         dst.push((chunk.len() - 1) as u8);
@@ -111,9 +113,9 @@ fn literals(bytes: &[u8], dst: &mut Vec<u8>, end: usize) -> bool {
 
 #[cfg(test)]
 pub(super) fn expand(bytes: &[u8]) -> Vec<u8> {
-    if bytes[8..10] != 10u16.to_le_bytes() { return bytes.to_vec(); }
+    if bytes[8..10] != PACKED_VERSION { return bytes.to_vec(); }
     let mut raw = bytes[..HEADER_LEN].to_vec();
-    raw[8..10].copy_from_slice(&9u16.to_le_bytes());
+    raw[8..10].copy_from_slice(&super::super::recording::VERSION.to_le_bytes());
     unpack(&bytes[HEADER_LEN..], &mut raw);
     raw
 }

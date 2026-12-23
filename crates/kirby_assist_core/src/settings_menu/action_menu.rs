@@ -11,10 +11,14 @@ impl MenuSelection {
         editor.has(key).then_some((editor, key))
     }
 
+    pub(super) fn editor_command_active(&self) -> bool {
+        self.editor.as_deref().is_some_and(editor::RecipeEditor::command_active)
+    }
+
     // Keep the displayed commands and the controller cursor in the same order.
     pub fn menu_actions(&self) -> Vec<&'static str> {
         let mut actions = Vec::new();
-        if self.recipe_editing && !self.managing() && !self.editor.as_ref().is_some_and(|e| e.command_active()) {
+        if self.recipe_editing && !self.managing() && !self.editor_command_active() {
             let Some((editor, key)) = self.editable_steps() else {
                 return vec!["Confirm focused item", "Save sequence", "New sequence", "Back"];
             };
@@ -65,7 +69,7 @@ impl MenuSelection {
         if self.mode_rule_list {
             return vec!["Confirm focused item", "Back"];
         }
-        if self.recipe_editing && self.editor.as_ref().is_some_and(|e| e.command_active()) {
+        if self.recipe_editing && self.editor_command_active() {
             if let Some(command) = self.editable_steps().and_then(|(e, key)| e.favorite_command(key)) {
                 return vec!["Confirm focused item", command, "Back"];
             }
@@ -73,23 +77,26 @@ impl MenuSelection {
                 vec!["Back", "Confirm focused item"]
             } else { vec!["Confirm focused item", "Back"] };
         }
-        if self.battle_logs_page() {
+        let battle_logs = self.battle_logs_page();
+        let appearance = self.appearance_page();
+        let fighter_page = !appearance && !battle_logs;
+        let can_edit_fighter = fighter_page && self.editing_allowed();
+        let has_slot = self.row.slot().is_some();
+        if battle_logs {
             actions.extend(Self::BATTLE_LOG_SECTIONS);
         }
         if self.tuning_page {
             actions.push("Save fighter settings");
             if self.tuning_row < crate::config::fighter::COUNT { actions.push("Restore selected setting"); }
-        } else if self.editing_allowed() && !self.appearance_page() && !self.battle_logs_page() {
-            if self.row.slot().is_some() {
+        } else if can_edit_fighter {
+            if has_slot {
                 actions.push("Edit sequence");
                 if !self.assist_rule_page() { actions.push("New sequence"); }
                 if self.preview_allowed() {
                     actions.push("Test / stop sequence");
                 }
             }
-            if matches!(self.row, MenuRow::AutoReact | MenuRow::GrabDodge | MenuRow::OutOfShield)
-                || self.row.slot().is_some()
-            {
+            if has_slot || matches!(self.row, MenuRow::AutoReact | MenuRow::GrabDodge | MenuRow::OutOfShield) {
                 actions.push("Open rule list");
             }
         }
@@ -101,18 +108,18 @@ impl MenuSelection {
             if self.selected_tuning_section().is_some() { actions.push("Restore section"); }
             actions.push("Restore saved settings");
         }
-        if self.appearance_page() {
+        if appearance {
             actions.extend(["Restore defaults", "Save appearance"]);
             if self.previous_appearance.is_some() { actions.push("Undo appearance"); }
         }
-        if self.row.slot().is_some() && !self.appearance_page() && !self.battle_logs_page() && !self.tuning_page {
+        if has_slot && fighter_page && !self.tuning_page {
             actions.extend(["Assignments", "Sequence details"]);
             if self.editing_allowed() && !self.assist_rule_page() {
                 actions.extend(["Duplicate sequence", "Set as default"]);
             }
         }
         if self.browsing_without_fighter && !self.roster.is_empty() { actions.push("Change fighter"); }
-        if self.has_edits() && self.editing_allowed() && !self.appearance_page() && !self.battle_logs_page() {
+        if can_edit_fighter && self.has_edits() {
             actions.push("Save all fighter edits");
         }
         actions.push("Dismiss");
@@ -164,7 +171,7 @@ impl MenuSelection {
             "Alphabet / term picker" => "Use alphabet",
             "Back" if self.managing() => "Back without changes",
             "Back" if self.mode_rule_list => "Back",
-            "Back" if self.editor.as_ref().is_some_and(|e| e.command_active()) => "Back to sequence",
+            "Back" if self.editor_command_active() => "Back to sequence",
             "Back" if self.assist_rule_page() => "Back to rules",
             "Back" => "Back to options",
             other => other,
@@ -276,7 +283,7 @@ impl MenuSelection {
         if self.managing() {
             return Some(self.manage_page_input(presets, sample));
         }
-        if self.recipe_editing && self.editor.as_ref().is_some_and(|editor| editor.command_active()) {
+        if self.recipe_editing && self.editor_command_active() {
             return self.editor_command_input(presets, sample);
         }
         None
@@ -318,7 +325,7 @@ impl MenuSelection {
         }
         if matches!(action, "Steps" | "Sequence settings")
             && self.recipe_editing && !self.managing()
-            && !self.editor.as_ref().is_some_and(|editor| editor.command_active())
+            && !self.editor_command_active()
         {
             if let (Some(slot), Some(editor)) = (self.row.slot(), self.editor.as_mut()) {
                 let key = (slot as usize, self.choices[slot as usize]);
@@ -349,7 +356,7 @@ impl MenuSelection {
             "Confirm focused item" => {
                 self.editor_command_input(presets, &command);
             }
-            "Back" if self.editor.as_ref().is_some_and(|editor| editor.command_active()) => {
+            "Back" if self.editor_command_active() => {
                 self.editor_command_input(presets, &command);
             }
             "Back" if self.managing() => {

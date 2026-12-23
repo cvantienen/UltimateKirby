@@ -1,14 +1,11 @@
 //! Native acceptance, single-dodge delivery and manual throw handoff regressions.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::manual_controls::ManualOverlay;
 use kirby_assist_core::manual_controls::TurboOutput;
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::policies::out_of_shield::Context as GrabContext;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::policies::spot_dodge::Context;
 use kirby_assist_core::policies::spot_dodge::SpotDodge;
 use kirby_assist_core::policies::spot_dodge::Target;
@@ -521,14 +518,7 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
 
 #[test]
 fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual() {
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: recipe(),
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(recipe());
     for status in kirby_assist_core::fighters::native_states::CATCH
         ..=kirby_assist_core::fighters::native_states::THROW
     {

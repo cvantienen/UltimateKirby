@@ -74,7 +74,9 @@ impl Menu {
         self.selection_state = 0;
     }
 }
-use callback_state::State;
+use callback_state::{MapperPublication, State};
+
+const PUBLICATION: MapperPublication = MapperPublication { observation_sequence: 90, raw_tick: 12, object_id: 7 };
 static STATE: Mutex<State> = Mutex::new(State::new());
 mod attack_sources {
     pub fn clear() {
@@ -300,7 +302,7 @@ fn post_map_fence_rejects_cancelled_replaced_or_newer_packets() {
     let mut state = STATE.lock().unwrap();
     state.session_route.observed_object = Some(7);
     state.delivery.raw_tick = 12;
-    let packet = Some((90, 12, 7));
+    let packet = Some(PUBLICATION);
     assert!(runtime::mapper_output_current(&state, 0, ticket, packet));
     assert!(!runtime::mapper_output_current(&state, 0, ticket, None));
     assert!(!runtime::mapper_output_current(&state, 1, ticket, packet));
@@ -392,8 +394,9 @@ fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
         .unwrap();
     let passthrough = compose.find("return;").unwrap();
     let compact: String = compose.chars().filter(|c| !c.is_whitespace()).collect();
-    assert!(compact.contains("prep.publication=Some((state.session_route.observation_sequence,state.delivery.raw_tick,object,));"));
-    let publication = compose.find("prep.publication = Some((").unwrap();
+    assert!(compact.contains("observation_sequence:state.session_route.observation_sequence,"));
+    assert!(compact.contains("raw_tick:state.delivery.raw_tick,object_id:object,"));
+    let publication = compose.find("prep.publication = Some(MapperPublication").unwrap();
     let sample = compose.find("sample_tools(").unwrap();
     let commit = compose.find("commit_overlay(").unwrap();
     assert!(route < passthrough && passthrough < publication);
@@ -830,27 +833,27 @@ fn guard_clear_preserves_other_survival_state() {
 fn contended_delivery_is_applied_once_after_the_lock_is_released() {
     let _guard = SERIAL.lock().unwrap();
     let ticket = seed();
-    let pending = Mutex::new(Some((90, 12, 7)));
+    let pending = Mutex::new(Some(PUBLICATION));
     let mut guard = STATE.lock().unwrap();
     guard.session_route.observed_object = Some(7);
     guard.delivery.raw_tick = 12;
     for _ in 0..4096 {
-        assert!(runtime::drain_delivery(&pending, &STATE, |_, _| panic!("busy")).is_none());
+        assert!(State::drain_delivery(&pending, &STATE, |_, _| panic!("busy")).is_none());
     }
-    assert_eq!(*pending.lock().unwrap(), Some((90, 12, 7)));
+    assert_eq!(*pending.lock().unwrap(), Some(PUBLICATION));
     drop(guard);
     let mut applied = 0;
-    let mut slot = runtime::drain_delivery(&pending, &STATE, |state, packet| {
+    let mut slot = State::drain_delivery(&pending, &STATE, |state, packet| {
         assert!(runtime::mapper_output_current(state, 0, ticket, Some(packet)));
         applied += 1;
     }).unwrap();
     assert!(slot.is_none());
-    assert!(runtime::drain_delivery(&pending, &STATE, |_, _| panic!("busy slot")).is_none());
-    *slot = Some((90, 12, 7));
+    assert!(State::drain_delivery(&pending, &STATE, |_, _| panic!("busy slot")).is_none());
+    *slot = Some(PUBLICATION);
     drop(slot);
     STATE.lock().unwrap().delivery.raw_tick += 1;
     for _ in 0..4096 {
-        let slot = runtime::drain_delivery(&pending, &STATE, |state, packet| {
+        let slot = State::drain_delivery(&pending, &STATE, |state, packet| {
             if runtime::mapper_output_current(state, 0, ticket, Some(packet)) {
                 applied += 1;
             }

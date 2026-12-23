@@ -1,14 +1,12 @@
 //! Host-only startup validation for the exact bytes about to be uploaded.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::sequence_config::{Catalog, MAX_FILE_BYTES};
+use kirby_assist_core::config::document::read_bounded_bytes;
+use kirby_assist_core::sequence_config::Catalog;
 use std::io::{self, Read};
 
 fn read_source(reader: impl Read) -> Result<String, String> {
-    let mut bytes = Vec::new();
-    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err("Configuration exceeds the startup size limit".into());
-    }
+    let bytes = read_bounded_bytes(reader).map_err(|error| error.to_string())?
+        .ok_or("Configuration exceeds the startup size limit")?;
     String::from_utf8(bytes).map_err(|error| format!("invalid UTF-8: {error}"))
 }
 
@@ -81,17 +79,15 @@ fn main() {
     }
     let editor = args.first().is_some_and(|arg| arg == "--editor");
     let args = &args[usize::from(editor)..];
-    let owner = if args.first().is_some_and(|arg| arg == "--toml") {
-        if args.len() != 3 || args[1] != "--owner" || args[2].is_empty() {
+    let owner = match args {
+        [] => None,
+        [format, flag, owner] if format == "--toml" && flag == "--owner" && !owner.is_empty() => {
+            Some(owner.as_str())
+        }
+        _ => {
             eprintln!("usage: --toml --owner config|FIGHTER (document on stdin)");
             std::process::exit(1);
         }
-        Some(args[2].as_str())
-    } else if args.is_empty() {
-        None
-    } else {
-        eprintln!("usage: --toml --owner config|FIGHTER (document on stdin)");
-        std::process::exit(1);
     };
     match validate(owner, editor) {
         Ok((count, settings)) => {

@@ -33,34 +33,33 @@ mod assist_handoff {
         pub const fn new() -> Self {
             Self { owner: None, held: false, pending: false, clock: NativeAttempt::new() }
         }
-        /// Checks whether a pending operation is stored.
         pub fn pending(&self) -> bool {
             self.pending
         }
-        pub fn sample(&mut self, object: u32, kind: i32, held: bool, c: GameplayContext) -> bool {
-            if self.owner != Some((object, kind)) {
-                *self = Self::new();
-                self.owner = Some((object, kind));
-            }
-            if !c.gameplay {
+        pub fn sample(&mut self, object_id: u32, fighter_kind: i32, held: bool, context: GameplayContext) -> bool {
+            if !context.gameplay {
                 *self = Self::new();
                 return false;
+            }
+            let owner = Some((object_id, fighter_kind));
+            if self.owner != owner {
+                *self = Self { owner, ..Self::new() };
             }
             if held && !self.held {
                 self.pending = true;
                 self.clock = NativeAttempt::new();
             }
             self.held = held;
-            if self.pending {
-                if c.status == status::JUMP_SQUAT || c.situation == situation::AIR {
+            if !self.pending {
+                return held;
+            }
+            if context.status == status::JUMP_SQUAT || context.situation == situation::AIR {
+                self.pending = false;
+            } else {
+                // Pauses and duplicate polls cannot spend the jump fence.
+                self.clock.advance_pause(context, None, u16::MAX);
+                if self.clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
                     self.pending = false;
-                } else {
-                    // A lag pause/duplicate mapper poll cannot spend this fence.
-                    // Invalid/skipped animation samples cannot prove jump expiry.
-                    self.clock.advance_pause(c, None, u16::MAX);
-                    if self.clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
-                        self.pending = false;
-                    }
                 }
             }
             held || self.pending
@@ -128,14 +127,6 @@ pub struct ManualContext {
     pub facing: f32,
 }
 
-
-/// Movement helpers must not steer a jump, shield roll, grab or attack.
-pub fn movement_only(buttons: u32, right: [f32; 2]) -> bool {
-    use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
-    buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | RIGHT_STICK_DIRECTIONS)
-        == 0
-        && right == [0.; 2]
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct TurboSettings {

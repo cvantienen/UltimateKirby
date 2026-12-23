@@ -1,4 +1,5 @@
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+mod support;
+
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
@@ -16,9 +17,7 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
 use kirby_assist_core::policies::out_of_shield::Context;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -377,14 +376,7 @@ fn roll_up_b_wins_before_new_shield_fallback_and_only_delivery_locks_the_fallbac
         "[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     let mut ts = targets(-10.);
     ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
     let mut e = Engine::default();
@@ -506,14 +498,7 @@ fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
         "[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     let mut o = OutOfShield::new();
     let mut owner = ActionOwnership::new();
     let mut engine = Engine::default();

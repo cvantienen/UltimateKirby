@@ -44,9 +44,9 @@ impl Runtime {
     /// another owner blocks its response; never defer it into a later opening.
     pub fn admit_hit(&mut self, allowed: bool, status: i32, shield: Context) -> bool {
         use crate::fighters::native_states::GUARD_DAMAGE;
-        if self.actor != Some((shield.object, shield.kind)) {
-            *self = Self::new();
-            self.actor = Some((shield.object, shield.kind));
+        let actor = Some((shield.object, shield.kind));
+        if self.actor != actor {
+            *self = Self { actor, ..Self::new() };
         }
         let damage = status == GUARD_DAMAGE;
         if !shield.grounded || !shielding(status) {
@@ -64,13 +64,21 @@ impl Runtime {
 
     /// A shield hit is an event. A live, actionable guard is also an opportunity
     /// to grab an opponent walking into reach, even if they never attacked.
-    pub fn admit_response(&mut self, allowed: bool, status: i32, shield: Context,
-        gameplay: &mut GameplayContext) -> bool {
+    pub fn admit_response(
+        &mut self,
+        allowed: bool,
+        status: i32,
+        shield: Context,
+        gameplay: &mut GameplayContext,
+    ) -> bool {
         let existing = self.admit_hit(allowed, status, shield);
         gameplay.shield_hit = existing && !self.policy.configured_committed() && self.policy.target().is_none();
-        gameplay.shield_proximity = allowed && gameplay.gameplay && shield.grounded && shield.shield_ready
-            && ground_grab_state(shield.status) && shielding(status) && !shield.stopped && !gameplay.stopped
-            && !shield.threatened && !gameplay.shield_threat
+        gameplay.shield_proximity = allowed
+            && gameplay.gameplay
+            && simple::shield_ready(shield, *gameplay)
+            && shielding(status)
+            && !shield.threatened
+            && !gameplay.shield_threat
             && gameplay.situation == crate::fighters::native_states::situation::GROUND
             && gameplay.shield_stun_frames.is_none_or(|frames| frames == 0);
         existing || gameplay.shield_proximity
@@ -235,8 +243,14 @@ fn can_be_vulnerable(enemy: Opponent) -> bool {
 }
 
 /// A configured reaction window may be taller than the grab itself.
-fn grab_contact_height(shield: Context, context: GameplayContext, enemy: Opponent, dy: f32) -> bool {
-    crate::fighters::kirby::standing_grab_reaches(shield.kind, enemy.situation, context.grab_scale, dy)
+fn grab_reaches_offset(shield: Context, context: GameplayContext, enemy: Opponent, offset: [f32; 2]) -> bool {
+    offset[0] * shield.facing > 0.
+        && crate::fighters::kirby::standing_grab_reaches(
+            shield.kind,
+            enemy.situation,
+            context.grab_scale,
+            offset[1],
+        )
 }
 
 fn facing_grab_target(shield: Context, enemy: Opponent, shielded: bool) -> bool {
@@ -425,7 +439,7 @@ impl OutOfShield {
     pub fn walking(&self) -> bool {
         self.response.walking()
     }
-    /// Samples the simple.
+    /// Sample a standing grab using the fighter's catalog startup.
     pub fn sample_standing_grab(
         &mut self,
         allowed: bool,
@@ -525,12 +539,17 @@ impl OutOfShield {
         self.simple.delivery_tick(tick);
         self.response.delivery_tick(tick);
     }
-    pub fn automatic_grab_pending(&self) -> bool {
-        !self.configured_settling && (self.simple.active() && !self.configured_response
-            || self.configured_response && !self.configured_backup
-                && self.configured_grab_wait && !self.grab_delivery_pending())
+    fn waiting_for_configured_grab(&self) -> bool {
+        self.configured_response
+            && !self.configured_backup
+            && self.configured_grab_wait
+            && !self.grab_delivery_pending()
     }
 
+    pub fn automatic_grab_pending(&self) -> bool {
+        !self.configured_settling
+            && ((self.simple.active() && !self.configured_response) || self.waiting_for_configured_grab())
+    }
 }
 
 #[cfg(test)]
@@ -556,8 +575,7 @@ impl Contact {
             simple::response_timing(context, enemy, Some(frames))
                 && simple::projected_offset(shield, context, enemy, frames).is_some_and(|offset| {
                     target_within_range([0.; 2], offset, range, height)
-                        && (!self.grab || offset[0] * shield.facing > 0.
-                            && grab_contact_height(shield, context, enemy, offset[1]))
+                        && (!self.grab || grab_reaches_offset(shield, context, enemy, offset))
                 })
         };
         reachable(last) && (first == last || reachable(first))

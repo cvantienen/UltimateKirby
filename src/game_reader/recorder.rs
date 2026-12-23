@@ -299,18 +299,14 @@ impl State {
                 .filter(|&&id| (first_missing..sample.update).contains(&id)).count() as u64;
             buffer.note_omissions(missing.saturating_sub(counted));
         }
-        if self.last_observed_update.is_none_or(|previous| sample.update > previous) {
-            self.last_observed_update = Some(sample.update);
-        }
+        self.last_observed_update = previous_update.max(Some(sample.update));
         for update in &mut self.counted_contention {
             if update.is_some_and(|update| update <= sample.update) { *update = None; }
         }
-        let result = buffer.append_with_objects(&sample, objects);
-        let recorded = matches!(result, Ok(AppendOutcome::Recorded));
-        match result {
+        let recorded = match buffer.append_with_objects(&sample, objects) {
             Ok(AppendOutcome::Truncated) => {
                 self.capture_error = Some("recording full");
-                self.skipped = self.skipped.saturating_add(1);
+                false
             }
             Ok(AppendOutcome::Recorded) => {
                 if let Some(quality) = self.quality.as_mut() {
@@ -318,7 +314,8 @@ impl State {
                     quality.observe(&sample, previous, unresolved_entries, from_mapper);
                 }
                 self.capture_error = None;
-            },
+                true
+            }
             Err(error) => {
                 if let Some(q) = self.quality.as_mut() {
                     match error {
@@ -343,12 +340,11 @@ impl State {
                 let reason = loss_reason(&error, buffer.truncated());
                 buffer.sample_loss(&sample, reason, (sample.update, sample.update),
                     !matches!(error, RecordingError::TimestampOutOfOrder));
-                if reason == LossReason::BufferExhaustion {
-                    buffer.note_full_drop();
-                }
-                self.skipped = self.skipped.saturating_add(1);
+                if reason == LossReason::BufferExhaustion { buffer.note_full_drop(); }
+                false
             }
-        }
+        };
+        if !recorded { self.skipped = self.skipped.saturating_add(1); }
         // A rejected first sample still establishes its initial missing range.
         if missing != 0 && (previous_update.is_none() || recorded) {
             buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, (first_missing, sample.update - 1), false);
@@ -499,7 +495,6 @@ impl State {
 
     pub(super) fn complete(&mut self, mut buffer: Recording, outcome: Result<(), SaveError>) {
         let Some(quality) = self.writing_quality.take() else { return };
-        let retry = outcome.is_err();
         match outcome {
             Ok(()) => {
                 self.saved = self.saved.saturating_add(1);
@@ -507,6 +502,7 @@ impl State {
                 self.last_error = None;
                 self.last_os_error = None;
                 buffer.reset();
+                return self.recycle(buffer);
             }
             Err(SaveError::Active) => {}
             Err(SaveError::Io(error)) => {
@@ -516,9 +512,7 @@ impl State {
                 self.retry_after = Some(Instant::now() + Duration::from_secs(5));
             }
         }
-        if !retry {
-            self.recycle(buffer);
-        } else if self.buffer.is_none() {
+        if self.buffer.is_none() {
             self.buffer = Some(buffer);
         } else {
             self.queued.push_front((buffer, quality));
@@ -546,18 +540,19 @@ impl State {
     }
 
     pub(super) fn status(&self) -> Status {
-        let waiting = self.pending() || !self.queued.is_empty();
+        let pending = self.pending();
+        let waiting = pending || !self.queued.is_empty();
         let quality = self.match_quality().map(|q| q.including_previous(self.previous_parts));
         Status {
             last_filename: self.last_filename.clone(), busy: false, quality,
             enabled: self.buffer.is_some() || self.writing_quality.is_some(),
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
             pending: waiting || self.writing_quality.is_some() || self.staged != 0, saved: self.saved,
-            pending_parts: self.staged + self.queued.len() + usize::from(self.pending()) + usize::from(self.writing_quality.is_some()),
+            pending_parts: self.staged + self.queued.len() + usize::from(pending) + usize::from(self.writing_quality.is_some()),
             free_buffers: self.spares.len(),
             failed: self.failed, skipped: self.skipped,
             waiting_for_idle: self.phase_active && waiting
-                && !(!self.queued.is_empty() && STREAM.load(Ordering::Acquire)),
+                && (self.queued.is_empty() || !STREAM.load(Ordering::Acquire)),
             last_error: self.last_error, last_os_error: self.last_os_error,
             samples: self.samples,
             records: quality.map_or(0, |q| q.metrics.records),
@@ -669,6 +664,12 @@ impl Service {
         if let Ok(mut report) = self.report.try_lock() { *report = state.status(); }
     }
 
+    fn refresh_state(&self, state: &mut State) {
+        self.collect_save(state);
+        self.apply_events(state);
+        self.drain(state);
+    }
+
     fn collect_save(&self, state: &mut State) {
         let Ok(mut slot) = self.transfer.try_lock() else { return };
         if let Some(buffer) = slot.recycled.take() {
@@ -711,9 +712,7 @@ impl Service {
         if self.lifecycle.load(Ordering::Acquire) & ACTIVE != 0 { return None; }
         let mut state = self.state.try_lock().ok()?;
         if self.lifecycle.load(Ordering::Acquire) & ACTIVE != 0 { return None; }
-        self.collect_save(&mut state);
-        self.apply_events(&mut state);
-        self.drain(&mut state);
+        self.refresh_state(&mut state);
         let now = Instant::now();
         state.timeout(now);
         let job = state.take_job(now, self.active()).map(|b| (b, state.writing_quality.expect("sealed part")));
@@ -873,9 +872,9 @@ pub fn install(enabled: bool, max_mib: u32) {
     // three capture buffers, one readback source and the packed queue.
     let pipeline = streaming && (12..=24).contains(&max_mib);
     let part_mib = (max_mib / 6).min(4);
-    let capture_mib = if pipeline { 3 * part_mib } else { max_mib };
+    let part_size = part_mib as usize * 1024 * 1024;
     let buffers = if pipeline {
-        allocate_buffers(3, part_mib as usize * 1024 * 1024)
+        allocate_buffers(3, part_size)
     } else {
         configured_buffers(max_mib, streaming)
     };
@@ -888,10 +887,9 @@ pub fn install(enabled: bool, max_mib: u32) {
     let service = Service::new(state);
     if SERVICE.set(service).is_err() { return; }
     let started = if pipeline {
-        start_pipeline((max_mib - capture_mib - part_mib) as usize * 1024 * 1024, part_mib as usize * 1024 * 1024)
+        start_pipeline((max_mib - 4 * part_mib) as usize * 1024 * 1024, part_size)
     } else {
-        std::thread::Builder::new().name("kirby-battle-save".into())
-            .stack_size(512 * 1024).spawn(writer).is_ok()
+        start_writer(writer)
     };
     if !started {
         STARTUP_FAILURE.store(2, Ordering::Release);
@@ -937,9 +935,7 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
         service.contend(&sample, None);
         return CaptureAction::Retry;
     };
-    service.collect_save(&mut state);
-    service.apply_events(&mut state);
-    service.drain(&mut state);
+    service.refresh_state(&mut state);
     let streaming = STREAM.load(Ordering::Acquire);
     let now = Instant::now();
     state.opening = opening;
@@ -993,23 +989,24 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
     // Already copied mapper packets carry their own generation. A boundary
     // crossing can revoke the live fence after the matching base was accepted.
     let fence = Some((sample.generation, 0));
+    let mut count_drops = |count| coverage.controller_dropped = coverage.controller_dropped.saturating_add(count);
     if let Some(mut packets) = state.queue.try_packets() {
         let now = Instant::now();
         let (packets, dropped) = packets.drain(fence, now);
-        coverage.controller_dropped = coverage.controller_dropped.saturating_add(dropped);
+        count_drops(dropped);
         for packet in packets.into_iter().flatten() {
             if len < combined.len() && buffer.accepts_local_packet(&packet, now) {
                 combined[len] = packet; len += 1;
-            } else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
+            } else { count_drops(1); }
         }
     }
-    coverage.controller_dropped = coverage.controller_dropped.saturating_add(state.queue.take_drops().min(u32::MAX as u64) as u32);
+    count_drops(state.queue.take_drops().min(u32::MAX as u64) as u32);
     // The detached packet owns exact pre/post timestamps. Do not overwrite it
     // with assistance-path observations taken later in the same mapper poll.
     for controller in batch.controllers {
         if !combined[..len].iter().any(|packet| packet.index == controller.index) {
             if len < combined.len() { combined[len] = *controller; len += 1; }
-            else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
+            else { count_drops(1); }
         }
     }
     if len != 0 { coverage.scope |= 2; }
@@ -1076,17 +1073,18 @@ fn schedule_worker(pack: bool) {
 
 // Only background threads touch the packed queue. Backpressure leaves
 // the original sealed part with the producer until the writer frees space.
+fn start_writer(writer: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new().name("kirby-battle-save".into())
+        .stack_size(512 * 1024).spawn(writer).is_ok()
+}
+
 fn start_pipeline(capacity: usize, part_size: usize) -> bool {
     let Ok(queue) = Backlog::new(capacity) else { return false; };
     let mut output = Vec::new();
     if output.try_reserve_exact(part_size).is_err() { return false; }
     let backlog = Arc::new(Mutex::new(queue));
     let consumer = Arc::clone(&backlog);
-    if std::thread::Builder::new().name("kirby-battle-save".into())
-        .stack_size(512 * 1024).spawn(move || write_backlog(consumer, output)).is_err()
-    {
-        return false;
-    }
+    if !start_writer(move || write_backlog(consumer, output)) { return false; }
     std::thread::Builder::new().name("kirby-battle-pack".into())
         .stack_size(128 * 1024).spawn(move || stage_parts(backlog)).is_ok()
 }
@@ -1127,7 +1125,7 @@ fn write_backlog(backlog: Arc<Mutex<Backlog>>, mut bytes: Vec<u8>) {
             continue;
         };
         loop {
-            let outcome = save(&bytes, Some(quality), &mut unfinished);
+            let outcome = save(&bytes, quality, &mut unfinished);
             let Ok(mut slot) = service.transfer.lock() else { return };
             match outcome {
                 Ok(name) => {
@@ -1156,7 +1154,7 @@ fn writer() {
             std::thread::sleep(Duration::from_millis(20));
             continue;
         };
-        let outcome = save(buffer.as_bytes(), Some(quality), &mut unfinished);
+        let outcome = save(buffer.as_bytes(), quality, &mut unfinished);
         let Ok(mut slot) = service.transfer.lock() else { return };
         slot.done = Some((buffer, outcome));
     }
@@ -1172,9 +1170,9 @@ impl From<std::io::Error> for SaveError {
     fn from(error: std::io::Error) -> Self { Self::Io(error) }
 }
 
-fn save(bytes: &[u8], quality: Option<MatchQuality>, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
+fn save(bytes: &[u8], quality: MatchQuality, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
     // The callback publishes battle activity; the worker never reads native state.
-    save_files(LOG_DIRECTORY, bytes, quality, unfinished,
+    save_files(LOG_DIRECTORY, bytes, Some(quality), unfinished,
         || !STREAM.load(Ordering::Acquire) && SERVICE.get().is_some_and(Service::active),
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }

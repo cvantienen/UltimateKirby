@@ -110,16 +110,25 @@ fn valid_geometry(g: &GeometryObservation) -> bool {
     }
 }
 
-pub(super) fn controller_extra(controller: &ControllerObservation) -> usize {
-    usize::from(controller.mapped_captured.is_some()) * 8
-        + usize::from(controller.physical.is_some()) * 32
-        + usize::from(controller.mapped.is_some()) * 32
+fn states_len(physical: bool, mapped: bool) -> usize {
+    (usize::from(physical) + usize::from(mapped)) * 32
 }
+
+fn controller_extra(controller: &ControllerObservation) -> usize {
+    usize::from(controller.mapped_captured.is_some()) * 8
+        + states_len(controller.physical.is_some(), controller.mapped.is_some())
+}
+
+pub(super) fn controller_len(controller: &ControllerObservation) -> usize {
+    wire::CONTROLLER.encoded_len() + controller_extra(controller)
+}
+
+pub(super) const COVERAGE_LEN: usize = wire::COVERAGE.encoded_len() + wire::GEOMETRY_COVERAGE.encoded_len();
 
 pub(super) fn write_controllers(out: &mut Vec<u8>, origin: Instant, controllers: &[ControllerObservation], same_counter: bool, opening: bool) {
     let elapsed = |time: Instant| micros(time.duration_since(origin));
     for controller in controllers {
-        let flags = bool_mask(&[controller.physical.is_some(), controller.mapped.is_some(), controller.current,
+        let flags = bit_mask([controller.physical.is_some(), controller.mapped.is_some(), controller.current,
             controller.mapped.is_some(), controller.detached, controller.mapped_captured.is_some(), same_counter, opening]) as u8;
         wire::write_controller(out, controller.index, controller.object, controller.update, elapsed(controller.captured), flags, controller_extra(controller));
         write_optional(out, controller.mapped_captured.map(|time| elapsed(time).to_le_bytes()));
@@ -170,10 +179,10 @@ pub(super) fn micros(duration: Duration) -> u64 {
     duration.as_micros().min(u64::MAX as u128) as u64
 }
 pub(super) fn slot_mask<T, const N: usize>(slots: &[Option<T>; N]) -> u16 {
-    slots.iter().enumerate().fold(0, |mask, (i, slot)| mask | (u16::from(slot.is_some()) << i))
+    bit_mask(slots.iter().map(Option::is_some))
 }
-fn bool_mask<const N: usize>(values: &[bool; N]) -> u16 {
-    values.iter().enumerate().fold(0, |mask, (i, value)| mask | (u16::from(*value) << i))
+pub(super) fn bit_mask(bits: impl IntoIterator<Item = bool>) -> u16 {
+    bits.into_iter().enumerate().fold(0, |mask, (i, set)| mask | (u16::from(set) << i))
 }
 /// Each optional field contributes both its presence bit and its byte count.
 pub(super) fn fighter_layout(f: &FighterSample) -> (u16, usize) {
@@ -190,34 +199,27 @@ pub(super) fn fighter_layout(f: &FighterSample) -> (u16, usize) {
         extra.battle.map_or(0, |b| 24 + b.capture_targets.iter().flatten().count() * 4),
         if surfaces == 0 { 0 } else { 1 + surfaces * 24 },
     ];
-    (bool_mask(&sizes.map(|size| size != 0)), FIGHTER_BASE_LEN + sizes.iter().sum::<usize>())
+    (bit_mask(sizes.iter().map(|&size| size != 0)), FIGHTER_BASE_LEN + sizes.iter().sum::<usize>())
 }
 
 pub(super) fn write_fighter(out: &mut Vec<u8>, f: &FighterSample, options: u16) {
     write_le!(out, f.id, f.kind, f.team, f.status, f.previous_status, f.situation, f.motion);
     write_le!(out, f.frame, f.rate, f.position[0], f.position[1], f.facing, f.velocity[0], f.velocity[1], f.damage);
-    out.push(bool_mask(&[f.stopped, f.damage_stop, f.capture, f.capture_links[0], f.capture_links[1]]) as u8);
-    out.push(bool_mask(&f.additional.ground_contact) as u8);
-    write_le!(out, bool_mask(&f.additional.transitions), options);
+    out.push(bit_mask([f.stopped, f.damage_stop, f.capture, f.capture_links[0], f.capture_links[1]]) as u8);
+    out.push(bit_mask(f.additional.ground_contact) as u8);
+    write_le!(out, bit_mask(f.additional.transitions), options);
     write_optional(out, f.hitstop.map(u64::to_le_bytes));
     write_optional(out, f.reaction.map(f32::to_le_bytes));
     write_optional(out, f.shield_stun.map(i32::to_le_bytes));
-    if let Some(value) = f.additional.shield {
-        write_le!(out, value.current, value.maximum);
-    }
-    if let Some(value) = f.additional.jumps {
-        write_le!(out, value.used, value.maximum);
-    }
+    if let Some(shield) = f.additional.shield { write_le!(out, shield.current, shield.maximum); }
+    if let Some(jumps) = f.additional.jumps { write_le!(out, jumps.used, jumps.maximum); }
     write_optional(out, f.additional.hit_status.map(i32::to_le_bytes));
     write_optional(out, f.stocks.map(u64::to_le_bytes));
     if let Some(battle) = f.additional.battle {
         write_le!(out, battle.entry_id, battle.position_z, battle.scale, battle.motion_end);
-        out.push(bool_mask(&[battle.cancel_enabled, battle.passable_ground, battle.infliction_hit]) as u8);
-        out.extend_from_slice(&battle.active_attacks.to_le_bytes());
-        out.push(slot_mask(&battle.capture_targets) as u8);
-        for target in battle.capture_targets.into_iter().flatten() {
-            out.extend_from_slice(&target.to_le_bytes());
-        }
+        out.push(bit_mask([battle.cancel_enabled, battle.passable_ground, battle.infliction_hit]) as u8);
+        write_le!(out, battle.active_attacks, (slot_mask(&battle.capture_targets) as u8));
+        for target in battle.capture_targets.into_iter().flatten() { write_le!(out, target); }
         out.extend_from_slice(&battle.dead_area.to_le_bytes());
     }
     if f.additional.surfaces.iter().any(Option::is_some) {
@@ -231,15 +233,15 @@ pub(super) fn write_fighter(out: &mut Vec<u8>, f: &FighterSample, options: u16) 
     }
 }
 pub(super) fn input_len(input: &InputMetadata) -> usize {
-    5 + usize::from(input.physical.is_some()) * 32 + usize::from(input.mapped.is_some()) * 32
+    5 + states_len(input.physical.is_some(), input.mapped.is_some())
 }
 pub(super) fn write_input(out: &mut Vec<u8>, input: &InputMetadata) {
-    out.extend_from_slice(&input.controller_id.to_le_bytes());
-    out.push(u8::from(input.physical.is_some()) | (u8::from(input.mapped.is_some()) << 1));
+    let flags = bit_mask([input.physical.is_some(), input.mapped.is_some()]) as u8;
+    write_le!(out, input.controller_id, flags);
     write_states(out, input.physical, input.mapped);
 }
 
-fn write_optional<const N: usize>(out: &mut Vec<u8>, bytes: Option<[u8; N]>) {
+pub(super) fn write_optional<const N: usize>(out: &mut Vec<u8>, bytes: Option<[u8; N]>) {
     if let Some(bytes) = bytes {
         out.extend_from_slice(&bytes);
     }

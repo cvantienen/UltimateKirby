@@ -1,5 +1,6 @@
 //! In-match handoff regressions: final release delivery and incapacitation.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+mod support;
+
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -11,9 +12,7 @@ use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::shared::native_input::MAPPER_B;
 use kirby_assist_core::shared::native_input::MAPPER_R;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -60,14 +59,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
         "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n",
     )
     .unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     let mut engine = Engine::default();
     let mut owner = ActionOwnership::new();
     for frame in 0..=1 {

@@ -62,15 +62,6 @@ pub mod bindings {
             }
         });
     }
-    pub unsafe fn igSpacing() {
-        record(|t| {
-            let spacing = t.spacing;
-            if let Some(r) = t.regions.last_mut() {
-                r.y += spacing;
-            }
-        });
-    }
-    pub unsafe fn igBullet() {}
     pub unsafe fn igIndent(_: f32) {}
     pub unsafe fn igUnindent(_: f32) {}
     pub unsafe fn igPushID_Int(_: i32) {
@@ -119,29 +110,10 @@ pub mod bindings {
             }
         });
     }
-    pub unsafe fn igSetScrollHereY(_: f32) {
-        record(|t| {
-            if let Some(r) = t.regions.last_mut() {
-                r.scroll = ((r.last_start + r.last_end - r.height) * 0.5).max(0.0);
-            }
-        });
-    }
     pub unsafe fn igGetTextLineHeightWithSpacing() -> f32 {
         TRACE.with(|t| {
             let t = t.borrow();
             t.font_sizes.last().copied().unwrap_or(16.0) + t.spacing
-        })
-    }
-    pub unsafe fn igGetFrameHeight() -> f32 {
-        TRACE.with(|t| t.borrow().font_sizes.last().copied().unwrap_or(16.0) + 4.0)
-    }
-    pub unsafe fn igGetWindowPos() -> ImVec2_c {
-        TRACE.with(|t| {
-            let position = t.borrow().position;
-            ImVec2_c {
-                x: position[0],
-                y: position[1],
-            }
         })
     }
     pub unsafe fn igGetWindowHeight() -> f32 {

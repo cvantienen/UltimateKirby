@@ -32,8 +32,8 @@ fn input_action(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Re
 }
 
 /// Canonical action token shared with the host sequence editor.
-pub fn action(a: Action) -> Result<String, String> {
-    Ok(match a {
+pub fn action(action: Action) -> Result<String, String> {
+    Ok(match action {
         Action::Empty => return Err("Remove empty execution steps before saving".into()),
         Action::IfFacingLedge { away } => {
             (if away { "if_back_to_ledge" } else { "if_facing_ledge" }).into()
@@ -82,8 +82,8 @@ pub fn action(a: Action) -> Result<String, String> {
             format!("tap:{names}:{}:{}:{hold}:{gap}:{frames}", stick[0], stick[1])
         }
         Action::CStick { stick, frames } => format!("cstick:{}:{}:{frames}", stick[0], stick[1]),
-        Action::Wait(n) => format!("wait:{n}"),
-        Action::Face(d) => format!("face:{}", d.token()),
+        Action::Wait(frames) => format!("wait:{frames}"),
+        Action::Face(direction) => format!("face:{}", direction.token()),
         Action::Chase { gap, strength, frames } => {
             format!("chase_if_far:{gap}:{strength}:{frames}")
         }
@@ -222,8 +222,13 @@ pub(super) fn recipe_properties(
         properties.push(("mode", PropertyValue::Text(binding.mode.id().into())));
         properties.push(("activation", PropertyValue::Text(binding.activation.id().into())));
     } else {
-        let actions =
-            sequence.actions().iter().map(|a| action(*a)).collect::<Result<Vec<_>, _>>()?.join(", ");
+        let actions = sequence
+            .actions()
+            .iter()
+            .copied()
+            .map(action)
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", ");
         if sequence.while_held {
             properties.push(("while_held", PropertyValue::Bool(true)));
         }
@@ -303,9 +308,18 @@ pub(super) fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
     // Check all recipes without publishing anything.
     let profiles = FighterProfiles::default();
     profiles.validate()?;
-    catalog.validate(&profiles)?;
-    Ok(())
+    catalog.validate(&profiles)
 }
+
+pub(super) const CUSTOM_NAME: &str = "Custom (saved)";
+
+pub(super) fn fighter_header(kind: i32, entry: Option<&Entry>) -> Result<String, String> {
+    entry
+        .map(|entry| entry.fighter.clone())
+        .or_else(|| FighterProfiles::default().profile(kind).map(|profile| words_id(profile.name)))
+        .ok_or_else(|| "Unknown fighter; cannot safely choose a header".into())
+}
+
 /// Update one named recipe while preserving unrelated sections.
 pub fn update_named(
     source: &str,
@@ -336,10 +350,9 @@ pub fn update_named(
         validate_catalog(&catalog)?;
         return Ok(source.to_owned());
     }
-    let fighter = existing.or_else(|| catalog.entries().iter().find(|entry| entry.fighter_kind == kind))
-        .map(|entry| entry.fighter.clone())
-        .or_else(|| FighterProfiles::default().profile(kind).map(|profile| words_id(profile.name)))
-        .ok_or("Unknown fighter; cannot safely choose a header")?;
+    let fighter_entry =
+        existing.or_else(|| catalog.entries().iter().find(|entry| entry.fighter_kind == kind));
+    let fighter = fighter_header(kind, fighter_entry)?;
     drop(catalog);
 
     use std::fmt::Write;
@@ -363,7 +376,9 @@ pub fn update_named(
         if !allow_new { return Err("Could not locate original section".into()); }
         writeln!(output, "\n[{fighter}.{}.{choice}]", slot_name(slot)).unwrap();
         output.push_str(&properties);
-        if rename.is_none() { output.push_str("name = Custom (saved)\n"); }
+        if rename.is_none() {
+            writeln!(output, "name = {CUSTOM_NAME}").unwrap();
+        }
         output.push_str("default = false\n");
     }
     let parsed = Catalog::parse(&output)?;
@@ -371,6 +386,23 @@ pub fn update_named(
     verify_recipe(&parsed, kind, slot, choice, &sequence)?;
     drop(parsed);
     super::layout::for_save(source, output)
+}
+
+pub(super) fn deletion_target<'a>(
+    catalog: &'a Catalog,
+    kind: i32,
+    slot: PresetSlot,
+    choice: &str,
+    allow_missing: bool,
+) -> Result<Option<&'a Entry>, String> {
+    if let Some(entry) = catalog.entry(kind, slot, choice) {
+        return Ok(Some(entry));
+    }
+    if !allow_missing {
+        return Err("Section already removed; reload before deleting".into());
+    }
+    validate_catalog(catalog)?;
+    Ok(None)
 }
 
 pub fn delete(
@@ -381,12 +413,8 @@ pub fn delete(
     allow_missing: bool,
 ) -> Result<String, String> {
     let catalog = Catalog::parse(source)?;
-    let Some(entry) = catalog.entry(kind, slot, choice) else {
-        if allow_missing {
-            validate_catalog(&catalog)?;
-            return Ok(source.into());
-        }
-        return Err("Section already removed; reload before deleting".into());
+    let Some(entry) = deletion_target(&catalog, kind, slot, choice, allow_missing)? else {
+        return Ok(source.into());
     };
     let mut inside = false;
     let mut output = String::with_capacity(source.len());

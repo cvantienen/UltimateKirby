@@ -2,8 +2,9 @@
 #![allow(dead_code)]
 
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
@@ -53,6 +54,18 @@ pub fn vulnerable_opponent(frame: f32, status: i32) -> Opponent {
         }),
         ..Default::default()
     }
+}
+
+pub fn auto_react_rules(sequence: Sequence) -> Resolved {
+    let mut rules = Resolved::default();
+    rules
+        .add(Candidate {
+            slot: PresetSlot::AutoReact as usize,
+            index: 0,
+            sequence,
+        })
+        .unwrap();
+    rules
 }
 
 pub fn dodge_followup() -> Sequence {

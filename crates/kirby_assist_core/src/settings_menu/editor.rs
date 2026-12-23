@@ -117,6 +117,11 @@ const TAP_BUTTONS: &[(u32, [f32; 2], &str)] = &[
     (MAPPER_A, [0., 0.6], "Up tilt"),
     (MAPPER_A, [0., -0.6], "Down tilt"),
 ];
+
+fn tap_input_index(buttons: u32, stick: [f32; 2]) -> Option<usize> {
+    TAP_BUTTONS.iter().position(|&(mask, axes, _)| mask == buttons && axes == stick)
+}
+
 const DIRECTIONS: [D; 8] = [
     D::Opponent,
     D::AwayFromOpponent,

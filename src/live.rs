@@ -128,7 +128,7 @@ use controller::{selected_controller, trace, ControllerRestore, MappedInputs};
 use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use observations::{combat_targets, human_fighter, nearest_ledge_opponent};
 
-use state::State;
+use state::{MapperPublication, State};
 use tech::assess_tech;
 
 use crate::game_reader as game;

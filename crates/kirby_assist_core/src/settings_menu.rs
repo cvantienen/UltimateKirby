@@ -36,8 +36,7 @@ pub use appearance::{Appearance, ThemeScheme, THEMES};
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
 
-pub const MENU_STICK_CLICK: u32 = 1 << 17; // Physical right-stick click (R3).
-pub const MENU_L3: u32 = 1 << 16; // L3 is a menu control only while the menu is visible.
+pub use crate::shared::native_input::{MAPPER_L3 as MENU_L3, MAPPER_R3 as MENU_STICK_CLICK};
 pub const MENU_TOGGLE_CHORD: u32 = MAPPER_MINUS;
 
 /// Ticks a direction must be held before auto-repeat begins.

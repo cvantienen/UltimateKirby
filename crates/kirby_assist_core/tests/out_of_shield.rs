@@ -1,12 +1,12 @@
 //! Configured defensive responses: native events gate a shared input timeline.
+mod support;
+
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Catalog;
@@ -15,14 +15,7 @@ use kirby_assist_core::policies::spot_dodge;
 fn rules(trigger: &str, max: f32, _side: &str, actions: &str) -> Resolved {
     let source=format!("[bowser.auto_react.response]\nstart_delay=0\ndefault=false\nreaction={trigger}:{max}:20\nactions={actions}\n");
     let c = Catalog::parse(&source).unwrap();
-    let mut r = Resolved::default();
-    r.add(Candidate {
-        slot: PresetSlot::AutoReact as usize,
-        index: 0,
-        sequence: c.entries()[0].sequence,
-    })
-    .unwrap();
-    r
+    support::auto_react_rules(c.entries()[0].sequence)
 }
 fn context(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {

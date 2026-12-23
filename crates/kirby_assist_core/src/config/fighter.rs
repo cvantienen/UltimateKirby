@@ -149,31 +149,31 @@ impl Default for Tuning {
 }
 impl Tuning {
     /// Returns one override, falling back when that fighter has no saved value.
-    pub fn value(&self, i: usize, fallback: f32) -> f32 {
-        self.0[i].unwrap_or(fallback)
+    pub fn value(&self, index: usize, fallback: f32) -> f32 {
+        self.0[index].unwrap_or(fallback)
     }
     /// The override, or this row's shared fixed default.
-    pub fn get(&self, i: usize) -> f32 {
-        self.value(i, DEFAULTS[i])
+    pub fn get(&self, index: usize) -> f32 {
+        self.value(index, DEFAULTS[index])
     }
     /// Rows in menu order within one group. Closed groups need no per-row checks.
     pub(crate) fn section_rows(section: usize) -> impl Iterator<Item = usize> {
-        FIELDS.iter().enumerate().filter_map(move |(i, field)| {
-            (field.section as usize == section && field.format != Format::Switch).then_some(i)
+        FIELDS.iter().enumerate().filter_map(move |(index, field)| {
+            (field.section as usize == section && field.format != Format::Switch).then_some(index)
         })
     }
 
     /// Whether this tuning row is displayed and parsed as a frame count.
-    pub fn frames(i: usize) -> bool {
-        FIELDS.get(i).is_some_and(|field| field.format == Format::Frames)
+    pub fn frames(index: usize) -> bool {
+        FIELDS.get(index).is_some_and(|field| field.format == Format::Frames)
     }
 
-    pub fn section(i: usize) -> usize {
-        FIELDS.get(i).map_or(Section::Movement, |field| field.section) as usize
+    pub fn section(index: usize) -> usize {
+        FIELDS.get(index).map_or(Section::Movement, |field| field.section) as usize
     }
 
-    pub fn visible(kind: i32, i: usize) -> bool {
-        let Some(field) = FIELDS.get(i) else {
+    pub fn visible(kind: i32, index: usize) -> bool {
+        let Some(field) = FIELDS.get(index) else {
             return false;
         };
         match field.scope {
@@ -187,14 +187,14 @@ impl Tuning {
         }
     }
 
-    pub(crate) fn editable_number(&self, kind: i32, i: usize, reflect_available: bool) -> bool {
-        Self::visible(kind, i)
-            && !Self::is_bool(i)
-            && (FIELDS[i].scope != Scope::Reflect || reflect_available)
+    pub(crate) fn editable_number(&self, kind: i32, index: usize, reflect_available: bool) -> bool {
+        Self::visible(kind, index)
+            && !Self::is_bool(index)
+            && (FIELDS[index].scope != Scope::Reflect || reflect_available)
     }
 
-    pub fn is_bool(i: usize) -> bool {
-        FIELDS.get(i).is_some_and(|field| field.format == Format::Switch)
+    pub fn is_bool(index: usize) -> bool {
+        FIELDS.get(index).is_some_and(|field| field.format == Format::Switch)
     }
 
     /// Resolves which physical C-stick tilts should face the opponent.
@@ -299,34 +299,35 @@ impl Tuning {
         }
     }
     /// A zero dimension is a legacy reset value, never a usable probe.
-    pub fn body_dimension(i: usize) -> bool {
-        FIELDS.get(i).is_some_and(|field| field.format == Format::Body)
+    pub fn body_dimension(index: usize) -> bool {
+        FIELDS.get(index).is_some_and(|field| field.format == Format::Body)
     }
 
     /// Inclusive file limits and menu increment.
-    pub fn bounds(i: usize) -> (f32, f32, f32) {
-        FIELDS.get(i).map_or((1., 150., 0.5), |field| field.bounds)
+    pub fn bounds(index: usize) -> (f32, f32, f32) {
+        FIELDS.get(index).map_or((1., 150., 0.5), |field| field.bounds)
     }
 
-    fn checked_value(i: usize, value: f32) -> Result<Option<f32>, String> {
-        let key = KEYS[i];
-        let (lo, hi, _) = Self::bounds(i);
+    fn checked_value(index: usize, value: f32) -> Result<Option<f32>, String> {
+        let key = KEYS[index];
+        let field = &FIELDS[index];
+        let (minimum, maximum, _) = field.bounds;
         if !value.is_finite() {
             return Err(format!("{key}: expected a finite value"));
         }
-        if Self::is_bool(i) && value != 0. && value != 1. {
+        if field.format == Format::Switch && value != 0. && value != 1. {
             return Err(format!("{key}: expected a boolean setting"));
         }
-        if !(lo..=hi).contains(&value) || FIELDS[i].format == Format::Choice && value.fract() != 0. {
-            return Err(format!("{key}: must be {lo}..{hi}"));
+        if !(minimum..=maximum).contains(&value) || field.format == Format::Choice && value.fract() != 0. {
+            return Err(format!("{key}: must be {minimum}..{maximum}"));
         }
         // A zero body dimension in older files restores the default.
-        Ok((value != 0. || !Self::body_dimension(i)).then_some(value))
+        Ok((value != 0. || field.format != Format::Body).then_some(value))
     }
 
-    pub(crate) fn saved_value(&self, i: usize) -> Result<Option<f32>, String> {
-        match self.0[i] {
-            Some(value) => Self::checked_value(i, value),
+    pub(crate) fn saved_value(&self, index: usize) -> Result<Option<f32>, String> {
+        match self.0[index] {
+            Some(value) => Self::checked_value(index, value),
             None => Ok(None),
         }
     }
@@ -341,17 +342,17 @@ impl Tuning {
     }
 
     fn set_checked(&mut self, kind: Option<i32>, key: &str, text: &str) -> Result<(), String> {
-        let i = KEYS
+        let index = KEYS
             .iter()
             .position(|&name| name == key)
             .ok_or_else(|| format!("unknown fighter setting {key}"))?;
-        if matches!(FIELDS[i].scope, Scope::Trip | Scope::Fair) && kind.is_some_and(|kind| !Self::visible(kind, i)) {
+        if matches!(FIELDS[index].scope, Scope::Trip | Scope::Fair) && kind.is_some_and(|kind| !Self::visible(kind, index)) {
             return Err(format!("unknown fighter setting {key}"));
         }
-        if self.0[i].is_some() {
+        if self.0[index].is_some() {
             return Err(format!("duplicate fighter setting {key}"));
         }
-        let value = if Self::is_bool(i) {
+        let value = if Self::is_bool(index) {
             match text {
                 "true" => 1.0,
                 "false" => 0.0,
@@ -360,7 +361,7 @@ impl Tuning {
         } else {
             text.parse::<f32>().map_err(|_| format!("{key}: expected a number"))?
         };
-        self.0[i] = Self::checked_value(i, value)?;
+        self.0[index] = Self::checked_value(index, value)?;
         Ok(())
     }
     /// Returns the resolved tuning values.

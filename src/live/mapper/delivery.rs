@@ -216,7 +216,7 @@ enum DeliveryOutcome {
 pub(in crate::live) struct DeliveryReceipt {
     index: i32,
     ticket: SessionTicket,
-    publication: Option<(u64, i64, u32)>,
+    publication: Option<MapperPublication>,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
     outcome: DeliveryOutcome,
     feedback: MapperDeliveryFeedback,
@@ -229,15 +229,12 @@ static PENDING: std::sync::Mutex<Option<DeliveryReceipt>> = std::sync::Mutex::ne
 pub(super) type DeliverySlot = std::sync::MutexGuard<'static, Option<DeliveryReceipt>>;
 
 pub(super) fn flush_delivery() -> Option<DeliverySlot> {
-    runtime::drain_delivery(&PENDING, &STATE, |state, receipt| {
+    State::drain_delivery(&PENDING, &STATE, |state, receipt| {
         // A frame callback can publish a newer snapshot while this receipt waits
         // for STATE. Its original report still consumed the matching acquisition.
-        if receipt.publication.is_some_and(|(_, tick, object)| {
-            tick == receipt.feedback.tick
-                && state.session_route.session.accepts(receipt.ticket)
-                && state.session_route.mapping_index == Some(receipt.index)
-                && state.session_route.associated_object == Some(object)
-                && state.session_route.observed_object == Some(object)
+        if receipt.publication.is_some_and(|published| {
+            published.raw_tick == receipt.feedback.tick
+                && published.matches_route(state, receipt.index, receipt.ticket)
         }) {
             if let Some(generation) = receipt.feedback.reaction_generation {
                 if let Some(engine) = state.combat.reactions.policy_mut() {

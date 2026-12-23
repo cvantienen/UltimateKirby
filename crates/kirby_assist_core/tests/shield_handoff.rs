@@ -1,12 +1,12 @@
 //! Shield release is shared by every file-authored sequence consumer.
+mod support;
+
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 
@@ -221,14 +221,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
             let mut s = sequence(action);
             s.reaction =
                 kirby_assist_core::policies::reaction_rules::Rule::parse(&format!("{event}:30:12")).unwrap();
-            let mut rules = Resolved::default();
-            rules
-                .add(Candidate {
-                    slot: PresetSlot::AutoReact as usize,
-                    index: 0,
-                    sequence: s,
-                })
-                .unwrap();
+            let rules = support::auto_react_rules(s);
             let target = Target {
                 id: 2,
                 status,
@@ -324,8 +317,7 @@ fn automatic_reaction_and_defense_keep_shield_handoff_across_observation_gaps() 
     use kirby_assist_core::fighters::native_states::{GUARD, GUARD_OFF, ESCAPE};
     let mut s = sequence("down_smash:4");
     s.reaction = Rule::parse("auto_spot_dodge:30:12").unwrap();
-    let mut rules = Resolved::default();
-    rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: s }).unwrap();
+    let rules = support::auto_react_rules(s);
     let target = ObservedOpponent {
         id: 2, status: ESCAPE, motion: 2, frame: 0., rate: 1.,
         position: [10., 0.], situation: 0, velocity: [0.; 2], air_physics: None,

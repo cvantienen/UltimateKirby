@@ -1,7 +1,5 @@
 //! Live-mode regressions: stalled delivery, event identity and physical handback.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
@@ -120,14 +118,7 @@ fn recipe(frames: u8) -> Sequence {
     Catalog::parse(&format!("[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 fn rules(frames: u8) -> Resolved {
-    let mut out = Resolved::default();
-    out.add(Candidate {
-        slot: PresetSlot::AutoReact as usize,
-        index: 0,
-        sequence: recipe(frames),
-    })
-    .unwrap();
-    out
+    support::auto_react_rules(recipe(frames))
 }
 fn enemy(frame: f32) -> Opponent {
     Opponent {
@@ -355,14 +346,7 @@ fn used_roll_survives_a_roster_gap_but_a_known_native_end_rearms_the_next_roll()
     let mut rule = recipe(1);
     // A one-step recipe makes native completion independent of a drift tail.
     rule.len = 1;
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: rule,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(rule);
     assert_eq!(
         engine
             .sample_simple(
@@ -613,14 +597,7 @@ fn another_fighter_reusing_a_roster_slot_cannot_erase_a_consumed_event() {
     let mut engine = Engine::default();
     let mut sequence = recipe(1);
     sequence.len = 1;
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(sequence);
     engine.sample_simple(
         true,
         &rules,

@@ -1,5 +1,4 @@
 //! Authored Up-B sequences control follow-through without fighter-specific tracking.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
@@ -12,7 +11,6 @@ use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
 use kirby_assist_core::policies::out_of_shield::Context as ShieldContext;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::Catalog;
@@ -122,14 +120,7 @@ fn fight_controls(h: &mut ManualTakeover, frame: u32) {
     );
 }
 fn rules(event: &str) -> Resolved {
-    let mut r = Resolved::default();
-    r.add(Candidate {
-        slot: PresetSlot::AutoReact as usize,
-        index: 0,
-        sequence: recipe(event),
-    })
-    .unwrap();
-    r
+    support::auto_react_rules(recipe(event))
 }
 fn target(e: Opponent) -> [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8] {
     let mut ts = [None; 8];

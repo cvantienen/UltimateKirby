@@ -34,7 +34,9 @@ pub const MAPPER_DPAD_RIGHT: u32 = 1 << 1;
 pub const MAPPER_DPAD_DOWN: u32 = 1 << 2;
 pub const MAPPER_DPAD_LEFT: u32 = 1 << 3;
 pub const MAPPER_DPAD_BUTTONS: u32 = MAPPER_DPAD_UP | MAPPER_DPAD_RIGHT | MAPPER_DPAD_DOWN | MAPPER_DPAD_LEFT;
-pub const MAPPER_STICK_CLICKS: u32 = 3 << 16;
+pub const MAPPER_L3: u32 = 1 << 16;
+pub const MAPPER_R3: u32 = 1 << 17;
+pub const MAPPER_STICK_CLICKS: u32 = MAPPER_L3 | MAPPER_R3;
 // Controller::ButtonBitfield l_*/r_* digital stick aliases in the pinned HDR
 // layout. A stick flick includes these as well as its analog axis.
 pub const MAPPER_LEFT_STICK_UP: u32 = 1 << 20;
@@ -280,8 +282,8 @@ pub fn mapper_buttons(hid: u64) -> u32 {
 /// Converts read-only HID menu samples without expanding gameplay tape ownership.
 pub fn menu_mapper_buttons(hid: u64) -> u32 {
     mapper_buttons(hid)
-        | bits_if(hid & (1 << 4) != 0, 1 << 16)
-        | bits_if(hid & (1 << 5) != 0, 1 << 17)
+        | bits_if(hid & (1 << 4) != 0, MAPPER_L3)
+        | bits_if(hid & (1 << 5) != 0, MAPPER_R3)
         | bits_if(hid & crate::live_input::HID_PLUS != 0, MAPPER_PLUS)
         | bits_if(hid & crate::live_input::HID_MINUS != 0, MAPPER_MINUS)
         | bits_if(hid & (1 << 12) != 0, MAPPER_DPAD_LEFT)
@@ -323,6 +325,11 @@ pub struct ProposalMetadata {
     pub walking: bool,
 }
 
+/// Grounded grabs need a neutral C-stick to avoid a native smash input.
+pub fn grounded_grab_requested(requested: u32, situation: i32) -> bool {
+    situation == crate::fighters::native_states::situation::GROUND && requested & SEQUENCE_GRAB_BUTTONS != 0
+}
+
 impl ProposalMetadata {
     pub fn cancel_right_stick(
         self,
@@ -336,10 +343,7 @@ impl ProposalMetadata {
         {
             return None;
         }
-        if situation == crate::fighters::native_states::situation::GROUND
-            && output.requested & SEQUENCE_GRAB_BUTTONS != 0
-            || fresh && owner == Some(Owner::Counter)
-        {
+        if grounded_grab_requested(output.requested, situation) || fresh && owner == Some(Owner::Counter) {
             return Some([0.; 2]);
         }
         let current = fresh

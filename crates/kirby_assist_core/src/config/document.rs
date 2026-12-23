@@ -5,6 +5,16 @@ use crate::settings_menu::Appearance;
 use toml::Value;
 
 pub const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/configs.toml";
+pub const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
+
+/// Bound the read itself, even if the file grows. `None` means it exceeded the limit.
+pub fn read_bounded_bytes(reader: impl std::io::Read) -> std::io::Result<Option<Vec<u8>>> {
+    use crate::sequence_config::MAX_FILE_BYTES;
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes))
+}
 
 fn document(source: &str) -> Result<Value, String> {
     if source.len() as u64 > crate::sequence_config::MAX_FILE_BYTES {

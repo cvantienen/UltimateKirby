@@ -27,7 +27,7 @@ pub(super) struct MapperPreparation {
     /// Menu ownership from this physical poll, independent of fighter admission.
     menu_consumed: u32,
     /// Observation identity captured when this packet was composed.
-    publication: Option<(u64, i64, u32)>,
+    publication: Option<MapperPublication>,
     /// Original controller contents to restore after native mapping.
     pub(super) restore: Option<ControllerRestore>,
     /// Receipts to verify against the game’s original mapper result.
@@ -122,20 +122,20 @@ pub(super) unsafe fn prepare_poll(
         diagnostic::MONITOR_CHORD.fetch_add(1, Ordering::Relaxed);
         return Poll::Pass;
     };
-    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        prep.restore_physical();
-        delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
+    let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
+    if enabled && prep.restore.is_some() && feature_activity_allowed() && game::complete() {
+        return Poll::Assist(ticket, prep, slot);
+    }
+    #[cfg(feature = "diagnostic")]
+    if enabled {
+        diagnostic::ABANDONED.fetch_add(1, Ordering::Relaxed);
+    }
+    prep.restore_physical();
+    delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
+    if !enabled {
         return Poll::Pass;
     }
-    if prep.restore.is_none() || !feature_activity_allowed() || !game::complete() {
-        #[cfg(feature = "diagnostic")]
-        diagnostic::ABANDONED.fetch_add(1, Ordering::Relaxed);
-        prep.restore_physical();
-        let reserved = prep.menu_consumed;
-        delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
-        return controller::consume_menu_input(admission.controller, reserved).map_or(Poll::Pass, Poll::Menu);
-    }
-    Poll::Assist(ticket, prep, slot)
+    controller::consume_menu_input(admission.controller, prep.menu_consumed).map_or(Poll::Pass, Poll::Menu)
 }
 
 /// Pre-map stage: saves the physical controller, advances menu/route
@@ -204,11 +204,11 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         state.delivery.manual_overlay = None;
         return;
     }
-    prep.publication = Some((
-        state.session_route.observation_sequence,
-        state.delivery.raw_tick,
-        object,
-    ));
+    prep.publication = Some(MapperPublication {
+        observation_sequence: state.session_route.observation_sequence,
+        raw_tick: state.delivery.raw_tick,
+        object_id: object,
+    });
     prep.snapshot = state.delivery.evaluated_snapshot;
     state.delivery.manual_overlay.get_or_insert_with(|| {
         kirby_assist_core::manual_controls::ManualOverlay::from_previous_buttons(
@@ -217,26 +217,26 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     });
     let samples = sample_tools(state, frame, &gate);
     let arbitration = arbitrate_owner(state, &gate, &samples);
-    if state.delivery.trace.enabled() {
-        prep.trace_flags = u64::from(state.combat.posture_target.is_some()) << 6
-            | u64::from(samples.posture.manual_tilt) << 7;
-    }
-    if state.delivery.trace.enabled() && samples.posture.manual_tilt
-        && samples.posture.output.owned != 0 && samples.posture.output.stick.is_some()
-    {
+    let tracing = state.delivery.trace.enabled();
+    let manual_tilt = samples.posture.manual_tilt;
+    let tilt_blocked = manual_tilt && arbitration.winner != Some(Owner::Posture);
+    if tracing {
+        prep.trace_flags = u64::from(state.combat.posture_target.is_some()) << 6 | u64::from(manual_tilt) << 7;
         let output = samples.posture.output;
-        if arbitration.winner != Some(Owner::Posture) {
-            state.delivery.trace.training.turn = Some("Blocked by another assist");
-        } else if output.requested != 0 {
-            state.delivery.trace.training.turn = Some("Attack requested");
-        } else {
-            state.delivery.trace.training.turn = Some("Waiting for facing");
+        if manual_tilt && output.owned != 0 && output.stick.is_some() {
+            state.delivery.trace.training.turn = Some(if tilt_blocked {
+                "Blocked by another assist"
+            } else if output.requested != 0 {
+                "Attack requested"
+            } else {
+                "Waiting for facing"
+            });
         }
     }
-    if samples.posture.manual_tilt && arbitration.winner != Some(Owner::Posture) {
+    if tilt_blocked {
         state.combat.tilt_turn = Default::default();
     }
-    if let Some(snapshot) = prep.snapshot.filter(|_| state.delivery.trace.enabled()) {
+    if let Some(snapshot) = prep.snapshot.filter(|_| tracing) {
         let record = DecisionRecord {
             snapshot, input_tick: state.delivery.raw_tick, owner: arbitration.winner,
             target: arbitration.target,

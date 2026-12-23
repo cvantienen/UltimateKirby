@@ -1,4 +1,5 @@
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+mod support;
+
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
@@ -10,9 +11,7 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::out_of_shield::automatic_grab_ready;
 use kirby_assist_core::policies::out_of_shield::Context;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -115,14 +114,7 @@ fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_a
 #[test]
 fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_new_air_reactions() {
     let cat=Catalog::parse("[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     for start in [0, 1, 3, 4, 0x16, 0x1c] {
         let mut e = Engine::default();
         let mut ts = targets(20.);
@@ -193,14 +185,7 @@ fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
         "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     let mut tech = targets(80.);
     tech[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::PASSIVE;
     let mut engine = Engine::default();

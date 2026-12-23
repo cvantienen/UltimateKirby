@@ -1,272 +1,281 @@
 use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog;
-fn configured() -> MenuPresets {
-    let catalog=Catalog::parse("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n").unwrap();
+
+fn roll_and_reaction_presets() -> MenuPresets {
+    bowser_presets("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n")
+}
+
+fn configured_menu() -> (MenuPresets, MenuSelection) {
+    let presets = roll_and_reaction_presets();
+    let menu = MenuSelection::new(&presets);
+    (presets, menu)
+}
+
+fn bowser_presets(source: &str) -> MenuPresets {
+    let catalog = Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     profiles.profile(15).unwrap().menu_options
 }
-fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
-    let command = m.editor.as_ref().is_some_and(|editor| editor.command_active());
-    let action = match button {
-        MENU_STICK_CLICK if m.mode_rule_list => Some("Confirm focused item"),
-        MENU_STICK_CLICK if m.recipe_editing => Some("Back"),
-        MENU_STICK_CLICK if m.row.slot().is_some() => Some("Edit sequence"),
-        MENU_STICK_CLICK if matches!(m.row, MenuRow::AutoReact | MenuRow::GrabDodge | MenuRow::OutOfShield) => Some("Open rule list"),
-        MAPPER_B => Some(
-            if m.recipe_editing || command || m.managing() || m.mode_rule_list {
-                "Back"
-            } else {
-                "Manage recipe"
-            },
-        ),
-        MAPPER_A if m.managing() => Some("Confirm selected item / erase character"),
-        MAPPER_A if command || m.mode_rule_list => Some("Confirm focused item"),
-        MAPPER_Y => Some(if m.managing() { "Save name" } else { "Save sequence" }),
-        MAPPER_X => Some(if m.managing() { "Insert character" } else { "Test / stop sequence" }),
-        value if value == MAPPER_ZL | MAPPER_ZR => {
-            if command { return; }
-            Some("Step tools")
-        }
-        _ => None,
-    };
-    if let Some(action) = action {
-        super::select_menu_action(m, p, action, true);
-    } else {
-        m.input(0, p);
-        m.input(MAPPER_L | MENU_STICK_CLICK | button, p);
-    }
+
+fn command_open(menu: &MenuSelection) -> bool {
+    menu.editor.as_ref().is_some_and(|editor| editor.command_active())
 }
+
+fn tap(menu: &mut MenuSelection, presets: &MenuPresets, button: u32) {
+    let command_active = command_open(menu);
+    let can_go_back = menu.recipe_editing || command_active || menu.managing() || menu.mode_rule_list;
+    let action = match button {
+        MENU_STICK_CLICK if menu.mode_rule_list => "Confirm focused item",
+        MENU_STICK_CLICK if menu.recipe_editing => "Back",
+        MENU_STICK_CLICK if menu.row.slot().is_some() => "Edit sequence",
+        MENU_STICK_CLICK if matches!(
+            menu.row, MenuRow::AutoReact | MenuRow::GrabDodge | MenuRow::OutOfShield
+        ) => "Open rule list",
+        MAPPER_B if can_go_back => "Back",
+        MAPPER_B => "Manage recipe",
+        MAPPER_A if menu.managing() => "Confirm selected item / erase character",
+        MAPPER_A if command_active || menu.mode_rule_list => "Confirm focused item",
+        MAPPER_Y if menu.managing() => "Save name",
+        MAPPER_Y => "Save sequence",
+        MAPPER_X if menu.managing() => "Insert character",
+        MAPPER_X => "Test / stop sequence",
+        _ => {
+            menu.input(0, presets);
+            menu.input(MAPPER_L | MENU_STICK_CLICK | button, presets);
+            return;
+        }
+    };
+    super::select_menu_action(menu, presets, action, true);
+}
+
 #[test]
 fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_manual_slot() {
     for slot in PresetSlot::MANUAL {
         let slot_name = slot.token();
         let source =
             format!("[bowser.{slot_name}.first]\nstart_delay=2\nactions=shield:4,wait:2,grab\n");
-        let mut profiles = FighterProfiles::default();
-        profiles
-            .add_sequence_choices(&Catalog::parse(&source).unwrap())
-            .unwrap();
-        let p = profiles.profile(15).unwrap().menu_options;
-        let mut m = MenuSelection::new(&p);
+        let presets = bowser_presets(&source);
+        let mut menu = MenuSelection::new(&presets);
         let key = (slot as usize, 0);
-        m.choices[slot as usize] = 0;
-        let original = m.choice(&p, slot, 0).unwrap().sequence;
-        let mut e = editor::RecipeEditor::default();
-        e.ensure(key, original);
+        menu.choices[slot as usize] = 0;
+        let original = menu.choice(&presets, slot, 0).unwrap().sequence;
+        let mut editor = editor::RecipeEditor::default();
+        editor.ensure(key, original);
         // Find and change Start delay through the actual editor field handler.
         let mut changed = None;
         for cursor in 0..100 {
-            e.cursor = cursor;
-            e.adjust(key, true);
-            if e.compiled(key).is_some_and(|s| s.start_delay == 3) {
-                changed = e.compiled(key);
+            editor.cursor = cursor;
+            editor.adjust(key, true);
+            changed = editor.compiled(key).filter(|sequence| sequence.start_delay == 3);
+            if changed.is_some() {
                 break;
             }
-            e.discard(key);
-            e.ensure(key, original);
+            editor.discard(key);
+            editor.ensure(key, original);
         }
         let saved = changed.expect("start-delay field");
-        m.editor = Some(Box::new(e));
-        assert!(m.complete_recipe_save(&p, slot, 0, saved, None));
-        m.release_training_tools(&p);
-        assert!(m.editor.is_none(), "saved editor retained for {slot:?}");
-        assert_eq!(m.choice(&p, slot, 0).unwrap().sequence, saved);
+        menu.editor = Some(Box::new(editor));
+        assert!(menu.complete_recipe_save(&presets, slot, 0, saved, None));
+        menu.release_training_tools(&presets);
+        assert!(menu.editor.is_none(), "saved editor retained for {slot:?}");
+        assert_eq!(menu.choice(&presets, slot, 0).unwrap().sequence, saved);
         let mut reopened = editor::RecipeEditor::default();
-        reopened.ensure(key, m.choice(&p, slot, 0).unwrap().sequence);
+        reopened.ensure(key, menu.choice(&presets, slot, 0).unwrap().sequence);
         assert_eq!(reopened.compiled(key), Some(saved));
         let text =
             crate::sequence_config::persist::update(&source, 15, slot, "first", saved, false)
                 .unwrap();
-        let mut next = MenuSelection::new(&p);
-        next.load_saved_recipes(&p, &Catalog::parse(&text).unwrap(), 15);
-        assert_eq!(next.recipe_snapshot(&p, slot, 0), Some(saved));
+        let mut next = MenuSelection::new(&presets);
+        next.load_saved_recipes(&presets, &Catalog::parse(&text).unwrap(), 15);
+        assert_eq!(next.recipe_snapshot(&presets, slot, 0), Some(saved));
     }
 }
 
 #[test]
 fn deleting_saved_recipe_discards_its_editor_without_disturbing_other_drafts() {
-    let p = configured();
+    let (presets, mut menu) = configured_menu();
     let slot = PresetSlot::Roll;
-    let mut m = MenuSelection::new(&p);
-    let mut e = editor::RecipeEditor::default();
+    let mut editor = editor::RecipeEditor::default();
     for index in [0, 1] {
-        e.ensure(
+        editor.ensure(
             (slot as usize, index),
-            m.choice(&p, slot, index).unwrap().sequence,
+            menu.choice(&presets, slot, index).unwrap().sequence,
         );
     }
-    m.editor = Some(Box::new(e));
-    let other = m.recipe_snapshot(&p, slot, 1);
-    m.complete_recipe_deletion(&p, slot, 0);
-    assert!(m.choice(&p, slot, 0).is_none());
-    assert!(m.recipe_snapshot(&p, slot, 0).is_none());
-    assert!(!m.editor.as_ref().unwrap().has((slot as usize, 0)));
-    assert_eq!(m.recipe_snapshot(&p, slot, 1), other);
+    menu.editor = Some(Box::new(editor));
+    let other = menu.recipe_snapshot(&presets, slot, 1);
+    menu.complete_recipe_deletion(&presets, slot, 0);
+    assert!(menu.choice(&presets, slot, 0).is_none());
+    assert!(menu.recipe_snapshot(&presets, slot, 0).is_none());
+    assert!(!menu.editor.as_ref().unwrap().has((slot as usize, 0)));
+    assert_eq!(menu.recipe_snapshot(&presets, slot, 1), other);
 }
 
 #[test]
 fn choice_cycling_keeps_selection_when_all_recipes_are_reaction_only() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
+    let (presets, mut menu) = configured_menu();
     let slot = PresetSlot::AutoReact;
-    let key = (slot as usize, 0);
-    m.choices[key.0] = key.1;
-    let source = m.recipe_snapshot(&p, slot, key.1).unwrap();
+    let index = 0;
+    menu.choices[slot as usize] = index;
+    let source = menu.recipe_snapshot(&presets, slot, index).unwrap();
     assert!(source.reaction.active());
-    assert!(m.visible_choices(&p, slot).is_empty());
+    assert!(menu.visible_choices(&presets, slot).is_empty());
     for forward in [true, false] {
-        assert_eq!(m.cycle_choice(&p, slot, forward), key.1);
-        assert_eq!(m.cycle_quick_choice(&p, slot, forward), key.1);
+        assert_eq!(menu.cycle_choice(&presets, slot, forward), index);
+        assert_eq!(menu.cycle_quick_choice(&presets, slot, forward), index);
     }
     assert_eq!(
-        m.recipe_snapshot(&p, slot, key.1).unwrap().reaction,
+        menu.recipe_snapshot(&presets, slot, index).unwrap().reaction,
         source.reaction
     );
 }
 
 #[test]
 fn late_save_promotes_only_its_snapshot_and_preserves_newer_and_invalid_drafts() {
-    let p = configured();
+    let (presets, mut menu) = configured_menu();
     let slot = PresetSlot::Roll;
     let key = (slot as usize, 0);
-    let mut m = MenuSelection::new(&p);
-    let mut saved = m.choice(&p, slot, 0).unwrap().sequence;
+    let mut saved = menu.choice(&presets, slot, 0).unwrap().sequence;
     saved.start_delay = 10;
     let mut newer = saved;
     newer.start_delay = 11;
-    let mut e = editor::RecipeEditor::default();
-    e.ensure(key, newer);
-    m.editor = Some(Box::new(e));
-    assert!(!m.complete_recipe_save(&p, slot, 0, saved, None));
-    m.release_training_tools(&p);
-    assert_eq!(m.choice(&p, slot, 0).unwrap().sequence, saved);
-    assert_eq!(m.recipe_snapshot(&p, slot, 0), Some(newer));
+    let mut editor = editor::RecipeEditor::default();
+    editor.ensure(key, newer);
+    menu.editor = Some(Box::new(editor));
+    assert!(!menu.complete_recipe_save(&presets, slot, 0, saved, None));
+    menu.release_training_tools(&presets);
+    assert_eq!(menu.choice(&presets, slot, 0).unwrap().sequence, saved);
+    assert_eq!(menu.recipe_snapshot(&presets, slot, 0), Some(newer));
     let invalid = crate::sequence_config::Sequence { len: 0, ..newer };
-    let e = m.editor.as_mut().unwrap();
-    e.discard(key);
-    e.ensure(key, invalid);
+    let editor = menu.editor.as_mut().unwrap();
+    editor.discard(key);
+    editor.ensure(key, invalid);
     // Empty editor state is retained when it differs from the committed base.
-    m.release_training_tools(&p);
-    assert!(m.editor.is_some());
-    assert_eq!(m.choice(&p, slot, 0).unwrap().sequence, saved);
+    menu.release_training_tools(&presets);
+    assert!(menu.editor.is_some());
+    assert_eq!(menu.choice(&presets, slot, 0).unwrap().sequence, saved);
 }
+
 #[test]
 fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
-    let p = configured();
+    let presets = roll_and_reaction_presets();
     for tools in [false, true] {
-        let mut m = MenuSelection::new(&p);
-
-        m.y_fighter_kind = 15;
-        let original = m.choices;
-        m.show_modes();
-        tap(&mut m, &p, MENU_STICK_CLICK);
-        assert!(m.assist_rule_page());
-        tap(&mut m, &p, MAPPER_A);
-        assert!(m.recipe_editing);
-        assert_eq!(m.row, MenuRow::AutoReactRecipe);
+        let mut menu = MenuSelection::new(&presets);
+        menu.y_fighter_kind = 15;
+        let original = menu.choices;
+        menu.show_modes();
+        tap(&mut menu, &presets, MENU_STICK_CLICK);
+        assert!(menu.assist_rule_page());
+        tap(&mut menu, &presets, MAPPER_A);
+        assert!(menu.recipe_editing);
+        assert_eq!(menu.row, MenuRow::AutoReactRecipe);
         for slot in PresetSlot::MANUAL {
-            assert_eq!(m.choices[slot as usize], original[slot as usize]);
+            assert_eq!(menu.choices[slot as usize], original[slot as usize]);
         }
         if tools {
             let key = (
                 PresetSlot::AutoReact as usize,
-                m.choices[PresetSlot::AutoReact as usize],
+                menu.choices[PresetSlot::AutoReact as usize],
             );
-            let e = m.editor.as_mut().unwrap();
+            let editor = menu.editor.as_mut().unwrap();
             for cursor in 0..100 {
-                e.cursor = cursor;
-                let _ = e.open_step_tools(key);
-                if e.command_active() {
+                editor.cursor = cursor;
+                let _ = editor.open_step_tools(key);
+                if editor.command_active() {
                     break;
                 }
             }
-            assert!(e.command_active());
+            assert!(editor.command_active());
         }
-        m.preview_slot = Some(PresetSlot::AutoReact);
-        m.input_with_editing(0, &p, false);
+        menu.preview_slot = Some(PresetSlot::AutoReact);
+        menu.input_with_editing(0, &presets, false);
         assert_eq!(
-            m.choices, original,
+            menu.choices, original,
             "temporary assist editing must not become a manual choice"
         );
-        assert!(!m.assist_rule_page());
-        assert!(!m.mode_rule_list);
-        assert!(!m.recipe_editing && !m.tuning_page && !m.managing());
+        assert!(!menu.assist_rule_page());
+        assert!(!menu.mode_rule_list);
+        assert!(!menu.recipe_editing && !menu.tuning_page && !menu.managing());
         assert!(
-            m.editor.is_none(),
+            menu.editor.is_none(),
             "unchanged editor/tools should be released for gameplay"
         );
-        assert!(m.preview_slot.is_none());
-        assert!(m.cancel_pending);
-        assert!(m.quick_menu && !m.menu_hidden);
-        assert_eq!(m.row, MenuRow::Neutral);
-        let stamp = (m.revision, m.content_revision, m.recipe_revision);
-        m.input_with_editing(0, &p, false);
-        assert!(!m.cancel_pending);
-        assert_eq!((m.revision, m.content_revision, m.recipe_revision), stamp);
+        assert!(menu.preview_slot.is_none());
+        assert!(menu.cancel_pending);
+        assert!(menu.quick_menu && !menu.menu_hidden);
+        assert_eq!(menu.row, MenuRow::Neutral);
+        let stamp = (menu.revision, menu.content_revision, menu.recipe_revision);
+        menu.input_with_editing(0, &presets, false);
+        assert!(!menu.cancel_pending);
+        assert_eq!((menu.revision, menu.content_revision, menu.recipe_revision), stamp);
     }
 }
+
 #[test]
 fn training_assist_sequence_lists_back_returns_to_the_same_modes_row() {
-    let p = configured();
+    let presets = roll_and_reaction_presets();
     for row in [MenuRow::OutOfShield, MenuRow::GrabDodge] {
-        let mut m = MenuSelection::new(&p);
-
-        m.y_fighter_kind = 15;
-        m.show_modes();
-        m.row = row;
-        tap(&mut m, &p, MENU_STICK_CLICK);
-        assert!(m.mode_rule_list && !m.tuning_page);
-        tap(&mut m, &p, crate::shared::native_input::MAPPER_B);
-        assert!(!m.tuning_page && !m.recipe_editing && !m.mode_rule_list);
-        assert!(m.modes_menu);
-        assert_eq!(m.row, row);
+        let mut menu = MenuSelection::new(&presets);
+        menu.y_fighter_kind = 15;
+        menu.show_modes();
+        menu.row = row;
+        tap(&mut menu, &presets, MENU_STICK_CLICK);
+        assert!(menu.mode_rule_list && !menu.tuning_page);
+        tap(&mut menu, &presets, MAPPER_B);
+        assert!(!menu.tuning_page && !menu.recipe_editing && !menu.mode_rule_list);
+        assert!(menu.modes_menu);
+        assert_eq!(menu.row, row);
     }
+}
+
+fn open_battle_menu(menu: &mut MenuSelection, presets: &MenuPresets) {
+    for buttons in [0, MAPPER_MINUS, 0] {
+        menu.input_with_editing(buttons, presets, false);
+    }
+}
+
+fn viewport_rows(menu: &MenuSelection) -> impl Iterator<Item = MenuRow> + '_ {
+    menu.display_rows().iter().copied().filter(move |row| menu.row_visible(*row))
+}
+
+fn registered_fighters(profiles: &FighterProfiles) -> impl Iterator<Item = (i32, &MenuPresets)> {
+    (0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT).filter_map(move |kind| {
+        profiles.profile(kind).map(|profile| (kind, &profile.menu_options))
+    })
 }
 
 #[test]
 fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_retired_rows() {
     let profiles = FighterProfiles::default();
     let mut checked = 0;
-    for kind in 0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        let Some(profile) = profiles.profile(kind) else {
-            continue;
-        };
+    for (kind, presets) in registered_fighters(&profiles) {
         checked += 1;
-        let p = &profile.menu_options;
-        let mut m = MenuSelection::new(p);
-
-        m.y_fighter_kind = kind;
-        m.input_with_editing(0, p, false);
-        m.input_with_editing(MAPPER_MINUS, p, false);
-        m.input_with_editing(0, p, false);
+        let mut menu = MenuSelection::new(presets);
+        menu.y_fighter_kind = kind;
+        open_battle_menu(&mut menu, presets);
         for buttons_page in [false, true] {
             if buttons_page {
-                m.input_with_editing(0, p, false);
-                m.set_training_category(1);
+                menu.input_with_editing(0, presets, false);
+                menu.set_training_category(1);
             }
-            let visible: Vec<_> = m
-                .display_rows()
-                .iter()
-                .copied()
-                .filter(|r| m.row_visible(*r))
-                .collect();
+            let visible: Vec<_> = viewport_rows(&menu).collect();
             assert!(!visible.is_empty());
             let mut visited = std::collections::BTreeSet::new();
             for _ in 0..visible.len() {
-                assert!(visible.contains(&m.row));
-                visited.insert(m.row as usize);
-                m.input_with_editing(0, p, false);
-                m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, p, false);
+                assert!(visible.contains(&menu.row));
+                visited.insert(menu.row as usize);
+                menu.input_with_editing(0, presets, false);
+                menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, presets, false);
             }
             assert_eq!(
                 visited.len(),
                 visible.len(),
                 "kind {kind}, buttons={buttons_page}"
             );
-            assert!(m.editor.is_none() && m.catalog.is_none());
-            assert!(!m.save_requested && !m.delete_requested && !m.tuning_save_requested);
+            assert!(menu.editor.is_none() && menu.catalog.is_none());
+            assert!(!menu.save_requested && !menu.delete_requested && !menu.tuning_save_requested);
         }
     }
     assert_eq!(checked, 90);
@@ -275,240 +284,230 @@ fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_reti
 #[test]
 fn all_fighter_pages_survive_match_reset_navigation_and_compact_presentation() {
     let profiles = FighterProfiles::default();
-    for kind in 0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        let Some(profile) = profiles.profile(kind) else { continue; };
-        let p = &profile.menu_options;
-        let mut m = MenuSelection::new(p);
-        m.y_fighter_kind = kind;
+    for (kind, presets) in registered_fighters(&profiles) {
+        let mut menu = MenuSelection::new(presets);
+        menu.y_fighter_kind = kind;
+        let navigate = |menu: &mut MenuSelection, button| {
+            menu.input_with_permissions(MAPPER_L, presets, true, false);
+            menu.input_with_permissions(MAPPER_L | button, presets, true, false);
+        };
         for category in MenuSelection::PAGE_ORDER {
-            m.menu_hidden = false;
-            m.set_training_category(category);
-            let original_choices = m.choices;
+            menu.menu_hidden = false;
+            menu.set_training_category(category);
+            let original_choices = menu.choices;
             for _ in 0..32 {
-                m.input_with_permissions(MAPPER_L, p, true, false);
-                m.input_with_permissions(MAPPER_L | DPAD_DOWN, p, true, false);
-                let panel = m.recipe_panel(p);
+                navigate(&mut menu, DPAD_DOWN);
+                let panel = menu.recipe_panel(presets);
                 assert_eq!(panel.body.len(), panel.rows.len(), "fighter {kind}, page {category}");
                 assert!(panel.focus.is_none_or(|focus| focus < panel.body.len()));
             }
-            m.input_with_permissions(MAPPER_L, p, true, false);
-            m.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, p, true, false);
-            let actions = m.menu_actions();
+            navigate(&mut menu, MENU_STICK_CLICK);
+            let actions = menu.menu_actions();
             assert!(!actions.is_empty());
-            m.input_with_permissions(MAPPER_L, p, true, false);
-            m.input_with_permissions(MAPPER_L | DPAD_UP, p, true, false);
-            m.input_with_permissions(MAPPER_L, p, true, false);
-            m.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, p, true, false);
-            m.input_with_permissions(MAPPER_L, p, true, false);
-            assert!(m.menu_action_cursor.is_none());
-            assert_eq!(m.choices, original_choices);
-            m.begin_match();
-            m.input_with_permissions(0, p, true, false);
-            assert!(m.menu_hidden && m.preview_slot.is_none());
-            assert!(!m.save_requested && !m.delete_requested && !m.tuning_save_requested);
-            m.input_with_permissions(MAPPER_MINUS, p, true, false);
-            assert!(!m.menu_hidden);
-            assert!(m.row_visible(m.row));
+            navigate(&mut menu, DPAD_UP);
+            navigate(&mut menu, MENU_STICK_CLICK);
+            menu.input_with_permissions(MAPPER_L, presets, true, false);
+            assert!(menu.menu_action_cursor.is_none());
+            assert_eq!(menu.choices, original_choices);
+            menu.begin_match();
+            menu.input_with_permissions(0, presets, true, false);
+            assert!(menu.menu_hidden && menu.preview_slot.is_none());
+            assert!(!menu.save_requested && !menu.delete_requested && !menu.tuning_save_requested);
+            menu.input_with_permissions(MAPPER_MINUS, presets, true, false);
+            assert!(!menu.menu_hidden);
+            assert!(menu.row_visible(menu.row));
         }
     }
 }
 
 #[test]
 fn leaving_training_rule_list_does_not_allocate_an_editor_or_leave_hidden_rule_rows() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-
-    m.y_fighter_kind = 15;
-    m.show_modes();
-    tap(&mut m, &p, MENU_STICK_CLICK);
-    assert!(m.mode_rule_list);
-    assert!(m.editor.is_none());
-    m.input_with_editing(0, &p, false);
-    assert!(!m.mode_rule_list && !m.assist_rule_page());
-    assert!(m.editor.is_none());
-    assert_eq!(m.row, MenuRow::Neutral);
-    let count = m
-        .display_rows()
-        .iter()
-        .filter(|r| m.row_visible(**r))
-        .count();
+    let (presets, mut menu) = configured_menu();
+    menu.y_fighter_kind = 15;
+    menu.show_modes();
+    tap(&mut menu, &presets, MENU_STICK_CLICK);
+    assert!(menu.mode_rule_list);
+    assert!(menu.editor.is_none());
+    menu.input_with_editing(0, &presets, false);
+    assert!(!menu.mode_rule_list && !menu.assist_rule_page());
+    assert!(menu.editor.is_none());
+    assert_eq!(menu.row, MenuRow::Neutral);
+    let count = viewport_rows(&menu).count();
     assert_eq!(count, MenuSelection::TRAINING_LEDGE_ROWS.len());
 }
 
 // Exercise real controller routing rather than calling editor operations directly.
-fn audit_editor(p: &MenuPresets) -> MenuSelection {
-    let mut m = MenuSelection::new(p);
-    m.show();
-    m.row = MenuRow::Roll;
-    tap(&mut m, p, MENU_STICK_CLICK);
-    assert!(m.recipe_editing && !m.quick_menu);
-    m
+fn roll_editor() -> (MenuPresets, MenuSelection) {
+    let (presets, mut menu) = configured_menu();
+    menu.show();
+    menu.row = MenuRow::Roll;
+    tap(&mut menu, &presets, MENU_STICK_CLICK);
+    assert!(menu.recipe_editing && !menu.quick_menu);
+    (presets, menu)
 }
-fn audit_tools(m: &mut MenuSelection, p: &MenuPresets) {
-    tap(m, p, MAPPER_ZL | MAPPER_ZR);
-    assert!(m.editor.as_ref().unwrap().command_active());
+
+fn open_step_tools(menu: &mut MenuSelection, presets: &MenuPresets) {
+    if !command_open(menu) {
+        super::select_menu_action(menu, presets, "Step tools", true);
+    }
+    assert!(menu.editor.as_ref().unwrap().command_active());
 }
-fn select_step_tool(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
-    audit_tools(m, p);
-    let item = m
-        .recipe_panel(p)
+
+fn select_step_tool(menu: &mut MenuSelection, presets: &MenuPresets, label: &str) {
+    open_step_tools(menu, presets);
+    let item = menu
+        .recipe_panel(presets)
         .body
         .iter()
         .position(|row| row.trim_start_matches(['>', ' ']) == label)
         .unwrap();
-    for _ in 0..item {
-        tap(m, p, DPAD_DOWN);
-    }
-    tap(m, p, MAPPER_A);
+    confirm_item(menu, presets, item);
 }
-fn audit_manage(m: &mut MenuSelection, p: &MenuPresets) {
-    if m.editor.as_ref().is_some_and(|editor| editor.command_active()) {
-        tap(m, p, MAPPER_B);
-    }
-    super::select_menu_action(m, p, "Manage recipe", true);
-    assert!(m.managing());
+
+fn choose_manager_item(menu: &mut MenuSelection, presets: &MenuPresets, index: usize) {
+    open_recipe_manager(menu, presets);
+    confirm_item(menu, presets, index);
 }
+
+fn confirm_item(menu: &mut MenuSelection, presets: &MenuPresets, index: usize) {
+    for _ in 0..index {
+        tap(menu, presets, DPAD_DOWN);
+    }
+    tap(menu, presets, MAPPER_A);
+}
+
+fn open_recipe_manager(menu: &mut MenuSelection, presets: &MenuPresets) {
+    if command_open(menu) {
+        tap(menu, presets, MAPPER_B);
+    }
+    super::select_menu_action(menu, presets, "Manage recipe", true);
+    assert!(menu.managing());
+}
+
 #[test]
 fn editor_controller_back_done_save_preview_and_manager_are_consistent() {
-    let p = configured();
-    let mut m = audit_editor(&p);
-    tap(&mut m, &p, DPAD_DOWN);
-    super::select_menu_action(&mut m, &p, "Confirm focused item", true);
-    assert!(m.editor.as_ref().unwrap().command_active());
-    tap(&mut m, &p, MAPPER_B);
-    assert!(!m.editor.as_ref().unwrap().command_active());
-    tap(&mut m, &p, MENU_STICK_CLICK); // Return to the page.
-    assert!(m.quick_menu && !m.recipe_editing);
-    assert!(!m.editor.as_ref().unwrap().command_active());
-    tap(&mut m, &p, MENU_STICK_CLICK);
-    audit_tools(&mut m, &p);
-    tap(&mut m, &p, MAPPER_Y);
-    assert!(m.save_requested && m.recipe_editing);
-    assert!(m.editor.as_ref().unwrap().command_active(), "saving preserves the current tools screen");
-    m.save_requested = false;
-    audit_tools(&mut m, &p);
-    tap(&mut m, &p, MAPPER_X);
-    assert!(m.preview_slot.is_some());
-    assert!(m.editor.as_ref().unwrap().command_active(), "testing preserves tools focus");
-    audit_manage(&mut m, &p);
-    tap(&mut m, &p, MAPPER_B);
-    assert!(!m.managing() && m.recipe_editing);
-    tap(&mut m, &p, MAPPER_B);
-    assert!(m.quick_menu && !m.recipe_editing);
+    let (presets, mut menu) = roll_editor();
+    tap(&mut menu, &presets, DPAD_DOWN);
+    super::select_menu_action(&mut menu, &presets, "Confirm focused item", true);
+    assert!(menu.editor.as_ref().unwrap().command_active());
+    tap(&mut menu, &presets, MAPPER_B);
+    assert!(!menu.editor.as_ref().unwrap().command_active());
+    tap(&mut menu, &presets, MENU_STICK_CLICK); // Return to the page.
+    assert!(menu.quick_menu && !menu.recipe_editing);
+    assert!(!menu.editor.as_ref().unwrap().command_active());
+    tap(&mut menu, &presets, MENU_STICK_CLICK);
+    open_step_tools(&mut menu, &presets);
+    tap(&mut menu, &presets, MAPPER_Y);
+    assert!(menu.save_requested && menu.recipe_editing);
+    assert!(menu.editor.as_ref().unwrap().command_active(), "saving preserves the current tools screen");
+    menu.save_requested = false;
+    open_step_tools(&mut menu, &presets);
+    tap(&mut menu, &presets, MAPPER_X);
+    assert!(menu.preview_slot.is_some());
+    assert!(menu.editor.as_ref().unwrap().command_active(), "testing preserves tools focus");
+    open_recipe_manager(&mut menu, &presets);
+    tap(&mut menu, &presets, MAPPER_B);
+    assert!(!menu.managing() && menu.recipe_editing);
+    tap(&mut menu, &presets, MAPPER_B);
+    assert!(menu.quick_menu && !menu.recipe_editing);
 }
 
 #[test]
 fn undo_after_save_previews_the_restored_draft_and_keeps_the_saved_version() {
-    let p = configured();
-    let mut m = audit_editor(&p);
+    let (presets, mut menu) = roll_editor();
     let slot = PresetSlot::Roll;
-    let index = m.choices[slot as usize];
-    let original = m.recipe_snapshot(&p, slot, index).unwrap();
-    tap(&mut m, &p, DPAD_RIGHT);
-    let saved = m.recipe_snapshot(&p, slot, index).unwrap();
+    let index = menu.choices[slot as usize];
+    let original = menu.recipe_snapshot(&presets, slot, index).unwrap();
+    tap(&mut menu, &presets, DPAD_RIGHT);
+    let saved = menu.recipe_snapshot(&presets, slot, index).unwrap();
     assert_eq!(saved.start_delay, original.start_delay + 1);
-    tap(&mut m, &p, MAPPER_Y);
-    assert!(std::mem::take(&mut m.save_requested));
-    assert!(m.complete_recipe_save(&p, slot, index, saved, None));
-    assert!(!m.recipe_modified(slot));
+    tap(&mut menu, &presets, MAPPER_Y);
+    assert!(std::mem::take(&mut menu.save_requested));
+    assert!(menu.complete_recipe_save(&presets, slot, index, saved, None));
+    assert!(!menu.recipe_modified(slot));
 
-    select_step_tool(&mut m, &p, "Undo last edit");
-    assert!(m.recipe_modified(slot));
-    assert_eq!(m.choice(&p, slot, index).unwrap().sequence, saved);
+    select_step_tool(&mut menu, &presets, "Undo last edit");
+    assert!(menu.recipe_modified(slot));
+    assert_eq!(menu.choice(&presets, slot, index).unwrap().sequence, saved);
 
-    tap(&mut m, &p, MAPPER_X);
-    assert_eq!(m.preview_slot, Some(slot));
+    tap(&mut menu, &presets, MAPPER_X);
+    assert_eq!(menu.preview_slot, Some(slot));
     assert_eq!(
-        m.settings(&p, AssistSettings::default()).sequence_overrides[slot as usize],
+        menu.settings(&presets, AssistSettings::default()).sequence_overrides[slot as usize],
         Some(original)
     );
-    m.end_playback(Some((2, "complete")));
-    assert_eq!(m.test_result, Some((slot, index, 2, "complete")));
-    m.preview_slot = Some(PresetSlot::X);
-    m.end_playback(Some((1, "stopped")));
-    assert_eq!(m.test_result, Some((slot, index, 2, "complete")));
+    menu.end_playback(Some((2, "complete")));
+    assert_eq!(menu.test_result, Some((slot, index, 2, "complete")));
+    menu.preview_slot = Some(PresetSlot::X);
+    menu.end_playback(Some((1, "stopped")));
+    assert_eq!(menu.test_result, Some((slot, index, 2, "complete")));
 }
 
 #[test]
 fn step_tools_copy_paste_and_undo_through_the_action_menu() {
-    let p = configured();
-    let mut m = audit_editor(&p);
+    let (presets, mut menu) = roll_editor();
     let slot = PresetSlot::Roll;
-    let index = m.choices[slot as usize];
-    let original = m.recipe_snapshot(&p, slot, index).unwrap();
-    select_step_tool(&mut m, &p, "Copy step");
-    select_step_tool(&mut m, &p, "Paste step after");
-    let pasted = m.recipe_snapshot(&p, slot, index).unwrap();
+    let index = menu.choices[slot as usize];
+    let original = menu.recipe_snapshot(&presets, slot, index).unwrap();
+    select_step_tool(&mut menu, &presets, "Copy step");
+    select_step_tool(&mut menu, &presets, "Paste step after");
+    let pasted = menu.recipe_snapshot(&presets, slot, index).unwrap();
     assert_eq!(pasted.actions(), &[original.actions()[0]; 2]);
-    select_step_tool(&mut m, &p, "Undo last edit");
-    assert_eq!(m.recipe_snapshot(&p, slot, index), Some(original));
+    select_step_tool(&mut menu, &presets, "Undo last edit");
+    assert_eq!(menu.recipe_snapshot(&presets, slot, index), Some(original));
 }
 
 #[test]
 fn tools_recipe_options_support_rename_duplicate_add_and_delete_through_controller_input() {
-    let p = configured();
-    let mut m = audit_editor(&p);
-    let slot = m.row.slot().unwrap();
-    let old = m.choices[slot as usize];
-    let original = m.choice(&p, slot, old).unwrap().sequence;
-    audit_manage(&mut m, &p);
-    tap(&mut m, &p, MAPPER_A); // rename
-    tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, MAPPER_Y);
-    assert!(m.name_override(slot, old).is_some());
-    assert!(!m.save_requested);
-    audit_manage(&mut m, &p);
-    for _ in 0..2 {
-        tap(&mut m, &p, DPAD_DOWN);
-    }
-    tap(&mut m, &p, MAPPER_A);
-    let duplicate = m.choices[slot as usize];
-    assert_ne!(old, duplicate);
-    assert_eq!(m.recipe_snapshot(&p, slot, duplicate), Some(original));
-    audit_manage(&mut m, &p);
-    for _ in 0..3 {
-        tap(&mut m, &p, DPAD_DOWN);
-    }
-    tap(&mut m, &p, MAPPER_A);
-    tap(&mut m, &p, MAPPER_A);
-    assert!(!m.delete_requested, "an unsaved copy has no file entry to delete");
-    assert!(m.choice(&p, slot, duplicate).is_none());
-    assert_eq!(m.recipe_snapshot(&p, slot, old), Some(original));
-    tap(&mut m, &p, MENU_STICK_CLICK); // edit currently selected recipe again
-    assert!(m.recipe_editing);
-    audit_manage(&mut m, &p);
-    tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, MAPPER_A);
-    let blank = m.choices[slot as usize];
-    assert_ne!(blank, old);
-    assert!(m.choice(&p, slot, blank).unwrap().allow_new);
-    assert!(m
-        .recipe_snapshot(&p, slot, blank)
+    let (presets, mut menu) = roll_editor();
+    let slot = menu.row.slot().unwrap();
+    let original_index = menu.choices[slot as usize];
+    let original = menu.choice(&presets, slot, original_index).unwrap().sequence;
+    choose_manager_item(&mut menu, &presets, 0); // rename
+    tap(&mut menu, &presets, DPAD_DOWN);
+    tap(&mut menu, &presets, MAPPER_Y);
+    assert!(menu.name_override(slot, original_index).is_some());
+    assert!(!menu.save_requested);
+    choose_manager_item(&mut menu, &presets, 2);
+    let duplicate = menu.choices[slot as usize];
+    assert_ne!(original_index, duplicate);
+    assert_eq!(menu.recipe_snapshot(&presets, slot, duplicate), Some(original));
+    choose_manager_item(&mut menu, &presets, 3);
+    tap(&mut menu, &presets, MAPPER_A);
+    assert!(!menu.delete_requested, "an unsaved copy has no file entry to delete");
+    assert!(menu.choice(&presets, slot, duplicate).is_none());
+    assert_eq!(menu.recipe_snapshot(&presets, slot, original_index), Some(original));
+    tap(&mut menu, &presets, MENU_STICK_CLICK); // edit currently selected recipe again
+    assert!(menu.recipe_editing);
+    choose_manager_item(&mut menu, &presets, 1);
+    let blank = menu.choices[slot as usize];
+    assert_ne!(blank, original_index);
+    assert!(menu.choice(&presets, slot, blank).unwrap().allow_new);
+    assert!(menu
+        .recipe_snapshot(&presets, slot, blank)
         .unwrap()
         .actions()
         .iter()
-        .all(|a| *a == crate::sequence_config::Action::Empty));
+        .all(|action| *action == crate::sequence_config::Action::Empty));
 }
+
 #[test]
 fn add_blank_from_b_reverse_does_not_duplicate_the_template() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-    m.show();
-    m.row = MenuRow::XSequence;
-    m.button_menu = true;
+    let (presets, mut menu) = configured_menu();
+    menu.show();
+    menu.row = MenuRow::XSequence;
+    menu.button_menu = true;
     let slot = PresetSlot::X;
-    let original = p.list(slot).options.len() + PresetSlot::B_REVERSE_OFFSET;
-    m.choices[slot as usize] = original;
-    tap(&mut m, &p, MENU_STICK_CLICK);
-    audit_manage(&mut m, &p);
-    tap(&mut m, &p, DPAD_DOWN);
-    tap(&mut m, &p, MAPPER_A);
-    let added = m.choices[slot as usize];
+    let original = presets.list(slot).options.len() + PresetSlot::B_REVERSE_OFFSET;
+    menu.choices[slot as usize] = original;
+    tap(&mut menu, &presets, MENU_STICK_CLICK);
+    choose_manager_item(&mut menu, &presets, 1);
+    let added = menu.choices[slot as usize];
     assert_ne!(added, original);
-    assert!(m.choice(&p, slot, added).unwrap().allow_new);
-    assert!(m.recipe_snapshot(&p, slot, added).unwrap().actions().is_empty());
-    assert!(m.recipe_input_error(&p).is_some());
-    assert!(!m.recipe_snapshot(&p, slot, original).unwrap().actions().is_empty());
+    assert!(menu.choice(&presets, slot, added).unwrap().allow_new);
+    assert!(menu.recipe_snapshot(&presets, slot, added).unwrap().actions().is_empty());
+    assert!(menu.recipe_input_error(&presets).is_some());
+    assert!(!menu.recipe_snapshot(&presets, slot, original).unwrap().actions().is_empty());
 }
 
 #[test]
@@ -516,59 +515,57 @@ fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction
     use crate::policies::reaction_rules::Trigger;
     use crate::sequence_config::Action;
     use crate::sequence_config::Sequence;
-    let c=Catalog::parse("[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n").unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&c).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
-    let mut m = MenuSelection::new(&p);
-    m.show_modes();
-    m.open_mode_list(MenuRow::AutoReact);
-    tap(&mut m, &p, MAPPER_A);
-    assert_eq!(m.row, MenuRow::AutoReactRecipe);
+    let presets = bowser_presets("[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n");
+    let mut menu = MenuSelection::new(&presets);
+    menu.show_modes();
+    menu.open_mode_list(MenuRow::AutoReact);
+    tap(&mut menu, &presets, MAPPER_A);
+    assert_eq!(menu.row, MenuRow::AutoReactRecipe);
     let key = (PresetSlot::AutoReact as usize, 0);
-    let source = m.recipe_snapshot(&p, PresetSlot::AutoReact, 0).unwrap();
+    let source = menu.recipe_snapshot(&presets, PresetSlot::AutoReact, 0).unwrap();
     assert_eq!(source.reaction.trigger, Trigger::AutoRoll);
     let mut invalid = Sequence { len: 1, ..source };
     invalid.actions[0] = Action::IfFacingOpponent { away: false };
-    let e = m.editor.as_mut().unwrap();
-    e.discard(key);
-    e.ensure(key, invalid);
-    let rules = m.resolve_reactions(&p).unwrap();
+    let editor = menu.editor.as_mut().unwrap();
+    editor.discard(key);
+    editor.ensure(key, invalid);
+    let rules = menu.resolve_reactions(&presets).unwrap();
     assert!(rules.simple_sequence(0).is_none());
     assert!(rules.simple_sequence(1).is_some());
-    audit_tools(&mut m, &p);
-    tap(&mut m, &p, MAPPER_Y);
-    assert!(!m.save_requested);
-    assert!(m.save_status.as_ref().unwrap().starts_with("Cannot save:"));
-    audit_tools(&mut m, &p);
-    tap(&mut m, &p, MAPPER_X);
-    assert!(m.preview_slot.is_none());
-    assert!(m.save_status.as_ref().unwrap().starts_with("Cannot test:"));
-    assert_eq!(m.editor.as_ref().unwrap().compiled(key), Some(invalid));
+    open_step_tools(&mut menu, &presets);
+    tap(&mut menu, &presets, MAPPER_Y);
+    assert!(!menu.save_requested);
+    assert!(menu.save_status.as_ref().unwrap().starts_with("Cannot save:"));
+    open_step_tools(&mut menu, &presets);
+    tap(&mut menu, &presets, MAPPER_X);
+    assert!(menu.preview_slot.is_none());
+    assert!(menu.save_status.as_ref().unwrap().starts_with("Cannot test:"));
+    assert_eq!(menu.editor.as_ref().unwrap().compiled(key), Some(invalid));
 
     // Invalid rules cannot leak into a preview override.
-    m.preview_slot = Some(PresetSlot::AutoReact);
-    let settings = m.settings(&p, AssistSettings::default());
+    menu.preview_slot = Some(PresetSlot::AutoReact);
+    let settings = menu.settings(&presets, AssistSettings::default());
     assert!(settings.sequence_overrides[PresetSlot::AutoReact as usize].is_none());
-    m.preview_slot = None;
-    m.show_quick();
-    assert!(!m.display_rows().contains(&MenuRow::AutoReactRecipe));
+    menu.preview_slot = None;
+    menu.show_quick();
+    assert!(!menu.display_rows().contains(&MenuRow::AutoReactRecipe));
 }
 
 #[test]
 fn editor_test_rejects_builtins_and_missing_recipes_without_reserving_input() {
-    let p = configured();
+    let presets = roll_and_reaction_presets();
     for (row, index) in [(MenuRow::XSequence, 0), (MenuRow::Roll, usize::MAX)] {
-        let mut menu = MenuSelection::new(&p);
+        let mut menu = MenuSelection::new(&presets);
         menu.show();
         menu.row = row;
         menu.choices[row.slot().unwrap() as usize] = index;
-        tap(&mut menu, &p, MAPPER_X);
+        tap(&mut menu, &presets, MAPPER_X);
         assert!(menu.preview_slot.is_none());
         assert!(!menu.cancel_pending);
         assert!(menu.save_status.as_deref().unwrap().starts_with("Cannot test:"));
     }
 }
+
 #[test]
 fn revision_notifications_wrap_without_cancelling_playback_or_invalidating_recipes() {
     let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
@@ -606,104 +603,101 @@ fn revision_notifications_wrap_without_cancelling_playback_or_invalidating_recip
 
 #[test]
 fn editor_idle_and_ignored_diagonals_do_not_rebuild_text_or_change_recipes() {
-    let p = configured();
-    let mut m = audit_editor(&p);
-    audit_tools(&mut m, &p);
-    m.input(0, &p);
-    let revision = (m.revision, m.content_revision, m.recipe_revision);
+    let (presets, mut menu) = roll_editor();
+    open_step_tools(&mut menu, &presets);
+    menu.input(0, &presets);
+    let revision = (menu.revision, menu.content_revision, menu.recipe_revision);
     for _ in 0..120 {
-        m.input(0, &p);
+        menu.input(0, &presets);
     }
-    m.input(DPAD_UP | DPAD_RIGHT, &p);
+    menu.input(DPAD_UP | DPAD_RIGHT, &presets);
     assert_eq!(
-        (m.revision, m.content_revision, m.recipe_revision),
+        (menu.revision, menu.content_revision, menu.recipe_revision),
         revision
     );
 }
+
 #[test]
 fn menu_held_row_scroll_reuses_content_and_never_allocates_an_editor() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_MINUS, &p, false);
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
-    let first = m.row;
-    let content = m.content_revision;
+    let (presets, mut menu) = configured_menu();
+    open_battle_menu(&mut menu, &presets);
+    menu.input_with_editing(0, &presets, false);
+    menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
+    let first = menu.row;
+    let content = menu.content_revision;
     for _ in 0..24 {
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
+        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
     }
-    assert_ne!(m.row, first);
-    assert_eq!(m.content_revision, content);
-    assert!(m.editor.is_none());
-    m.input_with_editing(0, &p, false);
-    m.row = MenuRow::Neutral;
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
-    let choices = m.choices;
+    assert_ne!(menu.row, first);
+    assert_eq!(menu.content_revision, content);
+    assert!(menu.editor.is_none());
+    menu.input_with_editing(0, &presets, false);
+    menu.row = MenuRow::Neutral;
+    menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets, false);
+    let choices = menu.choices;
     for _ in 0..120 {
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
+        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets, false);
     }
-    assert_eq!(m.choices, choices);
-    m.input_with_editing(0, &p, false);
+    assert_eq!(menu.choices, choices);
+    menu.input_with_editing(0, &presets, false);
     assert_eq!(
-        m.input_with_editing(MAPPER_A | MAPPER_B, &p, false) & (MAPPER_A | MAPPER_B),
+        menu.input_with_editing(MAPPER_A | MAPPER_B, &presets, false) & (MAPPER_A | MAPPER_B),
         0
     );
-    assert!(m.editor.is_none() && !m.managing() && !m.save_requested);
+    assert!(menu.editor.is_none() && !menu.managing() && !menu.save_requested);
 }
+
 #[test]
 fn training_shoulders_change_pages_without_changing_recipes() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-    m.show();
-    let choices = m.choices;
-    m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MAPPER_ZR, &p);
-    assert!(m.button_menu);
-    m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MAPPER_ZL, &p);
-    assert_eq!(m.current_page(), 0);
-    assert_eq!(m.choices, choices);
-    assert!(m.editor.is_none());
+    let (presets, mut menu) = configured_menu();
+    menu.show();
+    let choices = menu.choices;
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | MAPPER_ZR, &presets);
+    assert!(menu.button_menu);
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | MAPPER_ZL, &presets);
+    assert_eq!(menu.current_page(), 0);
+    assert_eq!(menu.choices, choices);
+    assert!(menu.editor.is_none());
 }
 
 #[test]
 fn generic_template_is_named_selectable_undoable_and_never_changes_its_source() {
-    let c=Catalog::parse("[template.short_shield]\nname=Quick shield\nstart_delay=2\nactions=input:zr:0:0:4\n[kirby.neutral.current]\nname=Keep my name\nstart_delay=7\nactions=jab:3\n").unwrap();
+    let catalog = Catalog::parse("[template.short_shield]\nname=Quick shield\nstart_delay=2\nactions=input:zr:0:0:4\n[kirby.neutral.current]\nname=Keep my name\nstart_delay=7\nactions=jab:3\n").unwrap();
     let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&c).unwrap();
-    let p = profiles.profile(6).unwrap().menu_options;
+    profiles.add_sequence_choices(&catalog).unwrap();
+    let presets = profiles.profile(6).unwrap().menu_options;
     assert_eq!(
-        p.templates.as_ptr(),
+        presets.templates.as_ptr(),
         profiles.profile(5).unwrap().menu_options.templates.as_ptr()
     );
     assert_eq!(
-        p.list(PresetSlot::Neutral).options.len(),
+        presets.list(PresetSlot::Neutral).options.len(),
         1,
         "templates are never executable options"
     );
-    let mut m = MenuSelection::new(&p);
-    m.show();
-    m.row = MenuRow::Neutral;
-    tap(&mut m, &p, MENU_STICK_CLICK);
-    let original = m.recipe_snapshot(&p, PresetSlot::Neutral, 0).unwrap();
-    select_step_tool(&mut m, &p, "Use sequence or template");
-    tap(&mut m, &p, DPAD_LEFT);
-    let panel = m.recipe_panel(&p);
-    assert!(panel.header.iter().any(|s| s.contains("Generic templates")));
-    assert!(panel.body.iter().any(|s| s.contains("Quick shield")));
-    tap(&mut m, &p, MAPPER_A);
-    let copied = m.recipe_snapshot(&p, PresetSlot::Neutral, 0).unwrap();
-    assert_eq!(copied, c.templates[0].sequence);
+    let mut menu = MenuSelection::new(&presets);
+    menu.show();
+    menu.row = MenuRow::Neutral;
+    tap(&mut menu, &presets, MENU_STICK_CLICK);
+    let original = menu.recipe_snapshot(&presets, PresetSlot::Neutral, 0).unwrap();
+    select_step_tool(&mut menu, &presets, "Use sequence or template");
+    tap(&mut menu, &presets, DPAD_LEFT);
+    let panel = menu.recipe_panel(&presets);
+    assert!(panel.header.iter().any(|line| line.contains("Generic templates")));
+    assert!(panel.body.iter().any(|line| line.contains("Quick shield")));
+    tap(&mut menu, &presets, MAPPER_A);
+    let copied = menu.recipe_snapshot(&presets, PresetSlot::Neutral, 0).unwrap();
+    assert_eq!(copied, catalog.templates[0].sequence);
     assert_eq!(
-        m.choice(&p, PresetSlot::Neutral, 0).unwrap().name,
+        menu.choice(&presets, PresetSlot::Neutral, 0).unwrap().name,
         "Keep my name"
     );
-    assert_eq!(p.templates[0].sequence, c.templates[0].sequence);
-    select_step_tool(&mut m, &p, "Undo last edit");
+    assert_eq!(presets.templates[0].sequence, catalog.templates[0].sequence);
+    select_step_tool(&mut menu, &presets, "Undo last edit");
     assert_eq!(
-        m.recipe_snapshot(&p, PresetSlot::Neutral, 0),
+        menu.recipe_snapshot(&presets, PresetSlot::Neutral, 0),
         Some(original)
     );
 }

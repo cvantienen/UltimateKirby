@@ -91,24 +91,16 @@ pub fn update_named(
     if existing.is_none() && !allow_new {
         return Err("This section was removed from fighter TOML; reload before saving".into());
     }
-    let fighter = existing
-        .map(|entry| entry.fighter.clone())
-        .or_else(|| {
-            crate::fighters::fighter_profiles::FighterProfiles::default()
-                .profile(kind)
-                .map(|profile| words_id(profile.name))
-        })
-        .ok_or("Unknown fighter; cannot safely choose a header")?;
+    let fighter = recipes::fighter_header(kind, existing)?;
     let is_new = existing.is_none();
-    let unchanged = existing.is_some_and(|entry| entry.sequence == sequence);
+    let replace_actions = existing.is_none_or(|entry| entry.sequence != sequence);
     drop(catalog);
     let mut document = super::document(source)?;
     let path = recipe_path(&document, &fighter, slot, choice);
     let table = table_mut(&mut document, &path)?;
-    if !unchanged {
-        let properties = recipes::recipe_properties(kind, slot, &sequence)?;
+    if replace_actions {
         let mut generated = toml::Table::new();
-        for (key, value) in properties {
+        for (key, value) in recipes::recipe_properties(kind, slot, &sequence)? {
             use recipes::PropertyValue;
             let value = match value {
                 PropertyValue::Text(value) => Value::String(value),
@@ -134,7 +126,7 @@ pub fn update_named(
         }
     }
     if is_new {
-        table.insert("name".into(), Value::String("Custom (saved)".into()));
+        table.insert("name".into(), Value::String(recipes::CUSTOM_NAME.into()));
         table.insert("default".into(), Value::Boolean(false));
     }
     if let Some(name) = name {
@@ -167,13 +159,8 @@ pub fn delete(
     allow_missing: bool,
 ) -> Result<String, String> {
     let catalog = Catalog::parse_toml(source)?;
-    let Some(entry) = catalog.entry(kind, slot, choice)
-    else {
-        if allow_missing {
-            recipes::validate_catalog(&catalog)?;
-            return Ok(source.into());
-        }
-        return Err("Section already removed; reload before deleting".into());
+    let Some(entry) = recipes::deletion_target(&catalog, kind, slot, choice, allow_missing)? else {
+        return Ok(source.into());
     };
     let mut document = super::document(source)?;
     let path = recipe_path(&document, &entry.fighter, slot, choice);

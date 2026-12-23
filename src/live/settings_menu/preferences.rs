@@ -1,8 +1,8 @@
 use super::MenuSelection;
 use kirby_assist_core::settings_menu::Appearance;
-use std::{io::Read, sync::Mutex};
+use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH as PATH};
+use std::{io, sync::Mutex};
 
-const PATH: &str = kirby_assist_core::config::document::CONFIG_PATH;
 const MAX_BYTES: usize = kirby_assist_core::sequence_config::MAX_FILE_BYTES as usize;
 static WORKER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(test));
 
@@ -136,19 +136,11 @@ fn save_value(path: &str, value: Appearance) -> Result<Appearance, String> {
     Ok(value)
 }
 
-fn read_bounded(path: &str) -> Result<String, std::io::Error> {
-    let file = std::fs::File::open(path)?;
-    let mut bytes = Vec::new();
-    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_BYTES {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Configuration file too large"));
-    }
-    String::from_utf8(bytes).map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "Configuration file is not UTF-8",
-        )
-    })
+fn read_bounded(path: &str) -> io::Result<String> {
+    let bytes = read_bounded_bytes(std::fs::File::open(path)?)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Configuration file too large"))?;
+    String::from_utf8(bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Configuration file is not UTF-8"))
 }
 
 fn write_atomic(path: &str, text: &str, expected_source: Option<&str>) -> Result<(), String> {

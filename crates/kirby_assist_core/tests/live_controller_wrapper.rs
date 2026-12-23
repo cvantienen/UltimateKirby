@@ -34,9 +34,12 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
     assert!(admission.contains("menu_button_reservation("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
     let mapper = include_str!("../../../src/live/mapper.rs");
-    let fallback = mapper.split("if prep.restore.is_none() ||").nth(1).unwrap();
-    assert!(fallback.contains("let reserved = prep.menu_consumed;"));
-    assert!(fallback.contains("consume_menu_input(admission.controller, reserved)"));
+    let fallback = mapper.split("return Poll::Assist(ticket, prep, slot);").nth(1).unwrap();
+    let restore = fallback.find("prep.restore_physical();").unwrap();
+    let abandon = fallback.find("delivery::abandon_mapper_overlay(").unwrap();
+    let disabled = fallback.find("if !enabled {").unwrap();
+    let consume = fallback.find("consume_menu_input(admission.controller, prep.menu_consumed)").unwrap();
+    assert!(restore < abandon && abandon < disabled && disabled < consume);
     assert!(fallback.contains("map_or(Poll::Pass, Poll::Menu)"));
     let gate = mapper.find("if !gate.fresh || !gate.manual_scope").unwrap();
     assert!(gate < mapper.find("sample_tools(state, frame, &gate)").unwrap());

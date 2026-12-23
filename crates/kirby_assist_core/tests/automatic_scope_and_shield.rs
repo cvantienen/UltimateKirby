@@ -1,9 +1,6 @@
 //! Admission, shield retention and native-delivery safety regressions.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::shared::native_input::ButtonTrace;
 use kirby_assist_core::shared::native_input::MAPPER_B;
@@ -58,14 +55,7 @@ fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
         );
         assert!(!scope.observe_targets(), "busy native status {status:#x}");
         let mut engine = Engine::default();
-        let mut rules = Resolved::default();
-        rules
-            .add(Candidate {
-                slot: PresetSlot::AutoReact as usize,
-                index: 0,
-                sequence: recipe(),
-            })
-            .unwrap();
+        let rules = support::auto_react_rules(recipe());
         let mut ts = targets(kirby_assist_core::fighters::native_states::ESCAPE);
         ts[0].as_mut().unwrap().frame = 1.;
         assert_eq!(
@@ -281,14 +271,7 @@ fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release()
             own(0., kirby_assist_core::fighters::native_states::GUARD),
             target
         ));
-        let mut rules = Resolved::default();
-        rules
-            .add(Candidate {
-                slot: PresetSlot::AutoReact as usize,
-                index: 0,
-                sequence: seq,
-            })
-            .unwrap();
+        let rules = support::auto_react_rules(seq);
         let mut engine = Engine::default();
         let mut ts = targets(kirby_assist_core::fighters::native_states::ESCAPE);
         ts[0].as_mut().unwrap().position = [0.; 2];

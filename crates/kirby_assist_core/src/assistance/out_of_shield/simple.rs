@@ -6,7 +6,7 @@ use crate::shared::observations::gameplay::ObservedOpponent as Target;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use crate::shared::timing::NativeAttempt;
 
-fn shield_ready(shield: super::Context, context: GameplayContext) -> bool {
+pub(super) fn shield_ready(shield: super::Context, context: GameplayContext) -> bool {
     shield.grounded
         && !shield.stopped
         && !context.stopped
@@ -51,32 +51,29 @@ fn grab_distance(
     let offset = projected_offset(shield, context, opponent, frames)?;
     (super::can_be_vulnerable(opponent)
         && super::facing_grab_target(shield, opponent, shielded)
-        && offset[0] * shield.facing > 0.
-        && super::grab_contact_height(shield, context, opponent, offset[1])
+        && super::grab_reaches_offset(shield, context, opponent, offset)
         && super::target_within_range([0.; 2], offset, range, height)
         && response_timing(context, opponent, Some(frames)))
     .then_some(offset[0].abs())
 }
 
+fn valid_motion_frame(opponent: Opponent) -> bool {
+    opponent.motion.is_none_or(|motion| motion.frame.is_finite() && motion.frame >= 0.)
+}
+
 pub(super) fn timing_feasible(opponent: Opponent, startup: Option<f32>) -> bool {
-    use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
-    if opponent.motion.is_some_and(|motion| !motion.frame.is_finite() || motion.frame < 0.) {
-        return false;
-    }
-    startup.and_then(|frames| ContactEstimate::new(frames, ContactConfidence::Estimated)).is_some_and(
-        |contact| {
-            crate::shared::observations::gameplay::PunishOpportunity::from_opponent(opponent, contact, 0.)
-                .within_known_opening()
-        },
-    )
+    use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate, PunishOpportunity};
+    valid_motion_frame(opponent)
+        && startup
+            .and_then(|frames| ContactEstimate::new(frames, ContactConfidence::Estimated))
+            .is_some_and(|contact| PunishOpportunity::from_opponent(opponent, contact, 0.).within_known_opening())
 }
 
 pub(super) fn response_timing(context: GameplayContext, opponent: Opponent, startup: Option<f32>) -> bool {
     // A proximity response needs present vulnerability. Only a confirmed
     // opening may anticipate the end of invulnerability.
-    if !context.shield_hit
-        && !(context.shield_proximity && opponent.vulnerable && opponent.vulnerable_in == Some(0.))
-    {
+    let vulnerable_now = opponent.vulnerable && opponent.vulnerable_in == Some(0.);
+    if !context.shield_hit && !(context.shield_proximity && vulnerable_now) {
         return timing_feasible(opponent, startup);
     }
     // A shield response is an attempt even if the attacker can act first.
@@ -84,7 +81,7 @@ pub(super) fn response_timing(context: GameplayContext, opponent: Opponent, star
     let Some(frames) = startup.filter(|f| (0.0..=120.0).contains(f)) else {
         return false;
     };
-    opponent.motion.is_none_or(|m| m.frame.is_finite() && m.frame >= 0.)
+    valid_motion_frame(opponent)
         && opponent.actionable_in.is_none_or(|frames| frames.is_finite() && frames >= 0.)
         && opponent.vulnerable_in.is_some_and(|first| (0.0..=frames).contains(&first))
 }
@@ -192,7 +189,7 @@ impl Grab {
             return ControllerOutput::NONE;
         };
         if !self.active() {
-            self.acquire(enemy);
+            *self = Self { target: Some(enemy.id), ..Self::new() };
         }
         self.clock.advance_pause(context, Some(enemy), 120);
         if self.clock.expired || self.clock.elapsed() >= 4. {
@@ -216,12 +213,6 @@ impl Grab {
         if self.delivery_polls.exhausted() || self.clock.expired || self.clock.elapsed() >= 24. {
             self.cancel();
         }
-    }
-    fn acquire(&mut self, opponent: Opponent) {
-        self.target = Some(opponent.id);
-        self.clock = NativeAttempt::default();
-        self.delivered = false;
-        self.delivery_polls = DeliveryBudget::new();
     }
 }
 
@@ -277,6 +268,9 @@ impl ShieldUpB {
     }
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
+    }
+    fn delivery_over(&self, limit: u8) -> bool {
+        self.attempts.reached(limit) || self.clock.elapsed() >= f32::from(limit)
     }
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.receipt_pending() {
@@ -335,17 +329,13 @@ impl ShieldUpB {
             self.cancel();
             return ControllerOutput::NONE;
         };
-        let delivery_over = |response: &Self| {
-            response.attempts.reached(timing.delivery)
-                || response.clock.elapsed() >= f32::from(timing.delivery)
-        };
-        if pending && (self.waiting || !ready || !valid(enemy) || delivery_over(self)) {
+        if pending && (self.waiting || !ready || !valid(enemy) || self.delivery_over(timing.delivery)) {
             self.waiting = true;
             return ControllerOutput::NONE;
         }
         self.target = Some(enemy.id);
         self.clock.advance_pause(context, Some(enemy), timing.timeout);
-        if self.clock.expired || delivery_over(self) {
+        if self.clock.expired || self.delivery_over(timing.delivery) {
             if pending && !self.clock.expired {
                 self.waiting = true;
             } else {

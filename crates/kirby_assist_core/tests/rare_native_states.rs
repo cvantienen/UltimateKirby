@@ -1,4 +1,5 @@
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+mod support;
+
 use kirby_assist_core::shared::observations::battle_objects::append_fighter;
 use kirby_assist_core::shared::observations::battle_objects::insert_nearest;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
@@ -520,9 +521,7 @@ fn final_phases_and_inactive_forms_cannot_masquerade_as_ordinary_grab_targets() 
 #[test]
 fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-    use kirby_assist_core::policies::reaction_rules::Candidate;
     use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
     let sequence = Catalog::parse(
         "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
@@ -530,14 +529,7 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     .unwrap()
     .entries()[0]
         .sequence;
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(sequence);
     let mut engine = Engine::default();
     let settings = AssistSettings {
         fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,

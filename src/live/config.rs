@@ -10,24 +10,16 @@
 //! do not belong in a per-frame callback.
 use std::io::{self, Read};
 
+use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH, FIGHTERS_PATH};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary, MAX_FILE_BYTES};
 
-/// SD-card path for the optional sequence catalog.
-const CONFIG_PATH: &str = kirby_assist_core::config::document::CONFIG_PATH;
-const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
-/// Type alias for the loaded configuration, including the live config, fighter profiles, and sequence library.
-/// Groups the validated settings, fighter profile catalog, and sequence library.
 type LoadedConfig = (Box<LiveConfig>, FighterProfiles, SequenceLibrary);
 
-// Full saved catalogs can exceed the native loader's 64 KiB stack when nested
-// config/parser/allocator frames overlap. Join this startup-only worker before
-// installing any hooks. Its stack and thread are released after loading.
-/// Loads the configuration from the SD card, including the live config, fighter profiles, and sequence library.
-/// Returns an error if the configuration cannot be loaded.
-/// Runs the loader on a dedicated, enlarged stack and joins it before returning.
+/// Full catalogs can exceed the native loader's 64 KiB stack. Join the larger
+/// startup worker before installing hooks.
 #[inline(never)]
 pub(super) fn load_config() -> Result<LoadedConfig, String> {
     std::thread::Builder::new()
@@ -135,22 +127,12 @@ fn read_optional_text(path: &str) -> Result<Option<String>, String> {
 }
 
 fn read_bounded_text(reader: impl Read) -> io::Result<String> {
-    // Bound the read itself: metadata cannot prevent a file growing during load.
-    let mut bytes = Vec::new();
-    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("file exceeds {MAX_FILE_BYTES} bytes"),
-        ));
-    }
+    let bytes = read_bounded_bytes(reader)?.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, format!("file exceeds {MAX_FILE_BYTES} bytes"))
+    })?;
     String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-/// Prepares the runtime configuration, including fighter profiles and sequence library.
-/// Returns the loaded configuration or an error if preparation fails.
-/// Validates the profiles and build-filtered catalog, attaches shared
-/// templates, and boxes the live configuration.
 fn prepare_runtime(config: LiveConfig, sequences: Catalog) -> Result<LoadedConfig, String> {
     let mut profiles = FighterProfiles::default();
     profiles.validate()?;

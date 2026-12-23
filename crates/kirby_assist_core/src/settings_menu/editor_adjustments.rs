@@ -99,8 +99,7 @@ fn cycle_tap_input(action: &mut Action, up: bool) {
     let Action::Tap { buttons, stick, .. } = action else {
         return;
     };
-    let current = TAP_BUTTONS.iter().position(|(button, axes, _)| button == buttons && axes == stick);
-    let index = match current {
+    let index = match tap_input_index(*buttons, *stick) {
         Some(i) => cycle(i, TAP_BUTTONS.len(), up),
         None if up => 0,
         None => TAP_BUTTONS.len() - 1,

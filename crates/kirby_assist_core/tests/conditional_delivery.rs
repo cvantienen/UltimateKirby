@@ -1,11 +1,11 @@
 //! Conditional actions use copied facts and continue on the satisfying sample.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+mod support;
+
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
@@ -49,15 +49,7 @@ fn rules(event: &str, actions: &str) -> Resolved {
         "[bowser.auto_react.test]\nstart_delay=0\nreaction={event}:40:20\nactions={actions}\n"
     ))
     .unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: catalog.entries()[0].sequence,
-        })
-        .unwrap();
-    rules
+    support::auto_react_rules(catalog.entries()[0].sequence)
 }
 fn react(
     rules: &Resolved,

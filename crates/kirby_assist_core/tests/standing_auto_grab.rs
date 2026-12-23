@@ -1,4 +1,5 @@
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+mod support;
+
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -570,20 +571,11 @@ fn automatic_grab_finishes_with_no_controller_or_target_left_reserved() {
 
 #[test]
 fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() {
-    use kirby_assist_core::policies::reaction_rules::Candidate;
     use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let cat=Catalog::parse("[bowser.auto_react.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     for own in [0, kirby_assist_core::fighters::native_states::GUARD] {
         for x in [-20., 0., 20.] {
             for vulnerable in [false, true] {
@@ -653,20 +645,11 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
 
 #[test]
 fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
-    use kirby_assist_core::policies::reaction_rules::Candidate;
     use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let cat=Catalog::parse("[bowser.auto_react.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: cat.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(cat.entries()[0].sequence);
     let mut owner = ActionOwnership::new();
     let mut grab = OutOfShield::new();
     let mut engine = Engine::default();
@@ -867,22 +850,12 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
 }
 
 fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::policies::reaction_rules::Resolved {
-    use kirby_assist_core::policies::reaction_rules::Candidate;
-    use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     let catalog = Catalog::parse(&format!(
         "[bowser.auto_react.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
     ))
     .unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: catalog.entries()[0].sequence,
-        })
-        .unwrap();
-    rules
+    support::auto_react_rules(catalog.entries()[0].sequence)
 }
 
 #[test]

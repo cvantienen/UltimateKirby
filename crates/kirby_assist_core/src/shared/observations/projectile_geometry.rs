@@ -135,9 +135,6 @@ fn swept_capsule_with_air(
     {
         return swept_capsule_aabb(hit, body_lo, body_hi, velocity, horizon);
     }
-    if !(0.0..=120.0).contains(&horizon) {
-        return None;
-    }
     // Horizontal speed and depth remain fixed. Reject distant capsules before
     // subdividing the vertical path.
     let dx = (hit.velocity[0] - velocity[0]) * horizon;
@@ -148,16 +145,17 @@ fn swept_capsule_with_air(
     {
         return None;
     }
-    let vertical = |kinetics: Option<AirPhysics>, speed, time| {
-        kinetics.map_or(speed * time, |a| a.vertical_offset(speed, time))
-    };
     let source_velocity = hit.velocity;
     let mut elapsed = 0.;
     while elapsed < horizon {
         let end = (elapsed + 0.5_f32).min(horizon);
         let dt = end - elapsed;
-        let defender_y = vertical(defender, velocity[1], end) - vertical(defender, velocity[1], elapsed);
-        let source_y = vertical(source, source_velocity[1], end) - vertical(source, source_velocity[1], elapsed);
+        let vertical_delta = |kinetics: Option<AirPhysics>, speed: f32| {
+            let offset = |time| kinetics.map_or(speed * time, |air| air.vertical_offset(speed, time));
+            offset(end) - offset(elapsed)
+        };
+        let defender_y = vertical_delta(defender, velocity[1]);
+        let source_y = vertical_delta(source, source_velocity[1]);
         hit.velocity[1] = source_y / dt;
         if let Some(contact) = swept_capsule_aabb(hit, body_lo, body_hi, [velocity[0], defender_y / dt], dt) {
             return Some(elapsed + contact);
@@ -203,30 +201,16 @@ pub(crate) fn swept_capsule_aabb(
         f64::from(hit.velocity[1]) - f64::from(velocity[1]),
         0.,
     ];
-    let mut enter = 0.0_f64;
-    let mut leave = f64::from(horizon);
+    let mut window = [0., f64::from(horizon)];
     for axis in 0..3 {
-        let lo = start[axis].min(end[axis]) - radius;
-        let hi = start[axis].max(end[axis]) + radius;
-        let speed = relative[axis];
-        if speed == 0. {
-            if hi < low[axis] || lo > high[axis] {
-                return None;
-            }
-        } else {
-            let a = (low[axis] - hi) / speed;
-            let b = (high[axis] - lo) / speed;
-            enter = enter.max(a.min(b));
-            leave = leave.min(a.max(b));
-            if enter > leave {
-                return None;
-            }
-        }
+        let min = start[axis].min(end[axis]) - radius;
+        let max = start[axis].max(end[axis]) + radius;
+        window = super::trajectory::clip_axis(window, [min, max], [low[axis], high[axis]], relative[axis])?;
     }
+    let [mut enter, leave] = window;
     let distance = |time: f64| {
-        let a = std::array::from_fn(|i| start[i] + relative[i] * time);
-        let b = std::array::from_fn(|i| end[i] + relative[i] * time);
-        segment_box_distance_squared(a, b, low, high)
+        let translate = |point: [f64; 3]| std::array::from_fn(|i| point[i] + relative[i] * time);
+        segment_box_distance_squared(translate(start), translate(end), low, high)
     };
     // Roundoff tolerance for tangency, not a configurable collision padding.
     let contact = radius * radius * (1. + 1e-12);
@@ -241,24 +225,20 @@ pub(crate) fn swept_capsule_aabb(
     // sampling, this also finds fast crossings and single-instant tangency.
     let (mut left, mut right) = (enter, leave);
     const GOLDEN: f64 = 0.6180339887498949;
-    let mut a = right - GOLDEN * (right - left);
-    let mut b = left + GOLDEN * (right - left);
-    let (mut da, mut db) = (distance(a), distance(b));
+    let sample = |time| (time, distance(time));
+    let mut earlier = sample(right - GOLDEN * (right - left));
+    let mut later = sample(left + GOLDEN * (right - left));
     // Forty golden-section steps preserve tangency precision while reusing
     // one distance per step; 24 bisections then suffice for f32 frame times.
     for _ in 0..40 {
-        if da <= db {
-            right = b;
-            b = a;
-            db = da;
-            a = right - GOLDEN * (right - left);
-            da = distance(a);
+        if earlier.1 <= later.1 {
+            right = later.0;
+            later = earlier;
+            earlier = sample(right - GOLDEN * (right - left));
         } else {
-            left = a;
-            a = b;
-            da = db;
-            b = left + GOLDEN * (right - left);
-            db = distance(b);
+            left = earlier.0;
+            earlier = later;
+            later = sample(left + GOLDEN * (right - left));
         }
     }
     let mut first = (left + right) * 0.5;

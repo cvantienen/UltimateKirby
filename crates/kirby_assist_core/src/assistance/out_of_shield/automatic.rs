@@ -172,10 +172,8 @@ impl OutOfShield {
             && facts.shield.grounded
             && facts.context.situation == crate::fighters::native_states::situation::GROUND
             && super::shielding(facts.shield.status);
-        if eligible && threatened {
-            if self.configured_response && !self.simple_receipt_pending() {
-                self.cancel_pending();
-            }
+        if eligible && threatened && self.configured_response && !self.simple_receipt_pending() {
+            self.cancel_pending();
         }
         // The auto-shield policy owns any explicit release delay. An OOS
         // watcher must not add its own six frames or suppress the first
@@ -266,11 +264,7 @@ impl OutOfShield {
     /// the current shield/target; otherwise no R was delivered and the stale
     /// response yields to a fresh evaluation.
     fn revalidate_grab_wait(&mut self, facts: &Sample) {
-        if !(self.configured_response
-            && !self.configured_backup
-            && self.configured_grab_wait
-            && !self.grab_delivery_pending())
-        {
+        if !self.waiting_for_configured_grab() {
             return;
         }
         let valid = facts.allowed

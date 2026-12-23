@@ -83,7 +83,6 @@ mod live {
         pub fn roster_with_missing_entries() -> Option<([Option<u32>; 16], u64)> {
             let mut ids = [None; 16]; ids[0] = Some(1); Some((ids, 0))
         }
-        pub fn fighter_stock_count(_: u32) -> Option<u64> { Some(3) }
     }
 }
 static FINISHED: AtomicUsize = AtomicUsize::new(0);

@@ -52,7 +52,9 @@ impl ContactEstimate {
     /// Requires known protection and actionability deadlines for a recovery punish.
     /// Range/geometry confidence remains separate from this timing guarantee.
     pub fn within_known_opening(self, vulnerable_in: Option<f32>, actionable_in: Option<f32>) -> bool {
-        known_opening(self.in_frames, vulnerable_in, actionable_in)
+        matches!((vulnerable_in, actionable_in), (Some(first), Some(last))
+            if first.is_finite() && last.is_finite() && first >= 0. && last > first
+                && self.in_frames >= first && self.in_frames < last)
     }
 
     /// Unknown deadlines impose no guarantee; known deadlines must contain contact.
@@ -131,19 +133,13 @@ impl PunishOpportunity {
     }
 
     pub fn within_known_opening(self) -> bool {
-        self.eligible() && known_opening(self.contact.in_frames, self.vulnerable_in, self.actionable_in)
+        self.eligible() && self.contact.within_known_opening(self.vulnerable_in, self.actionable_in)
     }
 
     /// Preserves callers that intentionally permit unknown timing bounds.
     pub fn within_vulnerability_window(self) -> bool {
         self.eligible() && self.contact.within_vulnerability_window(self.vulnerable_in, self.actionable_in)
     }
-}
-
-fn known_opening(contact: f32, vulnerable: Option<f32>, actionable: Option<f32>) -> bool {
-    matches!((vulnerable, actionable), (Some(first), Some(last))
-        if first.is_finite() && last.is_finite() && first >= 0. && last > first
-            && contact >= first && contact < last)
 }
 
 /// Validated native air kinetics for short movement forecasts.

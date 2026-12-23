@@ -1,10 +1,13 @@
 //! Explicit menu saves only. No SD work on the input/render/observation thread.
 use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, FighterProfiles};
 use kirby_assist_core::sequence_config::toml_format::{self, persist};
-use kirby_assist_core::sequence_config::{Catalog, Sequence, MAX_FILE_BYTES};
+use kirby_assist_core::config::document::{read_bounded_bytes, FIGHTERS_PATH};
+use kirby_assist_core::sequence_config::{Catalog, Sequence};
+#[cfg(test)]
+use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::{
     fs::{self, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU8, Ordering},
@@ -12,7 +15,6 @@ use std::{
     },
 };
 
-const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 
 fn fighter_paths(kind: i32) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let profiles = FighterProfiles::default();
@@ -106,6 +108,21 @@ pub(super) struct ResultMessage {
     pub tuning: Option<kirby_assist_core::config::fighter::Tuning>,
 }
 impl ResultMessage {
+    pub(super) fn from_job(job: Job, success: bool, message: String) -> Self {
+        Self {
+            message,
+            success,
+            snapshot: (success && !job.delete && job.tuning.is_none())
+                .then_some((job.sequence, job.name)),
+            choice: Some(job.choice),
+            kind: job.kind,
+            slot: job.slot,
+            index: job.index,
+            deleted: job.delete,
+            tuning: job.tuning,
+        }
+    }
+
     /// Constructs a failure completion preserving request correlation fields.
     fn failure(identity: Identity, message: String) -> Self {
         Self {
@@ -293,19 +310,8 @@ fn spawn_worker(
             let ui_gate = UI_SAVE_GATE.lock().unwrap_or_else(|e| e.into_inner());
             drop(ui_gate);
             let outcome = operation(&job);
-            let success = outcome.is_ok();
-            ResultMessage {
-                message: completion_message(&job, &outcome),
-                success,
-                snapshot: (success && !job.delete && job.tuning.is_none())
-                    .then_some((job.sequence, job.name)),
-                choice: Some(job.choice),
-                kind: job.kind,
-                slot: job.slot,
-                index: job.index,
-                deleted: job.delete,
-                tuning: job.tuning,
-            }
+            let message = completion_message(&job, &outcome);
+            ResultMessage::from_job(job, outcome.is_ok(), message)
         })
         .map_err(|error| format!("Cannot start save worker: {error}"))
 }
@@ -383,19 +389,10 @@ fn verify_saved_bytes(path: &Path, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Reads at most the file limit plus one detection byte.
 fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
-    // Bound the actual read, not only a racy metadata check: FTP/other tools
-    // can replace or grow the file between stat and read.
-    let file = fs::File::open(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    let mut data = Vec::new();
-    file.take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut data)
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    if data.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!("{} exceeds the 512 KiB save limit", path.display()));
-    }
-    Ok(data)
+    fs::File::open(path).and_then(read_bounded_bytes)
+        .map_err(|error| format!("Cannot read {}: {error}", path.display()))?
+        .ok_or_else(|| format!("{} exceeds the 512 KiB save limit", path.display()))
 }
 #[cfg(test)]
 /// Test adapter returning only the parsed catalog from a recipe write.

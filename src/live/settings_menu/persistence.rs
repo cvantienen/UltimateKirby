@@ -132,12 +132,11 @@ impl SettingsMenu {
         };
 
         for job in jobs.iter() {
-            self.apply_one_result(save::ResultMessage {
-                kind: job.kind, slot: job.slot, index: job.index, tuning: job.tuning,
-                choice: Some(job.choice.clone()), deleted: false, success: true,
-                message: "Fighter edits saved".into(),
-                snapshot: job.tuning.is_none().then(|| (job.sequence, job.name.clone())),
-            }, profiles);
+            let saved = save::Job { delete: false, ..job.clone() };
+            self.apply_one_result(
+                save::ResultMessage::from_job(saved, true, "Fighter edits saved".into()),
+                profiles,
+            );
         }
         if let Some(saved) = self.selections.get_mut(&result_kind) {
             saved.save_status = Some(if saved.has_edits() {

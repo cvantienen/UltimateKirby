@@ -1,3 +1,5 @@
+mod support;
+
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
@@ -851,14 +853,7 @@ fn controllable_grounded_movement_admits_authored_reactions() {
             "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions={actions}\n"
         ))
         .unwrap();
-        let mut rules = Resolved::default();
-        rules
-            .add(Candidate {
-                slot: PresetSlot::AutoReact as usize,
-                index: 0,
-                sequence: cat.entries()[0].sequence,
-            })
-            .unwrap();
+        let rules = support::auto_react_rules(cat.entries()[0].sequence);
         for own in [1, 3, 4] {
             let mut engine = Engine::default();
             let out = sample(
@@ -1038,14 +1033,7 @@ fn instant_roll_grab_cancels_outside_reach_and_never_queues_the_same_roll() {
     let catalog = Catalog::parse(
         "[bowser.auto_react.instant_grab]\nstart_delay=0\nreaction=auto_roll:60:12\nactions=grab:fighter_range_instant\n",
     ).unwrap();
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: catalog.entries()[0].sequence,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(catalog.entries()[0].sequence);
     let settings = AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() };
     let reach = settings.fighter.grab.standing_range;
     let mut engine = Engine::default();

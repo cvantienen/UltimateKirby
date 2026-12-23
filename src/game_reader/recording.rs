@@ -27,6 +27,7 @@ pub use super::sampling::NO_LOCAL_FIGHTER;
 pub(super) const RECORD_BASE_LEN: usize = 41;
 const FIGHTER_BASE_LEN: usize = 74;
 const OBJECT_LEN: usize = 42;
+const TICK_FLAGS: u8 = 0b0011_0000;
 
 macro_rules! write_le {
     ($out:expr, $($value:expr),+ $(,)?) => {
@@ -342,17 +343,23 @@ impl Recording {
         Self::with_limits(max_bytes, (max_bytes / RECORD_BASE_LEN) as u64)
     }
     pub(super) fn record_tick(&mut self, tick: Option<u32>) {
-        if self.metrics.records == 0 { return; }
-        let offset = self.last_record;
-        self.bytes[offset + 32] = (self.bytes[offset + 32] & !48) | (u8::from(tick.is_some()) << 4);
-        self.bytes[offset + 37..offset + 41].copy_from_slice(&tick.unwrap_or(0).to_le_bytes());
+        self.write_tick(tick.unwrap_or(0), u8::from(tick.is_some()) << 4);
     }
 
     pub(super) fn record_raw_tick(&mut self, value: u32) {
+        self.write_tick(value, 1 << 5);
+    }
+
+    fn write_tick(&mut self, value: u32, flags: u8) {
         if self.metrics.records == 0 { return; }
-        let offset = self.last_record;
-        self.bytes[offset + 32] = (self.bytes[offset + 32] & !48) | 32;
-        self.bytes[offset + 37..offset + 41].copy_from_slice(&value.to_le_bytes());
+        let record = &mut self.bytes[self.last_record..];
+        record[32] = (record[32] & !TICK_FLAGS) | flags;
+        record[37..41].copy_from_slice(&value.to_le_bytes());
+    }
+
+    fn matches_tick(&self, tick: u32) -> bool {
+        let record = &self.bytes[self.last_record..];
+        record[32] & TICK_FLAGS != 0 && record[37..41] == tick.to_le_bytes()
     }
 
     pub(super) fn set_quality(&mut self, counters: [u64; 16]) {
@@ -378,27 +385,12 @@ impl Recording {
 
     fn empty(bytes: Vec<u8>, payload_limit: usize, max_records: u64) -> Self {
         Self {
-            bytes,
-            payload_limit,
-            max_records,
-            generation: 0,
-            origin: None,
-            last_elapsed: 0,
-            packet_floor: 0,
-            first_update: 0,
-            last_update: 0,
-            flags: 0,
-            reason: None,
-            metrics: RecordingMetrics::default(),
-            result: None,
-            last_record: 0,
-            extension_start: None,
-            loss_reasons: 0,
-            loss_domains: 0,
-            observations_attached: false,
-            controller_count: 0,
-            coverage_offset: 0,
-            loss_count: 0,
+            bytes, payload_limit, max_records,
+            generation: 0, origin: None, last_elapsed: 0, packet_floor: 0,
+            first_update: 0, last_update: 0, flags: 0, reason: None,
+            metrics: RecordingMetrics::default(), result: None,
+            last_record: 0, extension_start: None, loss_reasons: 0, loss_domains: 0,
+            observations_attached: false, controller_count: 0, coverage_offset: 0, loss_count: 0,
         }
     }
 
@@ -541,18 +533,10 @@ impl Recording {
         let fighter_mask = slot_mask(&sample.fighters);
         let out = &mut self.bytes;
         write_le!(out, (length as u32), sample.generation, sample.update, elapsed, sample.local);
-        out.push(
-            u8::from(sample.stage_id.is_some())
-                | (u8::from(input.is_some()) << 1)
-                | (u8::from(!objects.is_empty()) << 2),
-        );
+        out.push(bit_mask([sample.stage_id.is_some(), input.is_some(), !objects.is_empty()]) as u8);
         write_le!(out, roster_mask, fighter_mask, 0u32);
-        if let Some(stage) = sample.stage_id {
-            out.extend_from_slice(&stage.to_le_bytes());
-        }
-        for id in sample.roster_ids.iter().flatten() {
-            out.extend_from_slice(&id.to_le_bytes());
-        }
+        write_optional(out, sample.stage_id.map(i32::to_le_bytes));
+        for id in sample.roster_ids.iter().flatten() { write_le!(out, id); }
         for (fighter, mask) in sample.fighters.iter().flatten().zip(options) {
             write_fighter(out, fighter, mask);
         }
@@ -572,13 +556,9 @@ impl Recording {
         }
         debug_assert_eq!(self.bytes.len() - before, length);
         let missing = (roster_mask & !fighter_mask).count_ones() as u64;
-        if missing != 0 {
-            self.flags |= 4;
-        }
+        if missing != 0 { self.flags |= 4; }
         self.metrics.missing_fighters = self.metrics.missing_fighters.saturating_add(missing);
-        if self.metrics.records == 0 {
-            self.first_update = sample.update;
-        }
+        if self.metrics.records == 0 { self.first_update = sample.update; }
         self.metrics.records += 1;
         self.last_update = sample.update;
         self.packet_floor = self.last_elapsed;
@@ -602,8 +582,7 @@ impl Recording {
     /// not establish which fighter consumed the input.
     pub(super) fn append_mapper_packet(&mut self, packet: ControllerObservation, tick: u32, now: Instant) -> bool {
         if !self.observations_attached || self.metrics.records == 0
-            || self.bytes[self.last_record + 32] & 48 == 0
-            || self.bytes[self.last_record + 37..self.last_record + 41] != tick.to_le_bytes()
+            || !self.matches_tick(tick)
             || packet.mapped_captured.is_none()
             || self.last_timestamp().is_none_or(|last| packet.captured < last)
         {
@@ -625,10 +604,7 @@ impl Recording {
         }
         let controllers = std::slice::from_ref(&packet);
         let batch = Details { controllers, coverage: Coverage { scope: 2, ..Default::default() }, ..Default::default() };
-        let mut size = wire::CONTROLLER.encoded_len() + controller_extra(&packet);
-        if !self.observations_attached {
-            size += wire::COVERAGE.encoded_len() + wire::GEOMETRY_COVERAGE.encoded_len();
-        }
+        let size = controller_len(&packet) + if self.observations_attached { 0 } else { COVERAGE_LEN };
         if !self.extension_fits(size) || validate_details(batch).is_err() {
             return false;
         }
@@ -686,8 +662,7 @@ impl Recording {
             return Err(RecordingError::InvalidLimit);
         }
         if opening_count > controllers.len() || (opening_count != 0 && (
-            update != 1 || self.metrics.records != 1 || self.bytes[self.last_record + 32] & 48 == 0
-            || self.bytes[self.last_record + 37..self.last_record + 41] != 0u32.to_le_bytes()
+            update != 1 || self.metrics.records != 1 || !self.matches_tick(0)
             || controllers[..opening_count].iter().any(|p| !p.detached || p.mapped_captured.is_none_or(|t|
                 t < p.captured || t > self.last_timestamp().unwrap_or(origin)))
         )) { return Err(RecordingError::InvalidLimit); }
@@ -705,14 +680,17 @@ impl Recording {
             if !self.accepts_local_packet(packet, now) { return Err(RecordingError::TimestampOutOfOrder); }
             latest = latest.max(micros(packet.mapped_captured.unwrap_or(packet.captured).duration_since(origin)));
         }
-        let controls = controllers.iter().map(|c| wire::CONTROLLER.encoded_len() + controller_extra(c)).sum::<usize>()
-            + wire::COVERAGE.encoded_len()
-            + wire::GEOMETRY_COVERAGE.encoded_len();
+        let controls = controllers.iter().map(controller_len).sum::<usize>() + COVERAGE_LEN;
         let mut extension = controls + geometry.len() * wire::GEOMETRY.encoded_len()
             + queries.iter().map(|q| wire::COMPACT_QUERY.encoded_len()
                 + std::mem::size_of_val(query_args(q))).sum::<usize>();
-        let partial = streaming && !self.extension_fits(extension) && self.extension_fits(controls);
+        let partial = !self.extension_fits(extension);
         if partial {
+            if !streaming || !self.extension_fits(controls) {
+                self.reject_details(generation, update, batch, LossReason::BufferExhaustion, true);
+                self.finish(FinishReason::Truncated)?;
+                return Ok(AppendOutcome::Truncated);
+            }
             // All spares may be waiting on SD. Preserve the base, counter and
             // controller timeline in the remaining bytes until rotation resumes.
             batch.queries = &[];
@@ -722,10 +700,6 @@ impl Recording {
             extension = controls;
             latest = batch.observations().fold(self.last_elapsed, |last, (_, time, _)|
                 last.max(micros(time.duration_since(origin))));
-        } else if !self.extension_fits(extension) {
-            self.reject_details(generation, update, batch, LossReason::BufferExhaustion, true);
-            self.finish(FinishReason::Truncated)?;
-            return Ok(AppendOutcome::Truncated);
         }
         self.observations_attached = true;
         let start = self.begin_extension();
@@ -845,8 +819,7 @@ impl Recording {
         }
         let start = self.begin_extension();
         self.loss_count += 1;
-        let known = u16::from(loss.generation.is_some()) | (u16::from(updates.is_some()) << 1)
-            | (u16::from(elapsed.is_some()) << 2) | (u16::from(loss.lower_bound) << 3);
+        let known = bit_mask([loss.generation.is_some(), updates.is_some(), elapsed.is_some(), loss.lower_bound]);
         wire::write_loss(&mut self.bytes, loss.reason as u8, loss.domain, known, 0, loss.count,
             loss.generation.unwrap_or(0), updates.unwrap_or_default().into(),
             elapsed.unwrap_or_default().into(), loss.queries, loss.controllers);
@@ -878,12 +851,8 @@ impl Recording {
     /// Account for callback loss without inventing a timed sampling gap.
     pub fn note_omissions(&mut self, omitted: u64) {
         self.metrics.omitted_callbacks = self.metrics.omitted_callbacks.saturating_add(omitted);
-        if omitted != 0 {
-            self.flags |= 2;
-        }
-        if self.reason.is_some() {
-            self.finalize_header();
-        }
+        if omitted != 0 { self.flags |= 2; }
+        if self.reason.is_some() { self.finalize_header(); }
     }
 
     /// A later verified result may refine an interruption, but never truncation.
@@ -893,17 +862,13 @@ impl Recording {
             if (previous, reason) != (FinishReason::Interrupted, FinishReason::Ended) { return Ok(()); }
         }
         self.reason = Some(reason);
-        if reason == FinishReason::Truncated {
-            self.flags |= 8;
-        }
+        if reason == FinishReason::Truncated { self.flags |= 8; }
         self.finalize_header();
         Ok(())
     }
 
     pub fn set_result(&mut self, result: MatchResult) {
-        if self.origin.is_none() || self.bytes.len() < HEADER_LEN {
-            return;
-        }
+        if self.origin.is_none() || self.bytes.len() < HEADER_LEN { return; }
         self.result = Some(result);
         self.flags |= 16;
         self.finalize_header();

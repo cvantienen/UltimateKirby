@@ -95,8 +95,6 @@ mod native {
         READS.with(|r| r.borrow_mut().push("grab_active"));
         slot == 0
     }
-    pub unsafe fn grab_node(_: *mut Object, _: i32) -> u64 { 0x1234 }
-    pub unsafe fn indexed_hit_status(_: *mut Object, _: i32, _: i32) -> i32 { 2 }
     static ATTACK: AttackGeometry = AttackGeometry {
         x: 1., y: 2., z: 3., x2: 4., y2: 5., z2: 6., size: 2., power: 7.,
         slip: 0., hitlag: 1., sdi: 1., node: 9, angle: 45, kbg: 100, fkb: 0, bkb: 20,

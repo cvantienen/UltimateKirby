@@ -291,16 +291,6 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
     input(m, p, MAPPER_L, training);
 }
 
-fn is_context(snapshot: &Snapshot, text: &str) -> bool {
-    matches!(
-        text,
-        "Hold L + D-pad: select / change" | "Release L: gameplay | Minus: hide"
-    ) || text.starts_with("Hold L")
-        || snapshot
-            .row_context
-            .iter()
-            .any(|line| line.to_str().unwrap() == text)
-}
 fn render_default(snapshot: &Snapshot, width: f32, height: f32) {
     TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
     unsafe { full::render(snapshot, width, height); }

@@ -180,9 +180,8 @@ fn field_parts(recipe: &Recipe, f: Field, short: bool) -> (Cow<'static, str>, St
             ("Hold mode", if manual { "Until manual takeover" } else { "For frames" }.into())
         }
         Field::TapButtons(_) => match action {
-            Action::Tap { buttons, stick, .. } => ("Tap input", TAP_BUTTONS.iter()
-                .find(|(mask, axes, _)| *mask == buttons && *axes == stick)
-                .map_or("Saved input (not in picker)", |(_, _, name)| *name).into()),
+            Action::Tap { buttons, stick, .. } => ("Tap input", tap_input_index(buttons, stick)
+                .map_or("Saved input (not in picker)", |index| TAP_BUTTONS[index].2).into()),
             _ => return (Cow::Borrowed(""), String::new()),
         },
         Field::TapHold(_) => match action {

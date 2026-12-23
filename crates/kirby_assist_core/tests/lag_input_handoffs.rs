@@ -5,9 +5,7 @@ use kirby_assist_core::manual_controls::ManualJumpFence;
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::grab_handoff::GrabHandoff;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
@@ -181,14 +179,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
                 response.sample(true, settings(), next, Some(enemy(1.))),
                 ControllerOutput::default()
             );
-            let mut rules = Resolved::default();
-            rules
-                .add(Candidate {
-                    slot: PresetSlot::AutoReact as usize,
-                    index: 0,
-                    sequence: sequence(actions),
-                })
-                .unwrap();
+            let rules = support::auto_react_rules(sequence(actions));
             let targets = |frame| {
                 let mut t = [None; 8];
                 t[0] = Some(Target {
@@ -268,14 +259,7 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
         Some(enemy(1.)),
     );
     assert!(native.up_b_delivery_started());
-    let mut rules = Resolved::default();
-    rules
-        .add(Candidate {
-            slot: PresetSlot::AutoReact as usize,
-            index: 0,
-            sequence: s,
-        })
-        .unwrap();
+    let rules = support::auto_react_rules(s);
     let mut targets = [None; 8];
     targets[0] = Some(Target {
         id: 2,

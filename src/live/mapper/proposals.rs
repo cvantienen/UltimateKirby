@@ -69,7 +69,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         || state.delivery.action_owner.physical_inputs().movement_override(gate.policy_buttons);
     let turbo_active = samples.turbo_stick.is_some() && !manual_action;
     let spacing_active = state.held_modes().spacing_active;
-    let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
+    let [ledge_intent, spacing_intent] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
         ledge_pending: ledge.is_some_and(LedgeTrap::committed_input_pending),
@@ -107,8 +107,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         committed_intent(Owner::Trip, state.combat.kirby.trip_output.owned != 0),
         committed_intent(Owner::Fair, state.combat.kirby.fair_output.owned != 0),
         committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
-        spacing,
-        ledge,
+        spacing_intent,
+        ledge_intent,
         committed_intent(Owner::AutoReact, state.combat.reactions.reserves_input()),
         committed_intent(Owner::GrabDodge, dodge == Some(Owner::GrabDodge)),
         committed_intent(Owner::OptionRead, dodge == Some(Owner::OptionRead)),
@@ -247,20 +247,14 @@ impl OwnerProposal {
     }
 }
 
-/// A grounded Grab packet neutralises the C-stick so the native mapper cannot read it as a smash.
-pub(super) fn grab_release_right_stick(selected: ControllerOutput, situation: i32) -> Option<[f32; 2]> {
-    (situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && selected.requested & kirby_assist_core::shared::native_input::SEQUENCE_GRAB_BUTTONS != 0)
-        .then_some([0.; 2])
-}
-
-/// Determines the appropriate right stick input based on the winning owner, selected controller output, and current situation.
 pub(super) fn selected_owner_right_stick(
     metadata: kirby_assist_core::shared::native_input::ProposalMetadata,
     selected: ControllerOutput,
     situation: i32,
 ) -> Option<[f32; 2]> {
-    grab_release_right_stick(selected, situation).or(metadata.right_stick)
+    kirby_assist_core::shared::native_input::grounded_grab_requested(selected.requested, situation)
+        .then_some([0.; 2])
+        .or(metadata.right_stick)
 }
 
 /// Computes canonical button state, request freshness, route scope, and grab gates.
@@ -303,6 +297,22 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
     PollGate { policy_buttons, fresh, manual_scope, native_grab, mash_stick }
 }
 
+fn release_before_press(state: &mut State, winner: Option<Owner>, requested: u32) -> bool {
+    use kirby_assist_core::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
+    let Some(overlay) = state.delivery.manual_overlay.as_ref() else { return false };
+    let needs_release = overlay.needs_release(winner, requested);
+    let requested_press_buttons = requested & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | SEQUENCE_JUMP_BUTTONS);
+    // Advance the owner's deferral state even when the overlay already needs a release.
+    let deferred = overlay.previously_held(requested_press_buttons)
+        && match winner {
+            Some(Owner::AutoReact) => state.combat.reactions.defer_initial_press(),
+            Some(Owner::OutOfShield) => state.survival.oos.defer_initial_press(),
+            Some(Owner::OptionRead) => state.survival.spot_dodge.defer_initial_press(),
+            _ => false,
+        };
+    needs_release || deferred
+}
+
 /// Selects the owner and proposed input. Delivery feedback uses the final
 /// report after manual input and layout rules have been applied.
 pub(super) fn arbitrate_owner(
@@ -317,14 +327,15 @@ pub(super) fn arbitrate_owner(
     let handoff_status = manual_context.map_or(-1, |c| c.status);
     let handoff_situation = manual_context
         .map_or(kirby_assist_core::fighters::native_states::situation::UNAVAILABLE, |c| c.situation);
-    let proposed = intents.iter().filter(|i| i.present).fold(0u16, |bits, i| bits | (1 << i.owner as u8));
+    let proposed_mask = intents.iter().filter(|intent| intent.present)
+        .fold(0u16, |mask, intent| mask | (1 << intent.owner as u8));
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);
-    let (mut winner, mut eligible) =
+    let (mut winner, mut eligible_mask) =
         state.delivery.action_owner.select_with_mask(fresh && manual_scope && !native_grab, &intents);
     use kirby_assist_core::shared::reliability::Rejection;
-    let mut rejection = if winner.is_some() || proposed == 0 {
+    let mut rejection = if winner.is_some() || proposed_mask == 0 {
         None
     } else if native_grab {
         Some(Rejection::Interrupted)
@@ -341,27 +352,15 @@ pub(super) fn arbitrate_owner(
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
             rejection = Some(Rejection::GrabWait);
-            eligible &= !(1 << owner as u8);
+            eligible_mask &= !(1 << owner as u8);
             state.cancel_rejected_sequence(owner);
         }
         winner = None;
         selected = ControllerOutput::default();
         proposal = OwnerProposal::default();
     }
-    // A held button needs a release before a fresh attack can reach the game.
     // Discard the undelivered proposal so even one-frame actions start in full.
-    use kirby_assist_core::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
-    let overlay = state.delivery.manual_overlay.as_ref();
-    let retry = overlay.is_some_and(|o| o.needs_release(winner, selected.requested));
-    let pressed = selected.requested & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | SEQUENCE_JUMP_BUTTONS);
-    let defer = overlay.is_some_and(|o| o.previously_held(pressed))
-        && match winner {
-            Some(Owner::AutoReact) => state.combat.reactions.defer_initial_press(),
-            Some(Owner::OutOfShield) => state.survival.oos.defer_initial_press(),
-            Some(Owner::OptionRead) => state.survival.spot_dodge.defer_initial_press(),
-            _ => false,
-        };
-    if retry || defer {
+    if release_before_press(state, winner, selected.requested) {
         selected = selected.release_press();
         proposal.metadata = Default::default();
         proposal.receipts = Default::default();
@@ -405,8 +404,8 @@ pub(super) fn arbitrate_owner(
     Arbitration {
         winner,
         target: proposal.target,
-        proposed,
-        blocked: proposed & !eligible,
+        proposed: proposed_mask,
+        blocked: proposed_mask & !eligible_mask,
         rejection,
         selected,
         metadata: proposal.metadata,

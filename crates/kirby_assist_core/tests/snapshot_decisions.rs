@@ -1199,6 +1199,8 @@ mod mapper_replay {
     use kirby_assist_core::shared::reliability::{ActionPhase, DecisionRecord, Rejection};
     use controller::MappedInputs;
     use std::ffi::c_void;
+    use crate::state::MapperPublication;
+    const PUBLICATION: MapperPublication = MapperPublication { observation_sequence: 11, raw_tick: 5, object_id: 7 };
     const REQUEST_LIFETIME: Duration = CONTROLLER_SAMPLE_LIFETIME;
 
     mod game {
@@ -1220,36 +1222,18 @@ mod mapper_replay {
     struct MapperPreparation {
         menu_consumed: u32,
         restore: Option<ControllerRestore>,
-        publication: Option<(u64, i64, u32)>,
+        publication: Option<MapperPublication>,
         snapshot: Option<SnapshotId>,
         feedback: delivery::MapperDeliveryFeedback,
         decision: Option<DecisionRecord>,
     }
-    // Only route validation is stubbed; the pending slot and feedback run production code.
+    // Replay assumes an enabled runtime but uses the live route and snapshot checks.
     mod runtime {
         use super::*;
-        pub(super) fn drain_delivery<'a, T>(
-            pending: &'a Mutex<Option<T>>, state: &Mutex<State>,
-            apply: impl FnOnce(&mut State, T),
-        ) -> Option<std::sync::MutexGuard<'a, Option<T>>> {
-            let mut slot = pending.try_lock().ok()?;
-            if slot.is_some() {
-                let mut state = state.try_lock().ok()?;
-                apply(&mut state, slot.take()?);
-            }
-            Some(slot)
-        }
         pub(super) fn mapper_output_current(
-            state: &State, index: i32, ticket: SessionTicket, publication: Option<(u64, i64, u32)>,
+            state: &State, index: i32, ticket: SessionTicket, publication: Option<MapperPublication>,
         ) -> bool {
-            publication.is_some_and(|(sequence, tick, object)| {
-                state.session_route.session.accepts(ticket)
-                    && state.session_route.mapping_index == Some(index)
-                    && state.session_route.observation_sequence == sequence
-                    && state.delivery.raw_tick == tick
-                    && state.session_route.associated_object == Some(object)
-                    && state.session_route.observed_object == Some(object)
-            })
+            publication.is_some_and(|published| published.is_current(state, index, ticket))
         }
     }
     #[path = "../../../src/live/mapper/delivery.rs"]
@@ -1325,7 +1309,7 @@ mod mapper_replay {
             let saved = ControllerRestore { controller: &mut pad, physical: Default::default(),
                 stick: [0.; 2], right_stick: [0.; 2], triggers: [0.; 2] };
             let mut prep = MapperPreparation { restore: Some(saved),
-                publication: Some((11, 5, 7)), snapshot: Some(BASELINE), ..Default::default() };
+                publication: Some(PUBLICATION), snapshot: Some(BASELINE), ..Default::default() };
             let manual = kirby_assist_core::manual_controls::ManualOverlay::default().apply_for_owner(
                 Some(Owner::AutoReact), Default::default(), [0.; 2], 0, selected);
             let modified = delivery::plan_delivery_feedback(&mut state, &arbitration,
@@ -1390,7 +1374,7 @@ mod mapper_replay {
             unsafe { assert!(saved.apply(ButtonTrace { held: MAPPER_B, ..Default::default() },
                 [1., 0.], [0.; 2], MAPPER_B)); }
             let prep = MapperPreparation { restore: Some(saved),
-                publication: Some((11, 5, 7)), snapshot: Some(BASELINE), ..Default::default() };
+                publication: Some(PUBLICATION), snapshot: Some(BASELINE), ..Default::default() };
             let slot = delivery::flush_delivery().unwrap();
             // Busy policy state must retain the copied receipt until the next callback.
             let state = STATE.lock().unwrap();
@@ -1426,7 +1410,11 @@ mod mapper_replay {
             let mut state = STATE.lock().unwrap();
             let prep = MapperPreparation {
                 restore: Some(restore(&mut pad)),
-                publication: Some((if fence == 0 { 10 } else { 11 }, 5, 7)),
+                publication: Some(if fence == 0 {
+                    MapperPublication { observation_sequence: 10, ..PUBLICATION }
+                } else {
+                    PUBLICATION
+                }),
                 snapshot: if fence == 1 { None } else { Some(BASELINE) },
                 ..Default::default()
             };
