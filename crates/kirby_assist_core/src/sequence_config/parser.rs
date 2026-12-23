@@ -276,11 +276,12 @@ impl Parser {
                     .push_str(&format!("{key} = {}\n", value.trim()));
                 Ok(())
             }
-            Body::Tuning(kind) => self.tuning
-                .get_mut(&kind)
-                .expect("registered fighter settings")
-                .set(key.trim(), value.trim())
-                .map_err(|e| format!("line {line_number}: {e}")),
+            Body::Tuning(kind) => {
+                self.tuning.get_mut(&kind)
+                    .expect("registered fighter settings")
+                    .set_for_fighter(kind, key.trim(), value.trim())
+                    .map_err(|e| format!("line {line_number}: {e}"))
+            }
             Body::Recipe => {
                 let Some((entry, _)) = self.current.as_mut() else {
                     return Err(format!("line {line_number}: name/actions must follow a section"));

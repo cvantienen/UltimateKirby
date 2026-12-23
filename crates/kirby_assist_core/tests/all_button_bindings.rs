@@ -826,7 +826,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
         );
         assert!(
             !m.reserves_automatic_modes(),
-            "idle ledge watch must allow automatic responses"
+            "idle ledge watch must not reserve a playback packet"
         );
         use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
         use kirby_assist_core::shared::controller::action_owner::Intent;
@@ -839,9 +839,11 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
         ] {
             let mut owner = ActionOwnership::new();
             owner.set_automatic_suspended(m.reserves_automatic_modes());
-            assert!(owner.allows(read));
+            owner.set_ledge_hold(true);
+            let defensive = read == Owner::GrabDodge;
+            assert_eq!(owner.allows(read), defensive);
             owner.set_ledge_priority(true);
-            assert!(owner.allows(read));
+            assert_eq!(owner.allows(read), defensive);
             assert_eq!(
                 owner.select(
                     true,
@@ -851,7 +853,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
                         committed: true
                     }]
                 ),
-                Some(read)
+                defensive.then_some(read)
             );
             assert_eq!(
                 owner.select(
@@ -865,6 +867,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
                 Some(Owner::Ledge)
             );
             owner.set_ledge_priority(false);
+            owner.set_ledge_hold(false);
             owner.release(Owner::Ledge);
             owner.set_automatic_suspended(false);
             assert!(owner.allows(read));

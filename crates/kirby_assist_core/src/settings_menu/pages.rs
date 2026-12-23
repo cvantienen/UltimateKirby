@@ -9,24 +9,14 @@ impl MenuSelection {
     pub const TRAINING_BUTTON_ROWS: [MenuRow; PresetSlot::BUTTONS.len()] =
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
-    pub const ASSIST_ROWS: [MenuRow; 17] = [
-        MenuRow::RollRules,
-        MenuRow::OutOfShield,
-        MenuRow::GrabDodge,
-        MenuRow::AutoShield,
-        MenuRow::AutoCounter,
-        MenuRow::AutoReflect,
-        MenuRow::HeldLedge,
-        MenuRow::AutoSpacing,
-        MenuRow::AutoTech,
-        MenuRow::AutoDi,
-        MenuRow::AutoSdi,
-        MenuRow::AutoMash,
-        MenuRow::ComboAssist,
-        MenuRow::ManualAssist,
-        MenuRow::TiltTurn,
-        MenuRow::IdleCrouch,
-        MenuRow::CounterAim,
+    pub const ASSIST_ROWS: [MenuRow; 19] = [
+        MenuRow::RollRules, MenuRow::OutOfShield,
+        MenuRow::GrabDodge, MenuRow::AutoShield,
+        MenuRow::HeldLedge, MenuRow::AutoSpacing,
+        MenuRow::AutoTech, MenuRow::AutoDi, MenuRow::AutoSdi, MenuRow::AutoMash,
+        MenuRow::ManualAssist, MenuRow::TiltTurn,
+        MenuRow::ComboAssist, MenuRow::TripFollowup, MenuRow::FairFollowup, MenuRow::IdleCrouch,
+        MenuRow::AutoCounter, MenuRow::CounterAim, MenuRow::AutoReflect,
     ];
     pub const TRAINING_CATEGORIES: [&'static str; 6] =
         ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "Battle logs"];
@@ -234,7 +224,7 @@ impl MenuSelection {
                 crate::config::button_bindings::Mode::IdleCrouch.supports(self.y_fighter_kind)
             }
             MenuRow::ComboAssist => {
-                use crate::shared::controller::fighter_capabilities::{supports, Capability};
+                use crate::fighters::capabilities::{supports, Capability};
                 supports(self.y_fighter_kind, Capability::FairFollowup)
                     || supports(self.y_fighter_kind, Capability::TripFollowup)
             }

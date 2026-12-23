@@ -689,49 +689,19 @@ actions = &quot;shield:4&quot;
 <td>Grab avoidance startup preference</td>
 </tr>
 <tr>
-<td><code>auto_turn_tilts_active</code></td>
-<td>false</td>
-<td>Enables the shared tilt-direction override</td>
-</tr>
-<tr>
-<td><code>auto_turn_tilts</code></td>
-<td>off</td>
-<td>Directions such as <code>"down,forward,up"</code> or <code>"none"</code></td>
-</tr>
-<tr>
 <td><code>auto_turn_tilts_c_stick_tilt_mapping</code></td>
 <td>true</td>
 <td>Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground</td>
 </tr>
 <tr>
-<td><code>down_tilt_trip_smash</code>, <code>kirby_fair1_smash</code></td>
+<td><code>ledge_drop_defense</code></td>
 <td>true</td>
-<td>Enable the supported Kirby follow-ups</td>
-</tr>
-<tr>
-<td><code>autopilot_shield</code>, <code>ledge_drop_defense</code>, <code>auto_walk</code></td>
-<td>true</td>
-<td>Ledge shield/drop behavior and held-mode manual movement cap</td>
+<td>Enable ledge drop defense</td>
 </tr>
 <tr>
 <td><code>ledge_trap</code></td>
 <td>false</td>
 <td>Base ledge setting. The in-match Ledge helper uses held L</td>
-</tr>
-<tr>
-<td><code>auto_walk_ledge_percent</code></td>
-<td>35</td>
-<td>Manual ledge stick cap, 0–100%. Spacing uses native walk thresholds</td>
-</tr>
-<tr>
-<td><code>ledge_stand_distance</code></td>
-<td>8</td>
-<td>Stance reference, 2–15 units</td>
-</tr>
-<tr>
-<td><code>ledge_grab_button</code></td>
-<td><code>R</code></td>
-<td>Legacy compatibility key: only <code>"R"</code> is accepted; it has no effect and Save appearance removes it</td>
 </tr>
 <tr>
 <td><code>turbo_walk_strength</code></td>
@@ -756,11 +726,6 @@ actions = &quot;shield:4&quot;
 <td><code>grab_range</code></td>
 <td>1–60</td>
 <td>Grab reach estimate</td>
-</tr>
-<tr>
-<td><code>stand_distance</code></td>
-<td>1–150</td>
-<td>Auto Walk — ledge stop distance (units)</td>
 </tr>
 <tr>
 <td><code>grab_dodge_default</code></td>
@@ -973,6 +938,16 @@ actions = &quot;shield:4&quot;
 <td>Spacing — estimated attack reach (units)</td>
 </tr>
 <tr>
+<td><code>trip_followup</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Kirby: confirmed trip follow-up</td>
+</tr>
+<tr>
+<td><code>fair_followup</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Kirby: first-hit forward air follow-up</td>
+</tr>
+<tr>
 <td><code>counter_aim_after_activation</code></td>
 <td><code>true</code> / <code>false</code></td>
 <td>Counter — aim after activation</td>
@@ -981,16 +956,6 @@ actions = &quot;shield:4&quot;
 <td><code>auto_spacing_engagement_height</code></td>
 <td>0–100</td>
 <td>Spacing — estimated cross-axis coverage (units)</td>
-</tr>
-<tr>
-<td><code>auto_walk_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto Walk at startup</td>
-</tr>
-<tr>
-<td><code>auto_walk_ledge_percent</code></td>
-<td>0–100</td>
-<td>Auto Walk — ledge stick cap %</td>
 </tr>
 <tr>
 <td><code>auto_spacing_poke</code></td>

@@ -475,3 +475,16 @@ fn unique<'a, T>(mut matches: impl Iterator<Item = &'a T>) -> Option<&'a T> {
 #[cfg(test)]
 #[path = "../../tests/unit/fighter_data_grab_reference_cache.rs"]
 mod grab_reference_cache_tests;
+
+/// First hit used by the roster's startup tables, not an alternate move request.
+pub(crate) fn first_tilt_name(kind: i32, tilt: &'static str) -> &'static str {
+    use crate::fighters::fighter_kinds::*;
+    match (kind, tilt) {
+        (SNAKE | PIRANHA_PLANT, "Forward Tilt") => "Forward Tilt 1",
+        (SIMON | RICHTER, "Down Tilt") => "Down Tilt 1",
+        (KEN | RYU, "Down Tilt") => "Down Tilt (Light)",
+        (KEN | RYU, "Up Tilt") => "Up Tilt (Light)",
+        (KAZUYA, "Up Tilt") => "Up Tilt (Twin Pistons)",
+        _ => tilt,
+    }
+}

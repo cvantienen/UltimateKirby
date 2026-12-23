@@ -112,22 +112,13 @@ fn button_names(mut mask: u32, mapped: bool) -> String {
 }
 
 fn assist_name(owner: Option<kirby_assist_core::shared::controller::action_owner::Owner>) -> &'static str {
-    use kirby_assist_core::shared::controller::action_owner::Owner::*;
-    match owner {
-        Some(Safety) => "Safety", Some(GrabDodge) => "Grab dodge", Some(OptionRead) => "Dodge follow-up",
-        Some(Trip) => "Trip follow-up", Some(Fair) => "Fair follow-up", Some(Trump) => "Ledge trump",
-        Some(Ledge) => "Sequence", Some(RollRead) => "Reaction", Some(Defense) => "Defense",
-        Some(Turbo) => "Turbo", Some(Posture) => "Posture", Some(OutOfShield) => "Out of shield",
-        Some(Reflect) => "Reflect", Some(Counter) => "Counter", Some(Spacing) => "Spacing", None => "None",
-    }
+    owner.map_or("None", kirby_assist_core::shared::controller::action_owner::Owner::label)
 }
 
 fn assist_names(mask: u16) -> String {
-    use kirby_assist_core::shared::controller::action_owner::Owner::*;
-    let owners = [Safety, GrabDodge, OptionRead, Trip, Fair, Trump, Ledge, RollRead,
-        Defense, Turbo, Posture, OutOfShield, Reflect, Counter, Spacing];
+    use kirby_assist_core::shared::controller::action_owner::Owner;
     if mask == 0 { return "None".into(); }
-    owners.into_iter().filter(|&o| mask & (1 << o as u8) != 0)
+    Owner::ALL.into_iter().filter(|&o| mask & (1 << o as u8) != 0)
         .map(|o| assist_name(Some(o))).collect::<Vec<_>>().join(", ")
 }
 
@@ -221,6 +212,9 @@ fn build_report(section: usize) -> LogReport {
                     add(c"Custom buttons", status.into(), status.starts_with("Waiting") || status == "New presses blocked");
                 }
                 add(c"Committed owner", assist_name(report.active_owner).into(), false);
+                if let Some(reason) = report.mode_status {
+                    add(c"Mode status", reason.into(), false);
+                }
                 if let Some(age) = report.sample_age_ms {
                     add(c"Request age", format!("{age} ms"), false);
                 }
@@ -232,9 +226,10 @@ fn build_report(section: usize) -> LogReport {
                     add(c"Last proposal", format!("{owner} / {:?}", last.phase), false);
                     add(c"Tick / target", format!("{} / {}", last.input_tick,
                         last.target.map_or_else(|| "-".into(), |id| id.to_string())), false);
-                    add(c"Proposed / blocked", format!("{:04X} / {:04X}", last.proposed, last.blocked), false);
+                    add(c"Proposed", assist_names(last.proposed), false);
+                    add(c"Blocked by rules", assist_names(last.blocked), last.blocked != 0);
                     if last.priority_lost() != 0 {
-                        add(c"Lost priority", format!("{:04X}", last.priority_lost()), false);
+                        add(c"Lost priority", assist_names(last.priority_lost()), false);
                     }
                     add(c"Requested", button_names(last.requested, false), false);
                     if matches!(last.phase, kirby_assist_core::shared::reliability::ActionPhase::Selected

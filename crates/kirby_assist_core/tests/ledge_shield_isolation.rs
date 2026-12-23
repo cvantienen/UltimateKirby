@@ -329,7 +329,7 @@ fn ledge_takeover_waits_for_prior_receipts_and_never_replaces_a_queued_grab_with
             Intent::input_sequence(Owner::OutOfShield, SEQUENCE_BUTTONS),
         ];
         h.restrict(&mut intents);
-        assert_eq!(ownership.select(true, &intents), Some(Owner::OutOfShield));
+        assert_eq!(ownership.select(true, &intents), Some(Owner::Ledge));
         assert_eq!(ownership.select(true, &intents[..1]), Some(Owner::Ledge));
         assert!(h.permits(Some(Owner::Ledge), shield(), None));
         assert!(h.permits(

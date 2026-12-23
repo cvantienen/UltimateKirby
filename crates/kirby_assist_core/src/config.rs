@@ -34,7 +34,8 @@ pub mod button_bindings {
         pub fn id(self) -> &'static str { self.token() }
         pub fn parse(s: &str) -> Option<Self> { Self::from_token(s) }
         pub fn supports(self, kind: i32) -> bool {
-            self != Self::IdleCrouch || kind == crate::fighters::fighter_kinds::KIRBY
+            use crate::fighters::capabilities::{supports, Capability};
+            self != Self::IdleCrouch || supports(kind, Capability::IdleCrouch)
         }
     }
     /// Available `Activation` choices for the Smash assistance menu.

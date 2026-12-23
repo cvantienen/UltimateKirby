@@ -64,10 +64,10 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let dodge = dodge_owner(state, samples.manual_context);
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
-    let turbo_active = samples.turbo_stick.is_some();
-    use kirby_assist_core::shared::native_input::{SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
+
     let manual_action = samples.posture.manual_tilt
-        || gate.policy_buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS) != 0;
+        || state.delivery.action_owner.physical_inputs().movement_override(gate.policy_buttons);
+    let turbo_active = samples.turbo_stick.is_some() && !manual_action;
     let spacing_active = state.held_modes().spacing_active;
     let [ledge, spacing] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
@@ -77,7 +77,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge: state.combat.ledge.output(),
         spacing_held: spacing_active,
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
-        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(false, spacing),
+        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing),
         auto_guarding: state.survival.autopilot_guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
         turbo_active,
@@ -116,7 +116,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             Owner::Defense,
             state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
         ),
-        passive_intent(Owner::Turbo, turbo_active || !manual_action && samples.pivot_stick.is_some()),
+        passive_intent(Owner::Turbo, turbo_active || (!manual_action && samples.pivot_stick.is_some())),
         passive_intent(
             Owner::Posture,
             samples.posture.output.stick.is_some() || samples.posture.output.owned != 0,
@@ -503,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn held_turbo_overrides_physical_actions_but_yields_to_a_committed_tape() {
+    fn held_turbo_pauses_for_physical_actions_and_yields_to_a_committed_tape() {
         use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_X};
         let mut state = State::new();
         let mut samples = samples();
@@ -514,12 +514,11 @@ mod tests {
             gate.policy_buttons = physical;
             state.delivery.action_owner.observe_manual(physical, [-1., 1., 1., -1.]);
             let held = arbitrate_owner(&mut state, &gate, &samples);
-            assert_eq!(held.winner, Some(Owner::Turbo));
-            assert_eq!(held.selected.requested, 0);
-            assert!(kirby_assist_core::shared::native_input::fully_owned(held.selected.owned));
-            assert_eq!(held.selected.stick, samples.turbo_stick);
-            assert_eq!(held.metadata.right_stick, Some([0.; 2]));
+            assert_eq!(held.winner, None);
+            assert_eq!(held.selected.owned, 0);
         }
+        state.delivery.action_owner.observe_manual(0, [0.; 4]);
+        assert_eq!(arbitrate_owner(&mut state, &gate(), &samples).winner, Some(Owner::Turbo));
         state.combat.kirby.trip_output =
             ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
         let mut gate = gate();
@@ -531,7 +530,7 @@ mod tests {
     }
 
     #[test]
-    fn held_turbo_report_replaces_buttons_and_sticks_but_pivot_remains_manual() {
+    fn held_turbo_yields_the_report_to_manual_buttons_and_pivot_remains_partial() {
         use kirby_assist_core::manual_controls::ManualOverlay;
         use kirby_assist_core::shared::native_input::{MAPPER_X, MAPPER_LEFT_STICK_LEFT, MAPPER_RIGHT_STICK_UP};
         let mut state = State::new();
@@ -550,14 +549,14 @@ mod tests {
             held.winner, ButtonTrace { held: physical, ..Default::default() },
             [-1., 1.], 0, request.output,
         );
-        assert_eq!(report.stick, [0.3, -1.]);
-        assert_eq!(report.buttons.held & (MAPPER_A | MAPPER_B | MAPPER_R | MAPPER_X
-            | MAPPER_LEFT_STICK_LEFT | MAPPER_RIGHT_STICK_UP), 0);
-        assert_eq!(held.metadata.right_stick, Some([0.; 2]));
+        assert_eq!(report.stick, [-1., 1.]);
+        assert_eq!(report.buttons.held, physical);
+        assert_eq!(held.metadata.right_stick, None);
         samples.turbo_stick = None;
         samples.pivot_stick = Some([0.3, 0.]);
         assert_eq!(arbitrate_owner(&mut state, &gate, &samples).winner, None);
         gate.policy_buttons = 0;
+        state.delivery.action_owner.observe_manual(0, [0.; 4]);
         let pivot = arbitrate_owner(&mut state, &gate, &samples);
         assert_eq!(pivot.winner, Some(Owner::Turbo));
         assert!(!kirby_assist_core::shared::native_input::fully_owned(pivot.selected.owned));

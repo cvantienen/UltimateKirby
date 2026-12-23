@@ -37,6 +37,22 @@ pub mod action_owner {
         }
     }
     impl Owner {
+        pub const ALL: [Self; 15] = [
+            Self::Safety, Self::GrabDodge, Self::OptionRead, Self::Trip, Self::Fair, Self::Trump,
+            Self::Ledge, Self::RollRead, Self::Defense, Self::Turbo, Self::Posture,
+            Self::OutOfShield, Self::Reflect, Self::Counter, Self::Spacing,
+        ];
+
+        pub const fn label(self) -> &'static str {
+            match self {
+                Self::Safety => "Safety", Self::GrabDodge => "Grab dodge", Self::OptionRead => "Dodge follow-up",
+                Self::Trip => "Trip follow-up", Self::Fair => "Fair follow-up", Self::Trump => "Ledge trump",
+                Self::Ledge => "Sequence", Self::RollRead => "Reaction", Self::Defense => "Defense",
+                Self::Turbo => "Turbo / pivot", Self::Posture => "Posture", Self::OutOfShield => "Out of shield",
+                Self::Reflect => "Reflect", Self::Counter => "Counter", Self::Spacing => "Spacing",
+            }
+        }
+
         /// Determines whether the selected action owns the complete input packet.
         pub fn exclusive(self) -> bool {
             super::mode_rules::feature(self).exclusive_output
@@ -177,6 +193,7 @@ pub mod action_owner {
     #[derive(Default)]
     pub struct ActionOwnership {
         locked: Option<Owner>,
+        delivered: bool,
         modes: ModeRules,
         manual: crate::manual_controls::ManualTakeover,
         locked_manual: Option<crate::manual_controls::ManualTakeover>,
@@ -185,6 +202,7 @@ pub mod action_owner {
         pub const fn new() -> Self {
             Self {
                 locked: None,
+                delivered: false,
                 modes: ModeRules {
                     awaiting_grab: false,
                     guard_threat: false,
@@ -193,6 +211,7 @@ pub mod action_owner {
                     counter_held: false,
                     counter_watch: false,
                     spacing_held: false,
+                    ledge_held: false,
                 },
                 manual: crate::manual_controls::ManualTakeover::new(),
                 locked_manual: None,
@@ -246,11 +265,12 @@ pub mod action_owner {
                 && (!manual_attack || !output.attack && controls.owned & crate::shared::native_input::MAPPER_A != 0)
         }
 
-        /// A held L mode displaces active scripts, but never passive safety input.
+        /// Only undelivered proposals can be displaced by a new hold.
         pub fn set_l_mode_hold(&mut self, mode: Option<Owner>) -> Option<Owner> {
             self.modes.ledge_priority = mode == Some(Owner::Ledge);
+            self.modes.ledge_held = self.modes.ledge_priority;
             self.modes.spacing_held = mode == Some(Owner::Spacing);
-            let displaced = self.locked.filter(|owner| ModeRules::l_hold_displaces(mode, *owner));
+            let displaced = self.locked.filter(|owner| !self.delivered && ModeRules::l_hold_displaces(mode, *owner));
             if displaced.is_some() {
                 self.unlock();
             }
@@ -270,7 +290,36 @@ pub mod action_owner {
         pub fn ledge_priority(&self) -> bool {
             self.modes.ledge_priority
         }
+        pub fn set_ledge_hold(&mut self, held: bool) {
+            self.modes.ledge_held = held;
+        }
+
+        /// Neutral waits reserve a proposal but do not prove delivery.
+        pub fn acknowledge_action(&mut self, owner: Owner) {
+            if self.locked == Some(owner) && ModeRules::sequence(owner) {
+                self.delivered = true;
+            }
+        }
+
+        pub fn status(&self, buttons: u32) -> &'static str {
+            if self.modes.awaiting_grab { return "Waiting for native grab"; }
+            if self.delivered { return "Active: finishing delivered sequence"; }
+            if self.locked.is_some() { return "Active: input reserved"; }
+            if (self.modes.spacing_held || buttons & crate::manual_controls::TURBO_TRIGGER != 0)
+                && self.manual.movement_override(buttons) {
+                return "Movement paused: manual input";
+            }
+            if self.modes.blocks_new_offense() { return "Automatic attacks blocked by active mode"; }
+            if self.modes.counter_watch { return "Waiting for counter threat"; }
+            "No input reservation"
+        }
+
+        pub fn protected(&self, owner: Owner) -> bool {
+            self.delivered && self.locked == Some(owner)
+        }
+
         fn unlock(&mut self) {
+            self.delivered = false;
             self.locked = None;
             self.locked_manual = None;
         }
@@ -286,6 +335,11 @@ pub mod action_owner {
             if self.locked != Some(from) {
                 return false;
             }
+            if !self.admissible(to) {
+                self.unlock();
+                return false;
+            }
+            self.delivered = false;
             self.locked = Some(to);
             true
         }
@@ -333,7 +387,7 @@ pub mod action_owner {
             let previous_hold = self.modes.counter_held;
             self.modes.counter_held = counter;
             let displaced =
-                self.locked.filter(|owner| ModeRules::counter_hold_displaces(counter, previous_hold, *owner));
+                self.locked.filter(|owner| !self.delivered && ModeRules::counter_hold_displaces(counter, previous_hold, *owner));
             if displaced.is_some() {
                 self.unlock();
             }
@@ -348,8 +402,15 @@ pub mod action_owner {
         pub fn rules(&self) -> ModeRules {
             self.modes
         }
-        /// Native safety can always interrupt a committed owner.
+        /// A mapped sequence owns even its neutral waits and final release.
         pub fn allows(&self, owner: Owner) -> bool {
+            if self.delivered && self.locked != Some(owner) && !matches!(owner, Owner::Safety | Owner::GrabDodge) {
+                return false;
+            }
+            if !self.delivered && self.locked == Some(owner) && ModeRules::offensive(owner)
+                && self.modes.blocks_new_offense() {
+                return false;
+            }
             self.rules().allows(owner, self.locked)
         }
 
@@ -373,7 +434,7 @@ pub mod action_owner {
                 return (None, 0);
             }
             if self.locked.is_some_and(|owner| {
-                !intents.iter().any(|intent| intent.owner == owner && intent.present && intent.committed)
+                !self.allows(owner) || !intents.iter().any(|intent| intent.owner == owner && intent.present && intent.committed)
             }) {
                 self.unlock();
             }
@@ -393,6 +454,7 @@ pub mod action_owner {
                 .map(|(intent, _)| intent);
             let committed_owner = winning_intent.filter(|intent| intent.committed).map(|intent| intent.owner);
             if committed_owner != self.locked {
+                self.delivered = false;
                 self.locked_manual = committed_owner.map(|_| self.manual);
             }
             self.locked = committed_owner;
@@ -403,35 +465,7 @@ pub mod action_owner {
     #[cfg(test)]
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_action_owner_takeover.rs"));
 }
-pub mod fighter_capabilities {
-    //! Verified fighter-specific input adapters, not a roster of native move abilities.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Capability {
-        MeleeCounter,
-        ProjectileReflector,
-        FairFollowup,
-        TripFollowup,
-    }
-
-    pub const fn supported_fighters(capability: Capability) -> &'static [i32] {
-        match capability {
-            Capability::MeleeCounter => &[crate::fighters::fighter_kinds::LUCINA],
-            Capability::ProjectileReflector => &[crate::fighters::fighter_kinds::MR_GAME_AND_WATCH],
-            Capability::FairFollowup | Capability::TripFollowup => {
-                &[crate::fighters::fighter_kinds::KIRBY]
-            }
-        }
-    }
-
-    pub fn supports(kind: i32, capability: Capability) -> bool {
-        supported_fighters(capability).contains(&kind)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_fighter_capabilities.rs"));
-    }
-}
+pub use crate::fighters::capabilities as fighter_capabilities;
 pub mod mode_rules {
     //! Admission, commitment and safety rules for controller action owners.
     use super::action_owner::Owner;
@@ -474,14 +508,14 @@ pub mod mode_rules {
         use Activation::*;
         use Owner::*;
         let (priority, activation, exclusive_output, ledge_compatible, capability) = match owner {
-            Safety      => (17, PassiveOrExplicit, true , true,  None),
-            GrabDodge   => (16, Automatic,         true,  true,  None),
-            OutOfShield => (15, Automatic,         true,  true,  None),
-            OptionRead  => (14, Automatic,         true,  true,  None),
-            RollRead    => (13, Automatic,         true,  true,  None),
-            Counter     => (12, HeldCounter,       true,  false, Some(Capability::MeleeCounter)),
+            Safety      => (18, PassiveOrExplicit, true , true,  None),
+            GrabDodge   => (17, Automatic,         true,  true,  None),
+            Counter     => (16, HeldCounter,       true,  false, Some(Capability::MeleeCounter)),
+            OutOfShield => (14, Automatic,         true,  true,  None),
+            OptionRead  => (13, Automatic,         true,  true,  None),
+            RollRead    => (12, Automatic,         true,  true,  None),
             Reflect     => (11, Automatic,         true,  false, Some(Capability::ProjectileReflector)),
-            Defense     => (if incoming { 10 } else { 6 }, PassiveOrExplicit, false, true, None),
+            Defense     => (if incoming { 15 } else { 6 }, PassiveOrExplicit, false, true, None),
             Trip        => ( 8, Automatic,         true,  false, Some(Capability::TripFollowup)),
             Fair        => ( 7, Automatic,         true,  false, Some(Capability::FairFollowup)),
             Trump       => ( 5, PassiveOrExplicit, true,  false, None),
@@ -503,6 +537,7 @@ pub mod mode_rules {
         pub counter_held: bool,
         pub counter_watch: bool,
         pub spacing_held: bool,
+        pub ledge_held: bool,
     }
 
     /// Resolves held-mode precedence without changing policy state or acknowledging input.
@@ -629,14 +664,24 @@ pub mod mode_rules {
     }
 
     impl ModeRules {
-        // Spacing can yield even during its attack/release pair. A held L
-        // must not displace the same response on the next controller poll.
-        fn spacing_response(owner: Owner) -> bool {
-            Self::automatic(owner) || owner == Owner::Defense
+        pub fn offensive(owner: Owner) -> bool {
+            matches!(owner, Owner::RollRead | Owner::OptionRead | Owner::OutOfShield | Owner::Trip | Owner::Fair)
         }
 
-        /// These responses keep watching during held modes and playback.
-        /// Their relative priority also governs interruption of an active response.
+        pub fn sequence(owner: Owner) -> bool {
+            Self::offensive(owner) || matches!(owner, Owner::Ledge | Owner::Trump)
+        }
+
+        pub fn blocks_new_offense(self) -> bool {
+            self.spacing_held || self.ledge_held || self.ledge_priority || self.automatic_suspended
+        }
+
+        // A movement reservation may yield to defense, never an unrelated punish.
+        fn spacing_response(owner: Owner) -> bool {
+            matches!(owner, Owner::Defense | Owner::Reflect | Owner::GrabDodge | Owner::Counter)
+        }
+
+        /// Rank fresh responses separately from delivered sequences.
         pub fn priority_response(owner: Owner) -> bool {
             matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::OptionRead | Owner::RollRead)
         }
@@ -653,8 +698,11 @@ pub mod mode_rules {
             if self.awaiting_grab && !Self::permits_grab_wait(owner, None) {
                 return false;
             }
-            if Self::priority_response(owner) {
+            if matches!(owner, Owner::Safety | Owner::GrabDodge) {
                 return true;
+            }
+            if self.blocks_new_offense() && Self::offensive(owner) {
+                return false;
             }
             if self.counter_held {
                 return matches!(owner, Owner::Safety | Owner::Counter);
@@ -666,8 +714,7 @@ pub mod mode_rules {
                 && (!self.ledge_priority || feature(owner).ledge_compatible)
         }
 
-        /// A committed tape includes its neutral waits and release. A new
-        /// priority response must outrank it. Native safety always wins.
+        /// Compare reservations before mapped delivery. ActionOwnership protects delivered work.
         pub fn allows(self, owner: Owner, committed: Option<Owner>) -> bool {
             if owner == Owner::Safety || committed == Some(owner) {
                 return true;
@@ -677,7 +724,8 @@ pub mod mode_rules {
             }
             match committed {
                 None => true,
-                Some(active) if Self::priority_response(owner) =>
+                Some(active) if Self::priority_response(owner) || owner == Owner::Counter
+                    || owner == Owner::Defense && self.guard_threat =>
                     self.selection_priority(owner) > self.selection_priority(active),
                 Some(Owner::Spacing) => self.spacing_held && Self::spacing_response(owner),
                 _ => false,
@@ -694,15 +742,12 @@ pub mod mode_rules {
         }
 
         pub fn l_hold_displaces(mode: Option<Owner>, committed: Owner) -> bool {
-            mode.is_some()
-                && Some(committed) != mode
-                && committed != Owner::Safety
-                && !Self::priority_response(committed)
-                && !(mode == Some(Owner::Spacing) && Self::spacing_response(committed))
+            mode.is_some() && Some(committed) != mode
+                && !matches!(committed, Owner::Safety | Owner::GrabDodge | Owner::Defense)
         }
 
         pub fn counter_hold_displaces(held: bool, previous: bool, committed: Owner) -> bool {
-            held && !Self::priority_response(committed) && !matches!(committed, Owner::Safety | Owner::Counter)
+            held && !matches!(committed, Owner::Safety | Owner::GrabDodge | Owner::Counter)
                 || previous && committed == Owner::Counter && !held
         }
     }

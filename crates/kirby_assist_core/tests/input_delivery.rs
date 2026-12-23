@@ -974,13 +974,14 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
             kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
         )],
     );
+    owner.acknowledge_action(Owner::RollRead);
     owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
     assert!(owner.allows(Owner::RollRead));
-    assert!(owner.allows(Owner::OutOfShield));
+    assert!(!owner.allows(Owner::OutOfShield));
     owner.release(Owner::RollRead);
     assert!(
-        owner.allows(Owner::RollRead) && !owner.allows(Owner::Trip),
-        "manual input leaves priority reactions armed"
+        !owner.allows(Owner::RollRead) && !owner.allows(Owner::Trip),
+        "suspension blocks fresh attacks after release"
     );
     let mut overlay = ManualOverlay::default();
     overlay.apply_controls(

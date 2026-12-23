@@ -40,17 +40,17 @@ fn intent(owner: Owner) -> Intent {
 }
 
 #[test]
-fn only_higher_priority_responses_can_cross_a_committed_sequence() {
+fn only_safety_and_grab_avoidance_can_cross_a_delivered_sequence() {
     for current in SEQUENCES {
         for contender in SEQUENCES {
             let mut owners = ActionOwnership::new();
             owners.select(true, &[intent(current)]);
+            owners.acknowledge_action(current);
             owners.set_ledge_priority(true);
             owners.set_automatic_suspended(true);
             assert!(owners.allows(current));
             let rank = |owner| match owner {
-                Owner::Safety => 5, Owner::GrabDodge => 4, Owner::OutOfShield => 3,
-                Owner::OptionRead => 2, Owner::RollRead => 1, _ => 0,
+                Owner::Safety => 5, Owner::GrabDodge => 4, _ => 0,
             };
             let expected = if rank(contender) > rank(current) {
                 contender

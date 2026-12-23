@@ -36,3 +36,5 @@ index	field	key	section	scope	format	default	min	max	step	label	hint
 34	AUTO_SPACING_ENGAGEMENT_HEIGHT	auto_spacing_engagement_height	Spacing	All	Number	policy	0	100	0.5	Spacing: estimated cross-axis coverage (units)	Estimated coverage across the attack axis at normal size. Fighter scale adjusts coverage at runtime. Missing aerial physics blocks predictive attacks.
 35	AUTO_SPACING_POKE	auto_spacing_poke	Spacing	All	Choice	0	0	3	1	Spacing: ground attack	Automatic picks a tilt by timing and position. A selected tilt is used exclusively, including during punishes.
 36	AUTO_SPACING_AERIAL	auto_spacing_aerial	Spacing	All	Choice	0	0	5	1	Spacing: air attack	Fair / Bair attacks toward the opponent using current facing. A single selected aerial never falls back to another attack.
+37	TRIP_FOLLOWUP	trip_followup	Movement	Trip	Switch	1	0	1	1	Trip follow-up	Kirby: follow a confirmed down-tilt trip.
+38	FAIR_FOLLOWUP	fair_followup	Movement	Fair	Switch	1	0	1	1	Fair follow-up	Kirby: follow the first hit of forward air.

@@ -166,6 +166,7 @@ fn only_native_safety_can_preempt_a_committed_final_release() {
         let mut owner = ActionOwnership::new();
         let release = Intent::input_sequence(Owner::RollRead, SEQUENCE_BUTTONS);
         owner.select(true, &[release]);
+        owner.acknowledge_action(Owner::RollRead);
         if next == Owner::Ledge {
             owner.set_ledge_priority(true);
         }

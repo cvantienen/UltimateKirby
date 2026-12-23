@@ -1,4 +1,6 @@
 //! Assistance policies driven by copied observations.
+pub mod controller;
+pub mod survival;
 pub mod auto_spacing;
 pub mod autopilot_guard;
 pub mod counter;

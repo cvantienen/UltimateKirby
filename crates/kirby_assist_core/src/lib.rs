@@ -52,8 +52,9 @@ pub use config::document as central_config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters;
 pub use shared::input::{live_input, manual_controls};
-/// Independent assistance policies and their decision helpers.
-pub mod policies;
+/// Shared assistance policies, arbitration and survival responses.
+pub mod assistance;
+pub use assistance as policies;
 pub mod runtime;
 pub mod sequence_config;
 pub mod settings_menu;

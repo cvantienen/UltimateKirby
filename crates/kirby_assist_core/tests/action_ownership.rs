@@ -158,52 +158,38 @@ fn safety_overlap_replays_button_ownership_from_the_selected_phase() {
 }
 
 #[test]
-fn responses_survive_held_modes_and_ordinary_suspension() {
-    for response in [Owner::GrabDodge, Owner::OutOfShield, Owner::OptionRead, Owner::RollRead] {
-        for mode in [None, Some(Owner::Spacing), Some(Owner::Ledge)] {
+fn delivered_sequences_survive_mode_changes_but_not_safety_or_grab_avoidance() {
+    use Owner::*;
+    for owner in [Ledge, OutOfShield, RollRead, OptionRead, Trip, Fair, Trump] {
+        for interrupt in [Safety, GrabDodge] {
             let mut control = ActionOwnership::new();
-            control.set_l_mode_hold(mode);
-            control.set_automatic_suspended(true);
-            assert_eq!(control.select(true, &[intent(response, true)]), Some(response));
+            let tape = intent(owner, true);
+            assert_eq!(control.select(true, &[tape]), Some(owner));
+            control.acknowledge_action(owner);
+            assert_eq!(control.set_l_mode_hold(Some(Spacing)), None);
             assert_eq!(control.set_counter_hold(true), None);
-            assert_eq!(control.set_l_mode_hold(mode), None);
-            assert_eq!(control.current_owner(), Some(response));
-            assert!(!control.allows(Owner::Counter));
-            assert!(!control.allows(Owner::Ledge));
+            for competitor in [Counter, OutOfShield, OptionRead, RollRead, Defense, Spacing] {
+                assert_eq!(control.select(true, &[tape, intent(competitor, true)]), Some(owner));
+            }
+            assert_eq!(control.select(true, &[tape, intent(interrupt, true)]), Some(interrupt));
+            assert!(!control.protected(owner));
         }
     }
 }
 
 #[test]
-fn l_modes_preempt_scripts_switch_cleanly_and_preserve_safety() {
+fn l_modes_preempt_unsubmitted_scripts_switch_cleanly_and_preserve_safety() {
     for mode in [Owner::Ledge, Owner::Spacing] {
-        for previous in [Owner::RollRead, Owner::OutOfShield, Owner::GrabDodge,
-            Owner::OptionRead, Owner::Reflect, Owner::Trip, Owner::Fair,
-            Owner::Trump, Owner::Ledge, Owner::Spacing] {
+        for previous in [Owner::RollRead, Owner::OutOfShield, Owner::GrabDodge, Owner::OptionRead,
+            Owner::Reflect, Owner::Trip, Owner::Fair, Owner::Trump, Owner::Ledge, Owner::Spacing, Owner::Safety] {
             let mut control = ActionOwnership::new();
             control.select(true, &[intent(previous, true)]);
-            let retained = matches!(previous, Owner::GrabDodge | Owner::OutOfShield | Owner::RollRead | Owner::OptionRead)
-                || mode == Owner::Spacing
-                && matches!(previous, Owner::Reflect | Owner::Trip | Owner::Fair);
-            assert_eq!(control.set_l_mode_hold(Some(mode)),
-                (previous != mode && !retained).then_some(previous));
-            control.set_automatic_suspended(true);
-            if retained {
-                assert_eq!(control.current_owner(), Some(previous));
-                assert!(!control.allows(mode));
-                assert_eq!(control.select(true, &[intent(mode, true), intent(previous, true)]),
-                    Some(previous));
-                control.release(previous);
-            }
-            assert!(control.allows(mode), "{previous:?} blocked {mode:?}");
+            let retained = matches!(previous, Owner::GrabDodge | Owner::Safety);
+            assert_eq!(control.set_l_mode_hold(Some(mode)), (previous != mode && !retained).then_some(previous));
+            assert_eq!(control.allows(mode), !retained);
+            control.release(previous);
             assert_eq!(control.select(true, &[intent(mode, true)]), Some(mode));
         }
-        let mut control = ActionOwnership::new();
-        control.select(true, &[intent(Owner::Safety, true)]);
-        assert_eq!(control.set_l_mode_hold(Some(mode)), None);
-        assert_eq!(control.current_owner(), Some(Owner::Safety));
-        control.release(Owner::Safety);
-        assert!(control.allows(mode));
     }
     let mut control = ActionOwnership::new();
     control.set_l_mode_hold(Some(Owner::Ledge));
@@ -263,7 +249,7 @@ fn counter_requires_hold_then_preempts_sequences_and_keeps_release_reservation()
             true,
             &[intent(Owner::Counter, true), intent(Owner::RollRead, true)]
         ),
-        Some(Owner::RollRead)
+        Some(Owner::Counter)
     );
     control.set_counter_hold(false);
     assert_eq!(
@@ -340,6 +326,7 @@ fn acquired_ledge_visit_reserves_new_work_without_replacing_committed_reads() {
     for read in [Owner::OptionRead, Owner::RollRead] {
         let mut control = ActionOwnership::new();
         control.select(true, &[intent(read, true)]);
+        control.acknowledge_action(read);
         control.set_ledge_priority(true);
         assert!(control.allows(read));
         assert!(!control.allows(Owner::Ledge));
@@ -354,7 +341,7 @@ fn acquired_ledge_visit_reserves_new_work_without_replacing_committed_reads() {
         for _ in 0..8 {
             assert_eq!(
                 control.select(true, &[intent(read, true), intent(Owner::Ledge, true)]),
-                Some(read)
+                Some(Owner::Ledge)
             );
         }
         assert_eq!(control.select(false, &[intent(Owner::Ledge, true)]), None);
@@ -431,6 +418,7 @@ fn safety_preemption_respects_presence_and_releases_the_old_reservation() {
         let mut control = ActionOwnership::new();
         let tape = intent(Owner::RollRead, true);
         control.select(true, &[tape]);
+        control.acknowledge_action(Owner::RollRead);
         control.set_ledge_priority(true);
         control.set_automatic_suspended(true);
         assert!(control.allows(Owner::Safety));
@@ -453,7 +441,7 @@ fn safety_preemption_respects_presence_and_releases_the_old_reservation() {
             Some(Owner::Safety)
         );
         assert_eq!(control.current_owner(), committed.then_some(Owner::Safety));
-        assert_eq!(control.select(true, &[tape]), Some(Owner::RollRead));
+        assert_eq!(control.select(true, &[tape]), None);
         assert_eq!(
             control.select(false, &[intent(Owner::Safety, committed)]),
             None
@@ -550,7 +538,6 @@ fn reaction_can_interrupt_ordinary_work_but_ledge_reservation_cannot() {
         for other in [
             Owner::Trip,
             Owner::Fair,
-            Owner::Fair,
             Owner::Trump,
             Owner::Defense,
             Owner::Turbo,
@@ -559,6 +546,7 @@ fn reaction_can_interrupt_ordinary_work_but_ledge_reservation_cannot() {
             for committed in [false, true] {
                 let mut control = ActionOwnership::new();
                 control.select(true, &[intent(other, committed)]);
+                if committed && punish == Owner::Ledge { control.acknowledge_action(other); }
                 // An acquired ledge visit reserves the next free packet.
                 control.set_ledge_priority(punish == Owner::Ledge);
                 let expected = if committed && punish == Owner::Ledge { other } else { punish };
@@ -652,14 +640,14 @@ fn ledge_reservation_blocks_ordinary_actions_until_released() {
 
 #[test]
 fn priority_responses_take_over_only_lower_ranked_inputs_in_either_order() {
-    let order = [Owner::Safety, Owner::GrabDodge, Owner::OutOfShield,
-        Owner::OptionRead, Owner::RollRead, Owner::Counter, Owner::Reflect,
+    let order = [Owner::Safety, Owner::GrabDodge, Owner::Counter, Owner::OutOfShield,
+        Owner::OptionRead, Owner::RollRead, Owner::Reflect,
         Owner::Ledge, Owner::Trip, Owner::Fair, Owner::Trump, Owner::Spacing];
     for (rank, &current) in order.iter().enumerate() {
-        for (index, &other) in order[..5].iter().enumerate() {
+        for (index, &other) in order[..6].iter().enumerate() {
             for reverse in [true, false] {
                 let mut control = ActionOwnership::new();
-                control.set_counter_hold(current == Owner::Counter);
+                control.set_counter_watch(true);
                 let active = intent(current, true);
                 assert_eq!(control.select(true, &[active]), Some(current));
                 let mut pair = [active, intent(other, other != Owner::Safety)];
@@ -672,6 +660,7 @@ fn priority_responses_take_over_only_lower_ranked_inputs_in_either_order() {
     }
     let mut control = ActionOwnership::new();
     control.select(true, &[intent(Owner::OutOfShield, true)]);
+    control.acknowledge_action(Owner::OutOfShield);
     control.set_ledge_priority(true);
     assert_eq!(
         control.select(
@@ -758,6 +747,7 @@ fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
     assert!(ActionOwnership::spacing_requested(true, output));
     assert_eq!(control.select(true, &[intent(Owner::Posture, false)]), Some(Owner::Posture));
 
+    control.set_l_mode_hold(None);
     let mut options = [intent(Owner::RollRead, true), intent(Owner::OutOfShield, true)];
     for _ in 0..2 {
         let (winner, allowed) = control.select_with_mask(true, &options);
@@ -814,7 +804,8 @@ fn micro_steps_never_lock_reactions_or_share_a_guard_packet() {
         assert_eq!(control.select(true, &[step]), Some(Owner::Spacing));
         assert_eq!(control.current_owner(), None);
         let reaction = intent(owner, owner != Owner::Defense && owner != Owner::Safety);
-        assert_eq!(control.select(true, &[reaction, step]), Some(owner));
+        let expected = if matches!(owner, Owner::Defense | Owner::GrabDodge | Owner::Safety) { owner } else { Owner::Spacing };
+        assert_eq!(control.select(true, &[reaction, step]), Some(expected));
         let [ledge, blocked] = control.movement_intents(MovementProposals {
             auto_guarding: true, ledge_active: true, ..request
         });
@@ -823,23 +814,39 @@ fn micro_steps_never_lock_reactions_or_share_a_guard_packet() {
 }
 
 #[test]
-fn configured_reactions_can_preempt_spacing_and_finish_while_l_stays_held() {
-    use kirby_assist_core::shared::controller::mode_rules::HeldModes;
-    let modes = HeldModes::resolve(None, true, false, false, false);
-    for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield, Owner::GrabDodge] {
+fn movement_override_distinguishes_steering_from_c_stick_and_rearms_on_neutral() {
+    let mut owner = ActionOwnership::new();
+    owner.set_l_mode_hold(Some(Owner::Spacing));
+    for (right, pause) in [(0., false), (0.8, true), (-0.7, true), (0., false)] {
+        owner.observe_manual(0, [1., 0., right, 0.]);
+        assert_eq!(owner.physical_inputs().movement_override(0), pause);
+        assert_eq!(owner.status(0).contains("manual input"), pause);
+    }
+}
+
+#[test]
+fn held_mode_cannot_promote_a_dodge_to_an_unrelated_punish() {
+    let mut owner = ActionOwnership::new();
+    owner.set_l_mode_hold(Some(Owner::Spacing));
+    owner.select(true, &[intent(Owner::GrabDodge, true)]);
+    assert!(!owner.handoff(Owner::GrabDodge, Owner::OptionRead));
+    assert_eq!(owner.current_owner(), None);
+    assert!(owner.allows(Owner::Spacing));
+}
+
+#[test]
+fn held_modes_keep_defense_but_block_new_offense_until_released() {
+    use Owner::*;
+    for mode in [Spacing, Ledge] {
         let mut control = ActionOwnership::new();
-        let spacing = intent(Owner::Spacing, true);
-        control.set_l_mode_hold(modes.l_owner);
-        assert_eq!(control.select(true, &[spacing]), Some(Owner::Spacing));
-        let guard = intent(Owner::Defense, false);
-        for _ in 0..3 {
-            assert_eq!(control.set_l_mode_hold(modes.l_owner), None);
-            control.set_automatic_suspended(modes.automatic_suspended);
-            assert!(control.allows(owner));
-            assert_eq!(control.select(true, &[intent(owner, true), spacing, guard]), Some(owner));
+        control.set_l_mode_hold(Some(mode));
+        for owner in [GrabDodge, Defense, Safety] { assert!(control.allows(owner)); }
+        for owner in [RollRead, OptionRead, OutOfShield, Trip, Fair] {
+            assert!(!control.allows(owner));
+            assert_eq!(control.select(true, &[intent(owner, true)]), None);
         }
-        assert_eq!(control.select(true, &[spacing, guard]), Some(Owner::Defense));
-        assert_eq!(control.select(true, &[spacing]), Some(Owner::Spacing));
+        control.set_l_mode_hold(None);
+        assert!(control.allows(RollRead));
     }
 }
 
@@ -868,8 +875,8 @@ fn committed_ledge_mode_survives_release_and_competing_holds_until_completion() 
 #[test]
 fn every_fresh_pair_has_one_winner_in_either_order() {
     use Owner::*;
-    let order = [Safety, GrabDodge, OutOfShield, OptionRead, RollRead,
-        Counter, Reflect, Defense, Trip, Fair, Trump, Ledge, Spacing, Turbo, Posture];
+    let order = [Safety, GrabDodge, Counter, Defense, OutOfShield, OptionRead, RollRead,
+        Reflect, Trip, Fair, Trump, Ledge, Spacing, Turbo, Posture];
     for (index, &higher) in order.iter().enumerate() {
         for &lower in &order[index + 1..] {
             for pair in [[higher, lower], [lower, higher]] {
@@ -897,6 +904,7 @@ fn incoming_guard_beats_ordinary_followups_but_a_tail_only_blocks_movement() {
         control.set_guard_threat(false);
         assert_eq!(control.select(true, &[shield, intent(Owner::Spacing, true)]), Some(Owner::Defense));
         assert_eq!(control.select(true, &[shield, punish]), Some(other));
+        control.acknowledge_action(other);
         control.set_guard_threat(true);
         assert_eq!(control.select(true, &[shield, punish]), Some(other));
         assert_eq!(control.select(true, &[shield, punish, intent(Owner::Safety, false)]), Some(Owner::Safety));
@@ -916,6 +924,8 @@ fn grab_wait_blocks_new_inputs() {
     assert!(control.allows(Owner::Safety));
     assert!(control.allows(Owner::Defense));
     control.set_grab_wait(false);
+    assert!(!control.allows(Owner::RollRead));
+    control.set_l_mode_hold(None);
     assert!(control.allows(Owner::RollRead));
 }
 
@@ -930,7 +940,8 @@ fn passive_shield_tail_yields_but_a_real_shield_response_wins() {
             assert_eq!(control.select(true, &pair), Some(owner));
             assert_eq!(control.select(true, &pair), Some(owner));
             let grab = intent(Owner::OutOfShield, true);
-            assert_eq!(control.select(true, &[response, grab]), Some(Owner::OutOfShield));
+            let expected = if owner == Owner::Counter { owner } else { Owner::OutOfShield };
+            assert_eq!(control.select(true, &[response, grab]), Some(expected));
         }
     }
 }

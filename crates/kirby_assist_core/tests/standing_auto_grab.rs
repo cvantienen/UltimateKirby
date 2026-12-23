@@ -177,6 +177,7 @@ fn suspension_blocks_ordinary_followups_but_committed_owners_require_cancellatio
                 committed: true,
             }],
         );
+        owner.acknowledge_action(current);
         owner.set_automatic_suspended(true);
         assert_eq!(owner.current_owner(), Some(current));
         assert!(owner.allows(current));
@@ -187,7 +188,7 @@ fn suspension_blocks_ordinary_followups_but_committed_owners_require_cancellatio
             "suspension does not need an acquired ledge"
         );
         for candidate in automatic {
-            assert_eq!(owner.allows(candidate), !matches!(candidate, Owner::Trip | Owner::Fair));
+            assert_eq!(owner.allows(candidate), candidate == Owner::GrabDodge);
         }
         for candidate in [
             Owner::Ledge,
@@ -929,6 +930,8 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
 fn a_shield_grab_yields_to_safety_but_survives_held_modes() {
     for (ledge, suspended, safety) in [(true, false, false), (false, true, false), (false, false, true)] {
         let mut owner = ActionOwnership::new();
+        owner.select(true, &[Intent::input_sequence(Owner::OutOfShield, SEQUENCE_BUTTONS)]);
+        owner.acknowledge_action(Owner::OutOfShield);
         owner.set_ledge_priority(ledge);
         owner.set_automatic_suspended(suspended);
         let selected = owner.select(true, &[

@@ -228,12 +228,15 @@ fn apply_menu_modes(state: &mut State) {
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(true);
     state.delivery.action_owner.set_counter_watch(counter_watch);
-    state.delivery.action_owner.set_counter_hold(counter_active);
+    if let Some(displaced) = state.delivery.action_owner.set_counter_hold(counter_active) {
+        state.cancel_rejected_sequence(displaced);
+    }
     if !counter_watch {
         state.combat.counter.cancel();
         state.delivery.action_owner.release(Owner::Counter);
     }
     let displaced = state.delivery.action_owner.set_l_mode_hold(modes.l_owner);
+    state.delivery.action_owner.set_ledge_hold(ledge_held);
     // Discard displaced work, but leave simultaneous candidates for selection.
     if let Some(owner) = displaced {
         state.cancel_rejected_sequence(owner);

@@ -42,3 +42,6 @@ In Training, **ZL + Up/Down** passes through while held. **Plus**, **B + Up/Down
 ## Fighter settings and appearance
 
 Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. **Save appearance** updates only `[menu]` in the central TOML. [Settings reference](SETTINGS_REFERENCE.md)
+
+
+The **Assistance** page groups universal reactions, defense, held modes, survival and manual tools before **Fighter specific**. The selected row shows whether a value is inherited, overridden, unsaved or session-only. Kirby’s **Combo follow-ups** gates the two individual fighter switches. **Battle logs → Assist decisions** shows the current reservation, manual pauses and competing assists by name. Enabled means eligible, not necessarily running.

@@ -271,7 +271,7 @@ pub(super) fn evaluate(
     state.combat.kirby.sample(
         snapshot.fighter_kind,
         combo_enabled,
-        snapshot.config.kirby_fair1_smash,
+        snapshot.policy.analysis_settings.get(kirby_assist_core::config::fighter::FAIR_FOLLOWUP) == 1.,
         snapshot.flags.trip_kirby,
         [
             snapshot.allows_response(state, Owner::Fair),
@@ -515,7 +515,8 @@ pub(super) fn sample_ledge_response(
     }
     if pending {
         if let Some(owner) = state.delivery.action_owner.current_owner()
-            .filter(|owner| kirby_assist_core::shared::controller::mode_rules::ModeRules::ledge_displaces(*owner))
+            .filter(|owner| !state.delivery.action_owner.protected(*owner)
+                && kirby_assist_core::shared::controller::mode_rules::ModeRules::ledge_displaces(*owner))
         {
             state.cancel_rejected_sequence(owner);
         }
@@ -828,6 +829,13 @@ pub(super) fn sample_roll_read(state: &mut State, snapshot: &BattleSnapshot) {
         let allowed = snapshot.allows_response(state, Owner::RollRead)
             && (!shield.policy().reserves_input(shield.output()) || shield.passive_guard());
         let rules = state.presentation.settings_menu.as_ref().and_then(|m| m.rule_config());
+        // Finishing a protected tape must not start another event during a held mode.
+        let readiness = if state.delivery.action_owner.rules().admits(Owner::RollRead) {
+            snapshot.facts.simple_readiness
+        } else {
+            [false; 3]
+        };
+        let previous = state.combat.reactions.policy().map(|engine| engine.generation());
         state.combat.reactions.evaluate(|engine| kirby_assist_core::policies::reaction_rules::sample_optional_simple(
             engine,
             allowed,
@@ -836,8 +844,11 @@ pub(super) fn sample_roll_read(state: &mut State, snapshot: &BattleSnapshot) {
             context,
             targets,
             follow,
-            snapshot.facts.simple_readiness,
+            readiness,
         ));
+        if previous != state.combat.reactions.policy().map(|engine| engine.generation()) {
+            state.delivery.action_owner.release(Owner::RollRead);
+        }
     } else {
         state.combat.reactions.cancel();
     }

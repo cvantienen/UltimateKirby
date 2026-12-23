@@ -236,13 +236,7 @@ fn can_be_vulnerable(enemy: Opponent) -> bool {
 
 /// A configured reaction window may be taller than the grab itself.
 fn grab_contact_height(shield: Context, context: GameplayContext, enemy: Opponent, dy: f32) -> bool {
-    if shield.kind == crate::fighters::fighter_kinds::KIRBY
-        && enemy.situation == crate::fighters::native_states::situation::AIR
-    {
-        return crate::fighters::kirby::standing_air_grab_height(context.grab_scale)
-            .is_some_and(|limit| dy.abs() <= limit);
-    }
-    true
+    crate::fighters::kirby::standing_grab_reaches(shield.kind, enemy.situation, context.grab_scale, dy)
 }
 
 fn facing_grab_target(shield: Context, enemy: Opponent, shielded: bool) -> bool {

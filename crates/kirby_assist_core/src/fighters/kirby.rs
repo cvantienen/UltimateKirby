@@ -8,15 +8,21 @@ pub fn standing_air_grab_height(scale: Option<f32>) -> Option<f32> {
     scale.filter(|s| (0.01..=10.).contains(s)).map(|s| (5.5 + 1.55) * s)
 }
 
+pub(crate) fn standing_grab_reaches(kind: i32, situation: i32, scale: Option<f32>, dy: f32) -> bool {
+    kind != crate::fighters::fighter_kinds::KIRBY
+        || situation != crate::fighters::native_states::situation::AIR
+        || standing_air_grab_height(scale).is_some_and(|limit| dy.abs() <= limit)
+}
+
 /// Kirby prefers a contacting down tilt over a forward tilt in grounded spacing.
 pub fn prefers_low_spacing(kind: i32) -> bool {
     kind == crate::fighters::fighter_kinds::KIRBY
 }
 
 pub fn supports_fair_followup(kind: i32) -> bool {
-    crate::shared::controller::fighter_capabilities::supports(
+    crate::fighters::capabilities::supports(
         kind,
-        crate::shared::controller::fighter_capabilities::Capability::FairFollowup,
+        crate::fighters::capabilities::Capability::FairFollowup,
     )
 }
 
@@ -26,9 +32,9 @@ pub fn trip_hit_confirmed(hit_now: bool, own_entry: i32, attacker_entry: impl Fn
 }
 
 pub fn supports_trip_followup(kind: i32) -> bool {
-    crate::shared::controller::fighter_capabilities::supports(
+    crate::fighters::capabilities::supports(
         kind,
-        crate::shared::controller::fighter_capabilities::Capability::TripFollowup,
+        crate::fighters::capabilities::Capability::TripFollowup,
     )
 }
 

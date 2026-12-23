@@ -23,7 +23,7 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | Recording buffers and wire encoding | `src/game_reader/{recording,recording_encoding}.rs` |
 | Observation assembly and lazy shared spatial facts | `src/game_reader/acquisition/{snapshot,collection}.rs` |
 | Admission, shared state, reset, and Training handoff | `src/live/{config,runtime,state,training}.rs` |
-| Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{policies,shared,fighters}/` |
+| Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{assistance,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
 | Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/persistence.rs` |
 | Menu layout/style and cached presentation | `src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
@@ -41,7 +41,7 @@ The mapper lifecycle is admission → collect copied tool proposals → select o
 
 Match replacement and explicit runtime resets share the allocation-preserving reaction reset in `State::reset_reusing_reactions`. Their callers still choose which session, route, and menu fields to retain; reset and temporary preemption are not interchangeable.
 
-`shared/controller.rs` chooses admissible work. A present committed owner usually retains its packet until completion or explicit cancellation. Native safety and reserved ledge work have dedicated precedence. Eligible held Spacing and Turbo own the gameplay report independently of physical attack, shield, jump, or stick intent; passive movement helpers outside a held mode remain partial. Held Spacing can preserve already-admitted shield, grab, and guard responses. Counter-held admission and native-ready Grab Dodge have their own gates.
+`assistance/controller.rs` owns admission, ranking and delivered-sequence protection. `fighters::capabilities` is the registry for specialized policies. Keep fighter-specific decisions in `fighters/`, with per-fighter switches in `data/fighter_settings.tsv`. Resolve tuning from the current fighter only. Held L modes block fresh offensive reactions. Spacing and Turbo yield to deliberate manual actions except for release obligations. Only safety, imminent grab avoidance or invalidation may end delivered playback early. A queued proposal is not proof of delivery.
 
 Reaction event acquisition and action delivery are separate. Preemption may release an acquired event only when its response delivered no action; reconsideration builds a new plan from current native facts, not a resumed old tape. Mapped action delivery or completed playback consumes the event, even if native move acceptance is not confirmed. Deferred delivery feedback must be reconciled before another policy update so contention cannot permit duplicate replay.
 

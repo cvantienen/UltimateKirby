@@ -97,19 +97,21 @@ BODY
 
     def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
         reader = 'src/game_reader/acquisition/collection.rs'
-        policy = 'crates/kirby_assist_core/src/policies/out_of_shield.rs'
+        policy = 'crates/kirby_assist_core/src/assistance/out_of_shield.rs'
         harness = r'''
 mod fighters { pub mod native_states {
  pub const GUARD_ON:i32=28; pub const GUARD:i32=29; pub const GUARD_DAMAGE:i32=30;
  pub mod situation {pub const GROUND:i32=0;}
  pub mod transition_terms {pub const CONT_CATCH:i32=3;}
+ pub mod work_ids {pub const FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME:i32=1;}
 }}
 mod out_of_shield { POLICY }
-use fighters::native_states::situation;
+use fighters::native_states::{self,situation,transition_terms};
 use out_of_shield::{shield_action_status, ShieldReadiness};
 fn ground_jump_ready(_:())->bool{true}
-mod game {pub fn transition_enabled(_:(),_:i32)->bool{crate::CATCH.with(std::cell::Cell::get)}}
-thread_local!{static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
+mod game {pub fn work_int(_:(),_:i32)->i32{crate::LOCKOUT.with(std::cell::Cell::get)}
+ pub fn transition_enabled(_:(),_:i32)->bool{crate::CATCH.with(std::cell::Cell::get)}}
+thread_local!{static LOCKOUT:std::cell::Cell<i32>=const{std::cell::Cell::new(0)};static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
 struct Scope{acquire:bool}
 struct Flags{scope:Scope,capture_link:bool}
 #[derive(Clone,Copy)]struct Assessment{status:i32,situation:i32}
@@ -137,13 +139,15 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
  assert!(readiness(Some(0),false,true).can_grab);
  for frames in [None,Some(1),Some(10)] {assert!(!readiness(frames,false,true).ready());}
  assert!(!readiness(Some(0),true,true).ready());
+ for lockout in [-1,1] { LOCKOUT.with(|v|v.set(lockout)); assert!(!readiness(Some(0),false,true).can_grab); }
+ LOCKOUT.with(|v|v.set(0));
  CATCH.with(|v|v.set(false));
  assert!(!readiness(Some(0),false,true).ready());
  assert!(readiness(Some(0),false,false).no_target);
 }
 '''.replace('POLICY', section(policy, 'pub fn ground_grab_state(', 'fn can_be_vulnerable')
                      + section(policy, 'pub fn automatic_grab_ready_with_shield(', '/// Shield grabs may punish'))
-        harness = harness.replace('CLASSIFY', section(reader, 'fn shield_action_status(&self)', '\n}'))
+        harness = harness.replace('CLASSIFY', section(reader, 'unsafe fn standing_catch_ready(&self)', '\n}'))
         harness = harness.replace('COLLECT', section(reader, 'unsafe fn collect_oos_readiness(', '\n}') + '\n}')
         run_harness(harness)
 

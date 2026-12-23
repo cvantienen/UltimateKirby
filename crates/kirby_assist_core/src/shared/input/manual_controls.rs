@@ -525,6 +525,13 @@ mod takeover {
         pub fn shield_held(&self) -> bool {
             self.previous.is_some_and(|(buttons, _)| buttons & crate::shared::native_input::MAPPER_ZR != 0)
         }
+        /// Steering alone is not an attack. Ignore buttons consumed by menu bindings.
+        pub fn movement_override(&self, buttons: u32) -> bool {
+            use crate::shared::native_input::*;
+            buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | MAPPER_RIGHT_STICK_DIRECTIONS) != 0
+                || self.previous.is_some_and(|(_, axes)| axes[2..].iter().any(|v| !v.is_finite() || v.abs() > 0.2))
+        }
+
         /// Recheck the latest physical report before committing a spacing poke.
         pub fn spacing_attack_clear(&self, status: i32) -> bool {
             use crate::shared::native_input::{SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};

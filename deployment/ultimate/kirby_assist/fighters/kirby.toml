@@ -1,4 +1,6 @@
 [kirby.settings]
+trip_followup = true
+fair_followup = true
 tilt_turn_down = true
 
 [kirby.neutral.nair]
@@ -18,10 +20,10 @@ name = "Rapid Jab"
 default = false
 
 [kirby.neutral.down_smash]
-start_delay = 15
+start_delay = 0
 timeout = 3600
 spatial_timeout = 60
-actions = "wait:1, face:opponent, facing_input:a:-0.02:-1:1"
+actions = "wait:1, face:opponent, facing_input:a:-0.02:-1:10"
 name = "Down smash"
 default = false
 
@@ -57,20 +59,6 @@ actions = "face:opponent, wait:1, facing_input:zr:1:0:4, wait:20, check:enemy_in
 name = "Cross-up grab"
 default = false
 
-[kirby.neutral.nair_wait]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "NAIR LATE"
-actions = "short_hop, wait:5, neutral_air, drift:opponent:25%:20"
-
-[kirby.neutral.nair_now]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "Immediate Nair"
-actions = "short_hop, neutral_air, drift:opponent:25%:20"
-
 [kirby.neutral.nair_now_max_drift]
 start_delay = 0
 timeout = 3600
@@ -79,81 +67,11 @@ name = "Immediate Nair Max Drift"
 actions = "short_hop, neutral_air, drift:opponent:100%:20"
 
 [kirby.neutral.dash_attack]
-start_delay = 0
+start_delay = 15
 timeout = 3600
 spatial_timeout = 60
 name = "Dash Attack"
-actions = "face:opponent, dash_attack"
-
-[kirby.neutral.test_walk_ledge_grab]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Face ledge > walk 5 > grab"
-actions = "face:ledge, walk:ledge:5:45%, grab:ignore"
-
-[kirby.neutral.test_run_foe_grab]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Face foe > run 10 > grab"
-actions = "face:opponent, run:opponent:10, grab:fighter_range"
-
-[kirby.neutral.test_full_hop_bair]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Full-hop Bair + drift"
-actions = "full_hop:4, back_air, drift:opponent:50%:12"
-
-[kirby.neutral.test_short_hop_nair]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Short-hop Nair + delay/drift"
-actions = "short_hop, wait:3, neutral_air, drift:opponent:25%:8"
-
-[kirby.neutral.test_turnaround_bair]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Turnaround short-hop Bair"
-actions = "short_hop, turnaround_back_air"
-
-[kirby.neutral.test_grab_range]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Grab (verify profile range)"
-actions = "grab:fighter_range"
-
-[kirby.neutral.test_grab_ignore_range]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Grab (ignore range)"
-actions = "grab:ignore"
-
-[kirby.neutral.test_grab_20_range]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Grab (verify 20 units)"
-actions = "grab:20"
-
-[kirby.neutral.test_down_smash]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Grounded down smash"
-actions = "down_smash"
-
-[kirby.neutral.test_down_special]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "[TEST] Grounded down special"
-actions = "down_special"
+actions = "drift:opponent:1:1, opponent_input:a:0.79:0:4"
 
 [kirby.jump.nair]
 start_delay = 0
@@ -163,7 +81,14 @@ actions = "facing_input:x+zl:0:0:1, facing_input:a:0:0:1"
 name = "Nair"
 default = true
 
-[kirby.jump.bair]
+[kirby.jump.dash_attack]
+start_delay = 0
+timeout = 3600
+spatial_timeout = 60
+name = "Dash Attack"
+actions = "drift:opponent:1:1, opponent_input:a:0.79:0:4"
+
+[kirby.jump.inhale]
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
@@ -171,19 +96,13 @@ actions = "opponent_input:b:0.36:0:4"
 name = "Inhale"
 default = false
 
-[kirby.jump.nair_max_drift]
+[kirby.jump.bair]
 name = "BAIR"
 start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 actions = "facing_input:x:0:0:1, facing_input:a:-1:0:2, drift:opponent:1:5"
 
-[kirby.jump.nair_half_drift]
-start_delay = 0
-timeout = 3600
-spatial_timeout = 60
-name = "HALF NAIR"
-actions = "short_hop, neutral_air, drift:opponent:50%:10"
 
 [kirby.roll.down_smash]
 start_delay = 0
@@ -238,7 +157,7 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 default = false
-actions = "down_tilt:1, wait:30, shield:255"
+actions = "down_tilt:4, wait:1, down_tilt:4"
 
 [kirby.drop.short_hop_dair]
 name = "Short-hop dair"
@@ -268,12 +187,12 @@ start_delay = 0
 timeout = 3600
 spatial_timeout = 60
 actions = "facing_input:a+x:0:-1:4, drift:opponent:1:4, drift:away_from_opponent:1:6, wait:13, facing_input:none:0:-1:1"
-default = false
+default = true
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
 [kirby.roll.auto_shield_grab]
 name = "Standing grab"
-reaction = "auto_shield_grab:12.5:24"
+reaction = "auto_shield_grab:15.5:14"
 start_delay = 0
 timeout = 240
 ground_only = true
@@ -281,7 +200,7 @@ actions = "input:r:0:0:4"
 
 [kirby.roll.auto_shield_backup]
 name = "Neutral air"
-reaction = "auto_shield_backup:12.5:24"
+reaction = "auto_shield_backup:12.5:20"
 start_delay = 0
 timeout = 240
 ground_only = false
@@ -289,7 +208,7 @@ actions = "opponent_input:a+x:0:0:1"
 
 [kirby.roll.auto_roll]
 name = "Down smash"
-reaction = "auto_roll:12:10"
+reaction = "auto_roll:20:10"
 start_delay = 0
 timeout = 240
 ground_only = true
@@ -297,7 +216,7 @@ actions = "input:none:0:0:1, input:a:0:-1:1"
 
 [kirby.roll.auto_spot_dodge]
 name = "Down smash"
-reaction = "auto_spot_dodge:12:10"
+reaction = "auto_spot_dodge:22:10"
 start_delay = 0
 timeout = 240
 ground_only = true
@@ -305,7 +224,7 @@ actions = "input:none:0:0:1, input:a:0:-1:1"
 
 [kirby.roll.auto_air_dodge]
 name = "Up smash"
-reaction = "auto_air_dodge:12.5:10"
+reaction = "auto_air_dodge:20:15"
 start_delay = 0
 timeout = 240
 ground_only = true
@@ -313,7 +232,7 @@ actions = "input:none:0:0:1, input:a:0:1:1"
 
 [kirby.roll.auto_grab_dodged]
 name = "Down tilt"
-reaction = "auto_grab_dodged:12:10"
+reaction = "auto_grab_dodged:22:10"
 start_delay = 0
 timeout = 240
 ground_only = true

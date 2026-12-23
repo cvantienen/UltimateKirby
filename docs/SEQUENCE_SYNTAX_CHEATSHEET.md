@@ -224,15 +224,9 @@ Use these in `[settings]` in `configs.toml`. The installed values may override t
 | `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
 | `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
 | `auto_spot_dodge` | true | Grab avoidance startup preference |
-| `auto_turn_tilts_active` | false | Enables the shared tilt-direction override |
-| `auto_turn_tilts` | off | Directions such as `"down,forward,up"` or `"none"` |
 | `auto_turn_tilts_c_stick_tilt_mapping` | true | Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground |
-| `down_tilt_trip_smash`, `kirby_fair1_smash` | true | Enable the supported Kirby follow-ups |
-| `autopilot_shield`, `ledge_drop_defense`, `auto_walk` | true | Ledge shield/drop behavior and held-mode manual movement cap |
+| `ledge_drop_defense` | true | Enable ledge drop defense |
 | `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
-| `auto_walk_ledge_percent` | 35 | Manual ledge stick cap, 0–100%. Spacing uses native walk thresholds |
-| `ledge_stand_distance` | 8 | Stance reference, 2–15 units |
-| `ledge_grab_button` | `R` | Legacy compatibility key: only `"R"` is accepted; it has no effect and Save appearance removes it |
 | `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
 
 The [Diagnostic build](BUILD.md#diagnostic-build) uses these same settings and adds Skyline logs.
@@ -244,7 +238,6 @@ Use the matching profile’s settings section. Check [settings](SETTINGS_REFEREN
 | Fighter key | Accepted range | Purpose |
 | --- | --- | --- |
 | `grab_range` | 1–60 | Grab reach estimate |
-| `stand_distance` | 1–150 | Auto Walk — ledge stop distance (units) |
 | `grab_dodge_default` | `true` / `false` | Grab avoidance at startup |
 | `out_of_shield_default` | `true` / `false` | Out of Shield at startup |
 | `grab_dodge_lookahead` | 1–8 | Grab dodge forecast frames |
@@ -287,10 +280,10 @@ Use the matching profile’s settings section. Check [settings](SETTINGS_REFEREN
 | `auto_di_default` | `true` / `false` | Auto DI (experimental) |
 | `auto_sdi_default` | `true` / `false` | Auto SDI (experimental) |
 | `auto_spacing_engagement_range` | 0–150 | Spacing — estimated attack reach (units) |
+| `trip_followup` | `true` / `false` | Kirby: confirmed trip follow-up |
+| `fair_followup` | `true` / `false` | Kirby: first-hit forward air follow-up |
 | `counter_aim_after_activation` | `true` / `false` | Counter — aim after activation |
 | `auto_spacing_engagement_height` | 0–100 | Spacing — estimated cross-axis coverage (units) |
-| `auto_walk_default` | `true` / `false` | Auto Walk at startup |
-| `auto_walk_ledge_percent` | 0–100 | Auto Walk — ledge stick cap % |
 | `auto_spacing_poke` | 0–3 | Spacing — ground attack |
 | `auto_spacing_aerial` | 0–5 | Spacing — air attack |
 

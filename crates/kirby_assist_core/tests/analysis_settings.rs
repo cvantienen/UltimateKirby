@@ -206,6 +206,13 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
         } else {
             defaults[i].to_string()
         };
+        if matches!(i, TRIP_FOLLOWUP | FAIR_FOLLOWUP) {
+            let source = format!("[kirby.settings]\n{key}={text}");
+            let parsed = Catalog::parse_toml(&source).unwrap();
+            assert_eq!(parsed.tuning[&6].0[i], Some(defaults[i]));
+            assert!(Catalog::parse_toml(&source.replace("kirby", "yoshi")).is_err());
+            continue;
+        }
         t.set(key, &text).unwrap();
         let parsed = Catalog::parse(&format!("[yoshi.settings]\n{key}={text}")).unwrap();
         assert_eq!(parsed.tuning[&5].0[i], t.0[i], "{key}");

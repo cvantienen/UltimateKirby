@@ -8,7 +8,6 @@ A switch enables an eligibility check. The fighter, target, saved recipe, and cu
 | --- | --- |
 | **Ledge trap** | Select Ledge mode with the default R3 switch and hold L. A qualifying ledge event selects Neutral, Jump, Roll, Attack, or Drop from the current fighter's saved choices. Ledge shielding uses its own grounded threat checks |
 | **Auto Spacing & Attack** | Select Spacing with R3 and hold L. Uses a tracked target, spacing thresholds, and known directional attack data. Movement uses native walk thresholds and probes the floor in the proposed direction. Auto-shield has its own switch |
-| **Auto Walk** | Caps eligible manual horizontal input during held ledge play. Spacing selects its own walk strength. |
 | **Ledge trump** | Assign the built-in to a fighter button and use it near the ledge when the native route is eligible. Down on the D-pad only invokes it if assigned |
 | **Turbo t-bag** | Retained saved built-in. Alternates Down and release on local mapper updates, with optional facing creep |
 | **Counter** | Lucina's assigned built-in estimates qualifying melee or projectile contact. Its timing estimates affect the request, while native counter startup governs the result |
@@ -37,7 +36,9 @@ Hold L in Spacing mode. Set the C-stick mapping in [shared settings](SETTINGS_RE
 
 The preferred gap starts at 80% of estimated reach. It increases toward the opponent’s estimated reach plus one unit, up to 95% of your reach. Longer weapons can still reach you. The helper walks away from close pressure and can step back in after a small overshoot of up to 20% when it has a reach advantage. It checks support before moving. When cornered it can attempt a reachable poke.
 
-While held and natively eligible, Spacing and Turbo take over gameplay buttons and sticks rather than yielding to physical attack, shield, jump, or C-stick input. Releasing the activation returns physical control. Safety, higher-priority responses, menu reservations, Training passthrough, and unavailable or interrupted native observations still take precedence.
+While holding Spacing or Turbo, attack, special, grab, shield or jump pauses new movement assistance. Release those controls to resume. A mapped spacing attack still gets its required release. Steering alone does not cancel spacing.
+
+Holding Ledge or Spacing blocks new automatic punishes and character follow-ups, not safety, defensive shielding or grab avoidance. A qualified Lucina counter outranks a new punish but yields to an imminent grab. Merely watching for a counter does not reserve input.
 
 Spacing can repeat an attack after the mapper reports the press, the button releases and the native clock advances. It checks transition readiness, projected separation, vulnerability and known active frames. Neither a mapped press nor an estimated contact guarantees a hit.
 
@@ -45,7 +46,7 @@ Spacing can repeat an attack after the mapper reports the press, the button rele
 
 The shared `auto_spot_dodge` switch enables defense against standing, dash and pivot grabs. The recipe named `auto_spot_dodge` responds to an opponent’s dodge. A follow-up to your own assisted dodge uses `auto_grab_dodged` and requires native confirmation. Command grabs are outside this forecast.
 
-Use **Actions → Open rule list** to add and edit rules. Enable the corresponding assist family separately. Use `reaction = "EVENT:MAX_X:MAX_Y"` in a saved recipe. X and Y are absolute fighter-root separation in world units, each from 0 to 100.
+Use **Actions → Go to reaction rules** to add and edit rules. Enable the corresponding assist family separately. Use `reaction = "EVENT:MAX_X:MAX_Y"` in a saved recipe. X and Y are absolute fighter-root separation in world units, each from 0 to 100.
 
 | Event | Assist family | Observation |
 | --- | --- | --- |
@@ -58,7 +59,7 @@ Use **Actions → Open rule list** to add and edit rules. Enable the correspondi
 
 Each fighter has at most one recipe per event. Missing recipes produce no custom response for that event. Shielded grabs can use the separate configured close-range fallback. Offensive responses need known startup, a vulnerable target, and projected contact before the target can act. Airborne responses need native air readiness and an air-compatible tape.
 
-A committed response retains ownership until completion or cancellation. Safety and higher-priority responses may preempt it. If no action was delivered, the same still-active event can be reconsidered from fresh observations after the blocker clears; range, opening, target identity, and native readiness are checked again. Neutral waits alone do not consume delivery. A mapped gameplay button or partial non-neutral movement counts as delivery. An event with any delivered action, a finished event, or unavailable output after native mapping remains consumed and is never replayed. Ordinary physical input does not cancel a committed tape; explicit until-manual steps still hand control back on new input. Mapped delivery confirms an input was sent. Native move startup and contact require separate observations. [Runtime ownership](DEVELOPMENT.md#ownership-and-delivery)
+After mapped action delivery, a sequence keeps ownership through its remaining waits and release unless safety, imminent grab avoidance or invalidation interrupts it. Before delivery, higher-ranked eligible responses can replace it. If no action was delivered, the same still-active event can be reconsidered from fresh observations after the blocker clears; range, opening, target identity, and native readiness are checked again. Neutral waits alone do not consume delivery. A mapped gameplay button or partial non-neutral movement counts as delivery. An event with any delivered action, a finished event, or unavailable output after native mapping remains consumed and is never replayed. Ordinary physical input does not cancel a committed tape; explicit until-manual steps still hand control back on new input. Mapped delivery confirms an input was sent. Native move startup and contact require separate observations. [Runtime ownership](DEVELOPMENT.md#ownership-and-delivery)
 
 ## Older configurations
 

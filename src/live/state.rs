@@ -311,7 +311,9 @@ impl State {
     /// Shield hits, grab startup and reaction edges remain eligible for arbitration.
     pub(super) fn suspend_automatic_punishes(&mut self) {
         for owner in [Owner::Reflect, Owner::Trip, Owner::Fair] {
-            self.cancel_rejected_sequence(owner);
+            if !self.delivery.action_owner.protected(owner) {
+                self.cancel_rejected_sequence(owner);
+            }
         }
         let modes = self.lifecycle_modes();
         if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {

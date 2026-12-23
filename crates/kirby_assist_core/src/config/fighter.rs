@@ -2,13 +2,8 @@
 //! Stable menu/file fields and their policy conversion share this module.
 //! `Tuning` applies overrides with the shared `DEFAULTS` fallbacks.
 use crate::policies::posture;
-use crate::fighters::fighter_kinds;
+use crate::fighters::fighter_profiles::tilt_turn_down_default;
 use crate::config::settings::AssistSettings;
-
-/// Whether this fighter should turn down tilt toward the opponent by default.
-fn tilt_turn_down_default(kind: i32) -> bool {
-    matches!(kind, fighter_kinds::KIRBY | fighter_kinds::YOSHI | fighter_kinds::LUCINA)
-}
 
 // Runtime checks use the same limits as the editor.
 pub const MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES: f32 = FIELDS[REFLECT_STARTUP].bounds.0;
@@ -37,6 +32,8 @@ pub const SECTIONS: [&str; 8] =
 enum Scope {
     All,
     Crouch,
+    Trip,
+    Fair,
     Reflect,
     Counter,
     Binding,
@@ -184,6 +181,8 @@ impl Tuning {
             Scope::Binding => false,
             Scope::Reflect => crate::fighters::game_and_watch::supports(kind),
             Scope::Counter => crate::fighters::lucina::supports(kind),
+            Scope::Trip => crate::fighters::kirby::supports_trip_followup(kind),
+            Scope::Fair => crate::fighters::kirby::supports_fair_followup(kind),
             Scope::Crouch => crate::config::button_bindings::Mode::IdleCrouch.supports(kind),
         }
     }
@@ -275,13 +274,10 @@ impl Tuning {
     /// Use the existing specialist dimensions for all defenses on that
     /// fighter. Scale is applied once when reading the live fighter.
     pub fn defense_envelope(&self, kind: i32) -> crate::policies::autopilot_guard::Envelope {
-        use crate::fighters::fighter_kinds::{LUCINA, MR_GAME_AND_WATCH};
         use crate::policies::autopilot_guard::Envelope;
         let base = Envelope::BASE;
-        let [width, height, depth] = match kind {
-            LUCINA | MR_GAME_AND_WATCH => [5., 16., 5.],
-            _ => [base.half_width, base.height, base.half_depth],
-        };
+        let [width, height, depth] = crate::fighters::fighter_profiles::defense_dimensions(kind)
+            .unwrap_or([base.half_width, base.height, base.half_depth]);
         Envelope {
             half_width: self.value(SHIELD_BODY_HALF_WIDTH, width),
             height: self.value(SHIELD_BODY_HEIGHT, height),
@@ -337,10 +333,21 @@ impl Tuning {
 
     /// Parses and saves one named per-fighter tuning override.
     pub fn set(&mut self, key: &str, text: &str) -> Result<(), String> {
+        self.set_checked(None, key, text)
+    }
+
+    pub(crate) fn set_for_fighter(&mut self, kind: i32, key: &str, text: &str) -> Result<(), String> {
+        self.set_checked(Some(kind), key, text)
+    }
+
+    fn set_checked(&mut self, kind: Option<i32>, key: &str, text: &str) -> Result<(), String> {
         let i = KEYS
             .iter()
             .position(|&name| name == key)
             .ok_or_else(|| format!("unknown fighter setting {key}"))?;
+        if matches!(FIELDS[i].scope, Scope::Trip | Scope::Fair) && kind.is_some_and(|kind| !Self::visible(kind, i)) {
+            return Err(format!("unknown fighter setting {key}"));
+        }
         if self.0[i].is_some() {
             return Err(format!("duplicate fighter setting {key}"));
         }

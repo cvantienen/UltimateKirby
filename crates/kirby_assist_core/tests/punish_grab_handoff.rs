@@ -436,6 +436,7 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         &[Intent::input_sequence(Owner::OutOfShield, first.owned)],
     );
     grab.mapped_grab(0, 2);
+    owner.acknowledge_action(Owner::OutOfShield);
     let stun = GameplayContext {
         can_act: false,
         ..own(1., kirby_assist_core::fighters::native_states::GUARD_DAMAGE)

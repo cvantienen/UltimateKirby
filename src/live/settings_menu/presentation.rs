@@ -612,8 +612,8 @@ fn row_group(row: kirby_assist_core::settings_menu::MenuRow) -> Option<&'static 
         GrabDodge => Some(c"Defense"),
         HeldLedge => Some(c"Ledge and spacing"),
         AutoTech => Some(c"Damage and escape"),
-        ComboAssist | ManualAssist => Some(c"Follow-ups and tools"),
-        TiltTurn => Some(c"Movement and aim"),
+        ManualAssist => Some(c"Manual tools and movement"),
+        ComboAssist | AutoCounter | AutoReflect => Some(c"Fighter specific"),
         _ => None,
     }
 }

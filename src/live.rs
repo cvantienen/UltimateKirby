@@ -353,6 +353,13 @@ fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistRepor
         state.presentation.settings_menu.as_ref()
             .map_or("Waiting for controller", settings_menu::SettingsMenu::binding_status)
     });
+    report.mode_status = Some(if !state.delivery.raw_connected || state.session_route.fighter_kind.is_none() {
+        "Waiting for local fighter"
+    } else if !state.delivery.request_seen.is_some_and(|seen| seen.elapsed() < REQUEST_LIFETIME) {
+        "Waiting for fresh observations"
+    } else {
+        state.delivery.action_owner.status(state.delivery.raw_buttons)
+    });
     report.sample_age_ms = state.delivery.request_seen.map(|seen| seen.elapsed().as_millis() as u64);
     Some(report)
 }

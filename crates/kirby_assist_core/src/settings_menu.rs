@@ -185,6 +185,8 @@ menu_rows! {
         AutoCounter = 45 => "Counter bindings": counter_disabled,
         ComboAssist = 48 => "Combo follow-ups": combo_assist,
         ManualAssist = 49 => "Manual tools": manual_assist,
+        TripFollowup = 50 => "Trip follow-up",
+        FairFollowup = 51 => "Fair follow-up",
     }
 }
 
@@ -410,6 +412,8 @@ impl MenuSelection {
             MenuRow::AutoDi => AUTO_DI_DEFAULT,
             MenuRow::AutoSdi => AUTO_SDI_DEFAULT,
             MenuRow::CounterAim => COUNTER_AIM_AFTER_ACTIVATION,
+            MenuRow::TripFollowup => TRIP_FOLLOWUP,
+            MenuRow::FairFollowup => FAIR_FOLLOWUP,
             _ => return None,
         })
     }

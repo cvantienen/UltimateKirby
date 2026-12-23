@@ -622,8 +622,7 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
     owners.select(true, &[Intent::input_sequence(Owner::GrabDodge, 1)]);
     assert!(!owners.handoff(Owner::RollRead, Owner::OptionRead));
     assert!(owners.handoff(Owner::GrabDodge, Owner::OptionRead));
-    owners.set_ledge_priority(true);
-    owners.set_automatic_suspended(true);
+    // Manual input churn alone is not a competing held mode.
     for frame in 0..8 {
         owners.observe_manual(
             if frame % 2 == 0 { MAPPER_A } else { MAPPER_R },

@@ -13,9 +13,9 @@ use crate::shared::timing::{AnimationClock, AnimationSample};
 /// fighter requires verified native readiness/startup/confirmation behavior and
 /// focused regression cases, not merely adding its name to this predicate.
 pub fn supports(kind: i32) -> bool {
-    crate::shared::controller::fighter_capabilities::supports(
+    crate::fighters::capabilities::supports(
         kind,
-        crate::shared::controller::fighter_capabilities::Capability::MeleeCounter,
+        crate::fighters::capabilities::Capability::MeleeCounter,
     )
 }
 

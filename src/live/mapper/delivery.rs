@@ -14,15 +14,14 @@ struct GrabDelivery {
     eligible: bool,
 }
 
-#[derive(Clone, Copy)]
-struct ReactionDelivery {
-    generation: u64,
+#[derive(Clone, Copy, Default)]
+struct SubmittedInput {
     buttons: u32,
     left: Option<[f32; 2]>,
     right: Option<[f32; 2]>,
 }
 
-impl ReactionDelivery {
+impl SubmittedInput {
     fn delivered(self, mapped: &MappedInputs) -> bool {
         use kirby_assist_core::shared::native_input::*;
         let gameplay = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_CATCH
@@ -50,7 +49,9 @@ pub(super) struct MapperDeliveryFeedback {
     /// Reflector attempts are polled even when their raw Special was suppressed.
     reflector_tick: Option<i64>,
     grab_handoff: Option<GrabDelivery>,
-    reaction: Option<ReactionDelivery>,
+    reaction_generation: Option<u64>,
+    owner: Option<Owner>,
+    report: SubmittedInput,
     /// Whether the native mapper applied a tech action.
     pub(super) tech_applied: bool,
 }
@@ -102,6 +103,11 @@ fn record_mapped_delivery(
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
         != 0;
 
+    if let Some(owner) = feedback.owner {
+        if feedback.report.delivered(mapped) {
+            state.delivery.action_owner.acknowledge_action(owner);
+        }
+    }
     let MapperDeliveryFeedback { tick, receipts, .. } = feedback;
     if receipts.spacing {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
@@ -189,18 +195,16 @@ pub(super) fn plan_delivery_feedback(
     feedback.reflector_tick = receipts.reflect.then_some(tick);
     feedback.tick = tick;
     feedback.receipts = receipts.with_raw_delivery(grab_delivered, b_delivered);
-    feedback.reaction = if winner == Some(Owner::RollRead) {
-        state.combat.reactions.policy_mut().and_then(|engine| {
-            let right = engine.right_stick();
-            let generation = engine.prepare_delivery(tick)?;
-            Some(ReactionDelivery {
-                generation,
-                buttons: submitted & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS,
-                left: selected.stick.map(|_| manual.stick),
-                right,
-            })
-        })
-    } else { None };
+    feedback.owner = winner;
+    feedback.report = SubmittedInput {
+        buttons: submitted & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS,
+        left: selected.stick.map(|_| manual.stick),
+        right: arbitration.metadata.right_stick,
+    };
+    if winner == Some(Owner::RollRead) {
+        feedback.reaction_generation = state.combat.reactions.policy_mut()
+            .and_then(|engine| engine.prepare_delivery(tick));
+    }
     modified
 }
 enum DeliveryOutcome {
@@ -235,17 +239,17 @@ pub(super) fn flush_delivery() -> Option<DeliverySlot> {
                 && state.session_route.associated_object == Some(object)
                 && state.session_route.observed_object == Some(object)
         }) {
-            if let Some(reaction) = receipt.feedback.reaction {
+            if let Some(generation) = receipt.feedback.reaction_generation {
                 if let Some(engine) = state.combat.reactions.policy_mut() {
                     let delivered = match &receipt.outcome {
                         DeliveryOutcome::Abandoned => None,
                         DeliveryOutcome::Unknown => Some(true),
-                        DeliveryOutcome::Mapped(mapped) => Some(reaction.delivered(mapped)),
+                        DeliveryOutcome::Mapped(mapped) => Some(receipt.feedback.report.delivered(mapped)),
                     };
                     if let Some(delivered) = delivered {
-                        engine.acknowledge_delivery(reaction.generation, receipt.feedback.tick, delivered);
+                        engine.acknowledge_delivery(generation, receipt.feedback.tick, delivered);
                     } else {
-                        engine.abandon_delivery(reaction.generation, receipt.feedback.tick);
+                        engine.abandon_delivery(generation, receipt.feedback.tick);
                     }
                 }
             }
@@ -293,7 +297,7 @@ fn queue_delivery(
     outcome: DeliveryOutcome,
     mut slot: DeliverySlot,
 ) {
-    if matches!(&outcome, DeliveryOutcome::Mapped(_)) || preparation.feedback.reaction.is_some() {
+    if matches!(&outcome, DeliveryOutcome::Mapped(_)) || preparation.feedback.reaction_generation.is_some() {
         *slot = Some(DeliveryReceipt {
             index,
             ticket,
@@ -339,19 +343,42 @@ mod tests {
     fn reaction_delivery_counts_partial_movement_and_remapped_buttons_not_neutral_ownership() {
         let mut mapped = MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
         let neutral =
-            ReactionDelivery { generation: 1, buttons: 0, left: Some([0.; 2]), right: Some([0.; 2]) };
+            SubmittedInput { buttons: 0, left: Some([0.; 2]), right: Some([0.; 2]) };
         assert!(!neutral.delivered(&mapped));
         mapped.buttons = MAPPED_GUARD;
         assert!(!neutral.delivered(&mapped));
-        assert!(ReactionDelivery { buttons: MAPPER_A, ..neutral }.delivered(&mapped));
+        assert!(SubmittedInput { buttons: MAPPER_A, ..neutral }.delivered(&mapped));
         mapped.buttons = 0;
         mapped.left_x = 1;
-        let walk = ReactionDelivery { left: Some([0.8, 0.]), ..neutral };
+        let walk = SubmittedInput { left: Some([0.8, 0.]), ..neutral };
         assert!(walk.delivered(&mapped));
         mapped.left_x = -1;
         assert!(!walk.delivered(&mapped));
         mapped.right_y = -1;
-        assert!(ReactionDelivery { right: Some([0., -0.8]), ..neutral }.delivered(&mapped));
+        assert!(SubmittedInput { right: Some([0., -0.8]), ..neutral }.delivered(&mapped));
+    }
+
+    #[test]
+    fn only_mapped_gameplay_protects_the_current_sequence() {
+        use kirby_assist_core::assistance::controller::action_owner::Intent;
+        let mut state = State::new();
+        let tape = Intent::input_sequence(Owner::Ledge, MAPPER_A);
+        state.delivery.action_owner.select(true, &[tape]);
+        let mut feedback = MapperDeliveryFeedback { owner: Some(Owner::Ledge), ..Default::default() };
+        let mut mapped = MappedInputs { buttons: MAPPED_ATTACK, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
+        record_mapped_delivery(&mut state, &mapped, feedback);
+        assert!(!state.delivery.action_owner.protected(Owner::Ledge));
+        feedback.report.buttons = MAPPER_A;
+        mapped.buttons = 0;
+        record_mapped_delivery(&mut state, &mapped, feedback);
+        assert!(!state.delivery.action_owner.protected(Owner::Ledge));
+        mapped.buttons = MAPPED_ATTACK;
+        record_mapped_delivery(&mut state, &mapped, feedback);
+        assert!(state.delivery.action_owner.protected(Owner::Ledge));
+        state.delivery.action_owner.release(Owner::Ledge);
+        state.delivery.action_owner.select(true, &[Intent::input_sequence(Owner::Trip, MAPPER_A)]);
+        record_mapped_delivery(&mut state, &mapped, feedback);
+        assert!(!state.delivery.action_owner.protected(Owner::Trip));
     }
 
     #[test]

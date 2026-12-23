@@ -671,9 +671,11 @@ fn held_attack_releases_before_an_undelivered_one_frame_roll_read() {
 #[test]
 fn grounded_kirby_up_smash_checks_zelda_air_dodge_height_at_contact() {
     use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
-    let catalog = Catalog::parse_toml(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
-    )).unwrap();
+    // Replay the recorded 12-unit height, independent of the editable fighter file.
+    let catalog = Catalog::parse_toml(
+        "[kirby.roll.auto_air_dodge]\nreaction='auto_air_dodge:20:12'\nstart_delay=0\n\
+         timeout=240\nground_only=true\nactions='input:none:0:0:1, input:a:0:1:1'\n",
+    ).unwrap();
     let sequence = catalog.find(KIRBY, PresetSlot::Roll, "auto_air_dodge").unwrap();
     let rules = resolved(sequence);
     // Recorded at the neutral input preceding each up smash. The two

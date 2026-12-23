@@ -26,9 +26,9 @@ const ATTEMPT_MEMORY: usize = 32;
 pub const GAMEWATCH: i32 = crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
 /// Adding a fighter requires a verified native move/resource adapter too.
 pub fn supports(kind: i32) -> bool {
-    crate::shared::controller::fighter_capabilities::supports(
+    crate::fighters::capabilities::supports(
         kind,
-        crate::shared::controller::fighter_capabilities::Capability::ProjectileReflector,
+        crate::fighters::capabilities::Capability::ProjectileReflector,
     )
 }
 

@@ -418,3 +418,14 @@ impl FighterProfiles {
 #[cfg(test)]
 #[path = "../../tests/unit/fighter_profiles.rs"]
 mod tests;
+
+/// Whether this fighter should turn down tilt toward the opponent by default.
+pub(crate) fn tilt_turn_down_default(kind: i32) -> bool {
+    use super::fighter_kinds;
+    matches!(kind, fighter_kinds::KIRBY | fighter_kinds::YOSHI | fighter_kinds::LUCINA)
+}
+
+pub(crate) fn defense_dimensions(kind: i32) -> Option<[f32; 3]> {
+    use super::fighter_kinds::{LUCINA, MR_GAME_AND_WATCH};
+    matches!(kind, LUCINA | MR_GAME_AND_WATCH).then_some([5., 16., 5.])
+}

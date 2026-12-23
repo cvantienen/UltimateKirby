@@ -456,7 +456,7 @@ impl SettingsMenu {
         };
         (
             selection.manual_assist
-                && kind == kirby_assist_core::fighters::fighter_kinds::KIRBY
+                && kirby_assist_core::config::button_bindings::Mode::IdleCrouch.supports(kind)
                 && selection.idle_crouch,
             tilts,
         )

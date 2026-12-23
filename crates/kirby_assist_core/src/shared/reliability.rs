@@ -187,6 +187,7 @@ pub struct AssistReport {
     pub common_rejection: Option<(Rejection, u16)>,
     pub pending_action: Option<ExpectedAction>,
     pub active_owner: Option<Owner>,
+    pub mode_status: Option<&'static str>,
     /// Copied by the live adapter. No native queries from the diagnostics worker.
     pub binding_status: Option<&'static str>,
     pub sample_age_ms: Option<u64>,
@@ -400,6 +401,7 @@ impl<const N: usize> DecisionTrace<N> {
             recent, outcomes, common_rejection,
             pending_action: self.pending.map(|(_, action)| action),
             active_owner: None,
+            mode_status: None,
             binding_status: None,
             sample_age_ms: None,
             enabled: self.enabled,

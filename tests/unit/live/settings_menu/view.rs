@@ -210,3 +210,24 @@ fn focused_pages_keep_location_and_selected_widgets_without_duplicate_navigation
     assert!(appearance.focus.is_some_and(|focus| focus < appearance.body.len()));
     assert!(appearance.location.to_str().unwrap().contains("Appearance"));
 }
+
+#[test]
+fn assistance_separates_fighter_overrides_and_explains_disabled_followups() {
+    use kirby_assist_core::fighters::{fighter_kinds, fighter_tuning::TRIP_FOLLOWUP};
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
+    let profile = profiles.profile(fighter_kinds::KIRBY).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.y_fighter_kind = fighter_kinds::KIRBY;
+    selection.set_training_category(2);
+    selection.row = MenuRow::TripFollowup;
+    selection.combo_assist = false;
+    assert!(selection.row_visible(MenuRow::FairFollowup));
+    let snap = build(profile, &selection, false, 0).unwrap();
+    assert!(snap.summary.unwrap().to_str().unwrap().contains("Blocked: enable Combo follow-ups"));
+    selection.tuning.0[TRIP_FOLLOWUP] = Some(0.);
+    let snap = build(profile, &selection, false, 0).unwrap();
+    assert_eq!(snap.summary.unwrap().to_str().unwrap(), "Unsaved / Disabled");
+    selection.y_fighter_kind = fighter_kinds::LUCINA;
+    assert!(!selection.row_visible(MenuRow::TripFollowup));
+    assert!(selection.row_visible(MenuRow::AutoCounter));
+}

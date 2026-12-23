@@ -578,12 +578,11 @@ pub(super) fn build(
         match selection.row {
             RollRules => "Reaction rules",
             OutOfShield => "Shield punishes",
-            GrabDodge | AutoShield | AutoCounter | AutoReflect => "Defense",
+            GrabDodge | AutoShield => "Defense",
             HeldLedge | AutoSpacing => "Ledge and spacing",
             AutoTech | AutoDi | AutoSdi | AutoMash => "Survival",
-            ComboAssist | ManualAssist => "Follow-ups and tools",
-            TiltTurn | IdleCrouch => "Movement",
-            CounterAim => "Counter aim",
+            ManualAssist | TiltTurn => "Manual tools and movement",
+            ComboAssist | TripFollowup | FairFollowup | IdleCrouch | AutoCounter | CounterAim | AutoReflect => "Fighter specific",
             DpadUp | DpadDown | DpadLeft | DpadRight => "D-pad sequences",
             XSequence | YSequence | L3Sequence | R3Sequence => "Button sequences",
             _ => "Ledge options",
@@ -625,6 +624,29 @@ pub(super) fn build(
             let base = selection.setting_value(&Default::default(), i);
             format!("{}  /  Saved {saved:.2}  /  Base {base:.2}", LABELS[i])
         })
+    } else if !editor_workspace && selection.modes_menu {
+        use MenuRow::*;
+        let row = selection.row;
+        let origin = MenuSelection::tuning_toggle_index(row).map_or("Session", |i| {
+            if selection.tuning.0[i] != selection.saved_tuning.0[i] { "Unsaved" }
+            else if selection.tuning.0[i].is_some() { "Fighter override" } else { "Inherited" }
+        });
+        let status = match row {
+            AutoReflect if selection.reflect_unavailable => "Unavailable: no verified projectile data",
+            AutoMash if !auto_mash => "Disabled",
+            _ if selection.mode_enabled(row) == Some(false) => "Disabled",
+            TripFollowup | FairFollowup if !selection.combo_assist => "Blocked: enable Combo follow-ups",
+            IdleCrouch | TiltTurn if !selection.manual_assist => "Blocked: enable Manual tools",
+            CounterAim if selection.counter_disabled => "Blocked: enable Counter bindings",
+            AutoSpacing if !selection.l_spacing_selected() => "Waiting: select Spacing with R3",
+            HeldLedge if selection.l_spacing_selected() => "Waiting: select Ledge with R3",
+            AutoSpacing if selection.auto_spacing_held() => "Active hold: Spacing",
+            AutoCounter if selection.counter_held() => "Active hold: Counter",
+            HeldLedge | AutoSpacing => "Waiting: hold L",
+            AutoCounter => "Waiting: use a counter binding",
+            _ => "Enabled",
+        };
+        Some(format!("{origin} / {status}"))
     } else if !editor_workspace && training_category <= 1 {
         selection.row.slot().and_then(|slot| {
             let index = selection.choices[slot as usize];

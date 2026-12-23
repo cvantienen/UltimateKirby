@@ -594,7 +594,7 @@ pub(super) unsafe fn collect_combat(capture: &CaptureContext) -> CombatFacts {
     let fair_hit_window = kirby_followups::fair_hit_window(
         capture.policy.automatic_suspended,
         kirby_followups::is_kirby(capture.fighter_kind),
-        capture.config.kirby_fair1_smash,
+        capture.policy.analysis_settings.get(kirby_assist_core::config::fighter::FAIR_FOLLOWUP) == 1.,
         assessment.status,
         pose.motion_kind,
     );

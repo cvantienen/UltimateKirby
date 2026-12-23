@@ -838,6 +838,7 @@ fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_i
         let mut arbiter = ActionOwnership::new();
         let receipt = Intent::sequence_receipt(owner, 0, true);
         assert_eq!(arbiter.select(true, &[receipt]), Some(owner));
+        arbiter.acknowledge_action(owner);
         assert!(arbiter.allows(Owner::GrabDodge));
         assert!(!arbiter.allows(Owner::Ledge));
         arbiter.set_automatic_suspended(true);

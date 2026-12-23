@@ -30,20 +30,16 @@ Types are TOML booleans, quoted strings, or numbers. Defaults below are Rust fal
 | `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
 | `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
 | `auto_spot_dodge` | true | Grab avoidance startup preference |
-| `auto_turn_tilts_active` | false | Enables the shared tilt-direction override |
-| `auto_turn_tilts` | off | Directions such as `"down,forward,up"` or `"none"` |
 | `auto_turn_tilts_c_stick_tilt_mapping` | true | Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground |
-| `down_tilt_trip_smash`, `kirby_fair1_smash` | true | Enable the supported Kirby follow-ups |
-| `autopilot_shield`, `ledge_drop_defense`, `auto_walk` | true | Ledge shield/drop behavior and held-mode manual movement cap |
+| `ledge_drop_defense` | true | Enable ledge drop defense |
 | `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
-| `auto_walk_ledge_percent` | 35 | Manual ledge stick cap, 0–100%. Spacing uses native walk thresholds |
-| `ledge_stand_distance` | 8 | Stance reference, 2–15 units |
-| `ledge_grab_button` | `R` | Legacy compatibility key: only `"R"` is accepted; it has no effect and Save appearance removes it |
 | `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
 
 Both builds use these settings. [Diagnostic](BUILD.md#diagnostic-build) adds Skyline logging.
 
 ## Fighter overrides
+
+**Migration:** Remove `down_tilt_trip_smash` and `kirby_fair1_smash` from shared settings. They are rejected, not aliased. Put their values in `fighters/kirby.toml` under `[kirby.settings]` as `trip_followup` and `fair_followup`, respectively. Both default to true. The session’s Combo follow-ups switch gates both without overwriting either preference.
 
 Use `[profile.settings]` in the matching fighter file. Edit visible values in **Fighter settings**, or use the **Assistance** switches for startup booleans. **Restore selected setting** clears a saved override after you choose **Save fighter settings**. See [fighter reference downloads](FIGHTERS.md#downloads) for supplied values.
 
@@ -53,15 +49,12 @@ Counter numeric fields apply to Lucina. Reflection fields apply to Mr. Game & Wa
 
 | Key | Purpose | Fallback | Values |
 | --- | --- | --- | --- |
-| `stand_distance` | Auto Walk: ledge stop distance | resolved shared stand_distance (Rust 8) | 1–150 world units |
 | `crouch_range` | Kirby crouch: proximity X | 45 | 0–150 world units |
 | `crouch_height` | Kirby crouch: proximity Y | 20 | 0–100 world units |
 | `auto_spacing_engagement_range` | Estimated spacing reach along the attack axis | 20 | 0–150 world units |
 | `auto_spacing_engagement_height` | Estimated spacing coverage across the attack axis | 12 | 0–100 world units |
 | `auto_spacing_poke` | 0 automatic, 1 forward tilt, 2 down tilt, 3 up tilt | 0 | 0–3 |
 | `auto_spacing_aerial` | 0 automatic, 1 toward opponent, 2 forward, 3 back, 4 up, 5 down | 0 | 0–5 |
-| `auto_walk_default` | Auto Walk at startup | resolved shared auto_walk (Rust true) | true / false |
-| `auto_walk_ledge_percent` | Auto Walk: ledge stick cap % | resolved shared cap (Rust 35) | 0–100 |
 
 ### Grab, guard, and safety
 
@@ -112,6 +105,8 @@ Counter numeric fields apply to Lucina. Reflection fields apply to Mr. Game & Wa
 | `counter_half_width` | Counter: body half-width | 5 | 1–30 world units |
 | `counter_height` | Counter: body height | 16 | 1–60 world units |
 | `counter_half_depth` | Counter: body half-depth | 5 | 1–30 world units |
+| `trip_followup` | Kirby: confirmed trip follow-up | true | true / false |
+| `fair_followup` | Kirby: first-hit forward air follow-up | true | true / false |
 | `counter_aim_after_activation` | Counter: aim after activation | false | true / false |
 
 ## Appearance
@@ -147,7 +142,7 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 | `control_layout = "brother"` | Use `"default"` and match the [controller bindings](CONTROLS.md#controller-layouts) |
 | `auto_walk_spacing_percent` | Remove this unsupported setting |
 | `npad_id` | Use `player_index` |
-| `auto_turn_tilit_active` | Use `auto_turn_tilts_active` |
+| `auto_turn_tilit_active`, `auto_turn_tilts_active`, `auto_turn_tilts` | Use the Auto Tilt switch and per-fighter direction settings |
 | `shield_scan_x`, `auto_spacing_ground_retreat_stick` | Older fighter keys can load but have no effect. Use the current warning/retreat fields |
 | Old compiled ledge movement keys, `auto_spacing_minimum_distance`, `auto_spacing_air_retreat_stick`, `auto_spacing_retreat_forecast` and `auto_spacing_bait_interval` | Remove these obsolete overrides. Use the current engagement estimates and attack selectors |
 | Ledge toggle, universally enabled Auto Defense, Fastest Punish, Auto-Parry | Remove retired settings and use the relevant [current assist](ASSISTS.md) |

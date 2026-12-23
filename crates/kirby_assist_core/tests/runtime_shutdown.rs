@@ -745,6 +745,7 @@ fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     let spacing = Intent { owner: Owner::Spacing, present: true, committed: false };
     let safety = Intent { owner: Owner::Safety, present: true, committed: false };
     assert_eq!(state.delivery.action_owner.select(true, &[roll]), Some(Owner::RollRead));
+    state.delivery.action_owner.acknowledge_action(Owner::RollRead);
     state.combat.reactions.evaluate(|_| ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
     assert_eq!(state.delivery.action_owner.set_l_mode_hold(Some(Owner::Spacing)), None);
     state.suspend_automatic_punishes();

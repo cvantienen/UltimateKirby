@@ -68,7 +68,7 @@ mod takeover_tests {
     }
 
     #[test]
-    fn reaction_outranks_idle_and_acquired_ledge() {
+    fn ledge_reservation_blocks_fresh_reactions() {
         let mut ownership = ActionOwnership::new();
         let reaction = Intent { owner: Owner::RollRead, present: true, committed: true };
         let ledge = Intent { owner: Owner::Ledge, present: false, committed: true };
@@ -77,9 +77,9 @@ mod takeover_tests {
         ownership.set_ledge_priority(true);
         ownership.set_counter_watch(true);
         let ledge = Intent { present: true, ..ledge };
-        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::RollRead));
+        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::Ledge));
         assert!(!ownership.allows(Owner::Counter));
-        assert!(ownership.allows(Owner::OutOfShield));
+        assert!(!ownership.allows(Owner::OutOfShield));
         assert!(ownership.allows(Owner::Safety));
     }
 
@@ -91,12 +91,13 @@ mod takeover_tests {
         assert!(ownership.allows(Owner::OutOfShield));
         let grab = Intent { owner: Owner::OutOfShield, present: true, committed: true };
         assert_eq!(ownership.select(true, &[grab]), Some(Owner::OutOfShield));
+        ownership.acknowledge_action(Owner::OutOfShield);
         assert!(!ownership.allows(Owner::Counter));
         ownership.release(Owner::OutOfShield);
         let counter = Intent { owner: Owner::Counter, present: true, committed: true };
-        assert_eq!(ownership.select(true, &[counter, grab]), Some(Owner::OutOfShield));
+        assert_eq!(ownership.select(true, &[counter, grab]), Some(Owner::Counter));
         ownership.set_counter_hold(true);
-        assert!(ownership.allows(Owner::OutOfShield));
+        assert!(!ownership.allows(Owner::OutOfShield));
         assert!(ownership.allows(Owner::Safety));
     }
 
@@ -109,14 +110,15 @@ mod takeover_tests {
             committed: true,
         };
         assert_eq!(ownership.select(true, &[intent]), Some(Owner::OptionRead));
+        ownership.acknowledge_action(Owner::OptionRead);
         ownership.set_automatic_suspended(true);
         ownership.set_ledge_priority(true);
         let rules = ownership.rules();
-        assert!(rules.admits(Owner::OptionRead));
+        assert!(!rules.admits(Owner::OptionRead));
         assert!(ownership.allows(Owner::OptionRead));
         assert!(rules.allows(Owner::Safety, Some(Owner::RollRead)));
         assert!(ownership.allows(Owner::Safety));
-        assert!(ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
+        assert!(!ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
         ownership.set_counter_hold(true);
         let rules = ownership.rules();
         assert!(rules.allows(Owner::Safety, Some(Owner::Counter)));
@@ -142,7 +144,7 @@ mod takeover_tests {
         assert!(ownership.allows(Owner::GrabDodge));
         ownership.set_l_mode_hold(Some(Owner::Ledge));
         assert!(ownership.allows(Owner::Ledge));
-        assert!(ownership.allows(Owner::OptionRead));
+        assert!(!ownership.allows(Owner::OptionRead));
     }
 
     #[test]
@@ -181,8 +183,9 @@ mod takeover_tests {
             Owner::Trip,
             Owner::Reflect,
         ] {
-            assert!(rules.allows(owner, Some(Owner::Spacing)));
-            assert!(!ModeRules::l_hold_displaces(Some(Owner::Spacing), owner));
+            let defense = matches!(owner, Owner::GrabDodge | Owner::Defense | Owner::Reflect);
+            assert_eq!(rules.allows(owner, Some(Owner::Spacing)), defense);
+            assert_eq!(ModeRules::l_hold_displaces(Some(Owner::Spacing), owner), !matches!(owner, Owner::GrabDodge | Owner::Defense));
             assert!(!rules.allows(owner, Some(Owner::Safety)));
         }
         for owner in [
@@ -196,7 +199,7 @@ mod takeover_tests {
             ledge_priority: true,
             ..rules
         };
-        assert!(ledge.allows(Owner::OptionRead, Some(Owner::Spacing)));
+        assert!(!ledge.allows(Owner::OptionRead, Some(Owner::Spacing)));
         assert!(ledge.allows(Owner::Defense, Some(Owner::Spacing)));
     }
 

@@ -529,23 +529,18 @@ fn retired_turbo_switches_are_rejected() {
 }
 
 #[test]
-fn fair_first_hit_followup_has_a_startup_disable_option() {
-    assert!(LiveConfig::default().kirby_fair1_smash);
-    assert!(
-        !LiveConfig::parse("kirby_fair1_smash = false")
-            .unwrap()
-            .kirby_fair1_smash
-    );
-}
-
-#[test]
-fn trip_and_sdi_defaults_disable_independently_and_reject_bad_values() {
-    let defaults = LiveConfig::parse("").unwrap();
-    assert!(defaults.down_tilt_trip_smash && !defaults.auto_sdi);
-    let disabled = LiveConfig::parse("down_tilt_trip_smash = false\nauto_sdi = false").unwrap();
-    assert!(!disabled.down_tilt_trip_smash && !disabled.auto_sdi);
+fn followups_are_independent_kirby_settings_not_global_switches() {
+    use crate::fighters::{fighter_kinds::KIRBY, fighter_tuning::{FAIR_FOLLOWUP, TRIP_FOLLOWUP}};
+    use crate::sequence_config::Catalog;
+    for key in ["down_tilt_trip_smash", "kirby_fair1_smash"] {
+        assert_unsupported_setting(key, "true");
+    }
+    let catalog = Catalog::parse_toml("[kirby.settings]\nfair_followup=false").unwrap();
+    assert_eq!(catalog.tuning[&KIRBY].get(FAIR_FOLLOWUP), 0.);
+    assert_eq!(catalog.tuning[&KIRBY].get(TRIP_FOLLOWUP), 1.);
+    assert!(Catalog::parse_toml("[mario.settings]\ntrip_followup=true").is_err());
+    assert!(!LiveConfig::default().auto_sdi);
     assert!(LiveConfig::parse("auto_sdi = fastest").is_err());
-    assert!(LiveConfig::parse("down_tilt_trip_smash = maybe").is_err());
 }
 
 #[test]

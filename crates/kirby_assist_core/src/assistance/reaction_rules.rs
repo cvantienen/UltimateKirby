@@ -601,6 +601,11 @@ impl Engine {
     }
     playback_accessors!(direct_up_b);
 
+    /// A finished response can hand off to a new event in the same observation.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn committed(&self) -> bool {
         self.plan.is_some()
     }

@@ -334,6 +334,7 @@ fn snapshot_observation_policy(
     let current = state.session_route.fighter_kind == Some(fighter_kind);
     let counter_held = current && modes.counter_watch;
     let automatic_suspended = !current || modes.automatic_suspended;
+    let followups_blocked = state.delivery.action_owner.rules().blocks_new_offense();
     let reactions = menu.filter(|_| current);
     let rules = reactions.and_then(|menu| menu.rule_config());
     let dodge_enabled = reactions.is_some_and(|menu| menu.grab_dodge_enabled());
@@ -383,7 +384,8 @@ fn snapshot_observation_policy(
         guard_clock_source: state.survival.guard_hold.as_ref().and_then(|hold| hold.clock_source()),
         grab_handoff_pending: state.combat.grab_handoff.pending(),
         grab_handoff_target: state.combat.grab_handoff.target(),
-        trip_queued: !automatic_suspended && kirby_followups::watching(&state.combat.kirby.trip_followup),
+        trip_queued: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Trip))
+            && kirby_followups::watching(&state.combat.kirby.trip_followup),
         grab_dodge_enabled: dodge_enabled,
         posture_modes: if !automatic_suspended {
             let (crouch, tilts) = menu
@@ -425,7 +427,8 @@ fn snapshot_observation_policy(
         ordinary_backup,
         floor_history: state.survival.floor_history,
         auto_tech_enabled: menu.map_or(config.controls.auto_tech, |m| m.auto_tech(config.controls.auto_tech)),
-        fair_pending: !automatic_suspended && kirby_followups::fair_active(&state.combat.kirby.fair_followup),
+        fair_pending: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Fair))
+            && kirby_followups::fair_active(&state.combat.kirby.fair_followup),
         damage_geometry: state.survival.damage_geometry,
         reflect_config,
         reflect_targets: reflect_config.map(|_| state.combat.reflector.policy().targets()),
@@ -504,7 +507,11 @@ pub(super) unsafe fn derive_automatic_flags(
         dodge_follow.is_some(),
     );
     let trip_kirby =
-        kirby_followups::trip_enabled(automatic_suspended, config.down_tilt_trip_smash, fighter_kind);
+        kirby_followups::trip_enabled(
+            automatic_suspended && !trip_queued,
+            analysis_settings.get(kirby_assist_core::config::fighter::TRIP_FOLLOWUP) == 1.,
+            fighter_kind,
+        );
     let fallback_grab_range = if oos_enabled && automatic_limits[1].is_none() {
         let standing = if config.assist.fighter_kind == fighter_kind {
             config.assist.fighter.grab.standing_range

@@ -65,10 +65,8 @@ pub struct LiveConfig {
     pub battle_log_max_mib: u32,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
     pub sequence_input_delay_frames: u8,
-    pub down_tilt_trip_smash: bool,
     /// Explicit confirmation that the physical C-stick is mapped to Tilt Attack.
     pub auto_turn_tilts_c_stick_tilt_mapping: bool,
-    pub kirby_fair1_smash: bool,
     pub auto_sdi: bool,
     pub auto_di: crate::shared::survival::auto_di::Settings,
     pub auto_spot_dodge: bool,
@@ -93,9 +91,7 @@ impl Default for LiveConfig {
             decision_trace_enabled: false,
             battle_log_max_mib: 18,
             sequence_input_delay_frames: 0,
-            down_tilt_trip_smash: true,
             auto_turn_tilts_c_stick_tilt_mapping: true,
-            kirby_fair1_smash: true,
             auto_sdi: false,
             auto_di: crate::shared::survival::auto_di::Settings { enabled: false, ..Default::default() },
             auto_spot_dodge: true,
@@ -241,10 +237,6 @@ impl LiveConfig {
         "ledge_drop_defense" => assist.drop_defense: boolean,
         "turbo_walk_strength" => turbo.walk_strength: number,
         "auto_turn_tilts_c_stick_tilt_mapping" => auto_turn_tilts_c_stick_tilt_mapping: boolean,
-
-        // Kirby follow-ups
-        "down_tilt_trip_smash" => down_tilt_trip_smash: boolean,
-        "kirby_fair1_smash" => kirby_fair1_smash: boolean,
 
         // Recording and diagnostics
         "battle_log_enabled" => battle_log_enabled: boolean,

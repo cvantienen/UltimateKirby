@@ -208,16 +208,7 @@ impl Contact {
     }
 
     pub(crate) fn first_tilt(kind: i32, axis: [f32; 2]) -> &'static str {
-        use crate::fighters::fighter_kinds::*;
-        let (tilt, _) = Self::ground_moves(axis);
-        match (kind, tilt) {
-            (SNAKE | PIRANHA_PLANT, "Forward Tilt") => "Forward Tilt 1",
-            (SIMON | RICHTER, "Down Tilt") => "Down Tilt 1",
-            (KEN | RYU, "Down Tilt") => "Down Tilt (Light)",
-            (KEN | RYU, "Up Tilt") => "Up Tilt (Light)",
-            (KAZUYA, "Up Tilt") => "Up Tilt (Twin Pistons)",
-            _ => tilt,
-        }
+        fighter_data::first_tilt_name(kind, Self::ground_moves(axis).0)
     }
 
     pub(crate) fn ground_moves(axis: [f32; 2]) -> (&'static str, &'static str) {

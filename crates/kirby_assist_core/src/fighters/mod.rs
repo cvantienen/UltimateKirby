@@ -64,3 +64,34 @@ fn down_special_output() -> ControllerOutput {
 pub(crate) fn valid_facing(facing: f32) -> bool {
     facing.is_finite() && facing.abs() >= 0.5
 }
+
+pub mod capabilities {
+    //! Verified fighter-specific input adapters, not a roster of native move abilities.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Capability {
+        MeleeCounter,
+        ProjectileReflector,
+        FairFollowup,
+        TripFollowup,
+        IdleCrouch,
+    }
+
+    pub const fn supported_fighters(capability: Capability) -> &'static [i32] {
+        match capability {
+            Capability::MeleeCounter => &[crate::fighters::fighter_kinds::LUCINA],
+            Capability::ProjectileReflector => &[crate::fighters::fighter_kinds::MR_GAME_AND_WATCH],
+            Capability::FairFollowup | Capability::TripFollowup | Capability::IdleCrouch => {
+                &[crate::fighters::fighter_kinds::KIRBY]
+            }
+        }
+    }
+
+    pub fn supports(kind: i32, capability: Capability) -> bool {
+        supported_fighters(capability).contains(&kind)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_fighter_capabilities.rs"));
+    }
+}
