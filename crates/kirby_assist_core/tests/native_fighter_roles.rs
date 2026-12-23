@@ -241,9 +241,10 @@ fn missing_manager_entry_cannot_turn_three_fighters_into_a_duel() {
         }
         w.entries[2].tag = u64::MAX;
     });
-    let (survivors, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
-    assert_eq!(survivors[..3], [Some(1), Some(2), None]);
-    assert_eq!(missing, 1);
+    let snapshot = unsafe { roster::read_roster().unwrap() };
+    assert_eq!(snapshot.entries[2].reason, 3);
+    assert_eq!(snapshot.ids[..3], [Some(1), Some(2), None]);
+    assert_eq!(snapshot.missing, 1);
     assert!(unsafe { roster::fighter_ids() }.is_none());
     WORLD.with(|w| w.borrow_mut().entries[2].tag = 2);
     assert_eq!(unsafe { roster::fighter_ids().unwrap() }[..3], [Some(1), Some(2), Some(3)]);
@@ -275,9 +276,9 @@ fn duplicate_or_wrong_entry_actor_keeps_the_manager_roster_incomplete() {
                 w.actors[2].entry = 1;
             }
         });
-        let (ids, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
-        assert_eq!(ids[..3], [Some(1), Some(2), None]);
-        assert_eq!(missing, 1);
+        let snapshot = unsafe { roster::read_roster().unwrap() };
+        assert_eq!(snapshot.ids[..3], [Some(1), Some(2), None]);
+        assert_eq!(snapshot.missing, 1);
         assert!(unsafe { roster::fighter_ids() }.is_none());
     }
 }
@@ -291,9 +292,9 @@ fn malformed_wide_native_identity_cannot_alias_a_valid_fighter() {
         w.actor(1, 6, entry, u32::MAX);
         w.current[0] = (1_u64 << 32) | 1;
     });
-    let (ids, missing) = unsafe { roster::roster_with_missing_entries().unwrap() };
-    assert!(ids.iter().all(Option::is_none));
-    assert_eq!(missing, 1);
+    let snapshot = unsafe { roster::read_roster().unwrap() };
+    assert!(snapshot.ids.iter().all(Option::is_none));
+    assert_eq!(snapshot.missing, 1);
     assert!(unsafe { roster::fighter_ids() }.is_none());
     assert!(!unsafe { roster::human_fighter(game::module_accessor(1)) });
 }

@@ -106,9 +106,10 @@ pub(super) fn sample_damage_sticks(
         .as_ref()
         .zip(state.session_route.fighter_kind)
         .map_or(defaults, |(menu, kind)| menu.damage_sticks(kind, defaults));
+    let local = state.session_route.observed_object;
     let survival = &mut state.survival;
     let di_enabled = di_enabled && manual_scope && fresh;
-    let di_stick = if let Some(context) = survival.di_context.filter(|_| di_enabled) {
+    let di_stick = if let Some(context) = survival.di_context.filter(|c| di_enabled && Some(c.object) == local) {
         survival.di.get_or_insert_with(Default::default).sample_launch(
             kirby_assist_core::shared::survival::auto_di::Settings { enabled: true, ..config.auto_di },
             context,
@@ -122,13 +123,15 @@ pub(super) fn sample_damage_sticks(
 
     // A losing SDI proposal must not consume a flick as though it was delivered.
     let tech_owns = survival.tech_output.press || survival.tech_output.owns_guard;
-    let sdi_allowed = sdi_enabled && manual_scope && fresh
-        && di_stick.is_none() && !tech_owns && mash_stick.is_none();
-    let sdi_stick = if let Some(context) = survival.sdi_context.filter(|_| sdi_allowed) {
+    let sdi_allowed = sdi_enabled && manual_scope && fresh;
+    let sdi_stick = if let Some(context) = survival.sdi_context.filter(|c| sdi_allowed && Some(c.object) == local) {
+        // A higher-priority safety packet interrupts SDI without refunding a
+        // flick already delivered during this hitstop countdown.
+        let geometry = survival.damage_safety.filter(|_| di_stick.is_none() && !tech_owns && mash_stick.is_none());
         survival.sdi.get_or_insert_with(SdiState::default).sample_exclusive_with_previous(
             true,
             context,
-            survival.damage_safety,
+            geometry,
             state.delivery.last_mapped_stick.unwrap_or(physical_stick),
         )
     } else {
@@ -221,4 +224,32 @@ pub(super) fn sample_tools(state: &mut State, frame: &OverlayFrame, gate: &PollG
     let posture = sample_mapper_posture(state, frame, &movement_gate, manual_context);
     let damage = sample_damage_sticks(state, config, manual_scope, fresh, mash_stick, physical_stick);
     ToolSamples { turbo_stick, pivot_stick, manual_context, posture, damage }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kirby_assist_core::shared::survival::{auto_di::BlastZone, combat_assist::SdiContext};
+
+    #[test]
+    fn temporary_safety_takeover_cannot_refund_an_sdi_flick() {
+        let mut state = State::new();
+        state.session_route.observed_object = Some(7);
+        let config = Config { auto_sdi: true, ..Config::default() };
+        let zone = BlastZone { left: -100., right: 100., bottom: -100., top: 100. };
+        state.survival.damage_safety = Some(([0.; 2], zone));
+        let mut sample = |object, remaining, tech, mash| {
+            state.survival.sdi_context = Some(SdiContext {
+                object, remaining, damage_stop: true, damage_percent: 10., input_delay: 0., outward: 1.,
+            });
+            state.survival.tech_output.press = tech;
+            sample_damage_sticks(&mut state, &config, true, true, mash, [0.; 2]).sdi_stick
+        };
+        assert_eq!(sample(8, 12, false, None), None);
+        assert_eq!(sample(7, 12, false, None), Some([1., 0.]));
+        assert_eq!(sample(7, 11, true, None), None);
+        assert_eq!(sample(7, 10, false, Some([-1., 0.])), None);
+        assert_eq!(sample(7, 9, false, None), Some([0.; 2]));
+        assert_eq!(sample(7, 8, false, None), Some([1., 0.]));
+    }
 }

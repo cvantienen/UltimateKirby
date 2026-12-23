@@ -3,27 +3,16 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_automatic_actions, mapped_guard};
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::policies::grab_handoff::GrabHandoff;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::sequence_config::Action;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::RangeCheck;
+use kirby_assist_core::sequence_config::{Action, Catalog, RangeCheck};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::shared::survival::tech_input::TechContext;
-use kirby_assist_core::shared::survival::tech_input::TechInput;
-use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput, TechOutput};
 fn c(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,

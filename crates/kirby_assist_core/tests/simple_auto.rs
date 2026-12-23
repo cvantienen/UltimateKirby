@@ -1,13 +1,9 @@
 mod support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::reaction_rules::{Candidate, Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -230,8 +226,7 @@ fn committed_response_ignores_new_events_and_does_not_queue_them() {
 }
 #[test]
 fn shield_grab_mode_only_sends_standing_grab_inside_close_range() {
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
     for distance in [22., 35.] {
         let mut a = OutOfShield::new();
         let native = Context {
@@ -305,8 +300,7 @@ fn duplicate_event_configs_are_rejected_instead_of_competing_by_priority() {
 }
 #[test]
 fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerable() {
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
     let mut a = OutOfShield::new();
     for (n, status, ready, expected) in [
         (0, kirby_assist_core::fighters::native_states::GUARD_DAMAGE, false, 0),
@@ -356,8 +350,7 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
 }
 #[test]
 fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
     let mut a = OutOfShield::new();
     for n in 0..8 {
         let native = Context {
@@ -502,9 +495,7 @@ fn unavailable_up_b_never_reserves_controls_or_queues_a_finished_enemy_roll() {
 
 #[test]
 fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch() {
-    use kirby_assist_core::policies::out_of_shield::automatic_grab_ready;
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
     let mut a = OutOfShield::new();
     for (n, status, expected) in [
         (0, kirby_assist_core::fighters::native_states::ESCAPE_F, 0),

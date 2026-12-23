@@ -233,9 +233,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
 #[test]
 fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
     use crate::fighters::fighter_profiles::FighterProfiles;
-    use crate::sequence_config::persist;
-    use crate::sequence_config::Catalog;
-    use crate::sequence_config::Sequence;
+    use crate::sequence_config::{Catalog, Sequence, persist};
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(&Catalog::parse("").unwrap())
@@ -259,7 +257,7 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
             Builtin::LModeSwap.choice_id()
         );
         selection.choices[slot as usize] = spacing;
-        assert_eq!(selection.cycle_choice(&presets, slot, true), base);
+        assert_eq!(selection.cycle_visible(&presets, slot, true, false), base);
         selection.quick_menu = true;
         let (position, count) = selection.choice_position(&presets, slot);
         assert_eq!(position + 1, count);
@@ -327,9 +325,7 @@ fn idle_counter_and_spacing_holds_coexist_when_binding_starts_are_blocked() {
 #[test]
 fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
     use crate::fighters::fighter_profiles::FighterProfiles;
-    use crate::sequence_config::persist;
-    use crate::sequence_config::Catalog;
-    use crate::sequence_config::Sequence;
+    use crate::sequence_config::{Catalog, Sequence, persist};
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(&Catalog::parse("").unwrap())

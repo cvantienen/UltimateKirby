@@ -200,9 +200,7 @@ impl RecipeEditor {
         self.insert_source = false;
         self.copy_sources = Vec::new();
         self.copy_templates = Vec::new();
-        self.template_apply = None;
-        self.copy_requested = false;
-        self.copy_apply = None;
+        self.copy_request = None;
     }
     pub fn tool_title(&self) -> Option<&'static str> {
         Some(match self.modal? {
@@ -276,10 +274,6 @@ impl RecipeEditor {
             }
         }
         (next < MAX_ACTIONS && used < MAX_ACTIONS).then_some(next)
-    }
-
-    pub(in crate::settings_menu) fn can_append(&self, key: (usize, usize)) -> bool {
-        self.append_slot(key).is_some()
     }
 
     fn open_picker(&mut self, key: (usize, usize), slot: usize) {
@@ -411,24 +405,45 @@ impl RecipeEditor {
         }
         Some((true, false))
     }
-    pub(in crate::settings_menu) fn can_redo(&self, key: (usize, usize)) -> bool {
-        self.redo.iter().any(|entry| entry.0 == key)
-    }
-    pub(in crate::settings_menu) fn step_selected(&self, key: (usize, usize)) -> bool {
-        self.selected_slot(key).is_some()
-    }
-    pub(in crate::settings_menu) fn tool_available(&self, key: (usize, usize), tool: Tool) -> bool {
-        let Some(recipe) = self.recipes.get(&key) else { return false };
-        match tool {
-            Tool::Undo => self.undo.iter().any(|entry| entry.0 == key),
-            Tool::CopyRecipe => true,
-            _ => self.selected_slot(key).is_some_and(|slot| match tool {
-                Tool::MoveUp => slot > 0,
-                Tool::MoveDown => slot + 1 < usize::from(recipe.sequence.len),
+    pub(in crate::settings_menu) fn edit_actions(
+        &self, key: (usize, usize), preview: bool, paste: bool,
+    ) -> Vec<&'static str> {
+        let Some(recipe) = self.recipes.get(&key) else { return Vec::new() };
+        // Resolve the cursor once for the whole toolbar, not once per command.
+        let field = focus(&fields(recipe), self.cursor);
+        let slot = field_slot(field);
+        let previous = slot != Some(0);
+        let next = slot.is_none_or(|i| i + 1 < usize::from(recipe.sequence.len));
+        let mut actions = Vec::new();
+        if matches!(field, Field::Kind(_) | Field::Buttons(_)) { actions.push("Confirm focused item"); }
+        actions.push("Save sequence");
+        if self.append_slot(key).is_some() { actions.push("Add step"); }
+        if preview { actions.push("Test / stop sequence"); }
+        if previous { actions.push("Previous step"); }
+        if next { actions.push("Next step"); }
+        actions.push("Steps");
+        if self.compact_steps || slot.is_some() { actions.push("Sequence settings"); }
+        if self.redo.iter().any(|entry| entry.0 == key) { actions.push("Redo"); }
+        if slot.is_some() {
+            actions.push(if self.range_start.is_some() { "Copy range" } else { "Mark range" });
+            actions.push("Insert template");
+        }
+        actions.push("Copy sequence");
+        if paste { actions.push("Paste sequence"); }
+        if recipe.modified { actions.push("Revert steps"); }
+        for tool in Tool::ALL {
+            let available = match tool {
+                Tool::Undo => self.undo.iter().any(|entry| entry.0 == key),
+                Tool::CopyRecipe => true,
+                _ if slot.is_none() => false,
+                Tool::MoveUp => previous,
+                Tool::MoveDown => next,
                 Tool::PasteBefore | Tool::PasteAfter => self.step_clipboard.is_some(),
                 _ => true,
-            }),
+            };
+            if available { actions.push(tool.token()); }
         }
+        actions
     }
 
     pub(in crate::settings_menu) fn apply_tool(&mut self, key: (usize, usize), name: &str) -> Option<bool> {
@@ -445,7 +460,7 @@ impl RecipeEditor {
         if name == "Insert template" {
             self.selected_slot(key)?;
             self.clear_copy();
-            self.copy_requested = true;
+            self.copy_request = Some(CopyRequest::List);
             self.insert_source = true;
             self.open(Modal::Copy { group: TEMPLATE_GROUP, item: 0 });
             return Some(false);
@@ -491,7 +506,7 @@ impl RecipeEditor {
             Tool::CopyRecipe => {
                 self.clear_copy();
                 self.return_modal = self.modal;
-                self.copy_requested = true;
+                self.copy_request = Some(CopyRequest::List);
                 self.open(Modal::Copy { group: key.0, item: 0 });
                 false
             }
@@ -615,12 +630,11 @@ impl RecipeEditor {
         let count = self.copy_count(group);
         if confirm && count > 0 {
             let item = item.min(count - 1);
-            if group == TEMPLATE_GROUP {
-                self.template_apply = Some(item);
+            self.copy_request = if group == TEMPLATE_GROUP {
+                Some(CopyRequest::Template(item))
             } else {
-                let source = self.copy_sources_in(group).nth(item).map(|source| (source.slot, source.index));
-                self.copy_apply = source;
-            }
+                self.copy_sources_in(group).nth(item).map(|s| CopyRequest::Recipe(s.slot, s.index))
+            };
             return Some((true, false));
         }
         let (group, item) =

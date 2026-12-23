@@ -4,7 +4,7 @@
 //! stores 16 u64 recorder-quality fields at 128..256: availability (0/1), skipped
 //! ticks, stale, duplicate, out-of-order, incomplete fighters, unresolved entries,
 //! missing roster, missing stage, fighter callbacks, longest interval, full query/
-//! controller/unavailable omission counts, detail stride, reserved zero. No
+//! controller/unavailable omission counts, detail stride, optional exit counter. No
 //! companion file is needed. Records have a 41-byte prefix:
 //! length u32, generation/update/elapsed u64, local u32, options u8, slot masks
 //! u16, tick u32. Option bit 4 marks an observed global counter (not simulation
@@ -658,7 +658,7 @@ impl Recording {
         if self.metrics.records == 0 || update != self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
-        if self.observations_attached || controllers.len() > CONTROLLER_LIMIT {
+        if self.observations_attached {
             return Err(RecordingError::InvalidLimit);
         }
         if opening_count > controllers.len() || (opening_count != 0 && (
@@ -680,7 +680,7 @@ impl Recording {
             if !self.accepts_local_packet(packet, now) { return Err(RecordingError::TimestampOutOfOrder); }
             latest = latest.max(micros(packet.mapped_captured.unwrap_or(packet.captured).duration_since(origin)));
         }
-        let controls = controllers.iter().map(controller_len).sum::<usize>() + COVERAGE_LEN;
+        let controls = Self::controls_len(controllers);
         let mut extension = controls + geometry.len() * wire::GEOMETRY.encoded_len()
             + queries.iter().map(|q| wire::COMPACT_QUERY.encoded_len()
                 + std::mem::size_of_val(query_args(q))).sum::<usize>();
@@ -732,7 +732,7 @@ impl Recording {
         self.note_omissions(1);
         self.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
         self.note_loss(LossObservation {
-            reason, domain: 2 | 4 | if geometry.is_empty() { 0 } else { 8 },
+            reason, domain: 2 | (u8::from(!controllers.is_empty()) * 4) | (u8::from(!geometry.is_empty()) * 8),
             count: (queries.len() + controllers.len() + geometry.len()).max(1) as u64,
             generation: Some(generation), updates: same_update.then_some((update, update)),
             captured: if timestamps_valid { batch.range() } else { None },
@@ -741,6 +741,14 @@ impl Recording {
         self.note_coverage_loss(generation, coverage);
         self.note_geometry_loss(generation, geometry_coverage);
         if reason == LossReason::BufferExhaustion { self.note_full_drop(); }
+    }
+
+    fn controls_len(controllers: &[ControllerObservation]) -> usize {
+        controllers.iter().map(controller_len).sum::<usize>() + COVERAGE_LEN
+    }
+
+    pub(super) fn controls_fit(&self, controllers: &[ControllerObservation]) -> bool {
+        self.extension_fits(Self::controls_len(controllers))
     }
 
     // Details and loss records share one length-prefixed extension. Reserve
@@ -855,11 +863,15 @@ impl Recording {
         if self.reason.is_some() { self.finalize_header(); }
     }
 
-    /// A later verified result may refine an interruption, but never truncation.
+    /// A later verified result may refine an interruption, but cannot erase data loss.
     pub fn finish(&mut self, reason: FinishReason) -> Result<(), RecordingError> {
         if self.origin.is_none() { return Err(RecordingError::Inactive); }
         if let Some(previous) = self.reason {
-            if (previous, reason) != (FinishReason::Interrupted, FinishReason::Ended) { return Ok(()); }
+            // When a spare returns after pressure, the next part continues this
+            // generation. Keep the full flag and loss counters on the sealed part.
+            if !matches!((previous, reason),
+                (FinishReason::Interrupted, FinishReason::Ended)
+                | (FinishReason::Truncated, FinishReason::Continued)) { return Ok(()); }
         }
         self.reason = Some(reason);
         if reason == FinishReason::Truncated { self.flags |= 8; }

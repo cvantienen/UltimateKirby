@@ -1,29 +1,22 @@
 //! Execute the production teardown and route validator with local native stubs.
 //! No Switch calls, hooks, SD/network access or synthetic controller injection.
 #![allow(dead_code, unexpected_cfgs)]
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::shared::survival::combat_assist::SdiContext;
-use kirby_assist_core::shared::survival::combat_assist::SdiState;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Owner};
+use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;
 use kirby_assist_core::live_input::RawAutoControls;
-use kirby_assist_core::manual_controls::DashPivotAssist;
-use kirby_assist_core::manual_controls::ManualContext;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboState;
-use kirby_assist_core::runtime::session::MatchSession;
-use kirby_assist_core::runtime::session::SessionTicket;
-use kirby_assist_core::shared::survival::tech_input::TechInput;
-use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::manual_controls::{DashPivotAssist, ManualContext, ManualOverlay, TurboState};
+use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
+use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
 #[path = "../../../src/live/kirby_followups.rs"]
 mod kirby_followups;
 #[path = "../../../src/live/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
-const SESSION_OBSERVATION_GAP: Duration = Duration::from_millis(250);
+use kirby_assist_core::runtime::session::SESSION_OBSERVATION_GAP;
 use std::sync::{
     atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering},
     Mutex,
@@ -463,6 +456,68 @@ fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
     assert_eq!(state.combat.counter.policy().confirmed_target(), Some(8));
     state.cancel_non_owner(Some(Owner::Safety));
     assert_eq!(state.combat.counter.policy().confirmed_target(), None);
+}
+
+#[test]
+fn recovery_bindings_follow_this_status_not_last_polls_safety_packet() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    let mut state = State::new();
+    state.survival.tech_output.owns_guard = true;
+    state.delivery.mash_stick = Some([1., 0.]);
+    assert_eq!(state.binding_gates(Some(status::WAIT)), (false, false));
+    assert_eq!(state.binding_gates(Some(status::CATCH)), (true, false));
+    state.delivery.action_owner.select(true, &[Intent::input_sequence(Owner::Trip, 1)]);
+    assert_eq!(state.binding_gates(Some(status::WAIT)), (true, false));
+    assert_eq!(state.binding_gates(Some(status::DAMAGE_FLY)), (true, true));
+    assert_eq!(state.binding_gates(None), (true, false));
+    assert_eq!(state.binding_gates(Some(-1)), (true, false));
+}
+
+#[test]
+fn missing_report_aborts_playback_but_keeps_the_grab_fence_and_route() {
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    let mut state = State::new();
+    let ticket = state.update_match(true).unwrap();
+    let now = Instant::now();
+    assert!(state.publish_reader_route(0, ticket, 7, 6, now));
+    state.session_route.observed_object = Some(7);
+    state.delivery.request_seen = Some(now);
+    state.delivery.manual_overlay = Some(Default::default());
+    state.delivery.mash_stick = Some([1., 0.]);
+    state.survival.tech_output.press = true;
+    let packet = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    state.combat.ledge.evaluate(|_| packet);
+    state.combat.kirby.trip_output = packet;
+    let owner = &mut state.delivery.action_owner;
+    assert_eq!(owner.select(true, &[Intent::input_sequence(Owner::Trip, 1)]), Some(Owner::Trip));
+    owner.acknowledge_action(Owner::Trip);
+    state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
+    let before = state.session_route.observation_sequence;
+    state.interrupt_report();
+    assert_ne!(state.session_route.observation_sequence, before);
+    assert!(state.session_route.session.accepts(ticket));
+    assert!(state.combat.grab_handoff.pending());
+    assert_eq!(state.delivery.action_owner.current_owner(), None);
+    assert_eq!(state.combat.kirby.trip_output, ControllerOutput::NONE);
+    assert_eq!(state.combat.ledge.output(), ControllerOutput::NONE);
+    assert!(state.delivery.request_seen.is_none() && state.delivery.manual_overlay.is_none());
+    assert!(state.delivery.mash_stick.is_none() && !state.survival.tech_output.press);
+}
+
+#[test]
+fn route_requires_the_selected_slot_and_a_nonfuture_unexpired_sample() {
+    let mut state = State::new();
+    let ticket = state.update_match(true).unwrap();
+    let now = Instant::now();
+    assert!(state.publish_reader_route(0, ticket, 7, 6, now));
+    let route = &mut state.session_route;
+    route.human_routes[1] = route.human_routes[0];
+    assert_eq!(route.current_human(0, now, SESSION_OBSERVATION_GAP), Some(7));
+    assert_eq!(route.current_human(1, now, SESSION_OBSERVATION_GAP), None);
+    assert_eq!(route.current_human(0, now + SESSION_OBSERVATION_GAP, SESSION_OBSERVATION_GAP), None);
+    route.human_routes[0] = Some((7, now + Duration::from_millis(1)));
+    assert_eq!(route.current_human(0, now, SESSION_OBSERVATION_GAP), None);
 }
 
 #[test]

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 thread_local! {
     static WORLD: RefCell<Vec<Box<native::Object>>> = const { RefCell::new(Vec::new()) };
+    static TRAINING: Cell<bool> = const { Cell::new(false) };
     static READY: Cell<bool> = const { Cell::new(true) };
     static RECORDED_SAMPLES: Cell<u32> = const { Cell::new(0) };
     static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
@@ -82,7 +83,7 @@ mod native {
     }
     pub unsafe fn attack_contact_mask(_: *mut Object) -> i32 { 0 }
     pub unsafe fn attack_status_contact_mask(_: *mut Object) -> i32 { 6 }
-    pub unsafe fn is_training_mode() -> bool { false }
+    pub unsafe fn is_training_mode() -> bool { TRAINING.get() }
     pub unsafe fn slow_rate() -> f32 {
         READS.with(|r| r.borrow_mut().push("slow_rate"));
         0.5
@@ -533,33 +534,29 @@ mod live {
             super::super::READS.with(|r| r.borrow_mut().push("stock_count"));
             FighterResources { info: None, stocks: Some(u64::from(id)), cpu: Some(false), hp: None }
         }
-        pub unsafe fn recording_entry_count() -> Option<i32> {
+        pub unsafe fn recording_total_fighter_count() -> Option<i32> {
             Some(super::super::WORLD.with(|world| world.borrow().len() as i32))
         }
-        pub unsafe fn recording_total_fighter_count() -> Option<i32> {
-            recording_entry_count()
-        }
-        pub unsafe fn recording_result() -> Option<bool> { Some(false) }
-        pub unsafe fn recording_match_result() -> Option<crate::game_reader::recording::MatchResult> { None }
         pub unsafe fn recording_active() -> Option<bool> {
             Some(super::super::READY.with(|r| r.get()))
         }
         pub unsafe fn battle_menu_ready_go() -> Option<bool> {
             Some(super::super::READY.with(|r| r.get()))
         }
-        pub unsafe fn roster_with_missing_entries() -> Option<([Option<u32>; 16], u64)> {
-            let mut ids = [None; 16];
-            let mut missing = 0;
-            super::super::WORLD.with(|w| {
-                for (i, o) in w.borrow().iter().enumerate() {
-                    if !o.active {
-                        missing += 1;
-                        continue;
+        pub unsafe fn read_roster() -> Option<kirby_assist_core::shared::observations::battle_objects::ManagerRoster> {
+            use kirby_assist_core::shared::observations::battle_objects::ManagerRoster;
+            let mut roster = ManagerRoster::default();
+            super::super::WORLD.with(|world| {
+                for (i, object) in world.borrow().iter().enumerate() {
+                    roster.entries[i].reason = if object.active { 8 } else { 3 };
+                    if object.active {
+                        roster.ids[i] = Some(object.id);
+                    } else {
+                        roster.missing += 1;
                     }
-                    ids[i] = Some(o.id);
                 }
-                Some((ids, missing))
-            })
+            });
+            Some(roster)
         }
         pub unsafe fn valid_local_route(id: u32, index: i32) -> bool {
             index == 0 && id == 1
@@ -581,6 +578,7 @@ fn collect_objects() -> Vec<game_reader::sampling::ObjectSample> {
 }
 
 fn reset() {
+    TRAINING.set(false);
     let _ = live::CONFIG.set(live::Config { player_index: 0 });
     WORLD.with(|w| {
         *w.borrow_mut() = vec![
@@ -684,14 +682,14 @@ fn battle_capture_records_opponent_damage_facts_without_policy_demand_and_reuses
     let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let _lease = game_reader::reader::SampleLease::install(Some(sample));
     READS.with(|reads| reads.borrow_mut().clear());
-    unsafe { game_reader::queries::capture_battle_facts(0); }
+    unsafe { game_reader::queries::capture_recording_details(&sample); }
     game_reader::queries::observations(|queries, _, coverage| {
         assert_eq!(coverage.query_dropped, 0);
         assert!(queries.iter().any(|q| q.query == 47 && q.value == 0.5_f32.to_bits() as u64));
-        assert!(!queries.iter().any(|q| q.query == 48));
-        assert!(!READS.with(|reads| reads.borrow().contains(&"world_move_seed")));
+        assert!(queries.iter().any(|q| q.query == 48 && q.value == u64::MAX));
+        assert!(READS.with(|reads| reads.borrow().contains(&"world_move_seed")));
         for id in [1, 2] {
-            assert!(queries.iter().any(|q| q.object == id && q.query == 14));
+            assert!(!queries.iter().any(|q| q.object == id && q.query == 14), "clatter only applies to capture states");
             assert!(queries.iter().any(|q| q.object == id && q.query == 46 && q.value == 3));
             assert!(queries.iter().any(|q| q.object == id && q.query == 49 && q.value == 0));
             assert!(queries.iter().any(|q| q.object == id && q.query == 50 && q.value == 6));
@@ -708,27 +706,29 @@ fn battle_capture_records_opponent_damage_facts_without_policy_demand_and_reuses
             assert_eq!(commands.iter().map(|q| q.args[0]).collect::<Vec<_>>(), [0, 1, 2, 3]);
             assert_eq!(commands[3].value, i32::MIN as u64);
         }
-        for query in [38, 39, 41, 5] {
+        for query in [38, 39, 5] {
             assert!(queries.iter().any(|q| q.object == 2 && q.query == query));
             assert!(!queries.iter().any(|q| q.object == 1 && q.query == query));
         }
     });
-    let admission_read = |name: &&&'static str| matches!(**name, "stage_id" | "status_kind" | "motion_kind");
-    let before = READS.with(|reads| reads.borrow().iter()
-        .filter(|name| !admission_read(name)).copied().collect::<Vec<_>>());
-    let admission_before = READS.with(|reads| reads.borrow().iter().filter(admission_read).count());
+    // Assistance must reuse the recorder's contact facts within the same lease.
+    READS.with(|reads| reads.borrow_mut().clear());
     unsafe {
-        game_reader::queries::capture_battle_facts(0);
-        game_reader::queries::clatter_time(native::module_accessor(2), 0);
+        let opponent = native::module_accessor(2);
+        assert_eq!(game_reader::queries::attack_status_contact_mask(opponent), 6);
+        assert_eq!(game_reader::queries::kinetic_type(opponent), 3);
+        assert_eq!(game_reader::queries::clatter_time(opponent, 0), 12.);
+        assert_eq!(game_reader::queries::clatter_time(opponent, 0), 12.);
     }
-    // Capture rechecks native lifecycle/identity even when combat scalars are cached.
-    assert_eq!(READS.with(|reads| reads.borrow().iter()
-        .filter(|name| !admission_read(name)).copied().collect::<Vec<_>>()), before);
-    assert!(READS.with(|reads| reads.borrow().iter().filter(admission_read).count()) > admission_before);
+    READS.with(|reads| {
+        let reads = reads.borrow();
+        assert!(!reads.contains(&"kinetic_type"));
+        assert_eq!(reads.iter().filter(|&&name| name == "clatter_time").count(), 1);
+    });
     game_reader::queries::finish(sample);
     CAPTURED_GEOMETRY.with(|g| {
         let (details, coverage) = &*g.borrow();
-        assert_eq!(details.len(), 4);
+        assert_eq!(details.iter().filter(|d| matches!(d.kind, 4 | 5)).count(), 4);
         assert_eq!(coverage.dropped, 0);
         for id in [1, 2] {
             for kind in [4, 5] {
@@ -749,15 +749,19 @@ fn battle_capture_preserves_independent_facts_when_battle_bundle_is_absent() {
     let mut sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     sample.fighters.iter_mut().flatten().find(|fighter| fighter.id == 1).unwrap().additional.battle = None;
     let _lease = game_reader::reader::SampleLease::install(Some(sample));
-    unsafe { game_reader::queries::capture_battle_facts(0); }
+    unsafe { game_reader::queries::capture_recording_details(&sample); }
     game_reader::queries::observations(|queries, _, coverage| {
         assert_eq!(coverage.query_dropped, 0);
-        for query in [12, 11, 1, 17, 13, 8] {
-            assert!(queries.iter().any(|q| q.object == 1 && q.query == query));
-            assert!(!queries.iter().any(|q| q.object == 2 && q.query == query
-                && (query != 8 || q.args[0] != 4)));
+        use game_reader::recording::Query;
+        for query in [Query::PosZ, Query::Scale, Query::MotionEndFrame, Query::CancelEnabled, Query::PassableGround] {
+            assert!(queries.iter().any(|q| q.object == 1 && q.query == query as u16));
+            assert!(!queries.iter().any(|q| q.object == 2 && q.query == query as u16));
         }
-        assert!(queries.iter().any(|q| q.object == 2 && q.query == 8 && q.args[0] == 4));
+        for id in [1, 2] {
+            let masks: Vec<_> = queries.iter().filter(|q| q.object == id && q.query == Query::AttackInflictionNow as u16)
+                .map(|q| q.args[0]).collect();
+            assert_eq!(masks, [1, 2, 4, 8, 16, 32, 64]);
+        }
         let attacks: Vec<_> = queries.iter().filter(|q| q.object == 1 && q.query == 9).collect();
         assert_eq!(attacks.len(), 8);
         assert!(attacks.iter().all(|q| q.args[1] == 0));
@@ -773,12 +777,13 @@ fn battle_capture_skips_disabled_logging_and_missing_leases() {
     let lease = game_reader::reader::SampleLease::install(Some(sample));
     READS.with(|reads| reads.borrow_mut().clear());
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
-    unsafe { game_reader::queries::capture_battle_facts(0); }
+    unsafe { game_reader::queries::capture_recording_details(&sample); }
     assert!(READS.with(|reads| reads.borrow().is_empty()));
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
     drop(lease);
     let _lease = game_reader::reader::SampleLease::install(None);
-    unsafe { game_reader::queries::capture_battle_facts(0); }
+    assert!(!game_reader::reader::complete());
+    assert!(game_reader::reader::current().is_none());
     assert!(READS.with(|reads| reads.borrow().is_empty()));
 }
 
@@ -793,10 +798,12 @@ fn battle_capture_does_not_query_lifecycle_opponents() {
         kirby_assist_core::fighters::native_states::status::REBIRTH] {
         sample.fighters.iter_mut().flatten().find(|fighter| fighter.id == 2).unwrap().status = status;
         let _lease = game_reader::reader::SampleLease::install(Some(sample));
-        unsafe { game_reader::queries::capture_battle_facts(0); }
+        unsafe { game_reader::queries::capture_recording_details(&sample); }
         game_reader::queries::observations(|queries, _, _| {
             assert!(queries.iter().any(|query| query.object == 1));
-            assert!(!queries.iter().any(|query| query.object == 2));
+            // Entry resources survive a KO, but there must be no live control or movement queries.
+            assert!(queries.iter().any(|query| query.object == 2 && query.query == 54));
+            assert!(!queries.iter().any(|query| query.object == 2 && matches!(query.query, 42..=46)));
         });
     }
 }
@@ -1034,7 +1041,7 @@ fn invalid_fighter_keeps_only_identity_in_the_shared_frame() {
     reset();
     WORLD.with(|w| w.borrow_mut()[1].damage = f32::NAN);
     let mut reader = game_reader::reader::Reader::new();
-    let (sample, _) = unsafe { reader.read(None) }.unwrap();
+    let sample = unsafe { reader.read(None) }.unwrap();
     assert!(sample.fighters[0].unwrap().has_combat_state());
     assert!(!sample.fighters[1].unwrap().has_combat_state());
     assert_eq!(sample.roster_ids[..2], [Some(1), Some(2)]);
@@ -1044,7 +1051,7 @@ fn invalid_fighter_keeps_only_identity_in_the_shared_frame() {
 fn unknown_situations_cannot_establish_combat_candidates_or_opponent_clocks() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let (mut sample, _) = unsafe { game_reader::reader::Reader::new().read(Some(0)) }.unwrap();
+    let mut sample = unsafe { game_reader::reader::Reader::new().read(Some(0)) }.unwrap();
     sample.fighters[1].as_mut().unwrap().team = 1;
     for situation in [-1, 3, i32::MAX] {
         sample.fighters[1].as_mut().unwrap().situation = situation;
@@ -1094,7 +1101,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
 fn stale_baseline_does_not_read_memory_and_nonbaseline_keys_stay_in_acquisition() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
-    let (sample, _) = unsafe { game_reader::reader::Reader::new().read(Some(0)) }.unwrap();
+    let sample = unsafe { game_reader::reader::Reader::new().read(Some(0)) }.unwrap();
     let object = unsafe { native::module_accessor(1) };
     {
         let _lease = game_reader::reader::SampleLease::install(Some(sample));
@@ -1758,7 +1765,7 @@ fn lifecycle_snapshots_keep_status_without_combat_reads_or_losing_opponents() {
         assert_eq!(fighter.transition(game_reader::sampling::FIRST_TERM), None);
         assert!(fighter.additional.shield.is_none());
         assert!(!READS.with(|reads| reads.borrow().contains(&"motion_frame")));
-        let (sample, _) = unsafe { game_reader::reader::Reader::new().read(None) }.unwrap();
+        let sample = unsafe { game_reader::reader::Reader::new().read(None) }.unwrap();
         assert_eq!(sample.fighters.iter().flatten().count(), 2);
         let recorded = sample.fighters[0].unwrap();
         assert_eq!(recorded.stocks, Some(1));
@@ -2012,7 +2019,7 @@ fn recorder_and_assist_share_fighter_reads_with_and_without_a_verified_tick() {
     for tick in [None, Some(77)] {
         let mut reader = game_reader::reader::Reader::new();
         reader.tick = tick;
-        let (base, _) = unsafe { reader.read(None) }.unwrap();
+        let base = unsafe { reader.read(None) }.unwrap();
         READS.with(|reads| reads.borrow_mut().clear());
         let mut controller = live::controller::Controller { connected: 1 };
         let wrapper = (&mut controller as *mut live::controller::Controller).cast();
@@ -2023,13 +2030,29 @@ fn recorder_and_assist_share_fighter_reads_with_and_without_a_verified_tick() {
         assert_eq!(local.fighters[1].unwrap().damage, base.fighters[1].unwrap().damage);
         assert!(!READS.with(|r| r.borrow().contains(&"attack_active")));
         WORLD.with(|w| w.borrow_mut()[1].stopped = !base.fighters[1].unwrap().stopped);
-        let (changed, _) = unsafe { reader.read(Some(0)) }.unwrap();
+        let changed = unsafe { reader.read(Some(0)) }.unwrap();
         assert!(changed.fighters[1].is_none());
         let mut retry = game_reader::reader::Reader::new();
         retry.tick = tick;
-        let (fresh, _) = unsafe { retry.read(Some(0)) }.unwrap();
+        let fresh = unsafe { retry.read(Some(0)) }.unwrap();
         assert_ne!(fresh.fighters[1].unwrap().stopped, base.fighters[1].unwrap().stopped);
     }
+}
+
+#[test]
+fn training_change_revokes_mapper_capture_and_same_tick_reuse() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut reader = game_reader::reader::Reader::new();
+    reader.tick = Some(77);
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let sample = unsafe { game_reader::reader::sample_mapper(wrapper, 0, &mut reader) }.unwrap();
+    assert!(unsafe { game_reader::reader::capture_current(&sample, 0) });
+    TRAINING.set(true);
+    assert!(!unsafe { game_reader::reader::capture_current(&sample, 0) });
+    let recorded = unsafe { reader.read(None) }.unwrap();
+    assert!(recorded.context.training);
 }
 
 #[test]
@@ -2049,17 +2072,17 @@ fn later_callbacks_reuse_only_a_verified_current_tick() {
     assert_eq!(first, 2);
     let (recorded, repeated) = read(Some(77), None);
     assert_eq!(repeated, 0);
-    assert_eq!(recorded.unwrap().0.local, game_reader::recording::NO_LOCAL_FIGHTER);
+    assert_eq!(recorded.unwrap().local, game_reader::recording::NO_LOCAL_FIGHTER);
     INVALID_RESOURCES.set(true);
     let (changed, refreshed) = read(Some(77), None);
     assert_eq!(refreshed, 2);
-    assert!(changed.unwrap().0.fighters[0].unwrap().additional.shield.is_none());
+    assert!(changed.unwrap().fighters[0].unwrap().additional.shield.is_none());
     INVALID_RESOURCES.set(false);
     assert_eq!(read(Some(77), None).1, 2);
     WORLD.with(|world| world.borrow_mut()[0].stopped = true);
     let (changed, refreshed) = read(Some(77), Some(0));
     assert_eq!(refreshed, 2);
-    assert!(changed.unwrap().0.fighters[0].unwrap().stopped);
+    assert!(changed.unwrap().fighters[0].unwrap().stopped);
     assert!(read(Some(78), None).0.is_none()); // Native counter remained at 77.
     assert_eq!(read(None, Some(0)).1, 2);
     assert_eq!(read(None, None).1, 2);
@@ -2190,7 +2213,7 @@ fn recording_situations_do_not_expand_assistance_admission() {
     for situation in [3, 4, 6, 5, 7, 8, -1] {
         SITUATION.set(situation);
         let mut reader = game_reader::reader::Reader::new();
-        let (sample, _) = unsafe { reader.read(None) }.unwrap();
+        let sample = unsafe { reader.read(None) }.unwrap();
         for fighter in sample.fighters.iter().flatten() {
             assert_eq!(fighter.additional.native_situation, (3..=7).contains(&situation).then_some(situation));
             assert_eq!(fighter.has_recording_pose(), matches!(situation, 3 | 4 | 6));

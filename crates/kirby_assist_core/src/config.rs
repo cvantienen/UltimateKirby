@@ -31,27 +31,17 @@ pub mod button_bindings {
         }
     }
     impl Mode {
-        pub fn id(self) -> &'static str { self.token() }
-        pub fn parse(s: &str) -> Option<Self> { Self::from_token(s) }
         pub fn supports(self, kind: i32) -> bool {
             use crate::fighters::capabilities::{supports, Capability};
             self != Self::IdleCrouch || supports(kind, Capability::IdleCrouch)
         }
     }
-    /// Available `Activation` choices for the Smash assistance menu.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub enum Activation {
-        #[default]
-        Hold,
-        Toggle,
-    }
-    impl Activation {
-        /// Stable hold or toggle token in saved recipes.
-        pub fn id(self) -> &'static str {
-            match self {
-                Self::Hold => "hold",
-                Self::Toggle => "toggle",
-            }
+    named_enum! {
+        #[derive(Default)]
+        pub enum Activation {
+            #[default]
+            Hold => "hold",
+            Toggle => "toggle",
         }
     }
     /// Historical mode assignment kept for reading and preserving saved recipes.
@@ -91,7 +81,6 @@ pub mod button_bindings {
                 Self::LModeSwap => "__builtin_l_mode_swap",
             }
         }
-        pub fn parse(value: &str) -> Option<Self> { Self::from_token(value) }
 
         pub fn default_for(slot: PresetSlot) -> Self {
             match slot {
@@ -150,18 +139,10 @@ mod tests {
             "short_hop", "auto_defense_hold", "auto_defense_toggle",
             "auto_spacing", "auto_spacing_toggle",
         ] {
-            assert_eq!(button::Builtin::parse(token), None, "{token}");
+            assert_eq!(button::Builtin::from_token(token), None, "{token}");
         }
-        for builtin in [
-            button::Builtin::Normal,
-            button::Builtin::LedgeAssist,
-            button::Builtin::TurboTeabag,
-            button::Builtin::LedgeTrump,
-            button::Builtin::Counter,
-            button::Builtin::CounterToggle,
-            button::Builtin::LModeSwap,
-        ] {
-            assert_eq!(button::Builtin::parse(builtin.token()), Some(builtin));
+        for builtin in button::Builtin::ALL {
+            assert_eq!(button::Builtin::from_token(builtin.token()), Some(builtin));
         }
     }
 }

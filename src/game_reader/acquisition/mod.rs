@@ -3,37 +3,29 @@
 //! Native accessors and lazy readers never cross the decision boundary.
 use super::*;
 
-mod admission;
 mod collection;
 mod decisions;
 mod snapshot;
 
-use self::admission::*;
 use self::collection::*;
 use self::snapshot::*;
-/// Read-only inputs shared by the stages of one accepted observation.
+use crate::game_reader::controller::CallbackGuard;
+use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
+
+static OBSERVING_FIGHTER: AtomicBool = AtomicBool::new(false);
+
+/// Borrowed for one synchronous capture. Only copied facts may leave this scope.
 struct CaptureContext<'a> {
-    /// Lazily copied spatial context shared only within this accepted observation.
     spatial: std::cell::Cell<Option<GameplayContext>>,
-    /// Per-callback cache for native values and roster data.
     reads: &'a frame::FrameReads,
-    /// Current fighter accessor, used only during the synchronous capture.
     object: *mut game::Object,
-    /// Immutable startup configuration borrowed for this capture.
     config: &'a Config,
-    /// Copied battle-object identifier.
     object_id: u32,
-    /// Copied fighter kind for profile and tuning lookup.
     fighter_kind: i32,
-    /// Precomputed set of required observation queries.
     needs: ObservationNeeds,
-    /// Copied menu and policy decisions.
     policy: ObservationPolicySnapshot,
-    /// Resolved automatic-mode switches and thresholds.
     flags: AutomaticFlags,
-    /// Basic copied native state for the local fighter.
     own: NativeObservationBasics,
-    /// Native passive-transition availability and current tech result.
     tech_obs: TechObservation,
 }
 
@@ -57,56 +49,41 @@ impl CaptureContext<'_> {
 /// Captures one accepted fighter observation outside the state lock, then
 /// evaluates its immutable snapshot only if publication fences still match.
 /// Native calls may re-enter hooks; no accessor escapes this transaction.
-pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster: bool) {
-    let Some(config) = CONFIG.get().map(Box::as_ref) else {
+pub(super) unsafe fn refresh_selected_fighter(index: i32) {
+    let Some(config) = CONFIG.get().map(Box::as_ref) else { return };
+    if !config.controls.enabled || !RUNTIME_ENABLED.load(Ordering::Acquire) { return; }
+    let Some(_guard) = CallbackGuard::acquire(&OBSERVING_FIGHTER) else { return };
+    let Some((baseline, local_status, fighter_kind)) = game::with_current(|sample, now| {
+        let fighter = sample.fighter(sample.local, now)?;
+        (fighter.additional.readiness.stable()
+            && !(sample.context.training && TRAINING_PASSTHROUGH.load(Ordering::Acquire)))
+            .then_some((sample.stamp(), fighter.status, fighter.kind))
+    }).flatten() else { return };
+    let object_id = baseline.id.local;
+    let Some(object) = observations::local_accessor(object_id, index) else {
+        if let Ok(mut state) = STATE.try_lock() {
+            let route = &state.session_route;
+            if route.mapping_index == Some(index) && route.associated_object == Some(object_id) {
+                LOCAL_PARTICIPANT.store(false, Ordering::Release);
+                attack_sources::clear();
+                state.cancel();
+                state.session_route.associated_object = None;
+                if let Some(slot) = state.session_route.human_routes.get_mut(index as usize) { *slot = None; }
+            }
+        }
         return;
     };
-    if !config.controls.enabled || !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        return;
-    }
-    let Some(_observation_guard) = FighterObservationGuard::acquire(&OBSERVING_FIGHTER) else {
-        return;
-    };
-    let Some(FighterObservation { object_id, index, session_ticket, fighter_kind, tick }) =
-        admit_fighter_observation(object, discover_roster)
-    else {
-        return;
-    };
-    // Keep only the local status and sample stamp across native reads.
-    let Some((baseline, local_status)) = game::with_current(|sample, now| {
-        let fighter = sample.fighter(object_id, now)?;
-        (sample.local == object_id && fighter.kind == fighter_kind && fighter.additional.readiness.stable())
-            .then_some((sample.stamp(), fighter.status))
-    }).flatten() else {
-        return;
-    };
-    // Only an accepted local observation needs profile/menu resolution and
-    // policy setup. Duplicate command hooks still refresh human routing and
-    // presence above, including the existing roster-discovery exception.
-    // Training settings are identical to gameplay settings; recording/menu
-    // passthrough was handled above. No extra scene query or config identity capture.
-    let config = *config;
-    let Some((config, setup_sequence, needs, mut policy)) =
-        resolve_observation_setup(index, session_ticket, fighter_kind, local_status, config)
-    else {
-        return;
-    };
+    let Some((config, publication, needs, mut policy)) =
+        resolve_observation_setup(index, baseline.id, fighter_kind, local_status, *config)
+    else { return };
+    let tick = publication.tick;
     let reads = frame::FrameReads::default();
     let own = observe_native_basics(&reads, object, &config);
     if own.native.status != local_status {
         return;
     }
     let flags = derive_automatic_flags(&reads, object, &config, fighter_kind, &own, &policy);
-    // A first Down input can need facing before any other assist discovered
-    // opponents. Seed once here; ordinary refreshes stay on the existing path.
-    let publication =
-        ObservationPublication { snapshot: baseline.id, session_ticket, index, tick, setup_sequence };
-    refresh_observation_roster(discover_roster, &needs, &policy, &own, &flags, &publication);
-    let Some(observation_sequence) =
-        begin_full_observation(&publication, object_id, fighter_kind, own.native.status, discover_roster)
-    else {
-        return;
-    };
+    let Some(observation_sequence) = publication.begin(fighter_kind, local_status) else { return };
     let cancel_if_current = || {
         if let Ok(mut state) = STATE.try_lock() {
             if publication.accepts_at(&state, observation_sequence) {
@@ -114,7 +91,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
             }
         }
     };
-    if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.native.status) {
+    if !game::is_active(object_id) || game::sampling::is_lifecycle_status(local_status) {
         cancel_if_current();
         return;
     }
@@ -190,8 +167,6 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         decisions::evaluate(&mut state, &snapshot, &publication, observation_sequence, Instant::now());
     }
 }
-
-use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
 
 unsafe fn observe_native_basics(
     reads: &frame::FrameReads,

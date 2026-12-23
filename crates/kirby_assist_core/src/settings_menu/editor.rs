@@ -13,7 +13,6 @@ use adjustments::direction;
 use adjustments::{adjust_field, frames, frames_mut, scalar};
 #[path = "editor_commands.rs"]
 mod commands;
-pub(super) use commands::Tool;
 #[path = "editor_presentation.rs"]
 mod presentation;
 pub use presentation::Field as RecipeField;
@@ -481,6 +480,12 @@ pub(super) struct CopySource {
     pub name: String,
 }
 
+pub(super) enum CopyRequest {
+    List,
+    Recipe(super::PresetSlot, usize),
+    Template(usize),
+}
+
 #[derive(Default)]
 pub(super) struct RecipeEditor {
     modal: Option<commands::Modal>,
@@ -492,9 +497,7 @@ pub(super) struct RecipeEditor {
     insert_source: bool,
     copy_sources: Vec<CopySource>,
     copy_templates: Vec<String>,
-    template_apply: Option<usize>,
-    copy_requested: bool,
-    copy_apply: Option<(super::PresetSlot, usize)>,
+    pub(super) copy_request: Option<CopyRequest>,
     /// D-pad auto-repeat state for the open command tool.
     command_hold: super::HoldRepeat,
     undo: std::collections::VecDeque<Box<((usize, usize), Recipe)>>,
@@ -508,7 +511,7 @@ pub(super) struct RecipeEditor {
 impl RecipeEditor {
     pub fn preview_panel(sequence: Sequence) -> super::RecipePanel {
         let recipe = Recipe::new(sequence);
-        recipe_panel(&recipe, &fields(&recipe), None, false, None)
+        recipe_panel(&recipe, &fields(&recipe), None, false)
     }
 
     pub fn preview_timing(sequence: Sequence) -> Vec<(u32, bool)> {
@@ -592,21 +595,6 @@ impl RecipeEditor {
     }
     pub(super) fn step_list_focused(&self) -> bool {
         self.compact_steps
-    }
-
-    pub(super) fn settings_focused(&self, key: (usize, usize)) -> bool {
-        !self.compact_steps && self.focused_field(key).is_some_and(|field| field_slot(field).is_none())
-    }
-
-    pub(super) fn can_jump_step(&self, key: (usize, usize), forward: bool) -> bool {
-        let Some(recipe) = self.recipes.get(&key) else {
-            return false;
-        };
-        match self.focused_field(key).and_then(field_slot) {
-            None => true,
-            Some(slot) if forward => slot + 1 < usize::from(recipe.sequence.len),
-            Some(slot) => slot > 0,
-        }
     }
 
     pub fn focus_steps(&mut self, key: (usize, usize)) {

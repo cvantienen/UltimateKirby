@@ -46,8 +46,6 @@ impl RecipeEditor {
         self.commit_command(key, next, at, "Pasted steps with delays")
     }
 
-    pub(in crate::settings_menu) fn range_marked(&self) -> bool { self.range_start.is_some() }
-
     pub(super) fn copy_range(&mut self, key: (usize, usize), slot: usize) {
         let Some(start) = self.range_start.take() else {
             self.range_start = Some(slot);
@@ -61,11 +59,6 @@ impl RecipeEditor {
         self.last_edit = Some(format!("Copied {} steps", steps.len()));
         self.step_clipboard = Some(steps);
     }
-    /// Takes the copy request.
-    pub fn take_copy_request(&mut self) -> bool {
-        std::mem::take(&mut self.copy_requested)
-    }
-    /// Sets the copy sources.
     pub fn set_copy_sources(&mut self, sources: Vec<CopySource>) {
         self.copy_sources = sources;
         if let Some(Modal::Copy { group, item }) = self.modal.as_mut() {
@@ -99,21 +92,10 @@ impl RecipeEditor {
             self.copy_sources_in(group).count()
         }
     }
-    /// Takes the template apply.
-    pub fn take_template_apply(&mut self) -> Option<usize> {
-        self.template_apply.take()
-    }
     pub fn apply_generic_template(&mut self, destination: (usize, usize), sequence: Sequence) -> bool {
         // This key cannot alias a fighter recipe or its unsaved draft.
         self.apply_template(destination, (usize::MAX, 0), sequence)
     }
-    /// Takes the copy apply.
-    pub fn take_copy_apply(
-        &mut self,
-    ) -> Option<(crate::fighters::fighter_profiles::presets::PresetSlot, usize)> {
-        self.copy_apply.take()
-    }
-    /// Rejects the copy.
     pub fn reject_copy(&mut self) {
         self.last_edit = Some("Source recipe is no longer available; nothing changed".into());
     }

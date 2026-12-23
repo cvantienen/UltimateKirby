@@ -126,9 +126,9 @@ fn native_entrypoints_preserve_callback_exclusion() {
     assert!(commands.find("game::module_accessor(id) != object").unwrap()
         < commands.find("observe_master_presence(").unwrap());
     let observe = include_str!("../../../src/game_reader/acquisition/mod.rs");
-    let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
-    assert!(entry.find("FighterObservationGuard::acquire(&OBSERVING_FIGHTER)").unwrap()
-        < entry.find("admit_fighter_observation(").unwrap());
+    let entry = observe.split("pub(super) unsafe fn refresh_selected_fighter(").nth(1).unwrap();
+    assert!(entry.find("CallbackGuard::acquire(&OBSERVING_FIGHTER)").unwrap()
+        < entry.find("observations::local_accessor(").unwrap());
 }
 
 #[test]
@@ -234,7 +234,8 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
 fn native_scene_publication_and_contended_sampling_fail_closed() {
     let admission = include_str!("../../../src/live/mapper.rs");
     let admission = admission.split("unsafe fn admit_mapper_callback(").nth(1).unwrap();
-    let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();
+    let publish = admission.find("settings_menu::observe_scene(ready, training_mode)").unwrap();
+    assert!(admission.find("game::with_current(|sample, _| sample.context.training)").unwrap() < publish);
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
     let standalone_source = include_str!("../../../src/live/mapper/physical_menu.rs");
     let standalone = standalone_source.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()

@@ -3,7 +3,7 @@
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
-use mapper_model::{mapped_literal_buttons};
+use mapper_model::mapped_literal_buttons;
 use std::cell::{Cell, RefCell};
 #[path = "../../../src/game_reader/native.rs"]
 mod abi;
@@ -66,8 +66,8 @@ mod game_reader {
             let mut geometry: AttackGeometry = unsafe { std::mem::zeroed() };
             geometry.y = 8.;
             geometry.size = 1.;
-            geometry.situation = kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK
-                | kirby_assist_core::fighters::native_states::situation::ATTACK_AIR_MASK;
+            geometry.situation = situation::ATTACK_GROUND_MASK
+                | situation::ATTACK_AIR_MASK;
             geometry.reflectable = 1;
             geometry.target_category = 0x1f;
             geometry.target_part = 0x1f;
@@ -78,8 +78,8 @@ mod game_reader {
                 id,
                 generation: 1,
                 kind: 0,
-                status: kirby_assist_core::fighters::native_states::status::WAIT,
-                situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+                status: status::WAIT,
+                situation: situation::GROUND,
                 stopped: false,
                 linked: false,
                 ready: true,
@@ -311,7 +311,24 @@ mod hitboxes;
 mod defense;
 use defense::{counter, reflect};
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
-use kirby_assist_core::fighters::game_and_watch::Config;
+use kirby_assist_core::fighters::game_and_watch::{self, Config, ReflectionTargets};
+use kirby_assist_core::fighters::native_states::{situation, status};
+use kirby_assist_core::policies::counter as counter_policy;
+
+fn observe_counter(own: &mut game_reader::Object) -> (
+    counter_policy::Config, counter_policy::Context, Option<counter_policy::Threat>,
+) {
+    use kirby_assist_core::fighters::fighter_kinds::LUCINA;
+    unsafe { counter::observe(&frame::FrameReads, own, 1, LUCINA, Some(counter_config()), true) }.unwrap()
+}
+
+fn observe_reflection(
+    own: &mut game_reader::Object,
+    targets: Option<&ReflectionTargets>,
+) -> Option<(Config, game_and_watch::Context, Option<game_and_watch::Threat>)> {
+    unsafe { reflect::observe(&frame::FrameReads, own, 1, 28, Some(config()), targets, true) }
+}
+
 fn config() -> Config {
     let mut t = Tuning::default();
     t.set("reflect_default", "true").unwrap();
@@ -326,8 +343,14 @@ fn reset() -> Box<game_reader::Object> {
     MISSING_GEOMETRY.with(|v| v.set(u32::MAX));
     Box::new(game_reader::Object::new(1))
 }
-fn tracked_shot() -> kirby_assist_core::fighters::game_and_watch::ReflectionTargets {
-    let mut targets = kirby_assist_core::fighters::game_and_watch::ReflectionTargets::default();
+fn original_shot() -> ReflectionTargets {
+    let mut targets = ReflectionTargets::default();
+    targets.tracked = Some(game_and_watch::ProjectileKey { id: 0x10000002, generation: 1 });
+    targets
+}
+
+fn tracked_shot() -> ReflectionTargets {
+    let mut targets = ReflectionTargets::default();
     targets.tracked = attack_sources::projectiles().into_iter().find(|key| key.id == 0x10000002);
     assert!(targets.tracked.is_some());
     targets
@@ -340,8 +363,8 @@ fn projectile(edit: impl FnOnce(&mut game_reader::Object)) {
     edit(&mut p);
     OBJECTS.with(|v| v.borrow_mut().push(p));
 }
-fn counter_config() -> kirby_assist_core::policies::counter::Config {
-    kirby_assist_core::policies::counter::Config {
+fn counter_config() -> counter_policy::Config {
+    counter_policy::Config {
         startup: 5., input_delay: 0., margin: 2.,
         half_width: 5., height: 16., half_depth: 5.,
     }
@@ -350,7 +373,7 @@ fn counter_enemy(edit: impl FnOnce(&mut game_reader::Object)) {
     let mut enemy = Box::new(game_reader::Object::new(7));
     enemy.kind = kirby_assist_core::fighters::fighter_kinds::MARIO;
     enemy.team = 2;
-    enemy.status = kirby_assist_core::fighters::native_states::status::ATTACK_AIR;
+    enemy.status = status::ATTACK_AIR;
     enemy.motion = kirby_assist_core::shared::timing::motion_hash("attack_air_n");
     enemy.frame = 6.;
     enemy.position[0] = 12.;
@@ -422,7 +445,7 @@ fn projectile_classification_uses_copied_information() {
         (0x10000001, objects::WEAPON_KIND_ROSETTA_TICO, 0, Some(false)),
         (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN, 0, Some(true)),
         (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN,
-            kirby_assist_core::fighters::native_states::status::LANDING_LIGHT, Some(false)),
+            status::LANDING_LIGHT, Some(false)),
         (1, 0, 0, None),
     ] {
         OBJECTS.with(|v| v.borrow_mut().clear());
@@ -435,7 +458,6 @@ fn projectile_classification_uses_copied_information() {
 #[test]
 fn counter_pose_tracking_rearms_same_move_after_recovery_while_own_special_is_locked() {
     use kirby_assist_core::policies::counter::Counter;
-    use kirby_assist_core::fighters::native_states::status;
     let mut own = reset();
     counter_enemy(|_| {});
     let mut policy = Counter::new();
@@ -465,10 +487,7 @@ fn counter_pose_tracking_rearms_same_move_after_recovery_while_own_special_is_lo
         enemy.frame = threat.unwrap().frame;
     });
     own.ready = true;
-    let (config, context, next) = unsafe {
-        counter::observe(&frame::FrameReads, &mut *own, 1,
-            kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true).unwrap()
-    };
+    let (config, context, next) = observe_counter(&mut own);
     assert_ne!(policy.sample(true, Some(config), context, next).requested, 0);
 }
 
@@ -484,17 +503,7 @@ fn counter_scales_finite_defender_sizes_and_rejects_invalid_scale() {
         let mut own = reset();
         own.scale = scale;
         counter_enemy(|_| {});
-        let (_, _, threat) = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap();
+        let (_, _, threat) = observe_counter(&mut own);
         assert_eq!(threat.is_some(), expected, "scale {scale}");
         assert_eq!(
             GEOMETRY.with(Cell::get),
@@ -505,8 +514,6 @@ fn counter_scales_finite_defender_sizes_and_rejects_invalid_scale() {
 
 #[test]
 fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_permission() {
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
     for (state, air) in [
         (status::WAIT, false),
         (status::WALK, false),
@@ -527,17 +534,7 @@ fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_pe
         };
         own.ready = false;
         counter_enemy(|_| {});
-        let (_, context, threat) = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap();
+        let (_, context, threat) = observe_counter(&mut own);
         let expected = state != status::LANDING;
         assert_eq!(context.can_special, expected);
         assert_eq!(threat.is_some(), expected);
@@ -547,7 +544,7 @@ fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_pe
 #[test]
 fn guard_and_counter_respect_target_masks_shield_flag_and_fixed_radius() {
     use hitboxes::{AttackScan, DamageSlot};
-    use kirby_assist_core::fighters::native_states::situation::GROUND;
+    use situation::GROUND;
     let mut source = game_reader::Object::new(2);
     source.scale = 2.;
     source.geometry.power = 5.;
@@ -578,9 +575,7 @@ fn active_or_unverified_bucket_prevents_a_second_special() {
     projectile(|p| p.geometry.absorbable = 1);
     for inactive in [true, false] {
         own.bucket_inactive = inactive;
-        let observation = unsafe {
-            reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()), None, true)
-        };
+        let observation = observe_reflection(&mut own, None);
         assert_eq!(observation.and_then(|(_, _, threat)| threat).is_some(), inactive);
     }
 }
@@ -588,8 +583,6 @@ fn active_or_unverified_bucket_prevents_a_second_special() {
 #[test]
 fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
     use kirby_assist_core::policies::counter::Counter;
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     for reflectable in [0, 1, 255] {
         for (height, mask, expected) in [(0., situation::ATTACK_GROUND_MASK, true),
@@ -604,10 +597,7 @@ fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
                 e.geometry.situation = mask;
                 e.geometry.reflectable = reflectable;
             });
-            let (config, context, threat) = unsafe { counter::observe(
-                &frame::FrameReads, &mut *own, 1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true,
-            ) }.unwrap();
+            let (config, context, threat) = observe_counter(&mut own);
             let out = Counter::new().sample(true, Some(config), context, threat);
             assert_eq!(out.requested == MAPPER_B, expected, "reflectable={reflectable}, height={height}, mask={mask}");
         }
@@ -638,17 +628,7 @@ fn counter_requires_live_geometry_and_rejects_root_startup_or_unknown_facts() {
             }
             _ => {}
         });
-        let (_, _, threat) = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap();
+        let (_, _, threat) = observe_counter(&mut own);
         assert_eq!(
             threat.is_some(),
             matches!(scenario, 0 | 3),
@@ -671,17 +651,7 @@ fn full_roster_counter_scan_inspects_every_attack_and_keeps_close_contact() {
         if missing {
             MISSING_GEOMETRY.with(|v| v.set(21));
         }
-        let (_, context, threat) = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap();
+        let (_, context, threat) = observe_counter(&mut own);
         assert_eq!(GEOMETRY.with(Cell::get), 16 * 8);
         {
             assert_eq!(threat.unwrap().id, 22);
@@ -701,10 +671,7 @@ fn imminent_attacker_is_selected_for_best_effort_counter_before_later_candidate(
     let mut own = reset();
     counter_enemy(|_| {});
     counter_enemy(|e| { e.id = 8; e.position[0] = 8.; });
-    let (_, _, threat) = unsafe {
-        counter::observe(&frame::FrameReads, &mut *own, 1,
-            kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true)
-    }.unwrap();
+    let (_, _, threat) = observe_counter(&mut own);
     assert_eq!(threat.unwrap().id, 8);
 }
 #[test]
@@ -716,10 +683,7 @@ fn unknown_catalog_timing_keeps_observed_melee_contact() {
         e.motion = 999;
         e.position[0] = 4.;
     });
-    let (_, _, threat) = unsafe {
-        counter::observe(&frame::FrameReads, &mut *own, 1,
-            kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true)
-    }.unwrap();
+    let (_, _, threat) = observe_counter(&mut own);
     assert_eq!(threat.unwrap().id, 8);
 }
 
@@ -731,23 +695,7 @@ fn unreadable_competitors_preserve_known_counter_and_projectile_reflection() {
         e.id = 8;
         e.geometry.x = f32::NAN;
     });
-    assert_eq!(
-        unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap()
-        .2
-        .unwrap()
-        .id,
-        7
-    );
+    assert_eq!(observe_counter(&mut own).2.unwrap().id, 7);
 
     let mut own = reset();
     projectile(|_| {});
@@ -755,20 +703,7 @@ fn unreadable_competitors_preserve_known_counter_and_projectile_reflection() {
         p.id += 1;
         p.geometry.x = f32::NAN;
     });
-    assert_eq!(unsafe {
-        reflect::observe(
-            &frame::FrameReads,
-            &mut *own,
-            1,
-            28,
-            Some(config()),
-            None,
-            true,
-        )
-    }
-    .unwrap()
-    .2
-    .unwrap().id, 0x10000002);
+    assert_eq!(observe_reflection(&mut own, None).unwrap().2.unwrap().id, 0x10000002);
 }
 
 #[test]
@@ -778,22 +713,18 @@ fn projectile_geometry_is_not_culled_by_its_distant_root() {
         p.position[0] = 241.;
         p.geometry.x = -200.;
     });
-    let (_, _, threat) = unsafe {
-        reflect::observe(&frame::FrameReads, &mut *own, 1, 28,
-            Some(config()), None, true)
-    }.unwrap();
+    let (_, _, threat) = observe_reflection(&mut own, None).unwrap();
     assert_eq!(threat.unwrap().in_frames, 7.);
 }
 
 #[test]
 fn counter_contact_respects_delay_approach_and_defender_situation() {
-    use kirby_assist_core::fighters::native_states::situation;
     for air in [false, true] {
         for delay in [0., 2.] {
             let mut own = reset();
             if air {
                 own.situation = situation::AIR;
-                own.status = kirby_assist_core::fighters::native_states::status::FALL;
+                own.status = status::FALL;
             }
             counter_enemy(|e| e.facing = -1.);
             let mut config = counter_config();
@@ -809,8 +740,7 @@ fn counter_contact_respects_delay_approach_and_defender_situation() {
 #[test]
 fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
     use kirby_assist_core::policies::counter::Counter;
-    use kirby_assist_core::shared::native_input::MAPPED_SPECIAL;
-    use kirby_assist_core::shared::native_input::MAPPER_B;
+    use kirby_assist_core::shared::native_input::{MAPPED_SPECIAL, MAPPER_B};
     for distant_root in [false, true] {
         let mut own = reset();
         counter_enemy(|e| {
@@ -819,8 +749,7 @@ fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
             e.geometry.x = if distant_root { -196.0 } else { 0.0 };
             e.velocity = [0.0; 2];
         });
-        let (config, context, threat) = unsafe { counter::observe(&frame::FrameReads, &mut *own, 1,
-            kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true) }.unwrap();
+        let (config, context, threat) = observe_counter(&mut own);
         assert_eq!(threat.unwrap().in_frames, 0.0);
         let mut policy = Counter::new();
         let output = policy.sample(true, Some(config), context, threat);
@@ -836,8 +765,6 @@ fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
 fn movement_prediction_reaches_counter_delivery_in_running_and_falling_states() {
     use kirby_assist_core::policies::counter::Counter;
     use kirby_assist_core::shared::native_input::MAPPER_B;
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
     for mode in 0..4 {
         let mut own = reset();
         own.status = if mode == 0 { status::RUN } else { status::FALL };
@@ -849,10 +776,7 @@ fn movement_prediction_reaches_counter_delivery_in_running_and_falling_states() 
             e.position[0] = if mode == 0 { 18.0 } else { 0.0 };
             e.velocity = [0.0; 2];
         });
-        let (config, context, threat) = unsafe {
-            counter::observe(&frame::FrameReads, &mut *own, 1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA, Some(counter_config()), true)
-        }.unwrap();
+        let (config, context, threat) = observe_counter(&mut own);
         let output = Counter::new().sample(true, Some(config), context, threat);
         if mode == 3 {
             assert!(threat.is_none(), "drifting away must not counter");
@@ -887,17 +811,7 @@ fn projectile_counter_uses_hostile_geometry_independently_of_unverified_owner_di
             p.position[0] = if scenario == 6 { 400.0 } else { 4.0 };
             p.velocity = [0.0; 2];
         });
-        let (_, _, threat) = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap();
+        let (_, _, threat) = observe_counter(&mut own);
         assert_eq!(
             threat.map(|t| t.id),
             (scenario != 6).then_some(0x10000002),
@@ -939,52 +853,34 @@ fn disabled_unsupported_and_unconfigured_modes_make_zero_native_queries() {
     assert_eq!(READS.with(Cell::get), 0);
     // An enabled fighter with no remembered projectile also has no native work.
     for _ in 0..1000 {
-        assert!(unsafe {
-            reflect::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                28,
-                Some(config()),
-                None,
-                true,
-            )
-        }
-        .is_none());
+        assert!(observe_reflection(&mut own, None).is_none());
     }
     assert_eq!(READS.with(Cell::get), 0);
 }
+fn assert_reflection_blocked(own: &mut game_reader::Object) {
+    projectile(|_| {});
+    assert!(observe_reflection(own, None).is_none());
+    assert_eq!(GEOMETRY.with(Cell::get), 0);
+}
+
 #[test]
 fn busy_captured_full_unready_and_shielding_states_never_read_projectile_geometry() {
     for status in [
-        kirby_assist_core::fighters::native_states::status::GUARD_ON,
-        kirby_assist_core::fighters::native_states::status::GUARD,
-        kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE,
-        kirby_assist_core::fighters::native_states::status::ESCAPE_F,
-        kirby_assist_core::fighters::native_states::status::CATCH,
-        kirby_assist_core::fighters::native_states::status::CATCH_JUMP,
-        kirby_assist_core::fighters::native_states::status::DAMAGE,
-        kirby_assist_core::fighters::native_states::status::DOWN,
-        kirby_assist_core::fighters::native_states::status::CLIFF_CATCH_MOVE,
-        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
+        status::GUARD_ON,
+        status::GUARD,
+        status::GUARD_DAMAGE,
+        status::ESCAPE_F,
+        status::CATCH,
+        status::CATCH_JUMP,
+        status::DAMAGE,
+        status::DOWN,
+        status::CLIFF_CATCH_MOVE,
+        status::SPECIAL_HI,
         kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_SHOOT,
     ] {
         let mut own = reset();
         own.status = status;
-        projectile(|_| {});
-        assert!(unsafe {
-            reflect::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                28,
-                Some(config()),
-                None,
-                true,
-            )
-        }
-        .is_none());
-        assert_eq!(GEOMETRY.with(Cell::get), 0);
+        assert_reflection_blocked(&mut own);
     }
     for case in 0..3 {
         let mut own = reset();
@@ -993,23 +889,10 @@ fn busy_captured_full_unready_and_shielding_states_never_read_projectile_geometr
             1 => own.linked = true,
             _ => {
                 own.ready = false;
-                own.status = kirby_assist_core::fighters::native_states::status::LANDING;
+                own.status = status::LANDING;
             }
         };
-        projectile(|_| {});
-        assert!(unsafe {
-            reflect::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                28,
-                Some(config()),
-                None,
-                true,
-            )
-        }
-        .is_none());
-        assert_eq!(GEOMETRY.with(Cell::get), 0);
+        assert_reflection_blocked(&mut own);
     }
 }
 #[test]
@@ -1021,24 +904,14 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
             1 => p.geometry.reflectable = 0,
             2 => p.team = 1,
             3 => {
-                p.geometry.situation = kirby_assist_core::fighters::native_states::situation::ATTACK_AIR_MASK
+                p.geometry.situation = situation::ATTACK_AIR_MASK
             }
             4 => p.active = false,
             5 => p.attacks = false,
             6 => p.geometry.size = f32::NAN,
             _ => p.position[2] = 50.,
         });
-        let observation = unsafe {
-            reflect::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                28,
-                Some(config()),
-                None,
-                true,
-            )
-        };
+        let observation = observe_reflection(&mut own, None);
         if rejected == 6 {
             assert!(observation.is_none(), "invalid geometry is not proof of safety");
         } else {
@@ -1047,18 +920,7 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
     }
     let mut own = reset();
     projectile(|p| p.generation = 17);
-    let (_, _, threat) = unsafe {
-        reflect::observe(
-            &frame::FrameReads,
-            &mut *own,
-            1,
-            28,
-            Some(config()),
-            None,
-            true,
-        )
-    }
-    .unwrap();
+    let (_, _, threat) = observe_reflection(&mut own, None).unwrap();
     assert_eq!(threat.unwrap().in_frames, 7.);
     assert_eq!(
         threat.unwrap().generation,
@@ -1070,44 +932,15 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
         p.geometry.reflectable = 0;
         p.geometry.absorbable = 1;
     });
-    assert!(unsafe {
-        reflect::observe(
-            &frame::FrameReads,
-            &mut *own,
-            1,
-            28,
-            Some(config()),
-            None,
-            true,
-        )
-    }
-    .unwrap()
-    .2
-    .is_some());
+    assert!(observe_reflection(&mut own, None).unwrap().2.is_some());
 }
 #[test]
 fn crowded_projectiles_are_all_checked_before_hitstop() {
     let mut own = reset();
-    OBJECTS.with(|v| {
-        for index in 0..50 {
-            let mut p = Box::new(game_reader::Object::new(0x10000002 + index));
-            p.team = 2;
-            p.position[0] = 41.;
-            p.velocity[0] = -5.;
-            v.borrow_mut().push(p);
-        }
-    });
-    let (_, _, threat) = unsafe {
-        reflect::observe(
-            &frame::FrameReads,
-            &mut *own,
-            1,
-            28,
-            Some(config()),
-            None,
-            true,
-        )
-    }.unwrap();
+    for index in 0..50 {
+        projectile(|p| p.id += index);
+    }
+    let (_, _, threat) = observe_reflection(&mut own, None).unwrap();
     assert_eq!(threat.unwrap().id, 0x10000002);
     assert_eq!(GEOMETRY.with(Cell::get), 50 * 8);
     assert!(JOINTS.with(Cell::get) >= 50 * 8);
@@ -1115,18 +948,7 @@ fn crowded_projectiles_are_all_checked_before_hitstop() {
     own.status = kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT;
     own.stopped = true;
     projectile(|_| {});
-    let (_, context, threat) = unsafe {
-        reflect::observe(
-            &frame::FrameReads,
-            &mut *own,
-            1,
-            28,
-            Some(config()),
-            Some(&tracked_shot()),
-            true,
-        )
-    }
-    .unwrap();
+    let (_, context, threat) = observe_reflection(&mut own, Some(&tracked_shot())).unwrap();
     assert!(context.stopped);
     assert!(threat.is_none());
     assert_eq!(GEOMETRY.with(Cell::get), 0);
@@ -1136,32 +958,17 @@ fn crowded_projectiles_are_all_checked_before_hitstop() {
 fn an_existing_target_is_not_replaced_by_another_projectile_mid_bucket() {
     let mut own = reset();
     own.status = kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT;
-    OBJECTS.with(|v| {
-        let mut nearer = Box::new(game_reader::Object::new(0x10000003));
-        nearer.team = 2;
-        nearer.position[0] = 21.;
-        nearer.velocity[0] = -5.;
-        v.borrow_mut().push(nearer);
+    projectile(|p| {
+        p.id += 1;
+        p.position[0] = 21.;
     });
     projectile(|_| {});
-    let (_, _, threat) = unsafe {
-        reflect::observe(
-            &frame::FrameReads,
-            &mut *own,
-            1,
-            28,
-            Some(config()),
-            Some(&tracked_shot()),
-            true,
-        )
-    }
-    .unwrap();
+    let (_, _, threat) = observe_reflection(&mut own, Some(&tracked_shot())).unwrap();
     assert_eq!(threat.unwrap().id, 0x10000002);
 }
 
 #[test]
 fn tracked_projectile_loss_reuse_or_team_transfer_never_selects_another_source() {
-    use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
     for scenario in 0..5 {
         let mut own = reset();
         projectile(|p| match scenario {
@@ -1172,19 +979,13 @@ fn tracked_projectile_loss_reuse_or_team_transfer_never_selects_another_source()
             _ => p.geometry.reflectable = 0,
         });
         projectile(|p| p.id += 1);
-        let mut targets = kirby_assist_core::fighters::game_and_watch::ReflectionTargets::default();
-        targets.tracked = Some(ProjectileKey { id: 0x10000002, generation: 1 });
-        let threat = unsafe {
-            reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()),
-                Some(&targets), true)
-        }.unwrap().2;
+        let threat = observe_reflection(&mut own, Some(&original_shot())).unwrap().2;
         assert!(threat.is_none(), "scenario {scenario}: {threat:?}");
     }
 }
 
 #[test]
 fn tracked_target_survives_incomplete_competitors_with_bounded_geometry() {
-    use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
     for scenario in 0..4 {
         let mut own = reset();
         projectile(|_| {});
@@ -1198,12 +999,7 @@ fn tracked_target_survives_incomplete_competitors_with_bounded_geometry() {
             }
         });
         if scenario == 3 { projectile(|p| p.id += 2); }
-        let mut targets = kirby_assist_core::fighters::game_and_watch::ReflectionTargets::default();
-        targets.tracked = Some(ProjectileKey { id: 0x10000002, generation: 1 });
-        let threat = unsafe {
-            reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()),
-                Some(&targets), true)
-        }.unwrap().2;
+        let threat = observe_reflection(&mut own, Some(&original_shot())).unwrap().2;
         assert_eq!(threat.unwrap().id, 0x10000002, "scenario {scenario}");
         assert!(GEOMETRY.with(Cell::get) <= 16);
     }
@@ -1227,13 +1023,11 @@ fn incomplete_reflection_without_verified_contact_is_missing_not_safe() {
         } else if scenario == 4 {
             STALE_ACCESSOR.with(|v| v.set(0x10000002));
         }
-        assert!(unsafe { reflect::observe(&frame::FrameReads, &mut *own, 1, 28,
-            Some(config()), None, true) }.is_none(), "scenario {scenario}");
+        assert!(observe_reflection(&mut own, None).is_none(), "scenario {scenario}");
     }
     let mut own = reset();
     projectile(|p| p.position[0] = 500.);
-    assert!(unsafe { reflect::observe(&frame::FrameReads, &mut *own, 1, 28,
-        Some(config()), None, true) }.unwrap().2.is_none());
+    assert!(observe_reflection(&mut own, None).unwrap().2.is_none());
 }
 
 #[test]
@@ -1246,18 +1040,7 @@ fn hostile_projectile_geometry_can_replace_melee_without_owner_identity() {
             p.position[0] = x;
             p.geometry.power = 10.;
         });
-        let threat = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap()
-        .2;
+        let threat = observe_counter(&mut own).2;
         assert_eq!(threat.unwrap().id, if x == 4. { 0x10000002 } else { 7 });
     }
 }
@@ -1277,18 +1060,7 @@ fn frozen_geometry_remains_observable_and_invalid_clocks_do_not_erase_valid_coun
                 _ => e.frame = f32::NAN,
             }
         });
-        let threat = unsafe {
-            counter::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(counter_config()),
-                true,
-            )
-        }
-        .unwrap()
-        .2;
+        let threat = observe_counter(&mut own).2;
         assert_eq!(
             threat.map(|t| t.id),
             match scenario {
@@ -1311,23 +1083,7 @@ fn stale_competitors_preserve_known_counter_and_reflection() {
         } else {
             STALE_ACCESSOR.with(|v| v.set(8));
         }
-        assert_eq!(
-            unsafe {
-                counter::observe(
-                    &frame::FrameReads,
-                    &mut *own,
-                    1,
-                    kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                    Some(counter_config()),
-                    true,
-                )
-            }
-            .unwrap()
-            .2
-            .unwrap()
-            .id,
-            7
-        );
+        assert_eq!(observe_counter(&mut own).2.unwrap().id, 7);
 
         let mut own = reset();
         projectile(|_| {});
@@ -1337,20 +1093,7 @@ fn stale_competitors_preserve_known_counter_and_reflection() {
         } else {
             STALE_ACCESSOR.with(|v| v.set(0x10000003));
         }
-        assert_eq!(unsafe {
-            reflect::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                28,
-                Some(config()),
-                None,
-                true,
-            )
-        }
-        .unwrap()
-        .2
-        .unwrap().id, 0x10000002);
+        assert_eq!(observe_reflection(&mut own, None).unwrap().2.unwrap().id, 0x10000002);
     }
 }
 
@@ -1377,27 +1120,27 @@ fn attached_pikmin_and_luma_never_trigger_bucket_but_incoming_reflectable_pikmin
     for (kind, status, allowed) in [
         (
             kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN,
-            kirby_assist_core::fighters::native_states::status::LANDING_LIGHT,
+            status::LANDING_LIGHT,
             false,
         ),
         (
             kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN,
-            kirby_assist_core::fighters::native_states::status::LANDING_ATTACK_AIR,
+            status::LANDING_ATTACK_AIR,
             false,
         ),
         (
             kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN,
-            kirby_assist_core::fighters::native_states::status::LANDING_FALL_SPECIAL,
+            status::LANDING_FALL_SPECIAL,
             false,
         ),
         (
             kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_ROSETTA_TICO,
-            kirby_assist_core::fighters::native_states::status::SQUAT_RV,
+            status::SQUAT_RV,
             false,
         ),
         (
             kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN,
-            kirby_assist_core::fighters::native_states::status::SQUAT_RV,
+            status::SQUAT_RV,
             true,
         ),
     ] {
@@ -1406,18 +1149,7 @@ fn attached_pikmin_and_luma_never_trigger_bucket_but_incoming_reflectable_pikmin
             p.kind = kind;
             p.status = status;
         });
-        let (_, _, threat) = unsafe {
-            reflect::observe(
-                &frame::FrameReads,
-                &mut *own,
-                1,
-                28,
-                Some(config()),
-                None,
-                true,
-            )
-        }
-        .unwrap();
+        let (_, _, threat) = observe_reflection(&mut own, None).unwrap();
         assert_eq!(
             threat.is_some(),
             allowed,
@@ -1428,15 +1160,12 @@ fn attached_pikmin_and_luma_never_trigger_bucket_but_incoming_reflectable_pikmin
 
 #[test]
 fn airborne_reflection_skips_unreachable_rear_shot_before_ranking() {
-    use kirby_assist_core::fighters::native_states::{situation, status};
     let mut own = reset();
     own.situation = situation::AIR;
     own.status = status::FALL;
     projectile(|p| { p.position[0] = -15.; p.velocity[0] = 5.; });
     projectile(|p| { p.id = 0x10000003; p.position[0] = 25.; });
-    let (_, _, threat) = unsafe {
-        reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()), None, true)
-    }.unwrap();
+    let (_, _, threat) = observe_reflection(&mut own, None).unwrap();
     assert_eq!(threat.unwrap().id, 0x10000003);
 }
 
@@ -1446,17 +1175,14 @@ fn attempted_projectile_does_not_hide_a_second_shot_or_a_new_generation() {
     let mut own = reset();
     projectile(|p| p.position[0] = 15.);
     projectile(|p| { p.id += 1; p.position[0] = 25.; });
-    let mut observe = |targets| unsafe {
-        reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()), targets, true)
-    }.unwrap();
-    let (cfg, context, first) = observe(None);
+    let (cfg, context, first) = observe_reflection(&mut own, None).unwrap();
     assert_eq!(first.unwrap().id, 0x10000002);
     let mut policy = Reflector::new();
     assert_ne!(policy.sample(true, Some(cfg), context, first).requested, 0);
     policy.mapped(1);
     policy.cancel();
     let targets = policy.targets();
-    assert_eq!(observe(Some(&targets)).2.unwrap().id, 0x10000003);
+    assert_eq!(observe_reflection(&mut own, Some(&targets)).unwrap().2.unwrap().id, 0x10000003);
     OBJECTS.with(|objects| objects.borrow_mut()[0].generation += 1);
-    assert_eq!(observe(Some(&targets)).2.unwrap().id, 0x10000002);
+    assert_eq!(observe_reflection(&mut own, Some(&targets)).unwrap().2.unwrap().id, 0x10000002);
 }

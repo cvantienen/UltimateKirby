@@ -1,7 +1,6 @@
 #[test]
 fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
-    use kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT;
-    use kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT;
+    use kirby_assist_core::fighters::fighter_tuning::{AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT};
     use kirby_assist_core::sequence_config::persist;
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();

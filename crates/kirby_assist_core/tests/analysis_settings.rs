@@ -1,12 +1,10 @@
+use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_tuning::*;
-use kirby_assist_core::policies::autopilot_guard;
+use kirby_assist_core::policies::{autopilot_guard, spot_dodge};
 use kirby_assist_core::policies::autopilot_guard::Hitbox;
-use kirby_assist_core::policies::spot_dodge;
-use kirby_assist_core::policies::spot_dodge::Context;
-use kirby_assist_core::policies::spot_dodge::Target;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::policies::spot_dodge::{Context, Target};
+use kirby_assist_core::sequence_config::{Catalog, persist};
 use kirby_assist_core::shared::survival::tech_prediction;
 use kirby_assist_core::shared::survival::tech_prediction::Body;
 
@@ -255,8 +253,7 @@ fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filte
 #[test]
 fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
-    use kirby_assist_core::settings_menu::MenuRow;
-    use kirby_assist_core::settings_menu::MenuSelection;
+    use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
     let p = MenuPresets::default();
     let mut m = MenuSelection::new(&p);
     m.y_fighter_kind = 15;
@@ -403,5 +400,15 @@ fn specialist_defenses_use_shared_body_settings() {
         let saved = toml_format::persist::update_tuning(&source, kind, tuning).unwrap();
         assert!(!saved.contains(&format!("{prefix}_half_width")));
         assert_eq!(Catalog::parse_toml(&saved).unwrap().tuning[&kind], tuning);
+    }
+}
+
+#[test]
+fn retired_movement_settings_are_rejected() {
+    for entry in ["auto_walk=true", "ledge_stand_distance=10", "auto_walk_ledge_percent=35"] {
+        assert!(LiveConfig::from_toml_table(&entry.parse().unwrap()).is_err());
+    }
+    for key in ["stand_distance", "auto_walk_default", "auto_walk_ledge_percent"] {
+        assert!(Tuning::default().set(key, "1").is_err());
     }
 }

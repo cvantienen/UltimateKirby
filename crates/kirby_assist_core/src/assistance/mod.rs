@@ -15,7 +15,15 @@ pub mod posture;
 pub mod reaction_rules;
 pub mod spot_dodge;
 
+use crate::fighters::fighter_data::{MoveData, Span};
 use crate::shared::observations::gameplay::ControllerOutput;
+
+/// The final catalog frame remains active until the next whole motion frame.
+fn active_span(attack: &MoveData, frame: f32) -> Option<&Span> {
+    attack.active.iter().find(|span| {
+        (f32::from(span.first)..f32::from(span.last) + 1.).contains(&frame)
+    })
+}
 
 /// A lazily initialized policy and its last proposal. An empty report need
 /// not end the policy, for example while waiting for native confirmation.

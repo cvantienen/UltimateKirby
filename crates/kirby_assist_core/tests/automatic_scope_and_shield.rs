@@ -2,12 +2,8 @@
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_ZR};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 
 mod support;
 use support::{
@@ -242,8 +238,7 @@ fn failed_shielded_requests_leave_the_physically_held_shield_intact() {
 }
 #[test]
 fn manual_grab_preempts_up_b_before_native_catch() {
-    use kirby_assist_core::shared::native_input::automatic_escape;
-    use kirby_assist_core::shared::native_input::ControlLayout;
+    use kirby_assist_core::shared::native_input::{ControlLayout, automatic_escape};
     let layout = ControlLayout::Default;
     let human_grab = MAPPER_R;
     assert!(automatic_escape(
@@ -434,8 +429,7 @@ fn suspension_keeps_only_a_bounded_inert_grab_receipt() {
 
 #[test]
 fn ledge_suspension_cancels_native_grab_inputs_but_keeps_receipt_until_catch_or_expiry() {
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
     for caught in [false, true] {
         let mut tool = OutOfShield::new();
         let mut context = Context {

@@ -1,8 +1,7 @@
 use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog as FileCatalog;
-use crate::shared::native_input::MAPPER_A as A;
-use crate::shared::native_input::MAPPER_B as B;
+use crate::shared::native_input::{MAPPER_A as A, MAPPER_B as B};
 use crate::shared::native_input::{MAPPER_X, MAPPER_ZL};
 use crate::shared::native_input::MAPPER_Y as Y;
 fn presets() -> MenuPresets {
@@ -84,10 +83,10 @@ fn added_unsaved_recipes_can_be_switched_from_compact() {
     let count = m.choice_position(&p, PresetSlot::Neutral).1;
     // The untouched blank template is hidden; the explicit new draft is visible.
     assert_eq!(count, base_count);
-    let next = m.cycle_quick_choice(&p, PresetSlot::Neutral, true);
+    let next = m.cycle_visible(&p, PresetSlot::Neutral, true, true);
     assert_ne!(next, added);
     m.choices[PresetSlot::Neutral as usize] = next;
-    assert_eq!(m.cycle_quick_choice(&p, PresetSlot::Neutral, false), added);
+    assert_eq!(m.cycle_visible(&p, PresetSlot::Neutral, false, true), added);
 }
 #[test]
 fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
@@ -192,8 +191,7 @@ fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
 #[test]
 fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
     use crate::policies::ledge_trap::LedgeTrap;
-    use crate::shared::observations::gameplay::GameplayContext;
-    use crate::shared::observations::gameplay::Opponent;
+    use crate::shared::observations::gameplay::{GameplayContext, Opponent};
     for kind in [10, 11] {
         let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
         let profile = profiles.profile(kind).unwrap();

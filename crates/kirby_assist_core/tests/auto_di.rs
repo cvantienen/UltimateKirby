@@ -1,10 +1,6 @@
-use kirby_assist_core::shared::survival::auto_di::choose;
-use kirby_assist_core::shared::survival::auto_di::predicted_launch;
-use kirby_assist_core::shared::survival::auto_di::AutoDi;
-use kirby_assist_core::shared::survival::auto_di::Context;
-use kirby_assist_core::shared::survival::auto_di::Mode;
-use kirby_assist_core::shared::survival::auto_di::Reason;
-use kirby_assist_core::shared::survival::auto_di::Settings;
+use kirby_assist_core::shared::survival::auto_di::{
+    AutoDi, Context, Mode, Reason, Settings, choose, predicted_launch,
+};
 fn context(remaining: u64) -> Context {
     Context {
         object: 1,
@@ -16,8 +12,7 @@ fn context(remaining: u64) -> Context {
 }
 #[test]
 fn disabled_preferences_block_direct_di_and_sdi() {
-    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
-    use kirby_assist_core::shared::survival::combat_assist::SdiState;
+    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
     let settings = Settings { enabled: false, ..Settings::default() };
     let c = context(3);
     assert!(choose(settings, c).is_none());
@@ -339,8 +334,7 @@ fn survival_and_legacy_adaptive_never_choose_a_modeled_lsi_speed_boost() {
 
 #[test]
 fn sdi_never_falls_back_to_outward_input_in_final_di_frames() {
-    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
-    use kirby_assist_core::shared::survival::combat_assist::SdiState;
+    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
     let mut sdi = SdiState::default();
     let mut di = AutoDi::default();
     for remaining in [3, 2, 1] {
@@ -371,8 +365,7 @@ fn sdi_never_falls_back_to_outward_input_in_final_di_frames() {
 
 #[test]
 fn a_partially_held_manual_stick_also_overrides_di_and_sdi() {
-    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
-    use kirby_assist_core::shared::survival::combat_assist::SdiState;
+    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
     let mut di = AutoDi::default();
     assert_eq!(di.sample(Settings::default(), context(3), [-0.3, 0.]), None);
     assert!(di.manual_override());

@@ -29,7 +29,7 @@ fn facing_block_editor_preserves_marker_names_and_roundtrip() {
     assert_eq!(action_name(&r, 3), "If back to ledge");
     assert_eq!(action_name(&r, 5), "End facing block");
     assert_eq!(r.compile().unwrap(), sequence);
-    assert!(recipe_panel(&r, &fields(&r), None, false, None)
+    assert!(recipe_panel(&r, &fields(&r), None, false)
         .header
         .join(" ")
         .contains("Conditional timing"));

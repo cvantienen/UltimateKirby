@@ -1,17 +1,14 @@
 mod support;
 
-use kirby_assist_core::shared::observations::battle_objects::append_fighter;
-use kirby_assist_core::shared::observations::battle_objects::insert_nearest;
-use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::battle_objects::{FightersInGame, append_fighter, insert_nearest};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::MAPPER_B;
 use kirby_assist_core::fighters::native_states;
 use kirby_assist_core::shared::observations::observation::RosterSnapshot;
-use kirby_assist_core::policies::reaction_rules::automatic_target_available;
-use kirby_assist_core::policies::reaction_rules::automatic_up_b_status;
-use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope;
+use kirby_assist_core::policies::reaction_rules::{
+    AutomaticObservationScope, automatic_target_available, automatic_up_b_status,
+};
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn ctx(status: i32, frame: f32) -> GameplayContext {
@@ -419,9 +416,7 @@ fn private_damage_and_swap_states_are_scoped_to_their_actual_native_fighter() {
 
 #[test]
 fn both_climbers_status_changes_survive_a_full_sixteen_actor_observation() {
-    use kirby_assist_core::shared::observations::observation::Fact;
-    use kirby_assist_core::shared::observations::observation::Field;
-    use kirby_assist_core::shared::observations::observation::ObservationSnapshotSized;
+    use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshotSized};
     let facts = ObservationSnapshotSized::<16>::default();
     for id in 0..16 {
         facts.read(id, Field::Status, || Fact::Int(0x1c));
@@ -520,9 +515,8 @@ fn final_phases_and_inactive_forms_cannot_masquerade_as_ordinary_grab_targets() 
 
 #[test]
 fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
-    use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+    use kirby_assist_core::shared::observations::gameplay::{MotionTiming, ObservedOpponent as Target};
     use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
     let sequence = Catalog::parse(
         "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
     )

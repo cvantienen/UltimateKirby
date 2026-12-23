@@ -22,7 +22,22 @@ pub mod battle_objects {
     /// Each slot can hold an optional fighter ID; empty slots are None.
     pub type FightersInGame = [Option<u32>; FIGHTER_CAPACITY];
 
-    /// Recieves a mutable reference to a fighter roster and a fighter ID to append.
+    /// One manager walk. Entry ordinals are not fighter slots: partners share an entry.
+    #[derive(Clone, Copy, Default)]
+    pub struct ManagerRoster {
+        pub ids: FightersInGame,
+        pub missing: u64,
+        pub entries: [RosterEntry; 8],
+    }
+
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
+    pub struct RosterEntry {
+        pub entry: i32,
+        pub body: u64,
+        /// Replay diagnostic code; zero denotes an unused ordinal.
+        pub reason: u8,
+    }
+
     pub fn append_fighter(roster: &mut FightersInGame, id: u32) {
         // Ignore invalid IDs or duplicates.
         if id >> BITSHIFT_CATEGORY != OBJECT_CATEGORY_FIGHTER || roster.contains(&Some(id)) {
@@ -171,30 +186,6 @@ pub mod observation {
         current_tick: i64,
     ) -> bool {
         captured_sequence == current_sequence && input_update_current(Some(captured_tick), current_tick)
-    }
-
-    /// A command callback may upgrade a mapper-only sample once, including when
-    /// no policy needs a roster. Discovery capability is distinct from roster data.
-    #[derive(Clone, Copy, Default)]
-    pub struct ObservationSetup {
-        discovered: Option<i64>,
-    }
-    impl ObservationSetup {
-        pub const fn new() -> Self {
-            Self { discovered: None }
-        }
-        pub fn needed(&self, tick: i64, evaluated: bool, discover: bool) -> bool {
-            !evaluated || (discover && self.discovered != Some(tick))
-        }
-        pub fn complete(&mut self, tick: i64, discover: bool) {
-            if discover {
-                self.discovered = Some(tick);
-            }
-        }
-        /// Clears the remembered fighter observation.
-        pub fn clear(&mut self) {
-            self.discovered = None;
-        }
     }
 
     /// Exact floor-query reuse within ONE synchronous observation. Store copied

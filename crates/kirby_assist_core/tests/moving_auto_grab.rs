@@ -1,16 +1,10 @@
 mod support;
 
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::ManualTakeover;
-use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::manual_controls::{ManualOverlay, ManualTakeover, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::automatic_grab_ready;
-use kirby_assist_core::policies::out_of_shield::Context;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
@@ -254,8 +248,7 @@ fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs()
 }
 #[test]
 fn only_native_shield_states_use_standing_catch_readiness() {
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::fighters::native_states::transition_terms;
+    use kirby_assist_core::fighters::native_states::{status, transition_terms};
     assert!(!automatic_grab_ready(status::GUARD, |_| false));
     let mut guard_terms = Vec::new();
     assert!(automatic_grab_ready(status::GUARD, |term| {

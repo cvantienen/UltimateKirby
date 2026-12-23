@@ -25,7 +25,7 @@ mod recorder {
     pub fn enabled() -> bool { true }
     pub fn phase(_: bool) {}
     pub fn ended(_: Option<super::recording::MatchResult>) {}
-    pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample], _: u64, _: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
+    pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample], _: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
         LAST_COUNTER.set((tick, observed));
         if FULL.get() { CaptureAction::Backpressure } else { CaptureAction::Enrich }
     }
@@ -33,7 +33,10 @@ mod recorder {
         super::CROSSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 }
-mod native { pub fn stage_id() -> i32 { 1 } }
+mod native {
+    pub fn stage_id() -> i32 { 1 }
+    pub fn is_training_mode() -> bool { false }
+}
 mod reader {
     thread_local! { pub static CHANGING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     pub struct SampleLease;
@@ -42,7 +45,7 @@ mod reader {
     pub struct Reader { pub tick: Option<u32> }
     impl Reader {
         pub fn clear() {}
-        pub fn read(&mut self, _: Option<i32>) -> Option<(MatchSample, u64)> {
+        pub fn read(&mut self, _: Option<i32>) -> Option<MatchSample> {
             let mut fighter = FighterSample::identity_only(1, 0, 0);
             fighter.situation = 0;
             fighter.motion = 1;
@@ -52,8 +55,8 @@ mod reader {
             fighters[0] = Some(fighter);
             let mut roster_ids = [None; CAPACITY];
             roster_ids[0] = Some(1);
-            Some((MatchSample { fighters, roster_ids, generation: 0, update: 0, local: u32::MAX,
-                captured: std::time::Instant::now(), context: Default::default(), stage_id: Some(1) }, 0))
+            Some(MatchSample { fighters, roster_ids, generation: 0, update: 0, local: u32::MAX,
+                captured: std::time::Instant::now(), context: Default::default(), stage_id: Some(1) })
         }
     }
     pub fn timing_matches(_: &FighterSample) -> bool { true }
@@ -77,12 +80,13 @@ mod live {
             pub static ACTIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(Some(true)) };
             pub static RESULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
-        pub fn recording_result() -> Option<bool> { Some(RESULT.get()) }
+        pub enum BattlePhase { Idle, Playing, Results }
+        pub fn battle_phase() -> Option<BattlePhase> {
+            if RESULT.get() { return Some(BattlePhase::Results); }
+            ACTIVE.get().map(|active| if active { BattlePhase::Playing } else { BattlePhase::Idle })
+        }
         pub fn recording_match_result() -> Option<crate::recording::MatchResult> { None }
         pub fn recording_active() -> Option<bool> { ACTIVE.get() }
-        pub fn roster_with_missing_entries() -> Option<([Option<u32>; 16], u64)> {
-            let mut ids = [None; 16]; ids[0] = Some(1); Some((ids, 0))
-        }
     }
 }
 static FINISHED: AtomicUsize = AtomicUsize::new(0);

@@ -251,15 +251,16 @@ pub(super) fn flush_delivery() -> Option<DeliverySlot> {
                 }
             }
         }
-        let DeliveryOutcome::Mapped(mapped) = receipt.outcome else {
-            return;
-        };
         if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
             || state.delivery.evaluated_snapshot != receipt.snapshot
         {
             state.delivery.trace.skip(Rejection::SessionChanged);
             return;
         }
+        let DeliveryOutcome::Mapped(mapped) = receipt.outcome else {
+            state.interrupt_report();
+            return;
+        };
         let expectation = record_mapped_delivery(state, &mapped, receipt.feedback);
         if let Some(mut record) = receipt.decision.filter(|r| {
             r.phase == ActionPhase::Submitted
@@ -276,7 +277,7 @@ pub(super) fn flush_delivery() -> Option<DeliverySlot> {
     })
 }
 
-/// Queue a never-submitted reaction report using the already reserved slot.
+/// Queue a never-submitted report using the already reserved slot.
 /// The next mapper poll drains it before evaluating any more proposals.
 pub(super) fn abandon_mapper_overlay(
     index: i32,
@@ -294,7 +295,7 @@ fn queue_delivery(
     outcome: DeliveryOutcome,
     mut slot: DeliverySlot,
 ) {
-    if matches!(&outcome, DeliveryOutcome::Mapped(_)) || preparation.feedback.reaction_generation.is_some() {
+    if matches!(&outcome, DeliveryOutcome::Mapped(_)) || preparation.feedback.owner.is_some() {
         *slot = Some(DeliveryReceipt {
             index,
             ticket,

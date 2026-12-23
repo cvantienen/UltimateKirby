@@ -3,8 +3,7 @@ mod support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::Catalog;

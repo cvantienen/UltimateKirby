@@ -2,13 +2,9 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_automatic_actions, mapped_short_hop, mapped_literal_buttons};
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_X;
-use kirby_assist_core::shared::native_input::MAPPED_ATTACK;
-use kirby_assist_core::shared::native_input::MAPPED_JUMP;
-use kirby_assist_core::shared::native_input::MAPPED_ATTACK_RAW;
-use kirby_assist_core::shared::native_input::MAPPED_CATCH;
-use kirby_assist_core::shared::native_input::MAPPED_JUMP_MINI;
+use kirby_assist_core::shared::native_input::{
+    MAPPED_ATTACK, MAPPED_ATTACK_RAW, MAPPED_CATCH, MAPPED_JUMP, MAPPED_JUMP_MINI, MAPPER_R, MAPPER_X,
+};
 
 #[test]
 fn configured_short_hop_marks_only_an_existing_jump() {
@@ -33,8 +29,7 @@ fn explicit_sequence_jump_survives_a_one_frame_native_pulse() {
 fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     use kirby_assist_core::policies::ledge_trap::InputTimeline;
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::fighters::native_states::{situation, status};
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     for (actions, short) in [
@@ -62,8 +57,7 @@ fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
 
 #[test]
 fn full_hop_does_not_inherit_native_mini_from_paired_buttons_or_history() {
-    use kirby_assist_core::shared::native_input::MAPPER_Y;
-    use kirby_assist_core::shared::native_input::MAPPER_ZL;
+    use kirby_assist_core::shared::native_input::{MAPPER_Y, MAPPER_ZL};
     // Y is a grab alias, so it must clear stale jump flags.
     assert_eq!(mapped_automatic_actions(MAPPED_JUMP | MAPPED_JUMP_MINI, MAPPER_Y), 0);
     for requested in [MAPPER_X, MAPPER_ZL, MAPPER_X | MAPPER_ZL] {
@@ -76,9 +70,7 @@ fn full_hop_does_not_inherit_native_mini_from_paired_buttons_or_history() {
 
 #[test]
 fn partial_owner_release_cannot_be_repressed_by_a_competing_request() {
-    use kirby_assist_core::shared::native_input::selected_requests;
-    use kirby_assist_core::shared::native_input::MAPPER_B;
-    use kirby_assist_core::shared::native_input::MAPPER_ZR;
+    use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_ZR, selected_requests};
     assert_eq!(selected_requests(MAPPER_X, 0, MAPPER_X | MAPPER_B), MAPPER_B);
     assert_eq!(selected_requests(MAPPER_X, MAPPER_X, MAPPER_B), MAPPER_X | MAPPER_B);
     assert_eq!(selected_requests(MAPPER_ZR, 0, MAPPER_ZR), 0);
@@ -86,11 +78,8 @@ fn partial_owner_release_cannot_be_repressed_by_a_competing_request() {
 
 #[test]
 fn consumed_vertical_stick_directions_stay_out_of_raw_mapper_history() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
-    use kirby_assist_core::shared::native_input::ButtonTrace;
-    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_DOWN;
-    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_UP;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
+    use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_LEFT_STICK_DOWN, MAPPER_LEFT_STICK_UP};
     for (y, direction) in [(1., MAPPER_LEFT_STICK_UP), (-1., MAPPER_LEFT_STICK_DOWN)] {
         let human = ButtonTrace { held: direction, previous: direction, ..Default::default() };
         let frame = ManualOverlay::default().apply_controls(

@@ -1,25 +1,13 @@
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::fighters::fighter_tuning::Tuning;
-use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_DOWN;
-use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_FORWARD;
-use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_UP;
-use kirby_assist_core::fighters::native_states::situation;
-use kirby_assist_core::fighters::native_states::status;
+use kirby_assist_core::fighters::fighter_tuning::{TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP, Tuning};
+use kirby_assist_core::fighters::native_states::{situation, status};
 use kirby_assist_core::manual_controls::ManualContext;
-use kirby_assist_core::policies::posture::Posture;
-use kirby_assist_core::policies::posture::TiltSettings;
-use kirby_assist_core::policies::posture::TiltTurn;
-use kirby_assist_core::policies::posture::TiltSideAliases;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
-use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
+use kirby_assist_core::policies::posture::{Posture, TiltSettings, TiltSideAliases, TiltTurn};
+use kirby_assist_core::sequence_config::{Catalog, persist};
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::shared::native_input::{
+    ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_RIGHT_STICK_LEFT, MAPPER_RIGHT_STICK_RIGHT,
+};
 
 fn context() -> ManualContext {
     ManualContext {
@@ -103,10 +91,8 @@ fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
 
 #[test]
 fn stick_plus_a_keeps_native_tilts_and_smash_flicks() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
-    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
-    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
+    use kirby_assist_core::shared::native_input::{MAPPER_LEFT_STICK_DIRECTIONS, MAPPER_RIGHT_STICK_DOWN};
     let settings = TiltSettings {
         down: true,
         up: true,

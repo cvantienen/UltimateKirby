@@ -2,8 +2,7 @@ use super::*;
 use crate::fighters::native_states::{ESCAPE_F, ESCAPE_B};
 
 use crate::fighters::fighter_profiles::presets::PresetSlot;
-use crate::sequence_config::persist;
-use crate::sequence_config::Catalog;
+use crate::sequence_config::{Catalog, persist};
 use crate::shared::native_input::*;
 #[test]
 fn excessive_reaction_arguments_are_rejected() {
@@ -200,8 +199,7 @@ fn reaction_shield_retention_requires_a_grounded_observation() {
 
 #[test]
 fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     for (actions, ground_only, reaction_remaining, accepted) in [
         ("neutral_air:3", false, Some(9.), true),
         ("neutral_air:3", false, Some(10.), false),

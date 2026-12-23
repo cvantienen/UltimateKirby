@@ -470,9 +470,6 @@ impl SpotDodge {
     pub fn awaiting_up_b(&self) -> bool {
         self.response.awaiting_up_b()
     }
-    pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
-        self.response.attempted_up_special(tick, target);
-    }
     pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
         self.response.mapped_up_special(tick, target);
     }
@@ -664,7 +661,8 @@ impl SpotDodge {
             self.cancel_pending();
             return self.output;
         }
-        if enabled && context.stopped && valid_ground_context(context) {
+        let valid = enabled && valid_ground_context(context);
+        if valid && context.stopped {
             // Pause both clocks. A delivered dodge must stay released after stop.
             self.previous = None;
             self.output = if self.target.is_some() { dodge_output(true) } else { ControllerOutput::NONE };
@@ -698,7 +696,7 @@ impl SpotDodge {
             self.cancel_pending();
             return self.output;
         }
-        if !enabled || !valid_ground_context(context) {
+        if !valid || !context.can_spot_dodge && !self.dodge_delivered {
             // No observed dodge means this grab has not been handled. A
             // temporary uninterruptible state must not suppress a later legal
             // request for the same still-threatening grab.
@@ -718,12 +716,6 @@ impl SpotDodge {
                 elapsed = motion_elapsed(Some((previous.status, previous.motion, previous.frame, previous.rate)),
                     (target.status, target.motion, target.frame, target.rate), 0.);
             }
-        }
-        if !context.can_spot_dodge && !self.dodge_delivered {
-            // Readiness applies to retries too. Keep this grab eligible when
-            // native recovery temporarily prevents the unaccepted request.
-            self.cancel_pending();
-            return self.output;
         }
         // A forecast can change before delivery. Use this poll's earliest
         // valid contact immediately. A mapped dodge keeps its original target.

@@ -1,4 +1,4 @@
-"""Read-only v9 capture analysis, including native-state evidence and scenario coverage.
+"""Read-only v9, packed v10 and streamed match analysis, including native-state evidence and scenario coverage.
 
 summary.native_state_validation inventories recorded capabilities and checks consistency.
 Observed transitions require controlled live corroboration; they are not ABI certification.
@@ -10,6 +10,9 @@ import base64
 import bisect
 import csv
 import hashlib
+import io
+import secrets
+import shutil
 import json
 import math
 import os
@@ -22,6 +25,10 @@ import threading
 from types import SimpleNamespace
 
 MAX_BYTES = 24 * 1024 * 1024
+SET_MAGIC = b'KBRYSET\0'
+MAX_MATCH_BYTES = 4 * 1024 ** 3
+MAX_ARCHIVE_PARTS = 4096
+MAX_CATALOG_BYTES = 8 * 1024 * 1024
 MAX_REPORT_BYTES = 8192
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
@@ -1271,6 +1278,34 @@ def decode(data, vocabulary=None):
             'records': records, 'events': events}
 
 
+def read_match(stream, vocabulary=None):
+    """Read after SET_MAGIC. Exhaust the iterator to validate the final boundary."""
+    index = 0
+    generation = finish = last = None
+    while header := stream.read(8):
+        if len(header) != 8:
+            raise ValueError('Incomplete battle chunk header')
+        number, size = struct.unpack('<II', header)
+        if number != index or not 256 <= size <= MAX_BYTES:
+            raise ValueError('Invalid battle chunk index or length (24 MiB maximum)')
+        if index and finish != 'Continued':
+            raise ValueError('Extra battle chunk after final recording')
+        raw = stream.read(size)
+        if len(raw) != size:
+            raise ValueError('Incomplete battle chunk payload')
+        parsed = decode(raw, vocabulary)
+        summary = parsed['summary']
+        if not parsed['records'] or (index and (summary['generation'] != generation
+                                                or int(summary['first_update']) <= last)):
+            raise ValueError('Empty, unrelated or overlapping battle chunk')
+        generation, finish, last = summary['generation'], summary['finish'], int(summary['last_update'])
+        index += 1
+        yield index, raw, parsed
+        del raw, parsed, summary
+    if not index or finish in ('Continued', 'Unfinished'):
+        raise ValueError('Missing final battle chunk')
+
+
 def vocabulary(root):
     result = {}
     data = Path(root) / 'data'
@@ -1292,7 +1327,10 @@ def atomic_write(path, data):
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix='.battle-')
     try:
         with os.fdopen(descriptor, 'wb') as stream:
-            stream.write(data)
+            if isinstance(data, (bytes, bytearray)):
+                stream.write(data)
+            else:
+                shutil.copyfileobj(data, stream, length=1024 * 1024)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -1312,13 +1350,14 @@ class BattleLogs:
         self.directory = app.history.directory / 'battle-logs'
         self.lock = threading.RLock()
         self.cached = None
+        self.upload = None
         self.entries = {}
         self.words = vocabulary(__import__('workbench').PROJECT_ROOT)
 
     def path(self, identity):
-        if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{64}', identity):
+        if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{64}(?::[0-9]{4}:[0-9a-f]{64})?', identity):
             raise ValueError('Invalid battle log ID')
-        path = self.directory / (identity + '.bin')
+        path = self.directory / (identity[:64] + '.bin')
         if path.is_symlink():
             raise ValueError('Symlink battle logs are unsupported')
         return path
@@ -1329,17 +1368,44 @@ class BattleLogs:
             return {}
         try:
             with sidecar.open('rb') as stream:
-                entry = json.loads(stream.read(MAX_REPORT_BYTES + 65536))
+                size = os.fstat(stream.fileno()).st_size
+                if size > MAX_CATALOG_BYTES:
+                    return {}
+                entry = json.loads(stream.read(size))
             if (isinstance(entry, dict) and entry.get('id') == path.stem
                     and isinstance(entry.get('sources'), list)
                     and all(isinstance(source, dict) and isinstance(source.get('name'), str)
                             for source in entry['sources'])
-                    and isinstance(entry.get('fighters'), list)
                     and isinstance(entry.get('quality', {}), dict)):
-                return entry
+                if 'chunks' in entry:
+                    chunks = entry['chunks']
+                    if (not 1 <= len(entry['sources']) <= 16 or not isinstance(chunks, list)
+                            or not 1 <= len(chunks) <= MAX_ARCHIVE_PARTS):
+                        return {}
+                    end = 8
+                    for chunk in chunks:
+                        if (not isinstance(chunk, dict) or type(chunk.get('offset')) is not int
+                                or chunk['offset'] != end + 8 or type(chunk.get('bytes')) is not int
+                                or not 256 <= chunk['bytes'] <= MAX_BYTES
+                                or not isinstance(chunk.get('sha256'), str)
+                                or not re.fullmatch('[0-9a-f]{64}', chunk['sha256'])
+                                or not isinstance(chunk.get('fighters'), list)):
+                            return {}
+                        end = chunk['offset'] + chunk['bytes']
+                    if end == path.stat().st_size and end <= MAX_MATCH_BYTES:
+                        return entry
+                elif isinstance(entry.get('fighters'), list):
+                    return entry
         except (OSError, ValueError):
             pass
         return {}
+
+    @staticmethod
+    def _part(entry, number):
+        chunk = entry['chunks'][number - 1]
+        sources = [dict(source, part=number, parts=len(entry['chunks'])) for source in entry['sources']]
+        identity = f"{entry['id']}:{number:04d}:{chunk['sha256']}"
+        return {**chunk, 'id': identity, 'sources': sources, 'has_report': True}
 
     def library(self):
         with self.lock:
@@ -1360,12 +1426,18 @@ class BattleLogs:
                         # until the user opens one and we can index its fighters.
                         with path.open('rb') as stream:
                             header = stream.read(128)
+                        if header[:8] == SET_MAGIC:
+                            continue  # A match without a valid index is not a standalone recording.
                         if len(header) == 128 and header[:8] == b'KBRYREC\0':
                             entry = dict(generation=str(struct.unpack_from('<Q', header, 32)[0]),
                                          duration_us=struct.unpack_from('<Q', header, 96)[0],
                                          finish=REASONS.get(header[14]))
                     self.entries[path.stem] = entry
                 entry = self.entries[path.stem].copy()
+                if 'chunks' in entry:
+                    for number in range(1, len(entry['chunks']) + 1):
+                        files.append(dict(self._part(entry, number), saved_at=info.st_mtime))
+                    continue
                 entry['has_report'] = bool(entry.pop('quality', None))
                 files.append({**entry, 'id': path.stem, 'bytes': info.st_size, 'saved_at': info.st_mtime})
             files.sort(key=lambda entry: (entry['saved_at'], entry['id']), reverse=True)
@@ -1393,6 +1465,8 @@ class BattleLogs:
         self.entries[path.stem] = entry
 
     def archive(self, data, name=None, target=None, report=None):
+        if data.startswith(SET_MAGIC):
+            return self._archive_match(io.BytesIO(data), name, target, report)
         parsed = decode(data, self.words)
         identity = parsed['summary']['recording_sha256']
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -1403,13 +1477,81 @@ class BattleLogs:
         self.cached = (identity, parsed, path.stat().st_mtime_ns)
         return {'id': identity, 'summary': parsed['summary']}
 
+    def _archive_match(self, stream, name, target=None, report=None):
+        stream.seek(0)
+        if stream.read(8) != SET_MAGIC:
+            raise ValueError('Expected a KBRYSET streamed match')
+        digest = hashlib.sha256(SET_MAGIC)
+        chunks = []
+        for number, raw, parsed in read_match(stream, self.words):
+            if number > MAX_ARCHIVE_PARTS or stream.tell() > MAX_MATCH_BYTES:
+                raise ValueError('Streamed match exceeds archive limits')
+            digest.update(struct.pack('<II', number - 1, len(raw)))
+            digest.update(raw)
+            summary = parsed['summary']
+            chunks.append(dict(offset=stream.tell() - len(raw), bytes=len(raw),
+                               sha256=summary['recording_sha256'], **catalog_entry(summary)))
+            if number == 1:
+                first = summary
+            del raw, parsed, summary
+        path = self.path(digest.hexdigest())
+        source = {'name': name or 'match.bin', 'target': target}
+        previous = self.metadata(path).get('sources', [])
+        sources = [source] + [item for item in previous if item != source][:15]
+        entry = dict(id=path.stem, sources=sources, chunks=chunks)
+        catalog = json.dumps(entry).encode()
+        if len(catalog) > MAX_CATALOG_BYTES:
+            raise ValueError('Streamed match catalog exceeds archive limits')
+        self.directory.mkdir(parents=True, exist_ok=True)
+        stream.seek(0)
+        atomic_write(path, stream)
+        atomic_write(path.with_suffix('.catalog.json'), catalog)
+        self.entries[path.stem] = entry
+        self.cached = None
+        part = self._part(entry, 1)
+        first['sources'] = part['sources']
+        if report is not None:
+            first['warnings'].append('Companion reports are ignored; timing and quality come from the recording.')
+        return {'id': part['id'], 'summary': first, 'parts': len(chunks)}
+
     @staticmethod
     def _read(path):
         with path.open('rb') as stream:
             return stream.read(MAX_BYTES + 1)
 
+    def _resolve(self, path, identity):
+        if identity == path.stem:
+            return None
+        entry = self.entries.get(path.stem)
+        if entry is None:
+            entry = self.metadata(path)
+            if 'chunks' in entry:
+                self.entries[path.stem] = entry
+        number = int(identity.split(':')[1])
+        if not 1 <= number <= len(entry.get('chunks', [])):
+            raise ValueError('Invalid battle match index')
+        part = self._part(entry, number)
+        if part['id'] != identity:
+            raise ValueError('Battle chunk does not match its archive ID')
+        return part
+
     def read_raw(self, identity):
-        data = self._read(self.path(identity))
+        path = self.path(identity)
+        with self.lock:
+            part = self._resolve(path, identity)
+        if part:
+            with path.open('rb') as stream:
+                if stream.read(8) != SET_MAGIC:
+                    raise ValueError('Invalid battle match header')
+                stream.seek(part['offset'] - 8)
+                if stream.read(8) != struct.pack('<II', int(identity.split(':')[1]) - 1, part['bytes']):
+                    raise ValueError('Invalid battle chunk boundary')
+                data = stream.read(part['bytes'])
+                if len(data) != part['bytes']:
+                    raise ValueError('Incomplete battle chunk payload')
+            identity = part['sha256']
+        else:
+            data = self._read(path)
         if hashlib.sha256(data).hexdigest() != identity:
             raise ValueError('Battle log does not match its archive ID')
         return data
@@ -1425,7 +1567,11 @@ class BattleLogs:
             path = self.path(identity)
             if not self.cached or self.cached[0] != identity or self.cached[2] != path.stat().st_mtime_ns:
                 parsed = decode(self.read_raw(identity), self.words)
-                self._index(path, parsed)
+                chunk = self._resolve(path, identity)
+                if chunk:
+                    parsed['summary']['sources'] = chunk['sources']
+                else:
+                    self._index(path, parsed)
                 self.cached = (identity, parsed, path.stat().st_mtime_ns)
             parsed = self.cached[1]
         result = {'id': identity}
@@ -1447,11 +1593,39 @@ class BattleLogs:
             result['summary'] = parsed['summary']
         return result
 
+    def _upload_block(self, data, name, raw):
+        offset = data.get('offset')
+        if type(offset) is not int or type(data.get('final')) is not bool:
+            raise ValueError('Invalid match upload block')
+        if offset == 0:
+            if not raw.startswith(SET_MAGIC):
+                raise ValueError('Expected a KBRYSET streamed match')
+            if self.upload:
+                self.upload[1].close()
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self.upload = secrets.token_hex(16), tempfile.TemporaryFile(dir=self.directory), name
+        elif not self.upload or data.get('upload') != self.upload[0]:
+            raise ValueError('Match upload expired or replaced; import again')
+        token, stream, original = self.upload
+        keep = False
+        try:
+            if not raw or offset != stream.tell() or offset + len(raw) > MAX_MATCH_BYTES:
+                raise ValueError('Invalid match upload offset or size')
+            stream.write(raw)
+            if not data['final']:
+                keep = True
+                return {'upload': token}
+            return self._archive_match(stream, original)
+        finally:
+            if not keep:
+                stream.close()
+                self.upload = None
+
     def perform(self, data):
         if not isinstance(data, dict):
             raise ValueError('Invalid battle log request')
         operation = data.get('operation')
-        if operation == 'import':
+        if operation in ('import', 'import-block'):
             name = data.get('name')
             content = data.get('content')
             report = data.get('report')
@@ -1463,6 +1637,8 @@ class BattleLogs:
                 raise ValueError('Invalid base64 battle log') from error
             with self.lock:
                 local_name = name if isinstance(name, str) and re.fullmatch(r'[^/\\\x00-\x1f]{1,240}\.bin', name, re.I) else None
+                if operation == 'import-block':
+                    return self._upload_block(data, local_name, raw)
                 return self.archive(raw, local_name, report=report)
         if operation not in ('list', 'download'):
             raise ValueError('Unknown battle log operation')
@@ -1485,9 +1661,9 @@ class BattleLogs:
                     yield ftp
             except ftplib.Error as error:
                 raise RuntimeError('Battle log FTP failed: ' + str(error)) from error
-        with connection() as ftp:
-            ftp.cwd(REMOTE_DIRECTORY)
-            if operation == 'list':
+        if operation == 'list':
+            with connection() as ftp:
+                ftp.cwd(REMOTE_DIRECTORY)
                 names = set()
                 lines = 0
                 def receive(line):
@@ -1501,12 +1677,23 @@ class BattleLogs:
                 ftp.retrlines('NLST', receive)
                 return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(names, reverse=True),
                         'reports': []}
-            raw = bytearray()
-            def receive(block):
-                if len(raw) + len(block) > MAX_BYTES:
-                    raise ValueError('Remote battle log exceeds 24 MiB')
-                raw.extend(block)
-            ftp.retrbinary('RETR ' + name, receive)
-        with self.lock:
-            result = self.archive(bytes(raw), name, target)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=self.directory) as stream:
+            with connection() as ftp:
+                ftp.cwd(REMOTE_DIRECTORY)
+                prefix = bytearray()
+                def receive(block):
+                    if len(prefix) < 8:
+                        prefix.extend(block[:8 - len(prefix)])
+                    limit = MAX_MATCH_BYTES if prefix == SET_MAGIC else MAX_BYTES
+                    if stream.tell() + len(block) > limit:
+                        raise ValueError('Remote battle log exceeds size limit (24 MiB per part, 4 GiB per match)')
+                    stream.write(block)
+                ftp.retrbinary('RETR ' + name, receive)
+            with self.lock:
+                if prefix == SET_MAGIC:
+                    result = self._archive_match(stream, name, target)
+                else:
+                    stream.seek(0)
+                    result = self.archive(stream.read(MAX_BYTES + 1), name, target)
         return {**result, 'name': name, 'target': target}

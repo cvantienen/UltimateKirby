@@ -1,9 +1,6 @@
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::manual_controls::ManualContext;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_X;
+use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_X};
 use kirby_assist_core::policies::posture::Posture;
 fn context(frame: f32) -> ManualContext {
     ManualContext {
@@ -60,11 +57,8 @@ fn configured_down_cstick_turn_keeps_down_dominant_without_inventing_attack() {
 
 #[test]
 fn crouch_yields_to_grab_edges_and_restores_neutral_without_a_down_tail() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
-    use kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS;
-    use kirby_assist_core::shared::native_input::ButtonTrace;
-    use kirby_assist_core::shared::native_input::MAPPER_R;
+    use kirby_assist_core::manual_controls::{LEFT_STICK_DIRECTIONS, ManualOverlay, TurboOutput};
+    use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_R};
     let mut posture = Posture::default();
     let mut overlay = ManualOverlay::default();
     let sequence = [
@@ -178,10 +172,8 @@ fn omitted_facing_scans_cannot_change_unusable_posture_states() {
 
 #[test]
 fn bare_down_flick_survives_tilt_turn_and_its_release() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
-    use kirby_assist_core::shared::native_input::ButtonTrace;
-    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_DOWN;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
+    use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_LEFT_STICK_DOWN};
     let mut posture = Posture::default();
     let mut overlay = ManualOverlay::default();
     let mut previous = 0;
@@ -345,8 +337,7 @@ fn idle_crouch_never_eats_buttons_movement_air_or_stop_and_roll_wins() {
 }
 #[test]
 fn native_a_down_tilt_preserves_mashed_attack_edges_and_stick() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
     use kirby_assist_core::shared::native_input::ButtonTrace;
     let mut p = Posture::default();
     let mut overlay = ManualOverlay::default();
@@ -423,8 +414,7 @@ fn idle_crouch_starts_early_in_range_and_stops_for_missing_or_distant_enemies() 
 
 #[test]
 fn raw_down_cstick_first_poll_from_standing_and_crouch_needs_no_digital_alias() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
     use kirby_assist_core::shared::native_input::ButtonTrace;
     for status in [
         kirby_assist_core::fighters::native_states::status::WAIT,

@@ -325,9 +325,7 @@ fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
         frames,
         relative,
     };
-    use crate::shared::native_input::MAPPER_A as A;
-    use crate::shared::native_input::MAPPER_B as B;
-    use crate::shared::native_input::MAPPER_X as X;
+    use crate::shared::native_input::{MAPPER_A as A, MAPPER_B as B, MAPPER_X as X};
     let mut groups: Vec<Vec<Action>> = vec![
         vec![
             input(A | X, [0.3, -0.5], 4, false),

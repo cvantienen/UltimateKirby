@@ -169,7 +169,7 @@ pub struct FighterSample {
     pub stocks: Option<u64>,
 }
 
-pub(super) fn is_lifecycle_status(value: i32) -> bool {
+pub(crate) fn is_lifecycle_status(value: i32) -> bool {
     use kirby_assist_core::fighters::native_states::status;
     matches!(value, status::DEAD | status::REBIRTH | status::STANDBY)
         || (status::ENTRY..=status::LOSE).contains(&value)
@@ -243,7 +243,10 @@ impl FighterSample {
 #[derive(Clone, Copy, Default)]
 pub struct MatchContext {
     pub unresolved_entries: u64,
+    pub entries: [kirby_assist_core::shared::observations::battle_objects::RosterEntry; 8],
     pub training: bool,
+    #[cfg(not(test))]
+    pub mode: Option<super::scene::ModeObservation>,
     pub slow_rate: f32,
     #[cfg(not(test))]
     pub remaining_frames: u32,

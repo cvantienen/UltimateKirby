@@ -42,6 +42,15 @@ fn coherent_and_crossed_counter_captures_finalize_only_matching_details() {
     crate::frame_clock::TICK.set(Some(6));
     unsafe { pulse(true, &mut Reader { tick: Some(6) }); }
     assert_eq!(crate::FINISHED.load(std::sync::atomic::Ordering::Relaxed), before + 2);
+    // A transient unknown phase closes the packet fence. A settled callback on
+    // the same tick must be allowed to establish a new valid fence.
+    assert!(packet_fence().is_some());
+    crate::live::observations::ACTIVE.set(None);
+    unsafe { pulse(false, &mut Reader { tick: Some(6) }); }
+    assert_eq!(packet_fence(), None);
+    crate::live::observations::ACTIVE.set(Some(true));
+    unsafe { pulse(true, &mut Reader { tick: Some(6) }); }
+    assert!(packet_fence().is_some());
     // After capacity is exhausted the same global tick may be observed
     // repeatedly by the mapper and by individual fighter callbacks.
     CAPTURE.with(|state| {

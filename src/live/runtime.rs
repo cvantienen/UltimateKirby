@@ -34,11 +34,7 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
         state.session_route.associated_object = None;
         state.session_route.mapping_index = Some(index);
     }
-    state.session_route.human_routes[index as usize]
-        .filter(|(id, seen)| {
-            Some(*id) == state.session_route.associated_object && seen.elapsed() < SESSION_OBSERVATION_GAP
-        })
-        .map(|(id, _)| id)
+    state.session_route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP)
 }
 /// Validate callback-discovered ownership after the wrapper has selected a
 /// connected physical controller. Missing ownership must leave discovery open.

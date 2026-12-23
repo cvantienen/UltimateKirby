@@ -44,9 +44,19 @@ pub(crate) unsafe fn battle_menu_ready_go() -> Option<bool> {
     Some(game::is_ready_go(manager))
 }
 
-pub(crate) unsafe fn recording_result() -> Option<bool> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BattlePhase { Idle, Playing, Results }
+
+/// An unavailable manager is not proof that a match ended.
+pub(crate) unsafe fn battle_phase() -> Option<BattlePhase> {
     let manager = fighter_manager_instance()?;
-    Some(game::is_result(manager))
+    if game::is_result(manager) {
+        return Some(BattlePhase::Results);
+    }
+    if !game::is_ready_go(manager) {
+        return Some(BattlePhase::Idle);
+    }
+    (1..=8).contains(&game::entry_count(manager)).then_some(BattlePhase::Playing)
 }
 
 pub(crate) unsafe fn recording_match_result() -> Option<game::recording::MatchResult> {
@@ -66,18 +76,7 @@ pub(crate) unsafe fn recording_match_result() -> Option<game::recording::MatchRe
 }
 
 pub(crate) unsafe fn recording_active() -> Option<bool> {
-    let manager = fighter_manager_instance()?;
-    if game::is_result(manager) {
-        return Some(false);
-    }
-    let ready_go = game::is_ready_go(manager);
-    if !ready_go {
-        return Some(false);
-    }
-    if !(1..=8).contains(&game::entry_count(manager)) {
-        return None;
-    }
-    Some(true)
+    battle_phase().map(|phase| phase == BattlePhase::Playing)
 }
 
 /// Native entry count can include reserved entries without active fighters.
@@ -85,14 +84,6 @@ pub(crate) unsafe fn recording_total_fighter_count() -> Option<i32> {
     let manager = active_fighter_manager()?;
     let count = game::total_fighter_num(manager);
     ((0..=16).contains(&count) && fighter_manager_instance() == Some(manager)
-        && game::is_ready_go(manager) && !game::is_result(manager))
-        .then_some(count)
-}
-
-pub(crate) unsafe fn recording_entry_count() -> Option<i32> {
-    let manager = active_fighter_manager()?;
-    let count = game::entry_count(manager);
-    ((1..=8).contains(&count) && fighter_manager_instance() == Some(manager)
         && game::is_ready_go(manager) && !game::is_result(manager))
         .then_some(count)
 }

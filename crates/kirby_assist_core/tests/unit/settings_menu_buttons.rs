@@ -694,7 +694,7 @@ fn training_only_editor_gate_keeps_compact_choices_and_closes_existing_editor() 
 
 #[test]
 fn training_category_rows_keep_all_existing_training_options() {
-    let (presets, mut menu) = neutral_menu();
+    let (_, mut menu) = neutral_menu();
     menu.show();
     assert_eq!(menu.display_rows(), &MenuSelection::TRAINING_LEDGE_ROWS);
 
@@ -1213,7 +1213,7 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
         let mut found = false;
         for _ in 0..slot.templates() {
             found |= menu.choices[slot as usize] == custom;
-            menu.choices[slot as usize] = menu.cycle_quick_choice(&presets, slot, true);
+            menu.choices[slot as usize] = menu.cycle_visible(&presets, slot, true, true);
         }
         assert!(found);
     }

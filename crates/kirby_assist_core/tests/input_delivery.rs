@@ -4,15 +4,11 @@ use kirby_assist_core as core_api;
 mod mapper_model;
 use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_guard_release, mapped_literal_buttons};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
-use kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::{LEFT_STICK_DIRECTIONS, ManualOverlay, TurboOutput};
+use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 #[test]
 fn ending_a_recipe_releases_its_output_even_if_the_same_button_is_reserved() {
     let mut overlay = ManualOverlay::default();
@@ -242,10 +238,8 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
 
 #[test]
 fn inactive_spacing_preserves_manual_movement_and_actions_on_ground_and_in_air() {
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::auto_spacing::Config;
-    use kirby_assist_core::policies::auto_spacing::Spacing;
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
     for airborne in [false, true] {
         for side in [-1., 1.] {
             for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
@@ -330,13 +324,9 @@ fn attack_only_spacing_preserves_physical_movement_when_no_attack_is_available()
 
 #[test]
 fn counter_literal_delivery_survives_raw_mapping_loss() {
-    use kirby_assist_core::policies::counter::Config;
-    use kirby_assist_core::policies::counter::Context;
-    use kirby_assist_core::policies::counter::Counter;
-    use kirby_assist_core::policies::counter::Threat;
+    use kirby_assist_core::policies::counter::{Config, Context, Counter, Threat};
     use kirby_assist_core::fighters::fighter_kinds;
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::fighters::native_states::{situation, status};
     use kirby_assist_core::shared::timing::AnimationSample;
     let mut counter = Counter::new();
     let c = Context {
@@ -457,8 +447,7 @@ fn move_input_axis_packet_replaces_competing_physical_direction_bits() {
 
 #[test]
 fn ended_guard_releases_only_its_request_and_never_overwrites_the_next_owner() {
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
-    use kirby_assist_core::policies::autopilot_guard::GuardHold;
+    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
     let clock = GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 1,
@@ -503,13 +492,9 @@ fn ended_guard_releases_only_its_request_and_never_overwrites_the_next_owner() {
 
 #[test]
 fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
-    use kirby_assist_core::policies::counter::Config;
-    use kirby_assist_core::policies::counter::Context;
-    use kirby_assist_core::policies::counter::Counter;
-    use kirby_assist_core::policies::counter::Threat;
+    use kirby_assist_core::policies::counter::{Config, Context, Counter, Threat};
     use kirby_assist_core::fighters::fighter_kinds::LUCINA;
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::fighters::native_states::{situation, status};
     use kirby_assist_core::shared::timing::AnimationSample;
     let mut policy = Counter::new();
     let mut overlay = ManualOverlay::default();
@@ -940,9 +925,7 @@ fn shield_handback_never_quarantines_the_canonical_zl_jump_button() {
 
 #[test]
 fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_releases() {
-    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
-    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
     let layout = ControlLayout::Default;
     let jumps = MAPPER_ZL;
     let shield = MAPPER_ZR;

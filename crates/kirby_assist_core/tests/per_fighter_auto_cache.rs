@@ -4,7 +4,7 @@ use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::ControlLayout;
 include!("support/menu_host.rs");
 
-// Embedded menu suites run in live_menu and menu_save_io, not this cache harness.
+// Embedded menu suites run in live_menu, not this cache harness.
 macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
 }
@@ -97,8 +97,7 @@ fn prepare_compact_library() {
 #[test]
 fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_another_event() {
     let _save_guard = live_menu::save_test_guard();
-    use kirby_assist_core::shared::native_input::MAPPER_A;
-    use kirby_assist_core::shared::native_input::MAPPER_B;
+    use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B};
     prepare_compact_library();
     let mut menu = live_menu::SettingsMenu::default();
     let registered = (0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT)
@@ -188,8 +187,7 @@ fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_ano
 #[test]
 fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
     use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-    use kirby_assist_core::shared::native_input::MAPPER_A;
-    use kirby_assist_core::shared::native_input::MAPPER_B;
+    use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B};
     use kirby_assist_core::sequence_config::Action;
     let _save_guard = live_menu::save_test_guard();
     prepare_compact_library();
@@ -360,9 +358,7 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
 
 #[test]
 fn damage_preferences_use_saved_fighter_overrides_and_independent_startup_defaults() {
-    use kirby_assist_core::fighters::fighter_tuning::Tuning;
-    use kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT;
-    use kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT;
+    use kirby_assist_core::fighters::fighter_tuning::{AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT, Tuning};
     let _save_guard = live_menu::save_test_guard();
     prepare_compact_library();
     let mut tuning = Tuning::default();

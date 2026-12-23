@@ -77,32 +77,31 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
 unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut Reader) {
     let now = Instant::now();
     let tick = reader.tick;
-    if tick.is_none() { capture.accepted = None; }
-    if let Some(value) = tick {
-        if capture.accepted == Some(value) && capture.active == Some(true)
-            && observations::recording_active() == Some(true) { return; }
-    }
-
-    if observations::recording_result() == Some(true) {
-        capture.finish_reads();
-        Reader::clear();
-        capture.accepted = None;
-        capture.active = Some(false);
-        ACTIVE_GENERATION.store(0, Ordering::Release);
-        if matches!(capture.result, Some(Some(_))) {
+    use observations::BattlePhase;
+    match observations::battle_phase() {
+        Some(BattlePhase::Results) => {
+            capture.finish_reads();
+            Reader::clear();
+            capture.accepted = None;
+            capture.active = Some(false);
+            ACTIVE_GENERATION.store(0, Ordering::Release);
+            if matches!(capture.result, Some(Some(_))) {
+                return;
+            }
+            let result = observations::recording_match_result();
+            // Keep retrying an unresolved result. Once the winner mask is verified,
+            // only a new battle can make a subsequent result eligible.
+            if capture.result.is_none() || result.is_some() {
+                capture.result = Some(result);
+                recorder::ended(result);
+            }
             return;
         }
-        let result = observations::recording_match_result();
-        // Keep retrying an unresolved result. Once the winner mask is verified,
-        // only a new battle can make a subsequent result eligible.
-        if capture.result.is_none() || result.is_some() {
-            capture.result = Some(result);
-            recorder::ended(result);
-        }
-        return;
-    }
-    match observations::recording_active() {
-        Some(true) => {
+        Some(BattlePhase::Playing) => {
+            if tick.is_some() && capture.accepted == tick && capture.active == Some(true) {
+                return;
+            }
+            capture.accepted = None;
             if capture.active != Some(true) {
                 capture.generation = capture.generation.wrapping_add(1).max(1);
                 capture.update = 0;
@@ -113,7 +112,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
                 recorder::phase(true);
             }
         }
-        Some(false) => {
+        Some(BattlePhase::Idle) => {
             capture.finish_reads();
             Reader::clear();
             capture.accepted = None;
@@ -125,6 +124,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             return;
         }
         None => {
+            capture.accepted = None;
             Reader::clear();
             ACTIVE_GENERATION.store(0, Ordering::Release);
             if capture.active == Some(true) {
@@ -140,7 +140,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         // Keep accounting for missed updates without acquiring native data.
         let empty = MatchSample { generation: capture.generation, update: capture.update, ..MatchSample::empty(now) };
         capture.submitted = capture.update;
-        recorder::observe(empty, &[], 0, from_mapper, tick, None);
+        recorder::observe(empty, &[], from_mapper, tick, None);
         capture.accepted = tick;
         return;
     }
@@ -148,7 +148,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     // Clock warm-up and timing jitter disable reuse, but the mapped native
     // word is still observable. Never use the raw value to skip a callback.
     let observed = tick.or_else(counter);
-    let Some((frame, unresolved_entries)) = reader.read(None) else {
+    let Some(frame) = reader.read(None) else {
         ACTIVE_GENERATION.store(0, Ordering::Release);
         return;
     };
@@ -185,7 +185,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             *slot = None;
         }
     }
-    if observations::recording_active() != Some(true)
+    if !scene_matches(&sample)
         || sample.stage_id.is_some_and(|id| super::native::stage_id() != id)
     {
         ACTIVE_GENERATION.store(0, Ordering::Release);
@@ -197,7 +197,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         return;
     }
     capture.submitted = capture.update;
-    match recorder::observe(sample, &capture.objects, unresolved_entries, from_mapper, tick, observed) {
+    match recorder::observe(sample, &capture.objects, from_mapper, tick, observed) {
         action @ (recorder::CaptureAction::Suspended | recorder::CaptureAction::Backpressure) => {
             // Do not count a dropped tick twice. Streaming can resume on the next tick.
             capture.accepted = tick;
@@ -254,6 +254,17 @@ mod tests;
 
 pub(super) unsafe fn current(sample: &MatchSample) -> bool {
     packet_fence().is_some_and(|(generation, _)| generation == sample.generation)
-        && observations::recording_active() == Some(true)
+        && scene_matches(sample)
         && sample.stage_id.is_some_and(|id| super::native::stage_id() == id)
+}
+
+unsafe fn scene_matches(sample: &MatchSample) -> bool {
+    if observations::recording_active() != Some(true)
+        || super::native::is_training_mode() != sample.context.training
+    {
+        return false;
+    }
+    #[cfg(not(test))]
+    if super::scene::current() != sample.context.mode { return false; }
+    true
 }

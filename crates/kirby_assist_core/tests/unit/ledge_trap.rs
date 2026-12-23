@@ -1,11 +1,7 @@
 //! Host fixtures and regressions for file-only ledge recognition.
 use super::*;
 use crate::fighters::native_states::status::CLIFF_JUMP2;
-use crate::shared::native_input::MAPPER_A;
-use crate::shared::native_input::MAPPER_B;
-use crate::shared::native_input::MAPPER_R;
-use crate::shared::native_input::MAPPER_X;
-use crate::shared::native_input::MAPPER_Y;
+use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_Y};
 pub(super) fn context() -> GameplayContext {
     GameplayContext {
         held: true,
@@ -342,8 +338,7 @@ fn menu_preview_cancels_without_target_or_gameplay_and_on_damage() {
 #[test]
 fn sequence_walk_input_preserves_sub_eighty_percent_strength_in_both_facing_directions() {
     use crate::manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS};
-    use crate::shared::native_input::mapped_stick_axis;
-    use crate::shared::native_input::ButtonTrace;
+    use crate::shared::native_input::{ButtonTrace, mapped_stick_axis};
     use crate::sequence_config::Catalog;
     for facing in [-1.0, 1.0] {
         for strength in [0.3, 0.4, 0.5, 0.6, 0.79, 0.8] {

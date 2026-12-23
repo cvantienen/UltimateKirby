@@ -234,10 +234,11 @@ pub mod action_owner {
             self.set_ledge_priority(ledge_priority);
 
             let ledge_committed = input.ledge_pending || ledge_buttons;
+            // A blocked shield proposal cannot suppress both movement and its own output.
+            let shield_blocks = input.out_of_shield_owns_buttons && self.allows(Owner::OutOfShield);
             // An idle ledge watch yields to defense and Turbo.
             let ledge_admitted = ledge_committed
-                || !input.auto_guarding
-                    && (ledge_priority || !input.turbo_active && !input.out_of_shield_owns_buttons);
+                || !input.auto_guarding && (ledge_priority || !input.turbo_active && !shield_blocks);
             [
                 Intent {
                     owner: Owner::Ledge,
@@ -251,7 +252,7 @@ pub mod action_owner {
                     present: input.eligible && input.spacing_held
                         && input.spacing_requested
                         && !input.auto_guarding
-                        && !input.out_of_shield_owns_buttons,
+                        && !shield_blocks,
                     committed: input.spacing_committed,
                 },
             ]
@@ -603,18 +604,12 @@ pub mod mode_rules {
             reserves_automatic: bool,
         ) -> Self {
             let ledge_active = ledge_requested && (!spacing_held || custom_button);
-            let l_owner = if defensive_owner.is_some() || custom_button {
-                None
-            } else if spacing_held {
-                Some(Owner::Spacing)
-            } else {
-                None
-            };
+            let spacing_active = spacing_held && defensive_owner.is_none() && !custom_button;
             Self {
                 ledge_active,
-                l_owner,
+                l_owner: spacing_active.then_some(Owner::Spacing),
                 automatic_suspended: defensive_owner.is_some() || custom_button || reserves_automatic,
-                spacing_active: l_owner == Some(Owner::Spacing),
+                spacing_active,
                 counter_watch: defensive_owner == Some(Owner::Counter),
             }
         }
@@ -705,7 +700,7 @@ pub mod mode_rules {
                 return false;
             }
             if self.counter_held {
-                return matches!(owner, Owner::Safety | Owner::Counter);
+                return owner == Owner::Counter;
             }
             if feature(owner).activation == Activation::HeldCounter {
                 return self.counter_watch && !self.ledge_priority && !self.automatic_suspended;

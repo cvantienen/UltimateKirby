@@ -1,16 +1,11 @@
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::policies::autopilot_guard::Hitbox;
 use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::fighters::fighter_tuning::self;
-use kirby_assist_core::fighters::fighter_tuning::Tuning;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_L;
+use kirby_assist_core::fighters::fighter_tuning::{self, Tuning};
+use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_L};
 use kirby_assist_core::fighters::game_and_watch::*;
-use kirby_assist_core::settings_menu::MenuRow;
-use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
 use kirby_assist_core::shared::timing::AnimationSample;
 fn values() -> Tuning {
     let mut t = Tuning::default();

@@ -1,4 +1,4 @@
-"""Audit one Switch battle across files. Run with all battle_*_part-*.bin paths of one match."""
+"""Audit one Switch battle: a streamed .bin or all legacy battle_*_part-*.bin files."""
 import argparse
 from collections import Counter, defaultdict
 import csv
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from workbench_battle import decode, MAX_BYTES, RESERVE_QUERIES
+from workbench_battle import decode, MAX_BYTES, read_match, RESERVE_QUERIES, SET_MAGIC
 
 # Pinned FIGHTER_STATUS_KIND values and the work groups in fields.rs.
 STATUS_WORK = {
@@ -29,6 +29,15 @@ def complete_work(fighter, fields):
 
 
 def read_parts(paths):
+    paths = list(map(Path, paths))
+    if len(paths) == 1:
+        path = paths[0]
+        with path.open('rb') as stream:
+            if stream.read(8) == SET_MAGIC:
+                for number, raw, data in read_match(stream):
+                    yield f'{path.name}#part-{number:04d}', data
+                    del raw, data
+                return
     parts = {}
     for path in paths:
         match = re.search(r'_match-(\d+)_stage-(-?\d+)_part-(\d+)_', path.name)

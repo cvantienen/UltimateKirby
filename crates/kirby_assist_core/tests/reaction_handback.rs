@@ -1,15 +1,8 @@
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::manual_controls::AssistGuardHandoff;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::manual_controls::{AssistGuardHandoff, ManualOverlay, TurboOutput};
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_ZR};
+use kirby_assist_core::sequence_config::{Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
 fn config(
     actions: &str,
@@ -217,9 +210,7 @@ fn ground_only_saves_roundtrip_without_duplicate_flags() {
 #[test]
 fn both_jump_buttons_signal_manual_takeover() {
     use kirby_assist_core::manual_controls::ManualTakeover;
-    use kirby_assist_core::shared::native_input::ControlLayout;
-    use kirby_assist_core::shared::native_input::MAPPER_X;
-    use kirby_assist_core::shared::native_input::MAPPER_ZL;
+    use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_X, MAPPER_ZL};
     let layout = ControlLayout::Default;
     let mut intent = ManualTakeover::new();
     intent.sample(layout.policy_buttons(0), [0.; 4]);

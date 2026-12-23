@@ -219,8 +219,8 @@ pub(super) fn recipe_properties(
         if invalid_binding_recipe || !binding.mode.supports(kind) {
             return Err("Mode bindings cannot include recipe actions or conditions".into());
         }
-        properties.push(("mode", PropertyValue::Text(binding.mode.id().into())));
-        properties.push(("activation", PropertyValue::Text(binding.activation.id().into())));
+        properties.push(("mode", PropertyValue::Text(binding.mode.token().into())));
+        properties.push(("activation", PropertyValue::Text(binding.activation.token().into())));
     } else {
         let actions = sequence
             .actions()
@@ -284,7 +284,7 @@ pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> R
 
 fn section_choice(header: &str, fighter: &str, slot: PresetSlot) -> Option<String> {
     let mut parts = header.strip_prefix('[')?.strip_suffix(']')?.split('.');
-    if words_id(parts.next()?) != fighter || parse_slot(&words_id(parts.next()?)) != Some(slot) {
+    if words_id(parts.next()?) != fighter || PresetSlot::from_token(&words_id(parts.next()?)) != Some(slot) {
         return None;
     }
     let choice = words_id(parts.next()?);
@@ -374,7 +374,7 @@ pub fn update_named(
     });
     if !found {
         if !allow_new { return Err("Could not locate original section".into()); }
-        writeln!(output, "\n[{fighter}.{}.{choice}]", slot_name(slot)).unwrap();
+        writeln!(output, "\n[{fighter}.{}.{choice}]", slot.token()).unwrap();
         output.push_str(&properties);
         if rename.is_none() {
             writeln!(output, "name = {CUSTOM_NAME}").unwrap();

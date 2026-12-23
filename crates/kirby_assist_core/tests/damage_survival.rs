@@ -1,18 +1,10 @@
 use kirby_assist_core::shared::controller::action_owner::safety_output;
-use kirby_assist_core::shared::survival::auto_di::choose_trajectory;
-use kirby_assist_core::shared::survival::auto_di::predicted_launch;
-use kirby_assist_core::shared::survival::auto_di::AutoDi;
-use kirby_assist_core::shared::survival::auto_di::BlastZone;
-use kirby_assist_core::shared::survival::auto_di::Context;
-use kirby_assist_core::shared::survival::auto_di::Settings;
-use kirby_assist_core::shared::survival::auto_di::Trajectory;
-use kirby_assist_core::shared::survival::combat_assist::SdiContext;
-use kirby_assist_core::shared::survival::combat_assist::SdiState;
-use kirby_assist_core::shared::survival::tech_input::TechContext;
-use kirby_assist_core::shared::survival::tech_input::TechInput;
-use kirby_assist_core::shared::survival::tech_input::TechOutput;
-use kirby_assist_core::shared::survival::tech_prediction::first_contact_swept;
-use kirby_assist_core::shared::survival::tech_prediction::Body;
+use kirby_assist_core::shared::survival::auto_di::{
+    AutoDi, BlastZone, Context, Settings, Trajectory, choose_trajectory, predicted_launch,
+};
+use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput, TechOutput};
+use kirby_assist_core::shared::survival::tech_prediction::{Body, first_contact_swept};
 fn bounds() -> BlastZone {
     BlastZone {
         left: -240.,

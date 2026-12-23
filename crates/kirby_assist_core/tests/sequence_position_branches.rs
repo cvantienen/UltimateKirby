@@ -1,18 +1,9 @@
 //! Native-input scheduling, spatial ledge placement and zero-frame branches.
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Action;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::sequence_config::{Action, Catalog, Sequence, persist};
+use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent};
 fn recipe(actions: &str) -> Sequence {
     Catalog::parse(&format!(
         "[bowser.attack.test]\nstart_delay=0\ntimeout=3600\nactions={actions}\n"
@@ -468,8 +459,7 @@ fn native_poll_gaps_do_not_abort_waiting_reach_or_confirmed_shield_hit_checks() 
 
 #[test]
 fn opponent_conditionals_are_valid_onstage_but_ledge_positioning_requires_a_ledge_recipe() {
-    use kirby_assist_core::policies::reaction_rules::validate_response;
-    use kirby_assist_core::policies::reaction_rules::Rule;
+    use kirby_assist_core::policies::reaction_rules::{Rule, validate_response};
     let mut conditional =
         recipe("if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing");
     conditional.reaction = Rule::parse("auto_roll:30:12").unwrap();

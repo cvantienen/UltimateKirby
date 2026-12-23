@@ -29,17 +29,17 @@ def skyline_logging():
 class NativeCaptureSafetyTests(unittest.TestCase):
     def test_failed_roster_acquisition_is_not_an_empty_complete_match(self):
         body = section('src/game_reader/reader.rs',
-                       '        let Some((ids, missing)) = observations::roster_with_missing_entries()',
-                       '        let local =')
+                       '        let Some(roster) = observations::read_roster()',
+                       '        let ids = roster.ids;')
         harness = r'''
 struct Reader;
 static CLEARED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
 impl Reader{fn clear(){CLEARED.store(true,std::sync::atomic::Ordering::Relaxed);}
 unsafe fn acquire()->Option<usize>{
 BODY
-Some(ids.len()+missing as usize)
+Some(roster)
 }}
-mod observations{pub unsafe fn roster_with_missing_entries()->Option<([Option<u32>;16],u64)>{None}}
+mod observations{pub unsafe fn read_roster()->Option<usize>{None}}
 #[test]fn rejects_unknown(){unsafe{assert_eq!(Reader::acquire(),None);}
 assert!(CLEARED.load(std::sync::atomic::Ordering::Relaxed));}
 '''.replace('BODY', body)
@@ -201,10 +201,11 @@ mod game {
 unsafe fn read_fighter_information<T>(_:u32,read:impl FnOnce(*mut game::Object)->T)->Option<T>{
  let value=read(std::ptr::null_mut());crate::VALID.with(std::cell::Cell::get).then_some(value)
 }
-#[derive(Clone,Copy)]struct Context{slow_rate:f32,training:bool}
+#[derive(Clone,Copy)]struct Entry{reason:u8}
+#[derive(Clone,Copy)]struct Context{slow_rate:f32,training:bool,entries:[Entry;4]}
 struct MatchSample{update:u64,context:Context}
 mod battle_capture{pub fn current(_: &crate::MatchSample)->bool{crate::VALID.with(std::cell::Cell::get)}}
-mod observations{pub fn recording_entry_count()->Option<i32>{Some(4)} pub fn recording_total_fighter_count()->Option<i32>{Some(2)}}
+mod observations{pub fn recording_total_fighter_count()->Option<i32>{Some(2)}}
 mod recording{pub const NO_LOCAL_FIGHTER:u32=u32::MAX;}
 #[derive(Clone,Copy,Debug,PartialEq)]enum Query{SlowRate,TrainingMode,WorldMoveSeed,ManagerEntryCount,ManagerTotalFighterCount}
 struct Key{id:u32,query:Query,args:[u64;5]}
@@ -222,13 +223,13 @@ CONTEXT
  assert_eq!(fighter_resources(1).stocks,None);assert_eq!(fighter_resources(1).cpu,None);
 }}
 #[test]fn seed_is_raw_and_revoked_scene_publishes_nothing(){unsafe{
- assert!(capture_battle_context(&MatchSample{update:7,context:Context{slow_rate:1.,training:true}}));
+ assert!(capture_battle_context(&MatchSample{update:7,context:Context{slow_rate:1.,training:true,entries:[Entry{reason:8};4]}}));
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::WorldMoveSeed,u64::MAX))));
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::ManagerEntryCount,4))));
  assert!(QUERIES.with(|q|q.borrow().contains(&(Query::ManagerTotalFighterCount,2))));
  QUERIES.with(|q|q.borrow_mut().clear());VALID.with(|v|v.set(false));
  // The caller rolls back the checkpoint when capture returns false.
- assert!(!capture_battle_context(&MatchSample{update:7,context:Context{slow_rate:1.,training:true}}));
+ assert!(!capture_battle_context(&MatchSample{update:7,context:Context{slow_rate:1.,training:true,entries:[Entry{reason:8};4]}}));
  assert!(QUERIES.with(|q|q.borrow().is_empty()));assert_eq!(MISSING.with(Cell::get),0);
 }}
 '''.replace('HP', hp).replace('CONTEXT', context)
@@ -329,7 +330,7 @@ BODY
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
         source = 'src/game_reader/acquisition/mod.rs'
-        block = section(source, '    let cancel_if_current =', '    if !config.controls.enabled')
+        block = section(source, '    let cancel_if_current =', '    if !game::is_active(object_id)')
         block += section(source, '    let collected = collect_observations(&capture);', '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
 use std::sync::Mutex;
@@ -370,17 +371,18 @@ SAVED.with(|r|assert_eq!(r.get(),u32::from(record)));}}}
         run_harness(harness)
 
     def test_incomplete_capture_preserves_physical_mapping_before_overlay(self):
-        block = section('src/live/mapper.rs', '    if !game::complete() {', '    if let Ok(mut state) = STATE.try_lock() {')
+        block = section('src/live/mapper.rs', '            if game::complete() {', '\n        }\n    }\n    Some(prep)')
         harness = r'''
-#[derive(Default)]struct Prep{overlaid:bool}
-thread_local!{static COMPLETE:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
-mod game{pub fn complete()->bool{super::COMPLETE.with(std::cell::Cell::get)}}
-fn prepare()->Option<Prep>{let mut prep=Prep::default();BLOCK prep.overlaid=true;Some(prep)}
+struct State(bool);
+impl State { fn interrupt_report(&mut self) { self.0 = true; } }
+mod game { pub fn complete() -> bool { false } }
+fn compose_overlay(_: &mut State, _: &(), _: &mut ()) { panic!("incomplete capture"); }
 #[test]fn invalid_capture_never_writes_an_overlay(){
- COMPLETE.with(|n|n.set(false));assert!(!prepare().unwrap().overlaid);
- COMPLETE.with(|n|n.set(true));assert!(prepare().unwrap().overlaid);
+ let mut state = State(false); let frame = (); let mut prep = ();
+ BLOCK
+ assert!(state.0);
 }
-'''.replace('BLOCK',block)
+'''.replace('BLOCK', block)
         run_harness(harness)
 
     def test_recording_reads_every_active_attack_slot_and_stops_on_invalid_lease(self):
@@ -400,7 +402,7 @@ struct Additional{battle:Option<Battle>}
 struct FighterSample{additional:Additional,status:i32,motion:u64}
 struct MatchSample;
 const ATTACK_CAPACITY:i32=8;
-unsafe fn capture_admitted(_: &MatchSample,_:Option<i32>,_:Option<&FighterSample>,_:Option<*mut native::Object>)->bool{VALID.get()}
+unsafe fn capture_admitted(_: &MatchSample,_:&FighterSample,_:Option<*mut native::Object>)->bool{VALID.get()}
 fn unavailable_observation(){}
 unsafe fn attack_contact_mask(_: *mut native::Object){}
 unsafe fn attack_status_contact_mask(_: *mut native::Object){}
@@ -782,7 +784,7 @@ fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, per
         harness = r'''
 #[derive(Clone,Copy)]struct Settings{enabled:bool}
 struct Config{auto_di:Settings,auto_sdi:bool,sequence_input_delay_frames:u8}
-#[derive(Clone,Copy)]struct Context;
+#[derive(Clone,Copy)]struct Context{object:u32}
 #[derive(Clone,Copy)]struct Trajectory{position:[f32;2],blast:()}
 impl Trajectory{fn valid(&self)->bool{true}}
 mod kirby_assist_core{pub mod config{pub const AUTO_DAMAGE_STICK_ENABLED:bool=true;}
@@ -793,7 +795,7 @@ impl Di{fn sample_launch(&mut self,_:Settings,_:Context,_:Option<Trajectory>,_:f
 impl SdiState{fn sample_exclusive_with_previous(&mut self,_:bool,_:Context,safety:Option<([f32;2],())>,_: [f32;2])->Option<[f32;2]>{safety.map(|_|[1.,0.])}}
 struct Menu;impl Menu{fn damage_sticks(&self,_:i32,defaults:[bool;2])->[bool;2]{defaults}}
 struct Presentation{settings_menu:Option<Menu>}
-struct Route{fighter_kind:Option<i32>}
+struct Route{observed_object:Option<u32>,fighter_kind:Option<i32>}
 #[derive(Default)]struct Tech{press:bool,owns_guard:bool}
 #[derive(Default)]struct Survival{sdi_context:Option<Context>,di_context:Option<Context>,damage_trajectory:Option<Trajectory>,damage_safety:Option<([f32;2],())>,di:Option<Di>,sdi:Option<SdiState>,tech_output:Tech}
 struct Delivery{last_mapped_stick:Option<[f32;2]>}
@@ -801,9 +803,12 @@ struct State{presentation:Presentation,session_route:Route,survival:Survival,del
 struct DamageStickSample{di_stick:Option<[f32;2]>,sdi_stick:Option<[f32;2]>,damage_stick:Option<[f32;2]>}
 BODY
 #[test]fn sdi_without_di_and_disabled_or_losing_modes(){
- let mut state=State{presentation:Presentation{settings_menu:None},session_route:Route{fighter_kind:None},survival:Survival{sdi_context:Some(Context),damage_safety:Some(([0.;2],())),..Default::default()},delivery:Delivery{last_mapped_stick:None}};
+ let mut state=State{presentation:Presentation{settings_menu:None},session_route:Route{observed_object:Some(7),fighter_kind:None},survival:Survival{sdi_context:Some(Context{object:7}),damage_safety:Some(([0.;2],())),..Default::default()},delivery:Delivery{last_mapped_stick:None}};
  let mut config=Config{auto_di:Settings{enabled:false},auto_sdi:true,sequence_input_delay_frames:0};
  assert_eq!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick,Some([1.,0.]));
+ state.session_route.observed_object=Some(8);
+ assert!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick.is_none());
+ state.session_route.observed_object=Some(7);
  for (manual,fresh,mash,tech) in [(false,true,None,false),(true,false,None,false),(true,true,Some([0.;2]),false),(true,true,None,true)]{
  state.survival.tech_output.press=tech;
  assert!(sample_damage_sticks(&mut state,&config,manual,fresh,mash,[0.;2]).sdi_stick.is_none());}
@@ -836,21 +841,24 @@ BODY
 
     def test_observation_hooks_do_not_block_or_rescan_shared_roster(self):
         import re
-        paths = ['mod.rs', 'admission.rs', 'snapshot.rs',
+        paths = ['mod.rs', 'snapshot.rs',
                  'collection.rs',
                  '../reads/opponents.rs']
         for path in paths:
             text = (ROOT / 'src/game_reader/acquisition' / path).read_text()
             self.assertIsNone(re.search(r'STATE\s*\.lock\(\)', text), path)
-        admission = section('src/game_reader/acquisition/admission.rs',
-                            '    let needs_roster =', '/// Begins a full observation')
-        self.assertNotIn('fighter_ids()', admission)
-        self.assertIn('game::with_current(|sample, now| sample.combat_roster(now)).flatten()', admission)
-        self.assertIn('if publication.is_current(&state)', admission)
-        query = (ROOT / 'src/game_reader/queries.rs').read_text()
-        self.assertIn('#[cfg(test)]\npub(crate) unsafe fn capture_battle_facts(', query)
+        admission = (ROOT / 'src/game_reader/acquisition/snapshot.rs').read_text()
+        self.assertNotIn('read_roster()', admission)
+        self.assertNotIn('ledge_roster', admission)
+        self.assertIn('if !self.accepts_at(&state, self.setup_sequence)', admission)
+        frame = (ROOT / 'src/game_reader/reads/frame.rs').read_text()
+        self.assertIn('sample.combat_roster(now)', frame)
         details = (ROOT / 'src/game_reader/queries/battle_details.rs').read_text()
-        self.assertIn('capture_admitted(sample, None, Some(fighter)', details)
+        self.assertNotIn('observations::read_roster()', details)
+        self.assertIn('context.entries.iter()', details)
+        query = (ROOT / 'src/game_reader/queries.rs').read_text()
+        self.assertNotIn('capture_battle_facts(', query)
+        self.assertIn('capture_admitted(sample, fighter,', details)
         self.assertIn('effective_button_on(', details)
         geometry = (ROOT / 'src/game_reader/queries/geometry.rs').read_text()
         self.assertIn('pub(super) fn record_unavailable_indexed_collision_details', geometry)
@@ -897,7 +905,8 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertIn('enrich_state(&mut state', enrich)
         self.assertLess(enrich.index('buffer.generation() != Some(sample.generation)'),
                         enrich.index('packets.drain('))
-        self.assertIn('buffer.reject_details(sample.generation, sample.update, batch,', enrich)
+        self.assertLess(enrich.index('rejected.controllers = &[]'),
+                        enrich.index('buffer.reject_details(sample.generation, sample.update, rejected,'))
         reject = section('src/game_reader/recording.rs', 'pub(crate) fn reject_details(', 'fn extension_fits(')
         self.assertIn('self.note_geometry_loss(generation, geometry_coverage)', reject)
 
@@ -911,12 +920,12 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertLess(fields.index('if is_lifecycle_status(status)'), fields.index('copy_entry_resources('))
         lifecycle = section('src/game_reader/reader.rs', '        if index.is_none() {',
                             '        let active = observations::recording_active()')
-        self.assertIn('status::DEAD | status::REBIRTH', lifecycle)
+        self.assertIn('is_lifecycle_status(fighter.status)', lifecycle)
         self.assertLess(lifecycle.index('timing_matches(fighter)'), lifecycle.index('copy_entry_resources(fighter)'))
 
     def test_guard_and_bucket_require_the_current_native_groups_and_pose(self):
         selectors = section('src/game_reader/queries/volumes.rs', '#[derive(Clone, Copy)]',
-                            'pub(super) unsafe fn defense(').replace('#[cfg(not(test))]', '')
+                            'fn record_query(').replace('#[cfg(not(test))]', '')
         run_harness(r'''
 extern crate self as kirby_assist_core;
 pub mod shared {pub mod observations {pub mod projectile_geometry {pub type GuardBubble = i32;}}}
@@ -1191,20 +1200,22 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
 #[test]fn instruction_guard_requires_every_expected_word(){
  let base=0x10000;let mut m=vec![0;base+GUARDS.iter().map(|g|g.0).max().unwrap()+4];
  for (offset,word) in GUARDS{m[base+offset..base+offset+4].copy_from_slice(&word.to_le_bytes());}
- assert!(verify(base,&mut|a,o|read(&m,a,o)));m[base+GUARDS[3].0]=0;
- assert!(!verify(base,&mut|a,o|read(&m,a,o)));
+ assert_eq!(first_failed_guard(base,&mut|a,o|read(&m,a,o)),0);m[base+GUARDS[3].0]=0;
+ assert_eq!(first_failed_guard(base,&mut|a,o|read(&m,a,o)),4);
 }
 '''
         run_harness(harness, '--test-threads=1')
 
     def test_roster_distinguishes_inactive_allocations_from_failed_entries(self):
         body = section('src/game_reader/reads/roster.rs',
-                       'pub(crate) unsafe fn roster_with_missing_entries()', '/// appends fighters')
+                       'pub(crate) unsafe fn read_roster()', '/// Append only a live')
         harness = r'''
 use std::cell::Cell;
 thread_local!{static BROKEN:Cell<bool>=const{Cell::new(false)};}
 type FightersInGame=[Option<u32>;16];const FIGHTER_CAPACITY:usize=16;const BITSHIFT_CATEGORY:u32=28;
-mod kirby_assist_core {pub mod shared {pub mod observations {pub mod battle_objects {pub const OBJECT_CATEGORY_FIGHTER:u32=0;}}}}
+const OBJECT_CATEGORY_FIGHTER:u32=0;
+#[derive(Default)]struct Row{entry:i32,body:u64,reason:u8}
+#[derive(Default)]struct ManagerRoster{ids:FightersInGame,missing:u64,entries:[Row;8]}
 mod game{
  pub type Object=u64;pub fn entry_count(_: *mut Object)->i32{4}
  pub fn entry_id(_: *mut Object,n:i32)->i32{n}
@@ -1221,12 +1232,39 @@ fn append_fighter(ids:&mut FightersInGame,id:u32){*ids.iter_mut().find(|x|x.is_n
 unsafe fn append_partner(_: &mut FightersInGame,_:u32,_:*mut game::Object,_:i32){}
 BODY
 #[test]fn inactive_allocated_entries_are_known_but_null_entries_remain_missing(){unsafe{
- let (ids,missing)=roster_with_missing_entries().unwrap();assert_eq!(missing,0);
+ let roster=read_roster().unwrap();assert_eq!(roster.missing,0);let ids=roster.ids;
  assert_eq!(ids.iter().flatten().copied().collect::<Vec<_>>(),vec![0,65536]);
- BROKEN.with(|x|x.set(true));let (_,missing)=roster_with_missing_entries().unwrap();assert_eq!(missing,1);
+ BROKEN.with(|x|x.set(true));let roster=read_roster().unwrap();assert_eq!(roster.missing,1);
 }}
 '''.replace('BODY', body)
         run_harness(harness, '--test-threads=1')
+
+    def test_manager_phase_distinguishes_results_idle_and_unknown_rosters(self):
+        body = section('src/game_reader/reads/identity.rs', '#[derive(Clone, Copy, PartialEq, Eq)]',
+                       'pub(crate) unsafe fn recording_match_result')
+        run_harness(r'''
+use std::cell::Cell;
+thread_local! {static SCENE: Cell<Option<(bool,bool,i32)>> = const { Cell::new(None) };}
+fn fighter_manager_instance()->Option<(bool,bool,i32)>{SCENE.get()}
+mod game {
+ pub fn is_result(scene:(bool,bool,i32))->bool{scene.0}
+ pub fn is_ready_go(scene:(bool,bool,i32))->bool{assert!(!scene.0);scene.1}
+ pub fn entry_count(scene:(bool,bool,i32))->i32{assert!(scene.1 && !scene.0);scene.2}
+}
+PHASE
+#[test]fn observed_phase(){unsafe{
+ assert!(battle_phase().is_none());
+ for count in -1..=9 {
+  for ready in [false,true] {
+   SCENE.set(Some((true,ready,count)));
+   assert!(battle_phase()==Some(BattlePhase::Results));
+   SCENE.set(Some((false,ready,count)));
+   let expected=if !ready {Some(BattlePhase::Idle)} else if count>0 && count<=8 {Some(BattlePhase::Playing)} else {None};
+   assert!(battle_phase()==expected);
+  }
+ }
+}}
+'''.replace('PHASE', body))
 
     def test_native_mode_reader_is_unavailable_until_guarded_and_preserves_raw_words(self):
         scene = (ROOT / 'src/game_reader/scene.rs').read_text()
@@ -1246,10 +1284,7 @@ BODY
         run_harness(harness, '--test-threads=1')
 
     def test_capture_lifecycle_and_unavailable_indexed_details(self):
-        capture = section('src/game_reader/queries.rs',
-                          'pub(crate) unsafe fn capture_battle_facts(',
-                          '#[path = "queries/battle_details.rs"]')
-        capture += section('src/game_reader/queries.rs', 'unsafe fn capture_admitted(', '#[cfg(test)]\npub(crate) fn controller(')
+        capture = section('src/game_reader/queries.rs', 'unsafe fn capture_admitted(', '#[cfg(test)]\npub(crate) fn controller(')
         indexed = section('src/game_reader/queries/geometry.rs',
                           'fn record_unavailable_indexed_collision_details(',
                           'fn invalid_vector()')
@@ -1258,17 +1293,6 @@ BODY
                        '/// Copied lifecycle fence only:')
         harness = r'''
 #![allow(dead_code, unused_imports)]
-extern crate self as kirby_assist_core;
-mod fighters { pub mod native_states {
-    pub mod status { pub const DEAD:i32=181; pub const REBIRTH:i32=182;
-        pub const DAMAGE:i32=70; pub const DAMAGE_FALL:i32=90; pub const DAMAGE_FLY:i32=72; }
-    pub mod work_ids {
-        pub const FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X:i32=1;
-        pub const FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y:i32=2;
-        pub const FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID:i32=3;
-        pub const FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE:i32=4;
-    }
-}}
 use std::{cell::{Cell, RefCell}, time::Instant, sync::atomic::{AtomicU64, Ordering}};
 thread_local! {
     static READY:Cell<bool>=const{Cell::new(true)};
@@ -1290,7 +1314,8 @@ mod sampling {
     pub const BUTTON_COUNT:i32=18;
     #[derive(Clone,Copy)] pub struct Additional {pub battle:Option<()>}
     #[derive(Clone,Copy)] pub struct FighterSample {pub id:u32,pub status:i32,pub motion:u64,pub additional:Additional}
-    #[derive(Clone,Copy)] pub struct MatchSample {pub local:u32,pub generation:u64,pub update:u64,
+    #[derive(Clone,Copy)] pub struct Context {pub training:bool}
+    #[derive(Clone,Copy)] pub struct MatchSample {pub context:Context,pub local:u32,pub generation:u64,pub update:u64,
         pub captured:Instant,pub stage_id:Option<i32>,pub fighters:[Option<FighterSample>;1]}
     impl MatchSample {pub fn fighter(&self,id:u32,now:Instant)->Option<FighterSample>{
         if now.checked_duration_since(self.captured)?.as_millis()>35{return None;}
@@ -1316,6 +1341,7 @@ mod native {
     pub const COLLISION_KIND_MASK_HIT:i32=1;
     pub unsafe fn module_accessor(_:u32)->*mut Object{std::ptr::NonNull::<u64>::dangling().as_ptr().cast()}
     pub unsafe fn is_active(_:u32)->bool{ACTIVE.get()}
+    pub unsafe fn is_training_mode()->bool{false}
     pub unsafe fn stage_id()->i32{STAGE.get()}
     pub unsafe fn status_kind(_: *mut Object)->i32{STATUS.get()}
     pub unsafe fn motion_kind(_: *mut Object)->u64{MOTION.get()}
@@ -1325,7 +1351,7 @@ mod observations {
     pub unsafe fn battle_menu_ready_go()->Option<bool>{Some(READY.get())}
     pub unsafe fn valid_local_route(_:u32,_:i32)->bool{ROUTE.get()}
 }
-mod battle_capture {pub fn current(_: &super::sampling::MatchSample)->bool{panic!("expected mapper admission")}}
+mod battle_capture {pub unsafe fn current(s: &super::sampling::MatchSample)->bool{super::reader::capture_current(s,0)}}
 
 #[derive(Clone,Debug)] struct Detail {kind:u8,availability:u8}
 mod queries {
@@ -1338,56 +1364,51 @@ mod queries {
     }
     fn geometry_detail(_:u32,_:u64,kind:u8,_:[u64;2])->Detail{Detail{kind,availability:1}}
     fn observe_geometry(d:Detail){DETAILS.with(|g|g.borrow_mut().push(d));}
-    macro_rules! stub {($name:ident($($arg:ident:$ty:ty),*))=>{
-        unsafe fn $name($($arg:$ty),*){ $(let _=$arg;)* read(stringify!($name)); }
-    };}
-    stub!(slow_rate()); stub!(world_move_seed());
-    stub!(effective_button_on(o:*mut native::Object,b:i32));
-    stub!(effective_stick_x(o:*mut native::Object)); stub!(effective_stick_y(o:*mut native::Object));
-    stub!(effective_command_flags(o:*mut native::Object,c:i32));
-    stub!(clatter_time(o:*mut native::Object,c:i32)); stub!(kinetic_type(o:*mut native::Object));
-    stub!(attack_contact_mask(o:*mut native::Object)); stub!(attack_status_contact_mask(o:*mut native::Object));
-    stub!(attack_infliction_now(o:*mut native::Object,c:i32));
-    stub!(pos_z(o:*mut native::Object)); stub!(scale(o:*mut native::Object));
-    stub!(motion_end_frame(o:*mut native::Object)); stub!(cancel_enabled(o:*mut native::Object));
-    stub!(passable_ground(o:*mut native::Object)); stub!(attack_active(o:*mut native::Object,s:i32,b:bool));
-    stub!(cancel_frame(o:*mut native::Object,m:u64,b:bool));
-    stub!(work_float(o:*mut native::Object,w:i32)); stub!(work_int(o:*mut native::Object,w:i32));
-    stub!(is_flag(o:*mut native::Object,w:i32));
+    pub unsafe fn capture() {
+        let sample = reader::current().unwrap();
+        let fighter = sample.fighters[0].as_ref().unwrap();
+        for field in ["slow_rate", "effective_button_on", "effective_button_on"] {
+            if !capture_admitted(&sample, fighter, None) { reader::unavailable(); return; }
+            read(field);
+        }
+        if capture_admitted(&sample, fighter, None) {
+            record_unavailable_indexed_collision_details(fighter.id, sample.update);
+        }
+    }
     CAPTURE
     INDEXED
 }
 fn reset()->sampling::MatchSample {
     READY.set(true);ROUTE.set(true);STAGE.set(2);STATUS.set(0);MOTION.set(1);ACTIVE.set(true);
     FAIL_AFTER.set(0);READS.with(|r|r.borrow_mut().clear());DETAILS.with(|d|d.borrow_mut().clear());
-    let sample=sampling::MatchSample{local:1,generation:1,update:1,captured:Instant::now(),stage_id:Some(2),
+    let sample=sampling::MatchSample{context:sampling::Context{training:false},local:1,generation:1,update:1,captured:Instant::now(),stage_id:Some(2),
         fighters:[Some(sampling::FighterSample{id:1,status:0,motion:1,additional:sampling::Additional{battle:Some(())}})]};
     reader::install(sample);FENCE.set(Some((1,0,sample.captured)));sample
 }
 #[test] fn rejects_scene_route_stage_and_revision_changes_before_capture(){
     for reason in 0..4 {reset();match reason {0=>READY.set(false),1=>ROUTE.set(false),
         2=>STAGE.set(3),_=>FENCE.set(None)};
-        unsafe{queries::capture_battle_facts(0)};assert!(READS.with(|r|r.borrow().is_empty()));
+        unsafe{queries::capture()};assert!(READS.with(|r|r.borrow().is_empty()));
     }
 }
 #[test] fn stops_immediately_when_scene_changes_during_a_read(){
-    reset();FAIL_AFTER.set(1);unsafe{queries::capture_battle_facts(0)};
+    reset();FAIL_AFTER.set(1);unsafe{queries::capture()};
     assert_eq!(READS.with(|r|r.borrow().clone()),vec!["slow_rate"]);
     assert!(!reader::complete());
 }
 #[test] fn stops_fighter_reads_when_scene_changes_mid_capture(){
-    reset();FAIL_AFTER.set(3);unsafe{queries::capture_battle_facts(0)};
+    reset();FAIL_AFTER.set(3);unsafe{queries::capture()};
     assert_eq!(READS.with(|r|r.borrow().clone()),vec!["slow_rate","effective_button_on","effective_button_on"]);
     assert!(DETAILS.with(|d|d.borrow().is_empty()));
 }
 #[test] fn changed_fighter_status_or_motion_blocks_fighter_reads(){
     for motion in [false,true]{reset();if motion{MOTION.set(2)}else{STATUS.set(1)};
-        unsafe{queries::capture_battle_facts(0)};
+        unsafe{queries::capture()};
         assert!(READS.with(|r|r.borrow().is_empty()));
     }
 }
 #[test] fn live_capture_preserves_scalars_and_marks_indexed_reads_unavailable(){
-    reset();unsafe{queries::capture_battle_facts(0)};
+    reset();unsafe{queries::capture()};
     assert!(READS.with(|r|r.borrow().contains(&"effective_button_on")));
     DETAILS.with(|d|{let d=d.borrow();assert_eq!(d.len(),2);
         assert_eq!((d[0].kind,d[1].kind),(4,5));assert!(d.iter().all(|g|g.availability==4));});
@@ -1395,7 +1416,7 @@ fn reset()->sampling::MatchSample {
 #[test] fn stale_sample_cannot_capture(){
     let mut s=reset();s.captured-=std::time::Duration::from_millis(100);
     reader::install(s);FENCE.set(Some((1,0,s.captured)));
-    unsafe{queries::capture_battle_facts(0)};assert!(READS.with(|r|r.borrow().is_empty()));
+    unsafe{queries::capture()};assert!(READS.with(|r|r.borrow().is_empty()));
 }
 '''
         harness = harness.replace('GATE', gate).replace('CAPTURE', capture).replace('INDEXED', indexed)

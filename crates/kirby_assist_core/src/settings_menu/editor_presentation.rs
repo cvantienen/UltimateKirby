@@ -1,5 +1,5 @@
 //! Maps recipe actions to editable fields and builds the editor's menu panel.
-use super::super::RecipePanel;
+use super::super::{PanelField, PanelWidget, RecipePanel};
 use super::*;
 use std::borrow::Cow;
 
@@ -239,8 +239,7 @@ fn field_parts(recipe: &Recipe, f: Field, short: bool) -> (Cow<'static, str>, St
     (Cow::Borrowed(label), value)
 }
 
-fn field_row(recipe: &Recipe, field: Field, short: bool) -> (String, super::super::PanelWidget) {
-    use super::super::PanelWidget;
+fn field_row(recipe: &Recipe, field: Field, short: bool) -> (String, PanelWidget) {
     let (label, value) = field_parts(recipe, field, short);
     let text = if matches!(field, Field::Kind(_)) || label.is_empty() {
         label.to_string()
@@ -297,33 +296,24 @@ fn frame_label(start: u32, duration: Option<u32>, after_check: bool) -> String {
 }
 
 /// How a panel row looks when plain and when focused.
-#[derive(Clone, Copy)]
-struct Row {
-    plain: &'static str,
-    focused: &'static str,
-    bracket: bool,
-}
-const FIELD_ROW: Row = Row { plain: "", focused: "> ", bracket: true };
-const TITLE_ROW: Row = Row { plain: "", focused: "> ", bracket: false };
-const SETTING_ROW: Row = Row { plain: "    ", focused: ">   ", bracket: true };
-/// Adds the row.
-fn push_row(
-    panel: &mut RecipePanel,
-    focused: bool,
-    row: Row,
-    text: impl std::fmt::Display,
-    field: Field,
-    widget: super::super::PanelWidget,
-) {
-    let text = match (focused, row.bracket) {
-        (true, true) => format!("{}[{text}]", row.focused),
-        (true, false) => format!("{}{text}", row.focused),
-        (false, _) => format!("{}{text}", row.plain),
+fn push_field(panel: &mut RecipePanel, recipe: &Recipe, field: Field, selected: Option<Field>) {
+    let short = field_slot(field).is_some();
+    let (text, widget) = if field == Field::Start {
+        let value = format!("{} frames", recipe.sequence.start_delay);
+        (format!("Start delay: {value}"), PanelWidget::Field { label: "Start delay".into(), value })
+    } else {
+        field_row(recipe, field, short)
     };
-    if focused {
-        panel.focus = Some(panel.body.len());
-    }
-    panel.push_field(text, Some(super::super::PanelField::Recipe(field)), widget);
+    let text = match (selected == Some(field), short) {
+        (true, _) => {
+            panel.focus = Some(panel.body.len());
+            let prefix = if short { ">   " } else { "> " };
+            format!("{prefix}[{text}]")
+        }
+        (false, true) => format!("    {text}"),
+        (false, false) => text,
+    };
+    panel.push_field(text, Some(PanelField::Recipe(field)), widget);
 }
 
 fn timing_summary(recipe: &Recipe, branched: bool) -> String {
@@ -339,13 +329,12 @@ fn timing_summary(recipe: &Recipe, branched: bool) -> String {
     }
 }
 
-/// Renders every field in `fs` (from `fields(r)`); `selected` marks the focused one.
+/// A preview shows the full recipe. Editing shows only the step list or the focused form.
 pub(super) fn recipe_panel(
     recipe: &Recipe,
     fs: &[Field],
     selected: Option<Field>,
-    limited: bool,
-    last: Option<&str>,
+    compact: bool,
 ) -> RecipePanel {
     let mut panel = RecipePanel::default();
     panel.header.push(match selected {
@@ -369,108 +358,86 @@ pub(super) fn recipe_panel(
         )
     });
     panel.header.push(timing_summary(recipe, branched));
-    let is_selected = |f: Field| selected == Some(f);
-    let mut rest = fs.iter().copied().peekable();
-    rest.next_if_eq(&Field::Start);
-    push_row(
-        &mut panel,
-        is_selected(Field::Start),
-        FIELD_ROW,
-        format_args!("Start delay: {} frames", recipe.sequence.start_delay),
-        Field::Start,
-        super::super::PanelWidget::Field {
-            label: "Start delay".into(),
-            value: format!("{} frames", recipe.sequence.start_delay),
-        },
-    );
+    let selected_slot = selected.and_then(field_slot);
+    let settings = !compact && selected_slot.is_none();
+
+    if settings {
+        push_field(&mut panel, recipe, Field::Start, selected);
+    }
     let mut frame_cursor = u32::from(recipe.sequence.start_delay);
     let mut after_check = false;
-    for i in 0..usize::from(recipe.sequence.len) {
+    // Start precedes the step groups; sequence settings form the final group.
+    for group in fs[1..].chunk_by(|a, b| field_slot(*a) == field_slot(*b)) {
+        let Field::Kind(i) = group[0] else {
+            if settings {
+                for &field in group {
+                    if field == Field::Reaction(1) && recipe.sequence.reaction.trigger.simple().is_some() {
+                        // Fixed triggers are displayed but never focused.
+                        push_field(&mut panel, recipe, Field::Reaction(0), None);
+                    }
+                    push_field(&mut panel, recipe, field, selected);
+                }
+            }
+            break;
+        };
         let action = recipe.sequence.actions[i];
         let delay = u32::from(recipe.before[i]);
+        let before_start = frame_cursor;
+        frame_cursor += delay;
+        let duration = scheduled_frames(action);
+        let start = frame_cursor;
+        let variable = after_check;
+        frame_cursor += duration.unwrap_or(0);
+        after_check |= duration.is_none();
+        if !compact && selected.is_some() && selected_slot != Some(i) {
+            continue;
+        }
         let name: Cow<str> = match (action == Action::Empty, delay > 0) {
             (false, _) => action_name(recipe, i).into(),
             (true, true) => "Delay only".into(),
             (true, false) => "Empty (unused)".into(),
         };
-        let before_start = frame_cursor;
-        frame_cursor += delay;
-        let duration = scheduled_frames(action);
         let timing = if branched {
             duration.map_or_else(
                 || " | Conditional/spatial".into(),
                 |frames| format!(" | {frames}f when reached"),
             )
         } else if action != Action::Empty {
-            frame_label(frame_cursor, duration, after_check)
+            frame_label(start, duration, variable)
         } else if delay > 0 {
-            frame_label(before_start, Some(delay), after_check)
+            frame_label(before_start, Some(delay), variable)
         } else {
             String::new()
         };
-        frame_cursor += duration.unwrap_or(0);
-        after_check |= duration.is_none();
-        push_row(
-            &mut panel,
-            is_selected(Field::Kind(i)),
-            TITLE_ROW,
-            format_args!("{:02}  {name}{}{timing}", i + 1, if recipe.edited & (1 << i) != 0 { " *" } else { "" }),
-            Field::Kind(i),
-            super::super::PanelWidget::Action {
-                label: format!(
-                    "{:02}  {name}{}{timing}",
-                    i + 1,
-                    if recipe.edited & (1 << i) != 0 { " *" } else { "" }
-                ),
-            },
-        );
-        let expanded = selected.and_then(field_slot) == Some(i);
-        let mut collapsed = String::new();
-        while let Some(f) = rest.next_if(|f| field_slot(*f) == Some(i)) {
-            if matches!(f, Field::Kind(_)) {
-                continue;
+        let edited = if recipe.edited & (1 << i) != 0 { " *" } else { "" };
+        let label = format!("{:02}  {name}{edited}{timing}", i + 1);
+        let field = Field::Kind(i);
+        let text = if selected == Some(field) {
+            panel.focus = Some(panel.body.len());
+            format!("> {label}")
+        } else {
+            label.clone()
+        };
+        panel.push_field(text, Some(PanelField::Recipe(field)), PanelWidget::Action { label });
+        if compact { continue; }
+        let mut step_fields = group[1..].iter().copied();
+        if selected.is_some() {
+            for field in step_fields {
+                push_field(&mut panel, recipe, field, selected);
             }
-            if !expanded && selected.is_some() {
-                continue;
+        } else if let Some(first) = step_fields.next() {
+            let mut collapsed = field_text(recipe, first, true);
+            for field in step_fields {
+                collapsed.push_str(" | ");
+                collapsed.push_str(&field_text(recipe, field, true));
             }
-            if expanded {
-                let (text, widget) = field_row(recipe, f, true);
-                push_row(&mut panel, is_selected(f), SETTING_ROW, text, f, widget);
-            } else {
-                if !collapsed.is_empty() {
-                    collapsed.push_str(" | ");
-                }
-                collapsed.push_str(&field_text(recipe, f, true));
-            }
+            panel.push_body(format!("    {collapsed}"), PanelWidget::Field {
+                label: "Step fields".into(), value: collapsed.replace(" | ", "\n"),
+            });
         }
-        if !collapsed.is_empty() {
-            panel.push_body(
-                format!("    {collapsed}"),
-                super::super::PanelWidget::Field {
-                    label: "Step fields".into(),
-                    value: collapsed.replace(" | ", "\n"),
-                },
-            );
-        }
-    }
-    let simple_event = recipe.sequence.reaction.trigger.simple().is_some();
-    for f in rest {
-        if simple_event && f == Field::Reaction(1) {
-            // The trigger of a simple event is fixed, so it is shown but never focused.
-            let (text, widget) = field_row(recipe, Field::Reaction(0), false);
-            panel.push_field(text, Some(super::super::PanelField::Recipe(Field::Reaction(0))), widget);
-        }
-        let (text, widget) = field_row(recipe, f, false);
-        push_row(&mut panel, is_selected(f), FIELD_ROW, text, f, widget);
     }
     if recipe.sequence.actions().iter().any(|a| matches!(a, Action::Check { .. })) {
         panel.footer.push("Check: true continues; false waits up to its limit, then ends the recipe.".into());
-    }
-    if let Some(last) = last {
-        panel.footer.push(last.into());
-    }
-    if limited {
-        panel.footer.push("Step limit (32): remove an action or delay before adding more.".into());
     }
     panel
 }
@@ -506,30 +473,13 @@ impl RecipeEditor {
             return RecipePanel::default();
         };
         let fs = fields(recipe);
-        let cursor = self.cursor.min(fs.len() - 1);
-        let mut panel =
-            recipe_panel(recipe, &fs, editing.then_some(fs[cursor]), self.limited, self.last_edit.as_deref());
-        if editing {
-            let selected_slot = field_slot(fs[cursor]);
-            let mut body = Vec::new();
-            let mut rows = Vec::new();
-            let mut focus = None;
-            for (i, (text, row)) in panel.body.into_iter().zip(panel.rows).enumerate() {
-                let Some(super::super::PanelField::Recipe(field)) = row.field else { continue; };
-                let visible = if self.compact_steps {
-                    matches!(field, Field::Kind(_))
-                } else {
-                    field_slot(field) == selected_slot
-                };
-                if visible {
-                    if panel.focus == Some(i) { focus = Some(body.len()); }
-                    body.push(text);
-                    rows.push(row);
-                }
-            }
-            panel.body = body;
-            panel.rows = rows;
-            panel.focus = focus;
+        let selected = editing.then(|| focus(&fs, self.cursor));
+        let mut panel = recipe_panel(recipe, &fs, selected, editing && self.compact_steps);
+        if let Some(last) = &self.last_edit {
+            panel.footer.push(last.clone());
+        }
+        if self.limited {
+            panel.footer.push("Step limit (32): remove an action or delay before adding more.".into());
         }
         panel
     }

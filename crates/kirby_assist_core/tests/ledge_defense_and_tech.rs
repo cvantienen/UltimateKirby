@@ -3,20 +3,13 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_guard};
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::policies::autopilot_guard::recovery_warning;
-use kirby_assist_core::policies::autopilot_guard::Envelope;
-use kirby_assist_core::policies::autopilot_guard::GuardClock;
-use kirby_assist_core::policies::autopilot_guard::GuardHold;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::policies::autopilot_guard::{Envelope, GuardClock, GuardHold, recovery_warning};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::shared::survival::tech_input::TechContext;
-use kirby_assist_core::shared::survival::tech_input::TechInput;
-use kirby_assist_core::shared::survival::tech_prediction::tech_gate_with_floor;
-use kirby_assist_core::shared::survival::tech_prediction::TechGate;
+use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
+use kirby_assist_core::shared::survival::tech_prediction::{TechGate, tech_gate_with_floor};
 fn clock(frame: f32) -> GuardClock {
     GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
@@ -196,8 +189,7 @@ fn rising_up_b_warning_covers_startup_and_first_character_continuation_without_r
 }
 #[test]
 fn rising_below_stage_and_crossing_weapon_geometry_requests_defense() {
-    use kirby_assist_core::policies::autopilot_guard::active_hitbox_threat;
-    use kirby_assist_core::policies::autopilot_guard::Hitbox;
+    use kirby_assist_core::policies::autopilot_guard::{Hitbox, active_hitbox_threat};
     assert!(active_hitbox_threat(
         [0.; 3],
         [0.; 2],

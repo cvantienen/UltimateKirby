@@ -87,10 +87,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             Owner::Reflect,
             state.combat.reflector.output().owned != 0 || state.combat.reflector.policy().active(),
         ),
-        committed_intent(
-            Owner::Counter,
-            state.combat.counter.output().owned != 0 || state.combat.counter.policy().active(),
-        ),
+        committed_intent(Owner::Counter, state.combat.counter_reserved()),
         // An outstanding receipt reserves the neutral wait between pulses.
         Intent {
             owner: Owner::OutOfShield,
@@ -275,14 +272,16 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         state.delivery.raw_tick,
     ) && state.delivery.evaluated_snapshot.is_some_and(|id| {
         game::with_current(|sample, now| {
-            sample.identity() == id && sample.fighter(sample.local, now)
+            Some(id.local) == state.session_route.associated_object
+                && sample.identity() == id && sample.fighter(sample.local, now)
                 .is_some_and(|fighter| fighter.additional.readiness.stable())
         }) == Some(true)
     }) && state
         .delivery
         .request_seen
         .is_some_and(|seen| now.checked_duration_since(seen).is_some_and(|age| age < REQUEST_LIFETIME));
-    let manual_scope = local_route_current(state, index)
+    let manual_scope = state.combat.manual_context.is_some()
+        && local_route_current(state, index)
         && state.session_route.associated_object == state.session_route.observed_object
         && physical.held & MAPPER_PLUS == 0;
     let native_grab = state.combat.manual_context.is_some_and(|c| {
@@ -324,6 +323,7 @@ pub(super) fn arbitrate_owner(
     let manual_context = samples.manual_context;
     let DamageStickSample { di_stick, sdi_stick, .. } = samples.damage;
     let mut intents = mapper_action_intents(state, gate, samples);
+    let eligible = fresh && manual_scope && !native_grab;
     let handoff_status = manual_context.map_or(-1, |c| c.status);
     let handoff_situation = manual_context
         .map_or(kirby_assist_core::fighters::native_states::situation::UNAVAILABLE, |c| c.situation);
@@ -333,7 +333,7 @@ pub(super) fn arbitrate_owner(
     // the delivery and pending-Catch protections here.
     state.combat.grab_handoff.restrict(&mut intents);
     let (mut winner, mut eligible_mask) =
-        state.delivery.action_owner.select_with_mask(fresh && manual_scope && !native_grab, &intents);
+        state.delivery.action_owner.select_with_mask(eligible, &intents);
     use kirby_assist_core::shared::reliability::Rejection;
     let mut rejection = if winner.is_some() || proposed_mask == 0 {
         None
@@ -411,7 +411,7 @@ pub(super) fn arbitrate_owner(
         metadata: proposal.metadata,
         receipts,
         situation: handoff_situation,
-        grab_eligible: fresh && manual_scope && !native_grab
+        grab_eligible: eligible
             && kirby_assist_core::policies::grab_handoff::GrabHandoff::can_queue(
                 handoff_status,
                 handoff_situation,

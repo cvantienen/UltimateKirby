@@ -28,15 +28,10 @@ impl MenuSelection {
     }
 
     fn rule_group(&self) -> MenuRow {
-        self.mode_editor_origin
-            .as_ref()
-            .map_or(MenuRow::AutoReact, |origin| match origin.row {
-                MenuRow::GrabDodge => MenuRow::GrabDodge,
-                MenuRow::OutOfShield => {
-                    MenuRow::OutOfShield
-                }
-                _ => MenuRow::AutoReact,
-            })
+        match self.mode_editor_origin.as_ref().map(|origin| origin.row) {
+            Some(row @ (MenuRow::GrabDodge | MenuRow::OutOfShield)) => row,
+            _ => MenuRow::AutoReact,
+        }
     }
 
     pub fn assist_rule_page(&self) -> bool {
@@ -78,12 +73,9 @@ impl MenuSelection {
         entries
     }
 
-    fn missing_events(row: MenuRow, entries: &[RuleEntry]) -> Vec<Trigger> {
-        Self::rule_events(row)
-            .iter()
-            .copied()
+    fn missing_events(row: MenuRow, entries: &[RuleEntry]) -> impl Iterator<Item = Trigger> + '_ {
+        Self::rule_events(row).iter().copied()
             .filter(|trigger| !entries.iter().any(|entry| entry.trigger == *trigger))
-            .collect()
     }
 
     pub(super) fn open_mode_list(&mut self, row: MenuRow) {
@@ -120,10 +112,9 @@ impl MenuSelection {
         self.open_editor(presets, slot);
     }
 
-    fn add_mode_rule(&mut self, presets: &MenuPresets, row: MenuRow) {
-        let entries = self.mode_entries(presets, row);
-        let missing = Self::missing_events(row, &entries);
-        let Some(&trigger) = missing.get(self.mode_rule_cursor.saturating_sub(entries.len())) else {
+    fn add_mode_rule(&mut self, presets: &MenuPresets, row: MenuRow, entries: &[RuleEntry]) {
+        let cursor = self.mode_rule_cursor.saturating_sub(entries.len());
+        let Some(trigger) = Self::missing_events(row, entries).nth(cursor) else {
             self.save_status = Some("All events in this list already have a rule".into());
             return;
         };
@@ -188,7 +179,7 @@ impl MenuSelection {
         if let Some(entry) = entries.get(self.mode_rule_cursor) {
             self.choose_mode_rule(presets, entry.slot, entry.index);
         } else {
-            self.add_mode_rule(presets, row);
+            self.add_mode_rule(presets, row, &entries);
         }
     }
 
@@ -219,14 +210,12 @@ impl MenuSelection {
         for entry in &entries {
             if let Some(source) = self.source(presets, entry.slot, entry.index) {
                 let label = format!("{} / {}", entry.trigger.auto_name(), source.name());
-                panel.body.push(label.clone());
-                panel.rows.push(PanelRow { field: None, widget: PanelWidget::Action { label } });
+                panel.push_body(label.clone(), PanelWidget::Action { label });
             }
         }
         for event in missing {
             let label = format!("Add {}", event.auto_name());
-            panel.body.push(label.clone());
-            panel.rows.push(PanelRow { field: None, widget: PanelWidget::Action { label } });
+            panel.push_body(label.clone(), PanelWidget::Action { label });
         }
         if !panel.body.is_empty() {
             panel.focus = Some(self.mode_rule_cursor.min(panel.body.len() - 1));
@@ -248,7 +237,7 @@ impl MenuSelection {
         if vertical {
             let row = self.rule_group();
             let entries = self.mode_entries(presets, row);
-            let count = entries.len() + Self::missing_events(row, &entries).len();
+            let count = entries.len() + Self::missing_events(row, &entries).count();
             if count > 0 {
                 self.mode_rule_cursor = cycle(self.mode_rule_cursor.min(count - 1), count, pad == DPAD_DOWN);
             }

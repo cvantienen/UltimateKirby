@@ -1,13 +1,9 @@
-use kirby_assist_core::shared::observations::observation::Fact;
-use kirby_assist_core::shared::observations::observation::Field;
-use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;
-use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
-use kirby_assist_core::shared::timing::motion_elapsed;
-use kirby_assist_core::shared::timing::motion_progress;
-use kirby_assist_core::shared::timing::AnimationClock;
-use kirby_assist_core::shared::timing::AnimationSample;
-use kirby_assist_core::shared::timing::MotionProgress;
-use kirby_assist_core::shared::timing::MotionStamp;
+use kirby_assist_core::shared::observations::observation::{
+    Fact, Field, GroundSupportSnapshot, ObservationSnapshot,
+};
+use kirby_assist_core::shared::timing::{
+    AnimationClock, AnimationSample, MotionProgress, MotionStamp, motion_elapsed, motion_progress,
+};
 use std::cell::Cell;
 
 #[test]
@@ -50,42 +46,6 @@ fn observation_setup_rejects_settings_or_controller_changes_before_publication()
     assert!(!observation_inputs_current(sequence, 8, tick, 42));
     assert!(!observation_inputs_current(sequence, 7, tick, 43));
     assert!(!observation_inputs_current(sequence, 8, tick, 43));
-}
-
-#[test]
-fn repeated_command_callbacks_without_a_roster_upgrade_setup_only_once() {
-    use kirby_assist_core::shared::observations::observation::ObservationSetup;
-    let mut setup = ObservationSetup::new();
-    let mut evaluations = 0;
-    let mut upgrades = 0;
-    for tick in 0..100 {
-        let mut evaluated = false;
-        // Mapper followed by repeated command-category queries. There is no
-        // roster at all while all candidate policies are idle/unactionable.
-        for discover in std::iter::once(false).chain(std::iter::repeat(true).take(100)) {
-            if !setup.needed(tick, evaluated, discover) {
-                continue;
-            }
-            setup.complete(tick, discover);
-            if evaluated {
-                upgrades += 1;
-            } else {
-                evaluations += 1;
-                evaluated = true;
-            }
-        }
-    }
-    assert_eq!(evaluations, 100);
-    assert_eq!(upgrades, 100);
-    setup.clear();
-    assert!(
-        setup.needed(99, true, true),
-        "new actor/session must not reuse old discovery"
-    );
-    assert!(
-        setup.needed(100, false, false),
-        "new input updates always refresh native facts"
-    );
 }
 
 #[test]

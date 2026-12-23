@@ -4,8 +4,7 @@ use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::manual_controls::DPAD_RIGHT;
 use crate::policies::ledge_trap::DPAD_DOWN;
-use crate::settings_menu::MenuSelection;
-use crate::settings_menu::MENU_STICK_CLICK;
+use crate::settings_menu::{MENU_STICK_CLICK, MenuSelection};
 
 #[test]
 fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
@@ -449,7 +448,7 @@ fn schedule_shows_input_frames_with_one_based_recognition_and_preserves_recipe()
         .sequence;
     let recipe = Recipe::new(source);
     assert_eq!(schedule_summary(&recipe), (12, false));
-    let panel = recipe_panel(&recipe, &fields(&recipe), None, false, None);
+    let panel = recipe_panel(&recipe, &fields(&recipe), None, false);
     let text = panel.header.join("\n") + "\n" + &panel.body.join("\n");
     assert!(text.contains("Input schedule: 12f | done F13"));
     assert!(text.contains("F3"));
@@ -459,7 +458,7 @@ fn schedule_shows_input_frames_with_one_based_recognition_and_preserves_recipe()
     assert_eq!(recipe.compile().unwrap().actions(), source.actions());
     let mut limited = recipe;
     limited.sequence.timeout = 6;
-    let header = recipe_panel(&limited, &fields(&limited), None, false, None)
+    let header = recipe_panel(&limited, &fields(&limited), None, false)
         .header
         .join(" ");
     assert!(header.contains("timeout 6f"));
@@ -472,7 +471,7 @@ fn manual_takeover_hold_has_variable_timing_and_no_exact_completion() {
     source.actions[..2].copy_from_slice(&[key(MAPPER_ZR, 0., 0., 0), key(MAPPER_A, 0., 0., 4)]);
     let recipe = Recipe::new(source);
     assert_eq!(schedule_summary(&recipe), (4, true));
-    let panel = recipe_panel(&recipe, &fields(&recipe), None, false, None);
+    let panel = recipe_panel(&recipe, &fields(&recipe), None, false);
     assert!(panel.header.join(" ").contains("variable checks"));
     assert!(!panel.header.join(" ").contains("done F"));
     assert!(panel.body.join(" ").contains("after checks"));
@@ -488,7 +487,7 @@ fn schedule_never_claims_exact_frames_after_a_spatial_or_block_check() {
     .entries()[0]
         .sequence;
     let recipe = Recipe::new(source);
-    let panel = recipe_panel(&recipe, &fields(&recipe), None, false, None);
+    let panel = recipe_panel(&recipe, &fields(&recipe), None, false);
     assert!(panel.header.join(" ").contains("variable checks"));
     let text = panel.body.join("\n");
     assert!(text.contains("F1 check"));
@@ -942,10 +941,8 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
     use crate::config::settings::AssistSettings;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
     use crate::policies::ledge_trap::LedgeTrap;
-    use crate::shared::native_input::ButtonTrace;
-    use crate::shared::native_input::MapperButtonOverlay;
-    use crate::shared::observations::gameplay::GameplayContext;
-    use crate::shared::observations::gameplay::Opponent;
+    use crate::shared::native_input::{ButtonTrace, MapperButtonOverlay};
+    use crate::shared::observations::gameplay::{GameplayContext, Opponent};
     let mut source = Sequence::default();
     source.len = 2;
     source.actions[0] = key(MAPPER_A, 0., 0., 4);
@@ -1026,7 +1023,7 @@ fn semantic_editor_fields_preserve_compact_units_and_reaction_values() {
     sequence.len = 1;
     sequence.actions[0] = Action::Check { condition: Condition::EnemyWithin, value: 17., wait: 6 };
     let recipe = Recipe::new(sequence);
-    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Duration(0)), false, None);
+    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Duration(0)), false);
     let i = panel.focus.unwrap();
     assert_eq!(panel.rows[i].field, Some(PanelField::Recipe(Field::Duration(0))));
     assert_eq!(panel.rows[i].widget, PanelWidget::Field {
@@ -1039,7 +1036,7 @@ fn semantic_editor_fields_preserve_compact_units_and_reaction_values() {
     sequence.reaction.max = 31.;
     sequence.reaction.height = 12.;
     let recipe = Recipe::new(sequence);
-    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Reaction(1)), false, None);
+    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Reaction(1)), false);
     for (field, label, value) in [
         (Field::Reaction(0), "Auto reaction", "Roll"),
         (Field::Reaction(1), "Max X distance", "31"),
@@ -1059,7 +1056,7 @@ fn semantic_editor_fields_preserve_compact_units_and_reaction_values() {
 #[test]
 fn editor_fields_keep_units_without_explanatory_tooltips() {
     let recipe = Recipe::new(Sequence::default());
-    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Start), false, None);
+    let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Start), false);
     assert!(panel.body[panel.focus.unwrap()].contains("frames"));
     assert_eq!(panel.header.len(), 2, "step title and timing only");
     assert!(panel.header.iter().all(|line| !line.contains("Increase")));

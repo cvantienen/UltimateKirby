@@ -184,7 +184,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[banjo_and_kazooie.roll.auto_shield_grab]
+[banjo_and_kazooie.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -193,7 +193,7 @@ default = false
 reaction = auto_shield_grab:13.2:24
 actions = input:r:0:0:4
 
-[banjo_and_kazooie.roll.auto_shield_backup]
+[banjo_and_kazooie.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -203,7 +203,7 @@ ground_only = false
 reaction = auto_shield_backup:13:12
 actions = opponent_input:a+x:0:1:1
 
-[banjo_and_kazooie.roll.auto_roll]
+[banjo_and_kazooie.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -213,7 +213,7 @@ ground_only = false
 reaction = auto_roll:13:12
 actions = opponent_input:a+x:0:1:1
 
-[banjo_and_kazooie.roll.auto_spot_dodge]
+[banjo_and_kazooie.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -223,7 +223,7 @@ ground_only = false
 reaction = auto_spot_dodge:13:12
 actions = opponent_input:a+x:0:1:1
 
-[banjo_and_kazooie.roll.auto_air_dodge]
+[banjo_and_kazooie.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -233,7 +233,7 @@ ground_only = false
 reaction = auto_air_dodge:13:24
 actions = opponent_input:a+x:0:1:1
 
-[banjo_and_kazooie.roll.auto_grab_dodged]
+[banjo_and_kazooie.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -403,7 +403,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[bayonetta.roll.auto_shield_grab]
+[bayonetta.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -412,7 +412,7 @@ default = false
 reaction = auto_shield_grab:12.5:24
 actions = input:r:0:0:4
 
-[bayonetta.roll.auto_shield_backup]
+[bayonetta.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -422,7 +422,7 @@ ground_only = true
 reaction = auto_shield_backup:10:12
 actions = input:b:0:1:4
 
-[bayonetta.roll.auto_roll]
+[bayonetta.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -432,7 +432,7 @@ ground_only = true
 reaction = auto_roll:10:12
 actions = input:b:0:1:4
 
-[bayonetta.roll.auto_spot_dodge]
+[bayonetta.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -442,7 +442,7 @@ ground_only = true
 reaction = auto_spot_dodge:10:12
 actions = input:b:0:1:4
 
-[bayonetta.roll.auto_air_dodge]
+[bayonetta.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -452,7 +452,7 @@ ground_only = true
 reaction = auto_air_dodge:10:24
 actions = input:b:0:1:4
 
-[bayonetta.roll.auto_grab_dodged]
+[bayonetta.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -692,7 +692,7 @@ default = true
 name = Built-in: Turbo t-bag
 builtin = turbo_teabag
 
-[bowser.roll.auto_roll]
+[bowser.auto_react.auto_roll]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -702,7 +702,7 @@ reaction = auto_roll:25:12
 name = Roll - Up-B chase
 default = false
 
-[bowser.roll.auto_spot_dodge]
+[bowser.auto_react.auto_spot_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -712,7 +712,7 @@ reaction = auto_spot_dodge:25:10
 name = Spot dodge - Up-B chase
 default = false
 
-[bowser.roll.auto_air_dodge]
+[bowser.auto_react.auto_air_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -722,7 +722,7 @@ reaction = auto_air_dodge:25:19
 name = Air dodge - Up-B chase
 default = false
 
-[bowser.roll.auto_shield_grab]
+[bowser.auto_react.auto_shield_grab]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -731,7 +731,7 @@ reaction = auto_shield_grab:22:10
 name = Automatic grab (shielded)
 default = false
 
-[bowser.roll.auto_shield_backup]
+[bowser.auto_react.auto_shield_backup]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -740,7 +740,7 @@ reaction = auto_shield_backup:20:12
 name = Shield grab backup
 default = false
 
-[bowser.roll.auto_grab_dodged]
+[bowser.auto_react.auto_grab_dodged]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -941,7 +941,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[bowser_jr.roll.auto_shield_grab]
+[bowser_jr.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -950,7 +950,7 @@ default = false
 reaction = auto_shield_grab:18:24
 actions = input:r:0:0:4
 
-[bowser_jr.roll.auto_shield_backup]
+[bowser_jr.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -960,7 +960,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[bowser_jr.roll.auto_roll]
+[bowser_jr.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -970,7 +970,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[bowser_jr.roll.auto_spot_dodge]
+[bowser_jr.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -980,7 +980,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[bowser_jr.roll.auto_air_dodge]
+[bowser_jr.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -990,7 +990,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[bowser_jr.roll.auto_grab_dodged]
+[bowser_jr.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -1168,7 +1168,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[byleth.roll.auto_shield_grab]
+[byleth.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -1177,7 +1177,7 @@ default = false
 reaction = auto_shield_grab:12.3:24
 actions = input:r:0:0:4
 
-[byleth.roll.auto_shield_backup]
+[byleth.auto_react.auto_shield_backup]
 name = Shield backup > Nair
 start_delay = 0
 timeout = 240
@@ -1187,7 +1187,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[byleth.roll.auto_roll]
+[byleth.auto_react.auto_roll]
 name = Roll > Nair
 start_delay = 0
 timeout = 240
@@ -1197,7 +1197,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[byleth.roll.auto_spot_dodge]
+[byleth.auto_react.auto_spot_dodge]
 name = Spot dodge > Nair
 start_delay = 0
 timeout = 240
@@ -1207,7 +1207,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[byleth.roll.auto_air_dodge]
+[byleth.auto_react.auto_air_dodge]
 name = Air dodge > Nair
 start_delay = 0
 timeout = 240
@@ -1217,7 +1217,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[byleth.roll.auto_grab_dodged]
+[byleth.auto_react.auto_grab_dodged]
 name = Dodged grab > Nair
 start_delay = 0
 timeout = 240
@@ -1299,7 +1299,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[captain_falcon.roll.auto_shield_grab]
+[captain_falcon.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -1308,7 +1308,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[captain_falcon.roll.auto_shield_backup]
+[captain_falcon.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -1318,7 +1318,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[captain_falcon.roll.auto_roll]
+[captain_falcon.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -1328,7 +1328,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[captain_falcon.roll.auto_spot_dodge]
+[captain_falcon.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -1338,7 +1338,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[captain_falcon.roll.auto_air_dodge]
+[captain_falcon.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -1348,7 +1348,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[captain_falcon.roll.auto_grab_dodged]
+[captain_falcon.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -1526,7 +1526,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[charizard.roll.auto_shield_grab]
+[charizard.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -1535,7 +1535,7 @@ default = false
 reaction = auto_shield_grab:21.4:24
 actions = input:r:0:0:4
 
-[charizard.roll.auto_shield_backup]
+[charizard.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -1545,7 +1545,7 @@ ground_only = true
 reaction = auto_shield_backup:14:12
 actions = input:b:0:1:4
 
-[charizard.roll.auto_roll]
+[charizard.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -1555,7 +1555,7 @@ ground_only = true
 reaction = auto_roll:14:12
 actions = input:b:0:1:4
 
-[charizard.roll.auto_spot_dodge]
+[charizard.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -1565,7 +1565,7 @@ ground_only = true
 reaction = auto_spot_dodge:14:12
 actions = input:b:0:1:4
 
-[charizard.roll.auto_air_dodge]
+[charizard.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -1575,7 +1575,7 @@ ground_only = true
 reaction = auto_air_dodge:14:24
 actions = input:b:0:1:4
 
-[charizard.roll.auto_grab_dodged]
+[charizard.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -1753,7 +1753,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[chrom.roll.auto_shield_grab]
+[chrom.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -1762,7 +1762,7 @@ default = false
 reaction = auto_shield_grab:14.2:24
 actions = input:r:0:0:4
 
-[chrom.roll.auto_shield_backup]
+[chrom.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -1772,7 +1772,7 @@ ground_only = false
 reaction = auto_shield_backup:16:12
 actions = opponent_input:a+x:0:1:1
 
-[chrom.roll.auto_roll]
+[chrom.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -1782,7 +1782,7 @@ ground_only = false
 reaction = auto_roll:16:12
 actions = opponent_input:a+x:0:1:1
 
-[chrom.roll.auto_spot_dodge]
+[chrom.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -1792,7 +1792,7 @@ ground_only = false
 reaction = auto_spot_dodge:16:12
 actions = opponent_input:a+x:0:1:1
 
-[chrom.roll.auto_air_dodge]
+[chrom.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -1802,7 +1802,7 @@ ground_only = false
 reaction = auto_air_dodge:16:24
 actions = opponent_input:a+x:0:1:1
 
-[chrom.roll.auto_grab_dodged]
+[chrom.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -1972,7 +1972,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[cloud.roll.auto_shield_grab]
+[cloud.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -1981,7 +1981,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[cloud.roll.auto_shield_backup]
+[cloud.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -1991,7 +1991,7 @@ ground_only = true
 reaction = auto_shield_backup:14:12
 actions = input:b:0:1:4
 
-[cloud.roll.auto_roll]
+[cloud.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -2001,7 +2001,7 @@ ground_only = true
 reaction = auto_roll:14:12
 actions = input:b:0:1:4
 
-[cloud.roll.auto_spot_dodge]
+[cloud.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -2011,7 +2011,7 @@ ground_only = true
 reaction = auto_spot_dodge:14:12
 actions = input:b:0:1:4
 
-[cloud.roll.auto_air_dodge]
+[cloud.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -2021,7 +2021,7 @@ ground_only = true
 reaction = auto_air_dodge:14:24
 actions = input:b:0:1:4
 
-[cloud.roll.auto_grab_dodged]
+[cloud.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -2199,7 +2199,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[corrin.roll.auto_shield_grab]
+[corrin.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -2208,7 +2208,7 @@ default = false
 reaction = auto_shield_grab:11.8:24
 actions = input:r:0:0:4
 
-[corrin.roll.auto_shield_backup]
+[corrin.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2218,7 +2218,7 @@ ground_only = false
 reaction = auto_shield_backup:16:12
 actions = opponent_input:a+x:0:0:1
 
-[corrin.roll.auto_roll]
+[corrin.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2228,7 +2228,7 @@ ground_only = false
 reaction = auto_roll:16:12
 actions = opponent_input:a+x:0:0:1
 
-[corrin.roll.auto_spot_dodge]
+[corrin.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2238,7 +2238,7 @@ ground_only = false
 reaction = auto_spot_dodge:16:12
 actions = opponent_input:a+x:0:0:1
 
-[corrin.roll.auto_air_dodge]
+[corrin.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2248,7 +2248,7 @@ ground_only = false
 reaction = auto_air_dodge:16:24
 actions = opponent_input:a+x:0:0:1
 
-[corrin.roll.auto_grab_dodged]
+[corrin.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2410,7 +2410,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[daisy.roll.auto_shield_grab]
+[daisy.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -2419,7 +2419,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[daisy.roll.auto_shield_backup]
+[daisy.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2429,7 +2429,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[daisy.roll.auto_roll]
+[daisy.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2439,7 +2439,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[daisy.roll.auto_spot_dodge]
+[daisy.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2449,7 +2449,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[daisy.roll.auto_air_dodge]
+[daisy.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2459,7 +2459,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[daisy.roll.auto_grab_dodged]
+[daisy.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2645,7 +2645,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[dark_pit.roll.auto_shield_grab]
+[dark_pit.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -2654,7 +2654,7 @@ default = false
 reaction = auto_shield_grab:13:24
 actions = input:r:0:0:4
 
-[dark_pit.roll.auto_shield_backup]
+[dark_pit.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -2664,7 +2664,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[dark_pit.roll.auto_roll]
+[dark_pit.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -2674,7 +2674,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[dark_pit.roll.auto_spot_dodge]
+[dark_pit.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -2684,7 +2684,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[dark_pit.roll.auto_air_dodge]
+[dark_pit.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -2694,7 +2694,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[dark_pit.roll.auto_grab_dodged]
+[dark_pit.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -2952,7 +2952,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[dark_samus.roll.auto_shield_grab]
+[dark_samus.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -2961,7 +2961,7 @@ default = false
 reaction = auto_shield_grab:42.2:24
 actions = input:r:0:0:4
 
-[dark_samus.roll.auto_shield_backup]
+[dark_samus.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -2971,7 +2971,7 @@ ground_only = true
 reaction = auto_shield_backup:14:12
 actions = input:b:0:1:4
 
-[dark_samus.roll.auto_roll]
+[dark_samus.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -2981,7 +2981,7 @@ ground_only = true
 reaction = auto_roll:14:12
 actions = input:b:0:1:4
 
-[dark_samus.roll.auto_spot_dodge]
+[dark_samus.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -2991,7 +2991,7 @@ ground_only = true
 reaction = auto_spot_dodge:14:12
 actions = input:b:0:1:4
 
-[dark_samus.roll.auto_air_dodge]
+[dark_samus.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -3001,7 +3001,7 @@ ground_only = true
 reaction = auto_air_dodge:14:24
 actions = input:b:0:1:4
 
-[dark_samus.roll.auto_grab_dodged]
+[dark_samus.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -3187,7 +3187,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[diddy_kong.roll.auto_shield_grab]
+[diddy_kong.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -3196,7 +3196,7 @@ default = false
 reaction = auto_shield_grab:11.5:24
 actions = input:r:0:0:4
 
-[diddy_kong.roll.auto_shield_backup]
+[diddy_kong.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -3206,7 +3206,7 @@ ground_only = true
 reaction = auto_shield_backup:10:12
 actions = opponent_input:a:0:1:1
 
-[diddy_kong.roll.auto_roll]
+[diddy_kong.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -3216,7 +3216,7 @@ ground_only = true
 reaction = auto_roll:10:12
 actions = opponent_input:a:0:1:1
 
-[diddy_kong.roll.auto_spot_dodge]
+[diddy_kong.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -3226,7 +3226,7 @@ ground_only = true
 reaction = auto_spot_dodge:10:12
 actions = opponent_input:a:0:1:1
 
-[diddy_kong.roll.auto_air_dodge]
+[diddy_kong.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -3236,7 +3236,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[diddy_kong.roll.auto_grab_dodged]
+[diddy_kong.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -3318,7 +3318,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[donkey_kong.roll.auto_shield_grab]
+[donkey_kong.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -3327,7 +3327,7 @@ default = false
 reaction = auto_shield_grab:19.5:24
 actions = input:r:0:0:4
 
-[donkey_kong.roll.auto_shield_backup]
+[donkey_kong.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3337,7 +3337,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[donkey_kong.roll.auto_roll]
+[donkey_kong.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3347,7 +3347,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[donkey_kong.roll.auto_spot_dodge]
+[donkey_kong.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3357,7 +3357,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[donkey_kong.roll.auto_air_dodge]
+[donkey_kong.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -3367,7 +3367,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:1:1
 
-[donkey_kong.roll.auto_grab_dodged]
+[donkey_kong.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3553,7 +3553,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[dr_mario.roll.auto_shield_grab]
+[dr_mario.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -3562,7 +3562,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[dr_mario.roll.auto_shield_backup]
+[dr_mario.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -3572,7 +3572,7 @@ ground_only = true
 reaction = auto_shield_backup:9:12
 actions = input:b:0:1:4
 
-[dr_mario.roll.auto_roll]
+[dr_mario.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -3582,7 +3582,7 @@ ground_only = true
 reaction = auto_roll:9:12
 actions = input:b:0:1:4
 
-[dr_mario.roll.auto_spot_dodge]
+[dr_mario.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -3592,7 +3592,7 @@ ground_only = true
 reaction = auto_spot_dodge:9:12
 actions = input:b:0:1:4
 
-[dr_mario.roll.auto_air_dodge]
+[dr_mario.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -3602,7 +3602,7 @@ ground_only = true
 reaction = auto_air_dodge:9:24
 actions = input:b:0:1:4
 
-[dr_mario.roll.auto_grab_dodged]
+[dr_mario.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -3780,7 +3780,7 @@ spatial_timeout = 60
 default = false
 actions = short_hop_down_air:1
 
-[duck_hunt.roll.auto_shield_grab]
+[duck_hunt.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -3789,7 +3789,7 @@ default = false
 reaction = auto_shield_grab:14.5:24
 actions = input:r:0:0:4
 
-[duck_hunt.roll.auto_shield_backup]
+[duck_hunt.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3799,7 +3799,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[duck_hunt.roll.auto_roll]
+[duck_hunt.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3809,7 +3809,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[duck_hunt.roll.auto_spot_dodge]
+[duck_hunt.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3819,7 +3819,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[duck_hunt.roll.auto_air_dodge]
+[duck_hunt.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -3829,7 +3829,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[duck_hunt.roll.auto_grab_dodged]
+[duck_hunt.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4015,7 +4015,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[falco.roll.auto_shield_grab]
+[falco.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -4024,7 +4024,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[falco.roll.auto_shield_backup]
+[falco.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4034,7 +4034,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[falco.roll.auto_roll]
+[falco.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4044,7 +4044,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[falco.roll.auto_spot_dodge]
+[falco.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4054,7 +4054,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[falco.roll.auto_air_dodge]
+[falco.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -4064,7 +4064,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[falco.roll.auto_grab_dodged]
+[falco.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4146,7 +4146,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[fox.roll.auto_shield_grab]
+[fox.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -4155,7 +4155,7 @@ default = false
 reaction = auto_shield_grab:11:24
 actions = input:r:0:0:4
 
-[fox.roll.auto_shield_backup]
+[fox.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4165,7 +4165,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[fox.roll.auto_roll]
+[fox.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4175,7 +4175,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[fox.roll.auto_spot_dodge]
+[fox.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4185,7 +4185,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[fox.roll.auto_air_dodge]
+[fox.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4195,7 +4195,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[fox.roll.auto_grab_dodged]
+[fox.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4357,7 +4357,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[ganondorf.roll.auto_shield_grab]
+[ganondorf.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -4366,7 +4366,7 @@ default = false
 reaction = auto_shield_grab:14:24
 actions = input:r:0:0:4
 
-[ganondorf.roll.auto_shield_backup]
+[ganondorf.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4376,7 +4376,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ganondorf.roll.auto_roll]
+[ganondorf.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4386,7 +4386,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ganondorf.roll.auto_spot_dodge]
+[ganondorf.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4396,7 +4396,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ganondorf.roll.auto_air_dodge]
+[ganondorf.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4406,7 +4406,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[ganondorf.roll.auto_grab_dodged]
+[ganondorf.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -4568,7 +4568,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[greninja.roll.auto_shield_grab]
+[greninja.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -4577,7 +4577,7 @@ default = false
 reaction = auto_shield_grab:18.5:24
 actions = input:r:0:0:4
 
-[greninja.roll.auto_shield_backup]
+[greninja.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -4587,7 +4587,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[greninja.roll.auto_roll]
+[greninja.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -4597,7 +4597,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[greninja.roll.auto_spot_dodge]
+[greninja.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -4607,7 +4607,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[greninja.roll.auto_air_dodge]
+[greninja.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -4617,7 +4617,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[greninja.roll.auto_grab_dodged]
+[greninja.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -4779,7 +4779,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[hero.roll.auto_shield_grab]
+[hero.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -4788,7 +4788,7 @@ default = false
 reaction = auto_shield_grab:10.3:24
 actions = input:r:0:0:4
 
-[hero.roll.auto_shield_backup]
+[hero.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -4798,7 +4798,7 @@ ground_only = false
 reaction = auto_shield_backup:10:12
 actions = opponent_input:a+x:0:1:1
 
-[hero.roll.auto_roll]
+[hero.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -4808,7 +4808,7 @@ ground_only = false
 reaction = auto_roll:10:12
 actions = opponent_input:a+x:0:1:1
 
-[hero.roll.auto_spot_dodge]
+[hero.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -4818,7 +4818,7 @@ ground_only = false
 reaction = auto_spot_dodge:10:12
 actions = opponent_input:a+x:0:1:1
 
-[hero.roll.auto_air_dodge]
+[hero.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -4828,7 +4828,7 @@ ground_only = false
 reaction = auto_air_dodge:10:24
 actions = opponent_input:a+x:0:1:1
 
-[hero.roll.auto_grab_dodged]
+[hero.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -4990,7 +4990,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[ice_climbers.roll.auto_shield_grab]
+[ice_climbers.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -4999,7 +4999,7 @@ default = false
 reaction = auto_shield_grab:10:24
 actions = input:r:0:0:4
 
-[ice_climbers.roll.auto_shield_backup]
+[ice_climbers.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5009,7 +5009,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers.roll.auto_roll]
+[ice_climbers.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5019,7 +5019,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers.roll.auto_spot_dodge]
+[ice_climbers.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5029,7 +5029,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers.roll.auto_air_dodge]
+[ice_climbers.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5039,7 +5039,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers.roll.auto_grab_dodged]
+[ice_climbers.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5201,7 +5201,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[ice_climbers_nana.roll.auto_shield_grab]
+[ice_climbers_nana.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -5210,7 +5210,7 @@ default = false
 reaction = auto_shield_grab:10:24
 actions = input:r:0:0:4
 
-[ice_climbers_nana.roll.auto_shield_backup]
+[ice_climbers_nana.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5220,7 +5220,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers_nana.roll.auto_roll]
+[ice_climbers_nana.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5230,7 +5230,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers_nana.roll.auto_spot_dodge]
+[ice_climbers_nana.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5240,7 +5240,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers_nana.roll.auto_air_dodge]
+[ice_climbers_nana.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5250,7 +5250,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[ice_climbers_nana.roll.auto_grab_dodged]
+[ice_climbers_nana.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5412,7 +5412,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[ike.roll.auto_shield_grab]
+[ike.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -5421,7 +5421,7 @@ default = false
 reaction = auto_shield_grab:11.5:24
 actions = input:r:0:0:4
 
-[ike.roll.auto_shield_backup]
+[ike.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5431,7 +5431,7 @@ ground_only = false
 reaction = auto_shield_backup:16:12
 actions = opponent_input:a+x:0:0:1
 
-[ike.roll.auto_roll]
+[ike.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5441,7 +5441,7 @@ ground_only = false
 reaction = auto_roll:16:12
 actions = opponent_input:a+x:0:0:1
 
-[ike.roll.auto_spot_dodge]
+[ike.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5451,7 +5451,7 @@ ground_only = false
 reaction = auto_spot_dodge:16:12
 actions = opponent_input:a+x:0:0:1
 
-[ike.roll.auto_air_dodge]
+[ike.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -5461,7 +5461,7 @@ ground_only = false
 reaction = auto_air_dodge:16:24
 actions = opponent_input:a+x:0:1:1
 
-[ike.roll.auto_grab_dodged]
+[ike.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5639,7 +5639,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[incineroar.roll.auto_shield_grab]
+[incineroar.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -5648,7 +5648,7 @@ default = false
 reaction = auto_shield_grab:16:24
 actions = input:r:0:0:4
 
-[incineroar.roll.auto_shield_backup]
+[incineroar.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5658,7 +5658,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[incineroar.roll.auto_roll]
+[incineroar.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5668,7 +5668,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[incineroar.roll.auto_spot_dodge]
+[incineroar.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5678,7 +5678,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[incineroar.roll.auto_air_dodge]
+[incineroar.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5688,7 +5688,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[incineroar.roll.auto_grab_dodged]
+[incineroar.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5866,7 +5866,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[inkling.roll.auto_shield_grab]
+[inkling.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -5875,7 +5875,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[inkling.roll.auto_shield_backup]
+[inkling.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5885,7 +5885,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[inkling.roll.auto_roll]
+[inkling.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5895,7 +5895,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[inkling.roll.auto_spot_dodge]
+[inkling.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5905,7 +5905,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[inkling.roll.auto_air_dodge]
+[inkling.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -5915,7 +5915,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[inkling.roll.auto_grab_dodged]
+[inkling.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6077,7 +6077,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[isabelle.roll.auto_shield_grab]
+[isabelle.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -6086,7 +6086,7 @@ default = false
 reaction = auto_shield_grab:19:24
 actions = input:r:0:0:4
 
-[isabelle.roll.auto_shield_backup]
+[isabelle.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6096,7 +6096,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[isabelle.roll.auto_roll]
+[isabelle.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6106,7 +6106,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[isabelle.roll.auto_spot_dodge]
+[isabelle.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6116,7 +6116,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[isabelle.roll.auto_air_dodge]
+[isabelle.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6126,7 +6126,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[isabelle.roll.auto_grab_dodged]
+[isabelle.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6304,7 +6304,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[ivysaur.roll.auto_shield_grab]
+[ivysaur.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -6313,7 +6313,7 @@ default = false
 reaction = auto_shield_grab:23:24
 actions = input:r:0:0:4
 
-[ivysaur.roll.auto_shield_backup]
+[ivysaur.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6323,7 +6323,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ivysaur.roll.auto_roll]
+[ivysaur.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6333,7 +6333,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ivysaur.roll.auto_spot_dodge]
+[ivysaur.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6343,7 +6343,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ivysaur.roll.auto_air_dodge]
+[ivysaur.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6353,7 +6353,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[ivysaur.roll.auto_grab_dodged]
+[ivysaur.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6531,7 +6531,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[jigglypuff.roll.auto_shield_grab]
+[jigglypuff.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -6540,7 +6540,7 @@ default = false
 reaction = auto_shield_grab:13:24
 actions = input:r:0:0:4
 
-[jigglypuff.roll.auto_shield_backup]
+[jigglypuff.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6550,7 +6550,7 @@ ground_only = false
 reaction = auto_shield_backup:10:12
 actions = opponent_input:a+x:0:0:1
 
-[jigglypuff.roll.auto_roll]
+[jigglypuff.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6560,7 +6560,7 @@ ground_only = false
 reaction = auto_roll:10:12
 actions = opponent_input:a+x:0:0:1
 
-[jigglypuff.roll.auto_spot_dodge]
+[jigglypuff.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6570,7 +6570,7 @@ ground_only = false
 reaction = auto_spot_dodge:10:12
 actions = opponent_input:a+x:0:0:1
 
-[jigglypuff.roll.auto_air_dodge]
+[jigglypuff.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6580,7 +6580,7 @@ ground_only = false
 reaction = auto_air_dodge:10:24
 actions = opponent_input:a+x:0:0:1
 
-[jigglypuff.roll.auto_grab_dodged]
+[jigglypuff.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -6758,7 +6758,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[joker.roll.auto_shield_grab]
+[joker.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -6767,7 +6767,7 @@ default = false
 reaction = auto_shield_grab:12.3:24
 actions = input:r:0:0:4
 
-[joker.roll.auto_shield_backup]
+[joker.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -6777,7 +6777,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:1:1
 
-[joker.roll.auto_roll]
+[joker.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -6787,7 +6787,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:1:1
 
-[joker.roll.auto_spot_dodge]
+[joker.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -6797,7 +6797,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:1:1
 
-[joker.roll.auto_air_dodge]
+[joker.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -6807,7 +6807,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[joker.roll.auto_grab_dodged]
+[joker.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -6969,7 +6969,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[kazuya.roll.auto_shield_grab]
+[kazuya.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -6978,7 +6978,7 @@ default = false
 reaction = auto_shield_grab:15.2:24
 actions = input:r:0:0:4
 
-[kazuya.roll.auto_shield_backup]
+[kazuya.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -6988,7 +6988,7 @@ ground_only = false
 reaction = auto_shield_backup:15:12
 actions = opponent_input:a+x:0:1:1
 
-[kazuya.roll.auto_roll]
+[kazuya.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -6998,7 +6998,7 @@ ground_only = false
 reaction = auto_roll:15:12
 actions = opponent_input:a+x:0:1:1
 
-[kazuya.roll.auto_spot_dodge]
+[kazuya.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -7008,7 +7008,7 @@ ground_only = false
 reaction = auto_spot_dodge:15:12
 actions = opponent_input:a+x:0:1:1
 
-[kazuya.roll.auto_air_dodge]
+[kazuya.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -7018,7 +7018,7 @@ ground_only = false
 reaction = auto_air_dodge:15:24
 actions = opponent_input:a+x:0:1:1
 
-[kazuya.roll.auto_grab_dodged]
+[kazuya.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -7148,7 +7148,7 @@ spatial_timeout = 60
 default = false
 actions = short_hop_down_air:1
 
-[ken.roll.auto_shield_grab]
+[ken.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -7157,7 +7157,7 @@ default = false
 reaction = auto_shield_grab:11.6:24
 actions = input:r:0:0:4
 
-[ken.roll.auto_shield_backup]
+[ken.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -7167,7 +7167,7 @@ ground_only = true
 reaction = auto_shield_backup:10:12
 actions = input:b:0:1:4
 
-[ken.roll.auto_roll]
+[ken.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -7177,7 +7177,7 @@ ground_only = true
 reaction = auto_roll:10:12
 actions = input:b:0:1:4
 
-[ken.roll.auto_spot_dodge]
+[ken.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -7187,7 +7187,7 @@ ground_only = true
 reaction = auto_spot_dodge:10:12
 actions = input:b:0:1:4
 
-[ken.roll.auto_air_dodge]
+[ken.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -7197,7 +7197,7 @@ ground_only = true
 reaction = auto_air_dodge:10:24
 actions = input:b:0:1:4
 
-[ken.roll.auto_grab_dodged]
+[ken.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -7367,7 +7367,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[king_dedede.roll.auto_shield_grab]
+[king_dedede.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -7376,7 +7376,7 @@ default = false
 reaction = auto_shield_grab:17:24
 actions = input:r:0:0:4
 
-[king_dedede.roll.auto_shield_backup]
+[king_dedede.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7386,7 +7386,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[king_dedede.roll.auto_roll]
+[king_dedede.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7396,7 +7396,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[king_dedede.roll.auto_spot_dodge]
+[king_dedede.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7406,7 +7406,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[king_dedede.roll.auto_air_dodge]
+[king_dedede.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7416,7 +7416,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:0:1
 
-[king_dedede.roll.auto_grab_dodged]
+[king_dedede.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7695,7 +7695,7 @@ spatial_timeout = 60
 actions = facing_input:a+x:0:-1:4, drift:opponent:1:4, drift:away_from_opponent:1:6, wait:13, facing_input:none:0:-1:1
 default = false
 
-[kirby.roll.auto_shield_grab]
+[kirby.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -7704,7 +7704,7 @@ default = false
 reaction = auto_shield_grab:12.5:24
 actions = input:r:0:0:4
 
-[kirby.roll.auto_shield_backup]
+[kirby.auto_react.auto_shield_backup]
 name = Shield grab backup
 start_delay = 0
 timeout = 240
@@ -7881,7 +7881,7 @@ spatial_timeout = 60
 default = false
 actions = face:away_from_opponent, wait:1, facing_input:x:0:0:1, facing_input:a:-1:0:2, wait:6, drift:away_from_opponent:1:8, wait:4, facing_input:none:0:-1:4
 
-[krool.roll.auto_shield_grab]
+[krool.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -7890,7 +7890,7 @@ default = false
 reaction = auto_shield_grab:20:24
 actions = input:r:0:0:4
 
-[krool.roll.auto_shield_backup]
+[krool.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7900,7 +7900,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[krool.roll.auto_roll]
+[krool.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7910,7 +7910,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[krool.roll.auto_spot_dodge]
+[krool.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7920,7 +7920,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[krool.roll.auto_air_dodge]
+[krool.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -7930,7 +7930,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:0:1
 
-[krool.roll.auto_grab_dodged]
+[krool.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8020,7 +8020,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[link.roll.auto_shield_grab]
+[link.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -8029,7 +8029,7 @@ default = false
 reaction = auto_shield_grab:11:24
 actions = input:r:0:0:4
 
-[link.roll.auto_shield_backup]
+[link.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -8039,7 +8039,7 @@ ground_only = true
 reaction = auto_shield_backup:18:12
 actions = input:b:0:1:4
 
-[link.roll.auto_roll]
+[link.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -8049,7 +8049,7 @@ ground_only = true
 reaction = auto_roll:18:12
 actions = input:b:0:1:4
 
-[link.roll.auto_spot_dodge]
+[link.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -8059,7 +8059,7 @@ ground_only = true
 reaction = auto_spot_dodge:18:12
 actions = input:b:0:1:4
 
-[link.roll.auto_air_dodge]
+[link.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -8069,7 +8069,7 @@ ground_only = true
 reaction = auto_air_dodge:18:24
 actions = input:b:0:1:4
 
-[link.roll.auto_grab_dodged]
+[link.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -8223,7 +8223,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, forward_tilt:1
 
-[littlemac.roll.auto_shield_grab]
+[littlemac.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -8232,7 +8232,7 @@ default = false
 reaction = auto_shield_grab:12.9:24
 actions = input:r:0:0:4
 
-[littlemac.roll.auto_shield_backup]
+[littlemac.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -8242,7 +8242,7 @@ ground_only = true
 reaction = auto_shield_backup:8:12
 actions = input:b:0:1:4
 
-[littlemac.roll.auto_roll]
+[littlemac.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -8252,7 +8252,7 @@ ground_only = true
 reaction = auto_roll:8:12
 actions = input:b:0:1:4
 
-[littlemac.roll.auto_spot_dodge]
+[littlemac.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -8262,7 +8262,7 @@ ground_only = true
 reaction = auto_spot_dodge:8:12
 actions = input:b:0:1:4
 
-[littlemac.roll.auto_air_dodge]
+[littlemac.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -8272,7 +8272,7 @@ ground_only = true
 reaction = auto_air_dodge:8:24
 actions = input:b:0:1:4
 
-[littlemac.roll.auto_grab_dodged]
+[littlemac.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -8458,7 +8458,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[lucario.roll.auto_shield_grab]
+[lucario.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -8467,7 +8467,7 @@ default = false
 reaction = auto_shield_grab:13.5:24
 actions = input:r:0:0:4
 
-[lucario.roll.auto_shield_backup]
+[lucario.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8477,7 +8477,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[lucario.roll.auto_roll]
+[lucario.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8487,7 +8487,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[lucario.roll.auto_spot_dodge]
+[lucario.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8497,7 +8497,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[lucario.roll.auto_air_dodge]
+[lucario.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -8507,7 +8507,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[lucario.roll.auto_grab_dodged]
+[lucario.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8677,7 +8677,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[lucas.roll.auto_shield_grab]
+[lucas.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -8686,7 +8686,7 @@ default = false
 reaction = auto_shield_grab:22.9:24
 actions = input:r:0:0:4
 
-[lucas.roll.auto_shield_backup]
+[lucas.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8696,7 +8696,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[lucas.roll.auto_roll]
+[lucas.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8706,7 +8706,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[lucas.roll.auto_spot_dodge]
+[lucas.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -8716,7 +8716,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[lucas.roll.auto_air_dodge]
+[lucas.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -8726,7 +8726,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[lucas.roll.auto_grab_dodged]
+[lucas.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -9160,7 +9160,7 @@ actions = face:opponent, down_smash:1
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-[lucina.roll.auto_shield_grab]
+[lucina.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -9295,7 +9295,7 @@ actions = input:r:0:0:4
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-[lucina.roll.auto_shield_backup]
+[lucina.auto_react.auto_shield_backup]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9389,7 +9389,7 @@ default = false
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-[lucina.roll.auto_roll]
+[lucina.auto_react.auto_roll]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9435,7 +9435,7 @@ default = false
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-[lucina.roll.auto_spot_dodge]
+[lucina.auto_react.auto_spot_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9455,7 +9455,7 @@ default = false
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
-[lucina.roll.auto_air_dodge]
+[lucina.auto_react.auto_air_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9467,7 +9467,7 @@ default = false
 
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
-[lucina.roll.auto_grab_dodged]
+[lucina.auto_react.auto_grab_dodged]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9621,7 +9621,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[luigi.roll.auto_shield_grab]
+[luigi.auto_react.auto_shield_grab]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9630,7 +9630,7 @@ reaction = auto_shield_grab:12:12
 name = Automatic grab (shielded)
 default = false
 
-[luigi.roll.auto_shield_backup]
+[luigi.auto_react.auto_shield_backup]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9639,7 +9639,7 @@ reaction = auto_shield_backup:12:12
 name = Shield backup > Neutral Air
 default = false
 
-[luigi.roll.auto_roll]
+[luigi.auto_react.auto_roll]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9648,7 +9648,7 @@ reaction = auto_roll:20:20
 name = Roll > Neutral Air
 default = false
 
-[luigi.roll.auto_spot_dodge]
+[luigi.auto_react.auto_spot_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9657,7 +9657,7 @@ reaction = auto_spot_dodge:20:20
 name = Spot dodge > Neutral Air
 default = false
 
-[luigi.roll.auto_air_dodge]
+[luigi.auto_react.auto_air_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9666,7 +9666,7 @@ reaction = auto_air_dodge:20:24
 name = Air dodge > Neutral Air
 default = false
 
-[luigi.roll.auto_grab_dodged]
+[luigi.auto_react.auto_grab_dodged]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -9788,7 +9788,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[mario.roll.auto_shield_grab]
+[mario.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -9797,7 +9797,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[mario.roll.auto_shield_backup]
+[mario.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -9807,7 +9807,7 @@ ground_only = true
 reaction = auto_shield_backup:10:12
 actions = input:b:0:1:4
 
-[mario.roll.auto_roll]
+[mario.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -9817,7 +9817,7 @@ ground_only = true
 reaction = auto_roll:10:12
 actions = input:b:0:1:4
 
-[mario.roll.auto_spot_dodge]
+[mario.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -9827,7 +9827,7 @@ ground_only = true
 reaction = auto_spot_dodge:10:12
 actions = input:b:0:1:4
 
-[mario.roll.auto_air_dodge]
+[mario.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -9837,7 +9837,7 @@ ground_only = true
 reaction = auto_air_dodge:10:24
 actions = input:b:0:1:4
 
-[mario.roll.auto_grab_dodged]
+[mario.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -10040,7 +10040,7 @@ actions = face:opponent, down_smash:1
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
-[marth.roll.auto_shield_grab]
+[marth.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -10051,7 +10051,7 @@ actions = input:r:0:0:4
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
-[marth.roll.auto_shield_backup]
+[marth.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -10063,7 +10063,7 @@ actions = input:b:0:1:4
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
-[marth.roll.auto_roll]
+[marth.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -10075,7 +10075,7 @@ actions = input:b:0:1:4
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
-[marth.roll.auto_spot_dodge]
+[marth.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -10087,7 +10087,7 @@ actions = input:b:0:1:4
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
-[marth.roll.auto_air_dodge]
+[marth.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -10099,7 +10099,7 @@ actions = input:b:0:1:4
 
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
-[marth.roll.auto_grab_dodged]
+[marth.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -10213,7 +10213,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[mega_man.roll.auto_shield_grab]
+[mega_man.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -10222,7 +10222,7 @@ default = false
 reaction = auto_shield_grab:12.5:24
 actions = input:r:0:0:4
 
-[mega_man.roll.auto_shield_backup]
+[mega_man.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -10232,7 +10232,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[mega_man.roll.auto_roll]
+[mega_man.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -10242,7 +10242,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[mega_man.roll.auto_spot_dodge]
+[mega_man.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -10252,7 +10252,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[mega_man.roll.auto_air_dodge]
+[mega_man.auto_react.auto_air_dodge]
 name = Air dodge > Forward Air
 start_delay = 0
 timeout = 240
@@ -10262,7 +10262,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:1:0:1
 
-[mega_man.roll.auto_grab_dodged]
+[mega_man.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -10400,7 +10400,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[meta_knight.roll.auto_shield_grab]
+[meta_knight.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -10409,7 +10409,7 @@ default = false
 reaction = auto_shield_grab:11.5:24
 actions = input:r:0:0:4
 
-[meta_knight.roll.auto_shield_backup]
+[meta_knight.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -10419,7 +10419,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = input:b:0:1:4
 
-[meta_knight.roll.auto_roll]
+[meta_knight.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -10429,7 +10429,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = input:b:0:1:4
 
-[meta_knight.roll.auto_spot_dodge]
+[meta_knight.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -10439,7 +10439,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = input:b:0:1:4
 
-[meta_knight.roll.auto_air_dodge]
+[meta_knight.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -10449,7 +10449,7 @@ ground_only = true
 reaction = auto_air_dodge:12:24
 actions = input:b:0:1:4
 
-[meta_knight.roll.auto_grab_dodged]
+[meta_knight.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -10619,7 +10619,7 @@ spatial_timeout = 60
 default = false
 actions = short_hop_down_air:1
 
-[mewtwo.roll.auto_shield_grab]
+[mewtwo.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -10628,7 +10628,7 @@ default = false
 reaction = auto_shield_grab:14.3:24
 actions = input:r:0:0:4
 
-[mewtwo.roll.auto_shield_backup]
+[mewtwo.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10638,7 +10638,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[mewtwo.roll.auto_roll]
+[mewtwo.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10648,7 +10648,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[mewtwo.roll.auto_spot_dodge]
+[mewtwo.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10658,7 +10658,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[mewtwo.roll.auto_air_dodge]
+[mewtwo.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -10668,7 +10668,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:1:1
 
-[mewtwo.roll.auto_grab_dodged]
+[mewtwo.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10854,7 +10854,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[mii_brawler.roll.auto_shield_grab]
+[mii_brawler.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -10863,7 +10863,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[mii_brawler.roll.auto_shield_backup]
+[mii_brawler.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10873,7 +10873,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_brawler.roll.auto_roll]
+[mii_brawler.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10883,7 +10883,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_brawler.roll.auto_spot_dodge]
+[mii_brawler.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10893,7 +10893,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_brawler.roll.auto_air_dodge]
+[mii_brawler.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -10903,7 +10903,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[mii_brawler.roll.auto_grab_dodged]
+[mii_brawler.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11065,7 +11065,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[mii_gunner.roll.auto_shield_grab]
+[mii_gunner.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -11074,7 +11074,7 @@ default = false
 reaction = auto_shield_grab:14.8:24
 actions = input:r:0:0:4
 
-[mii_gunner.roll.auto_shield_backup]
+[mii_gunner.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11084,7 +11084,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_gunner.roll.auto_roll]
+[mii_gunner.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11094,7 +11094,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_gunner.roll.auto_spot_dodge]
+[mii_gunner.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11104,7 +11104,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_gunner.roll.auto_air_dodge]
+[mii_gunner.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11114,7 +11114,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[mii_gunner.roll.auto_grab_dodged]
+[mii_gunner.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11292,7 +11292,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[mii_swordfighter.roll.auto_shield_grab]
+[mii_swordfighter.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -11301,7 +11301,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[mii_swordfighter.roll.auto_shield_backup]
+[mii_swordfighter.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11311,7 +11311,7 @@ ground_only = false
 reaction = auto_shield_backup:16:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_swordfighter.roll.auto_roll]
+[mii_swordfighter.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11321,7 +11321,7 @@ ground_only = false
 reaction = auto_roll:16:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_swordfighter.roll.auto_spot_dodge]
+[mii_swordfighter.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11331,7 +11331,7 @@ ground_only = false
 reaction = auto_spot_dodge:16:12
 actions = opponent_input:a+x:0:0:1
 
-[mii_swordfighter.roll.auto_air_dodge]
+[mii_swordfighter.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11341,7 +11341,7 @@ ground_only = false
 reaction = auto_air_dodge:16:24
 actions = opponent_input:a+x:0:0:1
 
-[mii_swordfighter.roll.auto_grab_dodged]
+[mii_swordfighter.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11479,7 +11479,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[min_min.roll.auto_shield_backup]
+[min_min.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -11489,7 +11489,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:1:1
 
-[min_min.roll.auto_roll]
+[min_min.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -11499,7 +11499,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:1:1
 
-[min_min.roll.auto_spot_dodge]
+[min_min.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -11509,7 +11509,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:1:1
 
-[min_min.roll.auto_air_dodge]
+[min_min.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -11519,7 +11519,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[min_min.roll.auto_grab_dodged]
+[min_min.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -11633,7 +11633,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[mr_game_and_watch.roll.auto_shield_grab]
+[mr_game_and_watch.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -11642,7 +11642,7 @@ default = false
 reaction = auto_shield_grab:12.5:24
 actions = input:r:0:0:4
 
-[mr_game_and_watch.roll.auto_shield_backup]
+[mr_game_and_watch.auto_react.auto_shield_backup]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -11652,7 +11652,7 @@ reaction = auto_shield_backup:20:20
 name = Shield backup > Up B
 default = false
 
-[mr_game_and_watch.roll.auto_roll]
+[mr_game_and_watch.auto_react.auto_roll]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -11662,7 +11662,7 @@ reaction = auto_roll:25:12
 name = Roll > Up B
 default = false
 
-[mr_game_and_watch.roll.auto_spot_dodge]
+[mr_game_and_watch.auto_react.auto_spot_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -11672,7 +11672,7 @@ reaction = auto_spot_dodge:25:12
 name = Spot dodge > Up B
 default = false
 
-[mr_game_and_watch.roll.auto_air_dodge]
+[mr_game_and_watch.auto_react.auto_air_dodge]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -11682,7 +11682,7 @@ reaction = auto_air_dodge:20:20
 name = Air dodge > Up B
 default = false
 
-[mr_game_and_watch.roll.auto_grab_dodged]
+[mr_game_and_watch.auto_react.auto_grab_dodged]
 start_delay = 0
 timeout = 240
 spatial_timeout = 60
@@ -11948,7 +11948,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, wait:1, tap:a:0:-0.6:1:1:50
 
-[ness.roll.auto_shield_grab]
+[ness.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -11957,7 +11957,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[ness.roll.auto_shield_backup]
+[ness.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11967,7 +11967,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ness.roll.auto_roll]
+[ness.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11977,7 +11977,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ness.roll.auto_spot_dodge]
+[ness.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11987,7 +11987,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[ness.roll.auto_air_dodge]
+[ness.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -11997,7 +11997,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[ness.roll.auto_grab_dodged]
+[ness.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12175,7 +12175,7 @@ spatial_timeout = 60
 default = false
 actions = short_hop_down_air:1
 
-[olimar.roll.auto_shield_grab]
+[olimar.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -12184,7 +12184,7 @@ default = false
 reaction = auto_shield_grab:19.4:24
 actions = input:r:0:0:4
 
-[olimar.roll.auto_shield_backup]
+[olimar.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12194,7 +12194,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[olimar.roll.auto_roll]
+[olimar.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12204,7 +12204,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[olimar.roll.auto_spot_dodge]
+[olimar.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12214,7 +12214,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[olimar.roll.auto_air_dodge]
+[olimar.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12224,7 +12224,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[olimar.roll.auto_grab_dodged]
+[olimar.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12378,7 +12378,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[pacman.roll.auto_shield_grab]
+[pacman.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -12387,7 +12387,7 @@ default = false
 reaction = auto_shield_grab:28.2:24
 actions = input:r:0:0:4
 
-[pacman.roll.auto_shield_backup]
+[pacman.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12397,7 +12397,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[pacman.roll.auto_roll]
+[pacman.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12407,7 +12407,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[pacman.roll.auto_spot_dodge]
+[pacman.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12417,7 +12417,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[pacman.roll.auto_air_dodge]
+[pacman.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12427,7 +12427,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[pacman.roll.auto_grab_dodged]
+[pacman.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12605,7 +12605,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[palutena.roll.auto_shield_grab]
+[palutena.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -12614,7 +12614,7 @@ default = false
 reaction = auto_shield_grab:13:24
 actions = input:r:0:0:4
 
-[palutena.roll.auto_shield_backup]
+[palutena.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12624,7 +12624,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[palutena.roll.auto_roll]
+[palutena.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12634,7 +12634,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[palutena.roll.auto_spot_dodge]
+[palutena.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12644,7 +12644,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[palutena.roll.auto_air_dodge]
+[palutena.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -12654,7 +12654,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:1:1
 
-[palutena.roll.auto_grab_dodged]
+[palutena.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12816,7 +12816,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[peach.roll.auto_shield_grab]
+[peach.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -12825,7 +12825,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[peach.roll.auto_shield_backup]
+[peach.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12835,7 +12835,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[peach.roll.auto_roll]
+[peach.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12845,7 +12845,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[peach.roll.auto_spot_dodge]
+[peach.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12855,7 +12855,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[peach.roll.auto_air_dodge]
+[peach.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -12865,7 +12865,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[peach.roll.auto_grab_dodged]
+[peach.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13051,7 +13051,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[pichu.roll.auto_shield_grab]
+[pichu.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -13060,7 +13060,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[pichu.roll.auto_shield_backup]
+[pichu.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13070,7 +13070,7 @@ ground_only = false
 reaction = auto_shield_backup:10:12
 actions = opponent_input:a+x:0:0:1
 
-[pichu.roll.auto_roll]
+[pichu.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13080,7 +13080,7 @@ ground_only = false
 reaction = auto_roll:10:12
 actions = opponent_input:a+x:0:0:1
 
-[pichu.roll.auto_spot_dodge]
+[pichu.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13090,7 +13090,7 @@ ground_only = false
 reaction = auto_spot_dodge:10:12
 actions = opponent_input:a+x:0:0:1
 
-[pichu.roll.auto_air_dodge]
+[pichu.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -13100,7 +13100,7 @@ ground_only = false
 reaction = auto_air_dodge:10:24
 actions = opponent_input:a+x:0:1:1
 
-[pichu.roll.auto_grab_dodged]
+[pichu.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13182,7 +13182,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[pikachu.roll.auto_shield_grab]
+[pikachu.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -13191,7 +13191,7 @@ default = false
 reaction = auto_shield_grab:11.9:24
 actions = input:r:0:0:4
 
-[pikachu.roll.auto_shield_backup]
+[pikachu.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13201,7 +13201,7 @@ ground_only = false
 reaction = auto_shield_backup:10:12
 actions = opponent_input:a+x:0:0:1
 
-[pikachu.roll.auto_roll]
+[pikachu.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13211,7 +13211,7 @@ ground_only = false
 reaction = auto_roll:10:12
 actions = opponent_input:a+x:0:0:1
 
-[pikachu.roll.auto_spot_dodge]
+[pikachu.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13221,7 +13221,7 @@ ground_only = false
 reaction = auto_spot_dodge:10:12
 actions = opponent_input:a+x:0:0:1
 
-[pikachu.roll.auto_air_dodge]
+[pikachu.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -13231,7 +13231,7 @@ ground_only = false
 reaction = auto_air_dodge:10:24
 actions = opponent_input:a+x:0:1:1
 
-[pikachu.roll.auto_grab_dodged]
+[pikachu.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13409,7 +13409,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[piranha_plant.roll.auto_shield_grab]
+[piranha_plant.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -13418,7 +13418,7 @@ default = false
 reaction = auto_shield_grab:14.3:24
 actions = input:r:0:0:4
 
-[piranha_plant.roll.auto_shield_backup]
+[piranha_plant.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -13428,7 +13428,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:1:1
 
-[piranha_plant.roll.auto_roll]
+[piranha_plant.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -13438,7 +13438,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:1:1
 
-[piranha_plant.roll.auto_spot_dodge]
+[piranha_plant.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -13448,7 +13448,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:1:1
 
-[piranha_plant.roll.auto_air_dodge]
+[piranha_plant.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -13458,7 +13458,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:1:1
 
-[piranha_plant.roll.auto_grab_dodged]
+[piranha_plant.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -13644,7 +13644,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[pit.roll.auto_shield_grab]
+[pit.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -13653,7 +13653,7 @@ default = false
 reaction = auto_shield_grab:13:24
 actions = input:r:0:0:4
 
-[pit.roll.auto_shield_backup]
+[pit.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -13663,7 +13663,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[pit.roll.auto_roll]
+[pit.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -13673,7 +13673,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[pit.roll.auto_spot_dodge]
+[pit.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -13683,7 +13683,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[pit.roll.auto_air_dodge]
+[pit.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -13693,7 +13693,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[pit.roll.auto_grab_dodged]
+[pit.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -13887,7 +13887,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[richter.roll.auto_shield_grab]
+[richter.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -13896,7 +13896,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[richter.roll.auto_shield_backup]
+[richter.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -13906,7 +13906,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = input:b:0:1:4
 
-[richter.roll.auto_roll]
+[richter.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -13916,7 +13916,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = input:b:0:1:4
 
-[richter.roll.auto_spot_dodge]
+[richter.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -13926,7 +13926,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = input:b:0:1:4
 
-[richter.roll.auto_air_dodge]
+[richter.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -13936,7 +13936,7 @@ ground_only = true
 reaction = auto_air_dodge:12:24
 actions = input:b:0:1:4
 
-[richter.roll.auto_grab_dodged]
+[richter.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -14106,7 +14106,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[ridley.roll.auto_shield_grab]
+[ridley.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -14115,7 +14115,7 @@ default = false
 reaction = auto_shield_grab:16.5:24
 actions = input:r:0:0:4
 
-[ridley.roll.auto_shield_backup]
+[ridley.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14125,7 +14125,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[ridley.roll.auto_roll]
+[ridley.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14135,7 +14135,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[ridley.roll.auto_spot_dodge]
+[ridley.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14145,7 +14145,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[ridley.roll.auto_air_dodge]
+[ridley.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14155,7 +14155,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:0:1
 
-[ridley.roll.auto_grab_dodged]
+[ridley.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14333,7 +14333,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[rob.roll.auto_shield_grab]
+[rob.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -14342,7 +14342,7 @@ default = false
 reaction = auto_shield_grab:14.4:24
 actions = input:r:0:0:4
 
-[rob.roll.auto_shield_backup]
+[rob.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -14352,7 +14352,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[rob.roll.auto_roll]
+[rob.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -14362,7 +14362,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[rob.roll.auto_spot_dodge]
+[rob.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -14372,7 +14372,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[rob.roll.auto_air_dodge]
+[rob.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -14382,7 +14382,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[rob.roll.auto_grab_dodged]
+[rob.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -14560,7 +14560,7 @@ spatial_timeout = 60
 default = false
 actions = short_hop_down_air:1
 
-[robin.roll.auto_shield_grab]
+[robin.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -14569,7 +14569,7 @@ default = false
 reaction = auto_shield_grab:13:24
 actions = input:r:0:0:4
 
-[robin.roll.auto_shield_backup]
+[robin.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14579,7 +14579,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[robin.roll.auto_roll]
+[robin.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14589,7 +14589,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[robin.roll.auto_spot_dodge]
+[robin.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14599,7 +14599,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[robin.roll.auto_air_dodge]
+[robin.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -14609,7 +14609,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[robin.roll.auto_grab_dodged]
+[robin.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -14795,7 +14795,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[rosalina_and_luma.roll.auto_shield_grab]
+[rosalina_and_luma.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -14804,7 +14804,7 @@ default = false
 reaction = auto_shield_grab:14:24
 actions = input:r:0:0:4
 
-[rosalina_and_luma.roll.auto_shield_backup]
+[rosalina_and_luma.auto_react.auto_shield_backup]
 name = Shield backup > Up Smash
 start_delay = 0
 timeout = 240
@@ -14814,7 +14814,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a:0:1:1
 
-[rosalina_and_luma.roll.auto_roll]
+[rosalina_and_luma.auto_react.auto_roll]
 name = Roll > Up Smash
 start_delay = 0
 timeout = 240
@@ -14824,7 +14824,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = opponent_input:a:0:1:1
 
-[rosalina_and_luma.roll.auto_spot_dodge]
+[rosalina_and_luma.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Smash
 start_delay = 0
 timeout = 240
@@ -14834,7 +14834,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a:0:1:1
 
-[rosalina_and_luma.roll.auto_air_dodge]
+[rosalina_and_luma.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -14844,7 +14844,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[rosalina_and_luma.roll.auto_grab_dodged]
+[rosalina_and_luma.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Smash
 start_delay = 0
 timeout = 240
@@ -15022,7 +15022,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[roy.roll.auto_shield_grab]
+[roy.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -15031,7 +15031,7 @@ default = false
 reaction = auto_shield_grab:14.2:24
 actions = input:r:0:0:4
 
-[roy.roll.auto_shield_backup]
+[roy.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15041,7 +15041,7 @@ ground_only = false
 reaction = auto_shield_backup:16:12
 actions = opponent_input:a+x:0:0:1
 
-[roy.roll.auto_roll]
+[roy.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15051,7 +15051,7 @@ ground_only = false
 reaction = auto_roll:16:12
 actions = opponent_input:a+x:0:0:1
 
-[roy.roll.auto_spot_dodge]
+[roy.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15061,7 +15061,7 @@ ground_only = false
 reaction = auto_spot_dodge:16:12
 actions = opponent_input:a+x:0:0:1
 
-[roy.roll.auto_air_dodge]
+[roy.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -15071,7 +15071,7 @@ ground_only = false
 reaction = auto_air_dodge:16:24
 actions = opponent_input:a+x:0:1:1
 
-[roy.roll.auto_grab_dodged]
+[roy.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15201,7 +15201,7 @@ spatial_timeout = 60
 default = false
 actions = short_hop_down_air:1
 
-[ryu.roll.auto_shield_grab]
+[ryu.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -15210,7 +15210,7 @@ default = false
 reaction = auto_shield_grab:11.6:24
 actions = input:r:0:0:4
 
-[ryu.roll.auto_shield_backup]
+[ryu.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -15220,7 +15220,7 @@ ground_only = true
 reaction = auto_shield_backup:10:12
 actions = input:b:0:1:4
 
-[ryu.roll.auto_roll]
+[ryu.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -15230,7 +15230,7 @@ ground_only = true
 reaction = auto_roll:10:12
 actions = input:b:0:1:4
 
-[ryu.roll.auto_spot_dodge]
+[ryu.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -15240,7 +15240,7 @@ ground_only = true
 reaction = auto_spot_dodge:10:12
 actions = input:b:0:1:4
 
-[ryu.roll.auto_air_dodge]
+[ryu.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -15250,7 +15250,7 @@ ground_only = true
 reaction = auto_air_dodge:10:24
 actions = input:b:0:1:4
 
-[ryu.roll.auto_grab_dodged]
+[ryu.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -15508,7 +15508,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[samus.roll.auto_shield_grab]
+[samus.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -15517,7 +15517,7 @@ default = false
 reaction = auto_shield_grab:42.2:24
 actions = input:r:0:0:4
 
-[samus.roll.auto_shield_backup]
+[samus.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -15527,7 +15527,7 @@ ground_only = true
 reaction = auto_shield_backup:14:12
 actions = input:b:0:1:4
 
-[samus.roll.auto_roll]
+[samus.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -15537,7 +15537,7 @@ ground_only = true
 reaction = auto_roll:14:12
 actions = input:b:0:1:4
 
-[samus.roll.auto_spot_dodge]
+[samus.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -15547,7 +15547,7 @@ ground_only = true
 reaction = auto_spot_dodge:14:12
 actions = input:b:0:1:4
 
-[samus.roll.auto_air_dodge]
+[samus.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -15557,7 +15557,7 @@ ground_only = true
 reaction = auto_air_dodge:14:24
 actions = input:b:0:1:4
 
-[samus.roll.auto_grab_dodged]
+[samus.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -15719,7 +15719,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[sephiroth.roll.auto_shield_grab]
+[sephiroth.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -15728,7 +15728,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[sephiroth.roll.auto_shield_backup]
+[sephiroth.auto_react.auto_shield_backup]
 name = Shield backup > Nair
 start_delay = 0
 timeout = 240
@@ -15738,7 +15738,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sephiroth.roll.auto_roll]
+[sephiroth.auto_react.auto_roll]
 name = Roll > Nair
 start_delay = 0
 timeout = 240
@@ -15748,7 +15748,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sephiroth.roll.auto_spot_dodge]
+[sephiroth.auto_react.auto_spot_dodge]
 name = Spot dodge > Nair
 start_delay = 0
 timeout = 240
@@ -15758,7 +15758,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sephiroth.roll.auto_air_dodge]
+[sephiroth.auto_react.auto_air_dodge]
 name = Air dodge > Nair
 start_delay = 0
 timeout = 240
@@ -15768,7 +15768,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[sephiroth.roll.auto_grab_dodged]
+[sephiroth.auto_react.auto_grab_dodged]
 name = Dodged grab > Nair
 start_delay = 0
 timeout = 240
@@ -15946,7 +15946,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[sheik.roll.auto_shield_grab]
+[sheik.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -15955,7 +15955,7 @@ default = false
 reaction = auto_shield_grab:12.5:24
 actions = input:r:0:0:4
 
-[sheik.roll.auto_shield_backup]
+[sheik.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15965,7 +15965,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sheik.roll.auto_roll]
+[sheik.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15975,7 +15975,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sheik.roll.auto_spot_dodge]
+[sheik.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15985,7 +15985,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sheik.roll.auto_air_dodge]
+[sheik.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -15995,7 +15995,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[sheik.roll.auto_grab_dodged]
+[sheik.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -16149,7 +16149,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[shulk.roll.auto_shield_grab]
+[shulk.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -16158,7 +16158,7 @@ default = false
 reaction = auto_shield_grab:12.5:24
 actions = input:r:0:0:4
 
-[shulk.roll.auto_shield_backup]
+[shulk.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -16168,7 +16168,7 @@ ground_only = true
 reaction = auto_shield_backup:18:12
 actions = input:b:0:1:4
 
-[shulk.roll.auto_roll]
+[shulk.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -16178,7 +16178,7 @@ ground_only = true
 reaction = auto_roll:18:12
 actions = input:b:0:1:4
 
-[shulk.roll.auto_spot_dodge]
+[shulk.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -16188,7 +16188,7 @@ ground_only = true
 reaction = auto_spot_dodge:18:12
 actions = input:b:0:1:4
 
-[shulk.roll.auto_air_dodge]
+[shulk.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -16198,7 +16198,7 @@ ground_only = true
 reaction = auto_air_dodge:18:24
 actions = input:b:0:1:4
 
-[shulk.roll.auto_grab_dodged]
+[shulk.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -16352,7 +16352,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[simon.roll.auto_shield_grab]
+[simon.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -16361,7 +16361,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[simon.roll.auto_shield_backup]
+[simon.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -16371,7 +16371,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = input:b:0:1:4
 
-[simon.roll.auto_roll]
+[simon.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -16381,7 +16381,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = input:b:0:1:4
 
-[simon.roll.auto_spot_dodge]
+[simon.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -16391,7 +16391,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = input:b:0:1:4
 
-[simon.roll.auto_air_dodge]
+[simon.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -16401,7 +16401,7 @@ ground_only = true
 reaction = auto_air_dodge:12:24
 actions = input:b:0:1:4
 
-[simon.roll.auto_grab_dodged]
+[simon.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -16563,7 +16563,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[snake.roll.auto_shield_grab]
+[snake.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -16572,7 +16572,7 @@ default = false
 reaction = auto_shield_grab:15.5:24
 actions = input:r:0:0:4
 
-[snake.roll.auto_shield_backup]
+[snake.auto_react.auto_shield_backup]
 name = Shield backup > Down Air
 start_delay = 0
 timeout = 240
@@ -16582,7 +16582,7 @@ ground_only = false
 reaction = auto_shield_backup:8:12
 actions = input:x:0:0:1, wait:2, input:a:0:-1:1
 
-[snake.roll.auto_roll]
+[snake.auto_react.auto_roll]
 name = Roll > Down Air
 start_delay = 0
 timeout = 240
@@ -16592,7 +16592,7 @@ ground_only = false
 reaction = auto_roll:8:12
 actions = input:x:0:0:1, wait:2, input:a:0:-1:1
 
-[snake.roll.auto_spot_dodge]
+[snake.auto_react.auto_spot_dodge]
 name = Spot dodge > Down Air
 start_delay = 0
 timeout = 240
@@ -16602,7 +16602,7 @@ ground_only = false
 reaction = auto_spot_dodge:8:12
 actions = input:x:0:0:1, wait:2, input:a:0:-1:1
 
-[snake.roll.auto_air_dodge]
+[snake.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -16612,7 +16612,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[snake.roll.auto_grab_dodged]
+[snake.auto_react.auto_grab_dodged]
 name = Dodged grab > Down Air
 start_delay = 0
 timeout = 240
@@ -16702,7 +16702,7 @@ spatial_timeout = 60
 default = false
 actions = down_tilt:1, wait:30, shield:255
 
-[sonic.roll.auto_shield_grab]
+[sonic.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -16711,7 +16711,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[sonic.roll.auto_shield_backup]
+[sonic.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -16721,7 +16721,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sonic.roll.auto_roll]
+[sonic.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -16731,7 +16731,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sonic.roll.auto_spot_dodge]
+[sonic.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -16741,7 +16741,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sonic.roll.auto_air_dodge]
+[sonic.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -16751,7 +16751,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[sonic.roll.auto_grab_dodged]
+[sonic.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -16913,7 +16913,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[sora.roll.auto_shield_grab]
+[sora.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -16922,7 +16922,7 @@ default = false
 reaction = auto_shield_grab:11.9:24
 actions = input:r:0:0:4
 
-[sora.roll.auto_shield_backup]
+[sora.auto_react.auto_shield_backup]
 name = Shield backup > Nair
 start_delay = 0
 timeout = 240
@@ -16932,7 +16932,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sora.roll.auto_roll]
+[sora.auto_react.auto_roll]
 name = Roll > Nair
 start_delay = 0
 timeout = 240
@@ -16942,7 +16942,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sora.roll.auto_spot_dodge]
+[sora.auto_react.auto_spot_dodge]
 name = Spot dodge > Nair
 start_delay = 0
 timeout = 240
@@ -16952,7 +16952,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[sora.roll.auto_air_dodge]
+[sora.auto_react.auto_air_dodge]
 name = Air dodge > Nair
 start_delay = 0
 timeout = 240
@@ -16962,7 +16962,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[sora.roll.auto_grab_dodged]
+[sora.auto_react.auto_grab_dodged]
 name = Dodged grab > Nair
 start_delay = 0
 timeout = 240
@@ -17148,7 +17148,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[squirtle.roll.auto_shield_grab]
+[squirtle.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -17157,7 +17157,7 @@ default = false
 reaction = auto_shield_grab:14:24
 actions = input:r:0:0:4
 
-[squirtle.roll.auto_shield_backup]
+[squirtle.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -17167,7 +17167,7 @@ ground_only = false
 reaction = auto_shield_backup:10:12
 actions = opponent_input:a+x:0:0:1
 
-[squirtle.roll.auto_roll]
+[squirtle.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -17177,7 +17177,7 @@ ground_only = false
 reaction = auto_roll:10:12
 actions = opponent_input:a+x:0:0:1
 
-[squirtle.roll.auto_spot_dodge]
+[squirtle.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -17187,7 +17187,7 @@ ground_only = false
 reaction = auto_spot_dodge:10:12
 actions = opponent_input:a+x:0:0:1
 
-[squirtle.roll.auto_air_dodge]
+[squirtle.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -17197,7 +17197,7 @@ ground_only = false
 reaction = auto_air_dodge:10:24
 actions = opponent_input:a+x:0:0:1
 
-[squirtle.roll.auto_grab_dodged]
+[squirtle.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -17359,7 +17359,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[steve.roll.auto_shield_grab]
+[steve.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -17368,7 +17368,7 @@ default = false
 reaction = auto_shield_grab:31.9:24
 actions = input:r:0:0:4
 
-[steve.roll.auto_shield_backup]
+[steve.auto_react.auto_shield_backup]
 name = Shield backup > Up Air
 start_delay = 0
 timeout = 240
@@ -17378,7 +17378,7 @@ ground_only = false
 reaction = auto_shield_backup:32:12
 actions = opponent_input:a+x:0:1:1
 
-[steve.roll.auto_roll]
+[steve.auto_react.auto_roll]
 name = Roll > Up Air
 start_delay = 0
 timeout = 240
@@ -17388,7 +17388,7 @@ ground_only = false
 reaction = auto_roll:32:12
 actions = opponent_input:a+x:0:1:1
 
-[steve.roll.auto_spot_dodge]
+[steve.auto_react.auto_spot_dodge]
 name = Spot dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -17398,7 +17398,7 @@ ground_only = false
 reaction = auto_spot_dodge:32:12
 actions = opponent_input:a+x:0:1:1
 
-[steve.roll.auto_air_dodge]
+[steve.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -17408,7 +17408,7 @@ ground_only = false
 reaction = auto_air_dodge:32:24
 actions = opponent_input:a+x:0:1:1
 
-[steve.roll.auto_grab_dodged]
+[steve.auto_react.auto_grab_dodged]
 name = Dodged grab > Up Air
 start_delay = 0
 timeout = 240
@@ -17570,7 +17570,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[terry.roll.auto_shield_grab]
+[terry.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -17579,7 +17579,7 @@ default = false
 reaction = auto_shield_grab:13.7:24
 actions = input:r:0:0:4
 
-[terry.roll.auto_shield_backup]
+[terry.auto_react.auto_shield_backup]
 name = Shield backup > Nair
 start_delay = 0
 timeout = 240
@@ -17589,7 +17589,7 @@ ground_only = false
 reaction = auto_shield_backup:14:12
 actions = opponent_input:a+x:0:0:1
 
-[terry.roll.auto_roll]
+[terry.auto_react.auto_roll]
 name = Roll > Nair
 start_delay = 0
 timeout = 240
@@ -17599,7 +17599,7 @@ ground_only = false
 reaction = auto_roll:14:12
 actions = opponent_input:a+x:0:0:1
 
-[terry.roll.auto_spot_dodge]
+[terry.auto_react.auto_spot_dodge]
 name = Spot dodge > Nair
 start_delay = 0
 timeout = 240
@@ -17609,7 +17609,7 @@ ground_only = false
 reaction = auto_spot_dodge:14:12
 actions = opponent_input:a+x:0:0:1
 
-[terry.roll.auto_air_dodge]
+[terry.auto_react.auto_air_dodge]
 name = Air dodge > Nair
 start_delay = 0
 timeout = 240
@@ -17619,7 +17619,7 @@ ground_only = false
 reaction = auto_air_dodge:14:24
 actions = opponent_input:a+x:0:0:1
 
-[terry.roll.auto_grab_dodged]
+[terry.auto_react.auto_grab_dodged]
 name = Dodged grab > Nair
 start_delay = 0
 timeout = 240
@@ -17781,7 +17781,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[toon_link.roll.auto_shield_grab]
+[toon_link.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -17790,7 +17790,7 @@ default = false
 reaction = auto_shield_grab:28.2:24
 actions = input:r:0:0:4
 
-[toon_link.roll.auto_shield_backup]
+[toon_link.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -17800,7 +17800,7 @@ ground_only = true
 reaction = auto_shield_backup:14:12
 actions = input:b:0:1:4
 
-[toon_link.roll.auto_roll]
+[toon_link.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -17810,7 +17810,7 @@ ground_only = true
 reaction = auto_roll:14:12
 actions = input:b:0:1:4
 
-[toon_link.roll.auto_spot_dodge]
+[toon_link.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -17820,7 +17820,7 @@ ground_only = true
 reaction = auto_spot_dodge:14:12
 actions = input:b:0:1:4
 
-[toon_link.roll.auto_air_dodge]
+[toon_link.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -17830,7 +17830,7 @@ ground_only = true
 reaction = auto_air_dodge:14:24
 actions = input:b:0:1:4
 
-[toon_link.roll.auto_grab_dodged]
+[toon_link.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -18000,7 +18000,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[villager.roll.auto_shield_grab]
+[villager.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -18009,7 +18009,7 @@ default = false
 reaction = auto_shield_grab:19:24
 actions = input:r:0:0:4
 
-[villager.roll.auto_shield_backup]
+[villager.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18019,7 +18019,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[villager.roll.auto_roll]
+[villager.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18029,7 +18029,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[villager.roll.auto_spot_dodge]
+[villager.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18039,7 +18039,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[villager.roll.auto_air_dodge]
+[villager.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18049,7 +18049,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[villager.roll.auto_grab_dodged]
+[villager.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18219,7 +18219,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[wario.roll.auto_shield_grab]
+[wario.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -18228,7 +18228,7 @@ default = false
 reaction = auto_shield_grab:14:24
 actions = input:r:0:0:4
 
-[wario.roll.auto_shield_backup]
+[wario.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -18238,7 +18238,7 @@ ground_only = true
 reaction = auto_shield_backup:10:12
 actions = input:b:0:1:4
 
-[wario.roll.auto_roll]
+[wario.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -18248,7 +18248,7 @@ ground_only = true
 reaction = auto_roll:10:12
 actions = input:b:0:1:4
 
-[wario.roll.auto_spot_dodge]
+[wario.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -18258,7 +18258,7 @@ ground_only = true
 reaction = auto_spot_dodge:10:12
 actions = input:b:0:1:4
 
-[wario.roll.auto_air_dodge]
+[wario.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -18268,7 +18268,7 @@ ground_only = true
 reaction = auto_air_dodge:10:24
 actions = input:b:0:1:4
 
-[wario.roll.auto_grab_dodged]
+[wario.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240
@@ -18454,7 +18454,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[wii_fit_trainer.roll.auto_shield_grab]
+[wii_fit_trainer.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -18463,7 +18463,7 @@ default = false
 reaction = auto_shield_grab:11.5:24
 actions = input:r:0:0:4
 
-[wii_fit_trainer.roll.auto_shield_backup]
+[wii_fit_trainer.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18473,7 +18473,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[wii_fit_trainer.roll.auto_roll]
+[wii_fit_trainer.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18483,7 +18483,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[wii_fit_trainer.roll.auto_spot_dodge]
+[wii_fit_trainer.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18493,7 +18493,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[wii_fit_trainer.roll.auto_air_dodge]
+[wii_fit_trainer.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -18503,7 +18503,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[wii_fit_trainer.roll.auto_grab_dodged]
+[wii_fit_trainer.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18689,7 +18689,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[wolf.roll.auto_shield_grab]
+[wolf.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -18698,7 +18698,7 @@ default = false
 reaction = auto_shield_grab:12:24
 actions = input:r:0:0:4
 
-[wolf.roll.auto_shield_backup]
+[wolf.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18708,7 +18708,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[wolf.roll.auto_roll]
+[wolf.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18718,7 +18718,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[wolf.roll.auto_spot_dodge]
+[wolf.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18728,7 +18728,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[wolf.roll.auto_air_dodge]
+[wolf.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18738,7 +18738,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[wolf.roll.auto_grab_dodged]
+[wolf.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -18887,7 +18887,7 @@ spatial_timeout = 60
 actions = drift:away_from_opponent:1:1, facing_input:b:1:0:1, drift:opponent:1:1
 name = B-Reverse
 
-[yoshi.roll.auto_shield_grab]
+[yoshi.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -18896,7 +18896,7 @@ default = false
 reaction = auto_shield_grab:30:24
 actions = input:r:0:0:4
 
-[yoshi.roll.auto_shield_backup]
+[yoshi.auto_react.auto_shield_backup]
 name = Shield grab backup
 start_delay = 0
 timeout = 240
@@ -19057,7 +19057,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[young_link.roll.auto_shield_grab]
+[young_link.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -19066,7 +19066,7 @@ default = false
 reaction = auto_shield_grab:29.5:24
 actions = input:r:0:0:4
 
-[young_link.roll.auto_shield_backup]
+[young_link.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19076,7 +19076,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[young_link.roll.auto_roll]
+[young_link.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19086,7 +19086,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[young_link.roll.auto_spot_dodge]
+[young_link.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19096,7 +19096,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[young_link.roll.auto_air_dodge]
+[young_link.auto_react.auto_air_dodge]
 name = Air dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19106,7 +19106,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:0:1
 
-[young_link.roll.auto_grab_dodged]
+[young_link.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19268,7 +19268,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, down_smash:1
 
-[zelda.roll.auto_shield_grab]
+[zelda.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -19277,7 +19277,7 @@ default = false
 reaction = auto_shield_grab:15.3:24
 actions = input:r:0:0:4
 
-[zelda.roll.auto_shield_backup]
+[zelda.auto_react.auto_shield_backup]
 name = Shield backup > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19287,7 +19287,7 @@ ground_only = false
 reaction = auto_shield_backup:12:12
 actions = opponent_input:a+x:0:0:1
 
-[zelda.roll.auto_roll]
+[zelda.auto_react.auto_roll]
 name = Roll > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19297,7 +19297,7 @@ ground_only = false
 reaction = auto_roll:12:12
 actions = opponent_input:a+x:0:0:1
 
-[zelda.roll.auto_spot_dodge]
+[zelda.auto_react.auto_spot_dodge]
 name = Spot dodge > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19307,7 +19307,7 @@ ground_only = false
 reaction = auto_spot_dodge:12:12
 actions = opponent_input:a+x:0:0:1
 
-[zelda.roll.auto_air_dodge]
+[zelda.auto_react.auto_air_dodge]
 name = Air dodge > Up Air
 start_delay = 0
 timeout = 240
@@ -19317,7 +19317,7 @@ ground_only = false
 reaction = auto_air_dodge:12:24
 actions = opponent_input:a+x:0:1:1
 
-[zelda.roll.auto_grab_dodged]
+[zelda.auto_react.auto_grab_dodged]
 name = Dodged grab > Neutral Air
 start_delay = 0
 timeout = 240
@@ -19495,7 +19495,7 @@ spatial_timeout = 60
 default = false
 actions = face:opponent, short_hop_forward_air:1
 
-[zero_suit_samus.roll.auto_shield_grab]
+[zero_suit_samus.auto_react.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
 timeout = 240
@@ -19504,7 +19504,7 @@ default = false
 reaction = auto_shield_grab:37:24
 actions = input:r:0:0:4
 
-[zero_suit_samus.roll.auto_shield_backup]
+[zero_suit_samus.auto_react.auto_shield_backup]
 name = Shield backup > Up B
 start_delay = 0
 timeout = 240
@@ -19514,7 +19514,7 @@ ground_only = true
 reaction = auto_shield_backup:12:12
 actions = input:b:0:1:4
 
-[zero_suit_samus.roll.auto_roll]
+[zero_suit_samus.auto_react.auto_roll]
 name = Roll > Up B
 start_delay = 0
 timeout = 240
@@ -19524,7 +19524,7 @@ ground_only = true
 reaction = auto_roll:12:12
 actions = input:b:0:1:4
 
-[zero_suit_samus.roll.auto_spot_dodge]
+[zero_suit_samus.auto_react.auto_spot_dodge]
 name = Spot dodge > Up B
 start_delay = 0
 timeout = 240
@@ -19534,7 +19534,7 @@ ground_only = true
 reaction = auto_spot_dodge:12:12
 actions = input:b:0:1:4
 
-[zero_suit_samus.roll.auto_air_dodge]
+[zero_suit_samus.auto_react.auto_air_dodge]
 name = Air dodge > Up B
 start_delay = 0
 timeout = 240
@@ -19544,7 +19544,7 @@ ground_only = true
 reaction = auto_air_dodge:12:24
 actions = input:b:0:1:4
 
-[zero_suit_samus.roll.auto_grab_dodged]
+[zero_suit_samus.auto_react.auto_grab_dodged]
 name = Dodged grab > Up B
 start_delay = 0
 timeout = 240

@@ -483,15 +483,7 @@ impl MenuSelection {
         (position.unwrap_or(count), count)
     }
 
-    pub(super) fn cycle_choice(&self, presets: &MenuPresets, slot: PresetSlot, forward: bool) -> usize {
-        self.cycle_visible(presets, slot, forward, false)
-    }
-
-    pub(super) fn cycle_quick_choice(&self, presets: &MenuPresets, slot: PresetSlot, forward: bool) -> usize {
-        self.cycle_visible(presets, slot, forward, true)
-    }
-
-    fn cycle_visible(&self, presets: &MenuPresets, slot: PresetSlot, forward: bool, quick: bool) -> usize {
+    pub(super) fn cycle_visible(&self, presets: &MenuPresets, slot: PresetSlot, forward: bool, quick: bool) -> usize {
         let current = self.choices[slot as usize];
         let mut choices = self.visible_sources(presets, slot, quick).map(|(index, _)| index);
         let Some(first) = choices.next() else { return current };

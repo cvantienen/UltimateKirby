@@ -2,7 +2,7 @@
 fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
     for allow_editing in [false, true] {
-        let p = configured();
+        let p = neutral_presets();
         let mut m = MenuSelection::new(&p);
         let mut overlay = ManualOverlay::default();
         m.input_with_editing(0, &p, allow_editing);
@@ -72,12 +72,12 @@ fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
 
 #[test]
 fn full_editor_reserves_native_l_but_preserves_ledge_helper() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
-    action(&mut m, &p, "Edit sequence", true);
+    select_menu_action(&mut m, &p, "Edit sequence", true);
     m.input(0, &p);
     let consumed = m.input(MAPPER_L, &p);
     assert!(m.recipe_editing);
@@ -87,16 +87,16 @@ fn full_editor_reserves_native_l_but_preserves_ledge_helper() {
 
 #[test]
 fn editor_back_keeps_owned_buttons_quarantined_until_their_release() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
-    action(&mut m, &p, "Edit sequence", true);
+    select_menu_action(&mut m, &p, "Edit sequence", true);
     m.input(0, &p);
     assert!(m.recipe_editing);
-    action(&mut m, &p, "Test / stop sequence", true);
-    action(&mut m, &p, "Back", true);
+    select_menu_action(&mut m, &p, "Test / stop sequence", true);
+    select_menu_action(&mut m, &p, "Back", true);
     assert!(m.quick_menu && !m.recipe_editing);
     assert_ne!(
         m.input(MAPPER_L | MENU_STICK_CLICK, &p) & MENU_STICK_CLICK,
@@ -114,7 +114,7 @@ fn editor_back_keeps_owned_buttons_quarantined_until_their_release() {
 
 #[test]
 fn l_press_arms_ledge_trap_without_resetting_menu_state() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
     m.menu_hidden = false;
@@ -133,7 +133,7 @@ fn l_press_arms_ledge_trap_without_resetting_menu_state() {
 
 #[test]
 fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -154,7 +154,7 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
     assert_eq!(m.choices, choices);
     assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
     m.input_with_editing(MAPPER_L, &p, false);
-    action(&mut m, &p, "Button bindings", false);
+    select_menu_action(&mut m, &p, "Button bindings", false);
     assert!(m.button_menu);
     assert!(!m.cancel_pending);
     assert!(m.content_revision > content);
@@ -167,7 +167,7 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
 }
 #[test]
 fn match_single_choice_swap_is_noop_and_unavailable_choice_does_not_claim_first_position() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -187,7 +187,7 @@ fn match_single_choice_swap_is_noop_and_unavailable_choice_does_not_claim_first_
 }
 #[test]
 fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
-    let p=presets("[kirby.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.neutral.b]\nname=Second\nstart_delay=2\nactions=press:b:7\n[kirby.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_special:3\n[kirby.x.two]\nname=Button Two\nstart_delay=0\nactions=press:r:4\n");
+    let p = kirby_presets("[kirby.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.neutral.b]\nname=Second\nstart_delay=2\nactions=press:b:7\n[kirby.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_special:3\n[kirby.x.two]\nname=Button Two\nstart_delay=0\nactions=press:r:4\n");
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -198,7 +198,7 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
     ] {
         if slot.is_button() {
             m.input_with_editing(0, &p, false);
-            action(&mut m, &p, "Button bindings", false);
+            select_menu_action(&mut m, &p, "Button bindings", false);
         }
         m.row = row;
         for _ in 0..5 {
@@ -258,13 +258,13 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
         MenuRow::AutoSpacing,
         MenuRow::AutoTech,
     ];
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
-    action(&mut m, &p, "Assist settings", false);
+    select_menu_action(&mut m, &p, "Assist settings", false);
     assert!(m.modes_menu);
     for (index, row) in rows.into_iter().enumerate() {
         assert!(m.row_visible(row));
@@ -296,7 +296,7 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
 }
 #[test]
 fn idle_match_polls_never_invalidate_selector_contents() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -329,7 +329,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
     ] {
         source.push_str(&format!("[kirby.{slot}.one]\nname={slot} One\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.{slot}.two]\nname={slot} Two\nstart_delay=2\nactions=press:b:7\n"));
     }
-    let p = presets(&source);
+    let p = kirby_presets(&source);
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -353,7 +353,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
 }
 #[test]
 fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -381,7 +381,7 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
 
 #[test]
 fn held_ledge_trap_distinguishes_menu_navigation_from_gameplay_dpad() {
-    let p = configured();
+    let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);

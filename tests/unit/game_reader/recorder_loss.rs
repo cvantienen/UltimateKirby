@@ -4,6 +4,18 @@ fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
         roster_ids: [None; 16], fighters: [None; 16] }
 }
 #[test]
+fn quality_uses_the_roster_of_each_accepted_sample() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    for (update, missing) in [(1, 2), (2, 0), (3, 1)] {
+        let mut frame = sample(now, 1, update);
+        frame.context.unresolved_entries = missing;
+        state.observe(frame, now);
+    }
+    assert_eq!(state.quality.as_ref().unwrap().unresolved_roster_entries, 3);
+}
+
+#[test]
 fn contention_retains_update_once_and_never_crosses_generation() {
     let now = Instant::now();
     let service = Service::new(State::new(Recording::new(4096).unwrap(), now));
@@ -118,6 +130,30 @@ fn reused_poll_details_are_reported_without_replacing_retained_details() {
     assert_eq!(buffer.as_bytes()[121] & (2 | 8), 2 | 8);
     // Query/coverage/geometry coverage from the first poll remain untouched.
     assert_eq!(&buffer.as_bytes()[301..retained.len()], &retained[301..]);
+}
+
+#[test]
+fn invalid_query_preserves_valid_detached_input_without_double_counting() {
+    let now = Instant::now();
+    let frame = sample(now, 7, 1);
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.observe(frame, now);
+    let mut invalid = query(now, 1);
+    invalid.value_type = 0;
+    let observation = ControllerObservation {
+        index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
+        physical: Some(Default::default()), mapped: Some(Default::default()),
+        detached: true, current: false,
+    };
+    state.queue.try_packets().unwrap().push(LocalPacket { fence: (7, 0), observation });
+    enrich_state(&mut state, frame, Details { queries: &[invalid], ..Default::default() });
+    state.ended(now);
+    let buffer = state.take_job(now + SAVE_GRACE, false).unwrap();
+    assert!(buffer.details_attached(7, 1));
+    assert_eq!(buffer.as_bytes()[13] & 1, 1);
+    assert_eq!(buffer.metrics().omitted_queries, 1);
+    assert_eq!(buffer.metrics().omitted_controllers, 0);
+    assert_eq!(buffer.as_bytes()[121] & 4, 0);
 }
 
 #[test]
@@ -711,7 +747,7 @@ fn worker_and_status_readers_cannot_block_an_active_capture() {
     let slot = service.transfer.lock().unwrap();
     let report = service.report.lock().unwrap();
     for update in 1..=5 {
-        state.observe_objects(sample(now, 7, update), now, &[], 0, true, true);
+        state.observe_objects(sample(now, 7, update), now, &[], true, true);
         service.offer_part(&mut state, now);
         service.publish_status(&state);
     }
@@ -727,13 +763,13 @@ fn worker_and_status_readers_cannot_block_an_active_capture() {
     let mut slot = service.transfer.lock().unwrap();
     slot.done = Some((first, Ok(Arc::from("part-0001"))));
     service.collect_save(&mut state);
-    state.observe_objects(sample(now, 7, 6), now, &[], 0, true, true);
+    state.observe_objects(sample(now, 7, 6), now, &[], true, true);
     assert_eq!(state.status().records, 6);
     assert_eq!(state.saved, 0);
     drop(slot);
     service.collect_save(&mut state);
     service.publish_status(&state);
-    assert_eq!(service.report.lock().unwrap().saved, 1);
+    assert_eq!(service.report.lock().unwrap().saved, 0);
     assert_eq!(state.spares.len(), 1);
     assert_eq!(state.skipped, 0);
     assert!(service.next_save().is_none());
@@ -789,10 +825,10 @@ fn rotation_rejects_replayed_and_invalid_updates_before_sealing() {
     invalid.roster_ids[0] = Some(1);
     invalid.fighters[0] = Some(super::super::sampling::FighterSample::identity_only(2, 0, 0));
     for frame in [sample(now, 1, 4), sample(now, 1, 3), invalid] {
-        state.observe_objects(frame, now, &[], 0, true, true);
+        state.observe_objects(frame, now, &[], true, true);
         assert!(state.queued.is_empty());
     }
-    state.observe_objects(sample(now, 1, 6), now, &[], 0, true, true);
+    state.observe_objects(sample(now, 1, 6), now, &[], true, true);
     assert_eq!(state.queued.len(), 1);
     assert_eq!(state.match_quality().unwrap().metrics.records, 1);
     let full = state.status().quality.unwrap();
@@ -879,7 +915,7 @@ fn streaming_pressure_keeps_the_controller_timeline_and_reports_skipped_details(
         let mut frame = sample(now, 7, update);
         frame.roster_ids[0] = Some(1);
         frame.fighters[0] = Some(super::super::sampling::FighterSample::identity_only(1, 0, 0));
-        state.observe_objects(frame, now, &[], 0, true, true);
+        state.observe_objects(frame, now, &[], true, true);
         state.record_tick(Some(update as u32));
         let poll = ControllerObservation {
             index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
@@ -897,7 +933,7 @@ fn streaming_pressure_keeps_the_controller_timeline_and_reports_skipped_details(
     }
     state.spares.push(Recording::new(1280).unwrap());
     let now = Instant::now();
-    state.observe_objects(sample(now, 7, 4), now, &[], 0, true, true);
+    state.observe_objects(sample(now, 7, 4), now, &[], true, true);
     let part = state.take_ready_job(now, true, true).unwrap();
     assert!(part.as_bytes().len() <= 1280);
     assert_eq!(part.metrics().dropped_on_full, 3);
@@ -923,6 +959,87 @@ assert data['summary']['quality']['observation_coverage_complete'] == 'false'
 }
 
 #[test]
+fn stream_rejects_wrong_generation_and_preserves_a_late_filename_collision() {
+    let dir = std::env::temp_dir().join(format!("kirby-set-{}-{}", std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+    let mut writer = MatchWriter::default();
+    let mut save = |bytes: &[u8], generation, chunk_index, end_reason| {
+        let q = MatchQuality { generation, chunk_index, end_reason: Some(end_reason), ..Default::default() };
+        writer.save_at(dir.to_str().unwrap(), bytes, q, Duration::ZERO)
+    };
+    let name = save(b"first", 1, 0, EndReason::Continued).ok().unwrap();
+    assert!(save(b"wrong", 2, 1, EndReason::Ended).is_err());
+    assert!(save(b"duplicate", 1, 0, EndReason::Continued).is_err());
+    fs::write(dir.join(&*name), b"unrelated").unwrap();
+    let actual = save(b"last", 1, 1, EndReason::Ended).ok().unwrap();
+    assert_ne!(name, actual);
+    assert_eq!(fs::read(dir.join(&*name)).unwrap(), b"unrelated");
+    assert_eq!(fs::read(dir.join(&*actual)).unwrap(),
+        b"KBRYSET\0\0\0\0\0\x05\0\0\0first\x01\0\0\0\x04\0\0\0last");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn stalled_stream_retries_without_duplicate_chunks_or_files_across_rematch() {
+    let dir = std::env::temp_dir().join(format!("kirby-rematch-{}-{}", std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+    let directory = dir.to_str().unwrap();
+    let mut writer = MatchWriter::default();
+    let mut queue = Backlog::new(1024 * 1024).unwrap();
+    let mut bytes = Vec::new();
+    for generation in 1..=2 {
+        // The writer cannot drain anything until all 200 parts have been captured.
+        for chunk_index in 0..200 {
+            let mut part = Recording::new(8192).unwrap();
+            part.begin_at(generation, Instant::now()).unwrap();
+            for tick in chunk_index * 126..(chunk_index + 1) * 126 {
+                let mut frame = sample(Instant::now(), generation, u64::from(tick) + 1);
+                frame.local = super::super::recording::NO_LOCAL_FIGHTER;
+                frame.stage_id = Some(3);
+                assert_eq!(part.append(&frame).unwrap(), AppendOutcome::Recorded);
+                part.record_tick(Some(tick));
+            }
+            let end = if chunk_index == 199 { EndReason::Ended } else { EndReason::Continued };
+            part.finish(end).unwrap();
+            let quality = MatchQuality { generation, chunk_index, stage: Some(3), end_reason: Some(end), ..Default::default() };
+            assert!(queue.push(part.as_bytes(), quality));
+        }
+        while let Some(q) = queue.pop(&mut bytes) {
+            if q.chunk_index == 99 {
+                let temporary = fs::read_dir(&dir).unwrap().flatten().map(|e| e.path())
+                    .find(|path| path.extension().is_some_and(|ext| ext == "tmp")).unwrap();
+                // Simulate an interrupted write and temporary SD unavailability.
+                OpenOptions::new().append(true).open(&temporary).unwrap().write_all(b"partial").unwrap();
+                let offline = temporary.with_extension("offline");
+                fs::rename(&temporary, &offline).unwrap();
+                assert!(matches!(writer.save_at(directory, &bytes, q, Duration::ZERO), Err(SaveError::Io(_))));
+                fs::rename(&offline, &temporary).unwrap();
+            }
+            writer.save_at(directory, &bytes, q, Duration::ZERO).ok().unwrap();
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count() as u64, generation);
+    }
+    let decoded = std::process::Command::new("python3").args(["-B", "-c", r#"
+from pathlib import Path
+from battle_coverage import read_parts
+import sys
+for generation, path in enumerate(sorted(Path(sys.argv[1]).iterdir()), 1):
+    assert path.suffix == '.bin'
+    expected = 0
+    for index, (_, part) in enumerate(read_parts([path])):
+        assert int(part['summary']['generation']) == generation
+        assert part['summary']['finish'] == ('Ended' if index == 199 else 'Continued')
+        for row in part['records']:
+            assert row['global_counter'] == expected and int(row['update']) == expected + 1
+            expected += 1
+    assert expected == 25200
+"#]).arg(&dir).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
+        .status().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(decoded.success());
+}
+
+#[test]
 fn streamed_duel_saves_and_decodes_every_update_beyond_the_ram_budget() {
     use super::super::sampling::FighterSample;
     let now = Instant::now();
@@ -933,16 +1050,17 @@ fn streamed_duel_saves_and_decodes_every_update_beyond_the_ram_budget() {
         std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
     fs::create_dir(&dir).unwrap();
     let mut total = 0;
+    let mut writer = MatchWriter::default();
+    let mut chunks = 0;
     let mut publish = |state: &mut State, part: Recording| {
         let q = state.writing_quality.unwrap();
-        let name = save_files(dir.to_str().unwrap(), part.as_bytes(), Some(q),
-            &mut Vec::new(), || false, Duration::from_secs(1)).ok().unwrap();
-        assert!(name.contains(&format!("_match-7_stage-3_part-{:04}_", q.chunk_index + 1)));
-        let bytes = fs::read(dir.join(name.as_ref())).unwrap();
-        assert_eq!(bytes.len(), q.used_bytes);
-        assert!(bytes.len() <= 512 * 1024);
-        assert!(bytes == part.as_bytes());
-        total += bytes.len();
+        let name = writer.save_at(dir.to_str().unwrap(), part.as_bytes(), q, Duration::from_secs(1))
+            .map_err(|_| "failed to append match").unwrap();
+        assert_eq!(q.chunk_index, chunks);
+        assert_eq!(dir.join(&*name).exists(), q.end_reason != Some(EndReason::Continued));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        chunks += 1;
+        total += part.as_bytes().len();
         state.complete(part, Ok(()));
     };
     for update in 1..=120 {
@@ -960,7 +1078,7 @@ fn streamed_duel_saves_and_decodes_every_update_beyond_the_ram_budget() {
             fighter.damage = update as f32;
             frame.fighters[slot] = Some(fighter);
         }
-        state.observe_objects(frame, now, &[], 0, true, true);
+        state.observe_objects(frame, now, &[], true, true);
         state.record_tick(Some(update as u32));
         let controller = ControllerObservation {
             index: 0, object: 0, update: 0, captured: now, mapped_captured: Some(now),
@@ -989,15 +1107,19 @@ fn streamed_duel_saves_and_decodes_every_update_beyond_the_ram_budget() {
     assert_eq!(state.status().records, 120);
     assert_eq!(state.status().quality.unwrap().metrics.omitted_callbacks, 0);
     assert!(!state.status().pending);
-    assert!(state.saved >= 3);
+    assert!(chunks >= 3);
+    assert_eq!(state.saved, 1);
     let decoded = std::process::Command::new("python3").args(["-B", "-c", r#"
 from pathlib import Path
-from workbench_battle import decode
+from battle_coverage import read_parts
 import sys
-files = sorted(Path(sys.argv[1]).iterdir())
-assert files[-1].name.endswith('_ended.bin')
-assert all(f.name.endswith('_continued.bin') for f in files[:-1])
-rows = [row for f in files for row in decode(f.read_bytes())['records']]
+files = list(Path(sys.argv[1]).iterdir())
+assert len(files) == 1 and files[0].suffix == '.bin'
+parts = [data for _, data in read_parts(files)]
+assert len(parts) >= 3 and parts[-1]['summary']['winner_entries'] == [0]
+assert all(p['summary']['finish'] == 'Continued' for p in parts[:-1])
+assert parts[-1]['summary']['finish'] == 'Ended'
+rows = [row for part in parts for row in part['records']]
 assert len(rows) == 120
 for i, row in enumerate(rows, 1):
     assert int(row['update']) == row['global_counter'] == i
@@ -1010,6 +1132,79 @@ for i, row in enumerate(rows, 1):
     state.phase(true, end);
     state.observe(sample(Instant::now(), 8, 1), Instant::now());
     assert_eq!(state.status().records, 1);
+}
+
+#[test]
+fn late_filename_collision_preserves_completed_file_and_retries_retained_bytes() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(format!(
+        "kirby-late-collision-{}-{}", std::process::id(), module_path!().replace(':', "-")
+    ));
+    fs::create_dir(&dir).unwrap();
+    let name = filename(Duration::ZERO, false);
+    let completed = dir.join(&name);
+    let temporary = dir.join(format!("{name}.tmp"));
+    let mut unfinished = Vec::new();
+    let directory = dir.to_str().unwrap();
+    let result = save_files(directory, b"retained", None, &mut unfinished, || {
+        if !completed.exists() && fs::read(&temporary).is_ok_and(|bytes| bytes == b"retained") {
+            fs::write(&completed, b"existing").unwrap();
+        }
+        false
+    }, Duration::ZERO);
+    assert!(matches!(result, Err(SaveError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists));
+    let saved = save_files(directory, b"retained", None, &mut unfinished, || false, Duration::ZERO)
+        .map_err(|_| "collision retry failed").unwrap();
+    assert_eq!(fs::read(completed).unwrap(), b"existing");
+    assert_eq!(fs::read(dir.join(&*saved)).unwrap(), b"retained");
+    assert!(!temporary.exists());
+    assert!(unfinished.is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn backlog_accepts_exact_packed_capacity_and_rolls_back_one_byte_short() {
+    let header = super::super::recording::HEADER_LEN;
+    let mut raw = vec![0; header + 32];
+    raw[8..10].copy_from_slice(&9u16.to_le_bytes());
+    // A single literal followed by an overlapping copy takes five bytes.
+    let mut queue = Backlog::new(256 * 1024 + header + 5).unwrap();
+    assert!(queue.push(&raw, MatchQuality::default()));
+    let mut output = Vec::new();
+    queue.pop(&mut output).unwrap();
+    assert_eq!(recorder_backlog::expand(&output), raw);
+    let mut short = Backlog::new(256 * 1024 + header + 4).unwrap();
+    assert!(!short.push(&raw, MatchQuality::default()));
+    assert!(short.push(&raw[..header], MatchQuality::default()));
+    short.pop(&mut output).unwrap();
+    assert_eq!(output, raw[..header]);
+}
+
+#[test]
+fn blocked_staging_still_seals_the_tail_and_reports_mixed_sd_results() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(512).unwrap(), now);
+    state.spares.push(Recording::new(512).unwrap());
+    for update in 1..=5 {
+        state.observe_objects(sample(now, 7, update), now, &[], true, true);
+    }
+    let _blocked = state.take_ready_job(now, true, true).unwrap();
+    let service = Service::new(state);
+    {
+        let mut slot = service.transfer.lock().unwrap();
+        slot.outstanding = 1;
+        slot.saved = 1;
+        slot.last_filename = Some(Arc::from("first.bin"));
+        slot.failed = 1;
+        slot.last_error = Some(std::io::ErrorKind::WriteZero.into());
+    }
+    service.publish_event(ENDED | IDLE | 1);
+    assert!(service.service_idle(false).is_none());
+    let status = service.report.lock().unwrap();
+    assert!(!status.recording);
+    assert_eq!(status.quality.unwrap().end_reason, Some(EndReason::Ended));
+    assert_eq!(status.pending_parts, 3);
+    assert_eq!(status.last_filename.as_deref(), Some("first.bin"));
+    assert_eq!(status.last_error, Some(std::io::ErrorKind::WriteZero));
 }
 
 #[test]
@@ -1049,7 +1244,7 @@ fn staging_recycles_the_buffer_without_reporting_a_save_before_verified_rename()
     let mut state = service.state.lock().unwrap();
     state.spares.push(Recording::new(512).unwrap());
     for update in 1..=5 {
-        state.observe_objects(sample(now, 7, update), now, &[], 0, true, true);
+        state.observe_objects(sample(now, 7, update), now, &[], true, true);
     }
     service.offer_part(&mut state, now);
     let (mut buffer, _) = service.next_save().unwrap();
@@ -1066,7 +1261,7 @@ fn staging_recycles_the_buffer_without_reporting_a_save_before_verified_rename()
     {
         let mut transfer = service.transfer.lock().unwrap();
         transfer.failed += 1;
-        transfer.latest = Some(Err(std::io::ErrorKind::WriteZero.into()));
+        transfer.last_error = Some(std::io::ErrorKind::WriteZero.into());
     }
     service.collect_save(&mut state);
     assert_eq!(state.status().failed, 1);
@@ -1075,7 +1270,7 @@ fn staging_recycles_the_buffer_without_reporting_a_save_before_verified_rename()
         let mut transfer = service.transfer.lock().unwrap();
         transfer.outstanding -= 1;
         transfer.saved += 1;
-        transfer.latest = Some(Ok(Arc::from("verified.bin")));
+        transfer.last_filename = Some(Arc::from("verified.bin"));
     }
     service.collect_save(&mut state);
     assert_eq!(state.status().last_filename.as_deref(), Some("verified.bin"));
@@ -1085,15 +1280,15 @@ fn staging_recycles_the_buffer_without_reporting_a_save_before_verified_rename()
 
 #[test]
 fn packed_stream_reuses_three_capture_buffers_while_sd_is_stalled() {
-    let (buffer, spares) = allocate_buffers(3, 4 * 1024 * 1024).unwrap();
+    let (buffer, spares) = allocate_buffers(3, STREAM_PART_BYTES).unwrap();
     let mut state = State::new(buffer, Instant::now());
     state.spares = spares;
-    let mut queue = Backlog::new(8 * 1024 * 1024).unwrap();
-    let mut output = Vec::with_capacity(4 * 1024 * 1024);
+    let mut queue = Backlog::new(backlog_bytes(18)).unwrap();
+    let mut output = Vec::with_capacity(STREAM_PART_BYTES);
     let mut originals = Vec::new();
     for update in 1..=1500 {
         let now = Instant::now();
-        state.observe_objects(sample(now, 1, update), now, &[], 0, true, true);
+        state.observe_objects(sample(now, 1, update), now, &[], true, true);
         let active = state.buffer.as_mut().unwrap();
         active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
             &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
@@ -1105,7 +1300,7 @@ fn packed_stream_reuses_three_capture_buffers_while_sd_is_stalled() {
             state.recycle(sealed);
         }
     }
-    assert!(originals.len() > 6);
+    assert!(originals.len() > 12);
     assert_eq!(state.skipped, 0);
     assert_eq!(state.status().records, 1500);
     for (i, original) in originals.into_iter().enumerate() {
@@ -1127,7 +1322,7 @@ fn large_stream_preserves_updates_while_the_sd_writer_holds_the_first_part() {
     for update in 1..=750 {
         let now = Instant::now();
         let observation = sample(now, 1, update);
-        state.observe_objects(observation, now, &[], 0, true, true);
+        state.observe_objects(observation, now, &[], true, true);
         let active = state.buffer.as_mut().unwrap();
         active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
             &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
@@ -1173,7 +1368,7 @@ fn streaming_resumes_a_rematch_after_the_writer_returns_a_spare() {
     let observe = |state: &mut State, generation, update| {
         let mut frame = sample(now, generation, update);
         frame.local = super::super::recording::NO_LOCAL_FIGHTER;
-        state.observe_objects(frame, now, &[], 0, true, true);
+        state.observe_objects(frame, now, &[], true, true);
     };
     for update in 1..=5 { observe(&mut state, 1, update); }
     let writing = state.take_ready_job(now, true, true).unwrap();
@@ -1257,7 +1452,9 @@ fn rotation_preserves_truncated_quality() {
     state.rotate_chunk(&sample(now, 1, 8), &[], true);
     let (buffer, quality) = state.queued.front().unwrap();
     assert_eq!(quality.end_reason, buffer.finish_reason());
-    assert_eq!(quality.end_reason, Some(EndReason::Truncated));
+    assert_eq!(quality.end_reason, Some(EndReason::Continued));
+    assert_ne!(buffer.as_bytes()[13] & 8, 0);
+    assert!(quality.metrics.dropped_on_full > 0);
 }
 
 #[test]

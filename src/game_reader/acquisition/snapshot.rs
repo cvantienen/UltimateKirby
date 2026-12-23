@@ -43,10 +43,35 @@ pub(super) struct ObservationPublication {
     pub(super) setup_sequence: u64,
 }
 impl ObservationPublication {
-    /// Checks whether this pass still matches the active session and object.
-    pub(super) fn is_current(&self, state: &State) -> bool {
-        self.accepts_at(state, self.setup_sequence)
+    /// Recheck the publication after native calls, without holding the state lock across them.
+    pub(super) fn begin(&self, fighter_kind: i32, native_status: i32) -> Option<u64> {
+        let object_id = self.snapshot.local;
+        let mut state = STATE.try_lock().ok()?;
+        if !self.accepts_at(&state, self.setup_sequence) {
+            return None;
+        }
+        if state.session_route.associated_object != Some(object_id)
+            || state.session_route.fighter_kind.is_some_and(|kind| kind != fighter_kind)
+        {
+            return None;
+        }
+        state.combat.ledge_visits.set_owner(object_id, fighter_kind);
+        state.session_route.fighter_kind = Some(fighter_kind);
+        state.presentation.menu_fighter_kind = Some(fighter_kind);
+        if native_status == kirby_assist_core::fighters::native_states::status::ENTRY
+            && !state.presentation.menu_battle_active
+        {
+            state.presentation.menu_intro_object = Some(object_id);
+        }
+        if state.delivery.evaluated_tick == Some(self.tick)
+            && state.session_route.observed_object == Some(object_id)
+        {
+            return None;
+        }
+        state.session_route.observation_sequence = state.session_route.observation_sequence.wrapping_add(1);
+        Some(state.session_route.observation_sequence)
     }
+
     /// Validates the session plus observation-sequence fence before publication.
     pub(super) fn accepts_at(&self, state: &State, sequence: u64) -> bool {
         state.session_route.session.accepts(self.session_ticket)
@@ -167,11 +192,8 @@ pub(super) struct DamageFacts {
 pub(super) struct ObservationNeeds {
     /// Whether to inspect a new ledge-trump edge.
     pub(super) find_trump_edge: bool,
-    /// Whether to inspect a new ledge-trap edge.
     /// Whether general ledge tracking is needed.
     pub(super) observe_ledge: bool,
-    /// Whether a preview must initialize its target.
-    pub(super) preview_start: bool,
     /// Whether an active ledge response needs another observation.
     pub(super) continue_ledge_response: bool,
     /// Whether a literal sequence's ledge timeline needs observation.
@@ -192,8 +214,6 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) automatic_suspended: bool,
     /// Counter settings captured once for this observation.
     pub(super) counter_config: Option<kirby_assist_core::policies::counter::Config>,
-    /// Whether this fighter has an enabled melee counter.
-    pub(super) counter_enabled: bool,
     /// Physical spacing hold captured before native queries.
     pub(super) spacing_held: bool,
     pub(super) spacing_allowed: bool,
@@ -204,8 +224,6 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) grab_dodge_enabled: bool,
     /// Idle-crouch and tilt-turn mode switches.
     pub(super) posture_modes: (bool, bool),
-    /// Whether roster data was unavailable for this pass.
-    pub(super) roster_missing: bool,
     /// Whether out-of-shield assistance is enabled.
     pub(super) oos_enabled: bool,
     /// Target id currently held by out-of-shield assistance.
@@ -267,7 +285,6 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
     ObservationNeeds {
         find_trump_edge: trump_held && trump.is_none_or(|trump| trump.needs_edge(trump_held)),
         observe_ledge: config.assist.enabled && state.combat.ledge_active,
-        preview_start: !file_ledge_timeline && menu.and_then(|menu| menu.preview_slot()).is_some(),
         continue_ledge_response: ledge.is_some_and(LedgeTrap::needs_response_observation),
         literal_ledge_timeline: ledge.is_some_and(LedgeTrap::file_inputs_only),
         file_ledge_timeline,
@@ -281,17 +298,23 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
 /// Copy configuration and policy under one lock so contention cannot mimic disabled modes.
 pub(super) fn resolve_observation_setup(
     index: i32,
-    session_ticket: SessionTicket,
+    snapshot: kirby_assist_core::shared::observations::observation::SnapshotId,
     fighter_kind: i32,
     native_status: i32,
     config: Config,
-) -> Option<(Config, u64, ObservationNeeds, ObservationPolicySnapshot)> {
+) -> Option<(Config, ObservationPublication, ObservationNeeds, ObservationPolicySnapshot)> {
     let state = STATE.try_lock().ok()?;
-    if !state.session_route.session.accepts(session_ticket)
-        || state.session_route.mapping_index != Some(index)
+    let route = &state.session_route;
+    let tick = state.delivery.raw_tick;
+    if route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP) != Some(snapshot.local)
+        || route.fighter_kind.is_some_and(|kind| kind != fighter_kind)
+        || (state.delivery.evaluated_tick == Some(tick) && route.observed_object == Some(snapshot.local))
     {
         return None;
     }
+    let publication = ObservationPublication {
+        snapshot, index, tick, session_ticket: route.session.ticket()?, setup_sequence: route.observation_sequence,
+    };
     let assist = state
         .presentation
         .settings_menu
@@ -306,7 +329,7 @@ pub(super) fn resolve_observation_setup(
     }
     let needs = observation_needs(&state, &config);
     let policy = snapshot_observation_policy(&state, fighter_kind, native_status, &config);
-    Some((config, state.session_route.observation_sequence, needs, policy))
+    Some((config, publication, needs, policy))
 }
 
 fn snapshot_observation_policy(
@@ -394,12 +417,7 @@ fn snapshot_observation_policy(
         } else {
             (false, false)
         },
-        roster_missing: state
-            .session_route
-            .ledge_roster
-            .is_none_or(|(_, observed_tick)| observed_tick != state.delivery.raw_tick),
         counter_config,
-        counter_enabled: counter_config.is_some() && counter_held,
         counter_held,
         spacing_held,
         spacing_allowed: current && state.spacing_allowed(),

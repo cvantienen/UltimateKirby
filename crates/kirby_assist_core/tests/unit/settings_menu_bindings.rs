@@ -1,9 +1,7 @@
 use super::*;
-use crate::config::button_bindings::Activation;
-use crate::config::button_bindings::Mode;
+use crate::config::button_bindings::{Activation, Mode};
 use crate::fighters::fighter_profiles::FighterProfiles;
-use crate::sequence_config::persist;
-use crate::sequence_config::Catalog;
+use crate::sequence_config::{Catalog, persist};
 fn setup(text: &str, kind: i32) -> (MenuPresets, MenuSelection) {
     let mut profiles = FighterProfiles::default();
     profiles
@@ -320,7 +318,7 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
                     } else {
                         "yoshi"
                     },
-                    mode.id(),
+                    mode.token(),
                     name = [
                         "x",
                         "y",

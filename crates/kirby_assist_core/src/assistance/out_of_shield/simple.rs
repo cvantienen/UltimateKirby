@@ -110,7 +110,7 @@ pub(super) fn projected_offset(
 
 #[derive(Default)]
 pub(super) struct Grab {
-    target: Option<u32>,
+    pub(super) target: Option<u32>,
     clock: NativeAttempt,
     delivered: bool,
     delivery_polls: DeliveryBudget,
@@ -124,12 +124,6 @@ impl Grab {
             delivery_polls: DeliveryBudget::new(),
         }
     }
-    pub fn target(&self) -> Option<u32> {
-        self.target
-    }
-    pub fn active(&self) -> bool {
-        self.target.is_some()
-    }
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
@@ -139,10 +133,10 @@ impl Grab {
         }
     }
     pub fn delivery_pending(&self) -> bool {
-        self.active() && self.delivered
+        self.target.is_some() && self.delivered
     }
     pub fn delivery_tick(&mut self, tick: i64) {
-        if self.active() {
+        if self.target.is_some() {
             self.delivery_polls.record_poll(tick);
         }
     }
@@ -167,18 +161,18 @@ impl Grab {
             return ControllerOutput::NONE;
         }
         // shield_ready requires GUARD_ON or GUARD, excluding shield damage and catch startup.
-        if self.active() && self.delivery_polls.reached(4)
-            || !allowed
+        if !allowed
             || !context.gameplay
             || context.situation != crate::fighters::native_states::situation::GROUND
             || !shield_ready(shield, context)
             || !shield.can_grab
-            || self.active() && crate::policies::ledge_trap::sequence_interrupted(shield.status)
+            || self.target.is_some() && (self.delivery_polls.reached(4)
+                || crate::policies::ledge_trap::sequence_interrupted(shield.status))
         {
             self.cancel();
             return ControllerOutput::NONE;
         }
-        let enemy = if self.active() {
+        let enemy = if self.target.is_some() {
             super::locked_enemy(self.target, follow, &targets)
                 .filter(|opponent| target_valid(shield, context, *opponent, reach))
         } else {
@@ -188,7 +182,7 @@ impl Grab {
             self.cancel();
             return ControllerOutput::NONE;
         };
-        if !self.active() {
+        if self.target.is_none() {
             *self = Self { target: Some(enemy.id), ..Self::new() };
         }
         self.clock.advance_pause(context, Some(enemy), 120);
@@ -230,7 +224,7 @@ impl Timing {
 }
 #[derive(Default)]
 pub(super) struct ShieldUpB {
-    target: Option<u32>,
+    pub(super) target: Option<u32>,
     clock: NativeAttempt,
     attempts: DeliveryBudget,
     receipt: UpBReceipt,
@@ -246,12 +240,6 @@ impl ShieldUpB {
             waiting: false,
         }
     }
-    pub fn target(&self) -> Option<u32> {
-        self.target
-    }
-    pub fn active(&self) -> bool {
-        self.target.is_some()
-    }
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
@@ -264,7 +252,7 @@ impl ShieldUpB {
         }
     }
     pub fn receipt_pending(&self) -> bool {
-        self.active() && self.receipt.sent()
+        self.target.is_some() && self.receipt.sent()
     }
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
@@ -314,8 +302,8 @@ impl ShieldUpB {
                 && super::can_be_vulnerable(opponent)
                 && super::automatic_shield_target_status(opponent.status)
         };
-        let enemy = if let Some(id) = self.target {
-            super::locked_enemy(Some(id), follow, &targets).filter(|opponent| {
+        let enemy = if self.target.is_some() {
+            super::locked_enemy(self.target, follow, &targets).filter(|opponent| {
                 if pending {
                     crate::policies::move_input::finite_positions(opponent.position, shield.position)
                 } else {

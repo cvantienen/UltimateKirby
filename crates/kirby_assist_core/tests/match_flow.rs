@@ -1,19 +1,13 @@
 //! In-match handoff regressions: final release delivery and incapacitation.
 mod support;
 
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::shared::observations::gameplay::{
+    GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+};
+use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, status: i32) -> GameplayContext {
@@ -271,8 +265,7 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
 }
 #[test]
 fn grounded_damage_interrupts_a_fixed_automatic_grab() {
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
     for status in [
         kirby_assist_core::fighters::native_states::status::DAMAGE,
         kirby_assist_core::fighters::native_states::status::DOWN,

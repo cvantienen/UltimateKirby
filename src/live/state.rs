@@ -43,14 +43,8 @@ pub(super) struct SessionRouteState {
     // participant slots must not be confused with local controller identity.
     /// Selected mapper index for the configured physical controller.
     pub(super) mapping_index: Option<i32>,
-    // Human fighter IDs learned from live command callbacks, indexed by mapper
-    // slot. No accessor is retained and the mapper never enumerates the roster.
-    /// Callback-discovered object IDs and observation times, indexed by mapper slot.
+    /// Human fighter IDs and timestamps published by the reader, indexed by mapper slot.
     pub(super) human_routes: [Option<(u32, Instant)>; 8],
-    // Roster IDs are discovered only by native callbacks; synchronous mapper
-    // refreshes revalidate these IDs instead of enumerating a loading roster.
-    /// Copied bounded roster and source observation tick.
-    pub(super) ledge_roster: Option<(kirby_assist_core::shared::observations::battle_objects::FightersInGame, i64)>,
     /// Most recently observed native object ID.
     pub(super) observed_object: Option<u32>,
     // Store a game object ID, never an accessor pointer that could become stale.
@@ -59,11 +53,17 @@ pub(super) struct SessionRouteState {
     // Native kind for the same validated controller/fighter association.
     /// Fighter-kind ID for the validated controller association.
     pub(super) fighter_kind: Option<i32>,
-    /// Snapshot of observation fields required for native reads.
-    pub(super) observation_setup: kirby_assist_core::shared::observations::observation::ObservationSetup,
     // Native observation order is separate from mapper polling frequency.
     /// Monotonic wrapping fence for accepted observation publication.
     pub(super) observation_sequence: u64,
+}
+
+impl SessionRouteState {
+    pub(super) fn current_human(&self, index: i32, now: Instant, lifetime: std::time::Duration) -> Option<u32> {
+        let (id, seen) = self.human_routes.get(usize::try_from(index).ok()?).copied().flatten()?;
+        (self.mapping_index == Some(index) && self.associated_object == Some(id)
+            && now.checked_duration_since(seen)? < lifetime).then_some(id)
+    }
 }
 
 pub(super) struct DeliveryState {
@@ -222,6 +222,10 @@ impl CombatState {
         }
     }
 
+    pub(super) fn counter_reserved(&self) -> bool {
+        self.counter.policy().active() || self.counter.output().owned != 0
+    }
+
     fn cancel_trump(&mut self) {
         if let Some(tool) = self.trump.as_mut() {
             tool.cancel_pending();
@@ -301,13 +305,26 @@ impl State {
         });
     }
 
+    /// Before evaluation, tech and mash outputs still belong to the previous poll.
+    /// Only final arbitration can decide whether a recovery jump shares this report.
+    pub(super) fn binding_gates(&self, status: Option<i32>) -> (bool, bool) {
+        let Some(status) = status.filter(|status| *status >= 0) else { return (true, false) };
+        if kirby_assist_core::shared::controller::action_owner::native_grab_active(status) {
+            return (true, false);
+        }
+        let recovery = kirby_assist_core::policies::ledge_trap::sequence_interrupted(status);
+        let reserved = self.delivery.action_owner.current_owner()
+            .is_some_and(|owner| !matches!(owner, Owner::Spacing | Owner::Counter));
+        (reserved || recovery, recovery)
+    }
+
     /// Resolve physical holds once per consumer without acquiring or releasing an owner.
     pub(super) fn held_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::HeldModes {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_controller(
             self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
             menu.is_some_and(|m| m.counter_held()),
-            self.combat.counter.policy().active() || self.combat.counter.output().owned != 0,
+            self.combat.counter_reserved(),
             menu.is_some_and(|m| m.auto_spacing_held()),
             menu.is_some_and(|m| m.ledge_held),
             menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
@@ -467,11 +484,9 @@ impl State {
                 session: MatchSession::new(),
                 mapping_index: None,
                 human_routes: [None; 8],
-                ledge_roster: None,
                 observed_object: None,
                 associated_object: None,
                 fighter_kind: None,
-                observation_setup: kirby_assist_core::shared::observations::observation::ObservationSetup::new(),
                 observation_sequence: 0,
             },
             delivery: DeliveryState {
@@ -513,32 +528,64 @@ impl State {
         self.delivery.action_owner = ActionOwnership::new();
     }
 
-    /// Menu edits invalidate proposals while retaining native observations and history.
-    pub(super) fn cancel_manual_tools(&mut self) {
+    fn cancel_tool_proposals(&mut self) {
         self.invalidate_proposals();
-        self.combat.reflector.cancel();
         self.combat.counter.cancel();
-        self.survival.oos.reset();
-        self.survival.floor_history = Default::default();
-        self.survival.tech_output = TechOutput::default();
         self.combat.posture_target = None;
+        self.combat.posture_floor_safe = false;
         self.combat.tilt_turn = Default::default();
         self.combat.posture_side_aliases = Default::default();
-        self.combat.posture_floor_safe = false;
+        self.combat.turbo = None;
+        self.combat.dash_pivot = None;
+        self.combat.ledge.reset();
+        self.survival.clear_guard();
+        self.survival.tech_output = TechOutput::default();
+        if let Some(tech) = self.survival.tech_input.as_mut() {
+            tech.cancel_request();
+        }
+    }
+
+    /// A passthrough poll breaks playback continuity, not the fighter session.
+    /// Keep event memory, mapped grab fences, spacing releases and tech lockout.
+    pub(super) fn interrupt_report(&mut self) {
+        self.cancel_tool_proposals();
+        self.delivery.manual_overlay = None;
+        self.delivery.last_mapped_stick = None;
+        if let Some(policy) = self.delivery.policy.as_mut() {
+            policy.pause_inputs();
+        }
+        self.combat.manual_context = None;
+        self.combat.turbo_ready = false;
+        self.combat.cancel_trump();
+        self.combat.spacing.suspend_for_manual();
+        self.combat.kirby.cancel_trip();
+        self.combat.kirby.cancel_fair();
+        self.combat.reactions.suspend();
+        self.combat.reflector.missing_observation();
+        if let Some(menu) = self.presentation.settings_menu.as_mut().filter(|m| m.preview_slot().is_some()) {
+            menu.finish_preview();
+        }
+        self.survival.oos.suspend_automatic();
+        self.survival.spot_dodge.suspend_automatic(false);
+        self.survival.sdi_context = None;
+        self.survival.di_context = None;
+        self.survival.damage_safety = None;
+        self.survival.damage_trajectory = None;
+        self.survival.floor_history = Default::default();
+    }
+
+    /// Menu edits invalidate proposals while retaining native observations and history.
+    pub(super) fn cancel_manual_tools(&mut self) {
+        self.cancel_tool_proposals();
+        self.combat.reflector.cancel();
+        self.survival.oos.reset();
+        self.survival.floor_history = Default::default();
         self.survival.spot_dodge.reset();
         self.combat.reactions.reset();
-        self.survival.clear_guard();
-        self.combat.ledge.reset();
         self.combat.trump = None;
         self.combat.trump_output = ControllerOutput::default();
         self.combat.spacing.reset();
         self.combat.kirby = kirby_followups::Runtime::new();
-        self.combat.turbo = None;
-        self.combat.dash_pivot = None;
-        // Clear the current pulse; the next observation reapplies native state.
-        if let Some(tech) = self.survival.tech_input.as_mut() {
-            tech.cancel_request();
-        }
     }
     /// The menu and session identity outlive gameplay. Keep the preallocated rule engine.
     pub(super) fn reset_reusing_reactions(&mut self) {
@@ -609,12 +656,10 @@ impl State {
         if let Some(menu) = self.presentation.settings_menu.as_mut() {
             menu.invalidate();
         }
-        self.session_route.ledge_roster = None;
         self.session_route.observed_object = None;
         self.session_route.fighter_kind = None;
         self.delivery.evaluated_tick = None;
         self.delivery.evaluated_snapshot = None;
-        self.session_route.observation_setup.clear();
         self.delivery.policy = None;
         self.delivery.animation_clock = None;
         self.delivery.last_mapped_guard = false;

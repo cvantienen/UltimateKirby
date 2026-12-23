@@ -246,11 +246,7 @@ fn native_hitstop_allows_a_buffered_request_and_additive_mode_preserves_held_gua
 #[test]
 fn shared_overlay_releases_both_triggers_before_a_fresh_tech_edge() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
-    use crate::shared::native_input::ButtonTrace;
-    use crate::shared::native_input::MAPPER_L;
-    use crate::shared::native_input::MAPPER_R;
-    use crate::shared::native_input::MAPPER_ZL;
-    use crate::shared::native_input::MAPPER_ZR;
+    use crate::shared::native_input::{ButtonTrace, MAPPER_L, MAPPER_R, MAPPER_ZL, MAPPER_ZR};
     let shoulders = MAPPER_ZL | MAPPER_ZR | MAPPER_L | MAPPER_R;
     let human = ButtonTrace {
         held: MAPPER_ZL | MAPPER_ZR,
@@ -525,11 +521,8 @@ fn native_safe_contact_can_deliver_during_a_frozen_or_unavailable_animation_cloc
 
 #[test]
 fn tech_preparation_and_delivery_mask_guard_aliases_without_erasing_jump_attack_or_di() {
-    use crate::shared::controller::action_owner::ActionOwnership;
-    use crate::shared::controller::action_owner::Intent;
-    use crate::shared::controller::action_owner::Owner;
-    use crate::manual_controls::ManualOverlay;
-    use crate::manual_controls::TurboOutput;
+    use crate::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+    use crate::manual_controls::{ManualOverlay, TurboOutput};
     use crate::shared::native_input::*;
     let mut t = TechInput::default();
     let mut overlay = ManualOverlay::default();
@@ -694,9 +687,7 @@ fn no_or_distant_collision_forecast_does_not_reserve_controls() {
 
 #[test]
 fn guard_handback_after_tech_never_manufactures_a_held_shield_or_grab_edge() {
-    use crate::manual_controls::AssistGuardHandoff;
-    use crate::manual_controls::ManualOverlay;
-    use crate::manual_controls::TurboOutput;
+    use crate::manual_controls::{AssistGuardHandoff, ManualOverlay, TurboOutput};
     use crate::shared::native_input::*;
     let mut handback = AssistGuardHandoff::new();
     let mut overlay = ManualOverlay::default();

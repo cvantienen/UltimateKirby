@@ -8,7 +8,7 @@ use kirby_assist_core::manual_controls::{
 };
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;
-use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
+use kirby_assist_core::runtime::session::{MatchSession, SessionTicket, SESSION_OBSERVATION_GAP};
 use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Owner};
 use kirby_assist_core::shared::observations::gameplay::{
     ControllerOutput, GameplayContext, NativeFighterPose,

@@ -1,5 +1,5 @@
 use super::*;
-use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::{Catalog, MAX_FILE_BYTES};
 /// Unique directory suffix counter for isolated test fixtures.
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Minimal multi-fighter catalog fixture used by persistence tests.

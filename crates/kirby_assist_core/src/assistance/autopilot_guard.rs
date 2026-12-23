@@ -220,33 +220,11 @@ impl Strike {
         let bounds = [horizontal, [-height - 4. * scale, 4. * scale]];
         let attack = fighter_data::fighter(kind)?.move_for_motion(motion)?;
         // A measured active miss wins, but a gap can precede another hit.
-        if attack.active.iter().any(|span| {
-            (f32::from(span.first)..f32::from(span.last) + 1.).contains(&frame)
-        }) {
+        if super::active_span(attack, frame).is_some() {
             return None;
         }
         window_contact(movement, defender, attack, frame, rate, forecast, bounds)
     }
-}
-
-/// Root-space startup evidence must overlap proximity and an active window at
-/// the same time; proximity during startup alone is not incoming contact.
-pub fn referenced_attack_approaches(
-    own: [f32; 2],
-    own_velocity: [f32; 2],
-    enemy: [f32; 2],
-    enemy_velocity: [f32; 2],
-    kind: i32,
-    motion: u64,
-    frame: f32,
-    rate: f32,
-    e: Envelope,
-) -> bool {
-    startup_contact(
-        Motion { position: own, velocity: own_velocity, air: None },
-        Motion { position: enemy, velocity: enemy_velocity, air: None },
-        kind, motion, frame, rate, e,
-    ).is_some()
 }
 
 /// Earliest overlap with a catalog active window. This is only a root estimate.
@@ -296,14 +274,6 @@ pub fn recovery_warning(
         && approaching_active_attack_with(own, velocity, enemy, enemy_velocity, warning)
 }
 
-/// Predict only move families described by the actual opponent's compiled
-/// profile. Unknown attacks retain active-hitbox fallback, never Kirby data.
-/// Verified compiled active windows, including aerials, jabs and other mapped
-/// attacks. Unknown/ambiguous motion mappings do not invent startup timing.
-pub fn referenced_imminent_attack(kind: i32, motion: u64, frame: f32, rate: f32) -> bool {
-    referenced_imminent_attack_with(kind, motion, frame, rate, LOOKAHEAD_FRAMES)
-}
-
 /// Predict whether an opponent's attack will become active within the forecast window.
 pub fn referenced_imminent_attack_with(kind: i32, motion: u64, frame: f32, rate: f32, forecast: f32) -> bool {
     if !frame.is_finite()
@@ -330,16 +300,7 @@ pub fn active_hitbox_threat(position: [f32; 3], velocity: [f32; 2], h: Hitbox) -
 }
 /// Swept hitbox capsule versus a caller-supplied estimated body envelope.
 pub fn active_hitbox_threat_with(position: [f32; 3], velocity: [f32; 2], h: Hitbox, e: Envelope) -> bool {
-    active_hitbox_contact(position, velocity, h, e).is_some()
-}
-
-pub fn active_hitbox_contact(
-    position: [f32; 3],
-    velocity: [f32; 2],
-    h: Hitbox,
-    e: Envelope,
-) -> Option<gameplay::ContactEstimate> {
-    active_hitbox_contact_with_air(position, velocity, h, e, [None; 2])
+    active_hitbox_contact_with_air(position, velocity, h, e, [None; 2]).is_some()
 }
 
 pub fn active_hitbox_contact_with_air(

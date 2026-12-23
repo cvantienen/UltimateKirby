@@ -44,8 +44,9 @@ pub(super) struct FrameReads {
     facts: ObservationSnapshotSized<16>,
     /// Per-observation cache of swept ground-support probes.
     ground: GroundSupportSnapshot,
-    /// Per-observation cache of copied fighter-roster IDs.
     roster: RosterSnapshot<16>,
+    #[cfg(test)]
+    fixture_roster: Option<battle_objects::FightersInGame>,
     /// Lazily cached reserved damage launch vector for one object.
     damage_launch: std::cell::Cell<Option<(u32, [f32; 2])>>,
     /// Lazily cached validated ground-brake parameter for one object.
@@ -244,16 +245,20 @@ impl FrameReads {
     /// Targets must have combat state in the current observation. Consumers
     /// still revalidate native object identity and team before reading accessors.
     pub fn roster(&self) -> Option<battle_objects::FightersInGame> {
-        if let Some(roster) = game::with_current(|sample, now| sample.combat_roster(now)) {
+        if let Some(roster) = game::with_current(|sample, now| self.roster.read(|| sample.combat_roster(now))) {
             return roster;
         }
-        self.roster.read(|| {
-            super::STATE
-                .try_lock()
-                .ok()
-                .and_then(|s| s.session_route.ledge_roster.map(|r| r.0))
-        })
+        #[cfg(test)]
+        return self.fixture_roster;
+        #[cfg(not(test))]
+        None
     }
+
+    #[cfg(test)]
+    pub fn with_roster(roster: battle_objects::FightersInGame) -> Self {
+        Self { fixture_roster: Some(roster), ..Self::default() }
+    }
+
     /// Both sequence entry points use the same fighter braking parameter.
     /// Lazy and local to this observation; no extra reads for Drift-only tapes.
     /// Reads and validates the fighter ground-brake parameter once per object.

@@ -1,26 +1,14 @@
 //! Live-mode regressions: stalled delivery, event identity and physical handback.
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
-use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
-use kirby_assist_core::policies::spot_dodge::SpotDodge;
-use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::shared::controller::action_owner::automatic_escape_request;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::shared::native_input::automatic_escape;
-use kirby_assist_core::shared::native_input::ControlLayout;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_ZL;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::shared::observations::observation::Fact;
-use kirby_assist_core::shared::observations::observation::Field;
-use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
+use kirby_assist_core::policies::reaction_rules::{Engine, Resolved};
+use kirby_assist_core::shared::observations::gameplay::{
+    GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+};
+use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
+use kirby_assist_core::sequence_config::{Catalog, Sequence};
+use kirby_assist_core::shared::controller::action_owner::{Owner, automatic_escape_request};
+use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_B, MAPPER_ZL, MAPPER_ZR, automatic_escape};
+use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
 #[test]
 fn native_survival_production_paths_remain_available_during_counter_hold() {
     let sampling = include_str!("../../../src/game_reader/acquisition/decisions.rs");

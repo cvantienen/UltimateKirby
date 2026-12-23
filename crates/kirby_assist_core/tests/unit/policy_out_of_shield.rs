@@ -1,9 +1,8 @@
 use super::{copied_target, target_within_range, AutomaticConfig, Context, OutOfShield};
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::MotionTiming;
-use crate::shared::observations::gameplay::Opponent;
+use crate::shared::observations::gameplay::{
+    GameplayContext, MotionTiming, ObservedOpponent as ObservedTarget, Opponent,
+};
 use crate::shared::native_input::MAPPER_ZR;
-use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
 use crate::config::settings::AssistSettings;
 
 #[test]

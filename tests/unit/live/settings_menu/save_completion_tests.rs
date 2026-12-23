@@ -3,12 +3,9 @@
 use super::*;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::settings_menu::MenuRow;
-use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
-use kirby_assist_core::shared::native_input::MAPPER_L;
-use kirby_assist_core::shared::native_input::MAPPER_Y;
+use kirby_assist_core::sequence_config::{Catalog, Sequence};
+use kirby_assist_core::settings_menu::{MENU_STICK_CLICK, MenuRow};
+use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_Y};
 
 #[test]
 fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
@@ -533,8 +530,7 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
 #[test]
 fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
     use kirby_assist_core::fighters::fighter_kinds;
-    use kirby_assist_core::shared::native_input::MAPPER_L;
-    use kirby_assist_core::shared::native_input::MAPPER_X;
+    use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_X};
     const MAPPER_R_STICK: u32 = MENU_STICK_CLICK;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../deployment/ultimate/kirby_assist");
@@ -794,8 +790,7 @@ fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
 
 #[test]
 fn appearance_no_longer_browses_another_fighter() {
-    use kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT;
-    use kirby_assist_core::shared::native_input::MAPPER_L;
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_RIGHT, MAPPER_L};
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
@@ -830,8 +825,7 @@ fn appearance_no_longer_browses_another_fighter() {
 
 #[test]
 fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
-    use kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT;
-    use kirby_assist_core::shared::native_input::MAPPER_L;
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_RIGHT, MAPPER_L};
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
@@ -889,9 +883,7 @@ fn no_fighter_menu_preserves_selection_without_claiming_gameplay_scope() {
 
 #[test]
 fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizing_gameplay() {
-    use kirby_assist_core::shared::native_input::MAPPER_DPAD_UP;
-    use kirby_assist_core::shared::native_input::MAPPER_L;
-    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_UP, MAPPER_L, MAPPER_MINUS};
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let (_, mut menu, _, _) = prepared();

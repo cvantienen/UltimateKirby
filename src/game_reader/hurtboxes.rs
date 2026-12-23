@@ -71,11 +71,6 @@ fn first_failed_guard(base: usize, read: &mut impl FnMut(usize, &mut [u8]) -> bo
         .map_or(0, |index| index as u64 + 1)
 }
 
-#[cfg(test)]
-fn verify(base: usize, read: &mut impl FnMut(usize, &mut [u8]) -> bool) -> bool {
-    first_failed_guard(base, read) == 0
-}
-
 fn collect(
     object: u32,
     accessor: usize,

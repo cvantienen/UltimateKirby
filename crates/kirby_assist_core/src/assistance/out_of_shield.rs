@@ -88,11 +88,10 @@ impl Runtime {
     /// Recheck all targets and transitions on the next observation.
     pub fn defer_initial_press(&mut self) -> bool {
         if self.policy.grab_delivery_pending() || self.policy.up_b_delivery_started()
-            || self.policy.target().is_none()
+            || self.policy.target().is_none() || self.actor.is_none()
         {
             return false;
         }
-        if self.actor.is_none() { return false; }
         self.hit_pending = true;
         self.policy.cancel_pending();
         self.output = self.output.release_press();
@@ -394,7 +393,7 @@ impl OutOfShield {
     }
 
     pub fn target(&self) -> Option<u32> {
-        self.simple.target().or(self.shield_up_b.target()).or(self.response.target())
+        self.simple.target.or(self.shield_up_b.target).or(self.response.target())
     }
     /// Drop all responses and receipts while keeping this fighter bound.
     pub fn cancel_pending(&mut self) {
@@ -430,7 +429,7 @@ impl OutOfShield {
         self.response.attack_hold()
     }
     pub fn right_stick(&self) -> Option<[f32; 2]> {
-        if !self.configured_response && (self.simple.active() || self.shield_up_b.active()) {
+        if !self.configured_response && (self.simple.target.is_some() || self.shield_up_b.target.is_some()) {
             Some([0.; 2])
         } else {
             self.response.right_stick()
@@ -506,7 +505,7 @@ impl OutOfShield {
     }
 
     pub fn shield_up_b_pending(&self) -> bool {
-        self.shield_up_b.active() || self.configured_response && self.response.automatic_up_b()
+        self.shield_up_b.target.is_some() || self.configured_response && self.response.automatic_up_b()
     }
     pub fn up_b_delivery_started(&self) -> bool {
         self.shield_up_b.receipt_pending()
@@ -548,7 +547,7 @@ impl OutOfShield {
 
     pub fn automatic_grab_pending(&self) -> bool {
         !self.configured_settling
-            && ((self.simple.active() && !self.configured_response) || self.waiting_for_configured_grab())
+            && ((self.simple.target.is_some() && !self.configured_response) || self.waiting_for_configured_grab())
     }
 }
 

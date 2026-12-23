@@ -10,11 +10,7 @@ fn tumble(frame: f32, delay: f32) -> TechContext {
 #[test]
 fn cooldown_keeps_held_shield_aliases_released_until_the_collision_ends() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
-    use crate::shared::native_input::ButtonTrace;
-    use crate::shared::native_input::MAPPER_L;
-    use crate::shared::native_input::MAPPER_R;
-    use crate::shared::native_input::MAPPER_ZL;
-    use crate::shared::native_input::MAPPER_ZR;
+    use crate::shared::native_input::{ButtonTrace, MAPPER_L, MAPPER_R, MAPPER_ZL, MAPPER_ZR};
 
     let shoulders = MAPPER_L | MAPPER_R | MAPPER_ZL | MAPPER_ZR;
     let human = ButtonTrace {
@@ -73,8 +69,7 @@ fn cooldown_keeps_held_shield_aliases_released_until_the_collision_ends() {
 
 #[test]
 fn native_surface_contact_requests_a_fresh_guard_without_a_forecast_ray() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     for (kind, location, floor, wall, ceiling) in [
         (status::DAMAGE_FLY, situation::GROUND, true, false, false),
         (status::STOP_WALL, situation::AIR, false, true, false),

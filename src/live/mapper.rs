@@ -107,7 +107,7 @@ pub(super) unsafe fn prepare_poll(
         diagnostic::ADMISSION_FAILED.fetch_add(1, Ordering::Relaxed);
         return menu();
     };
-    let training_mode = game::is_training_mode();
+    let training_mode = admission.training_mode;
     if training_mode && enter_training_passthrough(admission.controller, admission.config, index) {
         return Poll::Pass;
     }
@@ -117,7 +117,7 @@ pub(super) unsafe fn prepare_poll(
     }
     let ticket = admission.session_ticket;
     // A fallback reuses the reservation from this poll's menu decision.
-    let Some(mut prep) = prepare_mapper_overlay(admission, index, output, training_mode) else {
+    let Some(mut prep) = prepare_mapper_overlay(admission, index, output) else {
         #[cfg(feature = "diagnostic")]
         diagnostic::MONITOR_CHORD.fetch_add(1, Ordering::Relaxed);
         return Poll::Pass;
@@ -148,9 +148,8 @@ unsafe fn prepare_mapper_overlay(
     admission: MapperAdmission,
     index: i32,
     output: *const c_void,
-    training_mode: bool,
 ) -> Option<MapperPreparation> {
-    let MapperAdmission { config, controller, master_ready_go, session_ticket } = admission;
+    let MapperAdmission { config, controller, master_ready_go, training_mode, session_ticket } = admission;
     let mut prep = MapperPreparation::default();
     if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
         return Some(prep);
@@ -162,25 +161,23 @@ unsafe fn prepare_mapper_overlay(
         return None;
     }
     let frame = sample_physical_controller(controller, index, config, physical);
-    // Without Training Modpack, query only the selected controller;
-    // with it, reuse the earlier shortcut-policy scene read.
+    // Menu bindings and Training shortcuts must use the same scene sample.
     let Some(menu_consumed) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
         return Some(prep);
     };
     prep.menu_consumed = menu_consumed;
     // Revalidate identity on every refresh; never retain a pointer.
     super::refresh_selected_fighter(index);
-    if !game::complete() {
-        // Fighter automation needs a valid capture. Menu ownership is already
-        // known from this poll's physical input.
-        return Some(prep);
-    }
     if let Ok(mut state) = STATE.try_lock() {
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)
             && controller::connected(controller) != 0
         {
-            compose_overlay(&mut state, &frame, &mut prep);
+            if game::complete() {
+                compose_overlay(&mut state, &frame, &mut prep);
+            } else {
+                state.interrupt_report();
+            }
         }
     }
     Some(prep)
@@ -194,14 +191,14 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         .associated_object
         .filter(|object| state.session_route.observed_object == Some(*object))
     else {
+        state.interrupt_report();
         state.delivery.trace.skip(Rejection::Unknown);
         return;
     };
     let gate = poll_gate(state, frame);
     if !gate.fresh || !gate.manual_scope {
-        state.combat.tilt_turn = Default::default();
+        state.interrupt_report();
         state.delivery.trace.skip(if gate.manual_scope { Rejection::Stale } else { Rejection::Interrupted });
-        state.delivery.manual_overlay = None;
         return;
     }
     prep.publication = Some(MapperPublication {
@@ -292,6 +289,7 @@ pub(super) struct MapperAdmission {
     pub(super) config: &'static Config,
     pub(super) controller: *mut controller::Controller,
     pub(super) master_ready_go: Option<bool>,
+    pub(super) training_mode: bool,
     pub(super) session_ticket: SessionTicket,
 }
 /// Admits the mapper callback for the specified controller, returning the admission state if successful.
@@ -309,12 +307,14 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     // controller refreshes the master match lock.
     let selected = selected_controller(wrapper, index, config.player_index).map(|controller| {
         let ready = observations::battle_menu_ready_go();
-        settings_menu::observe_scene(ready, game::is_training_mode());
+        let training_mode = game::with_current(|sample, _| sample.context.training)
+            .unwrap_or_else(|| game::is_training_mode());
+        settings_menu::observe_scene(ready, training_mode);
         refresh_master_match_lock(ready);
-        (controller, ready)
+        (controller, ready, training_mode)
     });
     // Only the configured physical controller may establish participation.
-    let (controller, master_ready_go) = selected?;
+    let (controller, master_ready_go, training_mode) = selected?;
     settings_menu::poll_maintenance();
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return None;
@@ -339,5 +339,5 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     if !runtime::admit_selected_route(index) {
         return None;
     }
-    Some(MapperAdmission { config, controller, master_ready_go, session_ticket })
+    Some(MapperAdmission { config, controller, master_ready_go, training_mode, session_ticket })
 }

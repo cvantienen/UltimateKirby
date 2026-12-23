@@ -21,14 +21,15 @@ fn threat_seen_during_guard_lockout_is_retained_until_ready() {
 fn startup_warning_requires_proximity_during_the_active_window() {
     let motion = crate::shared::timing::motion_hash("attack_lw3");
     let envelope = Envelope { warning_x: 12., ..Envelope::default() };
-    assert!(referenced_attack_approaches([0.; 2], [0.; 2], [8., 0.], [0.; 2],
-        6, motion, 1., 1., envelope));
-    assert!(!referenced_attack_approaches([0.; 2], [0.; 2], [8., 0.], [8., 0.],
-        6, motion, 1., 1., envelope));
-    assert!(referenced_attack_approaches([0.; 2], [0.; 2], [40., 0.], [-8., 0.],
-        6, motion, 1., 1., envelope));
-    assert!(!referenced_attack_approaches([0.; 2], [0.; 2], [8., 0.], [0.; 2],
-        6, u64::MAX, 1., 1., envelope));
+    let player = Motion { position: [0.; 2], velocity: [0.; 2], air: None };
+    let contact = |x, vx, motion| {
+        let enemy = Motion { position: [x, 0.], velocity: [vx, 0.], air: None };
+        startup_contact(player, enemy, 6, motion, 1., 1., envelope)
+    };
+    assert!(contact(8., 0., motion).is_some());
+    assert!(contact(8., 8., motion).is_none());
+    assert!(contact(40., -8., motion).is_some());
+    assert!(contact(8., 0., u64::MAX).is_none());
 }
 
 /// Approaching and crossing attacks warn; distant retreats do not.
@@ -183,10 +184,11 @@ fn reliability_audit_invalid_attack_forecast_fails_closed() {
 #[test]
 fn verified_fair_startup_is_warned_and_unknown_motion_is_not_invented() {
     let m = crate::shared::timing::motion_hash("attack_air_f");
-    assert!(referenced_imminent_attack(5, m, 12.0, 1.0));
-    assert!(!referenced_imminent_attack(5, m, 1.0, 1.0));
-    assert!(!referenced_imminent_attack(5, 0, 12.0, 1.0));
-    assert!(!referenced_imminent_attack(5, m, f32::NAN, 1.0));
+    let imminent = |motion, frame| referenced_imminent_attack_with(5, motion, frame, 1., LOOKAHEAD_FRAMES);
+    assert!(imminent(m, 12.0));
+    assert!(!imminent(m, 1.0));
+    assert!(!imminent(0, 12.0));
+    assert!(!imminent(m, f32::NAN));
 }
 /// Extended and descending hitboxes are detected even with distant roots.
 #[test]
@@ -229,7 +231,7 @@ fn active_geometry_forecasts_source_fall_and_defender_fall() {
     let air = AirPhysics::new(0.4, 3.);
     let hit = Hitbox { start: [0., 23., 0.], end: [0., 23., 0.], radius: 1., velocity: [0.; 2] };
     let envelope = Envelope::default();
-    assert!(active_hitbox_contact([0.; 3], [0.; 2], hit, envelope).is_none());
+    assert!(active_hitbox_contact_with_air([0.; 3], [0.; 2], hit, envelope, [None; 2]).is_none());
     let contact = active_hitbox_contact_with_air([0.; 3], [0.; 2], hit, envelope, [None, air]).unwrap();
     assert!((4.4..4.5).contains(&contact.in_frames));
     assert!(active_hitbox_contact_with_air([0.; 3], [0.; 2], hit, envelope, [air, air]).is_none());

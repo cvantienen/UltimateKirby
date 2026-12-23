@@ -4,22 +4,24 @@ use crate::config::fighter as fighter_tuning;
 use crate::config::fighter::Tuning;
 
 impl MenuSelection {
-    pub fn editor_note(&self) -> Option<&str> {
+    fn active_editor(&self) -> Option<&editor::RecipeEditor> {
         if !self.recipe_editing || self.managing() { return None; }
-        let editor = self.editor.as_ref()?;
+        self.editor.as_deref()
+    }
+
+    pub fn editor_note(&self) -> Option<&str> {
+        let editor = self.active_editor()?;
         let slot = self.row.slot()? as usize;
         if !editor.has((slot, self.choices[slot])) { return None; }
         editor.last_change().filter(|note| !note.starts_with("Last change: "))
     }
 
     pub fn editor_picker_step(&self) -> Option<usize> {
-        if !self.recipe_editing || self.managing() { return None; }
-        self.editor.as_ref()?.picker_slot()
+        self.active_editor()?.picker_slot()
     }
 
     pub fn editor_tool_title(&self) -> Option<&'static str> {
-        if !self.recipe_editing || self.managing() { return None; }
-        self.editor.as_ref()?.tool_title()
+        self.active_editor()?.tool_title()
     }
 
     /// Moving to the command buttons never replaces the active form.
@@ -69,22 +71,15 @@ impl MenuSelection {
         }
         let builtin = self.source(presets, slot, index).and_then(|source| source.builtin());
         if let Some(builtin) = builtin {
-            return RecipePanel {
-                header: vec![builtin.label().into()],
-                body: if self.recipe_editing && slot.is_button() {
-                    vec![format!("{} (built-in)", builtin.label()), "Switch to custom sequence".into()]
-                } else {
-                    Vec::new()
-                },
-                focus: (self.recipe_editing && slot.is_button()).then_some(1),
-                rows: if self.recipe_editing && slot.is_button() {
-                    vec![
-                        PanelRow { field: None, widget: PanelWidget::Text },
-                        PanelRow { field: None, widget: PanelWidget::Action { label: "Switch to custom sequence".into() } },
-                    ]
-                } else { Vec::new() },
-                ..Default::default()
-            };
+            let mut panel = RecipePanel::default();
+            panel.header.push(builtin.label().into());
+            if self.recipe_editing && slot.is_button() {
+                let label = "Switch to custom sequence";
+                panel.push_body(format!("{} (built-in)", builtin.label()), PanelWidget::Text);
+                panel.push_body(label.into(), PanelWidget::Action { label: label.into() });
+                panel.focus = Some(1);
+            }
+            return panel;
         }
         if !self.recipe_editing {
             return RecipePanel::default();
@@ -192,9 +187,6 @@ impl MenuSelection {
         };
         if self.assist_rule_page() {
             panel.header.insert(0, "Reaction rule".into());
-        }
-        if let Some(status) = &self.save_status {
-            panel.footer.push(status.clone());
         }
         if self.testing_sequence() {
             panel.header.insert(0, "TEST RUNNING | Select Test / stop sequence to stop".into());

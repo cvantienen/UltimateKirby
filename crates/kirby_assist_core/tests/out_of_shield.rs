@@ -3,13 +3,10 @@ mod support;
 
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::{Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::spot_dodge;
 fn rules(trigger: &str, max: f32, _side: &str, actions: &str) -> Resolved {

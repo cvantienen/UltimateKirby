@@ -1,6 +1,4 @@
-use kirby_assist_core::fighters::kirby::TripContext;
-use kirby_assist_core::fighters::kirby::TripFollowup;
-use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::fighters::kirby::{TripContext, TripFollowup, TripTarget};
 use kirby_assist_core::shared::native_input::MAPPER_A;
 
 

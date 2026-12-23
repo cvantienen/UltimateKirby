@@ -1,19 +1,12 @@
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trap::LedgeVisits;
-use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
-use kirby_assist_core::policies::ledge_trap::CLIFF_CLIMB;
-use kirby_assist_core::policies::ledge_trap::CLIFF_WAIT;
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
+use kirby_assist_core::policies::ledge_trap::{
+    CLIFF_CATCH_MOVE, CLIFF_CLIMB, CLIFF_WAIT, InputTimeline, LedgeTrap, LedgeVisits,
+};
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Action;
-use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::{Action, Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(

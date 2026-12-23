@@ -1,12 +1,7 @@
 //! Real native source-cache + reflector lifecycle regressions. No game writes.
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::fighters::game_and_watch::Config;
-use kirby_assist_core::fighters::game_and_watch::Context;
-use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
-use kirby_assist_core::fighters::game_and_watch::Reflector;
-use kirby_assist_core::fighters::game_and_watch::Sources;
-use kirby_assist_core::fighters::game_and_watch::Threat;
+use kirby_assist_core::fighters::game_and_watch::{Config, Context, ProjectileKey, Reflector, Sources, Threat};
 use kirby_assist_core::shared::timing::AnimationSample;
 const SHOT: u32 = 0x10000021;
 fn config() -> Config {

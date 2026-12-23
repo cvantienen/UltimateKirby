@@ -3,18 +3,12 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_literal_buttons};
-use kirby_assist_core::policies::autopilot_guard::GuardClock;
-use kirby_assist_core::policies::autopilot_guard::GuardHold;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::shared::observations::observation::Fact;
-use kirby_assist_core::shared::observations::observation::Field;
-use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
+use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn own(frame: f32) -> GameplayContext {

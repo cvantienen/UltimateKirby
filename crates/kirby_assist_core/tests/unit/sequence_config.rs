@@ -407,7 +407,7 @@ fn reaction_schema_rejects_retired_events_controls_and_spot_punish_mode() {
     for geometry in ["NaN:12", "30:inf", "-1:12", "101:12", "30:-1", "30:101"] {
         assert!(Rule::parse(&format!("auto_roll:{geometry}")).is_err());
     }
-    assert!(crate::config::button_bindings::Mode::parse("spot_punish").is_none());
+    assert!(crate::config::button_bindings::Mode::from_token("spot_punish").is_none());
     assert!(Catalog::parse("[kirby.x.old]\nmode=spot_punish\nactivation=toggle\n").is_err());
 }
 

@@ -299,7 +299,7 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
     for slot in PresetSlot::BUTTONS {
         for builtin in Builtin::ALL
             .into_iter()
-            .filter(|builtin| Builtin::parse(builtin.token()) == Some(*builtin))
+            .filter(|builtin| Builtin::from_token(builtin.token()) == Some(*builtin))
         {
             let sequence = Sequence {
                 builtin: Some(builtin),
@@ -448,9 +448,7 @@ fn builtin_in_compact_selector_is_not_started_as_an_empty_test_tape() {
 fn every_button_slot_executes_its_saved_tape_on_ground_and_in_air() {
     use kirby_assist_core::config::settings::AssistSettings;
     use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-    use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
     for slot in PresetSlot::BUTTONS {
         for situation in [
             kirby_assist_core::fighters::native_states::situation::GROUND,
@@ -713,10 +711,8 @@ fn compact_menu_preserves_fixed_l_and_defaults_x_to_normal() {
 
 #[test]
 fn turbo_binding_alternates_each_local_input_update_without_delayed_pose_confirmation() {
-    use kirby_assist_core::manual_controls::TurboSettings;
-    use kirby_assist_core::manual_controls::TurboState;
-    use kirby_assist_core::shared::timing::AnimationClock;
-    use kirby_assist_core::shared::timing::AnimationSample;
+    use kirby_assist_core::manual_controls::{TurboSettings, TurboState};
+    use kirby_assist_core::shared::timing::{AnimationClock, AnimationSample};
     for slot in PresetSlot::BUTTONS {
         let presets = builtin_binding(slot, "tbag", "turbo_teabag");
         let mut menu = initialized_menu(&presets);
@@ -778,9 +774,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
             !menu.reserves_automatic_modes(),
             "idle ledge watch must not reserve a playback packet"
         );
-        use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-        use kirby_assist_core::shared::controller::action_owner::Intent;
-        use kirby_assist_core::shared::controller::action_owner::Owner;
+        use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
         for read in [
             Owner::AutoReact,
             Owner::OutOfShield,

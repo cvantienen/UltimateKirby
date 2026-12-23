@@ -1015,7 +1015,8 @@ function archiveRow(log) {
 }
 function logLabel(row) {
   const stamp = logDate(row.date);
-  return [stamp && stamp.slice(5), logDuration(row.duration_us),
+  const source = row.sources?.[0];
+  return [stamp && stamp.slice(5), source?.part && `Part ${source.part}/${source.parts}`, logDuration(row.duration_us),
           row.roster || (row.stage != null ? "Stage " + row.stage : ""),
           row.generation ? "#" + row.generation : row.name || row.id?.slice(0,8)].filter(Boolean).join(" · ");
 }
@@ -1234,17 +1235,23 @@ $("import").onchange = () =>
     if (!files.length) return;
     const file = files[0];
     if (files.length !== 1 || (file.name && !file.name.toLowerCase().endsWith(".bin")))
-      throw new Error("Choose one v9 battle .bin; quality is embedded in the recording.");
-    if (file.size > 24 * 1024 * 1024 || file.size < 256)
-      throw new Error("Choose a battle .bin between 256 bytes and 24 MiB");
-    status("Importing and validating local battle log…");
-    const content = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Unable to read file"));
-      reader.onload = () => resolve(String(reader.result).split(",")[1]);
-      reader.readAsDataURL(file);
-    });
-    const result = await api("/api/battle", { operation: "import", name: file.name, content });
+      throw new Error("Choose one battle .bin; quality is embedded in the recording.");
+    const blockSize = 24 * 1024 * 1024;
+    if (file.size > 4 * 1024 ** 3 || file.size < 256)
+      throw new Error("Choose a battle .bin between 256 bytes and 4 GiB");
+    const operation = file.size > blockSize ? "import-block" : "import";
+    let result;
+    for (let offset = 0; offset < file.size; offset += blockSize) {
+      const final = offset + blockSize >= file.size;
+      status(final ? "Validating local battle log…" : `Importing match… ${Math.floor(100 * offset / file.size)}%`);
+      const content = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Unable to read file"));
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.readAsDataURL(file.slice(offset, offset + blockSize));
+      });
+      result = await api("/api/battle", { operation, name: file.name, content, offset, final, upload: result?.upload });
+    }
     await openLog(result.id);
     await library(result.id);
   });
@@ -1428,7 +1435,8 @@ function exportName(id, extension) {
   const row = archiveRows.find(item => item.id === id);
   const name = row?.name?.replace(/\.bin$/i, "").replace(/-[0-9a-f]{12}$/, "").slice(0, 140) ||
     (row?.generation ? "battle_match-" + row.generation : "battle");
-  return name + "-" + id.slice(0, 12) + "." + extension;
+  const part = row?.sources?.[0]?.part;
+  return name + (part ? "_part-" + String(part).padStart(4, "0") + "_" : "-") + id.slice(0, 12) + "." + extension;
 }
 $("export-raw").onclick = () =>
   action(async () => {

@@ -31,8 +31,12 @@ impl Backlog {
         let mut positions = Vec::new();
         positions.try_reserve_exact(HASH_SLOTS).map_err(RecordingError::Allocation)?;
         positions.resize(HASH_SLOTS, 0);
-        Ok(Self { data, limit, start: 0, parts: VecDeque::with_capacity(MAX_PARTS), positions })
+        let mut parts = VecDeque::new();
+        parts.try_reserve_exact(MAX_PARTS).map_err(RecordingError::Allocation)?;
+        Ok(Self { data, limit, start: 0, parts, positions })
     }
+
+    pub(super) fn len(&self) -> usize { self.parts.len() }
 
     pub(super) fn push(&mut self, input: &[u8], quality: MatchQuality) -> bool {
         if self.parts.len() == MAX_PARTS || input.len() < HEADER_LEN { return false; }
@@ -42,13 +46,15 @@ impl Backlog {
             self.start = 0;
         }
         let offset = self.data.len();
-        let end = self.limit.min(offset + input.len());
-        if end - offset < HEADER_LEN { return false; }
+        let available = self.limit - offset;
+        if available < HEADER_LEN { return false; }
+        // The queue may fill exactly, but packing must still beat the raw size.
+        let end = offset + available.min(input.len() - 1);
         let (header, body) = input.split_at(HEADER_LEN);
         self.data.extend_from_slice(header);
         if !body.is_empty() && pack(body, &mut self.data, end, &mut self.positions) {
             self.data[offset + 8..offset + 10].copy_from_slice(&PACKED_VERSION);
-        } else if end - offset < input.len() {
+        } else if available < input.len() {
             self.data.truncate(offset);
             return false;
         } else {
@@ -93,7 +99,7 @@ fn pack(src: &[u8], dst: &mut Vec<u8>, end: usize, table: &mut [u32]) -> bool {
             len += 8;
         }
         while len < bound && src[prev+len] == src[i+len] { len += 1; }
-        if !write_literals(&src[literal_start..i], dst, end) || dst.len() + 3 >= end { return false; }
+        if !write_literals(&src[literal_start..i], dst, end) || dst.len() + 3 > end { return false; }
         dst.push(128 | (len - 4) as u8);
         dst.extend_from_slice(&((i - prev) as u16).to_le_bytes());
         i += len;
@@ -104,7 +110,7 @@ fn pack(src: &[u8], dst: &mut Vec<u8>, end: usize, table: &mut [u32]) -> bool {
 
 fn write_literals(bytes: &[u8], dst: &mut Vec<u8>, end: usize) -> bool {
     for chunk in bytes.chunks(128) {
-        if dst.len() + 1 + chunk.len() >= end { return false; }
+        if dst.len() + 1 + chunk.len() > end { return false; }
         dst.push((chunk.len() - 1) as u8);
         dst.extend_from_slice(chunk);
     }

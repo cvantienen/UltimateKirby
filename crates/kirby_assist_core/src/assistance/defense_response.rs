@@ -60,10 +60,7 @@ mod defense_helper_tests;
 
 /// A mapped grab can wait through hitstop, but ends on native catch or interruption.
 pub(super) fn can_wait_for_grab(context: GameplayContext, status: i32) -> bool {
-    context.gameplay
-        && context.situation == situation::GROUND
-        && !native_grab_active(status)
-        && !crate::policies::ledge_trap::sequence_interrupted(status)
+    context.gameplay && crate::policies::grab_handoff::GrabHandoff::can_queue(status, context.situation)
 }
 
 #[derive(Default)]

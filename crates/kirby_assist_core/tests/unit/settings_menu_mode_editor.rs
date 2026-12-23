@@ -42,7 +42,7 @@ fn mode_rule_addition_bounds_retained_deleted_drafts() {
             ..Default::default()
         },
     );
-    menu.add_mode_rule(&presets, MenuRow::AutoReact);
+    menu.add_mode_rule(&presets, MenuRow::AutoReact, &menu.mode_entries(&presets, MenuRow::AutoReact));
     assert!(menu.recipe_editing);
     assert_eq!(menu.choices[slot as usize], limit - 1);
     menu.catalog_mut()
@@ -55,7 +55,7 @@ fn mode_rule_addition_bounds_retained_deleted_drafts() {
     menu.mode_rule_list = true;
     let revision = menu.recipe_revision;
     let drafts = menu.catalog.as_ref().unwrap().drafts.len();
-    menu.add_mode_rule(&presets, MenuRow::AutoReact);
+    menu.add_mode_rule(&presets, MenuRow::AutoReact, &menu.mode_entries(&presets, MenuRow::AutoReact));
     assert_eq!(menu.catalog.as_ref().unwrap().drafts.len(), drafts);
     assert_eq!(menu.recipe_revision, revision);
     assert!(!menu.recipe_editing);
@@ -71,7 +71,7 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
     menu.menu_hidden = false;
     let choices = menu.choices;
     menu.open_mode_list(MenuRow::AutoReact);
-    menu.add_mode_rule(&presets, MenuRow::AutoReact);
+    menu.add_mode_rule(&presets, MenuRow::AutoReact, &menu.mode_entries(&presets, MenuRow::AutoReact));
     assert!(menu.recipe_editing && menu.assist_rule_page());
     for slot in PresetSlot::MANUAL {
         assert_eq!(menu.choices[slot as usize], choices[slot as usize]);
@@ -429,9 +429,10 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
         m.input(0, &p);
         open_rules(&mut m, &p);
         assert!(m.mode_rule_list && !m.tuning_page);
-        let n = m.mode_entries(&p, row).len();
+        let entries = m.mode_entries(&p, row);
+        let n = entries.len();
         m.mode_rule_cursor = n;
-        m.add_mode_rule(&p, row);
+        m.add_mode_rule(&p, row, &entries);
         assert_eq!(
             m.mode_entries(&p, row).len(),
             n,
@@ -448,7 +449,7 @@ fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
     m.y_fighter_kind = 15;
     m.open_mode_list(MenuRow::AutoReact);
     m.mode_rule_cursor = 4;
-    m.add_mode_rule(&p, MenuRow::AutoReact);
+    m.add_mode_rule(&p, MenuRow::AutoReact, &m.mode_entries(&p, MenuRow::AutoReact));
     let r = m.resolve_reactions(&p).unwrap();
     assert!(r.simple_sequence(4).is_none());
     let slot = m.row.slot().unwrap();
@@ -508,7 +509,7 @@ fn new_non_grab_events_start_blank_for_bowser_yoshi_and_wario() {
             m.tuning_values[1] = profiles.profile(kind).unwrap().grab.grab.standing_range;
             m.open_mode_list(MenuRow::AutoReact);
             m.mode_rule_cursor = event;
-            m.add_mode_rule(&p, MenuRow::AutoReact);
+            m.add_mode_rule(&p, MenuRow::AutoReact, &m.mode_entries(&p, MenuRow::AutoReact));
             let rules = m.resolve_reactions(&p).unwrap();
             let grab = event == 3;
             assert_eq!(
@@ -555,7 +556,7 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
         catalog::Draft::default(),
     );
     m.open_mode_list(MenuRow::OutOfShield);
-    m.add_mode_rule(&p, MenuRow::OutOfShield);
+    m.add_mode_rule(&p, MenuRow::OutOfShield, &m.mode_entries(&p, MenuRow::OutOfShield));
     assert_eq!(m.choices[slot as usize], next);
     assert_eq!(
         m.draft(slot, next).unwrap().id,
@@ -616,7 +617,7 @@ fn battle_start_restores_manual_choices_without_reopening_rule_actions() {
     menu.set_training_category(2);
     let choices = menu.choices;
     menu.open_mode_list(MenuRow::AutoReact);
-    menu.add_mode_rule(&p, MenuRow::AutoReact);
+    menu.add_mode_rule(&p, MenuRow::AutoReact, &menu.mode_entries(&p, MenuRow::AutoReact));
     menu.menu_action_cursor = Some(2);
     menu.begin_match();
     assert_eq!(menu.choices, choices);

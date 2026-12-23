@@ -36,9 +36,7 @@ fn relative_motion_predicts_approach_from_either_side_but_not_distant_attacks() 
 
 #[test]
 fn active_capsules_reject_empty_diagonal_corners_and_invalid_envelopes() {
-    use kirby_assist_core::policies::autopilot_guard::active_hitbox_threat_with;
-    use kirby_assist_core::policies::autopilot_guard::Envelope;
-    use kirby_assist_core::policies::autopilot_guard::Hitbox;
+    use kirby_assist_core::policies::autopilot_guard::{Envelope, Hitbox, active_hitbox_threat_with};
     let hit = Hitbox {
         start: [-20., 10., 0.], end: [10., 40., 0.], radius: 1., velocity: [0.; 2],
     };
@@ -105,8 +103,7 @@ fn imminent_moves_use_real_startup_and_rate_without_predicting_unknown_aerials()
 
 #[test]
 fn guard_tail_bridges_gaps_in_native_frames_and_release_cancels_immediately() {
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
-    use kirby_assist_core::policies::autopilot_guard::GuardHold;
+    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
     let clock = |frame| GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
@@ -140,8 +137,7 @@ fn guard_tail_bridges_gaps_in_native_frames_and_release_cancels_immediately() {
 
 #[test]
 fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
-    use kirby_assist_core::policies::autopilot_guard::GuardHold;
+    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
     let own = GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
@@ -214,8 +210,7 @@ fn missing_guard_clock_only_bridges_progress_from_the_same_source() {
 
 #[test]
 fn unknown_or_rewound_clocks_do_not_leave_a_shield_latched() {
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
-    use kirby_assist_core::policies::autopilot_guard::GuardHold;
+    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
     let c = GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,

@@ -41,12 +41,9 @@ mod game_reader {
     pub use crate::recording;
     pub use crate::recorder::status as recording_status;
 }
-use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
-use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
 use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::settings_menu::MenuRow;
-use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+use kirby_assist_core::settings_menu::{MENU_STICK_CLICK, MenuRow, MenuSelection};
 use kirby_assist_core::shared::native_input::*;
 use std::{
     cell::RefCell,

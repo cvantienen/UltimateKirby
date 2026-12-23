@@ -123,7 +123,7 @@ impl OutOfShield {
         self.bind_actor(shield);
         let context = GameplayContext { can_jump: shield.can_jump, ..context };
         if config.backup.is_none()
-            && (self.shield_up_b.active() || self.configured_response && self.configured_backup)
+            && (self.shield_up_b.target.is_some() || self.configured_response && self.configured_backup)
         {
             self.shield_up_b.cancel();
             self.response.suspend();
@@ -158,10 +158,6 @@ impl OutOfShield {
         self.sample_response_or_grab(&facts)
     }
 
-    fn simple_receipt_pending(&self) -> bool {
-        self.simple.delivery_pending() || self.shield_up_b.receipt_pending()
-    }
-
     fn sample_guard_lock(&mut self, facts: &Sample) -> Option<ControllerOutput> {
         let guard_status = super::shield_action_status(facts.shield.status, facts.context.shield_stun_frames);
         let threatened =
@@ -172,7 +168,7 @@ impl OutOfShield {
             && facts.shield.grounded
             && facts.context.situation == crate::fighters::native_states::situation::GROUND
             && super::shielding(facts.shield.status);
-        if eligible && threatened && self.configured_response && !self.simple_receipt_pending() {
+        if eligible && threatened && self.configured_response && !self.simple.delivery_pending() {
             self.cancel_pending();
         }
         // The auto-shield policy owns any explicit release delay. An OOS
@@ -181,7 +177,7 @@ impl OutOfShield {
         let locked = facts.shield.stopped || facts.context.stopped
             || facts.context.shield_stun_frames.is_some_and(|frames| frames > 0);
         self.guard_locked = eligible && (threatened || self.guard_locked && locked);
-        if self.guard_locked && !self.simple_receipt_pending() && !self.configured_response {
+        if self.guard_locked && !self.simple.delivery_pending() && !self.configured_response {
             self.simple.cancel();
             self.shield_up_b.cancel();
             return Some(simple::shield_output(MAPPER_ZR, [0.; 2]));
@@ -199,7 +195,6 @@ impl OutOfShield {
             if self.configured_backup
                 && facts.shielded
                 && !self.grab_delivery_pending()
-                && !self.response.up_b_delivery_started()
                 && (self.configured_contact.is_some() || self.response.automatic_up_b())
             {
                 if let Some(output) = self.sample_grab(facts) {
@@ -321,8 +316,7 @@ impl OutOfShield {
             }
             let elapsed = self.configured_clock.elapsed();
             if !enemy.is_some_and(|enemy| facts.reachable(contact, enemy, self.configured_backup, elapsed, false)) {
-                let replace_grab =
-                    !self.configured_backup && self.configured_grab_wait && !self.grab_delivery_pending();
+                let replace_grab = self.waiting_for_configured_grab();
                 self.cancel_pending();
                 if replace_grab {
                     return self.sample_grab(facts).unwrap_or_else(|| self.sample_backup(facts));
@@ -340,9 +334,7 @@ impl OutOfShield {
         let output = self.sample_response(facts, facts.context, enemy);
         if self.response.target().is_none() {
             self.end_response();
-            if !self.simple.delivery_pending() {
-                self.simple.cancel();
-            }
+            self.simple.cancel();
         }
         output
     }
@@ -394,7 +386,7 @@ impl OutOfShield {
     }
 
     fn commit_configured(&mut self, sequence: Sequence, facts: &Sample, backup: bool) -> ControllerOutput {
-        let id = if backup { self.shield_up_b.target() } else { self.simple.target() };
+        let id = if backup { self.shield_up_b.target } else { self.simple.target };
         let Some(enemy) = facts.locked(id) else {
             self.cancel_pending();
             return ControllerOutput::NONE;

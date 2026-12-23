@@ -12,7 +12,7 @@ use super::recording::{
 use super::sampling::MatchSample;
 use std::{
     collections::VecDeque,
-    fs::{self, OpenOptions}, io::{Read, Write},
+    fs::{self, OpenOptions}, io::{Read, Seek, SeekFrom, Write},
     sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -174,11 +174,11 @@ impl MatchQuality {
         self
     }
 
-    fn observe(&mut self, sample: &MatchSample, previous: Option<Instant>, unresolved: u64, from_mapper: bool) {
+    fn observe(&mut self, sample: &MatchSample, previous: Option<Instant>, from_mapper: bool) {
         let add = |counter: &mut u64, n| *counter = counter.saturating_add(n);
         self.stage = sample.stage_id.or(self.stage);
         add(&mut self.fighter_callback_observations, u64::from(!from_mapper));
-        add(&mut self.unresolved_roster_entries, unresolved);
+        add(&mut self.unresolved_roster_entries, sample.context.unresolved_entries);
         add(&mut self.missing_roster_observations, u64::from(sample.roster_ids.iter().all(Option::is_none)));
         add(&mut self.missing_stage_observations, u64::from(sample.stage_id.is_none()));
         if let Some(last) = previous {
@@ -246,11 +246,11 @@ impl State {
 
     #[cfg(test)]
     pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
-        self.observe_objects(sample, now, &[], 0, true, false);
+        self.observe_objects(sample, now, &[], true, false);
     }
 
     pub(super) fn observe_objects(&mut self, sample: MatchSample, now: Instant,
-        objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool, streaming: bool) {
+        objects: &[super::sampling::ObjectSample], from_mapper: bool, streaming: bool) {
         if self.generation.is_some_and(|generation| generation != sample.generation) {
             self.end(now, EndReason::Interrupted);
         }
@@ -311,7 +311,7 @@ impl State {
             Ok(AppendOutcome::Recorded) => {
                 if let Some(quality) = self.quality.as_mut() {
                     let previous = self.last_capture.replace(sample.captured);
-                    quality.observe(&sample, previous, unresolved_entries, from_mapper);
+                    quality.observe(&sample, previous, from_mapper);
                 }
                 self.capture_error = None;
                 true
@@ -418,19 +418,29 @@ impl State {
         let cutoff = buffer.last_timestamp().and_then(|last| last.checked_add(OBSERVATION_TIMEOUT))
             .map_or(now, |deadline| now.min(deadline));
         let contended = self.queue.take_drops();
-        let dropped = if let Some(mut packets) = self.queue.try_packets() {
+        let (dropped, rejected) = if let Some(mut packets) = self.queue.try_packets() {
             let (pending, lost) = packets.drain(Some((generation, 0)), cutoff);
             drop(packets);
-            u64::from(lost) + pending.into_iter().flatten()
-                .filter(|packet| !buffer.append_final_packet(*packet, cutoff)).count() as u64
+            let rejected = pending.into_iter().flatten()
+                .filter(|packet| !buffer.append_final_packet(*packet, cutoff)).count() as u64;
+            (u64::from(lost), rejected)
         } else {
             self.queue.reset.store(true, Ordering::Release);
             buffer.note_loss(LossObservation { reason: LossReason::Contention, domain: 4,
                 count: 1, generation: Some(generation), updates: None, captured: None,
                 queries: 0, controllers: 0, lower_bound: true });
-            0
+            (0, 0)
         };
-        buffer.note_observation_omissions(0, dropped.saturating_add(contended), Default::default());
+        let omitted = (dropped + rejected).saturating_add(contended);
+        buffer.note_observation_omissions(0, omitted, Default::default());
+        let rejection = if buffer.truncated() { LossReason::BufferExhaustion } else { LossReason::Invalid };
+        for (count, reason) in [(dropped, LossReason::QueueOverflow), (contended, LossReason::Contention), (rejected, rejection)] {
+            if count == 0 { continue; }
+            buffer.note_loss(LossObservation {
+                reason, domain: 4, count, generation: Some(generation), updates: None, captured: None,
+                queries: 0, controllers: count.min(u32::MAX as u64) as u32, lower_bound: false,
+            });
+        }
         let _ = buffer.finish(reason);
     }
 
@@ -497,7 +507,9 @@ impl State {
         let Some(quality) = self.writing_quality.take() else { return };
         match outcome {
             Ok(()) => {
-                self.saved = self.saved.saturating_add(1);
+                if quality.end_reason != Some(EndReason::Continued) {
+                    self.saved = self.saved.saturating_add(1);
+                }
                 self.retry_after = None;
                 self.last_error = None;
                 self.last_os_error = None;
@@ -597,7 +609,8 @@ struct Transfer {
     outstanding: usize,
     saved: u64,
     failed: u64,
-    latest: Option<Result<Arc<str>, std::io::Error>>,
+    last_filename: Option<Arc<str>>,
+    last_error: Option<std::io::Error>,
 }
 
 struct Service {
@@ -677,23 +690,22 @@ impl Service {
             state.recycle(buffer);
         }
         if let Some((buffer, outcome)) = slot.done.take() {
-            let result = outcome.map(|name| state.last_filename = Some(name));
+            let result = outcome.map(|name| {
+                if buffer.finish_reason() != Some(EndReason::Continued) { state.last_filename = Some(name); }
+            });
             state.complete(buffer, result);
         }
         state.saved += std::mem::take(&mut slot.saved);
         state.failed += std::mem::take(&mut slot.failed);
         state.staged = slot.outstanding;
-        match slot.latest.take() {
-            Some(Ok(name)) => {
-                state.last_filename = Some(name);
-                state.last_error = None;
-                state.last_os_error = None;
-            }
-            Some(Err(error)) => {
-                state.last_error = Some(error.kind());
-                state.last_os_error = error.raw_os_error();
-            }
-            None => {}
+        if let Some(name) = slot.last_filename.take() {
+            state.last_filename = Some(name);
+            state.last_error = None;
+            state.last_os_error = None;
+        }
+        if let Some(error) = slot.last_error.take() {
+            state.last_error = Some(error.kind());
+            state.last_os_error = error.raw_os_error();
         }
     }
 
@@ -707,15 +719,21 @@ impl Service {
 
     fn next_save(&self) -> Option<(Recording, MatchQuality)> {
         if let Some(job) = self.transfer.try_lock().ok()?.job.take() { return Some(job); }
-        // During play callbacks handle rotation and recycle returned buffers.
-        // Idle still needs the worker to process exit and the final grace period.
+        self.service_idle(true)
+    }
+
+    // A blocked packer still owns a sealed part. Process teardown and SD
+    // failures while it waits, without taking another part or locking in play.
+    fn service_idle(&self, take_job: bool) -> Option<(Recording, MatchQuality)> {
         if self.lifecycle.load(Ordering::Acquire) & ACTIVE != 0 { return None; }
         let mut state = self.state.try_lock().ok()?;
         if self.lifecycle.load(Ordering::Acquire) & ACTIVE != 0 { return None; }
         self.refresh_state(&mut state);
         let now = Instant::now();
         state.timeout(now);
-        let job = state.take_job(now, self.active()).map(|b| (b, state.writing_quality.expect("sealed part")));
+        let job = if take_job {
+            state.take_job(now, self.active()).map(|b| (b, state.writing_quality.expect("sealed part")))
+        } else { None };
         self.publish_status(&state);
         job
     }
@@ -851,6 +869,11 @@ pub struct Status {
 // Preallocate both queues at installation. The callback only transfers
 // ownership, and a failed save goes back ahead of all later parts.
 const MAX_BUFFERS: usize = 6;
+const STREAM_PART_BYTES: usize = 2 * 1024 * 1024;
+
+fn backlog_bytes(max_mib: u32) -> usize {
+    max_mib as usize * 1024 * 1024 - 4 * STREAM_PART_BYTES
+}
 
 fn configured_buffers(max_mib: u32, streaming: bool) -> Result<(Recording, Vec<Recording>), RecordingError> {
     if !(1..=24).contains(&max_mib) { return Err(RecordingError::InvalidLimit); }
@@ -871,10 +894,9 @@ pub fn install(enabled: bool, max_mib: u32) {
     // For larger streaming budgets split the existing reservation between
     // three capture buffers, one readback source and the packed queue.
     let pipeline = streaming && (12..=24).contains(&max_mib);
-    let part_mib = (max_mib / 6).min(4);
-    let part_size = part_mib as usize * 1024 * 1024;
+    // Keep more of the same budget in compressed storage during SD stalls.
     let buffers = if pipeline {
-        allocate_buffers(3, part_size)
+        allocate_buffers(3, STREAM_PART_BYTES)
     } else {
         configured_buffers(max_mib, streaming)
     };
@@ -887,7 +909,7 @@ pub fn install(enabled: bool, max_mib: u32) {
     let service = Service::new(state);
     if SERVICE.set(service).is_err() { return; }
     let started = if pipeline {
-        start_pipeline((max_mib - 4 * part_mib) as usize * 1024 * 1024, part_size)
+        start_pipeline(backlog_bytes(max_mib), STREAM_PART_BYTES)
     } else {
         start_writer(writer)
     };
@@ -926,7 +948,7 @@ impl State {
     }
 }
 
-pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64,
+pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample],
     from_mapper: bool, tick: Option<u32>, observed: Option<u32>) -> CaptureAction {
     let Some(service) = SERVICE.get() else { return CaptureAction::Retry; };
     let opening = if sample.update == 1 { super::controller_capture::take_opening(observed, sample.captured) } else { None };
@@ -939,7 +961,7 @@ pub(super) fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSam
     let streaming = STREAM.load(Ordering::Acquire);
     let now = Instant::now();
     state.opening = opening;
-    state.observe_objects(sample, now, objects, unresolved_entries, from_mapper, streaming);
+    state.observe_objects(sample, now, objects, from_mapper, streaming);
     if streaming { service.offer_part(&mut state, now); }
     service.drain(&mut state);
     let action = state.capture_action(&sample);
@@ -1021,7 +1043,22 @@ fn enrich_state(state: &mut State, sample: MatchSample, batch: Details<'_>) {
         Err(error) => {
             let reason = loss_reason(&error, buffer.truncated());
             let timestamps_valid = !matches!(error, RecordingError::TimestampOutOfOrder);
-            buffer.reject_details(sample.generation, sample.update, batch, reason, timestamps_valid);
+            // Validation is atomic. A bad auxiliary read must not discard a
+            // separately valid controller timeline already drained from the queue.
+            let mut rejected = batch;
+            if !batch.controllers.is_empty() && (!batch.queries.is_empty() || !batch.geometry.is_empty())
+                && buffer.controls_fit(batch.controllers) {
+                let controls = Details {
+                    controllers: batch.controllers,
+                    coverage: Coverage { scope: 2, ..Default::default() },
+                    ..Default::default()
+                };
+                if matches!(buffer.attach_batch_with_policy(sample.generation, sample.update, controls, false, opening_count),
+                    Ok(AppendOutcome::Recorded)) {
+                    rejected.controllers = &[];
+                }
+            }
+            buffer.reject_details(sample.generation, sample.update, rejected, reason, timestamps_valid);
         }
     }
 }
@@ -1097,16 +1134,21 @@ fn stage_parts(backlog: Arc<Mutex<Backlog>>) {
             std::thread::sleep(Duration::from_millis(8));
             continue;
         };
+        let mut blocked_at = None;
         loop {
             let Ok(mut queue) = backlog.lock() else { return };
-            if queue.push(buffer.as_bytes(), quality) {
+            // Only the consumer can free space. Don't recompress a multi-MiB
+            // part under the queue lock while an SD retry is in progress.
+            if blocked_at != Some(queue.len()) && queue.push(buffer.as_bytes(), quality) {
                 buffer.reset();
                 let Ok(mut slot) = service.transfer.lock() else { return };
                 slot.outstanding += 1;
                 slot.recycled = Some(buffer);
                 break;
             }
+            blocked_at = Some(queue.len());
             drop(queue);
+            let _ = service.service_idle(false);
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -1115,28 +1157,32 @@ fn stage_parts(backlog: Arc<Mutex<Backlog>>) {
 fn write_backlog(backlog: Arc<Mutex<Backlog>>, mut bytes: Vec<u8>) {
     schedule_worker(false);
     let Some(service) = SERVICE.get() else { return };
-    let mut unfinished = Vec::new();
+    let mut output = MatchWriter::default();
     loop {
         let Ok(mut queue) = backlog.lock() else { return };
         let job = queue.pop(&mut bytes);
         drop(queue);
         let Some(quality) = job else {
+            if Arc::strong_count(&backlog) == 1 { return; }
             std::thread::sleep(Duration::from_millis(12));
             continue;
         };
         loop {
-            let outcome = save(&bytes, quality, &mut unfinished);
+            let outcome = output.save(&bytes, quality);
             let Ok(mut slot) = service.transfer.lock() else { return };
             match outcome {
                 Ok(name) => {
                     slot.outstanding -= 1;
-                    slot.saved += 1;
-                    slot.latest = Some(Ok(name));
+                    if quality.end_reason != Some(EndReason::Continued) {
+                        slot.saved += 1;
+                        slot.last_filename = Some(name);
+                    }
+                    slot.last_error = None;
                     break;
                 }
                 Err(SaveError::Io(error)) => {
                     slot.failed += 1;
-                    slot.latest = Some(Err(error));
+                    slot.last_error = Some(error);
                 }
                 Err(SaveError::Active) => {}
             }
@@ -1147,14 +1193,14 @@ fn write_backlog(backlog: Arc<Mutex<Backlog>>, mut bytes: Vec<u8>) {
 }
 
 fn writer() {
-    let mut unfinished = Vec::new();
+    let mut output = MatchWriter::default();
     loop {
         let Some(service) = SERVICE.get() else { return; };
         let Some((buffer, quality)) = service.next_save() else {
             std::thread::sleep(Duration::from_millis(20));
             continue;
         };
-        let outcome = save(buffer.as_bytes(), quality, &mut unfinished);
+        let outcome = output.save(buffer.as_bytes(), quality);
         let Ok(mut slot) = service.transfer.lock() else { return };
         slot.done = Some((buffer, outcome));
     }
@@ -1170,12 +1216,9 @@ impl From<std::io::Error> for SaveError {
     fn from(error: std::io::Error) -> Self { Self::Io(error) }
 }
 
-fn save(bytes: &[u8], quality: MatchQuality, unfinished: &mut Vec<String>) -> Result<Arc<str>, SaveError> {
-    // The callback publishes battle activity; the worker never reads native state.
-    save_files(LOG_DIRECTORY, bytes, Some(quality), unfinished,
-        || !STREAM.load(Ordering::Acquire) && SERVICE.get().is_some_and(Service::active),
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
-}
+#[path = "match_writer.rs"]
+mod match_writer;
+use match_writer::MatchWriter;
 
 fn seal_quality(buffer: &mut Recording, quality: MatchQuality) {
     buffer.set_quality([
@@ -1224,11 +1267,13 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
     idle()?;
     // Only retry cleanup of files this writer created. Never scan or delete
     // other temporary files. All cleanup runs on the save worker.
-    while let Some(path) = unfinished.last() {
+    for index in (0..unfinished.len()).rev() {
         idle()?;
         // A locked orphan must not prevent saving the retained recording.
-        let _ = fs::remove_file(path);
-        unfinished.pop();
+        if let Err(error) = fs::remove_file(&unfinished[index]) {
+            if error.kind() != std::io::ErrorKind::NotFound { continue; }
+        }
+        unfinished.swap_remove(index);
     }
     idle()?;
     fs::create_dir_all(directory)?;
@@ -1244,15 +1289,25 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
             Some(EndReason::Continued) => "continued",
             None => "unfinished",
         };
-        let part = if q.chunk_index != 0 || q.end_reason == Some(EndReason::Continued) {
-            format!("_part-{:04}", q.chunk_index.saturating_add(1))
-        } else {
-            String::new()
-        };
-        format!("_match-{}_stage-{stage}{part}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
+        format!("_match-{}_stage-{stage}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
     }).unwrap_or_default();
+    // Bound cleanup work even if the filesystem permanently refuses deletion.
+    if unfinished.len() >= 16 { unfinished.remove(0); }
+    let (path, temporary, file) = reserve(directory, &descriptor, stamp, unfinished, &idle)?;
+    write_verified(file, &temporary, 0, &[], bytes, &idle)?;
+    if std::path::Path::new(&path).try_exists()? {
+        return Err(SaveError::Io(std::io::ErrorKind::AlreadyExists.into()));
+    }
+    idle()?;
+    fs::rename(&temporary, &path)?;
+    unfinished.pop();
+    Ok(Arc::from(path.rsplit('/').next().unwrap_or(&path)))
+}
+
+fn reserve(directory: &str, descriptor: &str, stamp: Duration, unfinished: &mut Vec<String>,
+    idle: impl Fn() -> Result<(), SaveError>) -> Result<(String, String, fs::File), SaveError> {
     let mut attempt = 0u64;
-    let (path, temporary, mut file) = loop {
+    loop {
         idle()?;
         let date = filename(stamp, attempt > 0);
         let stem = date.trim_end_matches(".bin");
@@ -1270,30 +1325,41 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         };
         unfinished.push(temporary.clone());
         if !std::path::Path::new(&path).try_exists()? {
-            break (path, temporary, file);
+            return Ok((path, temporary, file));
         }
         drop(file);
         idle()?;
         fs::remove_file(temporary)?;
         unfinished.pop();
-    };
+    }
+}
+
+fn write_verified(mut file: fs::File, temporary: &str, offset: u64, prefix: &[u8], bytes: &[u8],
+    idle: impl Fn() -> Result<(), SaveError>) -> Result<(), SaveError> {
     idle()?;
     // Skyline's filesystem rejects writes beyond EOF, unlike the host filesystem.
-    file.set_len(bytes.len() as u64)?;
+    let end = offset + prefix.len() as u64 + bytes.len() as u64;
+    if file.metadata()?.len() < offset { return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()); }
+    file.set_len(end)?;
+    if offset != 0 { file.seek(SeekFrom::Start(offset))?; }
+    if !prefix.is_empty() { file.write_all(prefix)?; }
     for chunk in bytes.chunks(WRITE_BLOCK) {
         idle()?;
         file.write_all(chunk)?;
     }
     idle()?;
+    file.flush()?;
+    idle()?;
     file.sync_all()?;
     drop(file);
     idle()?;
     let mut verification = fs::File::open(&temporary)?;
-    if verification.metadata()?.len() != bytes.len() as u64 {
+    if verification.metadata()?.len() != end {
         return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log length mismatch")));
     }
     let mut scratch = [0u8; VERIFY_BLOCK];
-    for expected in bytes.chunks(scratch.len()) {
+    if offset != 0 { verification.seek(SeekFrom::Start(offset))?; }
+    for expected in prefix.chunks(scratch.len()).chain(bytes.chunks(scratch.len())) {
         idle()?;
         verification.read_exact(&mut scratch[..expected.len()])?;
         if &scratch[..expected.len()] != expected {
@@ -1302,7 +1368,5 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
     }
     drop(verification);
     idle()?;
-    fs::rename(&temporary, &path)?;
-    unfinished.clear();
-    Ok(Arc::from(path.rsplit('/').next().unwrap_or(&path)))
+    Ok(())
 }

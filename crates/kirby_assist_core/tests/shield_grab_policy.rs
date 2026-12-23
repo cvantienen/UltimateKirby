@@ -1,17 +1,10 @@
 //! Distinct shielded/unshielded grab policies and exclusive shield fallback.
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
-use kirby_assist_core::policies::out_of_shield::Context;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::shared::observations::gameplay::{
+    ControllerOutput, GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+};
+use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
+use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::config::settings::AssistSettings;
 fn own(status: i32, frame: f32) -> Context {
     Context {

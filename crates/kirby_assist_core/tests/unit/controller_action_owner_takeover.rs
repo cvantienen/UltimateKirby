@@ -149,10 +149,7 @@ mod takeover_tests {
 
     #[test]
     fn feature_rules_only_admit_verified_specialized_fighter_adapters() {
-        use crate::fighters::fighter_kinds::KIRBY;
-        use crate::fighters::fighter_kinds::LUCINA;
-        use crate::fighters::fighter_kinds::MARTH;
-        use crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
+        use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MARTH, MR_GAME_AND_WATCH};
         use crate::shared::controller::mode_rules::feature;
         for (owner, supported) in [
             (Owner::Counter, LUCINA),

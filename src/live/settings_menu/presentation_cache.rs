@@ -67,7 +67,7 @@ fn control_key(value: &str) -> bool {
 
 /// `chrome_line` is false for library names and other source-owned strings.
 /// In particular, slashes in file paths and recipe names are never rewritten.
-pub(super) fn details(value: &str, chrome_line: bool) -> Vec<Detail> {
+pub(crate) fn details(value: &str, chrome_line: bool) -> Vec<Detail> {
     if !chrome_line {
         return vec![Detail { label: None, value: CString::new(value).unwrap_or_default(), control: false }];
     }

@@ -537,9 +537,13 @@ fn native_sd_export_allocates_file_before_writing_or_publishing() {
     let save = source.split("pub(super) fn save_to(").nth(1).unwrap();
     // Host std implies create for create_new; Skyline requires both explicitly.
     assert!(save.contains(".create(true).create_new(true).open(&temporary)"));
-    assert!(save.find("file.set_len(bytes.len() as u64)").unwrap()
-        < save.find("file.write_all(chunk)").unwrap());
-    assert!(save.find("file.sync_all()").unwrap() < save.find("fs::rename(").unwrap());
+    let write = save.split("fn write_verified(").nth(1).unwrap();
+    assert!(write.find("file.set_len(end)").unwrap() < write.find("file.write_all(chunk)").unwrap());
+    assert!(write.find("file.sync_all()").unwrap() < write.find("verification.read_exact").unwrap());
+    let streamed = include_str!("../../../src/game_reader/match_writer.rs");
+    for writer in [save, streamed] {
+        assert!(writer.find("write_verified(").unwrap() < writer.find("fs::rename(").unwrap());
+    }
 }
 
 #[test]
@@ -559,10 +563,9 @@ fn recorder_diagnostics_distinguish_no_samples_recording_and_waiting_idle() {
 #[test]
 fn go_false_is_observed_before_empty_roster_rejects_phase() {
     let source = include_str!("../../../src/game_reader/reads/identity.rs");
-    let phase = source.split("unsafe fn recording_active()").nth(1).unwrap()
-        .split("unsafe fn fighter_resources").next().unwrap();
-    assert!(phase.find("if !ready_go").unwrap() < phase.find("game::entry_count(manager)").unwrap());
-    assert!(phase.contains("return Some(false)"));
+    let phase = source.split("unsafe fn battle_phase()").nth(1).unwrap()
+        .split("unsafe fn recording_match_result").next().unwrap();
+    assert!(phase.find("BattlePhase::Idle").unwrap() < phase.find("game::entry_count(manager)").unwrap());
 }
 
 #[test]

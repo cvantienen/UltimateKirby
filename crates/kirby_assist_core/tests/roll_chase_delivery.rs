@@ -1,10 +1,6 @@
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
-use kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
+use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::manual_controls::{LEFT_STICK_DIRECTIONS, ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;

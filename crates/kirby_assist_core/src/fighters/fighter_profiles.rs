@@ -31,17 +31,16 @@ pub mod presets {
 
         /// Returns the button associated with the binding.
         pub fn button(self) -> u32 {
-            use crate::manual_controls::*;
             use crate::shared::native_input::*;
             match self {
                 Self::X => MAPPER_X,
                 Self::Y => MAPPER_Y,
-                Self::DpadUp => DPAD_UP,
-                Self::DpadDown => crate::policies::ledge_trap::DPAD_DOWN,
-                Self::DpadLeft => DPAD_LEFT,
-                Self::DpadRight => DPAD_RIGHT,
-                Self::L3 => 1 << 16,
-                Self::R3 => 1 << 17,
+                Self::DpadUp => MAPPER_DPAD_UP,
+                Self::DpadDown => MAPPER_DPAD_DOWN,
+                Self::DpadLeft => MAPPER_DPAD_LEFT,
+                Self::DpadRight => MAPPER_DPAD_RIGHT,
+                Self::L3 => MAPPER_L3,
+                Self::R3 => MAPPER_R3,
                 _ => 0,
             }
         }

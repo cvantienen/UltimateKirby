@@ -54,6 +54,9 @@ impl BattleHud {
 mod presentation_cache;
 use presentation_cache::text_cache;
 pub(super) use presentation_cache::Detail;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use presentation_cache::details;
 
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {

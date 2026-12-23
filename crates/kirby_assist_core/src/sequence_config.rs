@@ -147,7 +147,7 @@ pub mod toml_format;
 pub use library::SequenceLibrary;
 pub use parser::validate_facing_blocks;
 pub(crate) use parser::facing_branches;
-use parser::{parse_slot, slot_name, valid_id, words_id};
+use parser::{valid_id, words_id};
 /// Maximum number of actions in a sequence.
 pub const MAX_ACTIONS: usize = 32;
 /// Maximum size of a sequence file in bytes.
@@ -483,7 +483,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn table_name(&self) -> String {
-        format!("{}.{}.{}", self.fighter, parser::slot_name(self.slot), self.choice)
+        format!("{}.{}.{}", self.fighter, self.slot.token(), self.choice)
     }
 }
 

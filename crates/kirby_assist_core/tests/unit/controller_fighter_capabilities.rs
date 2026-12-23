@@ -1,9 +1,5 @@
 use super::*;
-use crate::fighters::fighter_kinds::KIRBY;
-use crate::fighters::fighter_kinds::LUCINA;
-use crate::fighters::fighter_kinds::MARIO;
-use crate::fighters::fighter_kinds::MARTH;
-use crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
+use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MARIO, MARTH, MR_GAME_AND_WATCH};
 
 #[test]
 fn adapters_do_not_imply_other_fighter_support() {

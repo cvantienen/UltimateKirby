@@ -1,6 +1,5 @@
 use super::*;
-use crate::fighters::native_states::situation;
-use crate::fighters::native_states::status;
+use crate::fighters::native_states::{situation, status};
 
 #[test]
 fn own_floor_recovery_blocks_follow_but_enemy_recovery_stays_observable() {

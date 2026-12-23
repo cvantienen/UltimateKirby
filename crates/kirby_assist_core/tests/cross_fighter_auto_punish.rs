@@ -3,16 +3,11 @@ mod support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::policies::reaction_rules::sample_optional_simple;
-use kirby_assist_core::policies::reaction_rules::simple_readiness;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, ObservedOpponent as Target};
+use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_ZR};
+use kirby_assist_core::policies::reaction_rules::{
+    Candidate, Engine, Resolved, sample_optional_simple, simple_readiness,
+};
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 
@@ -555,9 +550,7 @@ fn unconfigured_fighters_do_not_allocate_but_reuse_prepared_roll_storage() {
 
 #[test]
 fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() {
-    use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
-    use kirby_assist_core::policies::out_of_shield::Context;
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
     let ordinary = rules(&[("auto_shield_backup", "up_smash:4")]);
     let ordinary_backup = ordinary
         .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup)

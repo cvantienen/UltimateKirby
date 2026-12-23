@@ -29,8 +29,7 @@ fn stick_only_override_works_without_dpad_or_button_ownership_and_restores_input
 }
 #[test]
 fn invalid_assist_stick_releases_direction_history_but_preserves_button_delivery() {
-    use crate::shared::native_input::MAPPER_A;
-    use crate::shared::native_input::MAPPER_PLUS;
+    use crate::shared::native_input::{MAPPER_A, MAPPER_PLUS};
     let physical = [0.1, -0.2];
     let human = ButtonTrace {
         held: MAPPER_PLUS,
@@ -110,8 +109,7 @@ fn turbo_movement_requires_grounded_active_movement() {
 }
 #[test]
 fn left_stick_trigger_and_attack_release_share_one_consistent_history() {
-    use crate::policies::ledge_trap::DPAD_DOWN;
-    use crate::policies::ledge_trap::LEDGE_TRIGGER;
+    use crate::policies::ledge_trap::{DPAD_DOWN, LEDGE_TRIGGER};
     use crate::shared::native_input::MAPPER_A;
     let human = ButtonTrace {
         held: LEDGE_TRIGGER | DPAD_DOWN,
@@ -161,8 +159,7 @@ fn reserved_taunts_are_removed_from_mapped_result_without_affecting_other_action
 #[test]
 fn first_reservation_clears_stale_dpad_history_and_takeover_releases_human_attack() {
     use crate::policies::ledge_trap::DPAD_DOWN;
-    use crate::shared::native_input::ASSIST_BUTTONS;
-    use crate::shared::native_input::MAPPER_A;
+    use crate::shared::native_input::{ASSIST_BUTTONS, MAPPER_A};
     let mut overlay = ManualOverlay::default();
     let human = ButtonTrace {
         held: DPAD_DOWN | DPAD_LEFT | MAPPER_A,
@@ -444,8 +441,7 @@ fn turbo_direct_callers_keep_bounded_finite_sticks() {
 #[test]
 fn l_assist_and_turbo_binding_have_independent_consumed_bits() {
     use crate::policies::ledge_trap::LEDGE_TRIGGER;
-    use crate::shared::native_input::MAPPER_L;
-    use crate::shared::native_input::MAPPER_X;
+    use crate::shared::native_input::{MAPPER_L, MAPPER_X};
     assert_eq!(LEDGE_TRIGGER, MAPPER_L);
     assert_eq!(LEDGE_TRIGGER & TURBO_TRIGGER, 0);
     for held in [LEDGE_TRIGGER, TURBO_TRIGGER, LEDGE_TRIGGER | TURBO_TRIGGER] {
@@ -517,14 +513,9 @@ fn turbo_binding_restores_facing_walk_cancel_at_one_update_per_phase() {
 
 #[test]
 fn menu_owned_buttons_block_human_presses_without_erasing_explicit_recipe_inputs() {
-    use crate::shared::native_input::MAPPER_A;
-    use crate::shared::native_input::MAPPER_B;
-    use crate::shared::native_input::MAPPER_L;
-    use crate::shared::native_input::MAPPER_R;
-    use crate::shared::native_input::MAPPER_X;
-    use crate::shared::native_input::MAPPER_Y;
-    use crate::shared::native_input::MAPPER_ZL;
-    use crate::shared::native_input::MAPPER_ZR;
+    use crate::shared::native_input::{
+        MAPPER_A, MAPPER_B, MAPPER_L, MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR,
+    };
     for button in [
         MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y, MAPPER_L, MAPPER_R, MAPPER_ZL, MAPPER_ZR,
     ] {

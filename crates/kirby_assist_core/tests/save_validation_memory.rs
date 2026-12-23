@@ -1,7 +1,6 @@
 //! Regression for save-time startup publication retaining whole menus forever.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::{Catalog, persist};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicIsize, AtomicUsize, Ordering},

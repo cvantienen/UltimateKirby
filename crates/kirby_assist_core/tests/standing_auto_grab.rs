@@ -1,13 +1,10 @@
 mod support;
 
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::Context;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 fn c(frame: f32, status: i32) -> Context {
     Context {
@@ -317,9 +314,7 @@ fn a_grab_retry_cancels_if_target_leaves_range_or_becomes_invulnerable() {
 
 #[test]
 fn grab_dodge_admits_controllable_ground_movement_but_not_shieldstun_or_attacks() {
-    use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
-    use kirby_assist_core::policies::spot_dodge::SpotDodge;
-    use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
+    use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
     let enemy = GrabTarget {
         id: 2,
         status: kirby_assist_core::fighters::native_states::CATCH,
@@ -419,9 +414,7 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
         .owned,
         0
     );
-    use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
-    use kirby_assist_core::policies::spot_dodge::SpotDodge;
-    use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
+    use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
     let enemy = GrabTarget {
         id: 2,
         status: kirby_assist_core::fighters::native_states::CATCH,

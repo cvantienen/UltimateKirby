@@ -1,7 +1,6 @@
 mod tests {
     use super::*;
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
 
     #[test]
     fn phase_change_cannot_count_the_same_mapper_poll_twice() {

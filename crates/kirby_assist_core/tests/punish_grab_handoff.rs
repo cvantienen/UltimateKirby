@@ -1,26 +1,13 @@
 //! Native acceptance, single-dodge delivery and manual throw handoff regressions.
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::out_of_shield::Context as GrabContext;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::out_of_shield::{Context as GrabContext, OutOfShield};
 use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::spot_dodge::Context;
-use kirby_assist_core::policies::spot_dodge::SpotDodge;
-use kirby_assist_core::policies::spot_dodge::Target;
-use kirby_assist_core::policies::spot_dodge::ESCAPE;
-use kirby_assist_core::shared::controller::action_owner::native_grab_active;
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::spot_dodge::{Context, ESCAPE, SpotDodge, Target};
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner, native_grab_active};
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_ZR};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 
 fn dodge_context(frame: f32, status: i32) -> Context {
     Context {

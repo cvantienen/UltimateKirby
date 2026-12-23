@@ -9,7 +9,7 @@
 //!    controller, evaluates copied facts, maps the overlay, then restores physical
 //!    inputs. Status-changing or unavailable local observations authorize no assist.
 //!
-//! Extension points: add game observations in `observation::observe_fighter`,
+//! Extension points: add game observations in `observation::refresh_selected_fighter`,
 //! logical tools in the core, and verified button translations in
 //! `native_input.rs`. Defining a Scenario alone does not make the live
 //! integration detect or output it.
@@ -73,41 +73,7 @@ use runtime::master_switch;
 /// Coordinates full fighter observation and policy publication.
 #[path = "game_reader/acquisition/mod.rs"]
 mod observation;
-mod reader_refresh {
-    use super::*;
-    pub(crate) unsafe fn refresh_selected_fighter(index: i32) {
-        if !(0..kirby_assist_core::shared::native_input::MAPPER_SLOT_COUNT).contains(&index) {
-            return;
-        }
-        let candidate = STATE.try_lock().ok().and_then(|state| {
-            (state.session_route.mapping_index == Some(index))
-                .then_some(state.session_route.human_routes[index as usize])
-                .flatten()
-                .filter(|(_, seen)| seen.elapsed() < SESSION_OBSERVATION_GAP)
-                .map(|(id, _)| id)
-        });
-        let Some(id) = candidate else {
-            return;
-        };
-        let object = if game::is_active(id) { game::module_accessor(id) } else { std::ptr::null_mut() };
-        let valid_route = game::object_pointer_aligned(object)
-            && game::battle_object_id(object) == id
-            && controller_index(object.cast()) == Some(index)
-            && human_fighter(object);
-        if valid_route {
-            observation::observe_fighter(object, false);
-        } else if let Ok(mut state) = STATE.try_lock() {
-            if state.session_route.mapping_index == Some(index) {
-                LOCAL_PARTICIPANT.store(false, Ordering::Release);
-                attack_sources::clear();
-                state.cancel();
-                state.session_route.associated_object = None;
-                state.session_route.human_routes[index as usize] = None;
-            }
-        }
-    }
-}
-pub(crate) use reader_refresh::refresh_selected_fighter;
+use observation::refresh_selected_fighter;
 /// Implements bounded read-only native queries for fighters and stage geometry.
 #[path = "game_reader/reads/mod.rs"]
 pub(crate) mod observations;
@@ -126,7 +92,7 @@ mod training;
 use config::load_config;
 use controller::{selected_controller, trace, ControllerRestore, MappedInputs};
 use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
-use observations::{combat_targets, human_fighter, nearest_ledge_opponent};
+use observations::{combat_targets, nearest_ledge_opponent};
 
 use state::{MapperPublication, State};
 use tech::assess_tech;
@@ -142,7 +108,6 @@ use kirby_assist_core::live_input::{mapper_hook::mapper_offset, LiveConfig as Co
 use kirby_assist_core::manual_controls::{
     DashPivotAssist, ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
 };
-use crate::game_reader::controller_index;
 use kirby_assist_core::shared::native_input::{MAPPER_PLUS, MAPPER_ZR};
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
 use kirby_assist_core::config::settings::AssistSettings;
@@ -224,7 +189,7 @@ use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as R
 // A longer gap between valid fighter observations marks a loading transition,
 // even when the manager singleton stays allocated across online scenes.
 /// Maximum accepted gap between observations in one session.
-const SESSION_OBSERVATION_GAP: Duration = Duration::from_millis(250);
+use kirby_assist_core::runtime::session::SESSION_OBSERVATION_GAP;
 // Online scheduling may separate controller sampling from fighter callbacks.
 // Proposals still require a current evaluation and expire at 35 ms.
 /// Maximum age of a controller sample retained for session state.

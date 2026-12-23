@@ -2,6 +2,25 @@ use super::*;
 use crate::shared::native_input::MAPPER_B;
 use crate::fighters::lucina::{can_request, aim_confirmed, ready};
 
+fn active_remaining(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<f32> {
+    observed_active_window(kind, motion, frame, rate)
+        .filter(|window| !window.earlier_than_catalog)
+        .map(|window| window.remaining)
+}
+
+fn predict_startup(
+    body: Config,
+    position: [f32; 3],
+    velocity: [f32; 2],
+    motion: u64,
+    status: i32,
+    frame: f32,
+) -> Option<Threat> {
+    predicted_attack_with_air(
+        body, [0.; 3], [0.; 2], position, velocity, 5, 7, motion, status, frame, 1., [None; 2],
+    )
+}
+
 fn config() -> Config {
     Config {
         startup: 5.0,
@@ -15,8 +34,7 @@ fn config() -> Config {
 
 #[test]
 fn delivered_counter_receipt_is_cancelled_before_forced_state_can_reserve_inputs() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     for invalid in [-1, status::DAMAGE, status::CAPTURE_WAIT, status::REBIRTH] {
         let mut counter = Counter::new();
         let mut c = context();
@@ -212,8 +230,7 @@ fn delayed_mapping_starts_receipt_deadline_at_delivery_not_proposal() {
 
 #[test]
 fn held_counter_requests_immediately_for_ready_movement_and_air_states() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     let configured = Config::for_fighter(crate::fighters::fighter_kinds::LUCINA, Tuning::default()).unwrap();
     assert_eq!(configured.input_delay, 0.0);
     for (situation, states) in [
@@ -297,22 +314,15 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
         radius: 1.,
         velocity: [0.; 2],
     };
+    let contact = |hitbox, remaining| {
+        incoming_contact_with_air(config(), [0.; 3], [0.; 2], hitbox, remaining, [None; 2])
+    };
     for status in [
         crate::fighters::native_states::status::ATTACK_S3,
         crate::fighters::native_states::status::ATTACK_AIR,
     ] {
         assert!(melee_status(status));
-        assert_eq!(
-            incoming_contact(
-                config(),
-                [0.; 3],
-                [0.; 2],
-                hit,
-                contact_horizon(None, false),
-                None
-            ),
-            Some(0.)
-        );
+        assert_eq!(contact(hit, contact_horizon(None, false)), Some(0.));
     }
     let passing = crate::policies::autopilot_guard::Hitbox {
         start: [0., 25., 0.],
@@ -320,78 +330,18 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
         velocity: [3., 0.],
         ..hit
     };
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.; 3],
-            [0.; 2],
-            passing,
-            contact_horizon(Some(7.), false),
-            None
-        ),
-        None
-    );
+    assert_eq!(contact(passing, contact_horizon(Some(7.), false)), None);
     let approaching = crate::policies::autopilot_guard::Hitbox {
         start: [10., 8., 0.],
         end: [10., 8., 0.],
         velocity: [-1., 0.],
         ..hit
     };
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.; 3],
-            [0.; 2],
-            approaching,
-            contact_horizon(None, false),
-            None
-        ),
-        None
-    );
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.; 3],
-            [0.; 2],
-            approaching,
-            contact_horizon(Some(7.), false),
-            None
-        ),
-        Some(4.)
-    );
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.; 3],
-            [0.; 2],
-            approaching,
-            contact_horizon(Some(7.), true),
-            None
-        ),
-        None
-    );
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.; 3],
-            [0.; 2],
-            approaching,
-            forecast_horizon(config(), None),
-            None
-        ),
-        Some(4.)
-    );
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.; 3],
-            [0.; 2],
-            approaching,
-            forecast_horizon(config(), Some(3.)),
-            None
-        ),
-        None
-    );
+    assert_eq!(contact(approaching, contact_horizon(None, false)), None);
+    assert_eq!(contact(approaching, contact_horizon(Some(7.), false)), Some(4.));
+    assert_eq!(contact(approaching, contact_horizon(Some(7.), true)), None);
+    assert_eq!(contact(approaching, forecast_horizon(config(), None)), Some(4.));
+    assert_eq!(contact(approaching, forecast_horizon(config(), Some(3.))), None);
 }
 
 #[test]
@@ -403,22 +353,14 @@ fn falling_forecast_finds_contact_that_constant_velocity_misses() {
         velocity: [0.0; 2],
     };
     let air = crate::shared::observations::gameplay::AirPhysics::new(1.0, 5.0);
-    assert_eq!(
-        active_melee_contact(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 7.0),
-        None
-    );
-    let contact = incoming_contact(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 7.0, air).unwrap();
+    assert_eq!(incoming_contact_with_air(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 7.0, [None; 2]), None);
+    let contact =
+        incoming_contact_with_air(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 7.0, [air, None]).unwrap();
     assert!((4.6..4.8).contains(&contact));
+    assert_eq!(incoming_contact_with_air(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 4.0, [air, None]), None);
+    assert_eq!(incoming_contact_with_air(config(), [0.0, 20.0, 20.0], [0.0; 2], hit, 7.0, [air, None]), None);
     assert_eq!(
-        incoming_contact(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 4.0, air),
-        None
-    );
-    assert_eq!(
-        incoming_contact(config(), [0.0, 20.0, 20.0], [0.0; 2], hit, 7.0, air),
-        None
-    );
-    assert_eq!(
-        incoming_contact(config(), [0.0, 20.0, 0.0], [3.0, 0.0], hit, 7.0, air),
+        incoming_contact_with_air(config(), [0.0, 20.0, 0.0], [3.0, 0.0], hit, 7.0, [air, None]),
         None
     );
 }
@@ -431,12 +373,10 @@ fn fast_fall_sweeps_between_samples_without_reducing_observed_speed() {
         radius: 0.1,
         velocity: [0.0; 2],
     };
-    let body = Config {
-        height: 0.1,
-        ..config()
-    };
+    let body = Config { height: 0.1, ..config() };
     let air = crate::shared::observations::gameplay::AirPhysics::new(0.1, 2.0);
-    let contact = incoming_contact(body, [0.0, 3.0, 0.0], [0.0, -8.0], hit, 1.0, air).unwrap();
+    let contact =
+        incoming_contact_with_air(body, [0.0, 3.0, 0.0], [0.0, -8.0], hit, 1.0, [air, None]).unwrap();
     assert!((contact - 2.9 / 8.0).abs() < 0.001);
     // The body crosses this tiny hitbox entirely inside one half-frame.
     assert!(contact < 0.5);
@@ -450,32 +390,12 @@ fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
         radius: 1.0,
         velocity: [0.0; 2],
     };
-    assert_eq!(
-        incoming_contact(config(), [0.0; 3], [0.0; 2], hit, 7.0, None),
-        None
-    );
-    assert_eq!(
-        incoming_contact(config(), [0.0; 3], [2.0, 0.0], hit, 7.0, None),
-        Some(7.0)
-    );
-    assert_eq!(
-        incoming_contact(config(), [0.0; 3], [-2.0, 0.0], hit, 7.0, None),
-        None
-    );
-    assert_eq!(
-        incoming_contact(
-            config(),
-            [0.0; 3],
-            [2.0, 0.0],
-            hit,
-            7.0,
-            Some(crate::shared::observations::gameplay::AirPhysics {
-                gravity: f32::NAN,
-                terminal_speed: 2.0
-            })
-        ),
-        None
-    );
+    assert_eq!(incoming_contact_with_air(config(), [0.0; 3], [0.0; 2], hit, 7.0, [None; 2]), None);
+    assert_eq!(incoming_contact_with_air(config(), [0.0; 3], [2.0, 0.0], hit, 7.0, [None; 2]), Some(7.0));
+    assert_eq!(incoming_contact_with_air(config(), [0.0; 3], [-2.0, 0.0], hit, 7.0, [None; 2]), None);
+    let invalid =
+        crate::shared::observations::gameplay::AirPhysics { gravity: f32::NAN, terminal_speed: 2.0 };
+    assert_eq!(incoming_contact_with_air(config(), [0.; 3], [2., 0.], hit, 7., [Some(invalid), None],), None);
 }
 
 #[test]
@@ -484,18 +404,13 @@ fn imminent_contact_requests_best_effort_counter_on_ground_or_in_air() {
         crate::fighters::native_states::status::ATTACK_S3,
         crate::fighters::native_states::status::ATTACK_AIR,
     ] {
-        let threat = predicted_attack(
+        let threat = predict_startup(
             config(),
-            [0.0; 3],
-            [0.0; 2],
             [12.0, 0.0, 0.0],
             [0.0; 2],
-            5,
-            7,
             crate::shared::timing::motion_hash("attack_air_f"),
             status,
             12.0,
-            1.0,
         )
         .unwrap();
         for situation in [
@@ -762,11 +677,22 @@ fn never_retries_when_native_counter_has_started() {
 fn slow_startup_waits_until_contact_is_inside_counter_horizon() {
     use crate::fighters::native_states::status;
     for state in [status::ATTACK_AIR, status::SPECIAL_S, status::FINAL + 1] {
-        let predict = |x, frame| predicted_attack(
-            config(), [0.; 3], [0.; 2], [x, 0., 0.], [0.; 2],
-            crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
-            state, frame, 1.,
-        );
+        let predict = |x, frame| {
+            predicted_attack_with_air(
+                config(),
+                [0.; 3],
+                [0.; 2],
+                [x, 0., 0.],
+                [0.; 2],
+                crate::fighters::fighter_kinds::YOSHI,
+                7,
+                crate::shared::timing::motion_hash("attack_air_f"),
+                state,
+                frame,
+                1.,
+                [None; 2],
+            )
+        };
         assert!(predict(12., 0.).is_none(), "distant startup is not immediate contact");
         let hit = predict(12., 10.).expect("contact now falls inside counter horizon");
         assert_eq!(hit.in_frames, 6.);
@@ -777,21 +703,42 @@ fn slow_startup_waits_until_contact_is_inside_counter_horizon() {
         assert!(predict(12., 80.).is_none(), "recovery is not startup");
     }
     for state in [status::FINAL, status::GUARD, status::CAPTURE_WAIT] {
-        assert!(predicted_attack(
-            config(), [0.; 3], [0.; 2], [12., 0., 0.], [0.; 2],
-            crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
-            state, 0., 1.,
-        ).is_none());
+        assert!(predicted_attack_with_air(
+            config(),
+            [0.; 3],
+            [0.; 2],
+            [12., 0., 0.],
+            [0.; 2],
+            crate::fighters::fighter_kinds::YOSHI,
+            7,
+            crate::shared::timing::motion_hash("attack_air_f"),
+            state,
+            0.,
+            1.,
+            [None; 2],
+        )
+        .is_none());
     }
 }
 
 #[test]
 fn slow_startup_prediction_checks_relative_motion_at_the_active_window() {
-    let predict = |own_velocity, enemy_velocity| predicted_attack(
-        config(), [0.; 3], own_velocity, [12., 0., 0.], enemy_velocity,
-        crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
-        crate::fighters::native_states::status::ATTACK_AIR, 10., 1.,
-    );
+    let predict = |own_velocity, enemy_velocity| {
+        predicted_attack_with_air(
+            config(),
+            [0.; 3],
+            own_velocity,
+            [12., 0., 0.],
+            enemy_velocity,
+            crate::fighters::fighter_kinds::YOSHI,
+            7,
+            crate::shared::timing::motion_hash("attack_air_f"),
+            crate::fighters::native_states::status::ATTACK_AIR,
+            10.,
+            1.,
+            [None; 2],
+        )
+    };
     assert!(predict([0.; 2], [0.; 2]).is_some());
     assert!(predict([0.; 2], [4., 0.]).is_none());
     assert!(predict([0.; 2], [-8., 0.]).is_none());
@@ -822,66 +769,37 @@ fn delivered_counter_watchdog_requires_clean_release_with_frozen_animations() {
 fn close_startup_uses_contact_time_not_counter_activation_time() {
     let motion = crate::shared::timing::motion_hash("attack_air_f");
     let predict = |x, vx| {
-        predicted_attack(
+        predict_startup(
             config(),
-            [0.0; 3],
-            [0.0; 2],
             [x, 0.0, 0.0],
             [vx, 0.0],
-            5,
-            7,
             motion,
             crate::fighters::native_states::status::ATTACK_AIR,
             14.0,
-            1.0,
         )
     };
     // Overlap at contact must not be discarded because the attacker has
     // passed us by counter frame five.
     assert_eq!(predict(0.0, 6.0).unwrap().in_frames, 2.0);
     assert_eq!(predict(0.0, -6.0).unwrap().in_frames, 2.0);
-    assert!(nearby_attacker(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        [0.0; 3],
-        [6.0, 0.0]
-    ));
+    assert!(attacker_relevant(config(), [0.0; 3], [0.0; 2], [0.0; 3], [6.0, 0.0], false));
     assert!(predict(0.0, 12.0).is_none());
     // An approaching root can enter after the first active frame.
     let later = predict(40.0, -5.0).unwrap().in_frames;
     assert!((later - 4.6).abs() < 0.001);
     // Crossing before the window opens is not a contact.
     assert!(predict(-20.0, -6.0).is_none());
-    assert!(!nearby_attacker(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        [-30.0, 45.0, 0.0],
-        [20.0, -5.0]
-    ));
-    for invalid in [
-        Config {
-            half_width: f32::NAN,
-            ..config()
-        },
-        Config {
-            input_delay: f32::INFINITY,
-            ..config()
-        },
-    ] {
-        assert!(predicted_attack(
+    assert!(!attacker_relevant(config(), [0.0; 3], [0.0; 2], [-30.0, 45.0, 0.0], [20.0, -5.0], false));
+    for invalid in
+        [Config { half_width: f32::NAN, ..config() }, Config { input_delay: f32::INFINITY, ..config() }]
+    {
+        assert!(predict_startup(
             invalid,
             [0.0; 3],
             [0.0; 2],
-            [0.0; 3],
-            [0.0; 2],
-            5,
-            7,
             motion,
             crate::fighters::native_states::status::ATTACK_AIR,
             14.0,
-            1.0
         )
         .is_none());
     }
@@ -933,18 +851,13 @@ fn recovery_attacks_are_melee_but_passive_recovery_is_not() {
         status::PASSIVE_WALL_JUMP,
     ] {
         assert!(!melee_status(state), "nonattack status {state}");
-        assert!(predicted_attack(
+        assert!(predict_startup(
             config(),
             [0.0; 3],
             [0.0; 2],
-            [0.0; 3],
-            [0.0; 2],
-            5,
-            7,
             crate::shared::timing::motion_hash("attack_air_f"),
             state,
             12.0,
-            1.0
         )
         .is_none());
     }
@@ -954,36 +867,26 @@ fn recovery_attacks_are_melee_but_passive_recovery_is_not() {
 fn prediction_rejects_unknown_and_missed_attacks() {
     let motion = crate::shared::timing::motion_hash("attack_air_f");
     let predict = |position, velocity, motion| {
-        predicted_attack(
+        predict_startup(
             config(),
-            [0.0; 3],
-            [0.0; 2],
             position,
             velocity,
-            5,
-            7,
             motion,
             crate::fighters::native_states::status::ATTACK_AIR,
             12.0,
-            1.0,
         )
     };
     assert!(predict([40.0, 0.0, 0.0], [0.0; 2], motion).is_none());
     assert!(predict([12.0, 0.0, 0.0], [12.0, 0.0], motion).is_none());
     assert!(predict([12.0, 0.0, 0.0], [0.0; 2], 0).is_none());
     assert!(predict([40.0, 0.0, 0.0], [-5.0, 0.0], motion).is_some());
-    assert!(predicted_attack(
+    assert!(predict_startup(
         config(),
-        [0.0; 3],
-        [0.0; 2],
         [8.0, 0.0, 0.0],
         [0.0; 2],
-        5,
-        7,
         motion,
         crate::fighters::native_states::status::ATTACK_AIR,
         19.0,
-        1.0,
     )
     .is_none());
 }
@@ -992,18 +895,13 @@ fn prediction_rejects_unknown_and_missed_attacks() {
 fn startup_root_estimate_rejects_missed_ground_attack() {
     let motion = crate::shared::timing::motion_hash("attack_air_f");
     let predict = |x, vx| {
-        predicted_attack(
+        predict_startup(
             config(),
-            [0.0; 3],
-            [0.0; 2],
             [x, 0.0, 0.0],
             [vx, 0.0],
-            5,
-            7,
             motion,
             crate::fighters::native_states::status::ATTACK_AIR,
             12.0,
-            1.0,
         )
     };
     assert!(predict(12.0, 0.0).is_some());
@@ -1014,73 +912,32 @@ fn startup_root_estimate_rejects_missed_ground_attack() {
 #[test]
 fn nearby_attacker_rejects_disjoint_remote_attacks() {
     let own = [0.0; 3];
-    assert!(!nearby_attacker(
-        config(),
-        own,
-        [0.0; 2],
-        [45.0, 0.0, 0.0],
-        [0.0; 2]
-    ));
-    assert!(!nearby_attacker(
-        config(),
-        own,
-        [0.0; 2],
-        [0.0, 45.0, 0.0],
-        [0.0; 2]
-    ));
-    assert!(nearby_attacker(
-        config(),
-        own,
-        [0.0; 2],
-        [30.0, 0.0, 0.0],
-        [-3.0, 0.0]
-    ));
-    assert!(nearby_attacker(
-        config(),
-        own,
-        [0.0; 2],
-        [6.0, 0.0, 0.0],
-        [0.0; 2]
-    ));
+    assert!(!attacker_relevant(config(), own, [0.0; 2], [45.0, 0.0, 0.0], [0.0; 2], false));
+    assert!(!attacker_relevant(config(), own, [0.0; 2], [0.0, 45.0, 0.0], [0.0; 2], false));
+    assert!(attacker_relevant(config(), own, [0.0; 2], [30.0, 0.0, 0.0], [-3.0, 0.0], false));
+    assert!(attacker_relevant(config(), own, [0.0; 2], [6.0, 0.0, 0.0], [0.0; 2], false));
 }
 
 #[test]
 fn damaging_special_startup_is_not_discarded_by_normal_attack_status_filter() {
     use crate::fighters::native_states::status;
-    let t = predicted_attack(
-        config(),
-        [0.; 3],
-        [0.; 2],
-        [12., 0., 0.],
-        [0.; 2],
-        5,
-        7,
-        crate::shared::timing::motion_hash("attack_air_f"),
-        status::SPECIAL_S,
-        12.,
-        1.,
-    );
-    assert!(t.is_some());
-    assert!(predicted_attack(
-        config(),
-        [0.; 3],
-        [0.; 2],
-        [12., 0., 0.],
-        [0.; 2],
-        5,
-        7,
-        crate::shared::timing::motion_hash("wait"),
-        status::SPECIAL_S,
-        0.,
-        1.
-    )
-    .is_none());
+    let predict = |name, frame| {
+        predict_startup(
+            config(),
+            [12., 0., 0.],
+            [0.; 2],
+            crate::shared::timing::motion_hash(name),
+            status::SPECIAL_S,
+            frame,
+        )
+    };
+    assert!(predict("attack_air_f", 12.).is_some());
+    assert!(predict("wait", 0.).is_none());
 }
 
 #[test]
 fn movement_submits_input_without_overriding_action_lockouts() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     for state in [
         status::WAIT,
         status::WALK,
@@ -1127,22 +984,8 @@ fn movement_submits_input_without_overriding_action_lockouts() {
 fn active_disjoint_is_not_discarded_by_attacker_root_screen() {
     let origin = [0.0; 3];
     let far_root = [45.0, 0.0, 0.0];
-    assert!(!attacker_relevant(
-        config(),
-        origin,
-        [0.0; 2],
-        far_root,
-        [0.0; 2],
-        false
-    ));
-    assert!(attacker_relevant(
-        config(),
-        origin,
-        [0.0; 2],
-        far_root,
-        [0.0; 2],
-        true
-    ));
+    assert!(!attacker_relevant(config(), origin, [0.0; 2], far_root, [0.0; 2], false));
+    assert!(attacker_relevant(config(), origin, [0.0; 2], far_root, [0.0; 2], true));
     assert!(active_melee_threat(
         config(),
         origin,
@@ -1158,68 +1001,29 @@ fn active_disjoint_is_not_discarded_by_attacker_root_screen() {
 
 #[test]
 fn active_melee_requires_hitbox_to_reach_grounded_counter() {
-    let hitbox = |start: [f32; 3], velocity: [f32; 2]| crate::policies::autopilot_guard::Hitbox {
-        start,
-        end: start,
-        radius: 2.0,
-        velocity,
+    let reaches = |start, velocity, own_velocity| {
+        let hitbox = crate::policies::autopilot_guard::Hitbox {
+            start,
+            end: start,
+            radius: 2.0,
+            velocity,
+        };
+        active_melee_threat(config(), [0.; 3], own_velocity, hitbox)
     };
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([6.0, 8.0, 0.0], [0.0; 2]),
-    ));
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([6.0, 25.0, 0.0], [0.0; 2]),
-    ));
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([6.0, 25.0, 0.0], [-1.0, 0.0]),
-    ));
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([20.0, 8.0, 0.0], [-1.0, 0.0]),
-    ));
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([10.0, 8.0, 0.0], [-1.0, 0.0]),
-    ));
-    // An active hitbox that crosses the fighter before startup, then leaves,
-    // cannot be countered by pressing down-special now.
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([6.0, 8.0, 0.0], [3.0, 0.0]),
-    ));
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([40.0, 8.0, 0.0], [-3.0, 0.0]),
-    ));
-    assert!(active_melee_threat(
-        config(),
-        [0.0; 3],
-        [0.0; 2],
-        hitbox([25.0, 8.0, 0.0], [-3.0, 0.0]),
-    ));
-    assert!(!active_melee_threat(
-        config(),
-        [0.0; 3],
-        [-3.0, 0.0],
-        hitbox([25.0, 8.0, 0.0], [-3.0, 0.0]),
-    ));
+    for (position, vx) in [
+        ([6., 8., 0.], 0.),
+        ([6., 25., 0.], 0.),
+        ([6., 25., 0.], -1.),
+        ([20., 8., 0.], -1.),
+        ([10., 8., 0.], -1.),
+        // Crosses the fighter before startup, then leaves.
+        ([6., 8., 0.], 3.),
+        ([40., 8., 0.], -3.),
+    ] {
+        assert!(!reaches(position, [vx, 0.], [0.; 2]), "{position:?} at {vx}");
+    }
+    assert!(reaches([25., 8., 0.], [-3., 0.], [0.; 2]));
+    assert!(!reaches([25., 8., 0.], [-3., 0.], [-3., 0.]));
 }
 
 #[test]
@@ -1256,8 +1060,7 @@ fn contact_before_activation_still_requests_best_effort_down_b() {
 
 #[test]
 fn fresh_counter_can_buffer_from_airborne_damage_but_not_unavailable_or_captured_states() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
         let mut counter = Counter::new();
         let mut c = context();
@@ -1591,15 +1394,15 @@ fn contact_lifetime_delay_and_relative_motion_are_not_double_counted() {
         radius: 2.,
         velocity: [-2., 0.],
     };
-    let contact = active_melee_contact(config(), [0.; 3], [0.; 2], hit, 7.).unwrap();
+    let contact = incoming_contact_with_air(config(), [0.; 3], [0.; 2], hit, 7., [None; 2]).unwrap();
     assert!((contact - 6.).abs() < 0.0001);
-    assert!(active_melee_contact(config(), [0.; 3], [0.; 2], hit, 5.).is_none());
-    assert!(active_melee_contact(config(), [0.; 3], [-2., 0.], hit, 7.).is_none());
+    assert!(incoming_contact_with_air(config(), [0.; 3], [0.; 2], hit, 5., [None; 2]).is_none());
+    assert!(incoming_contact_with_air(config(), [0.; 3], [-2., 0.], hit, 7., [None; 2]).is_none());
     let mut delayed = config();
     delayed.input_delay = 2.;
     assert!(!active_melee_threat(delayed, [0.; 3], [0.; 2], hit));
     delayed.input_delay = f32::NAN;
-    assert!(active_melee_contact(delayed, [0.; 3], [0.; 2], hit, 7.).is_none());
+    assert!(incoming_contact_with_air(delayed, [0.; 3], [0.; 2], hit, 7., [None; 2]).is_none());
 }
 
 #[test]
@@ -1767,11 +1570,22 @@ fn replay_counter_cancels_unmapped_pulse_when_contact_moves_out_of_range() {
 #[test]
 fn counter_startup_accounts_for_relative_gravity_and_aim_crossings() {
     let air = crate::shared::observations::gameplay::AirPhysics::new(1., 4.);
-    let predict = |physics| predicted_attack_with_air(
-        config(), [0.; 3], [0.; 2], [0., 26., 0.], [0.; 2],
-        crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
-        crate::fighters::native_states::status::ATTACK_AIR, 10., 1., physics,
-    );
+    let predict = |physics| {
+        predicted_attack_with_air(
+            config(),
+            [0.; 3],
+            [0.; 2],
+            [0., 26., 0.],
+            [0.; 2],
+            crate::fighters::fighter_kinds::YOSHI,
+            7,
+            crate::shared::timing::motion_hash("attack_air_f"),
+            crate::fighters::native_states::status::ATTACK_AIR,
+            10.,
+            1.,
+            physics,
+        )
+    };
     assert!(predict([None, air]).is_some());
     assert!(predict([air, air]).is_none());
     assert_eq!(aim_offset(3., -2., 2.), Some(-1.));

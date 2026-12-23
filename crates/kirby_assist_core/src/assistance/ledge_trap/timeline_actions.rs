@@ -107,33 +107,30 @@ impl Timeline {
                     Step::Output(guard_hold())
                 }
             }
-            Action::Input {
-                buttons,
-                stick,
-                frames,
-                relative,
-            } => self.step_input(buttons, stick, frames, relative, f),
-            Action::OpponentInput {
-                buttons,
-                stick,
-                frames,
-            } => {
+            Action::Input { buttons, stick, frames, relative } => {
+                self.step_input(buttons, stick, frames, relative, f)
+            }
+            Action::OpponentInput { buttons, stick, frames } => {
                 if f.fresh.is_none() || frames == 0 {
                     return Step::End("opponent_input_target_unavailable");
                 }
                 self.step_input(buttons, stick, frames, true, f)
             }
-            Action::Tap {
-                buttons,
-                stick,
-                hold,
-                gap,
-                frames,
-            } => self.step_tap(buttons, stick, hold, gap, frames, f),
+            Action::Tap { buttons, stick, hold, gap, frames } => {
+                if let Some(end) = self.hold_ended(f, frames) {
+                    return end;
+                }
+                let period = (u16::from(hold) + u16::from(gap)).max(1);
+                if f.elapsed.floor() as u16 % period < u16::from(hold) {
+                    self.press(buttons, stick, hold, true)
+                } else {
+                    Step::Output(neutral())
+                }
+            }
             Action::Controller {
                 buttons,
                 stick,
-                cstick,
+                mut cstick,
                 frames,
                 reference,
                 cstick_reference,
@@ -146,7 +143,12 @@ impl Timeline {
                 if frames == 0 {
                     return Step::End("invalid_controller_duration");
                 }
-                self.step_controller(buttons, stick, cstick, frames, f)
+                if let Some(end) = self.hold_ended(f, frames) {
+                    return end;
+                }
+                cstick[0] *= self.cstick_direction;
+                self.right_stick = cstick;
+                self.press(buttons | cstick_buttons(cstick), stick, frames, true)
             }
             Action::CStick { stick, frames } => {
                 if let Some(end) = self.hold_ended(f, frames) {
@@ -187,41 +189,6 @@ impl Timeline {
             Action::Range(range) => self.step_range(range, f),
         }
     }
-    fn step_tap(&self, buttons: u32, mut stick: [f32; 2], hold: u8, gap: u8, frames: u16, f: &Frame) -> Step {
-        if let Some(end) = self.hold_ended(f, frames) {
-            return end;
-        }
-        let period = (u16::from(hold) + u16::from(gap)).max(1);
-        let phase = f.elapsed.floor() as u16 % period;
-        Step::Output(if phase < u16::from(hold) {
-            stick[0] *= self.direction;
-            let mut output = controls(stick, buttons);
-            output.native_short_hop =
-                buttons & SEQUENCE_JUMP_BUTTONS != 0 && (hold == 1 || buttons & MAPPER_A != 0);
-            output
-        } else {
-            neutral()
-        })
-    }
-    fn step_controller(
-        &mut self,
-        buttons: u32,
-        mut stick: [f32; 2],
-        mut cstick: [f32; 2],
-        frames: u8,
-        f: &Frame,
-    ) -> Step {
-        if let Some(end) = self.hold_ended(f, frames) {
-            return end;
-        }
-        stick[0] *= self.direction;
-        cstick[0] *= self.cstick_direction;
-        self.right_stick = cstick;
-        let mut output = controls(stick, buttons | cstick_buttons(cstick));
-        output.native_short_hop =
-            buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
-        Step::Output(output)
-    }
     fn step_run(&self, units: f32, f: &Frame) -> Step {
         if self.direction == 0.0 || (f.ctx.position[0] - self.origin) * self.direction >= units {
             Step::Advance(f.now)
@@ -232,13 +199,13 @@ impl Timeline {
         }
     }
     fn step_chase(&self, strength: f32, frames: u8, gap: f32, f: &Frame) -> Step {
-        if f.enemy_dx().abs() <= gap {
+        let dx = f.enemy_dx();
+        if dx.abs() <= gap {
             return Step::Advance(f.now);
         }
         if let Some(end) = self.hold_ended(f, frames) {
             return end;
         }
-        let dx = f.enemy_dx();
         if !f.grounded() || !f.safe_ground(dx > 0.) {
             return Step::End("unsafe_chase");
         }
@@ -310,7 +277,7 @@ impl Timeline {
             Some(_) => Step::Goto(jump),
         }
     }
-    fn step_input(&self, buttons: u32, mut stick: [f32; 2], frames: u8, relative: bool, f: &Frame) -> Step {
+    fn step_input(&self, buttons: u32, stick: [f32; 2], frames: u8, relative: bool, f: &Frame) -> Step {
         if frames == 0 {
             if buttons == 0 || buttons & MAPPER_ZR != 0 && !f.grounded() {
                 return Step::Release("invalid_manual_hold_scope");
@@ -318,6 +285,9 @@ impl Timeline {
         } else if let Some(end) = self.hold_ended(f, frames) {
             return end;
         }
+        self.press(buttons, stick, frames, relative)
+    }
+    fn press(&self, buttons: u32, mut stick: [f32; 2], frames: u8, relative: bool) -> Step {
         if relative {
             stick[0] *= self.direction;
         }
@@ -399,9 +369,6 @@ impl Timeline {
         Step::Output(controls([dir * input, 0.], 0))
     }
     fn step_range(&self, range: RangeCheck, f: &Frame) -> Step {
-        if range == RangeCheck::Ignore {
-            return Step::Advance(f.now);
-        }
         let max = match range {
             RangeCheck::Verify(value) => value,
             RangeCheck::FighterGrabRange | RangeCheck::FighterGrabRangeInstant => {
@@ -410,7 +377,7 @@ impl Timeline {
                 }
                 f.grab_reach
             }
-            RangeCheck::Ignore => unreachable!(),
+            RangeCheck::Ignore => return Step::Advance(f.now),
         };
         let waiting = range == RangeCheck::FighterGrabRange;
         let limit = f32::from(self.sequence.spatial_timeout);

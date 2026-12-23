@@ -123,8 +123,8 @@ fn choice_cycling_keeps_selection_when_all_recipes_are_reaction_only() {
     assert!(source.reaction.active());
     assert!(menu.visible_choices(&presets, slot).is_empty());
     for forward in [true, false] {
-        assert_eq!(menu.cycle_choice(&presets, slot, forward), index);
-        assert_eq!(menu.cycle_quick_choice(&presets, slot, forward), index);
+        assert_eq!(menu.cycle_visible(&presets, slot, forward, false), index);
+        assert_eq!(menu.cycle_visible(&presets, slot, forward, true), index);
     }
     assert_eq!(
         menu.recipe_snapshot(&presets, slot, index).unwrap().reaction,
@@ -513,8 +513,7 @@ fn add_blank_from_b_reverse_does_not_duplicate_the_template() {
 #[test]
 fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction() {
     use crate::policies::reaction_rules::Trigger;
-    use crate::sequence_config::Action;
-    use crate::sequence_config::Sequence;
+    use crate::sequence_config::{Action, Sequence};
     let presets = bowser_presets("[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n");
     let mut menu = MenuSelection::new(&presets);
     menu.show_modes();

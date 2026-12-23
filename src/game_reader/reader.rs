@@ -60,7 +60,7 @@ impl Reader {
 
     /// Both consumers run in synchronous game callbacks. A controller index
     /// requests the human player's view. A recorder requests the entire roster.
-    pub unsafe fn read(&mut self, index: Option<i32>) -> Option<(MatchSample, u64)> {
+    pub unsafe fn read(&mut self, index: Option<i32>) -> Option<MatchSample> {
         if self.tick.is_some() && super::frame_clock::counter() != self.tick {
             #[cfg(feature = "diagnostic")]
             if index.is_some() { diagnostic::READ_TICK.fetch_add(1, Relaxed); }
@@ -76,12 +76,17 @@ impl Reader {
         let now = Instant::now();
         let stage = game::stage_id();
         let stage_id = (stage >= 0).then_some(stage);
-        let Some((ids, missing)) = observations::roster_with_missing_entries() else {
+        let Some(roster) = observations::read_roster() else {
             #[cfg(feature = "diagnostic")]
             if index.is_some() { diagnostic::READ_ROSTER.fetch_add(1, Relaxed); }
             Self::clear();
             return None;
         };
+        let ids = roster.ids;
+        let missing = roster.missing;
+        let training = game::is_training_mode();
+        #[cfg(not(test))]
+        let mode = super::scene::current();
         let local = if let Some(index) = index {
             let mut matches = ids.iter().flatten().copied().filter(|id| observations::valid_local_route(*id, index));
             match matches.next() {
@@ -96,8 +101,12 @@ impl Reader {
 
         let previous = RECENT.with(|slot| {
             slot.borrow().as_ref().filter(|frame| {
+                #[cfg(not(test))]
+                if frame.sample.context.mode != mode { return false; }
                 (frame.callback == self.callback || self.tick.is_some() && frame.tick == self.tick)
                     && stage_id.is_some() && frame.sample.stage_id == stage_id
+                    && frame.sample.context.training == training
+                    && frame.sample.context.entries == roster.entries
                     && frame.sample.context.unresolved_entries == missing && frame.sample.roster(now) == Some(ids)
             }).copied()
         });
@@ -127,7 +136,10 @@ impl Reader {
                 sample.stage_id = stage_id;
                 sample.context = super::sampling::MatchContext {
                     unresolved_entries: missing,
-                    training: game::is_training_mode(),
+                    entries: roster.entries,
+                    #[cfg(not(test))]
+                    mode,
+                    training,
                     slow_rate: game::slow_rate(),
                     #[cfg(not(test))]
                     remaining_frames: game::remaining_match_frames(),
@@ -171,6 +183,9 @@ impl Reader {
             }
         }
         let active = observations::recording_active() == Some(true);
+        #[cfg(not(test))]
+        let active = active && super::scene::current() == mode;
+        let active = active && game::is_training_mode() == training;
         let same_stage = active && game::stage_id() == stage;
         if !same_stage || self.tick.is_some() && super::frame_clock::counter() != self.tick {
             #[cfg(feature = "diagnostic")]
@@ -216,7 +231,7 @@ impl Reader {
                 *slot = slot.filter(|f| f.has_combat_state() || matches!(f.status, status::DEAD | status::REBIRTH));
             }
         }
-        Some((sample, missing))
+        Some(sample)
     }
 }
 
@@ -809,7 +824,7 @@ pub(crate) unsafe fn sample_mapper(
         return None;
     }
     let revision = REVISION.with(Cell::get);
-    let Some((sample, _)) = reader.read(Some(index)) else {
+    let Some(sample) = reader.read(Some(index)) else {
         #[cfg(feature = "diagnostic")]
         diagnostic::READ_FAILED.fetch_add(1, Relaxed);
         suspend();
@@ -847,6 +862,7 @@ pub(crate) unsafe fn sample_mapper(
 /// Re-establishes capture admission after the native mapper has returned.
 /// # Safety
 /// Call only from the synchronous mapper hook; never from the save worker.
+#[cfg(test)]
 pub(crate) unsafe fn capture_current(sample: &MatchSample, index: i32) -> bool {
     let revision = REVISION.with(Cell::get);
     if sample.fighter(sample.local, Instant::now()).is_none()
@@ -857,11 +873,13 @@ pub(crate) unsafe fn capture_current(sample: &MatchSample, index: i32) -> bool {
         return false;
     }
     sample.stage_id.is_some_and(|stage| super::native::stage_id() == stage)
+        && super::native::is_training_mode() == sample.context.training
         && observations::battle_menu_ready_go() == Some(true)
         && packet_fence() == Some((sample.generation, revision, sample.captured))
 }
 
 /// Copied lifecycle fence only: this never samples additional fighters.
+#[cfg(test)]
 pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
     let revision = REVISION.with(Cell::get);
     let fence = SAMPLER.with(|sampler| {

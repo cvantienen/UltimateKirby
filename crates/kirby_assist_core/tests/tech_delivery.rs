@@ -1,15 +1,12 @@
+use kirby_assist_core::fighters::native_states::{situation, status};
+use kirby_assist_core::shared::survival::tech_input::native_contact_due;
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_guard};
-use kirby_assist_core::shared::controller::action_owner::exclusive_output;
-use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::shared::native_input::MAPPED_GUARD;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::survival::tech_input::TechContext;
-use kirby_assist_core::shared::survival::tech_input::TechInput;
-use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::shared::controller::action_owner::{Owner, exclusive_output, safety_output_with_deadline};
+use kirby_assist_core::shared::native_input::{MAPPED_GUARD, MAPPER_ZR};
+use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput, TechOutput};
 fn context() -> TechContext {
     TechContext {
         object: 1,
@@ -329,4 +326,60 @@ fn replay_invalid_delay_cancels_tech_without_erasing_a_mapped_lockout() {
         assert_eq!(sample(&mut input, c, false), TechOutput::default());
         assert!(input.cooldown_remaining() > 0.);
     }
+}
+
+#[test]
+fn invalid_situations_cannot_trigger_surface_contacts() {
+    for status in [status::STOP_WALL, status::STOP_CEIL] {
+        for situation in [-1, situation::CLIFF] {
+            assert!(!native_contact_due(status, situation, false, true, true, true));
+        }
+    }
+}
+
+#[test]
+fn native_surface_contact_can_trigger_without_a_ray_forecast() {
+    for (status, situation, stopped, floor, wall, ceiling, expected) in [
+        (status::DAMAGE_FLY, situation::GROUND, false, true, false, false, true),
+        (status::STOP_WALL, situation::AIR, false, false, true, false, true),
+        (status::STOP_CEIL, situation::AIR, false, false, false, true, true),
+        (status::DAMAGE_FLY, situation::AIR, false, true, false, false, false),
+        (status::DAMAGE_FLY, situation::GROUND, true, true, false, false, false),
+        (status::STOP_WALL, situation::AIR, false, false, false, false, false),
+    ] {
+        assert_eq!(native_contact_due(status, situation, stopped, floor, wall, ceiling), expected,
+            "status={status} situation={situation} stopped={stopped}");
+    }
+}
+
+#[test]
+fn live_scheduler_releases_held_guard_and_stops_on_native_success() {
+    let mut input = TechInput::default();
+    let mut ctx = TechContext {
+        object: 1, status: status::DAMAGE_FLY, motion: 1, frame: 2., rate: 1.,
+        stopped: false, remaining_stop: 0, contact_in: Some(1.), input_delay: 1.,
+        previous_guard: true, prepare_guard: true,
+    };
+    let mut sample = |c| input.sample_with_native_delivery(true, true, 40, c, None, 12, false);
+    assert_eq!(sample(ctx), TechOutput { press: false, owns_guard: true });
+    ctx.previous_guard = false;
+    assert!(sample(ctx).press);
+    assert!(sample(ctx).press);
+    for success in [status::PASSIVE, status::PASSIVE_FB, status::PASSIVE_WALL,
+        status::PASSIVE_WALL_JUMP, status::PASSIVE_CEIL] {
+        assert_eq!(sample(TechContext {status: success, ..ctx}), TechOutput::default());
+    }
+}
+
+#[test]
+fn release_phase_keeps_full_neutral_ownership_instead_of_di() {
+    let release = TechOutput {
+        press: false,
+        owns_guard: true,
+    };
+    let (packet, applied) =
+        safety_output_with_deadline(release, None, Some([0.5, 1.0]), None, false);
+    assert_eq!(applied, Some(release));
+    assert_eq!(packet.stick, Some([0.; 2]));
+    assert_eq!(packet.requested, 0);
 }

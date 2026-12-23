@@ -2,7 +2,7 @@
 use super::*;
 use crate::sequence_config::persist as recipes;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
-use crate::sequence_config::{parse_slot, slot_name, words_id, Sequence};
+use crate::sequence_config::{words_id, Sequence};
 
 fn validate(source: &str) -> Result<Catalog, String> {
     let catalog = Catalog::parse_toml(source)?;
@@ -32,11 +32,11 @@ fn fighter_tables<'a>(
 
 /// Keep the original spelling of table names.
 fn recipe_path(document: &Value, fighter: &str, slot: PresetSlot, choice: &str) -> [String; 3] {
-    let canonical = || [fighter.into(), slot_name(slot).into(), choice.into()];
+    let canonical = || [fighter.into(), slot.token().into(), choice.into()];
     let Some(fighters) = document.as_table() else { return canonical() };
     for (name, slots) in fighter_tables(fighters, fighter) {
         for (key, recipes) in slots {
-            if parse_slot(&words_id(key)) != Some(slot) {
+            if PresetSlot::from_token(&words_id(key)) != Some(slot) {
                 continue;
             }
             let Some(recipes) = recipes.as_table() else { continue };

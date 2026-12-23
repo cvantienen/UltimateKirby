@@ -32,7 +32,7 @@ pub(crate) unsafe fn capture_collision_details(sample: &MatchSample) {
             continue;
         }
         let object = native::module_accessor(fighter.id);
-        if !capture_admitted(sample, None, Some(fighter), Some(object)) {
+        if !capture_admitted(sample, fighter, Some(object)) {
             if !reader::complete() || !battle_capture::current(sample) { return; }
             unavailable_observation();
             continue;
@@ -78,7 +78,7 @@ pub(crate) unsafe fn capture_collision_details(sample: &MatchSample) {
                 unavailable_observation();
             }
         }
-        let valid = capture_admitted(sample, None, Some(fighter), Some(object))
+        let valid = capture_admitted(sample, fighter, Some(object))
             && reader::timing_matches(fighter);
         if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(sample)) {
             return;

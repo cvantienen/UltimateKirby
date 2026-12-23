@@ -141,9 +141,7 @@ fn analog_mash_composes_with_button_takeover_and_restores_fresh_physical_input()
     use crate::manual_controls::{
         ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS, RIGHT_STICK_DIRECTIONS, STICK_CLICKS,
     };
-    use crate::shared::native_input::mapper_buttons;
-    use crate::shared::native_input::ButtonTrace;
-    use crate::shared::native_input::MapperButtonOverlay;
+    use crate::shared::native_input::{ButtonTrace, MapperButtonOverlay, mapper_buttons};
     let settings = LiveSettings {
         takeover: true,
         ..active_settings()

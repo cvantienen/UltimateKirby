@@ -3,8 +3,6 @@ use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, Fighter
 use kirby_assist_core::sequence_config::toml_format::{self, persist};
 use kirby_assist_core::config::document::{read_bounded_bytes, FIGHTERS_PATH};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
-#[cfg(test)]
-use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},

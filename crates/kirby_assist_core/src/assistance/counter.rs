@@ -24,35 +24,6 @@ pub fn aim_offset(distance: f32, relative_speed: f32, delay: f32) -> Option<f32>
 
 /// Best-effort catalog startup estimate when no live hitbox exists yet.
 /// Root positions cannot establish the exact reach of a future disjoint.
-pub fn predicted_attack(
-    config: Config,
-    origin: [f32; 3],
-    own_velocity: [f32; 2],
-    enemy_position: [f32; 3],
-    enemy_velocity: [f32; 2],
-    kind: i32,
-    id: u32,
-    motion: u64,
-    status: i32,
-    frame: f32,
-    rate: f32,
-) -> Option<Threat> {
-    predicted_attack_with_air(
-        config,
-        origin,
-        own_velocity,
-        enemy_position,
-        enemy_velocity,
-        kind,
-        id,
-        motion,
-        status,
-        frame,
-        rate,
-        [None; 2],
-    )
-}
-
 pub fn predicted_attack_with_air(
     config: Config,
     origin: [f32; 3],
@@ -79,12 +50,7 @@ pub fn predicted_attack_with_air(
         return None;
     }
     let move_data = fighter_data::fighter(kind)?.move_for_motion(motion)?;
-    if !move_data.has_damage_data()
-        || move_data
-            .active
-            .iter()
-            .any(|window| frame >= f32::from(window.first) && frame < f32::from(window.last) + 1.0)
-    {
+    if !move_data.has_damage_data() || super::active_span(move_data, frame).is_some() {
         return None;
     }
     // Missing live geometry during an active window is not startup evidence.
@@ -103,7 +69,7 @@ pub fn predicted_attack_with_air(
             let end = (f32::from(window.last) + 1.0 - frame) / rate;
             roots.contact(first, end.min(config.horizon()), 12., 6.).filter(|time| *time < end)
         })
-        .min_by(|a, b| a.total_cmp(b))?;
+        .min_by(f32::total_cmp)?;
     Some(Threat { id, motion, status, frame, in_frames })
 }
 
@@ -135,18 +101,6 @@ pub fn projectile_threat(source: crate::fighters::game_and_watch::ProjectileKey,
         frame: 0.0,
         in_frames,
     }
-}
-
-/// Root-space startup screening only. Live hitboxes must instead be checked
-/// against their actual world-space geometry, including long disjoints.
-pub fn nearby_attacker(
-    config: Config,
-    origin: [f32; 3],
-    own_velocity: [f32; 2],
-    enemy_position: [f32; 3],
-    enemy_velocity: [f32; 2],
-) -> bool {
-    attacker_relevant(config, origin, own_velocity, enemy_position, enemy_velocity, false)
 }
 
 /// Prepare one pair of trajectories for all startup windows. Root motion
@@ -204,12 +158,6 @@ pub fn attacker_relevant(
         .is_some_and(|roots| has_active_hitbox || roots.contact(0., config.horizon(), 18., 12.).is_some())
 }
 
-/// Estimated lifetime within the current catalog window, never the next hit.
-/// This bounds a live-geometry forecast; it is not native per-slot expiry.
-pub fn active_remaining(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<f32> {
-    active_window(kind, motion, frame, rate, false).map(|window| window.remaining)
-}
-
 /// An estimate for geometry that is already active in the native observation.
 /// Some catalog windows are one-based, so a slot can activate one motion
 /// frame before the listed start. Prefer an exact window when both are valid.
@@ -220,16 +168,6 @@ pub struct ActiveWindow {
 }
 
 pub fn observed_active_window(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<ActiveWindow> {
-    active_window(kind, motion, frame, rate, true)
-}
-
-fn active_window(
-    kind: i32,
-    motion: u64,
-    frame: f32,
-    rate: f32,
-    observed_active: bool,
-) -> Option<ActiveWindow> {
     if !crate::shared::timing::clock_known(motion, frame, rate) {
         return None;
     }
@@ -237,16 +175,16 @@ fn active_window(
     if !data.has_damage_data() {
         return None;
     }
-    let window_at = |frame, earlier_than_catalog| {
-        data.active
-            .iter()
-            .find(|window| frame >= f32::from(window.first) && frame < f32::from(window.last) + 1.0)
-            .map(|window| ActiveWindow {
-                remaining: (f32::from(window.last) + 1.0 - frame) / rate,
-                earlier_than_catalog,
-            })
+    // Use the original frame for the lifetime even when native geometry
+    // is already visible one frame before the catalog says it starts.
+    let (window, earlier_than_catalog) = match super::active_span(data, frame) {
+        Some(window) => (window, false),
+        None => (super::active_span(data, frame + 1.)?, true),
     };
-    window_at(frame, false).or_else(|| if observed_active { window_at(frame + 1.0, true) } else { None })
+    Some(ActiveWindow {
+        remaining: (f32::from(window.last) + 1. - frame) / rate,
+        earlier_than_catalog,
+    })
 }
 
 /// Forecast observed geometry even when the catalog lacks an active lifetime.
@@ -299,31 +237,8 @@ pub fn active_melee_threat(
     own_velocity: [f32; 2],
     hitbox: projectile_geometry::Hitbox,
 ) -> bool {
-    active_melee_contact(config, origin, own_velocity, hitbox, config.horizon())
+    incoming_contact_with_air(config, origin, own_velocity, hitbox, config.horizon(), [None; 2])
         .is_some_and(|contact| contact >= config.activation())
-}
-
-/// Earliest estimated contact with the configured body envelope. The current
-/// active window bounds translation; future pose changes remain unknown.
-pub fn active_melee_contact(
-    config: Config,
-    origin: [f32; 3],
-    own_velocity: [f32; 2],
-    hitbox: projectile_geometry::Hitbox,
-    remaining: f32,
-) -> Option<f32> {
-    incoming_contact(config, origin, own_velocity, hitbox, remaining, None)
-}
-
-pub fn incoming_contact(
-    config: Config,
-    origin: [f32; 3],
-    velocity: [f32; 2],
-    hitbox: projectile_geometry::Hitbox,
-    remaining: f32,
-    air: Option<crate::shared::observations::gameplay::AirPhysics>,
-) -> Option<f32> {
-    incoming_contact_with_air(config, origin, velocity, hitbox, remaining, [air, None])
 }
 
 /// Estimates contact with a live capsule using both fighters' current air kinetics.
@@ -333,7 +248,7 @@ pub fn incoming_contact_with_air(
     velocity: [f32; 2],
     hitbox: projectile_geometry::Hitbox,
     remaining: f32,
-    air: [Option<crate::shared::observations::gameplay::AirPhysics>; 2],
+    air: [Option<AirPhysics>; 2],
 ) -> Option<f32> {
     if !config.valid() || !remaining.is_finite() || remaining < 0. {
         return None;

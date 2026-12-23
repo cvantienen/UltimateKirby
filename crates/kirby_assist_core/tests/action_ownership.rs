@@ -1,13 +1,7 @@
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::fighters::kirby::TripContext;
-use kirby_assist_core::fighters::kirby::TripFollowup;
-use kirby_assist_core::fighters::kirby::TripTarget;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::fighters::kirby::{TripContext, TripFollowup, TripTarget};
+use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A};
 fn intent(owner: Owner, committed: bool) -> Intent {
     Intent {
         owner,
@@ -106,6 +100,27 @@ fn movement_overlap_replays_turbo_ledge_spacing_and_out_of_shield() {
         ownership.select(true, &[ledge, spacing, turbo, oos]),
         Some(Owner::OutOfShield),
     );
+}
+
+#[test]
+fn rejected_shield_proposal_cannot_veto_held_movement() {
+    use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+    for mode in [Owner::Spacing, Owner::Ledge] {
+        let mut ownership = ActionOwnership::new();
+        ownership.set_l_mode_hold(Some(mode));
+        let [ledge, spacing] = ownership.movement_intents(MovementProposals {
+            eligible: true,
+            ledge_active: mode == Owner::Ledge,
+            ledge: ControllerOutput { stick: Some([0.2, 0.]), ..ControllerOutput::NONE },
+            spacing_held: mode == Owner::Spacing,
+            spacing_requested: true,
+            out_of_shield_owns_buttons: true,
+            ..Default::default()
+        });
+        let shield = intent(Owner::OutOfShield, true);
+        assert_eq!(ownership.select(true, &[ledge, spacing, shield]), Some(mode));
+    }
 }
 
 #[test]

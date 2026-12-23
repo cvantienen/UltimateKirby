@@ -9,7 +9,7 @@ use crate::game_reader::{roster_fighter_kind, roster_work_int};
 #[cfg(test)]
 use game::{fighter_kind as roster_fighter_kind, work_int as roster_work_int};
 use kirby_assist_core::shared::observations::battle_objects::{
-    BITSHIFT_CATEGORY, append_fighter, FightersInGame, FIGHTER_CAPACITY,
+    append_fighter, FightersInGame, ManagerRoster, BITSHIFT_CATEGORY, OBJECT_CATEGORY_FIGHTER,
 };
 
 /// Copies the active fighter IDs from the manager and adds valid
@@ -17,99 +17,56 @@ use kirby_assist_core::shared::observations::battle_objects::{
 /// manager observations: surviving IDs cannot establish the match's size.
 #[cfg(test)]
 pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
-    let (ids, missing) = roster_with_missing_entries()?;
-    (missing == 0).then_some(ids)
+    let roster = read_roster()?;
+    (roster.missing == 0).then_some(roster.ids)
 }
 
-pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u64)> {
+pub(crate) unsafe fn read_roster() -> Option<ManagerRoster> {
     let manager = active_fighter_manager()?;
     let count = game::entry_count(manager);
-    if !(0..=8).contains(&count) {
-        return None;
-    }
-    let mut ids = [None; FIGHTER_CAPACITY];
-    let mut observed_entries = 0u8;
+    if !(1..=8).contains(&count) { return None; }
+    let mut roster = ManagerRoster::default();
+    let mut seen = 0u8;
     for ordinal in 0..count {
+        let row = &mut roster.entries[ordinal as usize];
         let entry_id = game::entry_id(manager, ordinal);
-        if !(0..8).contains(&entry_id) || observed_entries & (1 << entry_id) != 0 {
-            continue;
-        }
+        row.entry = entry_id;
+        row.reason = 1;
+        if !(0..8).contains(&entry_id) { continue; }
+        row.reason = 2;
+        if seen & (1 << entry_id) != 0 { continue; }
+        seen |= 1 << entry_id;
         let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
-        if !game::object_pointer_aligned(entry) {
+        row.reason = 3;
+        if !game::object_pointer_aligned(entry) { continue; }
+        row.body = game::current_fighter_id(entry);
+        row.reason = 4;
+        let Ok(id) = u32::try_from(row.body) else { continue };
+        row.reason = 5;
+        let fighter = id >> BITSHIFT_CATEGORY == OBJECT_CATEGORY_FIGHTER;
+        if matches!(id, u32::MAX | 0x50000000) || (fighter && !game::is_active(id)) {
+            row.reason = 6;
             continue;
         }
-        let Ok(id) = u32::try_from(game::current_fighter_id(entry)) else {
-            continue;
-        };
-        // BATTLE_OBJECT_ID_INVALID is returned by entries with no current fighter.
-        // A null entry remains an unresolved read, never a sentinel observation.
-        if matches!(id, u32::MAX | 0x50000000) || (id >> BITSHIFT_CATEGORY
-            == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            && !game::is_active(id))
-        {
-            observed_entries |= 1 << entry_id;
-            continue;
-        }
-        if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER {
-            continue;
-        }
+        if !fighter { continue; }
         let object = game::module_accessor(id);
+        row.reason = 7;
         if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id
-            || game_entry_id(id) != entry_id || ids.contains(&Some(id))
-        {
-            continue;
-        }
-        observed_entries |= 1 << entry_id;
-        append_fighter(&mut ids, id);
-        append_partner(&mut ids, id, object, entry_id);
+            || game_entry_id(id) != entry_id || roster.ids.contains(&Some(id)) { continue; }
+        row.reason = 8;
+        append_fighter(&mut roster.ids, id);
+        append_partner(&mut roster.ids, id, object, entry_id);
     }
     if active_fighter_manager() != Some(manager) || game::entry_count(manager) != count {
         return None;
     }
-    Some((ids, count as u64 - u64::from(observed_entries.count_ones())))
+    // Only inactive allocations and validated current actors resolve an entry.
+    roster.missing = roster.entries[..count as usize].iter()
+        .filter(|row| !matches!(row.reason, 6 | 8)).count() as u64;
+    Some(roster)
 }
 
-#[cfg(not(test))]
-pub(crate) unsafe fn roster_diagnostics() -> Option<[(i32, u64, u8); 8]> {
-    let manager = active_fighter_manager()?;
-    let count = game::entry_count(manager);
-    if !(0..=8).contains(&count) { return None; }
-    let mut rows = [(-1, 0, 0); 8];
-    let mut seen = 0u8;
-    for ordinal in 0..count {
-        let entry_id = game::entry_id(manager, ordinal);
-        let row = &mut rows[ordinal as usize];
-        row.0 = entry_id;
-        row.2 = 1;
-        if !(0..8).contains(&entry_id) { continue; }
-        row.2 = 2;
-        if seen & (1 << entry_id) != 0 { continue; }
-        seen |= 1 << entry_id;
-        let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
-        row.2 = 3;
-        if !game::object_pointer_aligned(entry) { continue; }
-        row.1 = game::current_fighter_id(entry);
-        row.2 = 4;
-        let Ok(id) = u32::try_from(row.1) else { continue; };
-        row.2 = 5;
-        if matches!(id, u32::MAX | 0x50000000) || (id >> BITSHIFT_CATEGORY == 0 && !game::is_active(id)) {
-            row.2 = 6;
-            continue;
-        }
-        if id >> BITSHIFT_CATEGORY != 0 { continue; }
-        let object = game::module_accessor(id);
-        row.2 = 7;
-        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id
-            || game_entry_id(id) != entry_id { continue; }
-        row.2 = 8;
-    }
-    (active_fighter_manager() == Some(manager) && game::entry_count(manager) == count).then_some(rows)
-}
-
-/// appends fighters and their Ice Climber partners to the list of fighters in the game.
-/// Validates the partner's category, active object identity, entry,
-/// and complementary Popo/Nana kind before appending it.
-/// to the same pair.
+/// Append only a live, complementary Ice Climber sharing the same entry.
 /// # Safety
 /// The supplied object pointer must remain valid for the native reads in this call.
 unsafe fn append_partner(ids: &mut FightersInGame, id: u32, object: *mut game::Object, entry_id: i32) {
@@ -126,7 +83,7 @@ unsafe fn append_partner(ids: &mut FightersInGame, id: u32, object: *mut game::O
             kirby_assist_core::fighters::native_states::work_ids::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
         ) as u32;
     if partner == id
-        || partner >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+        || partner >> 28 != OBJECT_CATEGORY_FIGHTER
         || !game::is_active(partner)
     {
         return;
@@ -159,7 +116,7 @@ pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
         return false;
     };
     let id = game::battle_object_id(object);
-    if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+    if id >> BITSHIFT_CATEGORY != OBJECT_CATEGORY_FIGHTER
         || !game::is_active(id)
     {
         return false;
@@ -183,15 +140,20 @@ pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
 /// # Safety
 /// Native game state referenced by the ID must remain valid during this call.
 pub(crate) unsafe fn valid_local_route(id: u32, index: i32) -> bool {
-    if !(0..8).contains(&index)
-        || id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+    local_accessor(id, index).is_some()
+}
+
+/// The returned accessor is valid only for this synchronous capture.
+pub(crate) unsafe fn local_accessor(id: u32, index: i32) -> Option<*mut game::Object> {
+    if !(0..8).contains(&index) || id >> BITSHIFT_CATEGORY != OBJECT_CATEGORY_FIGHTER
         || !game::is_active(id)
     {
-        return false;
+        return None;
     }
     let object = game::module_accessor(id);
-    game::object_pointer_aligned(object)
+    (game::object_pointer_aligned(object)
         && game::battle_object_id(object) == id
         && game::controller_index(object.cast()) == Some(index)
-        && human_fighter(object)
+        && human_fighter(object))
+        .then_some(object)
 }

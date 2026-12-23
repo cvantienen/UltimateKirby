@@ -56,7 +56,7 @@ pub(crate) unsafe fn capture_recording_details(
     let live = sample.fighters.iter().flatten().filter(|fighter| fighter.has_recording_pose());
 
     for fighter in live {
-        if !capture_admitted(sample, None, Some(fighter), None) {
+        if !capture_admitted(sample, fighter, None) {
             unavailable_observation();
             if !reader::complete() || !battle_capture::current(sample) { return; }
             continue;
@@ -115,7 +115,7 @@ pub(crate) unsafe fn capture_recording_details(
         super::volumes::environment(object, fighter.id, sample.update);
         capture_movement_details(object, fighter);
         // Status-scoped work IDs can be reused immediately after a transition.
-        if !capture_admitted(sample, None, Some(fighter), Some(object)) {
+        if !capture_admitted(sample, fighter, Some(object)) {
             checkpoint.finish(false);
             if !reader::complete() || !battle_capture::current(sample) { return; }
             continue;
@@ -131,7 +131,7 @@ pub(crate) unsafe fn capture_recording_details(
         }
         capture_attack_details(sample, object, fighter);
 
-        let valid = capture_admitted(sample, None, Some(fighter), Some(object))
+        let valid = capture_admitted(sample, fighter, Some(object))
             && reader::timing_matches(fighter);
         if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(sample)) {
             return;
@@ -153,7 +153,8 @@ unsafe fn capture_battle_context(
     let context = sample.context;
     // One exposed seed, not the complete RNG state or its call progression.
     let world_move_seed = native::world_move_seed();
-    let entry_count = observations::recording_entry_count();
+    let entry_count = context.entries.iter().take_while(|row| row.reason != 0).count() as i32;
+    let entry_count = (entry_count > 0).then_some(entry_count);
     let total_fighter_count = observations::recording_total_fighter_count();
     #[cfg(not(test))]
     {
@@ -222,26 +223,23 @@ unsafe fn capture_battle_context(
         }
     }
     #[cfg(not(test))]
-    if let Some(entries) = observations::roster_diagnostics() {
-        for (ordinal, (entry, body, reason)) in entries.into_iter().enumerate().filter(|(_, row)| row.2 != 0)
-        {
-            observe_query(
-                Key {
-                    id: u32::MAX,
-                    query: Query::RosterEntryDiagnostic,
-                    args: [ordinal as u64, entry as i64 as u64, body, 0, 0],
-                },
-                u64::from(reason),
-                sample.update,
-            );
-        }
+    for (ordinal, row) in context.entries.iter().enumerate().take_while(|(_, row)| row.reason != 0) {
+        observe_query(
+            Key {
+                id: u32::MAX,
+                query: Query::RosterEntryDiagnostic,
+                args: [ordinal as u64, row.entry as i64 as u64, row.body, 0, 0],
+            },
+            u64::from(row.reason),
+            sample.update,
+        );
     }
     if !battle_capture::current(sample) {
         return false;
     }
 
     #[cfg(not(test))]
-    if let Some(mode) = crate::game_reader::scene::current() {
+    if let Some(mode) = context.mode {
         for (query, value) in [
             (Query::NativeModeInitialized, u64::from(mode.initialized)),
             (Query::NativeMeleeFlag, u64::from(mode.melee)),
@@ -615,7 +613,7 @@ unsafe fn capture_attack_details(
         if active.is_some_and(|mask| mask & (1 << slot) == 0) {
             continue;
         }
-        if !capture_admitted(sample, None, Some(fighter), Some(object)) {
+        if !capture_admitted(sample, fighter, Some(object)) {
             unavailable_observation();
             return;
         }

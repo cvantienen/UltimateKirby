@@ -2,12 +2,8 @@
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
-use kirby_assist_core::policies::out_of_shield::Context;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::policies::reaction_rules::{AutomaticEvent, Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;

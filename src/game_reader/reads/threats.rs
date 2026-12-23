@@ -147,18 +147,6 @@ unsafe fn object_has_active_hitbox_threat(
     result
 }
 
-#[cfg(test)]
-pub(in super::super) unsafe fn incoming_fighter_attack(
-    reads: &FrameReads,
-    own: *mut game::Object,
-    own_id: u32,
-    position: [f32; 2],
-    velocity: [f32; 2],
-    envelope: Envelope,
-) -> bool {
-    incoming_fighter_assessment(reads, own, own_id, position, velocity, envelope).requires_guard()
-}
-
 /// Shield defense shares one scan of the roster and remembered weapon/item sources.
 pub(in super::super) unsafe fn incoming_fighter_assessment(
     reads: &FrameReads,
@@ -241,7 +229,8 @@ unsafe fn scan_incoming_fighter_attack(
         let mut active_envelope = envelope;
         if let Some((kind, motion, frame, rate)) = clock {
             if let Some(window) = counter::observed_active_window(kind, motion, frame, rate) {
-                active_envelope.forecast = active_envelope.forecast.min(window.remaining);
+                // Geometry includes its endpoint, but the first inactive frame does not count.
+                active_envelope.forecast = active_envelope.forecast.min(window.remaining.next_down().max(0.));
             }
         }
         // Active geometry may be far from its owner's root (disjoints/articles).

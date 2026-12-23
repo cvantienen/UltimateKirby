@@ -233,7 +233,7 @@ fn range_paste_is_one_undoable_edit_and_new_edits_invalidate_redo() {
     let source = recipe("wait:7,input:a:0:0:2,input:b:0:1:3");
     let dest = recipe("input:r:0:0:1");
     e.ensure(SRC, source);
-    assert!(!e.tool_available(SRC, Tool::Duplicate));
+    assert!(!e.edit_actions(SRC, false, false).contains(&"Duplicate step"));
     assert_eq!(e.apply_tool(SRC, "Duplicate step"), None);
     assert_eq!(e.compiled(SRC), Some(source));
     e.copy_range(SRC, 1);
@@ -248,27 +248,27 @@ fn range_paste_is_one_undoable_edit_and_new_edits_invalidate_redo() {
     assert_eq!(e.compiled(DST), Some(pasted));
     assert!(e.undo_edit(DST));
     assert!(e.paste_step(DST, 0, false));
-    assert!(!e.can_redo(DST));
+    assert!(!e.edit_actions(DST, false, false).contains(&"Redo"));
 }
 
 #[test]
 fn step_navigation_availability_matches_bounded_commands() {
     let mut e = RecipeEditor::default();
     e.ensure(DST, recipe("a:4,b:4"));
-    assert!(e.settings_focused(DST));
-    assert!(e.can_jump_step(DST, false) && e.can_jump_step(DST, true));
+    let navigation = |editor: &RecipeEditor| {
+        let actions = editor.edit_actions(DST, false, false);
+        ["Sequence settings", "Previous step", "Next step"].map(|action| actions.contains(&action))
+    };
+    assert_eq!(navigation(&e), [false, true, true]);
     e.jump_step(DST, true).unwrap();
-    assert!(!e.settings_focused(DST));
-    assert!(!e.can_jump_step(DST, false));
-    assert!(e.can_jump_step(DST, true));
+    assert_eq!(navigation(&e), [true, false, true]);
     e.jump_step(DST, false).unwrap();
     assert_eq!(e.focused_field(DST), Some(Field::Kind(0)));
     let last = usize::from(e.recipes[&DST].sequence.len) - 1;
     e.focus_slot(DST, last);
-    assert!(e.can_jump_step(DST, false));
-    assert!(!e.can_jump_step(DST, true));
+    assert_eq!(navigation(&e), [true, true, false]);
     e.focus_settings(DST);
-    assert!(e.settings_focused(DST));
+    assert_eq!(navigation(&e), [false, true, true]);
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn append_respects_expanded_capacity_even_when_editor_slots_remain() {
     let mut editor = RecipeEditor::default();
     let full = recipe(&["wait:1,a:1"; MAX_ACTIONS / 2].join(","));
     editor.ensure(DST, full);
-    assert!(!editor.can_append(DST));
+    assert!(!editor.edit_actions(DST, false, false).contains(&"Add step"));
     assert_eq!(editor.apply_tool(DST, "Add step"), None);
     assert!(!editor.command_active());
     assert_eq!(editor.compiled(DST), Some(full));

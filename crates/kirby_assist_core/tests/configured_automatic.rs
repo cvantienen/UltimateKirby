@@ -1,26 +1,15 @@
 //! Configuration parity and safety for file-authored automatic responses.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
-use kirby_assist_core::policies::out_of_shield::Context;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::reaction_rules::Trigger;
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::shared::observations::gameplay::{
+    GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+};
+use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR};
+use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved, Trigger};
+use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
-use kirby_assist_core::policies::spot_dodge::SpotDodge;
-use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
+use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
 fn recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
     Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
 }
@@ -612,10 +601,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
 
 #[test]
 fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_churn() {
-    use kirby_assist_core::shared::controller::action_owner::exclusive_output;
-    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
-    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner, exclusive_output};
     let s = recipe("auto_grab_dodged", 20., 12., "input:a:0:0:2");
     let mut d = dodged();
     let mut owners = ActionOwnership::new();

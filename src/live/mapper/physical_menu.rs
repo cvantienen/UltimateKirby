@@ -23,13 +23,7 @@ pub(super) struct OverlayFrame {
 }
 
 pub(super) fn local_route_current(state: &State, index: i32) -> bool {
-    usize::try_from(index).ok()
-        .and_then(|index| state.session_route.human_routes.get(index))
-        .copied().flatten()
-        .is_some_and(|(id, seen)| {
-            Some(id) == state.session_route.associated_object
-                && seen.elapsed() < SESSION_OBSERVATION_GAP
-        })
+    state.session_route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP).is_some()
 }
 
 /// Starts or ends the menu's battle session as the local fighter enters or leaves a live match.
@@ -136,8 +130,6 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
     // evaluated_tick prevents them consuming extra pulses.
     let now = Instant::now();
     state.delivery.raw_tick = state.delivery.raw_tick.wrapping_add(1);
-    state.session_route.ledge_roster = game::with_current(|sample, now| sample.combat_roster(now))
-        .flatten().map(|ids| (ids, state.delivery.raw_tick));
     state.delivery.raw_seen = Some(now);
     state.delivery.raw_connected = true;
     let policy_buttons = config.control_layout.policy_buttons(physical.held);
@@ -175,18 +167,7 @@ pub(super) fn run_settings_menu(
                 && fighter.additional.readiness.stable())
             .map(|fighter| fighter.status)
     }).flatten();
-    let damage_recovery = current_status
-        .is_some_and(kirby_assist_core::policies::ledge_trap::sequence_interrupted);
-    let committed_inputs = state
-        .delivery
-        .action_owner
-        .current_owner()
-        .is_some_and(|owner| !matches!(owner, Owner::Spacing | Owner::Counter))
-        || state.survival.tech_output.press
-        || state.survival.tech_output.owns_guard
-        || state.delivery.mash_stick.is_some();
-    let bindings_blocked = current_status.is_none() || committed_inputs || damage_recovery;
-    let safety_jump = !committed_inputs && damage_recovery;
+    let (bindings_blocked, safety_jump) = state.binding_gates(current_status);
     let menu_input = settings_menu::MenuInput {
         gameplay,
         bindings_blocked,
@@ -223,8 +204,7 @@ fn apply_menu_modes(state: &mut State) {
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
     let modes = state.held_modes();
     let counter_watch = modes.counter_watch;
-    let counter_active = counter_watch && (state.combat.counter.policy().active()
-        || state.combat.counter.output().owned != 0);
+    let counter_active = counter_watch && state.combat.counter_reserved();
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(true);
     state.delivery.action_owner.set_counter_watch(counter_watch);

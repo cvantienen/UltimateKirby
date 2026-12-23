@@ -142,8 +142,7 @@ def test_old_deployed_capture_reports_required_matching_build():
         decode(bytes(header))
 
 
-def test_packed_recording_preserves_records_and_hashes_stored_bytes():
-    raw = recording(samples=1)
+def pack_recording(raw):
     header = bytearray(raw[:256])
     header[8] = 10
     body = raw[256:]
@@ -159,13 +158,131 @@ def test_packed_recording_preserves_records_and_hashes_stored_bytes():
             packed.append(size - 1)
             packed.extend(body[:size])
             body = body[size:]
-    result = decode(bytes(packed))
+    return bytes(packed)
+
+
+def test_packed_recording_preserves_records_and_hashes_stored_bytes():
+    raw = recording(samples=1)
+    packed = pack_recording(raw)
+    header = packed[:256]
+    result = decode(packed)
     assert result['records'] == decode(raw)['records']
     assert result['summary']['version'] == 10
     assert result['summary']['recording_sha256'] == hashlib.sha256(packed).hexdigest()
     for bad in (packed[:-1], header + b'\x80\0\0', header + b'\x80\x01\0', header + b'\x7f'):
         with pytest.raises(ValueError, match='packed battle'):
             decode(bytes(bad))
+
+
+def match_chunk(update, continued=False, generation=7):
+    raw = bytearray(recording(samples=1))
+    struct.pack_into('<Q', raw, 32, generation)
+    struct.pack_into('<QQ', raw, 80, update, update)
+    struct.pack_into('<QQ', raw, 260, generation, update)
+    if continued:
+        raw[13] &= ~16
+        raw[120] = 0
+        raw[14] = 6
+    return bytes(raw)
+
+
+def match_bytes(*chunks):
+    return b'KBRYSET\0' + b''.join(struct.pack('<II', i, len(raw)) + raw for i, raw in enumerate(chunks))
+
+
+def test_streamed_match_coverage_and_block_import(tmp_path, monkeypatch):
+    from battle_coverage import read_parts
+    first, second = bytearray(match_chunk(10, True)), bytearray(match_chunk(12))
+    # Exercise the whole-file vs. per-chunk limit without a large fixture.
+    monkeypatch.setattr('workbench_battle.MAX_BYTES', len(first))
+    for chunk in (first, second):
+        struct.pack_into('<Q', chunk, 16, len(first))
+    chunks = [bytes(first), pack_recording(bytes(second))]
+    raw = match_bytes(*chunks)
+    path = tmp_path / 'match.bin'
+    path.write_bytes(raw)
+    parts = list(read_parts([path]))
+    assert [part['summary']['version'] for _, part in parts] == [9, 10]
+    assert [part['records'][0]['update'] for _, part in parts] == ['10', '12']
+    logs = BattleLogs(app(tmp_path))
+    result = {}
+    for offset in range(0, len(raw), 311):
+        result = logs.perform(dict(operation='import-block', name=path.name, offset=offset,
+                                   upload=result.get('upload'), final=offset + 311 >= len(raw),
+                                   content=base64.b64encode(raw[offset:offset + 311]).decode()))
+    assert logs.read_raw(result['id']) == chunks[0]
+    assert result['parts'] == 2
+    container = logs.directory / (hashlib.sha256(raw).hexdigest() + '.bin')
+    expected = {container, container.with_suffix('.catalog.json')}
+    assert set(logs.directory.iterdir()) == expected
+    assert container.read_bytes() == raw
+    reopened = BattleLogs(app(tmp_path))
+    assert reopened.get(result['id'])['records'][0]['update'] == '10'
+    assert {row['sources'][0]['part']: reopened.read_raw(row['id'])
+            for row in reopened.library()['logs']} == {1: chunks[0], 2: chunks[1]}
+    for row in reopened.library()['logs']:
+        assert reopened.get(row['id'])['summary']['sources'] == row['sources']
+    assert set(reopened.directory.iterdir()) == expected
+
+
+def test_match_index_and_chunk_integrity_after_restart(tmp_path):
+    import json
+    logs = BattleLogs(app(tmp_path))
+    raw = match_bytes(match_chunk(1, True), match_chunk(2))
+    result = logs.archive(raw)
+    identity = result['id']
+    path = logs.path(identity)
+    catalog = path.with_suffix('.catalog.json')
+    entry = json.loads(catalog.read_bytes())
+    path.write_bytes(raw[:40] + bytes([raw[40] ^ 1]) + raw[41:])
+    reopened = BattleLogs(app(tmp_path))
+    with pytest.raises(ValueError, match='archive ID'):
+        reopened.read_raw(identity)
+    with pytest.raises(ValueError, match='archive ID'):
+        reopened.get(identity)
+    path.write_bytes(raw)
+    entry['chunks'][0]['offset'] += 1
+    catalog.write_text(json.dumps(entry))
+    reopened = BattleLogs(app(tmp_path))
+    assert reopened.library()['total'] == 0
+    with pytest.raises(ValueError, match='index'):
+        reopened.read_raw(identity)
+
+
+def test_streamed_match_rejects_bad_boundaries_before_archive(tmp_path):
+    from battle_coverage import read_parts
+    first, last = match_chunk(1, True), match_chunk(2)
+    valid = match_bytes(first, last)
+    logs = BattleLogs(app(tmp_path))
+    path = tmp_path / 'match.bin'
+    for raw in (match_bytes(), match_bytes(first), match_bytes(last, last), valid[:-1], valid + b'x',
+                valid[:8] + struct.pack('<II', 1, len(first)) + valid[16:],
+                valid[:8] + struct.pack('<II', 0, MAX_BYTES + 1),
+                match_bytes(first, match_chunk(1)), match_bytes(first, match_chunk(2, generation=8))):
+        path.write_bytes(raw)
+        with pytest.raises(ValueError):
+            list(read_parts([path]))
+        with pytest.raises(ValueError):
+            logs.perform(dict(operation='import', content=base64.b64encode(raw).decode()))
+    assert logs.library()['total'] == 0
+
+
+def test_streamed_ftp_download(tmp_path):
+    raw = match_bytes(match_chunk(1, True), match_chunk(2))
+
+    class FTP:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cwd(self, path): pass
+        def retrbinary(self, command, receive):
+            for offset in range(0, len(raw), 5):
+                receive(raw[offset:offset + 5])
+
+    logs = BattleLogs(app(tmp_path, False))
+    with patch('sequence_transfer.connect', return_value=FTP()):
+        result = logs.perform(dict(operation='download', target='switch1', name='match.bin'))
+    assert result['parts'] == logs.library()['total'] == 2
+    assert logs.get(result['id'])['summary']['sources'][0]['part'] == 1
 
 
 def test_gap_prevents_false_damage_and_stock_attribution():

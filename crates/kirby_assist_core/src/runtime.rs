@@ -95,6 +95,9 @@ pub mod session {
     //! and mapper counters are reused by the next match. No native pointers here.
     use std::time::{Duration, Instant};
 
+    /// Maximum gap between human fighter observations in the same battle session.
+    pub const SESSION_OBSERVATION_GAP: Duration = Duration::from_millis(250);
+
     /// Render-side fence: cached matchmaking/GO state cannot keep UI alive after
     /// local fighter callbacks stop. A mapper call alone never renews this lease.
     #[derive(Default)]
@@ -116,7 +119,7 @@ pub mod session {
         /// Checks whether the last fighter observation is within the freshness window.
         pub fn fresh(&self, now: Instant) -> bool {
             self.last_fighter.is_some_and(|seen| {
-                now.checked_duration_since(seen).is_some_and(|age| age < Duration::from_millis(250))
+                now.checked_duration_since(seen).is_some_and(|age| age < SESSION_OBSERVATION_GAP)
             })
         }
     }

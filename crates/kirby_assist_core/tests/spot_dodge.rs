@@ -1,15 +1,7 @@
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::manual_controls::ManualOverlay;
-use kirby_assist_core::manual_controls::TurboOutput;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::policies::spot_dodge::contact;
-use kirby_assist_core::policies::spot_dodge::Context;
-use kirby_assist_core::policies::spot_dodge::SpotDodge;
-use kirby_assist_core::policies::spot_dodge::Target;
-use kirby_assist_core::policies::spot_dodge::ESCAPE;
+use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
+use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_ZR};
+use kirby_assist_core::policies::spot_dodge::{Context, ESCAPE, SpotDodge, Target, contact};
 fn context(frame: f32) -> Context {
     Context {
         object: 1,
@@ -71,15 +63,10 @@ fn grab_defense_considers_the_last_native_fighter_slot() {
 }
 #[test]
 fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
-    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
-    use kirby_assist_core::shared::controller::action_owner::Owner;
-    use kirby_assist_core::policies::auto_spacing::Config;
-    use kirby_assist_core::policies::auto_spacing::Spacing;
-    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-    use kirby_assist_core::shared::observations::gameplay::Opponent;
-    use kirby_assist_core::fighters::native_states::situation;
-    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+    use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
+    use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
+    use kirby_assist_core::fighters::native_states::{situation, status};
     let mut ownership = ActionOwnership::new();
     ownership.set_l_mode_hold(Some(Owner::Spacing));
     ownership.set_automatic_suspended(true);
@@ -136,9 +123,7 @@ fn enlarged_grab_reach_is_used_in_world_units() {
 
 #[test]
 fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() {
-    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
-    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
     let mut ownership = ActionOwnership::new();
     let intent = |owner| Intent { owner, present: true, committed: true };
     ownership.set_counter_hold(true);
@@ -981,8 +966,7 @@ fn final_active_grab_frame_remains_live_at_fractional_motion_times() {
 #[test]
 fn one_delivered_dodge_releases_down_guard_and_waits_for_native_success_without_an_unconfigured_punish(
 ) {
-    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
     use kirby_assist_core::config::settings::AssistSettings;
     let mut tool = SpotDodge::default();
     let t = Target {
@@ -1171,8 +1155,7 @@ fn delivered_dodge_wait_has_a_mapper_budget_even_with_frozen_poses_and_never_rep
 
 #[test]
 fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_punish() {
-    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let mut tool = SpotDodge::default();

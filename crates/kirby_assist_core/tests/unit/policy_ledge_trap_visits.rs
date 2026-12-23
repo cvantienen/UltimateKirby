@@ -1,9 +1,6 @@
 use super::*;
-use crate::policies::ledge_trap::tests::context;
-use crate::policies::ledge_trap::tests::enemy;
-use crate::policies::ledge_trap::CLIFF_ATTACK;
-use crate::policies::ledge_trap::CLIFF_CLIMB;
-use crate::policies::ledge_trap::CLIFF_WAIT;
+use crate::policies::ledge_trap::tests::{context, enemy};
+use crate::policies::ledge_trap::{CLIFF_ATTACK, CLIFF_CLIMB, CLIFF_WAIT};
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::shared::native_input::MAPPER_A;
 use crate::sequence_config::Catalog;

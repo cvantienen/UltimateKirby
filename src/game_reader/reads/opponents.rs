@@ -196,15 +196,6 @@ unsafe fn opponent_predictions(
     }
 }
 
-#[cfg(test)]
-pub(in super::super) unsafe fn spacing_opponent(
-    reads: &FrameReads,
-    own: *mut game::Object,
-    own_id: u32,
-) -> Option<Opponent> {
-    spacing_opponent_ranked(reads, own, own_id, 4., 20., 12., None).map(|(enemy, _)| enemy)
-}
-
 pub(in super::super) unsafe fn spacing_opponent_ranked(
     reads: &FrameReads,
     own: *mut game::Object,

@@ -15,26 +15,25 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy)]
 enum SectionHeader<'a> {
     UniversalSettings,
-    Template { id: &'a str, countable: bool },
+    Template(&'a str),
     Settings,
     Entry,
 }
 
-/// Classifies the section header.
-fn classify_section_header(line: &str) -> Option<SectionHeader<'_>> {
-    if !line.starts_with('[') || !line.ends_with(']') {
-        return None;
+fn text_header(line: &str) -> Option<&str> {
+    line.strip_prefix('[')?.strip_suffix(']')
+}
+
+fn classify(header: &str) -> SectionHeader<'_> {
+    if header == "universal.settings" {
+        SectionHeader::UniversalSettings
+    } else if let Some(id) = header.strip_prefix("template.") {
+        SectionHeader::Template(id)
+    } else if header.split_once('.').is_some_and(|(_, slot)| slot.trim().eq_ignore_ascii_case("settings")) {
+        SectionHeader::Settings
+    } else {
+        SectionHeader::Entry
     }
-    if line == "[universal.settings]" {
-        return Some(SectionHeader::UniversalSettings);
-    }
-    if let Some(id) = line.strip_prefix("[template.").and_then(|value| value.strip_suffix(']')) {
-        return Some(SectionHeader::Template { id, countable: !settings_header(line) });
-    }
-    if settings_header(line) {
-        return Some(SectionHeader::Settings);
-    }
-    Some(SectionHeader::Entry)
 }
 
 /// A line without its `#` comment. Every reader and writer of the file uses
@@ -44,14 +43,14 @@ pub(super) fn strip_comment(line: &str) -> &str {
 }
 
 /// Section headers that will hold a 32-action recipe.
-fn count_sections(source: &str) -> Result<usize, String> {
+fn count_sections<'a>(headers: impl Iterator<Item = &'a str>) -> Result<usize, String> {
     let mut templates = 0;
     let mut count = 0;
-    for header in source.lines().filter_map(|line| classify_section_header(strip_comment(line))) {
-        match header {
-            SectionHeader::Template { countable, .. } => {
+    for header in headers {
+        match classify(header) {
+            SectionHeader::Template(_) => {
                 templates += 1;
-                count += usize::from(countable);
+                count += 1;
             }
             SectionHeader::Entry => count += 1,
             _ => {}
@@ -72,10 +71,7 @@ enum Body {
     /// Recipe keys for `Parser::current`; before any header there is none.
     Recipe,
     Universal,
-    Tuning(
-        /// Carries the numeric tuning value in `Body`.
-        i32,
-    ),
+    Tuning(i32),
 }
 
 named_enum! {
@@ -155,24 +151,18 @@ impl Parser {
         })
     }
 
-    /// Begins the entry.
-    fn begin_entry(&mut self, entry: Entry, line_number: usize) {
-        self.seen = 0;
-        self.current = Some((entry, line_number));
-    }
-
     fn finish_section(&mut self) -> Result<(), String> {
-        finish_entry(&mut self.current, &mut self.entries)
+        if let Some((entry, line)) = self.current.take() {
+            check_entry(&entry, line)?;
+            self.entries.push(entry);
+        }
+        Ok(())
     }
 
-    fn open_section(
-        &mut self,
-        header: SectionHeader<'_>,
-        line: &str,
-        line_number: usize,
-    ) -> Result<(), String> {
+    fn open_section(&mut self, header: &str, line_number: usize) -> Result<(), String> {
         self.finish_section()?;
-        self.body = match header {
+        self.seen = 0;
+        self.body = match classify(header) {
             SectionHeader::UniversalSettings => {
                 if self.universal.is_some() {
                     return Err(format!("line {line_number}: duplicate universal settings"));
@@ -180,12 +170,12 @@ impl Parser {
                 self.universal = Some(String::new());
                 Body::Universal
             }
-            SectionHeader::Template { id, .. } => {
+            SectionHeader::Template(id) => {
                 self.open_template(id, line_number)?;
                 Body::Recipe
             }
             SectionHeader::Settings | SectionHeader::Entry => {
-                self.open_fighter_section(line, line_number)?
+                self.open_fighter_section(header, line_number)?
             }
         };
         Ok(())
@@ -196,13 +186,12 @@ impl Parser {
             return Err(format!("line {line_number}: invalid or duplicate template id {id}"));
         }
         let entry = new_entry(-1, "template".into(), PresetSlot::X, id.into());
-        self.begin_entry(entry, line_number);
+        self.current = Some((entry, line_number));
         Ok(())
     }
 
     /// `[fighter.situation.choice_id]` or `[fighter.settings]`.
-    fn open_fighter_section(&mut self, line: &str, line_number: usize) -> Result<Body, String> {
-        let header = &line[1..line.len() - 1];
+    fn open_fighter_section(&mut self, header: &str, line_number: usize) -> Result<Body, String> {
         let mut parts = header.split('.');
         let fighter = words_id(parts.next().unwrap_or(""));
         let slot = words_id(parts.next().unwrap_or(""));
@@ -223,7 +212,7 @@ impl Parser {
             }
             return Ok(Body::Tuning(fighter_kind));
         }
-        let slot = parse_slot(&slot)
+        let slot = PresetSlot::from_token(&slot)
             .ok_or_else(|| format!("line {line_number}: unknown situation {slot}"))?;
         if !valid_id(&choice) {
             return Err(format!("line {line_number}: invalid choice id {choice}"));
@@ -233,7 +222,7 @@ impl Parser {
         }) {
             return Err(format!("line {line_number}: duplicate section {header}"));
         }
-        self.begin_entry(new_entry(fighter_kind, fighter, slot, choice), line_number);
+        self.current = Some((new_entry(fighter_kind, fighter, slot, choice), line_number));
         Ok(Body::Recipe)
     }
 
@@ -342,12 +331,12 @@ fn apply_recipe_key(
         RecipeKey::Name => entry.name = Some(parse_name(value, line_number)?),
         RecipeKey::Builtin => {
             sequence.builtin =
-                Some(Builtin::parse(value).ok_or_else(|| {
+                Some(Builtin::from_token(value).ok_or_else(|| {
                     format!("line {line_number}: unknown built-in button action")
                 })?);
         }
         RecipeKey::Mode => {
-            let mode = Mode::parse(&words_id(value))
+            let mode = Mode::from_token(&words_id(value))
                 .ok_or_else(|| format!("line {line_number}: unknown/unimplemented mode {value}"))?;
             sequence.mode = Some(ModeBinding { mode, activation: Activation::Hold });
         }
@@ -355,11 +344,8 @@ fn apply_recipe_key(
             let Some(binding) = sequence.mode.as_mut() else {
                 return Err(format!("line {line_number}: activation must follow mode"));
             };
-            binding.activation = match value {
-                "hold" => Activation::Hold,
-                "toggle" => Activation::Toggle,
-                _ => return Err(format!("line {line_number}: activation must be hold or toggle")),
-            };
+            binding.activation = Activation::from_token(value)
+                .ok_or_else(|| format!("line {line_number}: activation must be hold or toggle"))?;
         }
         RecipeKey::GroundOnly => sequence.ground_only = parse_flag(key, value, line_number)?,
         RecipeKey::WhileHeld => sequence.while_held = parse_flag(key, value, line_number)?,
@@ -439,14 +425,15 @@ impl Catalog {
         if source.len() as u64 > MAX_FILE_BYTES {
             return Err("sequence file exceeds 512 KiB".into());
         }
-        let mut parser = Parser::new(count_sections(source)?)?;
+        let headers = source.lines().filter_map(|line| text_header(strip_comment(line)));
+        let mut parser = Parser::new(count_sections(headers)?)?;
         for (index, raw) in source.lines().enumerate() {
             let line = strip_comment(raw);
             if line.is_empty() {
                 continue;
             }
-            match classify_section_header(line) {
-                Some(header) => parser.open_section(header, line, index + 1)?,
+            match text_header(line) {
+                Some(header) => parser.open_section(header, index + 1)?,
                 None => parser.property(line, index + 1)?,
             }
         }
@@ -459,11 +446,7 @@ impl Catalog {
         let mut retained = Vec::new();
         let mut warnings = Vec::new();
         for (header, table) in sections {
-            let line = format!("[{header}]");
-            if matches!(
-                classify_section_header(&line),
-                Some(SectionHeader::Entry | SectionHeader::Template { .. })
-            ) {
+            if matches!(classify(&header), SectionHeader::Entry | SectionHeader::Template(_)) {
                 let invalid_action = table.iter().find_map(|(key, value)| {
                     let key = key.to_ascii_lowercase();
                     let invalid = match key.as_str() {
@@ -471,7 +454,7 @@ impl Catalog {
                             value.as_str().is_none_or(|text| parse_actions(text, 0).is_err())
                         }
                         "builtin" => {
-                            value.as_str().is_none_or(|text| Builtin::parse(text).is_none())
+                            value.as_str().is_none_or(|text| Builtin::from_token(text).is_none())
                         }
                         _ => false,
                     };
@@ -493,7 +476,7 @@ impl Catalog {
                 };
                 let category = header.split_once('.').and_then(|(_, path)| path.split_once('.'));
                 if let Some((category, _)) = category {
-                    let slot = parse_slot(&words_id(category))
+                    let slot = PresetSlot::from_token(&words_id(category))
                         .ok_or_else(|| format!("[{header}]: unknown situation {category}"))?;
                     if let Err(error) = check_reaction_slot(slot, active) {
                         warnings.push(format!("[{header}]: {error}; entire recipe disabled"));
@@ -507,15 +490,10 @@ impl Catalog {
     }
 
     pub(crate) fn parse_sections(sections: Vec<(String, toml::Table)>) -> Result<Self, String> {
-        let headers = sections.iter().map(|(header, _)| format!("[{header}]\n")).collect::<String>();
-        let mut parser = Parser::new(count_sections(&headers)?)?;
+        let headers = sections.iter().map(|(header, _)| header.as_str());
+        let mut parser = Parser::new(count_sections(headers)?)?;
         for (index, (header, table)) in sections.into_iter().enumerate() {
-            let line = format!("[{header}]");
-            parser.open_section(
-                classify_section_header(&line).ok_or("Invalid section")?,
-                &line,
-                index + 1,
-            )?;
+            parser.open_section(&header, index + 1)?;
             let mut activation = None;
             for (key, value) in table {
                 let key = key.to_ascii_lowercase();
@@ -586,12 +564,12 @@ impl Catalog {
                 return Err(format!(
                     "{}.{} exceeds {} menu options",
                     entry.fighter,
-                    slot_name(entry.slot),
+                    entry.slot.token(),
                     entry.slot.max_choices()
                 ));
             }
             if *default_count > 1 {
-                return Err(format!("{}.{} has multiple defaults", entry.fighter, slot_name(entry.slot)));
+                return Err(format!("{}.{} has multiple defaults", entry.fighter, entry.slot.token()));
             }
         }
         Ok(())
@@ -628,17 +606,6 @@ impl Catalog {
 #[inline(never)]
 fn validate_universal_settings(settings: &str) -> Result<(), String> {
     crate::live_input::LiveConfig::parse(settings).map(|_| ()).map_err(|e| format!("universal.settings: {e}"))
-}
-
-// Policy sections contain no 32-action Entry; do not reserve recipe storage for them.
-fn settings_header(line: &str) -> bool {
-    let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
-        return false;
-    };
-    let mut parts = header.split('.');
-    parts.next().is_some()
-        && parts.next().is_some_and(|s| s.trim().eq_ignore_ascii_case("settings"))
-        && parts.next().is_none()
 }
 
 fn check_reaction_slot(slot: PresetSlot, active: bool) -> Result<(), &'static str> {
@@ -695,18 +662,6 @@ fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Finishes the entry.
-fn finish_entry(current: &mut Option<(Entry, usize)>, entries: &mut Vec<Entry>) -> Result<(), String> {
-    if let Some((entry, line)) = current.take() {
-        check_entry(&entry, line)?;
-        if entries.len() >= MAX_ENTRIES {
-            return Err(format!("at most {MAX_ENTRIES} sequence sections are allowed"));
-        }
-        entries.push(entry);
-    }
-    Ok(())
-}
-
 pub(super) fn words_id(value: &str) -> String {
     let mut result = String::new();
     for word in value.split_whitespace() {
@@ -718,14 +673,6 @@ pub(super) fn words_id(value: &str) -> String {
         }
     }
     result
-}
-
-pub(super) fn parse_slot(value: &str) -> Option<PresetSlot> {
-    PresetSlot::from_token(&value.to_ascii_lowercase())
-}
-
-pub(super) fn slot_name(slot: PresetSlot) -> &'static str {
-    slot.token()
 }
 
 pub(super) fn valid_id(value: &str) -> bool {

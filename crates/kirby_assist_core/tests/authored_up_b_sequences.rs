@@ -6,19 +6,12 @@ use mapper_model::{mapped_sequence_cstick};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
-use kirby_assist_core::policies::out_of_shield::Context as ShieldContext;
-use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context as ShieldContext, OutOfShield};
+use kirby_assist_core::policies::reaction_rules::{Engine, Resolved};
+use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 fn recipe(event: &str) -> Sequence {
     Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_special:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
@@ -431,8 +424,7 @@ fn check_shield_drift(backup: &Sequence, drift_start: u32) -> OutOfShield {
 
 #[test]
 fn authored_drift_owns_physical_buttons_and_sticks() {
-    use kirby_assist_core::manual_controls::ManualOverlay;
-    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
     use kirby_assist_core::shared::native_input::ButtonTrace;
     let mut overlay = ManualOverlay::default();
     let mut r = Response::default();
@@ -783,9 +775,7 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
 #[test]
 fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_inputs() {
     use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope;
-    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
-    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
     for status in [
         kirby_assist_core::fighters::native_states::GUARD_ON,
         kirby_assist_core::fighters::native_states::GUARD,

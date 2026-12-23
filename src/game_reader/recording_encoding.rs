@@ -3,6 +3,10 @@ use super::*;
 
 pub(super) fn validate_details(batch: Details<'_>) -> Result<(), RecordingError> {
     let Details { queries, controllers, coverage, geometry, .. } = batch;
+    if queries.len() > wire::COMPACT_QUERY.limit || geometry.len() > wire::GEOMETRY.limit
+        || controllers.len() > CONTROLLER_LIMIT {
+        return Err(RecordingError::InvalidLimit);
+    }
     for q in queries {
         let valid_args = match q.query {
             id if id == Query::CollisionLayout as u16 => valid_layout(q),

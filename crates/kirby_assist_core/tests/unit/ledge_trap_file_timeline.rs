@@ -1,9 +1,7 @@
 //! Regression tests for ordered file-authored ledge timelines.
 use super::*;
-use crate::policies::ledge_trap::tests::context;
-use crate::policies::ledge_trap::tests::enemy;
-use crate::policies::ledge_trap::LedgeTrap;
-use crate::policies::ledge_trap::CLIFF_CLIMB;
+use crate::policies::ledge_trap::tests::{context, enemy};
+use crate::policies::ledge_trap::{CLIFF_CLIMB, LedgeTrap};
 use crate::shared::native_input::*;
 use crate::sequence_config::Catalog;
 fn sequence(actions: &str) -> Sequence {
@@ -984,8 +982,7 @@ fn playback_guard_wait_requires_confirmed_zero_stun() {
 
 #[test]
 fn shield_until_block_releases_on_airborne_start_or_takeoff() {
-    use crate::fighters::native_states::situation;
-    use crate::fighters::native_states::status;
+    use crate::fighters::native_states::{situation, status};
     let airborne = GameplayContext { situation: situation::AIR, status: status::FALL, ..ctx(1.) };
     for start_on_ground in [false, true] {
         let mut tape = timeline("shield_until_block:30,wait:1");
@@ -1754,8 +1751,7 @@ fn timeline_groundless_raw_dash_does_not_wait_for_native_dash_or_retry() {
 }
 #[test]
 fn held_a_survives_internal_observation_gaps_without_retriggering() {
-    use crate::shared::native_input::ButtonTrace;
-    use crate::shared::native_input::MapperButtonOverlay;
+    use crate::shared::native_input::{ButtonTrace, MapperButtonOverlay};
     let mut t = timeline("press:a:60");
     let mut overlay = MapperButtonOverlay::default();
     let first = sample(&mut t, ctx(0.0));
