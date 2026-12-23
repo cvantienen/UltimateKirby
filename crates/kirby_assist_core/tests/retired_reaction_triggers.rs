@@ -13,7 +13,7 @@ fn removed_pressure_triggers_are_rejected_without_reinterpreting_them() {
         "shield_pressure_vulnerable",
     ] {
         let source = format!(
-            "[bowser.attack.old_pressure]\nreaction={token}:grounded:0:10:12:front:1\nactions=press:r:1\n"
+            "[bowser.auto_react.old_pressure]\nstart_delay=0\nreaction={token}:grounded:0:10:12:front:1\nactions=press:r:1\n"
         );
         assert!(Catalog::parse(&source).is_err(), "accepted {token}");
     }

@@ -1,4 +1,5 @@
 //! Native acceptance, single-dodge delivery and manual throw handoff regressions.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::manual_controls::ManualOverlay;
 use kirby_assist_core::manual_controls::TurboOutput;
 use kirby_assist_core::policies::defense_response::Response;
@@ -393,7 +394,7 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
         true,
         &[Intent::input_sequence(Owner::OutOfShield, out.owned)],
     );
-    assert!(!owner.allows(Owner::RollRead));
+    assert!(!owner.allows(Owner::AutoReact));
     assert!(grab.reserves_input(ControllerOutput::default()));
     // The target crosses behind after R is in flight: no backup B+Up.
     // Dropping enemy shield alone is now still a legal shield-grab target.
@@ -473,7 +474,7 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
     };
     owner.set_grab_wait(grab.grab_delivery_pending());
     for next in [
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::GrabDodge,
         Owner::OptionRead,
         Owner::Fair,
@@ -523,7 +524,7 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: recipe(),
         })
@@ -621,7 +622,7 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
         assert_eq!(manual.stick, [0.8, 0.], "physical throw direction restored");
         let mut owner = ActionOwnership::new();
         let intents = [
-            Intent::input_sequence(Owner::RollRead, 1),
+            Intent::input_sequence(Owner::AutoReact, 1),
             Intent::input_sequence(Owner::Ledge, 1),
         ];
         assert_eq!(owner.select(!native_grab_active(status), &intents), None);

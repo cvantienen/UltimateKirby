@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn only_auto_react_accepts_active_reactions_and_requires_one() {
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    for slot in PresetSlot::ALL {
+        for (property, active) in [
+            ("", false),
+            ("reaction='off:25:12'", false),
+            ("reaction='auto_roll:25:12'", true),
+        ] {
+            let text = format!(
+                "[yoshi.{}.test]\nstart_delay=0\nactions='jab:4'\n{property}\n",
+                slot.token()
+            );
+            let valid = active == (slot == PresetSlot::AutoReact);
+            assert_eq!(Catalog::parse_toml(&text).is_ok(), valid, "{text}");
+            assert_eq!(Catalog::parse(&text.replace('\'', "")).is_ok(), valid, "{text}");
+        }
+    }
+}
+
+#[test]
+fn startup_quarantines_wrong_slot_rules_without_changing_valid_siblings() {
+    let valid = "[kirby.roll.keep]\nstart_delay=0\nactions='grab'\n\
+                 [kirby.auto_react.keep]\nstart_delay=0\nreaction='auto_roll:30:12'\nactions='jab:4'\n";
+    let source = format!(
+        "{valid}[kirby.roll.legacy]\nstart_delay=0\nreaction='auto_spot_dodge:25:12'\nactions='grab'\n\
+         [kirby.auto_react.disabled]\nstart_delay=0\nreaction='off:25:12'\nactions='grab'\n\
+         [kirby.auto_react.missing]\nstart_delay=0\nactions='grab'\n"
+    );
+    let (catalog, warnings) = Catalog::parse_toml_for_startup(&source).unwrap();
+    assert_eq!(catalog, Catalog::parse_toml(valid).unwrap());
+    assert_eq!(warnings.len(), 3);
+    for section in ["roll.legacy", "auto_react.disabled", "auto_react.missing"] {
+        assert!(warnings.iter().any(|warning| warning.contains(section)));
+    }
+}
+
+#[test]
 fn startup_recovery_quarantines_invalid_reactions_and_preserves_valid_manual_recipes() {
     let valid = "[yoshi.attack.manual]\nstart_delay=0\ndefault=true\nreaction='off:25:12'\nactions='input:r:0:0:4'\n[template.manual]\nstart_delay=0\nactions='wait:1'\n";
     for header in ["yoshi.attack.saved", "template.saved"] {
@@ -56,12 +93,12 @@ fn removed_tuning_keys_are_rejected_in_toml() {
 #[test]
 fn lucina_reaction_labels_match_preserved_authored_tilts() {
     let source = "
-[lucina.roll.auto_roll]
+[lucina.auto_react.auto_roll]
 name = 'Roll > Down tilt'
 start_delay = 0
 reaction = 'auto_roll:30:12'
 actions = 'opponent_input:a:0:-1:4'
-[lucina.roll.auto_air_dodge]
+[lucina.auto_react.auto_air_dodge]
 name = 'Air dodge > Up tilt'
 start_delay = 0
 reaction = 'auto_air_dodge:30:12'

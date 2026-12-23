@@ -344,7 +344,7 @@ impl ProposalMetadata {
         }
         let current = fresh
             && match owner {
-                Some(Owner::RollRead | Owner::OptionRead) => output.owned != 0,
+                Some(Owner::AutoReact | Owner::OptionRead) => output.owned != 0,
                 Some(Owner::OutOfShield) => self.right_stick_active,
                 Some(Owner::Ledge | Owner::Spacing | Owner::Defense) => true,
                 _ => false,

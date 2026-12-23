@@ -1,4 +1,5 @@
 use super::*;
+use crate::fighters::fighter_profiles::presets::PresetSlot;
 const KEY: (usize, usize) = (5, 0);
 fn editor() -> RecipeEditor {
     let source =
@@ -24,12 +25,13 @@ fn copying_inputs_keeps_destination_reaction_conditions() {
     let mut target = source;
     target.actions[0] = PRESETS[16].1;
     target.reaction = crate::policies::reaction_rules::Rule::default();
-    for (destination, from) in [(target, source), (source, target)] {
+    let auto = (PresetSlot::AutoReact as usize, 0);
+    for (dst, src, destination, from) in [(KEY, auto, target, source), (auto, KEY, source, target)] {
         let mut e = RecipeEditor::default();
-        e.ensure((0, 0), destination);
-        e.ensure((5, 0), from);
-        assert!(e.apply_template((0, 0), (5, 0), from));
-        let result = e.compiled((0, 0)).unwrap();
+        e.ensure(dst, destination);
+        e.ensure(src, from);
+        assert!(e.apply_template(dst, src, from));
+        let result = e.compiled(dst).unwrap();
         assert_eq!(result.reaction, destination.reaction);
         assert_eq!(result.actions(), from.actions());
     }
@@ -175,21 +177,23 @@ fn sequence(source: &str) -> Sequence {
 }
 #[test]
 fn generic_copy_keeps_destination_reaction_and_activation_and_frees_dialog_names() {
-    let key = (5, 0);
-    let original=sequence("[kirby.x.custom]\nwhile_held=true\nstart_delay=0\nreaction=auto_shield_grab:20:5\nactions=grab:4\n");
+    let auto = sequence("[kirby.auto_react.custom]\nstart_delay=0\nreaction=auto_shield_grab:20:5\nactions=grab:4\n");
+    let button = sequence("[kirby.x.custom]\nwhile_held=true\nstart_delay=0\nactions=grab:4\n");
     let c = Catalog::parse("[template.fast_grab]\nname=Fast grab\nstart_delay=1\nactions=grab:2\n")
         .unwrap();
-    let mut e = RecipeEditor::default();
-    e.ensure(key, original);
-    e.set_copy_templates(&c.templates);
-    assert!(e.apply_generic_template(key, c.templates[0].sequence));
-    let after = e.compiled(key).unwrap();
-    assert_eq!(after.reaction, original.reaction);
-    assert!(after.while_held);
-    assert_eq!(after.start_delay, 1);
-    assert_eq!(after.actions(), c.templates[0].sequence.actions());
-    assert_eq!(e.copy_templates.capacity(), 0);
-    assert_eq!(e.copy_sources.capacity(), 0);
+    for (key, original) in [((PresetSlot::AutoReact as usize, 0), auto), (KEY, button)] {
+        let mut e = RecipeEditor::default();
+        e.ensure(key, original);
+        e.set_copy_templates(&c.templates);
+        assert!(e.apply_generic_template(key, c.templates[0].sequence));
+        let after = e.compiled(key).unwrap();
+        assert_eq!(after.reaction, original.reaction);
+        assert_eq!(after.while_held, original.while_held);
+        assert_eq!(after.start_delay, 1);
+        assert_eq!(after.actions(), c.templates[0].sequence.actions());
+        assert_eq!(e.copy_templates.capacity(), 0);
+        assert_eq!(e.copy_sources.capacity(), 0);
+    }
 }
 #[test]
 fn generic_template_insertion_ignores_padding_near_capacity() {
@@ -270,9 +274,9 @@ fn generic_template_insertion_counts_start_delay_before_committing() {
 
 #[test]
 fn a_ledge_template_cannot_replace_an_automatic_punish() {
-    let key = (2, 0);
+    let key = (PresetSlot::AutoReact as usize, 0);
     let original =
-        sequence("[bowser.roll.custom]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4\n");
+        sequence("[bowser.auto_react.custom]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4\n");
     let c =
         Catalog::parse("[template.spacing]\nstart_delay=0\nactions=run_to_ledge:10:1:1:2:120\n")
             .unwrap();

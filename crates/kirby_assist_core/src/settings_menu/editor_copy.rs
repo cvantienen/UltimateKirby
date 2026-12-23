@@ -157,7 +157,7 @@ impl RecipeEditor {
             self.last_edit = Some(format!("Cannot copy into this recipe: {error}"));
             return false;
         }
-        next.button_recipe = destination.0 >= 5;
+        next.button_recipe = target.button_recipe;
         next.sequence.while_held = next.button_recipe && activation;
         if next.sequence == target.sequence && next.before == target.before {
             self.last_edit = Some("Destination already has these actions and timings".into());

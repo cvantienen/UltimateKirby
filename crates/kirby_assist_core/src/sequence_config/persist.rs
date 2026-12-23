@@ -248,20 +248,13 @@ pub(super) fn default_choices<'a>(
     slot: PresetSlot,
     choice: &str,
 ) -> Result<Vec<&'a Entry>, String> {
-    let mut row = Vec::new();
-    let mut found = false;
-    for entry in catalog.entries().iter().filter(|e| e.fighter_kind == kind && e.slot == slot) {
-        if entry.choice == choice {
-            if entry.sequence.reaction.active() {
-                return Err("Auto reactions use their mode ON/OFF setting, not a ledge/button startup default".into());
-            }
-            found = true;
-        }
-        if !entry.sequence.reaction.active() {
-            row.push(entry);
-        }
+    if slot == PresetSlot::AutoReact {
+        return Err("Auto reactions use their mode ON/OFF setting, not a ledge/button startup default".into());
     }
-    if !found {
+    let row: Vec<_> = catalog.entries().iter()
+        .filter(|entry| entry.fighter_kind == kind && entry.slot == slot)
+        .collect();
+    if !row.iter().any(|entry| entry.choice == choice) {
         return Err("Save a recipe before selecting its startup default".into());
     }
     Ok(row)

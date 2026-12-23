@@ -31,7 +31,7 @@ pub(super) unsafe fn refresh_observation_roster(
     publication: &ObservationPublication,
 ) {
     let defense = policy.grab_dodge_enabled || policy.oos_enabled;
-    let roll_read = flags.scope.acquire && (policy.rules_on || policy.oos_enabled) || flags.scope.follow;
+    let auto_react = flags.scope.acquire && (policy.rules_on || policy.oos_enabled) || flags.scope.follow;
     let requested = discover_roster
         || needs.observe_spacing
         || policy.counter_enabled
@@ -42,7 +42,7 @@ pub(super) unsafe fn refresh_observation_roster(
         || needs.observe_spacing
         || flags.trip_watch
         || own.damage_stop
-        || roll_read
+        || auto_react
         || policy.posture_modes.1
         || policy.posture_modes.0
         || defense && flags.scope.acquire

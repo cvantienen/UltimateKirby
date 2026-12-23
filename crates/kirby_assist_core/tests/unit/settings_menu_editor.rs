@@ -32,7 +32,7 @@ fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
     assert_eq!(menu.menu_actions(), vec!["Back", "Confirm focused item"]);
     menu.editor.as_mut().unwrap().close_commands();
     menu.show_quick();
-    menu.row = crate::settings_menu::MenuRow::RollRules;
+    menu.row = crate::settings_menu::MenuRow::AutoReact;
     let actions = menu.menu_actions();
     for action in ["New sequence", "Duplicate sequence", "Set as default"] {
         assert!(!actions.contains(&action), "{action}");

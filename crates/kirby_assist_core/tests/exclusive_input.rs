@@ -27,7 +27,7 @@ const SEQUENCES: [Owner; 10] = [
     Owner::Fair,
     Owner::Trump,
     Owner::Ledge,
-    Owner::RollRead,
+    Owner::AutoReact,
     Owner::OutOfShield,
     Owner::Reflect,
 ];
@@ -539,7 +539,7 @@ fn a_held_manual_button_gets_one_real_release_before_a_retryable_press() {
         let human = ButtonTrace { held: button, previous: button, ..Default::default() };
         overlay.apply_for_owner(None, human, [0.; 2], 0, ControllerOutput::NONE);
         assert!(overlay.needs_release(Some(owner), button));
-        assert!(!overlay.needs_release(Some(Owner::RollRead), button));
+        assert!(!overlay.needs_release(Some(Owner::AutoReact), button));
         for (requested, pressed, released) in [(0, 0, button), (button, button, 0), (button, 0, 0)] {
             let output = winning_output(Some(owner), false, ControllerOutput {
                 requested, ..ControllerOutput::NONE

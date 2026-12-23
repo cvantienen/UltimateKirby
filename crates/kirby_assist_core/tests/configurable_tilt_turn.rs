@@ -630,7 +630,7 @@ fn lucina_and_kirby_down_tilt_aim_before_startup_in_both_directions() {
 fn turnaround_remains_passive_against_committed_actions_and_safety() {
     for owner in [
         Owner::Ledge,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::Trip,
         Owner::Fair,
         Owner::Safety,

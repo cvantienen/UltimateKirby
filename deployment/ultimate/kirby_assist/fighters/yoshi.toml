@@ -156,7 +156,7 @@ reaction = "off:25:20"
 actions = "short_hop_neutral_air:4, drift:opponent:1:20"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[yoshi.roll.auto_shield_grab]
+[yoshi.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:26:24"
 start_delay = 0
@@ -164,7 +164,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[yoshi.roll.auto_shield_backup]
+[yoshi.auto_react.auto_shield_backup]
 name = "Neutral air"
 reaction = "auto_shield_backup:19:24"
 start_delay = 0
@@ -172,7 +172,7 @@ timeout = 240
 ground_only = false
 actions = "short_hop_neutral_air:4"
 
-[yoshi.roll.auto_roll]
+[yoshi.auto_react.auto_roll]
 name = "Forward tilt"
 reaction = "auto_roll:14:12"
 start_delay = 0
@@ -180,7 +180,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0.6:0:1"
 
-[yoshi.roll.auto_spot_dodge]
+[yoshi.auto_react.auto_spot_dodge]
 name = "Neutral air"
 reaction = "auto_spot_dodge:14:12"
 start_delay = 0
@@ -188,7 +188,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
-[yoshi.roll.auto_air_dodge]
+[yoshi.auto_react.auto_air_dodge]
 name = "Up air"
 reaction = "auto_air_dodge:14:24"
 start_delay = 0
@@ -196,7 +196,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:1:1"
 
-[yoshi.roll.auto_grab_dodged]
+[yoshi.auto_react.auto_grab_dodged]
 name = "Forward tilt"
 reaction = "auto_grab_dodged:14:12"
 start_delay = 0

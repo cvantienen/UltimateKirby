@@ -433,7 +433,7 @@ fn unconfigured_x_passes_through_and_short_hop_recipes_remain_available() {
     m.input(0, &p);
     assert_ne!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
     assert_eq!(m.preview_slot, Some(PresetSlot::X));
-    assert_eq!(MenuSelection::QUICK_ROWS.len(), PresetSlot::COUNT);
+    assert_eq!(MenuSelection::QUICK_ROWS.len(), PresetSlot::MANUAL.len());
 }
 #[test]
 fn legacy_combo_binding_is_hidden_and_y_passes_through_without_a_recipe() {
@@ -707,7 +707,7 @@ fn training_category_rows_keep_all_existing_training_options() {
     for (category, expected) in [
         (0, MenuRow::Neutral),
         (1, MenuRow::XSequence),
-        (2, MenuRow::RollRules),
+        (2, MenuRow::AutoReact),
         (3, MenuRow::FighterSettings),
         (4, MenuRow::FighterSettings),
     ] {
@@ -754,7 +754,7 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::Jump);
     m.set_training_category(2);
-    assert_eq!(m.row, MenuRow::RollRules);
+    assert_eq!(m.row, MenuRow::AutoReact);
     m.row = MenuRow::OutOfShield;
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
@@ -780,7 +780,7 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     assert_eq!(m.row, MenuRow::AutoTech);
     m.set_training_category(2);
     assert!(m.row_visible(MenuRow::AutoTech));
-    m.row = MenuRow::RollRules;
+    m.row = MenuRow::AutoReact;
     m.input(0, &p);
     action(&mut m, &p, "Open rule list", true);
     assert!(m.assist_rule_page(), "reaction editing remains accessible");
@@ -938,7 +938,7 @@ fn reload_and_cold_start_only_assign_explicit_button_defaults() {
         let token = button_slot_token(slot);
         let source = format!("[kirby.{token}.old]\nstart_delay=0\ndefault=true\nactions=b:4\n");
         let p = presets(&source);
-        let reaction = format!("[kirby.{token}.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n");
+        let reaction = String::from("[kirby.auto_react.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n");
         let fallback = crate::config::button_bindings::Builtin::default_for(slot).choice_id();
         for (text, expected) in [
             (String::new(), fallback),

@@ -576,7 +576,7 @@ pub(super) fn build(
     } else {
         use MenuRow::*;
         match selection.row {
-            RollRules => "Reaction rules",
+            AutoReact | AutoReactRecipe => "Auto React",
             OutOfShield => "Shield punishes",
             GrabDodge | AutoShield => "Defense",
             HeldLedge | AutoSpacing => "Ledge and spacing",

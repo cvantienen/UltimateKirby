@@ -94,7 +94,7 @@ pub(super) struct CapturedFacts {
     pub(super) spacing_observation: Option<(auto_spacing::Config, GameplayContext, Option<Opponent>)>,
     pub(super) counter_aim_direction: Option<f32>,
 }
-/// Own context, nearby roll-read targets and the followed actor of the rule pass.
+/// Own context, nearby Auto React targets and the actor being followed.
 pub(super) type RuleObservation = (GameplayContext, [Option<ObservedOpponent>; 8], Option<Opponent>);
 /// The configured reflector mode, its context and the best incoming projectile threat.
 pub(super) type ReflectObservation =

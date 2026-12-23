@@ -1,5 +1,19 @@
 use super::*;
 #[test]
+fn auto_react_is_grouped_after_manual_roll_and_button_recipes() {
+    let source = "[kirby.auto_react.first]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=jab:4\n\
+                  [kirby.r3.last]\nstart_delay=0\nactions=grab\n\
+                  [kirby.roll.first]\nstart_delay=0\nactions=shield:4\n";
+    let result = organize(source).unwrap();
+    let manual = result.find("[kirby.roll.first]").unwrap();
+    let button = result.find("[kirby.r3.last]").unwrap();
+    let automatic = result.find("[kirby.auto_react.first]").unwrap();
+    assert!(manual < button && button < automatic);
+    assert_eq!(organize(&result).unwrap(), result);
+    crate::sequence_config::persist::validate_output(&result).unwrap();
+}
+
+#[test]
 fn stable_grouping_and_repeat_saves() {
     let source = "[universal.settings]\nenabled = true\n[kirby.roll.a]\nname = First\nactions = grab\n[yoshi.neutral.a]\nactions = grab\n[kirby.settings]\nwalk_strength = 0.4\n[kirby.roll.b]\nname = Second\nactions = grab\n";
     let result = organize(source).unwrap();

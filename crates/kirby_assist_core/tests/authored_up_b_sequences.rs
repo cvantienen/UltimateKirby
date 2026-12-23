@@ -1,4 +1,5 @@
 //! Authored Up-B sequences control follow-through without fighter-specific tracking.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
@@ -21,7 +22,7 @@ use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 fn recipe(event: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_special:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_special:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 mod support;
 use support::bowser_settings as settings;
@@ -123,7 +124,7 @@ fn fight_controls(h: &mut ManualTakeover, frame: u32) {
 fn rules(event: &str) -> Resolved {
     let mut r = Resolved::default();
     r.add(Candidate {
-        slot: 2,
+        slot: PresetSlot::AutoReact as usize,
         index: 0,
         sequence: recipe(event),
     })
@@ -402,7 +403,7 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
 
 #[test]
 fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
-    let catalog=Catalog::parse("[bowser.roll.backup]\nstart_delay=0\ntimeout=240\nreaction=auto_shield_backup:30:12\nactions=facing_input:b:0:1:4,drift:opponent:1:30,drift:opponent:1:39\n").unwrap();
+    let catalog=Catalog::parse("[bowser.auto_react.backup]\nstart_delay=0\ntimeout=240\nreaction=auto_shield_backup:30:12\nactions=facing_input:b:0:1:4,drift:opponent:1:30,drift:opponent:1:39\n").unwrap();
     let b = catalog.entries()[0].sequence;
     check_shield_drift(&b, 4);
 }
@@ -629,7 +630,7 @@ fn delivered_roll_and_grab_dodge_receipts_survive_hitstop_without_resending_b() 
 #[test]
 fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
     let b = Catalog::parse(
-        "[bowser.roll.backup]\nstart_delay=0\ntimeout=120\nreaction=auto_shield_backup:22:35\nactions=up_special:4\n",
+        "[bowser.auto_react.backup]\nstart_delay=0\ntimeout=120\nreaction=auto_shield_backup:22:35\nactions=up_special:4\n",
     )
     .unwrap()
     .entries()[0]
@@ -834,7 +835,7 @@ fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_i
         .with_up_b_receipt(suspended, linked, receipt, status, situation, false);
         assert!(!scope.acquire && !scope.follow);
     }
-    for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield] {
+    for owner in [Owner::AutoReact, Owner::OptionRead, Owner::OutOfShield] {
         let mut arbiter = ActionOwnership::new();
         let receipt = Intent::sequence_receipt(owner, 0, true);
         assert_eq!(arbiter.select(true, &[receipt]), Some(owner));

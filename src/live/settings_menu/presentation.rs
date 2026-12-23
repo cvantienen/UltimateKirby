@@ -608,7 +608,7 @@ fn row_group(row: kirby_assist_core::settings_menu::MenuRow) -> Option<&'static 
         XSequence => Some(c"Face buttons"),
         DpadUp => Some(c"Directional pad"),
         L3Sequence => Some(c"Stick clicks"),
-        RollRules => Some(c"Reactions and shield punishes"),
+        AutoReact => Some(c"Reactions and shield punishes"),
         GrabDodge => Some(c"Defense"),
         HeldLedge => Some(c"Ledge and spacing"),
         AutoTech => Some(c"Damage and escape"),

@@ -1,4 +1,5 @@
 //! Live-mode regressions: stalled delivery, event identity and physical handback.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
@@ -116,12 +117,12 @@ fn own(frame: f32, status: i32) -> GameplayContext {
     }
 }
 fn recipe(frames: u8) -> Sequence {
-    Catalog::parse(&format!("[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 fn rules(frames: u8) -> Resolved {
     let mut out = Resolved::default();
     out.add(Candidate {
-        slot: 2,
+        slot: PresetSlot::AutoReact as usize,
         index: 0,
         sequence: recipe(frames),
     })
@@ -357,7 +358,7 @@ fn used_roll_survives_a_roster_gap_but_a_known_native_end_rearms_the_next_roll()
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: rule,
         })
@@ -490,7 +491,7 @@ fn known_grab_end_rearms_defense_without_rearming_for_unknown_or_stopped_targets
 fn all_automatic_up_b_owners_use_the_same_manual_shield_and_jump_escape() {
     let layout = ControlLayout::Default;
     let shield = MAPPER_ZR;
-    for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield] {
+    for owner in [Owner::AutoReact, Owner::OptionRead, Owner::OutOfShield] {
         let pulse =
             automatic_escape_request(Some(owner), MAPPER_B, MAPPER_B, Some(MAPPER_B)).unwrap();
         assert!(
@@ -615,7 +616,7 @@ fn another_fighter_reusing_a_roster_slot_cannot_erase_a_consumed_event() {
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence,
         })

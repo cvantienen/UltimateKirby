@@ -371,7 +371,7 @@ pub(super) fn release_completed_owners(state: &mut State, snapshot: &BattleSnaps
         }
     }
     if !state.combat.reactions.policy().is_some_and(|engine| engine.committed()) {
-        state.delivery.action_owner.release(Owner::RollRead);
+        state.delivery.action_owner.release(Owner::AutoReact);
     }
     if state.survival.oos.policy().target().is_none() {
         state.delivery.action_owner.release(Owner::OutOfShield);
@@ -686,7 +686,7 @@ pub(super) fn sample_reactions(state: &mut State, snapshot: &BattleSnapshot) {
     if fallback && state.survival.oos.policy().automatic_grab_pending() {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
-    sample_roll_read(state, snapshot);
+    sample_auto_react(state, snapshot);
 }
 
 /// An incoming-grab defense is sampled once before new offensive
@@ -820,17 +820,17 @@ pub(super) fn sample_grab(state: &mut State, snapshot: &BattleSnapshot) {
     }
 }
 
-/// Advances the roll-read policy from target escape and follow-up snapshot.facts.
-pub(super) fn sample_roll_read(state: &mut State, snapshot: &BattleSnapshot) {
+/// Advances Auto React from observed target and follow-up state.
+pub(super) fn sample_auto_react(state: &mut State, snapshot: &BattleSnapshot) {
     if !snapshot.policy.rules_on {
         state.combat.reactions.reset();
     } else if let Some((context, targets, follow)) = snapshot.facts.rule_observation {
         let shield = &state.survival.oos;
-        let allowed = snapshot.allows_response(state, Owner::RollRead)
+        let allowed = snapshot.allows_response(state, Owner::AutoReact)
             && (!shield.policy().reserves_input(shield.output()) || shield.passive_guard());
         let rules = state.presentation.settings_menu.as_ref().and_then(|m| m.rule_config());
         // Finishing a protected tape must not start another event during a held mode.
-        let readiness = if state.delivery.action_owner.rules().admits(Owner::RollRead) {
+        let readiness = if state.delivery.action_owner.rules().admits(Owner::AutoReact) {
             snapshot.facts.simple_readiness
         } else {
             [false; 3]
@@ -847,12 +847,12 @@ pub(super) fn sample_roll_read(state: &mut State, snapshot: &BattleSnapshot) {
             readiness,
         ));
         if previous != state.combat.reactions.policy().map(|engine| engine.generation()) {
-            state.delivery.action_owner.release(Owner::RollRead);
+            state.delivery.action_owner.release(Owner::AutoReact);
         }
     } else {
         state.combat.reactions.cancel();
     }
     if !state.combat.reactions.reserves_input() {
-        state.delivery.action_owner.release(Owner::RollRead);
+        state.delivery.action_owner.release(Owner::AutoReact);
     }
 }

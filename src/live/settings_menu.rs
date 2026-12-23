@@ -487,7 +487,7 @@ impl SettingsMenu {
     }
     /// Returns resolved rules only when they contain enabled menu controls.
     pub fn rule_config(&self) -> Option<&Resolved> {
-        if !self.scoped()?.roll_rules {
+        if !self.scoped()?.auto_react {
             return None;
         }
         self.automatic_rules().filter(|r| r.has_simple_events())

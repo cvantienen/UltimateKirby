@@ -222,7 +222,7 @@ fn committed_follow_keeps_target_identity_without_a_running_hitstop_clock() {
 }
 
 #[test]
-fn roll_read_observes_native_motion_and_recovery_on_the_first_poll() {
+fn auto_react_observes_native_motion_and_recovery_on_the_first_poll() {
     use kirby_assist_core::fighters::native_states::status;
     let _fixture = observation_test();
     let mut own = Actor::new(1);

@@ -1,4 +1,5 @@
 //! Cross-fighter admission and revision-built observation requirements.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::native_input::MAPPER_A;
@@ -17,12 +18,12 @@ fn rules(events: &[(&str, &str)]) -> Resolved {
     let mut result = Resolved::default();
     for (index, (event, actions)) in events.iter().enumerate() {
         let catalog = Catalog::parse(&format!(
-            "[yoshi.roll.test]\nstart_delay=0\nreaction={event}:20:8\nactions={actions}\n",
+            "[yoshi.auto_react.test]\nstart_delay=0\nreaction={event}:20:8\nactions={actions}\n",
         ))
         .unwrap();
         result
             .add(Candidate {
-                slot: 2,
+                slot: PresetSlot::AutoReact as usize,
                 index,
                 sequence: catalog.entries()[0].sequence,
             })
@@ -91,10 +92,10 @@ fn timing_resolver_named_moves_require_contact_inside_the_opening() {
         ("down_tilt", "Down Tilt"), ("forward_smash", "Forward Smash"),
         ("up_smash", "Up Smash"), ("down_smash", "Down Smash")] {
         let catalog = Catalog::parse(&format!(
-            "[lucina.roll.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions={action}:1\n"
+            "[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions={action}:1\n"
         )).unwrap();
         let mut rules = Resolved::default();
-        rules.add(Candidate { slot: 2, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
+        rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
         let startup = fighter_data::named_move(LUCINA, name).unwrap().active.iter()
             .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
         for (deadline, allowed) in [(startup, false), (startup + 1., true)] {
@@ -116,10 +117,10 @@ fn timing_resolver_aerials_use_current_situation_and_facing() {
         ("back_air", "Back Air", -1.), ("up_air", "Up Air", 1.),
         ("down_air", "Down Air", 1.), ("neutral_air", "Neutral Air", 1.)] {
         let catalog = Catalog::parse(&format!(
-            "[lucina.roll.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions={action}:1\n"
+            "[lucina.auto_react.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions={action}:1\n"
         )).unwrap();
         let mut rules = Resolved::default();
-        rules.add(Candidate { slot: 2, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
+        rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
         let startup = fighter_data::named_move(LUCINA, name).unwrap().active.iter()
             .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
         let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
@@ -140,13 +141,13 @@ fn timing_resolver_aerials_use_current_situation_and_facing() {
 fn timing_resolver_cstick_checks_both_mappings_before_consuming_the_event() {
     use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
     use kirby_assist_core::sequence_config::{Action, InputReference};
-    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=up_smash:1\n").unwrap();
+    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=up_smash:1\n").unwrap();
     let mut sequence = catalog.entries()[0].sequence;
     sequence.actions[0] = Action::Controller { buttons: 0, stick: [0.; 2],
         cstick: [0., 1.], frames: 1, reference: InputReference::Screen,
         cstick_reference: InputReference::Screen };
     let mut rules = Resolved::default();
-    rules.add(Candidate { slot: 2, index: 0, sequence }).unwrap();
+    rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence }).unwrap();
     let first = |name| fighter_data::named_move(LUCINA, name).unwrap().active.iter()
         .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
     let earliest = first("Up Tilt").min(first("Up Smash"));
@@ -169,7 +170,7 @@ fn timing_resolver_cstick_checks_both_mappings_before_consuming_the_event() {
 fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
     use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
     use kirby_assist_core::sequence_config::{Action, InputReference};
-    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions=forward_air:1\n").unwrap();
+    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions=forward_air:1\n").unwrap();
     let first = |name| fighter_data::named_move(LUCINA, name).unwrap().active.iter()
         .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
     for (reference, facing, x, name) in [
@@ -182,7 +183,7 @@ fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
         sequence.actions[0] = Action::Controller { buttons: MAPPER_A, stick: [1., 0.],
             cstick: [0.; 2], frames: 1, reference, cstick_reference: InputReference::Screen };
         let mut rules = Resolved::default();
-        rules.add(Candidate { slot: 2, index: 0, sequence }).unwrap();
+        rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence }).unwrap();
         for (deadline, expected) in [(first(name), false), (first(name) + 1., true)] {
             let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, x, 0.);
             target[0].as_mut().unwrap().vulnerable_in = Some(0.);
@@ -202,9 +203,9 @@ fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
 #[test]
 fn timing_resolver_includes_recipe_setup_and_controller_latency() {
     use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
-    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=4\nreaction=auto_roll:20:8\nactions=wait:2,down_tilt:1\n").unwrap();
+    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=4\nreaction=auto_roll:20:8\nactions=wait:2,down_tilt:1\n").unwrap();
     let mut rules = Resolved::default();
-    rules.add(Candidate { slot: 2, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
+    rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
     let startup = fighter_data::named_move(LUCINA, "Down Tilt").unwrap().active.iter()
         .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
     let c = GameplayContext { input_delay: 2., sequence_input_delay: 1., ..context() };
@@ -226,9 +227,9 @@ fn timing_resolver_includes_recipe_setup_and_controller_latency() {
 fn reaction_feedback_explains_rejected_contact_without_consuming_the_event() {
     use kirby_assist_core::fighters::fighter_kinds::LUCINA;
     use kirby_assist_core::policies::reaction_rules::Feedback;
-    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=down_tilt:1\n").unwrap();
+    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=down_tilt:1\n").unwrap();
     let mut rules = Resolved::default();
-    rules.add(Candidate { slot: 2, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
+    rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: catalog.entries()[0].sequence }).unwrap();
     for (readiness, threat, deadline, reason) in [
         ([false; 3], false, Some(120.), Feedback::Readiness),
         ([true; 3], true, Some(120.), Feedback::IncomingThreat),
@@ -252,7 +253,7 @@ fn reaction_feedback_explains_rejected_contact_without_consuming_the_event() {
 fn timing_resolver_rejects_ambiguous_inputs_and_unknown_jump_setup() {
     use kirby_assist_core::fighters::fighter_kinds::LUCINA;
     use kirby_assist_core::sequence_config::Action;
-    let catalog = Catalog::parse("[lucina.roll.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=forward_tilt:1\n").unwrap();
+    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=forward_tilt:1\n").unwrap();
     for actions in [
         vec![Action::Input { buttons: MAPPER_A, stick: [0.4, 0.], frames: 1, relative: true }],
         vec![Action::Input { buttons: MAPPER_A, stick: [1., 1.], frames: 1, relative: true }],
@@ -264,7 +265,7 @@ fn timing_resolver_rejects_ambiguous_inputs_and_unknown_jump_setup() {
         sequence.len = actions.len() as u8;
         sequence.actions[..actions.len()].copy_from_slice(&actions);
         let mut rules = Resolved::default();
-        rules.add(Candidate { slot: 2, index: 0, sequence }).unwrap();
+        rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence }).unwrap();
         let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
         target[0].as_mut().unwrap().vulnerable_in = Some(0.);
         target[0].as_mut().unwrap().actionable_in = Some(120.);

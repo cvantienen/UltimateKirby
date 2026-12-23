@@ -192,42 +192,42 @@ actions = "face:opponent, down_smash:1"
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for marth's configured counter. Y's normal jump is suppressed.
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[marth.roll.auto_shield_grab]
+[marth.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:14.5:24"
 start_delay = 0
 timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
-[marth.roll.auto_shield_backup]
+[marth.auto_react.auto_shield_backup]
 name = "Up-B"
 reaction = "auto_shield_backup:14:12"
 start_delay = 0
 timeout = 240
 ground_only = true
 actions = "input:b:0:1:4"
-[marth.roll.auto_roll]
+[marth.auto_react.auto_roll]
 name = "Forward tilt"
 reaction = "auto_roll:14:12"
 start_delay = 0
 timeout = 240
 ground_only = true
 actions = "opponent_input:a:0.6:0:1"
-[marth.roll.auto_spot_dodge]
+[marth.auto_react.auto_spot_dodge]
 name = "Up tilt"
 reaction = "auto_spot_dodge:14:12"
 start_delay = 0
 timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:0.6:1"
-[marth.roll.auto_air_dodge]
+[marth.auto_react.auto_air_dodge]
 name = "Up air"
 reaction = "auto_air_dodge:14:24"
 start_delay = 0
 timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:1:1"
-[marth.roll.auto_grab_dodged]
+[marth.auto_react.auto_grab_dodged]
 name = "Forward tilt"
 reaction = "auto_grab_dodged:14:12"
 start_delay = 0

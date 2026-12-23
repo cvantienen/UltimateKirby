@@ -29,7 +29,7 @@ fn startup_text_reader_preserves_utf8_and_reports_invalid_text_and_io_errors() {
 /// Verifies shared templates remain shared and unrelated menus stay unexpanded.
 #[test]
 fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
-    let catalog=Catalog::parse("[template.defend]\nstart_delay=0\nactions=shield:4\n[bowser.roll.spin]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[lucina.neutral.poke]\nstart_delay=23\nactions=forward_tilt:1\n").unwrap();
+    let catalog=Catalog::parse("[template.defend]\nstart_delay=0\nactions=shield:4\n[bowser.auto_react.spin]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[lucina.neutral.poke]\nstart_delay=23\nactions=forward_tilt:1\n").unwrap();
     let (_, profiles, library) = prepare_runtime(LiveConfig::default(), catalog).unwrap();
     let mut count = 0;
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
@@ -131,6 +131,7 @@ fn shipped_toml_loads_all_fighters_and_automatic_responses_without_recovery() {
             let mut matches = strict.entries().iter()
                 .filter(|e| e.sequence.reaction.trigger == event);
             let entry = matches.next().unwrap_or_else(|| panic!("{owner} missing {event:?}"));
+            assert_eq!(entry.slot, kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::AutoReact, "{owner} {event:?}");
             assert!(matches.next().is_none(), "{owner} duplicate {event:?}");
             if event == Trigger::AutoShieldGrab {
                 assert!(entry.sequence.ground_only, "{owner} standing grab");

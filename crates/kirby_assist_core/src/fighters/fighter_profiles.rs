@@ -5,7 +5,7 @@ pub mod presets {
     //! No compiled fighter choices, response functions or move timing defaults.
 
     named_enum! {
-        /// Stable menu order. Ledge responses precede physical bindings.
+        /// Stable catalog order: manual ledge and button slots, then event-driven recipes.
         pub enum PresetSlot {
             Neutral => "neutral" => "Neutral",
             Jump => "jump" => "Jump",
@@ -20,12 +20,14 @@ pub mod presets {
             DpadRight => "dpad_right" => "D-pad Right",
             L3 => "l3" => "L3 button",
             R3 => "r3" => "R3 button",
+            AutoReact => "auto_react" => "Auto React",
         }
     }
     impl PresetSlot {
         pub const COUNT: usize = Self::ALL.len();
-        /// Preset slots backed by physical controller buttons.
-        pub const BUTTONS: [Self; Self::COUNT - Self::X as usize] = *Self::ALL.last_chunk().unwrap();
+        /// Only manual recipes have quick-menu rows or physical bindings.
+        pub const MANUAL: [Self; Self::AutoReact as usize] = *Self::ALL.first_chunk().unwrap();
+        pub const BUTTONS: [Self; Self::MANUAL.len() - Self::X as usize] = *Self::MANUAL.last_chunk().unwrap();
 
         /// Returns the button associated with the binding.
         pub fn button(self) -> u32 {
@@ -45,7 +47,7 @@ pub mod presets {
         }
         /// Whether this slot is bound to a physical controller button.
         pub fn is_button(self) -> bool {
-            self as usize >= Self::X as usize
+            self as usize >= Self::X as usize && self != Self::AutoReact
         }
         /// Default choice after any saved recipes.
         pub fn default_index(self, saved: usize) -> usize {
@@ -77,7 +79,9 @@ pub mod presets {
         }
         /// Returns the stored recipe templates.
         pub fn templates(self) -> usize {
-            if self.is_button() {
+            if self == Self::AutoReact {
+                0
+            } else if self.is_button() {
                 crate::config::button_bindings::Builtin::MENU.len() + 2
             } else {
                 1
@@ -118,7 +122,7 @@ pub mod presets {
             Self { selected: 0, options }
         }
     }
-    /// All ledge-response and controller-binding choices loaded for the menu.
+    /// Manual recipes and event-driven Auto React rules loaded for the menu.
     #[derive(Clone, Copy, Debug)]
     pub struct MenuPresets {
         /// One saved choice list for every preset slot.
@@ -309,7 +313,7 @@ impl FighterProfiles {
                     let name = Box::leak(
                         entry.name.clone().unwrap_or_else(|| entry.choice.replace('_', " ")).into_boxed_str(),
                     );
-                    if !entry.sequence.reaction.active() {
+                    if slot != presets::PresetSlot::AutoReact {
                         first_regular.get_or_insert(options.len());
                         if entry.default {
                             selected = Some(options.len());
@@ -356,8 +360,9 @@ impl FighterProfiles {
                 let selected_is_valid = list.selected < list.options.len()
                     || slot.is_button() && list.selected < list.options.len() + slot.templates()
                     || list.selected == list.options.len()
-                        && (slot.is_button() || list.options.iter().all(|c| c.sequence.reaction.active()));
-                if list.options.iter().filter(|c| !c.sequence.reaction.active()).count() > slot.max_choices()
+                        && (slot.is_button() || slot == presets::PresetSlot::AutoReact || list.options.is_empty());
+                if list.options.len() > slot.max_choices()
+                    || list.options.iter().any(|c| c.sequence.reaction.active() != (slot == presets::PresetSlot::AutoReact))
                     || !selected_is_valid
                 {
                     return Err(format!("invalid file response list {} / {slot:?}", profile.name));

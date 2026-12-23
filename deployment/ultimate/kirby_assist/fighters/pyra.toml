@@ -38,7 +38,7 @@ spatial_timeout = 60
 default = true
 actions = "wait:0"
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[pyra.roll.auto_shield_grab]
+[pyra.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:12:24"
 start_delay = 0
@@ -46,7 +46,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[pyra.roll.auto_shield_backup]
+[pyra.auto_react.auto_shield_backup]
 name = "Neutral air"
 reaction = "auto_shield_backup:12:12"
 start_delay = 0
@@ -54,7 +54,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
-[pyra.roll.auto_roll]
+[pyra.auto_react.auto_roll]
 name = "Down tilt"
 reaction = "auto_roll:12:10"
 start_delay = 0
@@ -62,7 +62,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
 
-[pyra.roll.auto_spot_dodge]
+[pyra.auto_react.auto_spot_dodge]
 name = "Down tilt"
 reaction = "auto_spot_dodge:12:10"
 start_delay = 0
@@ -70,7 +70,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
 
-[pyra.roll.auto_air_dodge]
+[pyra.auto_react.auto_air_dodge]
 name = "Up tilt"
 reaction = "auto_air_dodge:12:16"
 start_delay = 0
@@ -78,7 +78,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:0.6:1"
 
-[pyra.roll.auto_grab_dodged]
+[pyra.auto_react.auto_grab_dodged]
 name = "Down tilt"
 reaction = "auto_grab_dodged:12:10"
 start_delay = 0

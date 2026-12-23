@@ -57,10 +57,13 @@ const SequenceEditor = (() => {
           end = headers[i + 1]?.index ?? text.length;
         const body = text.slice(start, end),
           id = h[1],
-          [, slot, choice] = id.split(".");
+          [, slot, choice] = id.split("."),
+          reaction = read(body, "reaction", "").split(":");
         return {
           id,
           slot,
+          reaction,
+          automatic: slot === "auto_react" || !["", "off"].includes(reaction[0]),
           choice,
           start,
           end,
@@ -86,7 +89,9 @@ const SequenceEditor = (() => {
     return text.slice(0, table.start) + body + text.slice(table.end);
   }
   function setDefault(text, table, value) {
+    if (table.automatic) return text;
     for (const other of tables(text, true).reverse()) {
+      if (other.automatic) continue;
       if (other.id === table.id) text = patch(text, other, { default: value });
       else if (value && table.slot === other.slot && read(other.body, "default", false))
         text = patch(text, other, { default: false });
@@ -420,7 +425,8 @@ const SequenceEditor = (() => {
     const all = tables(draft());
     const t =
       all.find((t) => t.id === selected) ||
-      all.find((t) => !["neutral", "jump", "roll", "attack", "drop"].includes(t.slot)) ||
+      all.find((t) => !t.automatic && !["neutral", "jump", "roll", "attack", "drop"].includes(t.slot)) ||
+      all.find((t) => !t.automatic) ||
       all[0];
     selected = t?.id || "";
     const toolbar = el("div");
@@ -436,7 +442,7 @@ const SequenceEditor = (() => {
         index = 0;
         render();
       });
-    const slot = select(toolbar, "New sequence slot", slots, t?.slot || "x", () => {});
+    const slot = select(toolbar, "New sequence slot", slots, t?.automatic ? "x" : t?.slot || "x", () => {});
     function create(copy) {
       const choice = prompt("Sequence ID (lowercase letters, digits and underscores)");
       if (choice === null) return;
@@ -489,7 +495,7 @@ const SequenceEditor = (() => {
     undoButton.hidden = !undo;
     if (!t) return;
     const actions = steps(t),
-      reaction = read(t.body, "reaction", "").split(":");
+      { reaction, automatic } = t;
     const name = el("input");
     name.value = read(t.body, "name", t.choice);
     name.maxLength = 64;
@@ -511,7 +517,7 @@ const SequenceEditor = (() => {
     timing("timeout", "Sequence timeout", 1, 3600);
     if (actions.some((a) => /^(face:|walk:|run:|range:fighter_range$)/.test(a)))
       timing("spatial_timeout", "Movement / reach timeout", 1, 60);
-    if (reaction[0]) {
+    if (automatic) {
       field(settings, "Reaction", el("strong", title(reaction[0])));
       for (const [i, label] of [
         [1, "Max X distance"],
@@ -588,7 +594,7 @@ const SequenceEditor = (() => {
     const picker = el("select");
     const groups = new Map();
     for (const p of [...presets, { name: "Delay / wait", group: "Timing", token: "wait:1" }]) {
-      if (reaction[0] && p.ledge) continue;
+      if (automatic && p.ledge) continue;
       if (!groups.has(p.group)) {
         const group = el("optgroup");
         group.label = p.group;
@@ -645,7 +651,7 @@ const SequenceEditor = (() => {
       });
     }
     if (actions.length)
-      editAction(fields, actions[index], reaction[0], (token, redraw = true) => {
+      editAction(fields, actions[index], automatic, (token, redraw = true) => {
         actions[index] = token;
         saveSteps(index, redraw);
       });
@@ -702,7 +708,7 @@ const SequenceEditor = (() => {
         }
       });
     }
-    if (!reaction[0])
+    if (!automatic)
       button(more, "Delete sequence", () => {
         if (!confirm("Remove " + t.id + " from this draft?")) return;
         commit(draft().slice(0, draft().lastIndexOf("\n", t.start - 1) + 1) + draft().slice(t.end));

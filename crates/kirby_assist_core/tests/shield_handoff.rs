@@ -1,4 +1,5 @@
 //! Shield release is shared by every file-authored sequence consumer.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
@@ -11,7 +12,7 @@ use kirby_assist_core::config::settings::AssistSettings;
 
 #[test]
 fn kirby_ledge_attack_rear_crossup_cancels_guard_on_recovery() {
-    use kirby_assist_core::fighters::{fighter_kinds::KIRBY, fighter_profiles::presets::PresetSlot, native_states::status};
+    use kirby_assist_core::fighters::{fighter_kinds::KIRBY, native_states::status};
     let catalog = Catalog::parse_toml(include_str!(
         "../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
     )).unwrap();
@@ -223,7 +224,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
             let mut rules = Resolved::default();
             rules
                 .add(Candidate {
-                    slot: 0,
+                    slot: PresetSlot::AutoReact as usize,
                     index: 0,
                     sequence: s,
                 })
@@ -324,7 +325,7 @@ fn automatic_reaction_and_defense_keep_shield_handoff_across_observation_gaps() 
     let mut s = sequence("down_smash:4");
     s.reaction = Rule::parse("auto_spot_dodge:30:12").unwrap();
     let mut rules = Resolved::default();
-    rules.add(Candidate { slot: 0, index: 0, sequence: s }).unwrap();
+    rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: s }).unwrap();
     let target = ObservedOpponent {
         id: 2, status: ESCAPE, motion: 2, frame: 0., rate: 1.,
         position: [10., 0.], situation: 0, velocity: [0.; 2], air_physics: None,

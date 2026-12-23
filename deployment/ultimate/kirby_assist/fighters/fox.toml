@@ -71,7 +71,7 @@ default = false
 actions = "down_tilt:1, wait:30, shield:255"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[fox.roll.auto_shield_grab]
+[fox.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:11:24"
 start_delay = 0
@@ -79,7 +79,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[fox.roll.auto_shield_backup]
+[fox.auto_react.auto_shield_backup]
 name = "Neutral air"
 reaction = "auto_shield_backup:12:12"
 start_delay = 0
@@ -87,7 +87,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
-[fox.roll.auto_roll]
+[fox.auto_react.auto_roll]
 name = "Forward tilt"
 reaction = "auto_roll:12:12"
 start_delay = 0
@@ -95,7 +95,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0.6:0:1"
 
-[fox.roll.auto_spot_dodge]
+[fox.auto_react.auto_spot_dodge]
 name = "Up tilt"
 reaction = "auto_spot_dodge:12:12"
 start_delay = 0
@@ -103,7 +103,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:0.6:1"
 
-[fox.roll.auto_air_dodge]
+[fox.auto_react.auto_air_dodge]
 name = "Up air"
 reaction = "auto_air_dodge:12:24"
 start_delay = 0
@@ -111,7 +111,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:1:1"
 
-[fox.roll.auto_grab_dodged]
+[fox.auto_react.auto_grab_dodged]
 name = "Up tilt"
 reaction = "auto_grab_dodged:12:12"
 start_delay = 0

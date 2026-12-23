@@ -17,7 +17,7 @@ pub mod action_owner {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[repr(u8)]
     pub enum Owner {
-        Safety, GrabDodge, OptionRead, Trip, Fair, Trump, Ledge, RollRead,
+        Safety, GrabDodge, OptionRead, Trip, Fair, Trump, Ledge, AutoReact,
         Defense, Turbo, Posture, OutOfShield, Reflect, Counter, Spacing,
     }
 
@@ -25,12 +25,12 @@ pub mod action_owner {
     /// Shield grabs and authored ledge/button tapes retain their own controls.
     pub fn automatic_escape_request(
         owner: Option<Owner>,
-        roll: u32,
+        reaction: u32,
         option: u32,
         shield_up_b: Option<u32>,
     ) -> Option<u32> {
         match owner {
-            Some(Owner::RollRead) => Some(roll),
+            Some(Owner::AutoReact) => Some(reaction),
             Some(Owner::OptionRead) => Some(option),
             Some(Owner::OutOfShield) => shield_up_b,
             _ => None,
@@ -39,7 +39,7 @@ pub mod action_owner {
     impl Owner {
         pub const ALL: [Self; 15] = [
             Self::Safety, Self::GrabDodge, Self::OptionRead, Self::Trip, Self::Fair, Self::Trump,
-            Self::Ledge, Self::RollRead, Self::Defense, Self::Turbo, Self::Posture,
+            Self::Ledge, Self::AutoReact, Self::Defense, Self::Turbo, Self::Posture,
             Self::OutOfShield, Self::Reflect, Self::Counter, Self::Spacing,
         ];
 
@@ -47,7 +47,7 @@ pub mod action_owner {
             match self {
                 Self::Safety => "Safety", Self::GrabDodge => "Grab dodge", Self::OptionRead => "Dodge follow-up",
                 Self::Trip => "Trip follow-up", Self::Fair => "Fair follow-up", Self::Trump => "Ledge trump",
-                Self::Ledge => "Sequence", Self::RollRead => "Reaction", Self::Defense => "Defense",
+                Self::Ledge => "Sequence", Self::AutoReact => "Reaction", Self::Defense => "Defense",
                 Self::Turbo => "Turbo / pivot", Self::Posture => "Posture", Self::OutOfShield => "Out of shield",
                 Self::Reflect => "Reflect", Self::Counter => "Counter", Self::Spacing => "Spacing",
             }
@@ -351,15 +351,15 @@ pub mod action_owner {
         /// A missing locked target cannot be replaced by another watch.
         pub fn reaction_target(
             &self,
-            roll: Option<u32>,
+            reaction: Option<u32>,
             shield: Option<u32>,
             dodge: Option<u32>,
         ) -> Option<u32> {
             match self.locked {
-                Some(Owner::RollRead) => roll,
+                Some(Owner::AutoReact) => reaction,
                 Some(Owner::OutOfShield) => shield,
                 Some(Owner::GrabDodge | Owner::OptionRead) => dodge,
-                _ => roll.or(shield).or(dodge),
+                _ => reaction.or(shield).or(dodge),
             }
         }
         /// Observe fresh physical intent continuously, but freeze the automatic
@@ -513,7 +513,7 @@ pub mod mode_rules {
             Counter     => (16, HeldCounter,       true,  false, Some(Capability::MeleeCounter)),
             OutOfShield => (14, Automatic,         true,  true,  None),
             OptionRead  => (13, Automatic,         true,  true,  None),
-            RollRead    => (12, Automatic,         true,  true,  None),
+            AutoReact   => (12, Automatic,         true,  true,  None),
             Reflect     => (11, Automatic,         true,  false, Some(Capability::ProjectileReflector)),
             Defense     => (if incoming { 15 } else { 6 }, PassiveOrExplicit, false, true, None),
             Trip        => ( 8, Automatic,         true,  false, Some(Capability::TripFollowup)),
@@ -665,7 +665,7 @@ pub mod mode_rules {
 
     impl ModeRules {
         pub fn offensive(owner: Owner) -> bool {
-            matches!(owner, Owner::RollRead | Owner::OptionRead | Owner::OutOfShield | Owner::Trip | Owner::Fair)
+            matches!(owner, Owner::AutoReact | Owner::OptionRead | Owner::OutOfShield | Owner::Trip | Owner::Fair)
         }
 
         pub fn sequence(owner: Owner) -> bool {
@@ -683,7 +683,7 @@ pub mod mode_rules {
 
         /// Rank fresh responses separately from delivered sequences.
         pub fn priority_response(owner: Owner) -> bool {
-            matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::OptionRead | Owner::RollRead)
+            matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::OptionRead | Owner::AutoReact)
         }
 
         pub fn automatic(owner: Owner) -> bool {

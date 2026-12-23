@@ -14,7 +14,7 @@ fn excessive_reaction_arguments_are_rejected() {
 
 fn sequence(trigger: &str, actions: &str) -> Sequence {
     Catalog::parse(&format!(
-        "[yoshi.roll.rule]\nstart_delay=0\nreaction={trigger}\nactions={actions}\n"
+        "[yoshi.auto_react.rule]\nstart_delay=0\nreaction={trigger}\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -149,7 +149,7 @@ fn simple_tracking_retains_consumed_missing_actor_until_status_changes() {
 fn resolved(s: Sequence) -> Resolved {
     let mut r = Resolved::default();
     r.add(Candidate {
-        slot: 0,
+        slot: PresetSlot::AutoReact as usize,
         index: 0,
         sequence: s,
     })
@@ -500,16 +500,23 @@ fn automatic_recovery_rolls_rearm_without_confusing_getup_attacks() {
 }
 
 #[test]
-fn reaction_persists_roundtrip_and_disabling_replaces_old_metadata() {
-    let src="[yoshi.roll.rule]\nstart_delay=0\nactions=jab:4\n[kirby.roll.keep]\nstart_delay=0\nactions=grab\n";
+fn reaction_save_cannot_cross_into_a_manual_roll_with_the_same_id() {
+    let src = "[yoshi.roll.rule]\nstart_delay=0\nactions=jab:4\n";
+    let manual = Catalog::parse(src).unwrap().entries()[0].sequence;
     let seq = sequence("auto_roll:20:12", "face:opponent,grab");
-    let saved = persist::update(src, 5, PresetSlot::Roll, "rule", seq, false).unwrap();
-    assert_eq!(Catalog::parse(&saved).unwrap().entries()[0].sequence, seq);
+    assert!(persist::update(src, 5, PresetSlot::Roll, "rule", seq, false).is_err());
+    let slot = PresetSlot::AutoReact;
+    let saved = persist::update(src, 5, slot, "rule", seq, true).unwrap();
+    let catalog = Catalog::parse(&saved).unwrap();
+    assert_eq!(catalog.find(5, slot, "rule"), Some(seq));
+    assert_eq!(catalog.find(5, PresetSlot::Roll, "rule"), Some(manual));
     let mut disabled = seq;
     disabled.reaction = Rule::default();
-    let off = persist::update(&saved, 5, PresetSlot::Roll, "rule", disabled, false).unwrap();
-    assert!(!off.contains("reaction ="));
-    assert!(off.ends_with("[kirby.roll.keep]\nstart_delay=0\nactions=grab\n"));
+    assert!(persist::update(&saved, 5, slot, "rule", disabled, false).is_err());
+    let removed = persist::delete(&saved, 5, slot, "rule", false).unwrap();
+    let catalog = Catalog::parse(&removed).unwrap();
+    assert_eq!(catalog.find(5, slot, "rule"), None);
+    assert_eq!(catalog.find(5, PresetSlot::Roll, "rule"), Some(manual));
 }
 
 #[test]
@@ -568,7 +575,7 @@ fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
 #[test]
 fn completed_attack_does_not_delay_a_different_ready_button_on_a_new_target() {
     let mut rules = resolved(sequence("auto_roll:20:12", "jab:1"));
-    rules.add(Candidate { slot: 1, index: 0, sequence: sequence("auto_spot_dodge:20:12", "up_special:4") }).unwrap();
+    rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence: sequence("auto_spot_dodge:20:12", "up_special:4") }).unwrap();
     let mut engine = Engine::default();
     let first = target(1., 4.);
     assert_ne!(sample(&mut engine, &rules, context(1.), first).requested & MAPPER_A, 0);
@@ -598,11 +605,12 @@ fn resolved_keeps_one_recipe_per_automatic_event_and_candidate_metadata() {
     let mut rules = Resolved::default();
     for (index, trigger) in Trigger::AUTO_EVENTS.into_iter().enumerate() {
         let sequence = sequence(&format!("{}:20:12", trigger.token()), "wait:3");
-        rules.add(Candidate { slot: index, index: index + 1, sequence }).unwrap();
+        let slot = PresetSlot::AutoReact as usize;
+        rules.add(Candidate { slot, index: index + 1, sequence }).unwrap();
         let event = AutomaticEvent::from_trigger(trigger).unwrap();
         assert_eq!(rules.automatic_sequence(event), Some(&sequence));
-        assert!(rules.add(Candidate { slot: index, index: 99, sequence }).is_err());
-        assert_eq!(rules.rules[index].unwrap().slot, index);
+        assert!(rules.add(Candidate { slot, index: 99, sequence }).is_err());
+        assert_eq!(rules.rules[index].unwrap().slot, slot);
         assert_eq!(rules.rules[index].unwrap().index, index + 1);
     }
     assert_eq!(rules.len, 6);
@@ -645,7 +653,7 @@ fn timed_reaction_range_requires_air_kinetics_for_either_actor() {
 }
 
 #[test]
-fn held_attack_releases_before_an_undelivered_one_frame_roll_read() {
+fn held_attack_releases_before_an_undelivered_one_frame_auto_react() {
     for (action, button) in [("jab:1", MAPPER_A), ("up_special:1,jab:4", MAPPER_B)] {
         let rules = resolved(sequence("auto_roll:20:12", action));
         let mut runtime = super::Runtime::new();
@@ -673,10 +681,10 @@ fn grounded_kirby_up_smash_checks_zelda_air_dodge_height_at_contact() {
     use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
     // Replay the recorded 12-unit height, independent of the editable fighter file.
     let catalog = Catalog::parse_toml(
-        "[kirby.roll.auto_air_dodge]\nreaction='auto_air_dodge:20:12'\nstart_delay=0\n\
+        "[kirby.auto_react.auto_air_dodge]\nreaction='auto_air_dodge:20:12'\nstart_delay=0\n\
          timeout=240\nground_only=true\nactions='input:none:0:0:1, input:a:0:1:1'\n",
     ).unwrap();
-    let sequence = catalog.find(KIRBY, PresetSlot::Roll, "auto_air_dodge").unwrap();
+    let sequence = catalog.find(KIRBY, PresetSlot::AutoReact, "auto_air_dodge").unwrap();
     let rules = resolved(sequence);
     // Recorded at the neutral input preceding each up smash. The two
     // misses landed too early or stayed intangible above the hit.
@@ -707,7 +715,7 @@ fn kirby_does_not_assume_full_run_speed_through_up_smash_startup() {
     let catalog = Catalog::parse_toml(include_str!(
         "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
     )).unwrap();
-    let recipe = catalog.find(KIRBY, PresetSlot::Roll, "auto_air_dodge").unwrap();
+    let recipe = catalog.find(KIRBY, PresetSlot::AutoReact, "auto_air_dodge").unwrap();
     let rules = resolved(recipe);
     // Final Destination, match 18, update 131. Kirby stopped at x=25.66.
     let kirby = GameplayContext { status: status::RUN, position: [18.46, 0.01],
@@ -737,7 +745,7 @@ fn kirby_auto_react_resets_the_stick_then_flicks_one_grounded_smash() {
         ("auto_spot_dodge", status::ESCAPE, -1.),
         ("auto_air_dodge", status::ESCAPE_AIR, 1.),
     ] {
-        let sequence = catalog.find(KIRBY, PresetSlot::Roll, key).unwrap();
+        let sequence = catalog.find(KIRBY, PresetSlot::AutoReact, key).unwrap();
         assert!(sequence.ground_only);
         let rules = resolved(sequence);
         let mut engine = Engine::default();

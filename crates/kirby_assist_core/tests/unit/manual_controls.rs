@@ -594,7 +594,7 @@ fn controller_handoff_preserves_real_guard_edges_and_unrelated_jumps() {
     for (owner, suppressed) in [
         (Owner::Safety, SEQUENCE_GUARD_INPUTS),
         (Owner::OutOfShield, MAPPER_ZR),
-        (Owner::RollRead, MAPPER_ZR),
+        (Owner::AutoReact, MAPPER_ZR),
     ] {
         let mut overlay = ManualOverlay::default();
         let mut poll = |owner, held, owned, requested| overlay.apply_for_owner(

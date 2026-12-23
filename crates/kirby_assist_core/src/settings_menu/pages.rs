@@ -10,7 +10,7 @@ impl MenuSelection {
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
     pub const ASSIST_ROWS: [MenuRow; 19] = [
-        MenuRow::RollRules, MenuRow::OutOfShield,
+        MenuRow::AutoReact, MenuRow::OutOfShield,
         MenuRow::GrabDodge, MenuRow::AutoShield,
         MenuRow::HeldLedge, MenuRow::AutoSpacing,
         MenuRow::AutoTech, MenuRow::AutoDi, MenuRow::AutoSdi, MenuRow::AutoMash,
@@ -190,7 +190,7 @@ impl MenuSelection {
         self.tuning_page = self.training_category == 3;
         self.row = match self.training_category {
             1 => MenuRow::XSequence,
-            2 => MenuRow::RollRules,
+            2 => MenuRow::AutoReact,
             3 => MenuRow::FighterSettings,
             _ => MenuRow::Neutral,
         };

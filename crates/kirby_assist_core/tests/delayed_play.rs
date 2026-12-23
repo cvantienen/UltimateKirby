@@ -476,17 +476,17 @@ fn delayed_grabs_block_competing_specials_but_never_block_safety() {
                 break;
             }
             assert_eq!(
-                control.select(true, &[intent(Owner::Reflect), intent(Owner::RollRead)]),
+                control.select(true, &[intent(Owner::Reflect), intent(Owner::AutoReact)]),
                 None
             );
             assert_eq!(
-                control.select(true, &[intent(Owner::Safety), intent(Owner::RollRead)]),
+                control.select(true, &[intent(Owner::Safety), intent(Owner::AutoReact)]),
                 Some(Owner::Safety)
             );
         }
         assert_eq!(
-            control.select(true, &[intent(Owner::RollRead)]),
-            Some(Owner::RollRead)
+            control.select(true, &[intent(Owner::AutoReact)]),
+            Some(Owner::AutoReact)
         );
     }
 }
@@ -506,7 +506,7 @@ fn safety_preempts_every_owner_at_first_observation_and_releases_cleanly() {
         Fair,
         Trump,
         Ledge,
-        RollRead,
+        AutoReact,
         Defense,
         Turbo,
         Posture,

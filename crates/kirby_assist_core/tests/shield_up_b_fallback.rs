@@ -1,3 +1,4 @@
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
@@ -131,9 +132,9 @@ fn explicit_backup() -> AutomaticConfig<'static> {
     static GRAB: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
         std::sync::OnceLock::new();
     AutomaticConfig{shield_grab:Some(GRAB.get_or_init(||{
-        Catalog::parse("[bowser.roll.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
+        Catalog::parse("[bowser.auto_react.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
     })),backup:Some(BACKUP.get_or_init(||{
-        Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_special:4\n").unwrap().entries()[0].sequence
+        Catalog::parse("[bowser.auto_react.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_special:4\n").unwrap().entries()[0].sequence
     })),..Default::default()}
 }
 #[test]
@@ -350,7 +351,7 @@ fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() 
     for owner in [
         Owner::Safety,
         Owner::Ledge,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::GrabDodge,
     ] {
         let mut arbiter = ActionOwnership::new();
@@ -365,7 +366,7 @@ fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() 
                 targets(-10.)
             )
             .owned != 0,
-            matches!(owner, Owner::Ledge | Owner::RollRead),
+            matches!(owner, Owner::Ledge | Owner::AutoReact),
             "{owner:?}"
         );
     }
@@ -373,13 +374,13 @@ fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() 
 #[test]
 fn roll_up_b_wins_before_new_shield_fallback_and_only_delivery_locks_the_fallback() {
     let cat = Catalog::parse(
-        "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
+        "[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })
@@ -502,13 +503,13 @@ fn cancelled_fallback_can_choose_a_new_legal_grab_without_an_empty_decision_fram
 #[test]
 fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
     let cat = Catalog::parse(
-        "[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
+        "[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })
@@ -530,7 +531,7 @@ fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
         ..t
     });
     assert!(o.reserves_input(first));
-    assert!(!owner.allows(Owner::RollRead));
+    assert!(!owner.allows(Owner::AutoReact));
     let proposed = sample(&mut o, true, c(1.), lc(1.), next);
     assert_ne!(proposed.requested & MAPPER_R, 0);
     assert!(
@@ -540,7 +541,7 @@ fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
     owner.release(Owner::OutOfShield);
     assert!(o.reserves_input(proposed), "the replacement grab owns this observation");
     let out = engine.sample_simple(
-        owner.allows(Owner::RollRead) && !o.reserves_input(proposed),
+        owner.allows(Owner::AutoReact) && !o.reserves_input(proposed),
         &rules,
         AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
         lc(1.),
@@ -646,7 +647,7 @@ fn releasing_a_held_button_keeps_one_frame_shield_responses_and_rechecks_range()
         let backup = button == MAPPER_B;
         let name = if backup { "backup" } else { "grab" };
         let config = Catalog::parse(&format!(
-            "[bowser.roll.{name}]\nstart_delay=0\nreaction=auto_shield_{name}:22:24\nactions={actions}\n"
+            "[bowser.auto_react.{name}]\nstart_delay=0\nreaction=auto_shield_{name}:22:24\nactions={actions}\n"
         )).unwrap();
         let recipe = &config.entries()[0].sequence;
         for next_x in [x, 100.] {

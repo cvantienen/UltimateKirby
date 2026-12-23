@@ -334,13 +334,13 @@ fn idle_crouch_never_eats_buttons_movement_air_or_stop_and_roll_wins() {
                     committed: false
                 },
                 Intent {
-                    owner: Owner::RollRead,
+                    owner: Owner::AutoReact,
                     present: true,
                     committed: true
                 }
             ]
         ),
-        Some(Owner::RollRead)
+        Some(Owner::AutoReact)
     );
 }
 #[test]

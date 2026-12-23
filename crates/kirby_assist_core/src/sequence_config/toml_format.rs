@@ -165,7 +165,6 @@ pub mod layout {
     //! Bounded, save-time presentation only. Never used by input/frame processing.
     use super::super::MAX_FILE_BYTES;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    use crate::policies::reaction_rules::Trigger;
     const BORDER: &str = "# ========================================================================";
 
     /// Builds a catalog suitable for persistence from the current catalog state.
@@ -231,9 +230,8 @@ pub mod layout {
                 Vec::new()
             });
             let slot = slot.unwrap_or("");
-            let automatic = is_automatic(&body);
             let rank = match slot {
-                _ if automatic => 100,
+                "auto_react" => 100,
                 "settings" => 0,
                 // Only canonical slots through D-pad Right have a fixed display rank.
                 _ => PresetSlot::ALL[..=PresetSlot::DpadRight as usize].iter()
@@ -280,13 +278,6 @@ pub mod layout {
             return Ok(source.to_owned());
         }
         Ok(output)
-    }
-    fn is_automatic(body: &str) -> bool {
-        let token = body.lines().find_map(|line| {
-            let (key, value) = line.split('#').next()?.split_once('=')?;
-            (key.trim() == "reaction").then(|| value.trim().split(':').next().unwrap_or(""))
-        });
-        token.and_then(Trigger::from_token).is_some_and(|trigger| trigger != Trigger::Off)
     }
 
     #[cfg(test)]

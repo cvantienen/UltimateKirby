@@ -89,7 +89,7 @@ mod support;
 use support::bowser_settings as settings;
 fn recipe(event: &str, actions: &str) -> Sequence {
     Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nreaction={event}:35:24\nactions={actions}\n"
+        "[bowser.auto_react.test]\nstart_delay=0\nreaction={event}:35:24\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -133,10 +133,10 @@ fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
         "../../../deployment/ultimate/kirby_assist/fighters/bowser.toml"
     ))
     .unwrap();
-    assert!(catalog.find(15, PresetSlot::Roll, "auto_grab").is_none());
+    assert!(catalog.find(15, PresetSlot::AutoReact, "auto_grab").is_none());
     let grab = &recipe("auto_shield_grab", "drift:opponent:1:69,input:r:0:0:4");
     let shield = &catalog
-        .find(15, PresetSlot::Roll, "auto_shield_grab")
+        .find(15, PresetSlot::AutoReact, "auto_shield_grab")
         .unwrap();
     let mut tool = OutOfShield::new();
     let out = sample(
@@ -290,7 +290,7 @@ fn ledge_takeover_waits_for_prior_receipts_and_never_replaces_a_queued_grab_with
         None,
         Some(Owner::OutOfShield),
         Some(Owner::OptionRead),
-        Some(Owner::RollRead),
+        Some(Owner::AutoReact),
     ] {
         let mut h = GrabHandoff::new();
         h.observe_native(
@@ -394,7 +394,7 @@ fn a_queued_grab_never_blocks_passive_defensive_shield() {
     h.mapped(0, Some(Owner::OutOfShield), true, true, true);
     let mut intents = [
         Intent::input_sequence(Owner::Defense, SEQUENCE_BUTTONS),
-        Intent::input_sequence(Owner::RollRead, SEQUENCE_BUTTONS),
+        Intent::input_sequence(Owner::AutoReact, SEQUENCE_BUTTONS),
     ];
     h.restrict(&mut intents);
     assert!(intents[0].present);

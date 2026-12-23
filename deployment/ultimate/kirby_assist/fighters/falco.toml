@@ -175,7 +175,7 @@ default = false
 actions = "face:opponent, down_smash:1"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[falco.roll.auto_shield_grab]
+[falco.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:12:24"
 start_delay = 0
@@ -183,7 +183,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[falco.roll.auto_shield_backup]
+[falco.auto_react.auto_shield_backup]
 name = "Neutral air"
 reaction = "auto_shield_backup:12:12"
 start_delay = 0
@@ -191,7 +191,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
-[falco.roll.auto_roll]
+[falco.auto_react.auto_roll]
 name = "Down tilt"
 reaction = "auto_roll:12:10"
 start_delay = 0
@@ -199,7 +199,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
 
-[falco.roll.auto_spot_dodge]
+[falco.auto_react.auto_spot_dodge]
 name = "Up tilt"
 reaction = "auto_spot_dodge:12:12"
 start_delay = 0
@@ -207,7 +207,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:0.6:1"
 
-[falco.roll.auto_air_dodge]
+[falco.auto_react.auto_air_dodge]
 name = "Up air"
 reaction = "auto_air_dodge:12:24"
 start_delay = 0
@@ -215,7 +215,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:1:1"
 
-[falco.roll.auto_grab_dodged]
+[falco.auto_react.auto_grab_dodged]
 name = "Up tilt"
 reaction = "auto_grab_dodged:12:12"
 start_delay = 0

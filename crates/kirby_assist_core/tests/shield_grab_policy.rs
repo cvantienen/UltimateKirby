@@ -88,7 +88,7 @@ fn follow(frame: f32, x: f32) -> Opponent {
     }
 }
 fn recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
 }
 fn sample(
     tool: &mut OutOfShield,

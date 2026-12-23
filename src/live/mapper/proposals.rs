@@ -109,7 +109,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
         spacing,
         ledge,
-        committed_intent(Owner::RollRead, state.combat.reactions.reserves_input()),
+        committed_intent(Owner::AutoReact, state.combat.reactions.reserves_input()),
         committed_intent(Owner::GrabDodge, dodge == Some(Owner::GrabDodge)),
         committed_intent(Owner::OptionRead, dodge == Some(Owner::OptionRead)),
         passive_intent(
@@ -191,13 +191,13 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
             metadata.right_stick = Some([0.; 2]);
             state.survival.guard_output
         }
-        Some(Owner::RollRead) => {
+        Some(Owner::AutoReact) => {
             if let Some(rule) = state.combat.reactions.policy() {
                 metadata.right_stick = rule.right_stick();
                 metadata.walking = rule.walking();
                 proposal.target = rule.target();
                 if rule.direct_up_b() {
-                    receipts.up_special = proposal.target.map(|id| (id, Owner::RollRead));
+                    receipts.up_special = proposal.target.map(|id| (id, Owner::AutoReact));
                 }
             }
             state.combat.reactions.output()
@@ -356,7 +356,7 @@ pub(super) fn arbitrate_owner(
     let pressed = selected.requested & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | SEQUENCE_JUMP_BUTTONS);
     let defer = overlay.is_some_and(|o| o.previously_held(pressed))
         && match winner {
-            Some(Owner::RollRead) => state.combat.reactions.defer_initial_press(),
+            Some(Owner::AutoReact) => state.combat.reactions.defer_initial_press(),
             Some(Owner::OutOfShield) => state.survival.oos.defer_initial_press(),
             Some(Owner::OptionRead) => state.survival.spot_dodge.defer_initial_press(),
             _ => false,

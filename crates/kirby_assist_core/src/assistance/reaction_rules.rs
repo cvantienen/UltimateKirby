@@ -1,4 +1,4 @@
-//! Bounded, input-only roll reaction rules. No native queries or file access.
+//! Bounded, input-only Auto React rules. No native queries or file access.
 use crate::config::settings::AssistSettings;
 use crate::policies::ledge_trap::InputTimeline;
 use crate::policies::move_input::{finite_positions, UpBFlow, UpBVerdict};
@@ -422,7 +422,7 @@ impl Feedback {
     /// Returns the display label for the value.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Watching => "watching rolls",
+            Self::Watching => "watching for reactions",
             Self::State => "self state",
             Self::Range => "outside range",
             Self::Height => "height",

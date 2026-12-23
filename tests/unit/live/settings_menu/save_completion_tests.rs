@@ -21,7 +21,7 @@ fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
     assert!(cache.rules_for(kind, &selection).is_none());
 
     let saved = Catalog::parse(
-        "[kirby.roll.new_read]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
+        "[kirby.auto_react.new_read]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     ).unwrap();
     selection.load_saved_recipes(&presets, &saved, kind);
     cache.refresh_rules(kind, &mut selection, &presets);
@@ -1054,11 +1054,11 @@ fn fighter_switch_preserves_pending_edits_and_revokes_old_action_scope() {
 
 #[test]
 fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission() {
-    static JOBS: std::sync::Mutex<Vec<(String, u16, bool)>> = std::sync::Mutex::new(Vec::new());
+    static JOBS: std::sync::Mutex<Vec<(String, PresetSlot, bool)>> = std::sync::Mutex::new(Vec::new());
     fn record(job: &save::Job) -> Result<bool, String> {
         JOBS.lock().unwrap().push((
             job.choice.clone(),
-            job.sequence.start_delay,
+            job.slot,
             job.tuning.is_some(),
         ));
         Ok(true)
@@ -1073,7 +1073,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     // A union of the host adapters' startup fixtures keeps their OnceLock
     // independent of test order. This instance loads its own editor records.
     let profiles=PROFILES.get_or_init(||{
-        let c=Catalog::parse("[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=neutral_air\n[bowser.roll.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.roll.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.roll.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.roll.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.roll.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n").unwrap();
+        let c=Catalog::parse("[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=neutral_air\n[bowser.auto_react.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.auto_react.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.auto_react.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.auto_react.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.auto_react.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n").unwrap();
         let mut p=FighterProfiles::default();p.add_sequence_choices(&c).unwrap();p
     });
     let presets = &profiles.profile(15).unwrap().menu_options;
@@ -1122,7 +1122,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     ];
     for event in events {
         source.push_str(&format!(
-            "[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:10:12\nactions=up_special:4\n"
+            "[bowser.auto_react.{event}]\nstart_delay=0\nreaction={event}:10:12\nactions=up_special:4\n"
         ));
     }
     source.push_str("[bowser.x.builtin_normal]\nbuiltin=normal\n");
@@ -1183,7 +1183,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     for (row, choice) in rows
         .into_iter()
         .map(|r| (r, "editor_save"))
-        .chain(events.into_iter().map(|e| (MenuRow::Roll, e)))
+        .chain(events.into_iter().map(|e| (MenuRow::AutoReactRecipe, e)))
         .chain([(MenuRow::XSequence, "builtin_normal")])
     {
         let mut selection = MenuSelection::new(presets);
@@ -1199,8 +1199,21 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
                     .is_some_and(|c| c.id == choice)
             })
             .unwrap();
-        selection.choices[slot as usize] = index;
-        select_action(&mut selection, profiles, "Edit sequence");
+        if slot == PresetSlot::AutoReact {
+            selection.show_modes();
+            selection.row = MenuRow::AutoReact;
+            select_action(&mut selection, profiles, "Open rule list");
+            for _ in 0..events.iter().position(|event| *event == choice).unwrap() {
+                selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets);
+                selection.input(MAPPER_L, presets);
+            }
+            select_action(&mut selection, profiles, "Confirm focused item");
+            assert_eq!(selection.row, MenuRow::AutoReactRecipe);
+            assert_eq!(selection.choices[slot as usize], index);
+        } else {
+            selection.choices[slot as usize] = index;
+            select_action(&mut selection, profiles, "Edit sequence");
+        }
         assert!(selection.recipe_editing, "{row:?} / {choice}");
         let mut menu = SettingsMenu {
             kind: Some(15),
@@ -1225,6 +1238,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         assert_eq!(JOBS.lock().unwrap().len(), before + 1, "{row:?} / {choice}");
         assert!(!save::busy());
         assert_eq!(JOBS.lock().unwrap().last().unwrap().0, choice);
+        assert_eq!(JOBS.lock().unwrap().last().unwrap().1, slot);
         // A held confirmation must not submit a second write after completion.
         sample(&mut menu, MAPPER_L | MENU_STICK_CLICK);
         assert_eq!(JOBS.lock().unwrap().len(), before + 1);

@@ -242,7 +242,7 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
 fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     fn flags(m: &MenuSelection) -> [bool; 6] {
         [
-            m.roll_rules,
+            m.auto_react,
             m.tuning_toggle(MenuRow::OutOfShield).unwrap(),
             m.tuning_toggle(MenuRow::GrabDodge).unwrap(),
             !m.held_ledge_disabled,
@@ -251,7 +251,7 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
         ]
     }
     let rows = [
-        MenuRow::RollRules,
+        MenuRow::AutoReact,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
         MenuRow::HeldLedge,
@@ -334,7 +334,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
-    for slot in PresetSlot::ALL {
+    for slot in PresetSlot::MANUAL {
         m.open_category(u8::from(slot.is_button()));
         m.row = MenuSelection::QUICK_ROWS[slot as usize];
         m.input_with_editing(0, &p, false);

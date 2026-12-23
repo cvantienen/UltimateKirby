@@ -70,10 +70,10 @@ mod takeover_tests {
     #[test]
     fn ledge_reservation_blocks_fresh_reactions() {
         let mut ownership = ActionOwnership::new();
-        let reaction = Intent { owner: Owner::RollRead, present: true, committed: true };
+        let reaction = Intent { owner: Owner::AutoReact, present: true, committed: true };
         let ledge = Intent { owner: Owner::Ledge, present: false, committed: true };
-        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::RollRead));
-        ownership.release(Owner::RollRead);
+        assert_eq!(ownership.select(true, &[reaction, ledge]), Some(Owner::AutoReact));
+        ownership.release(Owner::AutoReact);
         ownership.set_ledge_priority(true);
         ownership.set_counter_watch(true);
         let ledge = Intent { present: true, ..ledge };
@@ -116,7 +116,7 @@ mod takeover_tests {
         let rules = ownership.rules();
         assert!(!rules.admits(Owner::OptionRead));
         assert!(ownership.allows(Owner::OptionRead));
-        assert!(rules.allows(Owner::Safety, Some(Owner::RollRead)));
+        assert!(rules.allows(Owner::Safety, Some(Owner::AutoReact)));
         assert!(ownership.allows(Owner::Safety));
         assert!(!ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
         ownership.set_counter_hold(true);
@@ -177,7 +177,7 @@ mod takeover_tests {
             Owner::GrabDodge,
             Owner::OutOfShield,
             Owner::Defense,
-            Owner::RollRead,
+            Owner::AutoReact,
             Owner::OptionRead,
             Owner::Fair,
             Owner::Trip,
@@ -352,7 +352,7 @@ mod takeover_tests {
 
     #[test]
     fn detected_ledge_wait_and_queued_reaction_own_neutral_controller() {
-        for owner in [Owner::Ledge, Owner::RollRead] {
+        for owner in [Owner::Ledge, Owner::AutoReact] {
             let mut ownership = ActionOwnership::new();
             let intent = Intent::sequence_receipt(owner, 0, true);
             assert_eq!(ownership.select(true, &[intent]), Some(owner));

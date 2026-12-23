@@ -226,7 +226,7 @@ fn all_direct_literal_grab_forms_preserve_shield_without_a_drop_frame() {
 fn every_grab_owner_blocks_other_punishes_and_its_own_up_b_until_native_receipt() {
     for owner in [
         Owner::Ledge,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::OptionRead,
         Owner::OutOfShield,
         Owner::Trump,
@@ -248,7 +248,7 @@ fn every_grab_owner_blocks_other_punishes_and_its_own_up_b_until_native_receipt(
         assert_eq!(arbitration.select(true, &intents), Some(Owner::Safety));
         for other in [
             Owner::Ledge,
-            Owner::RollRead,
+            Owner::AutoReact,
             Owner::OptionRead,
             Owner::OutOfShield,
             Owner::GrabDodge,
@@ -282,7 +282,7 @@ fn grab_receipts_expire_without_poll_duplication_hangs_or_rearming_the_same_hold
     }
     h.observe(true, 0, 0);
     assert!(!h.pending());
-    h.mapped(24, Some(Owner::RollRead), true, true, true);
+    h.mapped(24, Some(Owner::AutoReact), true, true, true);
     assert!(h.pending());
     h.observe(true, 0x49, 2);
     assert!(
@@ -318,7 +318,7 @@ fn a_tech_preempts_committed_automatic_modes_and_keeps_mapped_guard_override_ava
         Owner::Counter,
         Owner::Ledge,
         Owner::OutOfShield,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::OptionRead,
         Owner::GrabDodge,
     ] {

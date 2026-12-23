@@ -1,4 +1,5 @@
 use super::*;
+const AUTO: (usize, usize) = (crate::fighters::fighter_profiles::presets::PresetSlot::AutoReact as usize, 0);
 const SRC: (usize, usize) = (5, 0);
 const DST: (usize, usize) = (0, 0);
 fn recipe(a: &str) -> Sequence {
@@ -139,29 +140,29 @@ fn identical_template_is_a_clean_noop_and_incompatible_copy_keeps_the_destinatio
     assert!(e.modal.is_none());
     let mut response = original;
     response.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
-    e.ensure((2, 0), response);
+    e.ensure(AUTO, response);
     let ledge = recipe("run_to_ledge:12:1");
     e.ensure((3, 0), ledge);
-    assert!(!e.apply_template((2, 0), (3, 0), ledge));
-    assert_eq!(e.compiled((2, 0)), Some(response));
+    assert!(!e.apply_template(AUTO, (3, 0), ledge));
+    assert_eq!(e.compiled(AUTO), Some(response));
     assert!(e.copy_step((3, 0), 0));
-    assert!(!e.paste_step((2, 0), 0, true));
+    assert!(!e.paste_step(AUTO, 0, true));
 }
 #[test]
 fn onstage_direct_kind_cycle_skips_ledge_presets() {
     let mut source = recipe("face:opponent,walk:inward:4:50%");
     source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     let mut e = RecipeEditor::default();
-    e.ensure(DST, source);
-    e.focus_field(DST, Field::Kind(0));
-    let count = PRESETS.len() + e.recipes[&DST].imported.len();
+    e.ensure(AUTO, source);
+    e.focus_field(AUTO, Field::Kind(0));
+    let count = PRESETS.len() + e.recipes[&AUTO].imported.len();
     for forward in [true, false] {
         for _ in 0..count {
-            assert!(e.adjust(DST, forward));
-            assert!(!e.recipes[&DST].sequence.actions[0].needs_ledge());
+            assert!(e.adjust(AUTO, forward));
+            assert!(!e.recipes[&AUTO].sequence.actions[0].needs_ledge());
         }
     }
-    assert_eq!(e.recipes[&DST].sequence.actions[1], source.actions()[1]);
+    assert_eq!(e.recipes[&AUTO].sequence.actions[1], source.actions()[1]);
 }
 
 #[test]
@@ -169,16 +170,16 @@ fn onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_t
     let mut source = recipe("face:opponent");
     source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     let mut e = RecipeEditor::default();
-    e.ensure(DST, source);
+    e.ensure(AUTO, source);
     for group in 0..8 {
-        for kind in candidates(&e.recipes[&DST], group) {
+        for kind in candidates(&e.recipes[&AUTO], group) {
             assert!(!PRESETS[kind].1.needs_ledge());
         }
     }
-    e.focus_field(DST, Field::Direction(0));
+    e.focus_field(AUTO, Field::Direction(0));
     for _ in 0..16 {
-        assert!(e.adjust(DST, true));
-        assert!(!e.compiled(DST).unwrap().actions()[0].needs_ledge());
+        assert!(e.adjust(AUTO, true));
+        assert!(!e.compiled(AUTO).unwrap().actions()[0].needs_ledge());
     }
 }
 

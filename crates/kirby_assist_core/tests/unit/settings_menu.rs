@@ -115,7 +115,7 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     let mut menu = MenuSelection::new(&presets);
     menu.menu_hidden = false;
     menu.set_training_category(2);
-    assert!(menu.display_rows().contains(&MenuRow::RollRules));
+    assert!(menu.display_rows().contains(&MenuRow::AutoReact));
     assert!(menu.display_rows().contains(&MenuRow::AutoTech));
     let row = menu.row;
     for button in [MAPPER_R, MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y] {
@@ -297,7 +297,7 @@ fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
-    menu.row = MenuRow::RollRules;
+    menu.row = MenuRow::AutoReact;
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::OutOfShield);
@@ -1049,7 +1049,7 @@ fn fighter_settings_are_continuous_and_editable_outside_training() {
 }
 
 #[test]
-fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
+fn auto_react_toggle_can_be_disabled_for_each_fighter() {
     for kind in [
         crate::fighters::fighter_kinds::YOSHI,
         crate::fighters::fighter_kinds::KIRBY,
@@ -1060,10 +1060,10 @@ fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
         let mut menu = MenuSelection::new(presets);
         menu.y_fighter_kind = kind;
         menu.show_modes();
-        menu.row = MenuRow::RollRules;
+        menu.row = MenuRow::AutoReact;
         menu.input(0, presets);
         menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, presets);
-        assert!(!menu.roll_rules);
+        assert!(!menu.auto_react);
         menu.begin_match();
     }
 }
@@ -1341,7 +1341,7 @@ fn page_bar_opens_every_destination_and_back_preserves_draft() {
 
 #[test]
 fn every_recipe_row_matches_its_menu_and_saved_slot() {
-    for (index, slot) in PresetSlot::ALL.into_iter().enumerate() {
+    for (index, slot) in PresetSlot::MANUAL.into_iter().enumerate() {
         let row = MenuSelection::QUICK_ROWS[index];
         assert_eq!(row.slot(), Some(slot));
         assert_eq!(row.label(), slot.label());

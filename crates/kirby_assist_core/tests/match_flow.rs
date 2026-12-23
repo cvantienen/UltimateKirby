@@ -1,4 +1,5 @@
 //! In-match handoff regressions: final release delivery and incapacitation.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -56,13 +57,13 @@ fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
 #[test]
 fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_polls() {
     let cat = Catalog::parse(
-        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n",
+        "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })
@@ -110,7 +111,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
             assert!(!engine.committed());
         }
         for _ in 0..4 {
-            let current = Intent::input_sequence(Owner::RollRead, out.owned);
+            let current = Intent::input_sequence(Owner::AutoReact, out.owned);
             let competitors = if frame == 0. {
                 vec![current]
             } else {
@@ -128,7 +129,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
                     },
                 ]
             };
-            assert_eq!(owner.select(true, &competitors), Some(Owner::RollRead));
+            assert_eq!(owner.select(true, &competitors), Some(Owner::AutoReact));
         }
     }
     let idle = engine.sample_simple(
@@ -143,13 +144,13 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
     // The next accepted observation releases completed owners BEFORE asking
     // other policies whether they may start, avoiding an extra rejected frame.
     assert!(!engine.committed());
-    owner.release(Owner::RollRead);
+    owner.release(Owner::AutoReact);
     assert!(owner.allows(Owner::OutOfShield));
     assert_eq!(
         owner.select(
             true,
             &[
-                Intent::input_sequence(Owner::RollRead, idle.owned),
+                Intent::input_sequence(Owner::AutoReact, idle.owned),
                 Intent {
                     owner: Owner::Trump,
                     present: true,
@@ -164,9 +165,9 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
 fn only_native_safety_can_preempt_a_committed_final_release() {
     for next in [Owner::Safety, Owner::Ledge] {
         let mut owner = ActionOwnership::new();
-        let release = Intent::input_sequence(Owner::RollRead, SEQUENCE_BUTTONS);
+        let release = Intent::input_sequence(Owner::AutoReact, SEQUENCE_BUTTONS);
         owner.select(true, &[release]);
-        owner.acknowledge_action(Owner::RollRead);
+        owner.acknowledge_action(Owner::AutoReact);
         if next == Owner::Ledge {
             owner.set_ledge_priority(true);
         }
@@ -185,7 +186,7 @@ fn only_native_safety_can_preempt_a_committed_final_release() {
             Some(if next == Owner::Safety {
                 next
             } else {
-                Owner::RollRead
+                Owner::AutoReact
             })
         );
     }

@@ -1072,7 +1072,7 @@ fn delivered_dodge_keeps_neutral_receipt_after_threat_or_readiness_disappears() 
         assert!(tool.punish_pending());
         assert_eq!(tool.follow_target(), Some(t.id));
         let sequence = kirby_assist_core::sequence_config::Catalog::parse(
-            "[bowser.roll.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=input:a:0:0:2\n",
+            "[bowser.auto_react.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=input:a:0:0:2\n",
         )
         .unwrap()
         .entries()[0]
@@ -1189,7 +1189,7 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
     }
     assert_eq!(tool.sample(true, context(0.), roster(t)).owned, 0);
     let s = Catalog::parse(
-        "[bowser.roll.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n",
+        "[bowser.auto_react.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n",
     )
     .unwrap()
     .entries()[0]

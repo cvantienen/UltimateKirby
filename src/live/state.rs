@@ -330,7 +330,7 @@ impl State {
                     menu.finish_preview();
                 }
             }
-            Owner::RollRead => self.combat.reactions.suspend(),
+            Owner::AutoReact => self.combat.reactions.suspend(),
             Owner::OutOfShield => self.survival.oos.cancel_pending(),
             Owner::OptionRead | Owner::GrabDodge => self.survival.spot_dodge.preempt(false),
             Owner::Trip => self.combat.kirby.cancel_trip(),
@@ -369,7 +369,7 @@ impl State {
             }
         }
         self.combat.kirby.cancel_non_owner(winning_owner);
-        if winning_owner != Some(Owner::RollRead) {
+        if winning_owner != Some(Owner::AutoReact) {
             self.combat.reactions.suspend();
         }
         if !cleanup_plan.keep_ledge_defense {

@@ -159,7 +159,7 @@ default = false
 actions = "short_hop_down_air:1"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[mewtwo.roll.auto_shield_grab]
+[mewtwo.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:14.3:24"
 start_delay = 0
@@ -167,7 +167,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[mewtwo.roll.auto_shield_backup]
+[mewtwo.auto_react.auto_shield_backup]
 name = "Neutral air"
 reaction = "auto_shield_backup:14:12"
 start_delay = 0
@@ -175,7 +175,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
-[mewtwo.roll.auto_roll]
+[mewtwo.auto_react.auto_roll]
 name = "Down tilt"
 reaction = "auto_roll:14:10"
 start_delay = 0
@@ -183,7 +183,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
 
-[mewtwo.roll.auto_spot_dodge]
+[mewtwo.auto_react.auto_spot_dodge]
 name = "Up tilt"
 reaction = "auto_spot_dodge:14:12"
 start_delay = 0
@@ -191,7 +191,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:0.6:1"
 
-[mewtwo.roll.auto_air_dodge]
+[mewtwo.auto_react.auto_air_dodge]
 name = "Up air"
 reaction = "auto_air_dodge:14:24"
 start_delay = 0
@@ -199,7 +199,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:1:1"
 
-[mewtwo.roll.auto_grab_dodged]
+[mewtwo.auto_react.auto_grab_dodged]
 name = "Down tilt"
 reaction = "auto_grab_dodged:14:10"
 start_delay = 0

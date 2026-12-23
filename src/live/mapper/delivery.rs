@@ -73,7 +73,7 @@ fn record_mapped_grabs(
     );
     (receipt.submitted && receipt.eligible).then_some(delivered)
 }
-/// Records mapped up special inputs for the given state and mapped inputs, handling out-of-shield, roll read, and spot dodge scenarios.
+/// Records mapped up special inputs for the given state and mapped inputs, handling out-of-shield, Auto React, and spot dodge scenarios.
 fn record_mapped_up_special(
     state: &mut State,
     mapped: &MappedInputs,
@@ -86,7 +86,7 @@ fn record_mapped_up_special(
         kirby_assist_core::shared::native_input::mapped_up_special_delivered(mapped.buttons, mapped.left_y);
     match owner {
         Owner::OutOfShield => state.survival.oos.acknowledge_up_special(tick, target, delivered),
-        Owner::RollRead => state.combat.reactions.acknowledge_up_special(tick, target, delivered),
+        Owner::AutoReact => state.combat.reactions.acknowledge_up_special(tick, target, delivered),
         Owner::OptionRead => state.survival.spot_dodge.acknowledge_up_special(tick, target, delivered),
         _ => return None,
     }
@@ -201,7 +201,7 @@ pub(super) fn plan_delivery_feedback(
         left: selected.stick.map(|_| manual.stick),
         right: arbitration.metadata.right_stick,
     };
-    if winner == Some(Owner::RollRead) {
+    if winner == Some(Owner::AutoReact) {
         feedback.reaction_generation = state.combat.reactions.policy_mut()
             .and_then(|engine| engine.prepare_delivery(tick));
     }
@@ -426,7 +426,7 @@ mod tests {
         mapped.left_y = 127;
         assert_eq!(record_mapped_delivery(&mut state, &mapped, feedback),
             Some((ExpectedAction::UpSpecial, true)));
-        for owner in [Owner::RollRead, Owner::OptionRead] {
+        for owner in [Owner::AutoReact, Owner::OptionRead] {
             assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, owner))), Some(true));
         }
         assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, Owner::Counter))), None);

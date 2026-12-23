@@ -54,7 +54,7 @@ fn acquired_ledge_reserves_new_work_while_safety_and_shield_still_win() {
     owners.set_automatic_suspended(menu.reserves_automatic_modes());
     assert!(owners.allows(Owner::GrabDodge));
     owners.set_ledge_priority(true);
-    for response in [Owner::OutOfShield, Owner::GrabDodge, Owner::OptionRead, Owner::RollRead] {
+    for response in [Owner::OutOfShield, Owner::GrabDodge, Owner::OptionRead, Owner::AutoReact] {
         assert_eq!(owners.allows(response), response == Owner::GrabDodge);
     }
     for owner in [Owner::Trip, Owner::Fair] {

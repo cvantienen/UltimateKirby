@@ -1,4 +1,5 @@
 //! Admission, shield retention and native-delivery safety regressions.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
@@ -60,7 +61,7 @@ fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
         let mut rules = Resolved::default();
         rules
             .add(Candidate {
-                slot: 0,
+                slot: PresetSlot::AutoReact as usize,
                 index: 0,
                 sequence: recipe(),
             })
@@ -269,7 +270,7 @@ fn manual_grab_preempts_up_b_before_native_catch() {
 #[test]
 fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release() {
     for actions in ["up_special:4,drift:opponent:1:69", "up_special:4"] {
-        let seq=Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions={actions}\n")).unwrap().entries()[0].sequence;
+        let seq=Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions={actions}\n")).unwrap().entries()[0].sequence;
         let target = Opponent {
             position: [0., 0.],
             ..enemy(0., kirby_assist_core::fighters::native_states::ESCAPE)
@@ -283,7 +284,7 @@ fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release()
         let mut rules = Resolved::default();
         rules
             .add(Candidate {
-                slot: 0,
+                slot: PresetSlot::AutoReact as usize,
                 index: 0,
                 sequence: seq,
             })
@@ -425,7 +426,7 @@ fn captured_or_throwing_targets_cancel_punishes_but_grab_attempts_remain_defenda
 }
 #[test]
 fn suspension_keeps_only_a_bounded_inert_grab_receipt() {
-    let seq=Catalog::parse("[bowser.roll.test]\nstart_delay=0\ntimeout=180\nreaction=auto_shield_grab:35:24\nactions=input:r:0:0:4,up_special:4\n").unwrap().entries()[0].sequence;
+    let seq=Catalog::parse("[bowser.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_shield_grab:35:24\nactions=input:r:0:0:4,up_special:4\n").unwrap().entries()[0].sequence;
     let mut response = Response::new();
     let target = enemy(0., kirby_assist_core::fighters::native_states::GUARD);
     assert!(response.start_sequence(seq, own(0., 0), target));

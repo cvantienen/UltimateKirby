@@ -175,7 +175,7 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
     };
     for owner in [
         Owner::Ledge,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::OptionRead,
         Owner::OutOfShield,
         Owner::Spacing,
@@ -211,7 +211,7 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
         ),
         None
     );
-    for owner in [Owner::RollRead, Owner::OptionRead] {
+    for owner in [Owner::AutoReact, Owner::OptionRead] {
         assert_eq!(
             metadata.cancel_right_stick(Some(owner), Default::default(), situation::AIR, true),
             None
@@ -970,17 +970,17 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
     owner.select(
         true,
         &[Intent::input_sequence(
-            Owner::RollRead,
+            Owner::AutoReact,
             kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
         )],
     );
-    owner.acknowledge_action(Owner::RollRead);
+    owner.acknowledge_action(Owner::AutoReact);
     owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
-    assert!(owner.allows(Owner::RollRead));
+    assert!(owner.allows(Owner::AutoReact));
     assert!(!owner.allows(Owner::OutOfShield));
-    owner.release(Owner::RollRead);
+    owner.release(Owner::AutoReact);
     assert!(
-        !owner.allows(Owner::RollRead) && !owner.allows(Owner::Trip),
+        !owner.allows(Owner::AutoReact) && !owner.allows(Owner::Trip),
         "suspension blocks fresh attacks after release"
     );
     let mut overlay = ManualOverlay::default();

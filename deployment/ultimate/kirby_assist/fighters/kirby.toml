@@ -190,7 +190,7 @@ actions = "facing_input:a+x:0:-1:4, drift:opponent:1:4, drift:away_from_opponent
 default = true
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[kirby.roll.auto_shield_grab]
+[kirby.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:15.5:14"
 start_delay = 0
@@ -198,7 +198,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[kirby.roll.auto_shield_backup]
+[kirby.auto_react.auto_shield_backup]
 name = "Neutral air"
 reaction = "auto_shield_backup:12.5:20"
 start_delay = 0
@@ -206,7 +206,7 @@ timeout = 240
 ground_only = false
 actions = "opponent_input:a+x:0:0:1"
 
-[kirby.roll.auto_roll]
+[kirby.auto_react.auto_roll]
 name = "Down smash"
 reaction = "auto_roll:20:10"
 start_delay = 0
@@ -214,7 +214,7 @@ timeout = 240
 ground_only = true
 actions = "input:none:0:0:1, input:a:0:-1:1"
 
-[kirby.roll.auto_spot_dodge]
+[kirby.auto_react.auto_spot_dodge]
 name = "Down smash"
 reaction = "auto_spot_dodge:22:10"
 start_delay = 0
@@ -222,7 +222,7 @@ timeout = 240
 ground_only = true
 actions = "input:none:0:0:1, input:a:0:-1:1"
 
-[kirby.roll.auto_air_dodge]
+[kirby.auto_react.auto_air_dodge]
 name = "Up smash"
 reaction = "auto_air_dodge:20:15"
 start_delay = 0
@@ -230,7 +230,7 @@ timeout = 240
 ground_only = true
 actions = "input:none:0:0:1, input:a:0:1:1"
 
-[kirby.roll.auto_grab_dodged]
+[kirby.auto_react.auto_grab_dodged]
 name = "Down tilt"
 reaction = "auto_grab_dodged:22:10"
 start_delay = 0

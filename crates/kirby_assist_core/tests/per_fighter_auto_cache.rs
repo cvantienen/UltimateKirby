@@ -79,7 +79,7 @@ fn prepare_compact_library() {
     use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
     SEQUENCES.get_or_init(|| {
         let mut source=[
-            "[bowser.roll.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.roll.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.roll.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.roll.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.roll.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n[mr_game_and_watch.settings]\nreflect_default=true\n",
+            "[bowser.auto_react.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.auto_react.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.auto_react.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.auto_react.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.auto_react.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n[mr_game_and_watch.settings]\nreflect_default=true\n",
             "\n[pyra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:a:0:0:1\n[mythra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:b:0:0:1\n",
         ].join("\n");
         for fighter in ["pyra", "mythra"] {

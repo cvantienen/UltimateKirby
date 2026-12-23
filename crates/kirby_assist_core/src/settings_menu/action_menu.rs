@@ -87,7 +87,7 @@ impl MenuSelection {
                     actions.push("Test / stop sequence");
                 }
             }
-            if matches!(self.row, MenuRow::RollRules | MenuRow::GrabDodge | MenuRow::OutOfShield)
+            if matches!(self.row, MenuRow::AutoReact | MenuRow::GrabDodge | MenuRow::OutOfShield)
                 || self.row.slot().is_some()
             {
                 actions.push("Open rule list");

@@ -8,7 +8,7 @@ use kirby_assist_core::sequence_config::Catalog;
 fn source() -> String {
     let mut s=String::from("[bowser.neutral.keep]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n[bowser.y.keep]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
-        s.push_str(&format!("[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=up_special:4,drift:opponent:1:30\n"));
+        s.push_str(&format!("[bowser.auto_react.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=up_special:4,drift:opponent:1:30\n"));
     }
     s
 }
@@ -49,11 +49,11 @@ fn bowser_current_assists_resolve_one_sequence_per_event() {
 fn saving_auto_react_does_not_rewrite_manual_ledge_or_button_recipes() {
     let s = source();
     let c = Catalog::parse(&s).unwrap();
-    let seq = c.find(15, PresetSlot::Roll, "auto_roll").unwrap();
+    let seq = c.find(15, PresetSlot::AutoReact, "auto_roll").unwrap();
     let saved = persist::update_named(
         &s,
         15,
-        PresetSlot::Roll,
+        PresetSlot::AutoReact,
         "auto_roll",
         seq,
         false,

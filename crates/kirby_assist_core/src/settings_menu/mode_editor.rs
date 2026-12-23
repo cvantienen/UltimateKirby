@@ -3,7 +3,7 @@ use super::*;
 use crate::policies::reaction_rules::{Rule, Trigger};
 pub(super) struct RuleEditorOrigin {
     pub(super) row: MenuRow,
-    pub(super) choices: [usize; PresetSlot::COUNT],
+    reaction_cursor: usize,
     quick: bool,
     buttons: bool,
     assistance: bool,
@@ -30,12 +30,12 @@ impl MenuSelection {
     fn rule_group(&self) -> MenuRow {
         self.mode_editor_origin
             .as_ref()
-            .map_or(MenuRow::RollRules, |origin| match origin.row {
+            .map_or(MenuRow::AutoReact, |origin| match origin.row {
                 MenuRow::GrabDodge => MenuRow::GrabDodge,
                 MenuRow::OutOfShield => {
                     MenuRow::OutOfShield
                 }
-                _ => MenuRow::RollRules,
+                _ => MenuRow::AutoReact,
             })
     }
 
@@ -48,7 +48,7 @@ impl MenuSelection {
         self.mode_rule_list = false;
         self.mode_rule_cursor = 0;
         self.recipe_editing = false;
-        self.choices = origin.choices;
+        self.choices[PresetSlot::AutoReact as usize] = origin.reaction_cursor;
         self.row = origin.row;
         self.quick_menu = origin.quick;
         self.button_menu = origin.buttons;
@@ -62,17 +62,15 @@ impl MenuSelection {
     pub(super) fn mode_entries(&self, presets: &MenuPresets, row: MenuRow) -> Vec<RuleEntry> {
         let events = Self::rule_events(row);
         let mut entries = Vec::new();
-        for slot in PresetSlot::ALL {
-            for index in self.all_choices(presets, slot) {
-                let sequence = self.recipe_snapshot(presets, slot, index).or_else(|| {
-                    self.source(presets, slot, index)
-                        .map(|source| source.sequence())
-                });
-                if let Some(sequence) = sequence {
-                    let trigger = sequence.reaction.trigger;
-                    if events.contains(&trigger) {
-                        entries.push(RuleEntry { slot, index, trigger });
-                    }
+        let slot = PresetSlot::AutoReact;
+        for index in self.all_choices(presets, slot) {
+            let sequence = self.recipe_snapshot(presets, slot, index).or_else(|| {
+                self.source(presets, slot, index).map(|source| source.sequence())
+            });
+            if let Some(sequence) = sequence {
+                let trigger = sequence.reaction.trigger;
+                if events.contains(&trigger) {
+                    entries.push(RuleEntry { slot, index, trigger });
                 }
             }
         }
@@ -92,7 +90,7 @@ impl MenuSelection {
         if self.mode_editor_origin.is_none() {
             self.mode_editor_origin = Some(RuleEditorOrigin {
                 row,
-                choices: self.choices,
+                reaction_cursor: self.choices[PresetSlot::AutoReact as usize],
                 quick: self.quick_menu,
                 buttons: self.button_menu,
                 assistance: self.modes_menu,
@@ -117,7 +115,7 @@ impl MenuSelection {
 
     fn choose_mode_rule(&mut self, presets: &MenuPresets, slot: PresetSlot, index: usize) {
         self.changed();
-        self.row = Self::QUICK_ROWS[slot as usize];
+        self.row = MenuRow::AutoReactRecipe;
         self.choices[slot as usize] = index;
         self.open_editor(presets, slot);
     }
@@ -133,10 +131,7 @@ impl MenuSelection {
             self.save_status = Some("Eight rules in this assist; delete one before adding another".into());
             return;
         }
-        let slot = match trigger {
-            Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => PresetSlot::Attack,
-            _ => PresetSlot::Roll,
-        };
+        let slot = PresetSlot::AutoReact;
         let next = self.choice_end(presets, slot);
         if next >= slot.max_choices() * 2 {
             self.save_status = Some("Save and restart before adding more options".into());

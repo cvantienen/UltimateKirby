@@ -832,7 +832,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
         use kirby_assist_core::shared::controller::action_owner::Intent;
         use kirby_assist_core::shared::controller::action_owner::Owner;
         for read in [
-            Owner::RollRead,
+            Owner::AutoReact,
             Owner::OutOfShield,
             Owner::GrabDodge,
             Owner::OptionRead,

@@ -210,6 +210,29 @@ test("changing the fighter file invalidates loaded editor state", () => {
   assert.equal(calls.at(-1).extra.editor_file, "/repo/fighters/bowser.toml");
   w.close();
 });
+test("automatic reactions are editable but never offered as manual slots", () => {
+  const w = dashboard();
+  const draft = '[kirby.auto_react.dodge]\nreaction="auto_roll:12:10"\nactions="wait:1"\n' +
+    '[kirby.attack.manual]\nreaction="off:23:19"\nactions="a:1"\n';
+  w.applyResult({ result_id: "load", action: "editor-load", result: {
+    load_id: "l", fighters: ["kirby"], source: "local", draft,
+  }});
+  const builder = w.document.getElementById("sequenceBuilder");
+  const control = (label) => [...builder.querySelectorAll("label")]
+    .find((node) => node.firstChild.textContent === label)?.lastElementChild;
+  assert.equal(control("Sequence").value, "kirby.attack.manual");
+  assert.ok(control("Default for slot"));
+  control("Sequence").value = "kirby.auto_react.dodge";
+  control("Sequence").onchange();
+  assert.equal(control("Default for slot"), undefined);
+  assert.ok(!control("New sequence slot").querySelector('option[value="auto_react"]'));
+  const distance = control("Max X distance");
+  distance.value = "15";
+  distance.oninput();
+  assert.equal(w.document.getElementById("editorText").value, draft.replace(":12:", ":15:"));
+  w.close();
+});
+
 test("recipe defaults clear built-in defaults only in the selected slot", () => {
   const w = dashboard();
   const text = '[kirby.x.normal]\nbuiltin="normal"\ndefault=true\n' +

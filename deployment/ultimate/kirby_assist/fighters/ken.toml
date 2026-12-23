@@ -119,7 +119,7 @@ default = false
 actions = "short_hop_down_air:1"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[ken.roll.auto_shield_grab]
+[ken.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:11.6:24"
 start_delay = 0
@@ -127,7 +127,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[ken.roll.auto_shield_backup]
+[ken.auto_react.auto_shield_backup]
 name = "Up air"
 reaction = "auto_shield_backup:10:12"
 start_delay = 0
@@ -135,7 +135,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a+x:0:1:1"
 
-[ken.roll.auto_roll]
+[ken.auto_react.auto_roll]
 name = "Down tilt"
 reaction = "auto_roll:10:10"
 start_delay = 0
@@ -143,7 +143,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
 
-[ken.roll.auto_spot_dodge]
+[ken.auto_react.auto_spot_dodge]
 name = "Down tilt"
 reaction = "auto_spot_dodge:10:10"
 start_delay = 0
@@ -151,7 +151,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
 
-[ken.roll.auto_air_dodge]
+[ken.auto_react.auto_air_dodge]
 name = "Up tilt"
 reaction = "auto_air_dodge:10:16"
 start_delay = 0
@@ -159,7 +159,7 @@ timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:0.6:1"
 
-[ken.roll.auto_grab_dodged]
+[ken.auto_react.auto_grab_dodged]
 name = "Down tilt"
 reaction = "auto_grab_dodged:10:10"
 start_delay = 0

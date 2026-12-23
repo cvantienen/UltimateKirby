@@ -532,7 +532,7 @@ impl RecipeEditor {
         self.range_start = None;
         self.recipes.entry(key).or_insert_with(|| {
             let mut recipe = Recipe::new(source);
-            recipe.button_recipe = key.0 >= 5;
+            recipe.button_recipe = super::PresetSlot::ALL.get(key.0).is_some_and(|slot| slot.is_button());
             recipe
         });
         self.cursor = 0;

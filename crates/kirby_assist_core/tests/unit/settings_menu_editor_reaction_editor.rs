@@ -4,9 +4,9 @@ use crate::settings_menu::MenuSelection;
 #[test]
 fn assist_editor_tunes_distance_without_changing_event_or_actions() {
     let source = crate::sequence_config::Catalog::parse(
-        "[yoshi.roll.test]\nstart_delay=2\nreaction=auto_roll:20:18\nactions=face:opponent,grab\n",
+        "[yoshi.auto_react.test]\nstart_delay=2\nreaction=auto_roll:20:18\nactions=face:opponent,grab\n",
     ).unwrap().entries()[0].sequence;
-    let key = (2, 0);
+    let key = (PresetSlot::AutoReact as usize, 0);
     let mut e = RecipeEditor::default();
     e.ensure(key, source);
     let fs = fields(e.recipes.get(&key).unwrap());

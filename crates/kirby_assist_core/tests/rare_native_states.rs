@@ -1,3 +1,4 @@
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::battle_objects::append_fighter;
 use kirby_assist_core::shared::observations::battle_objects::insert_nearest;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
@@ -524,7 +525,7 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
     let sequence = Catalog::parse(
-        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
+        "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
     )
     .unwrap()
     .entries()[0]
@@ -532,7 +533,7 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence,
         })

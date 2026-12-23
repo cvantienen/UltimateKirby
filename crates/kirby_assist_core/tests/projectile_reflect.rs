@@ -112,7 +112,7 @@ fn training_assist_toggle_operates_without_changing_other_punishes() {
     let other = (
         menu.tuning_toggle(MenuRow::OutOfShield).unwrap(),
         menu.tuning_toggle(MenuRow::GrabDodge).unwrap(),
-        menu.roll_rules,
+        menu.auto_react,
         menu.auto_tech,
     );
     menu.input(MAPPER_L, &presets);
@@ -130,7 +130,7 @@ fn training_assist_toggle_operates_without_changing_other_punishes() {
         (
             menu.tuning_toggle(MenuRow::OutOfShield).unwrap(),
             menu.tuning_toggle(MenuRow::GrabDodge).unwrap(),
-            menu.roll_rules,
+            menu.auto_react,
             menu.auto_tech
         ),
         other
@@ -558,7 +558,7 @@ fn reflector_and_punishes_cannot_own_input_together_and_ledge_off_safety_win() {
     };
     for current in [
         Owner::OutOfShield,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::OptionRead,
         Owner::GrabDodge,
         Owner::Trip,
@@ -578,7 +578,7 @@ fn reflector_and_punishes_cannot_own_input_together_and_ledge_off_safety_win() {
     ownership.select(true, &[input(Owner::Reflect)]);
     for contender in [
         Owner::OutOfShield,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::OptionRead,
         Owner::GrabDodge,
     ] {

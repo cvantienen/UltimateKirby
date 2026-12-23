@@ -39,9 +39,14 @@ fn every_copyable_action_reaction_and_toml_example_validates() {
                 && snippet != "reaction = off"
                 && snippet != "reaction = \"off\""
         {
+            let slot = if snippet.starts_with("reaction = ") && !snippet.contains("off:") {
+                "auto_react"
+            } else {
+                "neutral"
+            };
             validate_toml(
                 &format!(
-                    "[bowser.neutral.reference]\nstart_delay=0\nactions=\"shield:4\"\n{snippet}\n"
+                    "[bowser.{slot}.reference]\nstart_delay=0\nactions=\"shield:4\"\n{snippet}\n"
                 )
                 .replace("actions=\"shield:4\"\nactions =", "actions ="),
             );

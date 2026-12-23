@@ -145,7 +145,7 @@ impl MenuSelection {
                 // would let two independent editors write the same TOML entry.
                 let index = if let Some(index) = old_index {
                     index
-                } else if entry.choice == Source::Custom.id() {
+                } else if slot != PresetSlot::AutoReact && entry.choice == Source::Custom.id() {
                     options.len() + slot.custom_offset()
                 } else if slot.is_button() && entry.choice == Source::BReverse.id() {
                     options.len() + PresetSlot::B_REVERSE_OFFSET
@@ -168,7 +168,7 @@ impl MenuSelection {
                         },
                     );
                 }
-                if !entry.sequence.reaction.active() {
+                if slot != PresetSlot::AutoReact {
                     first.get_or_insert(index);
                     if entry.default {
                         selected = Some(index);
@@ -207,27 +207,22 @@ impl MenuSelection {
         use crate::policies::reaction_rules::{Candidate, Resolved, MAX_RULES};
         let mut selected = [None; MAX_RULES];
         let mut conflicts = [false; MAX_RULES];
-        for slot in PresetSlot::ALL {
-            for index in self.all_choices(presets, slot) {
-                // An incomplete draft suspends only its own rule. Never run a
-                // stale saved action in its place or disable unrelated rules.
-                let Some(sequence) = self.runtime_recipe_snapshot(presets, slot, index) else {
-                    continue;
-                };
-                if !sequence.reaction.active()
-                    || is_blank(&sequence)
-                    || crate::policies::reaction_rules::validate_response(sequence).is_err()
-                {
-                    continue;
-                }
-                if let Some(event) = sequence.reaction.trigger.simple() {
-                    conflicts[event] |= selected[event].replace((slot, index)).is_some();
-                }
+        let slot = PresetSlot::AutoReact;
+        for index in self.all_choices(presets, slot) {
+            // An incomplete draft suspends only its own rule, never falling back to stale input.
+            let Some(sequence) = self.runtime_recipe_snapshot(presets, slot, index) else {
+                continue;
+            };
+            if is_blank(&sequence) || crate::policies::reaction_rules::validate_response(sequence).is_err() {
+                continue;
+            }
+            if let Some(event) = sequence.reaction.trigger.simple() {
+                conflicts[event] |= selected[event].replace(index).is_some();
             }
         }
         let mut result = Resolved::default();
         for (entry, conflict) in selected.into_iter().zip(conflicts) {
-            let Some((slot, index)) = entry.filter(|_| !conflict) else {
+            let Some(index) = entry.filter(|_| !conflict) else {
                 continue;
             };
             if let Some(sequence) = self.runtime_recipe_snapshot(presets, slot, index) {
@@ -254,6 +249,9 @@ impl MenuSelection {
         let options = presets.list(slot).options;
         if let Some(c) = options.get(index) {
             return c.sequence.mode.is_none().then_some(Source::Saved(c));
+        }
+        if slot == PresetSlot::AutoReact {
+            return None;
         }
         let offset = index - options.len();
         if offset == slot.custom_offset() {
@@ -350,9 +348,7 @@ impl MenuSelection {
     }
 
     pub(super) fn runtime_choice_index(&self, slot: PresetSlot) -> usize {
-        self.mode_editor_origin
-            .as_ref()
-            .map_or(self.choices[slot as usize], |origin| origin.choices[slot as usize])
+        self.choices[slot as usize]
     }
 
     pub(super) fn runtime_source<'a>(
@@ -399,6 +395,9 @@ impl MenuSelection {
         quick: bool,
     ) -> impl Iterator<Item = (usize, Source<'a>)> + 'a {
         let visible = move |index| {
+            if slot == PresetSlot::AutoReact {
+                return None;
+            }
             let source = self.source(presets, slot, index)?;
             let key = (slot as usize, index);
             let show = if let Some(editor) = self.editor.as_ref().filter(|editor| editor.has(key)) {
@@ -406,11 +405,7 @@ impl MenuSelection {
                 let sequence = editor.compiled(key)?;
                 !sequence.reaction.active() && (!quick || sequence.len > 0 || !source.template(slot))
             } else {
-                match &source {
-                    Source::Saved(saved) => !saved.sequence.reaction.active(),
-                    Source::Draft(draft) => !draft.sequence.reaction.active(),
-                    _ => !quick || !source.template(slot),
-                }
+                !quick || !source.template(slot)
             };
             show.then_some(source)
         };
@@ -569,7 +564,7 @@ impl MenuSelection {
         let key = (slot as usize, index);
         // A Custom saved at its template index becomes reusable after deletion.
         let custom_index = presets.list(slot).options.len() + slot.custom_offset();
-        if index == custom_index {
+        if slot != PresetSlot::AutoReact && index == custom_index {
             self.catalog_mut().drafts.remove(&key);
         } else {
             self.catalog_mut().drafts.insert(key, deleted);
@@ -671,7 +666,7 @@ impl MenuSelection {
         let Some(source) = self.source(presets, slot, index) else {
             return;
         };
-        let permanent = source.builtin().is_some() || source.id() == Source::BReverse.id();
+        let permanent = source.builtin().is_some() || slot.is_button() && source.id() == Source::BReverse.id();
         let draft = source.draft();
         if permanent && matches!(event, catalog::Event::Rename(_) | catalog::Event::Delete) {
             self.save_status =
@@ -783,7 +778,7 @@ impl MenuSelection {
             let base = catalog::bounded_name(&current.name, 64 - " copy".len());
             format!("{base} copy")
         } else {
-            format!("{} sequence {}", Self::QUICK_ROWS[slot as usize].label(), serial + 1)
+            format!("{} sequence {}", slot.label(), serial + 1)
         };
         self.catalog_mut().drafts.insert(
             (slot as usize, next),

@@ -243,7 +243,7 @@ fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
     config.assist.sequence_overrides[PresetSlot::Neutral as usize] = Some(
         Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=a:3").unwrap().entries()[0].sequence,
     );
-    for (owner, receipt) in [(Owner::RollRead, false), (Owner::Safety, false), (Owner::RollRead, true),
+    for (owner, receipt) in [(Owner::AutoReact, false), (Owner::Safety, false), (Owner::AutoReact, true),
         (Owner::Spacing, false), (Owner::Spacing, true)] {
         let (mut state, publication) = ready_state();
         if receipt {
@@ -336,13 +336,13 @@ fn spacing_observation_demand_yields_to_committed_response_then_resumes() {
     let (mut state, _) = ready_state();
     hold_spacing(&mut state, &config);
     assert!(captured_policy::observation_needs(&state, &config).observe_spacing);
-    let response = Intent::sequence_receipt(Owner::RollRead, 0, true);
+    let response = Intent::sequence_receipt(Owner::AutoReact, 0, true);
     for _ in 0..3 {
-        assert_eq!(state.delivery.action_owner.select(true, &[response]), Some(Owner::RollRead));
+        assert_eq!(state.delivery.action_owner.select(true, &[response]), Some(Owner::AutoReact));
         assert!(!captured_policy::observation_needs(&state, &config).observe_spacing);
         assert!(state.delivery.action_owner.allows(Owner::Safety));
     }
-    state.delivery.action_owner.release(Owner::RollRead);
+    state.delivery.action_owner.release(Owner::AutoReact);
     assert!(captured_policy::observation_needs(&state, &config).observe_spacing);
 }
 
@@ -720,7 +720,7 @@ fn native_interruption_releases_grab_wait_before_policy_admission() {
         step.facts.manual_context.situation = situation;
         decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
         assert_eq!(state.combat.grab_handoff.pending(), pending);
-        assert_eq!(state.delivery.action_owner.allows(Owner::RollRead), !pending);
+        assert_eq!(state.delivery.action_owner.allows(Owner::AutoReact), !pending);
     }
 }
 
@@ -1100,7 +1100,7 @@ fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_sca
 fn missing_observations_release_inactive_owners() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
     let config = Config::default();
-    for owner in [Owner::GrabDodge, Owner::OptionRead, Owner::RollRead, Owner::Ledge,
+    for owner in [Owner::GrabDodge, Owner::OptionRead, Owner::AutoReact, Owner::Ledge,
         Owner::Trump, Owner::Fair, Owner::Trip, Owner::Reflect, Owner::Spacing] {
         let (mut state, publication) = ready_state();
         state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
@@ -1279,10 +1279,11 @@ mod mapper_replay {
         use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
         use kirby_assist_core::sequence_config::Catalog;
         use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
-        let sequence = Catalog::parse("[mario.roll.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n")
+        let sequence = Catalog::parse("[mario.auto_react.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n")
             .unwrap().entries()[0].sequence;
         let mut rules = Resolved::default();
-        rules.add(Candidate { slot: 0, index: 0, sequence }).unwrap();
+        use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+        rules.add(Candidate { slot: PresetSlot::AutoReact as usize, index: 0, sequence }).unwrap();
         let context = GameplayContext { gameplay: true, can_act: true, held: true,
             status: kirby_assist_core::fighters::native_states::status::WAIT,
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
@@ -1311,7 +1312,7 @@ mod mapper_replay {
             });
             let selected = state.combat.reactions.output();
             assert_ne!(selected.requested & MAPPER_A, 0);
-            let arbitration = proposals::Arbitration { winner: Some(Owner::RollRead),
+            let arbitration = proposals::Arbitration { winner: Some(Owner::AutoReact),
                 target: Some(8), proposed: 0, rejection: None, blocked: 0,
                 selected, metadata: Default::default(), receipts: Default::default(),
                 situation: context.situation, grab_eligible: false, tech_press: false,
@@ -1326,7 +1327,7 @@ mod mapper_replay {
             let mut prep = MapperPreparation { restore: Some(saved),
                 publication: Some((11, 5, 7)), snapshot: Some(BASELINE), ..Default::default() };
             let manual = kirby_assist_core::manual_controls::ManualOverlay::default().apply_for_owner(
-                Some(Owner::RollRead), Default::default(), [0.; 2], 0, selected);
+                Some(Owner::AutoReact), Default::default(), [0.; 2], 0, selected);
             let modified = delivery::plan_delivery_feedback(&mut state, &arbitration,
                 &samples, &manual, &mut prep);
             unsafe { assert!(prep.restore.as_ref().unwrap().apply(

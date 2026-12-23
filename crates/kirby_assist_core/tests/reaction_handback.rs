@@ -17,7 +17,8 @@ fn config(
     reaction: bool,
 ) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nground_only={ground}\n{}actions={actions}\n",
+        "[bowser.{}.test]\nstart_delay=0\nground_only={ground}\n{}actions={actions}\n",
+        if reaction { "auto_react" } else { "roll" },
         if reaction {
             "reaction=auto_roll:24:10\n"
         } else {
@@ -193,7 +194,7 @@ fn suppressed_held_shield_requires_a_real_release_and_does_not_gain_a_fresh_edge
 }
 #[test]
 fn ground_only_saves_roundtrip_without_duplicate_flags() {
-    let source="[bowser.roll.test]\nstart_delay=0\nactions=up_special:3\nreaction=auto_roll:24:10\n";
+    let source="[bowser.auto_react.test]\nstart_delay=0\nactions=up_special:3\nreaction=auto_roll:24:10\n";
     let entry = Catalog::parse(source).unwrap().entries()[0].clone();
     let mut s = entry.sequence;
     s.ground_only = true;

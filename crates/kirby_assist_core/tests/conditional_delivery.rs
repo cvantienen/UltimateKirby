@@ -1,4 +1,5 @@
 //! Conditional actions use copied facts and continue on the satisfying sample.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
@@ -45,13 +46,13 @@ fn timeline(actions: &str, e: Opponent) -> InputTimeline {
 }
 fn rules(event: &str, actions: &str) -> Resolved {
     let catalog = Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nreaction={event}:40:20\nactions={actions}\n"
+        "[bowser.auto_react.test]\nstart_delay=0\nreaction={event}:40:20\nactions={actions}\n"
     ))
     .unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: catalog.entries()[0].sequence,
         })

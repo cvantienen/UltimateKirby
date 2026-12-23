@@ -228,7 +228,7 @@ default = true
 name = "Built-in: Turbo t-bag"
 builtin = "turbo_teabag"
 
-[bowser.roll.auto_roll]
+[bowser.auto_react.auto_roll]
 name = "Up-B chase"
 reaction = "auto_roll:25:12"
 start_delay = 0
@@ -236,7 +236,7 @@ timeout = 240
 ground_only = true
 actions = "facing_input:b:0:1:4, drift:opponent:1:50"
 
-[bowser.roll.auto_spot_dodge]
+[bowser.auto_react.auto_spot_dodge]
 name = "Up-B chase"
 reaction = "auto_spot_dodge:25:10"
 start_delay = 0
@@ -244,7 +244,7 @@ timeout = 240
 ground_only = true
 actions = "facing_input:b:0:1:4, drift:opponent:1:10"
 
-[bowser.roll.auto_air_dodge]
+[bowser.auto_react.auto_air_dodge]
 name = "Up-B chase"
 reaction = "auto_air_dodge:25:19"
 start_delay = 0
@@ -253,7 +253,7 @@ ground_only = true
 actions = "facing_input:b:0:1:4, drift:opponent:1:69"
 
 # Automatic reactions use one recipe per event. Ground restrictions apply to your fighter.
-[bowser.roll.auto_shield_grab]
+[bowser.auto_react.auto_shield_grab]
 name = "Standing grab"
 reaction = "auto_shield_grab:20:10"
 start_delay = 0
@@ -261,7 +261,7 @@ timeout = 240
 ground_only = true
 actions = "input:r:0:0:4"
 
-[bowser.roll.auto_shield_backup]
+[bowser.auto_react.auto_shield_backup]
 name = "Up-B chase"
 reaction = "auto_shield_backup:20:12"
 start_delay = 0
@@ -269,7 +269,7 @@ timeout = 240
 ground_only = false
 actions = "facing_input:b:0:1:4, drift:opponent:1:20, drift:opponent:1:20, drift:opponent:1:20"
 
-[bowser.roll.auto_grab_dodged]
+[bowser.auto_react.auto_grab_dodged]
 name = "Up-B chase"
 reaction = "auto_grab_dodged:25:10"
 start_delay = 0

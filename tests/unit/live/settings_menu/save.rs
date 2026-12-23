@@ -584,6 +584,30 @@ fn diagnostic_rename_and_delete_are_validated_and_backed_up() {
     assert_eq!(Catalog::parse_toml(&deleted).unwrap().entries().len(), 1);
     assert!(deleted.contains("[yoshi.x.other]"));
 }
+
+#[test]
+fn saving_auto_react_preserves_a_manual_roll_with_the_same_choice_id() {
+    let directory = Directory::new();
+    let path = directory.0.join("yoshi.toml");
+    let temp = directory.0.join("temp");
+    let backup = directory.0.join("backup");
+    fs::write(&path, SOURCE).unwrap();
+    let mut rule = job();
+    rule.slot = PresetSlot::AutoReact;
+    rule.allow_new = true;
+    rule.sequence = Catalog::parse(
+        "[yoshi.auto_react.grab]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=jab:4\n",
+    ).unwrap().entries()[0].sequence;
+    write_paths(&rule, &path, &temp, &backup).unwrap();
+    let saved = Catalog::parse_toml(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved.find(rule.kind, rule.slot, &rule.choice), Some(rule.sequence));
+    let original = Catalog::parse_toml(SOURCE).unwrap();
+    assert_eq!(
+        saved.find(rule.kind, PresetSlot::Roll, &rule.choice),
+        original.find(rule.kind, PresetSlot::Roll, &rule.choice)
+    );
+}
+
 #[test]
 /// Verifies a recipe save produces a valid catalog and verified backup.
 fn save_writes_valid_recipe_and_verified_backup_preserving_other_sections() {

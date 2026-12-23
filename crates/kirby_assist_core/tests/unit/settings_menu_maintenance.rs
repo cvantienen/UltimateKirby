@@ -2,7 +2,7 @@ use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog;
 fn configured() -> MenuPresets {
-    let catalog=Catalog::parse("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n").unwrap();
+    let catalog=Catalog::parse("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     profiles.profile(15).unwrap().menu_options
@@ -13,7 +13,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         MENU_STICK_CLICK if m.mode_rule_list => Some("Confirm focused item"),
         MENU_STICK_CLICK if m.recipe_editing => Some("Back"),
         MENU_STICK_CLICK if m.row.slot().is_some() => Some("Edit sequence"),
-        MENU_STICK_CLICK if matches!(m.row, MenuRow::RollRules | MenuRow::GrabDodge | MenuRow::OutOfShield) => Some("Open rule list"),
+        MENU_STICK_CLICK if matches!(m.row, MenuRow::AutoReact | MenuRow::GrabDodge | MenuRow::OutOfShield) => Some("Open rule list"),
         MAPPER_B => Some(
             if m.recipe_editing || command || m.managing() || m.mode_rule_list {
                 "Back"
@@ -39,23 +39,9 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
     }
 }
 #[test]
-fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_slot() {
-    for slot in PresetSlot::ALL {
-        let slot_name = [
-            "neutral",
-            "jump",
-            "roll",
-            "attack",
-            "drop",
-            "x",
-            "y",
-            "dpad_up",
-            "dpad_down",
-            "dpad_left",
-            "dpad_right",
-            "l3",
-            "r3",
-        ][slot as usize];
+fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_manual_slot() {
+    for slot in PresetSlot::MANUAL {
+        let slot_name = slot.token();
         let source =
             format!("[bowser.{slot_name}.first]\nstart_delay=2\nactions=shield:4,wait:2,grab\n");
         let mut profiles = FighterProfiles::default();
@@ -122,15 +108,14 @@ fn deleting_saved_recipe_discards_its_editor_without_disturbing_other_drafts() {
 
 #[test]
 fn choice_cycling_keeps_selection_when_all_recipes_are_reaction_only() {
-    let p = MenuPresets::EMPTY;
+    let p = configured();
     let mut m = MenuSelection::new(&p);
-    let slot = PresetSlot::Neutral;
-    let key = (slot as usize, m.choices[slot as usize]);
-    let mut source = editor::RecipeEditor::custom();
-    source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
-    m.editor
-        .get_or_insert_with(Default::default)
-        .ensure(key, source);
+    let slot = PresetSlot::AutoReact;
+    let key = (slot as usize, 0);
+    m.choices[key.0] = key.1;
+    let source = m.recipe_snapshot(&p, slot, key.1).unwrap();
+    assert!(source.reaction.active());
+    assert!(m.visible_choices(&p, slot).is_empty());
     for forward in [true, false] {
         assert_eq!(m.cycle_choice(&p, slot, forward), key.1);
         assert_eq!(m.cycle_quick_choice(&p, slot, forward), key.1);
@@ -180,11 +165,14 @@ fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
         assert!(m.assist_rule_page());
         tap(&mut m, &p, MAPPER_A);
         assert!(m.recipe_editing);
-        assert_ne!(m.choices, original);
+        assert_eq!(m.row, MenuRow::AutoReactRecipe);
+        for slot in PresetSlot::MANUAL {
+            assert_eq!(m.choices[slot as usize], original[slot as usize]);
+        }
         if tools {
             let key = (
-                PresetSlot::Roll as usize,
-                m.choices[PresetSlot::Roll as usize],
+                PresetSlot::AutoReact as usize,
+                m.choices[PresetSlot::AutoReact as usize],
             );
             let e = m.editor.as_mut().unwrap();
             for cursor in 0..100 {
@@ -196,7 +184,7 @@ fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
             }
             assert!(e.command_active());
         }
-        m.preview_slot = Some(PresetSlot::Roll);
+        m.preview_slot = Some(PresetSlot::AutoReact);
         m.input_with_editing(0, &p, false);
         assert_eq!(
             m.choices, original,
@@ -528,17 +516,17 @@ fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction
     use crate::policies::reaction_rules::Trigger;
     use crate::sequence_config::Action;
     use crate::sequence_config::Sequence;
-    let c=Catalog::parse("[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n").unwrap();
+    let c=Catalog::parse("[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
-    m.show();
-    m.row = MenuRow::Roll;
-    m.choices[PresetSlot::Roll as usize] = 0;
-    tap(&mut m, &p, MENU_STICK_CLICK);
-    let key = (PresetSlot::Roll as usize, 0);
-    let source = m.recipe_snapshot(&p, PresetSlot::Roll, 0).unwrap();
+    m.show_modes();
+    m.open_mode_list(MenuRow::AutoReact);
+    tap(&mut m, &p, MAPPER_A);
+    assert_eq!(m.row, MenuRow::AutoReactRecipe);
+    let key = (PresetSlot::AutoReact as usize, 0);
+    let source = m.recipe_snapshot(&p, PresetSlot::AutoReact, 0).unwrap();
     assert_eq!(source.reaction.trigger, Trigger::AutoRoll);
     let mut invalid = Sequence { len: 1, ..source };
     invalid.actions[0] = Action::IfFacingOpponent { away: false };
@@ -558,16 +546,13 @@ fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction
     assert!(m.save_status.as_ref().unwrap().starts_with("Cannot test:"));
     assert_eq!(m.editor.as_ref().unwrap().compiled(key), Some(invalid));
 
-    // The runtime and the compact page both use the same draft as the editor.
-    m.preview_slot = Some(PresetSlot::Roll);
+    // Invalid rules cannot leak into a preview override.
+    m.preview_slot = Some(PresetSlot::AutoReact);
     let settings = m.settings(&p, AssistSettings::default());
-    assert!(settings.sequence_overrides[PresetSlot::Roll as usize].is_none());
+    assert!(settings.sequence_overrides[PresetSlot::AutoReact as usize].is_none());
     m.preview_slot = None;
     m.show_quick();
-    m.save_status = None;
-    tap(&mut m, &p, MAPPER_X);
-    assert!(m.preview_slot.is_none());
-    assert!(m.save_status.as_deref().unwrap().starts_with("Cannot test:"));
+    assert!(!m.display_rows().contains(&MenuRow::AutoReactRecipe));
 }
 
 #[test]

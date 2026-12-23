@@ -51,7 +51,7 @@ fn enemy(frame: f32) -> Opponent {
 }
 fn sequence(actions: &str) -> Sequence {
     Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n"
+        "[bowser.auto_react.test]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -184,7 +184,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
             let mut rules = Resolved::default();
             rules
                 .add(Candidate {
-                    slot: 2,
+                    slot: PresetSlot::AutoReact as usize,
                     index: 0,
                     sequence: sequence(actions),
                 })
@@ -271,7 +271,7 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: s,
         })
@@ -318,7 +318,7 @@ fn frozen_native_feedback_cannot_rearm_grab_or_leak_a_competing_special() {
         assert!(h.pending());
         assert!(!h.permits(Some(Owner::OutOfShield), grab(), None));
         assert!(!h.permits(
-            Some(Owner::RollRead),
+            Some(Owner::AutoReact),
             ControllerOutput {
                 requested: MAPPER_B,
                 stick: Some([0., 1.]),
@@ -356,7 +356,7 @@ fn native_grab_receipt_expires_only_after_actual_progress_or_scope_loss() {
 }
 #[test]
 fn retired_rule_control_is_rejected_instead_of_reserving_manual_jump() {
-    assert!(Catalog::parse("[bowser.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n").is_err());
+    assert!(Catalog::parse("[bowser.auto_react.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n").is_err());
 }
 #[test]
 fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {
@@ -375,7 +375,7 @@ fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {
 fn committed_automatic_binding_locks_block_configured_short_hop_starts() {
     use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
     for owner in [
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::OutOfShield,
         Owner::OptionRead,
         Owner::Reflect,

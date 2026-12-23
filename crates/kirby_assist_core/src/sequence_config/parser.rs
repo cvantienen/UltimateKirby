@@ -481,12 +481,24 @@ impl Catalog {
                     warnings.push(format!("[{header}]: invalid {key}; entire recipe disabled"));
                     continue;
                 }
-                if table.iter().any(|(key, value)| {
-                    key.eq_ignore_ascii_case("reaction")
-                        && value.as_str().is_none_or(|text| Rule::parse(text).is_err())
-                }) {
-                    warnings.push(format!("[{header}]: invalid reaction; entire recipe disabled"));
-                    continue;
+                let reaction = table.iter().find(|(key, _)| key.eq_ignore_ascii_case("reaction"));
+                let active = if let Some((_, value)) = reaction {
+                    let Some(rule) = value.as_str().and_then(|text| Rule::parse(text).ok()) else {
+                        warnings.push(format!("[{header}]: invalid reaction; entire recipe disabled"));
+                        continue;
+                    };
+                    rule.active()
+                } else {
+                    false
+                };
+                let category = header.split_once('.').and_then(|(_, path)| path.split_once('.'));
+                if let Some((category, _)) = category {
+                    let slot = parse_slot(&words_id(category))
+                        .ok_or_else(|| format!("[{header}]: unknown situation {category}"))?;
+                    if let Err(error) = check_reaction_slot(slot, active) {
+                        warnings.push(format!("[{header}]: {error}; entire recipe disabled"));
+                        continue;
+                    }
                 }
             }
             retained.push((header, table));
@@ -568,8 +580,8 @@ impl Catalog {
                     .filter(|profile| profile.fighter_kind == entry.fighter_kind)
                     .ok_or_else(|| format!("{} has no compiled ledge profile", entry.fighter))?;
             }
-            *choice_count += usize::from(!reaction.active());
-            *default_count += usize::from(entry.default && !reaction.active());
+            *choice_count += 1;
+            *default_count += usize::from(entry.default && entry.slot != PresetSlot::AutoReact);
             if *choice_count > entry.slot.max_choices() {
                 return Err(format!(
                     "{}.{} exceeds {} menu options",
@@ -629,6 +641,14 @@ fn settings_header(line: &str) -> bool {
         && parts.next().is_none()
 }
 
+fn check_reaction_slot(slot: PresetSlot, active: bool) -> Result<(), &'static str> {
+    match (slot, active) {
+        (PresetSlot::AutoReact, false) => Err("Auto React requires an active reaction"),
+        (PresetSlot::AutoReact, true) | (_, false) => Ok(()),
+        (_, true) => Err("Move this reaction to [fighter.auto_react.choice] using the same fighter and choice ID"),
+    }
+}
+
 /// Cross-key rules that can only be judged once the whole section is read.
 fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
     let sequence = &entry.sequence;
@@ -641,6 +661,8 @@ fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
     {
         return Err(format!("line {line}: templates contain actions/timings only, without defaults, modes, builtins, reactions or held activation"));
     }
+    check_reaction_slot(entry.slot, sequence.reaction.active())
+        .map_err(|error| format!("line {line} [{}.{}.{}]: {error}", entry.fighter, entry.slot.token(), entry.choice))?;
     let has_recipe_conditions = sequence.len != 0
         || sequence.start_delay != 0
         || sequence.reaction.active()

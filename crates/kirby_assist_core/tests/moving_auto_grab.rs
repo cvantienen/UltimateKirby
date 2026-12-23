@@ -1,3 +1,4 @@
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
@@ -113,11 +114,11 @@ fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_a
 
 #[test]
 fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_new_air_reactions() {
-    let cat=Catalog::parse("[bowser.roll.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse("[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })
@@ -189,13 +190,13 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
 #[test]
 fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
     let cat = Catalog::parse(
-        "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
+        "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
     )
     .unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })

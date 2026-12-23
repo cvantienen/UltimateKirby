@@ -1,4 +1,5 @@
 //! Configuration parity and safety for file-authored automatic responses.
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
@@ -21,7 +22,7 @@ use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
 use kirby_assist_core::policies::spot_dodge::SpotDodge;
 use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
 fn recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
 }
 fn own(kind: i32, status: i32, frame: f32) -> Context {
     Context {
@@ -125,7 +126,7 @@ fn config<'a>(_g: &'a Sequence, s: &'a Sequence, b: &'a Sequence) -> AutomaticCo
 }
 
 #[test]
-fn all_current_events_roundtrip_and_reject_duplicate_recipes_in_any_slot() {
+fn all_current_events_roundtrip_and_reject_duplicate_auto_react_recipes() {
     let mut rules = Resolved::default();
     for (i, t) in Trigger::AUTO_EVENTS.into_iter().enumerate() {
         let s = recipe(t.token(), 35., 12., "up_special:4");
@@ -133,7 +134,7 @@ fn all_current_events_roundtrip_and_reject_duplicate_recipes_in_any_slot() {
         assert_eq!(s.reaction.token(), format!("{}:35:12", t.token()));
         rules
             .add(Candidate {
-                slot: 2,
+                slot: PresetSlot::AutoReact as usize,
                 index: i,
                 sequence: s,
             })
@@ -141,7 +142,7 @@ fn all_current_events_roundtrip_and_reject_duplicate_recipes_in_any_slot() {
         assert_eq!(rules.simple_sequence(i).unwrap().reaction, s.reaction);
         assert!(rules
             .add(Candidate {
-                slot: 3,
+                slot: PresetSlot::AutoReact as usize,
                 index: 99,
                 sequence: s
             })
@@ -620,7 +621,7 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
     let mut owners = ActionOwnership::new();
     owners.observe_manual(0, [0.; 4]);
     owners.select(true, &[Intent::input_sequence(Owner::GrabDodge, 1)]);
-    assert!(!owners.handoff(Owner::RollRead, Owner::OptionRead));
+    assert!(!owners.handoff(Owner::AutoReact, Owner::OptionRead));
     assert!(owners.handoff(Owner::GrabDodge, Owner::OptionRead));
     // Manual input churn alone is not a competing held mode.
     for frame in 0..8 {

@@ -722,7 +722,7 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
 #[test]
 fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
-    for owner in [Owner::Reflect, Owner::Trip, Owner::Fair, Owner::RollRead,
+    for owner in [Owner::Reflect, Owner::Trip, Owner::Fair, Owner::AutoReact,
                   Owner::GrabDodge, Owner::OutOfShield, Owner::OptionRead] {
         let mut state = State::new();
         let intent = Intent { owner, present: true, committed: true };
@@ -741,16 +741,16 @@ fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     use kirby_assist_core::shared::controller::action_owner::Intent;
     let mut state = State::new();
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
-    let roll = Intent { owner: Owner::RollRead, present: true, committed: true };
+    let roll = Intent { owner: Owner::AutoReact, present: true, committed: true };
     let spacing = Intent { owner: Owner::Spacing, present: true, committed: false };
     let safety = Intent { owner: Owner::Safety, present: true, committed: false };
-    assert_eq!(state.delivery.action_owner.select(true, &[roll]), Some(Owner::RollRead));
-    state.delivery.action_owner.acknowledge_action(Owner::RollRead);
+    assert_eq!(state.delivery.action_owner.select(true, &[roll]), Some(Owner::AutoReact));
+    state.delivery.action_owner.acknowledge_action(Owner::AutoReact);
     state.combat.reactions.evaluate(|_| ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
     assert_eq!(state.delivery.action_owner.set_l_mode_hold(Some(Owner::Spacing)), None);
     state.suspend_automatic_punishes();
     let winner = state.delivery.action_owner.select(true, &[roll, spacing]);
-    assert_eq!(winner, Some(Owner::RollRead));
+    assert_eq!(winner, Some(Owner::AutoReact));
     state.cancel_non_owner(winner);
     assert_eq!(state.combat.reactions.output().owned, 1);
     let winner = state.delivery.action_owner.select(true, &[roll, spacing, safety]);

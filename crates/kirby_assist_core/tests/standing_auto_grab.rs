@@ -1,3 +1,4 @@
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -160,7 +161,7 @@ fn shieldstun_does_not_queue_an_old_attacker_and_grabs_on_first_ready_sample() {
 fn suspension_blocks_ordinary_followups_but_committed_owners_require_cancellation() {
     let automatic = [
         Owner::OutOfShield,
-        Owner::RollRead,
+        Owner::AutoReact,
         Owner::GrabDodge,
         Owner::OptionRead,
         Owner::Trip,
@@ -199,15 +200,15 @@ fn suspension_blocks_ordinary_followups_but_committed_owners_require_cancellatio
             assert!(owner.allows(candidate));
         }
         owner.set_automatic_suspended(false);
-        assert!(owner.allows(Owner::RollRead));
+        assert!(owner.allows(Owner::AutoReact));
         assert!(owner.allows(Owner::OutOfShield));
     }
 }
 #[test]
 fn shield_hit_outranks_roll_regardless_of_which_acquired_first() {
     for (first, next) in [
-        (Owner::OutOfShield, Owner::RollRead),
-        (Owner::RollRead, Owner::OutOfShield),
+        (Owner::OutOfShield, Owner::AutoReact),
+        (Owner::AutoReact, Owner::OutOfShield),
     ] {
         let mut owner = ActionOwnership::new();
         owner.select(true, &[Intent::input_sequence(first, SEQUENCE_BUTTONS)]);
@@ -574,11 +575,11 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
     use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse("[bowser.roll.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse("[bowser.auto_react.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })
@@ -657,11 +658,11 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse("[bowser.roll.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse("[bowser.auto_react.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: cat.entries()[0].sequence,
         })
@@ -696,7 +697,7 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     assert!(grab.target().is_none());
     owner.release(Owner::OutOfShield);
     let out = engine.sample_simple(
-        owner.allows(Owner::RollRead),
+        owner.allows(Owner::AutoReact),
         &rules,
         AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
         context,
@@ -709,8 +710,8 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
         "no extra frame between failed grab and usable Up-B"
     );
     assert_eq!(
-        owner.select(true, &[Intent::input_sequence(Owner::RollRead, out.owned)]),
-        Some(Owner::RollRead)
+        owner.select(true, &[Intent::input_sequence(Owner::AutoReact, out.owned)]),
+        Some(Owner::AutoReact)
     );
 }
 
@@ -865,18 +866,18 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
     }
 }
 
-fn automatic_roll_rules(actions: &str) -> kirby_assist_core::policies::reaction_rules::Resolved {
+fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::policies::reaction_rules::Resolved {
     use kirby_assist_core::policies::reaction_rules::Candidate;
     use kirby_assist_core::policies::reaction_rules::Resolved;
     use kirby_assist_core::sequence_config::Catalog;
     let catalog = Catalog::parse(&format!(
-        "[bowser.roll.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
+        "[bowser.auto_react.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
     ))
     .unwrap();
     let mut rules = Resolved::default();
     rules
         .add(Candidate {
-            slot: 2,
+            slot: PresetSlot::AutoReact as usize,
             index: 0,
             sequence: catalog.entries()[0].sequence,
         })
@@ -889,7 +890,7 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
     use kirby_assist_core::policies::reaction_rules::Engine;
     use kirby_assist_core::config::settings::AssistSettings;
     use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
-    let rules = automatic_roll_rules("up_special:4,drift:opponent:1:30");
+    let rules = automatic_roll_event_rules("up_special:4,drift:opponent:1:30");
     for delivered in [false, true] {
         for other_target in [false, true] {
             let context = GameplayContext {
@@ -936,7 +937,7 @@ fn a_shield_grab_yields_to_safety_but_survives_held_modes() {
         owner.set_automatic_suspended(suspended);
         let selected = owner.select(true, &[
             Intent::input_sequence(Owner::OutOfShield, SEQUENCE_BUTTONS),
-            Intent::input_sequence(Owner::RollRead, SEQUENCE_BUTTONS),
+            Intent::input_sequence(Owner::AutoReact, SEQUENCE_BUTTONS),
             Intent::input_sequence(Owner::Safety, if safety { SEQUENCE_BUTTONS } else { 0 }),
         ]);
         assert_eq!(selected, Some(if safety { Owner::Safety } else { Owner::OutOfShield }));

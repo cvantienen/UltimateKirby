@@ -109,12 +109,16 @@ pub fn observation_buttons(physical: u32, consumed: u32) -> u32 {
 }
 
 // Keep stable row IDs independent of navigation order. Recipe rows follow
-// PresetSlot::ALL. The label belongs to the slot and is also used by the editor.
+// PresetSlot::MANUAL. The rule editor has its own row outside quick navigation.
 macro_rules! menu_rows {
     (recipes { $($(#[$attr:meta])* $row:ident = $id:literal => $slot:ident),+ $(,)? }
      settings { $($setting:ident = $number:literal => $label:literal $(: $flag:ident)?),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-        pub enum MenuRow { $($(#[$attr])* $row = $id,)+ $($setting = $number),+ }
+        pub enum MenuRow {
+            $($(#[$attr])* $row = $id,)+
+            $($setting = $number,)+
+            AutoReactRecipe = 52,
+        }
 
         impl MenuSelection {
             fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
@@ -134,14 +138,19 @@ macro_rules! menu_rows {
                 Some(stored != inverted)
             }
 
-            pub const QUICK_ROWS: [MenuRow; PresetSlot::COUNT] = [$(MenuRow::$row),+];
+            pub const QUICK_ROWS: [MenuRow; PresetSlot::MANUAL.len()] = [$(MenuRow::$row),+];
         }
         impl MenuRow {
             pub const fn slot(self) -> Option<PresetSlot> {
-                match self { $(Self::$row => Some(PresetSlot::$slot),)+ _ => None }
+                match self {
+                    $(Self::$row => Some(PresetSlot::$slot),)+
+                    Self::AutoReactRecipe => Some(PresetSlot::AutoReact),
+                    _ => None,
+                }
             }
             pub const fn label(self) -> &'static str {
                 match self {
+                    Self::AutoReactRecipe => PresetSlot::AutoReact.label(),
                     $(Self::$row => PresetSlot::$slot.label(),)+
                     $(Self::$setting => $label),+
                 }
@@ -173,7 +182,7 @@ menu_rows! {
         GrabDodge = 14 => "Dodge incoming grabs",
         AutoTech = 15 => "Auto-tech": auto_tech,
         OutOfShield = 20 => "Out of shield",
-        RollRules = 30 => "Auto react / roll read": roll_rules,
+        AutoReact = 30 => "Auto React": auto_react,
         FighterSettings = 31 => "Fighter settings",
         AutoReflect = 34 => "Auto-reflect",
         AutoDi = 36 => "Auto DI (experimental)",
@@ -285,9 +294,9 @@ pub struct MenuSelection {
     binding_sources: u32,
     recipe_sources: u32,
     pub row: MenuRow,
-    /// Stable indices into five ledge lists and two manual-button lists.
+    /// Manual selections and the independent Auto React editor cursor.
     pub choices: [usize; PresetSlot::COUNT],
-    pub roll_rules: bool,
+    pub auto_react: bool,
     pub held_ledge_disabled: bool,
     pub spacing_disabled: bool,
     pub counter_disabled: bool,
@@ -376,7 +385,7 @@ impl MenuSelection {
                     list.selected
                 }
             }),
-            roll_rules: true,
+            auto_react: true,
             combo_assist: true,
             manual_assist: true,
             y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
@@ -459,15 +468,14 @@ impl MenuSelection {
         s.enabled = base.enabled || self.preview_slot.is_some();
         s.sequence_overrides = [None; PresetSlot::COUNT];
         for slot in PresetSlot::ALL {
-            let index = if (self.menu_preview_active || !slot.is_button()) && self.preview_slot == Some(slot) {
-                self.choices[slot as usize]
-            } else {
-                self.runtime_choice_index(slot)
-            };
+            if slot == PresetSlot::AutoReact && self.preview_slot != Some(slot) {
+                continue;
+            }
+            let index = self.choices[slot as usize];
             let Some(mut sequence) = self.runtime_recipe_snapshot(presets, slot, index) else {
                 continue;
             };
-            if sequence.reaction.active() && self.preview_slot != Some(slot)
+            if sequence.reaction.active() != (slot == PresetSlot::AutoReact)
                 || crate::policies::reaction_rules::validate_response(sequence).is_err()
             {
                 continue;
@@ -780,7 +788,7 @@ impl MenuSelection {
         self.show();
         self.modes_menu = true;
         self.recipe_editing = false;
-        self.row = MenuRow::RollRules;
+        self.row = MenuRow::AutoReact;
     }
     /// Builds the quick-settings display.
     pub fn show_quick(&mut self) {

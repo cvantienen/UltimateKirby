@@ -1,6 +1,8 @@
 //! Text-file catalog and bounded controller-input recipes.
 //!
-//! A section identifies a fighter, menu slot and stable choice ID. Its ordered
+//! A section identifies a fighter, recipe category and stable choice ID.
+//! Active rules use `[fighter.auto_react.choice_id]`; the `reaction` field selects
+//! the event. `[fighter.roll.choice_id]` is only for manual ledge rolls. Ordered
 //! [`Action`] values describe proposed buttons/sticks or observation checks, not
 //! forced moves, hitboxes or animation changes. [`Sequence::default`] supplies
 //! storage defaults; a text recipe still requires explicit `start_delay` and
