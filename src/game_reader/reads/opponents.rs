@@ -508,10 +508,7 @@ pub(in super::super) unsafe fn tracked_ledge_clock(reads: &FrameReads) -> Option
     if !reads.roster()?.contains(&Some(id)) || !game::is_active(id) {
         return None;
     }
-    let object = game::module_accessor(id);
-    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
-        return None;
-    }
+    let object = super::super::frame::checked_accessor(id)?;
     let motion = opponent_motion(reads, object, reads.is_stop(object));
     let motion = kirby_assist_core::shared::timing::clock_known(motion.kind, motion.frame, motion.rate)
         .then_some(motion);

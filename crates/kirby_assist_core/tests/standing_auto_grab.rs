@@ -8,51 +8,19 @@ use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 fn c(frame: f32, status: i32) -> Context {
     Context {
-        object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        status,
-        motion: 1,
-        frame,
-        rate: 1.,
-        stopped: false,
-        grounded: true,
-        position: [0.; 2],
-        facing: 1.,
-        shield_ready: true,
-        can_grab: true,
-        can_jump: false,
         can_up_special: false,
-        threatened: false,
+        ..support::shield_context(
+            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            status,
+            frame,
+        )
     }
 }
 fn lc(frame: f32, status: i32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        status,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        ..Default::default()
-    }
+    support::held_context(frame, status)
 }
 fn targets(status: i32, x: f32) -> [Option<Target>; 8] {
-    let mut ts = [None; 8];
-    ts[0] = Some(Target {
-        id: 2,
-        status,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [x, 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
-    });
-    ts
+    support::single_target(support::stationary_target(status, [x, 0.], 0.))
 }
 #[test]
 fn shielding_vulnerable_front_targets_require_own_native_shield() {

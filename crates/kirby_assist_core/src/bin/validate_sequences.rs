@@ -1,16 +1,20 @@
 //! Host-only startup validation for the exact bytes about to be uploaded.
-use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::config::document::read_bounded_bytes;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::sequence_config::Catalog;
 use std::io::{self, Read};
 
+#[path = "validate_sequences/migration.rs"]
+mod migration;
+
 fn read_source(reader: impl Read) -> Result<String, String> {
-    let bytes = read_bounded_bytes(reader).map_err(|error| error.to_string())?
+    let bytes = read_bounded_bytes(reader)
+        .map_err(|error| error.to_string())?
         .ok_or("Configuration exceeds the startup size limit")?;
     String::from_utf8(bytes).map_err(|error| format!("invalid UTF-8: {error}"))
 }
 
-fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), String> {
+fn validate(toml_owner: &str, editor: bool) -> Result<(usize, usize), String> {
     let source = read_source(io::stdin())?;
     let catalog = parse_document(&source, toml_owner)?;
     let profiles = FighterProfiles::default();
@@ -19,40 +23,60 @@ fn validate(toml_owner: Option<&str>, editor: bool) -> Result<(usize, usize), St
     if editor {
         use kirby_assist_core::sequence_config::persist::action;
         for (group, name, preset) in kirby_assist_core::settings_menu::action_presets() {
-            println!("preset\t{group}\t{name}\t{}\t{}", action(preset)?, preset.needs_ledge());
+            println!(
+                "preset\t{group}\t{name}\t{}\t{}",
+                action(preset)?,
+                preset.needs_ledge()
+            );
         }
         for entry in catalog.entries() {
-            let steps =
-                entry.sequence.actions().iter().copied().map(action).collect::<Result<Vec<_>, _>>()?;
+            let steps = entry
+                .sequence
+                .actions()
+                .iter()
+                .copied()
+                .map(action)
+                .collect::<Result<Vec<_>, _>>()?;
             println!("steps\t{}\t{}", entry.table_name(), steps.join(", "));
         }
     }
     Ok((catalog.entries().len(), catalog.tuning.len()))
 }
 
-fn parse_document(source: &str, owner: Option<&str>) -> Result<Catalog, String> {
+fn parse_document(source: &str, owner: &str) -> Result<Catalog, String> {
     match owner {
-        Some("config") => kirby_assist_core::central_config::parse(source).map(|(_, catalog)| catalog),
-        Some(fighter) => Catalog::parse_fighter_toml(source, fighter),
-        None => Catalog::parse(source),
+        "config" => kirby_assist_core::central_config::parse(source).map(|(_, catalog)| catalog),
+        fighter => Catalog::parse_fighter_toml(source, fighter),
     }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, input, output] = args.as_slice() {
+        if flag == "--migrate" {
+            match migration::migrate(input.as_ref(), output.as_ref()) {
+                Ok(count) => {
+                    println!("Verified {count} TOML files in {output}. Originals unchanged.")
+                }
+                Err(error) => {
+                    eprintln!("Migration failed; do not install partial output: {error}");
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+    }
     if args.first().is_some_and(|arg| arg == "--list-options") {
         let Some(path) = args.get(1) else {
             eprintln!("usage: --list-options PATH [FIGHTER]");
             std::process::exit(1);
         };
-        let result = std::fs::File::open(path).map_err(|e| e.to_string()).and_then(|file| {
-            let source = read_source(file)?;
-            if path.ends_with(".toml") {
+        let result = std::fs::File::open(path)
+            .map_err(|e| e.to_string())
+            .and_then(|file| {
+                let source = read_source(file)?;
                 Catalog::parse_toml(&source)
-            } else {
-                Catalog::parse(&source)
-            }
-        });
+            });
         let catalog = match result {
             Ok(catalog) => catalog,
             Err(error) => {
@@ -80,9 +104,8 @@ fn main() {
     let editor = args.first().is_some_and(|arg| arg == "--editor");
     let args = &args[usize::from(editor)..];
     let owner = match args {
-        [] => None,
         [format, flag, owner] if format == "--toml" && flag == "--owner" && !owner.is_empty() => {
-            Some(owner.as_str())
+            owner.as_str()
         }
         _ => {
             eprintln!("usage: --toml --owner config|FIGHTER (document on stdin)");
@@ -91,7 +114,9 @@ fn main() {
     };
     match validate(owner, editor) {
         Ok((count, settings)) => {
-            println!("Validated {count} sequence sections and {settings} fighter settings sections.")
+            println!(
+                "Validated {count} sequence sections and {settings} fighter settings sections."
+            )
         }
         Err(error) => {
             eprintln!("Invalid configuration: {error}");
@@ -108,13 +133,13 @@ mod tests {
     fn toml_validation_checks_ownership_and_original_semantics() {
         let valid = "[kirby.x.saved]\nname=\"Saved\"\nstart_delay=0\nactions=\"wait:1\"\n";
         let profiles = FighterProfiles::default();
-        parse_document(valid, Some("kirby"))
+        parse_document(valid, "kirby")
             .unwrap()
             .validate(&profiles)
             .unwrap();
-        assert!(parse_document(valid, Some("config")).is_err());
-        assert!(parse_document(&valid.replace("wait:1", "made_up_action"), Some("kirby")).is_err());
-        assert!(parse_document("[kirby.settings]\nunknown_tuning=1\n", Some("kirby")).is_err());
-        assert!(parse_document(&valid.replace("Saved", &"x".repeat(65)), Some("kirby")).is_err());
+        assert!(parse_document(valid, "config").is_err());
+        assert!(parse_document(&valid.replace("wait:1", "made_up_action"), "kirby").is_err());
+        assert!(parse_document("[kirby.settings]\nunknown_tuning=1\n", "kirby").is_err());
+        assert!(parse_document(&valid.replace("Saved", &"x".repeat(65)), "kirby").is_err());
     }
 }

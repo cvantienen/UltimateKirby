@@ -47,14 +47,32 @@ fn grab_distance(
     if !context.gameplay || !(0.0..=120.0).contains(&context.input_delay) {
         return None;
     }
-    let frames = startup + context.input_delay;
+    if !shielded { return None; }
+    response_distance(shield, context, opponent, range, height, startup + context.input_delay, true)
+}
+
+/// Shared contact gate. Grabs rank by projected distance; other responses
+/// still rank by present distance after validating the same contact facts.
+pub(super) fn response_distance(
+    shield: super::Context, context: GameplayContext, opponent: Opponent,
+    range: f32, height: f32, frames: f32, grab: bool,
+) -> Option<f32> {
+    let available = if grab {
+        super::facing_grab_target(shield, opponent, true)
+    } else {
+        super::automatic_shield_target_status(opponent.status)
+    };
+    if !available || !super::can_be_vulnerable(opponent) || !response_timing(context, opponent, frames) {
+        return None;
+    }
+    if !grab {
+        return projected_within_range(shield, context, opponent, range, height, frames)
+            .then_some((opponent.position[0] - shield.position[0]).abs());
+    }
     let offset = projected_offset(shield, context, opponent, frames)?;
-    (super::can_be_vulnerable(opponent)
-        && super::facing_grab_target(shield, opponent, shielded)
-        && super::grab_reaches_offset(shield, context, opponent, offset)
-        && super::target_within_range([0.; 2], offset, range, height)
-        && response_timing(context, opponent, Some(frames)))
-    .then_some(offset[0].abs())
+    (super::target_within_range([0.; 2], offset, range, height)
+        && super::grab_reaches_offset(shield, context, opponent, offset))
+        .then_some(offset[0].abs())
 }
 
 fn valid_motion_frame(opponent: Opponent) -> bool {
@@ -62,26 +80,20 @@ fn valid_motion_frame(opponent: Opponent) -> bool {
 }
 
 pub(super) fn timing_feasible(opponent: Opponent, startup: Option<f32>) -> bool {
-    use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate, PunishOpportunity};
     valid_motion_frame(opponent)
-        && startup
-            .and_then(|frames| ContactEstimate::new(frames, ContactConfidence::Estimated))
-            .is_some_and(|contact| PunishOpportunity::from_opponent(opponent, contact, 0.).within_known_opening())
+        && startup.is_some_and(|frames| crate::policies::opening::known_opening(opponent, frames))
 }
 
-pub(super) fn response_timing(context: GameplayContext, opponent: Opponent, startup: Option<f32>) -> bool {
+fn response_timing(context: GameplayContext, opponent: Opponent, frames: f32) -> bool {
     // A proximity response needs present vulnerability. Only a confirmed
     // opening may anticipate the end of invulnerability.
     let vulnerable_now = opponent.vulnerable && opponent.vulnerable_in == Some(0.);
     if !context.shield_hit && !(context.shield_proximity && vulnerable_now) {
-        return timing_feasible(opponent, startup);
+        return timing_feasible(opponent, Some(frames));
     }
     // A shield response is an attempt even if the attacker can act first.
     // Require a known hittable target at contact, not a guaranteed punish.
-    let Some(frames) = startup.filter(|f| (0.0..=120.0).contains(f)) else {
-        return false;
-    };
-    valid_motion_frame(opponent)
+    (0.0..=120.0).contains(&frames) && valid_motion_frame(opponent)
         && opponent.actionable_in.is_none_or(|frames| frames.is_finite() && frames >= 0.)
         && opponent.vulnerable_in.is_some_and(|first| (0.0..=frames).contains(&first))
 }
@@ -98,7 +110,7 @@ pub(super) fn projected_within_range(
         .is_some_and(|offset| super::target_within_range([0.; 2], offset, range, height))
 }
 
-pub(super) fn projected_offset(
+fn projected_offset(
     shield: super::Context,
     mut context: GameplayContext,
     opponent: Opponent,
@@ -124,8 +136,9 @@ impl Grab {
             delivery_polls: DeliveryBudget::new(),
         }
     }
-    pub fn cancel(&mut self) {
+    pub fn cancel(&mut self) -> ControllerOutput {
         *self = Self::new();
+        ControllerOutput::NONE
     }
     pub fn rebase_custom_delivery(&mut self) {
         if !self.delivery_pending() {
@@ -169,26 +182,20 @@ impl Grab {
             || self.target.is_some() && (self.delivery_polls.reached(4)
                 || crate::policies::ledge_trap::sequence_interrupted(shield.status))
         {
-            self.cancel();
-            return ControllerOutput::NONE;
+            return self.cancel();
         }
-        let enemy = if self.target.is_some() {
-            super::locked_enemy(self.target, follow, &targets)
-                .filter(|opponent| target_valid(shield, context, *opponent, reach))
-        } else {
-            super::ranked_enemy(&targets, follow, |opponent| grab_distance(shield, context, opponent, reach))
-        };
+        let enemy = super::ranked_enemy(self.target, &targets, follow, |opponent| {
+            grab_distance(shield, context, opponent, reach)
+        });
         let Some(enemy) = enemy else {
-            self.cancel();
-            return ControllerOutput::NONE;
+            return self.cancel();
         };
         if self.target.is_none() {
             *self = Self { target: Some(enemy.id), ..Self::new() };
         }
         self.clock.advance_pause(context, Some(enemy), 120);
         if self.clock.expired || self.clock.elapsed() >= 4. {
-            self.cancel();
-            return ControllerOutput::NONE;
+            return self.cancel();
         }
         super::direct_shield_input(shield.status, shield_output(MAPPER_R, [0.; 2]), [0.; 2])
     }
@@ -240,8 +247,9 @@ impl ShieldUpB {
             waiting: false,
         }
     }
-    pub fn cancel(&mut self) {
+    pub fn cancel(&mut self) -> ControllerOutput {
         *self = Self::new();
+        ControllerOutput::NONE
     }
     pub fn acknowledge(&mut self, tick: i64, target: u32, delivered: bool) {
         if self.target == Some(target) {
@@ -289,35 +297,23 @@ impl ShieldUpB {
             ready
         };
         if !allowed || !context.gameplay || !can_continue {
-            self.cancel();
-            return ControllerOutput::NONE;
+            return self.cancel();
         }
-        let startup = timing.startup.map(|frames| frames + context.input_delay);
-        let valid = |opponent: Opponent| {
-            (0.0..=120.0).contains(&context.input_delay)
-                && response_timing(context, opponent, startup)
-                && startup.is_some_and(|frames| {
-                    projected_within_range(shield, context, opponent, range, height, frames)
-                })
-                && super::can_be_vulnerable(opponent)
-                && super::automatic_shield_target_status(opponent.status)
+        let score = |opponent| {
+            if !(0.0..=120.0).contains(&context.input_delay) { return None; }
+            response_distance(shield, context, opponent, range, height, timing.startup? + context.input_delay, false)
         };
-        let enemy = if self.target.is_some() {
+        let enemy = if pending {
             super::locked_enemy(self.target, follow, &targets).filter(|opponent| {
-                if pending {
-                    crate::policies::move_input::finite_positions(opponent.position, shield.position)
-                } else {
-                    valid(*opponent)
-                }
+                crate::policies::move_input::finite_positions(opponent.position, shield.position)
             })
         } else {
-            super::nearest_enemy(shield.position[0], &targets, follow, valid)
+            super::ranked_enemy(self.target, &targets, follow, score)
         };
         let Some(enemy) = enemy else {
-            self.cancel();
-            return ControllerOutput::NONE;
+            return self.cancel();
         };
-        if pending && (self.waiting || !ready || !valid(enemy) || self.delivery_over(timing.delivery)) {
+        if pending && (self.waiting || !ready || score(enemy).is_none() || self.delivery_over(timing.delivery)) {
             self.waiting = true;
             return ControllerOutput::NONE;
         }

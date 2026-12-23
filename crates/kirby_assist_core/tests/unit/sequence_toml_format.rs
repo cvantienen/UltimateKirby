@@ -337,3 +337,19 @@ fn saves_keep_existing_table_and_property_case_without_creating_parallel_tables(
     assert_eq!(fighter["Neutral"]["first"]["default"].as_bool(), Some(false));
     assert_eq!(fighter["Neutral"]["second"]["default"].as_bool(), Some(true));
 }
+
+#[test]
+fn toml_requires_native_scalar_types_and_separate_shared_settings() {
+    for field in ["start_delay='0'", "start_delay=0.0", "start_delay=0\ndefault='true'"] {
+        let source = format!("[kirby.neutral.test]\n{field}\nactions='wait:1'");
+        assert!(Catalog::parse_fighter_toml(&source, "kirby").is_err());
+        assert!(Catalog::load_fighter_toml(&source, "kirby").is_err());
+    }
+    for source in [
+        "[universal.settings]\nenabled=true",
+        "[kirby.settings]\nauto_di_default='false'",
+        "[kirby.settings]\nauto_spacing_engagement_range='50'",
+    ] {
+        assert!(Catalog::parse_toml(source).is_err(), "{source}");
+    }
+}

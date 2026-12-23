@@ -2,6 +2,7 @@
 //!
 //! `Ultimate_stats.json` is embedded and parsed once. There is no network
 //! access, generated Rust mirror, role-specific fallback, or guessed data.
+use super::native_states::status::{self, CATCH, CATCH_DASH, CATCH_TURN};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -14,28 +15,8 @@ const EXPECTED_FIGHTER_COUNT: usize = 90;
 /// Largest move-frame value accepted from the embedded catalog.
 const MAX_VALID_MOVE_FRAME: u16 = 120;
 
-/// Native status used to recognize dash attack frame data.
-const STATUS_DASH_ATTACK: i32 = crate::fighters::native_states::status::ATTACK_DASH;
-/// Native status used to recognize forward tilt frame data.
-const STATUS_FORWARD_TILT: i32 = crate::fighters::native_states::status::ATTACK_S3;
-/// Native status used to recognize up tilt frame data.
-const STATUS_UP_TILT: i32 = crate::fighters::native_states::status::ATTACK_HI3;
-/// Native status used to recognize down tilt frame data.
-const STATUS_DOWN_TILT: i32 = crate::fighters::native_states::status::ATTACK_LW3;
-/// Native status used to recognize forward smash frame data.
-const STATUS_FORWARD_SMASH: i32 = crate::fighters::native_states::status::ATTACK_S4;
-/// Native status used to recognize down smash frame data.
-const STATUS_DOWN_SMASH: i32 = crate::fighters::native_states::status::ATTACK_LW4;
-/// Native status used to recognize up smash frame data.
-const STATUS_UP_SMASH: i32 = crate::fighters::native_states::status::ATTACK_HI4;
-/// Native status used to recognize grab frame data.
-const STATUS_GRAB: i32 = crate::fighters::native_states::CATCH;
-/// Native status used to recognize dash grab frame data.
-const STATUS_DASH_GRAB: i32 = crate::fighters::native_states::CATCH_DASH;
-/// Native status used to recognize pivot grab frame data.
-const STATUS_PIVOT_GRAB: i32 = crate::fighters::native_states::CATCH_TURN;
 /// Standing, dash, and pivot-grab statuses used for grab-data lookup.
-const GRAB_STATUSES: [i32; 3] = [STATUS_GRAB, STATUS_DASH_GRAB, STATUS_PIVOT_GRAB];
+const GRAB_STATUSES: [i32; 3] = [CATCH, CATCH_DASH, CATCH_TURN];
 
 /// Inclusive startup-to-last-active frame interval for one hitbox window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,13 +71,13 @@ impl MoveData {
     /// Returns the observed recovery duration.
     pub fn recovery(&self, observation: RecoveryObservation) -> Option<f32> {
         let expected_status = match self.name.as_str() {
-            "Dash Attack" => STATUS_DASH_ATTACK,
-            "Forward Tilt" => STATUS_FORWARD_TILT,
-            "Up Tilt" => STATUS_UP_TILT,
-            "Down Tilt" => STATUS_DOWN_TILT,
-            "Forward Smash" => STATUS_FORWARD_SMASH,
-            "Down Smash" => STATUS_DOWN_SMASH,
-            "Up Smash" => STATUS_UP_SMASH,
+            "Dash Attack" => status::ATTACK_DASH,
+            "Forward Tilt" => status::ATTACK_S3,
+            "Up Tilt" => status::ATTACK_HI3,
+            "Down Tilt" => status::ATTACK_LW3,
+            "Forward Smash" => status::ATTACK_S4,
+            "Down Smash" => status::ATTACK_LW4,
+            "Up Smash" => status::ATTACK_HI4,
             _ => return None,
         };
         let total = self.total?;
@@ -290,9 +271,9 @@ pub fn spacing_reach(kind: i32, status: i32, facing_us: bool) -> f32 {
         .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
         .filter(|v| *v > 0.)
         .unwrap_or(crate::policies::auto_spacing::Config::BASE.engagement_range);
-    let grab_status = if GRAB_STATUSES.contains(&status) { status } else { STATUS_GRAB };
+    let grab_status = if GRAB_STATUSES.contains(&status) { status } else { CATCH };
     let grab = ordinary_grab(kind, grab_status).and_then(|data| data.reach);
-    if facing_us || grab_status != STATUS_GRAB {
+    if facing_us || grab_status != CATCH {
         poke.max(incoming_grab_reach(kind, grab).unwrap_or(0.))
     } else {
         poke
@@ -376,8 +357,6 @@ pub fn initialize() -> Result<(), &'static str> {
     try_all().map(|_| ())
 }
 
-/// Attempts each eligible candidate until one is accepted.
-/// Tries the available options in order.
 fn try_all() -> Result<&'static [FighterData], &'static str> {
     FIGHTERS.get_or_init(load_fighters).as_deref().map_err(String::as_str)
 }
@@ -412,7 +391,7 @@ pub fn prepare_grab_references() -> Result<(), &'static str> {
 
 /// First active frame of a standing grab, before any shield-specific timing.
 pub(crate) fn standing_grab_startup(kind: i32) -> Option<f32> {
-    ordinary_grab(kind, STATUS_GRAB).map(|grab| f32::from(grab.first))
+    ordinary_grab(kind, CATCH).map(|grab| f32::from(grab.first))
 }
 
 /// Exact standing, dash, or pivot grab facts for any fighter-data row.
@@ -430,15 +409,15 @@ pub fn ordinary_grab(kind: i32, status: i32) -> Option<GrabReference> {
 /// Reads and validates ordinary-grab data before the shared cache exists.
 fn ordinary_grab_uncached(kind: i32, status: i32) -> Option<GrabReference> {
     let move_name = match status {
-        STATUS_GRAB => "Grab",
-        STATUS_DASH_GRAB => "Dash Grab",
-        STATUS_PIVOT_GRAB => "Pivot Grab",
+        CATCH => "Grab",
+        CATCH_DASH => "Dash Grab",
+        CATCH_TURN => "Pivot Grab",
         _ => return None,
     };
     let fighter = fighter(kind)?;
     let mut active_window = None;
     for move_data in fighter.moves.iter().filter(|move_data| {
-        move_data.name == move_name || (status == STATUS_GRAB && move_data.name.ends_with(" Grabs"))
+        move_data.name == move_name || (status == CATCH && move_data.name.ends_with(" Grabs"))
     }) {
         // Some fighters have more than one grab variant. Conflicting timings
         // are unknown, so do not select one variant arbitrarily.

@@ -9,33 +9,12 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(n: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        status: kirby_assist_core::fighters::native_states::status::WAIT,
-        motion_kind: 1,
-        motion_frame: n,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
+        ..support::actionable_context(n, kirby_assist_core::fighters::native_states::status::WAIT)
     }
 }
 fn t(status: i32, x: f32, n: f32) -> Target {
-    Target {
-        id: 2,
-        status,
-        motion: 2,
-        frame: n,
-        rate: 1.,
-        position: [x, 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
-    }
+    support::stationary_target(status, [x, 0.], n)
 }
 fn follow(t: Target) -> Opponent {
     Opponent {
@@ -230,21 +209,12 @@ fn shield_grab_mode_only_sends_standing_grab_inside_close_range() {
     for distance in [22., 35.] {
         let mut a = OutOfShield::new();
         let native = Context {
-            object: 1,
-            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 1,
-            frame: 0.,
-            rate: 1.,
-            stopped: false,
-            grounded: true,
-            position: [0.; 2],
-            facing: 1.,
-            shield_ready: true,
-            can_grab: true,
-            can_jump: false,
             can_up_special: false,
-            threatened: false,
+            ..support::shield_context(
+                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                kirby_assist_core::fighters::native_states::GUARD,
+                0.,
+            )
         };
         let mut targets = [None; 8];
         targets[0] = Some(Target {
@@ -312,21 +282,14 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
         ),
     ] {
         let native = Context {
-            object: 1,
-            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            status,
-            motion: 1,
-            frame: n as f32,
-            rate: 1.,
-            stopped: false,
-            grounded: true,
-            position: [0.; 2],
-            facing: 1.,
             shield_ready: ready,
             can_grab: ready,
-            can_jump: false,
             can_up_special: false,
-            threatened: false,
+            ..support::shield_context(
+                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                status,
+                n as f32,
+            )
         };
         let enemy = Opponent {
             vulnerable: true,
@@ -354,21 +317,12 @@ fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
     let mut a = OutOfShield::new();
     for n in 0..8 {
         let native = Context {
-            object: 1,
-            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 1,
-            frame: n as f32,
-            rate: 1.,
-            stopped: false,
-            grounded: true,
-            position: [0.; 2],
-            facing: 1.,
-            shield_ready: true,
-            can_grab: true,
-            can_jump: false,
             can_up_special: false,
-            threatened: false,
+            ..support::shield_context(
+                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                kirby_assist_core::fighters::native_states::GUARD,
+                n as f32,
+            )
         };
         let mut targets = [None; 8];
         targets[0] = Some(Target {

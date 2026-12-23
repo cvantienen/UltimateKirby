@@ -1,6 +1,6 @@
 mod support;
 
-use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::manual_controls::{ManualOverlay, ManualTakeover, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
@@ -10,60 +10,24 @@ use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Targe
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(status: i32) -> Context {
-    Context {
-        object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+    support::shield_context(
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
         status,
-        motion: 1,
-        frame: 0.,
-        rate: 1.,
-        stopped: false,
-        grounded: true,
-        position: [0.; 2],
-        facing: 1.,
-        shield_ready: true,
-        can_grab: true,
-        can_jump: false,
-        can_up_special: true,
-        threatened: false,
-    }
+        0.,
+    )
 }
 fn lc(status: i32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        status,
-        motion_kind: 1,
-        motion_frame: 0.,
-        motion_rate: 1.,
         can_act: true,
-        facing: 1.,
-        ..Default::default()
+        ..support::held_context(0., status)
     }
 }
 fn targets(x: f32) -> [Option<Target>; 8] {
-    [
-        Some(Target {
-            id: 2,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 2,
-            frame: 0.,
-            rate: 1.,
-            position: [x, 0.],
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity: [0.; 2],
-            air_physics: None,
-            vulnerable_in: Some(0.),
-            actionable_in: Some(120.),
-        }),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-    ]
+    support::single_target(support::stationary_target(
+        kirby_assist_core::fighters::native_states::GUARD,
+        [x, 0.],
+        0.,
+    ))
 }
 
 #[test]
@@ -126,16 +90,8 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
                 ..lc(start)
             };
             let follow = Opponent {
-                id: 2,
                 status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-                position: [if frame == 5 { -20. } else { 20. }, 0.],
-                motion: Some(MotionTiming {
-                    kind: 2,
-                    frame: frame as f32,
-                    rate: 1.,
-                    remaining: None,
-                }),
-                ..Default::default()
+                ..support::timed_opponent(frame as f32, [if frame == 5 { -20. } else { 20. }, 0.])
             };
             let out = e.sample_simple(
                 true,
@@ -356,5 +312,132 @@ fn shield_grab_neutralizes_and_releases_on_catch_or_air_takeover() {
             Some(8.)
         ),
         Default::default()
+    );
+}
+
+fn sample(
+    o: &mut OutOfShield,
+    kind: i32,
+    status: i32,
+    x: f32,
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
+    o.sample_automatic(
+        true,
+        Context {
+            can_up_special: false,
+            ..support::shield_context(kind, status, 0.)
+        },
+        GameplayContext {
+            safe_ground: [true; 2],
+            ..support::held_context(0., status)
+        },
+        targets(x),
+        None,
+        false,
+        22.,
+        Some(8.),
+    )
+}
+#[test]
+fn automatic_grabs_never_start_runs_or_unshielded_inputs_for_any_fighter() {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
+        let mut tool = OutOfShield::new();
+        for status in [0, 1, 3, 4] {
+            for x in [10., 30.] {
+                for tick in 0..100 {
+                    assert_eq!(
+                        sample(&mut tool, kind, status, x),
+                        Default::default(),
+                        "kind {kind} status {status} tick {tick}"
+                    );
+                    tool.delivery_tick(tick);
+                    assert!(tool.target().is_none());
+                }
+            }
+        }
+    }
+}
+#[test]
+fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement() {
+    let mut tool = OutOfShield::new();
+    let guard = kirby_assist_core::fighters::native_states::GUARD;
+    let out = sample(&mut tool, 15, guard, 10.);
+    assert_eq!(
+        out.requested,
+        MAPPER_R | kirby_assist_core::shared::native_input::MAPPER_ZR
+    );
+    assert_eq!(out.stick, Some([0.; 2]));
+    tool.mapped_grab(0, 2);
+    assert_eq!(
+        sample(
+            &mut tool,
+            15,
+            kirby_assist_core::fighters::native_states::CATCH,
+            10.
+        ),
+        Default::default()
+    );
+    assert_eq!(sample(&mut tool, 22, 0, 10.), Default::default());
+    assert!(tool.target().is_none());
+}
+#[test]
+fn default_grab_calculations_use_each_fighters_references_and_saved_reach() {
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+    use kirby_assist_core::fighters::fighter_tuning::Tuning;
+    let profiles = FighterProfiles::default();
+    let t = Tuning::default();
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
+        let Some(p) = profiles.profile(kind) else {
+            continue;
+        };
+        let range = p.grab.grab.standing_range;
+        for scale in [0.5, 1., 1.5] {
+            let requested = range * scale;
+            assert_eq!(
+                t.auto_grab_range(kind, requested),
+                requested,
+                "own standing reference {kind}"
+            );
+        }
+    }
+    assert_eq!(
+        t.auto_grab_range(15, 9.),
+        9.,
+        "Bowser no longer forces a 22-unit fallback"
+    );
+    assert_eq!(
+        t.auto_grab_range(999, 0.),
+        0.,
+        "unknown fighter data does not authorize an automatic grab range"
+    );
+}
+
+#[test]
+fn pivot_cleanup_never_replays_full_run_after_new_manual_direction_or_strength() {
+    use kirby_assist_core::manual_controls::DashPivotAssist;
+    for same_tick in [true, false] {
+        for physical in [[-0.2, 0.], [0.9, 0.]] {
+            let mut pivot = DashPivotAssist::default();
+            pivot.sample(1, 3, 0, false, [1., 0.]);
+            assert_eq!(
+                pivot.sample(2, 3, 0, false, [-0.9, 0.]).stick,
+                Some([-1., 0.])
+            );
+            let out = pivot.sample(if same_tick { 2 } else { 3 }, 3, 0, false, physical);
+            if let Some(stick) = out.stick {
+                assert!(stick[0] * physical[0] >= 0.);
+                if physical[0].abs() < 0.8 {
+                    assert!(stick[0].abs() < 0.8);
+                }
+            }
+        }
+    }
+    let mut pivot = DashPivotAssist::default();
+    pivot.sample(1, 3, 0, false, [1., 0.]);
+    pivot.sample(2, 3, 0, false, [0.2, 0.]);
+    assert_eq!(
+        pivot.sample(2, 3, 0, false, [1., 0.]).stick,
+        None,
+        "an old walk cap cannot swallow a fresh full run input"
     );
 }

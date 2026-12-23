@@ -7,6 +7,22 @@ use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::settings_menu::{MENU_STICK_CLICK, MenuRow};
 use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_Y};
 
+fn browsing_input(buttons: u32) -> MenuInput {
+    MenuInput { available: true, bindings_blocked: true, buttons, physical: buttons, ..Default::default() }
+}
+
+fn routed_input(buttons: u32, training: bool, bindings_blocked: bool) -> MenuInput {
+    MenuInput {
+        bindings_blocked,
+        safety_jump: false,
+        buttons,
+        physical: buttons,
+        layout: Default::default(),
+        training,
+        ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
+    }
+}
+
 #[test]
 fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
     use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
@@ -551,19 +567,7 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
         let presets = &profile.menu_options;
         let mut selection = MenuSelection::new(presets);
         let sample = |selection: &mut MenuSelection, buttons| {
-            route_input(
-                selection,
-                presets,
-                MenuInput {
-                    bindings_blocked: false,
-                    safety_jump: false,
-                    buttons,
-                    physical: buttons,
-                    layout: Default::default(),
-                    training: false,
-                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
-                },
-            )
+            route_input(selection, presets, routed_input(buttons, false, false))
         };
         sample(&mut selection, 0);
         sample(&mut selection, MAPPER_L);
@@ -616,19 +620,7 @@ fn gameplay_button_tapes_survive_non_training_menu_routing() {
         let mut selection = MenuSelection::new(presets);
         selection.choices[PresetSlot::X as usize] = 0;
         let sample = |selection: &mut MenuSelection, buttons, blocked| {
-            route_input(
-                selection,
-                presets,
-                MenuInput {
-                    bindings_blocked: blocked,
-                    safety_jump: false,
-                    buttons,
-                    physical: buttons,
-                    layout: Default::default(),
-                    training,
-                    ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
-                },
-            )
+            route_input(selection, presets, routed_input(buttons, training, blocked))
         };
         sample(&mut selection, 0, false);
         assert_ne!(sample(&mut selection, MAPPER_X, false) & MAPPER_X, 0);
@@ -794,13 +786,7 @@ fn appearance_no_longer_browses_another_fighter() {
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
-    let input = |buttons| MenuInput {
-        available: true,
-        bindings_blocked: true,
-        buttons,
-        physical: buttons,
-        ..Default::default()
-    };
+    let input = browsing_input;
     menu.input(input(0));
     let original = menu.kind;
     let selection = menu.current_mut().unwrap();
@@ -829,13 +815,7 @@ fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
-    let input = |buttons| MenuInput {
-        available: true,
-        bindings_blocked: true,
-        buttons,
-        physical: buttons,
-        ..Default::default()
-    };
+    let input = browsing_input;
     menu.input(input(0));
     let selection = menu.current_mut().unwrap();
     selection.menu_hidden = false;
@@ -887,14 +867,7 @@ fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizi
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let (_, mut menu, _, _) = prepared();
-    let input = |buttons| MenuInput {
-        available: true,
-        bindings_blocked: true,
-        buttons,
-        physical: buttons,
-        training: true,
-        ..Default::default()
-    };
+    let input = |buttons| MenuInput { training: true, ..browsing_input(buttons) };
     let selection = menu.selections.get(&15).unwrap();
     let choices = selection.choices;
     let recipe_revision = selection.recipe_revision;
@@ -931,19 +904,7 @@ fn blocked_binding_starts_do_not_cancel_an_active_sequence_preview() {
     let selection = menu.selections.get_mut(&15).unwrap();
     selection.preview_slot = Some(PresetSlot::Roll);
     let options = &profiles.profile(15).unwrap().menu_options;
-    route_input(
-        selection,
-        options,
-        MenuInput {
-            bindings_blocked: true,
-            safety_jump: false,
-            buttons: 0,
-            physical: 0,
-            layout: Default::default(),
-            training: true,
-                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
-        },
-    );
+    route_input(selection, options, routed_input(0, true, true));
     assert_eq!(selection.preview_slot, Some(PresetSlot::Roll));
 }
 
@@ -957,15 +918,7 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     selection.recipe_editing = true;
     selection.quick_menu = false;
     selection.row = MenuRow::Roll;
-    let input = |buttons| MenuInput {
-        bindings_blocked: true,
-        safety_jump: false,
-        buttons,
-        physical: buttons,
-        layout: Default::default(),
-        training: false,
-                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
-    };
+    let input = |buttons| routed_input(buttons, false, true);
     route_input(selection, p, input(0));
     route_input(
         selection,
@@ -983,15 +936,7 @@ fn a_connected_menu_saves_recipe_edits_outside_training() {
     let (profiles, mut menu, _, expected) = prepared();
     let presets = &profiles.profile(15).unwrap().menu_options;
     let selection = menu.selections.get_mut(&15).unwrap();
-    let sample = |buttons| MenuInput {
-        bindings_blocked: true,
-        safety_jump: false,
-        buttons,
-        physical: buttons,
-        layout: Default::default(),
-        training: false,
-                ..MenuInput::from_controller(&LiveConfig::default(), 0, false)
-    };
+    let sample = |buttons| routed_input(buttons, false, true);
     route_input(selection, presets, sample(0));
     selection.menu_action_cursor = selection.menu_actions().iter().position(|action| *action == "Save sequence");
     route_input(selection, presets, sample(MAPPER_L | MENU_STICK_CLICK));

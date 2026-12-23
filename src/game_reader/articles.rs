@@ -1,6 +1,6 @@
 //! Fighter article slots explicitly named by skyline-smash d2ca90d lua_const.
 //! Exclude reserved selectors, including Kirby's copy-dependent slots 0..24.
-use super::{native, sampling::MatchSample};
+use super::{native, objects::accessor, sampling::MatchSample};
 use kirby_assist_core::fighters::fighter_kinds::*;
 
 fn selectors(kind: i32) -> std::ops::Range<i32> {
@@ -39,14 +39,6 @@ pub struct Article {
     pub selector: i32,
     pub count: i32,
     pub weapon: Option<u32>,
-}
-
-unsafe fn accessor(id: u32) -> Option<*mut native::Object> {
-    if !native::is_active(id) {
-        return None;
-    }
-    let object = native::module_accessor(id);
-    (native::object_pointer_aligned(object) && native::battle_object_id(object) == id).then_some(object)
 }
 
 /// The unindexed getter proves one identity. The active count alone does not

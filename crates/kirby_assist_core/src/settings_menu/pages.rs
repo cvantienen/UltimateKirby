@@ -9,15 +9,6 @@ impl MenuSelection {
     pub const TRAINING_BUTTON_ROWS: [MenuRow; PresetSlot::BUTTONS.len()] =
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
-    pub const ASSIST_ROWS: [MenuRow; 19] = [
-        MenuRow::AutoReact, MenuRow::OutOfShield,
-        MenuRow::GrabDodge, MenuRow::AutoShield,
-        MenuRow::HeldLedge, MenuRow::AutoSpacing,
-        MenuRow::AutoTech, MenuRow::AutoDi, MenuRow::AutoSdi, MenuRow::AutoMash,
-        MenuRow::ManualAssist, MenuRow::TiltTurn,
-        MenuRow::ComboAssist, MenuRow::TripFollowup, MenuRow::FairFollowup, MenuRow::IdleCrouch,
-        MenuRow::AutoCounter, MenuRow::CounterAim, MenuRow::AutoReflect,
-    ];
     pub const TRAINING_CATEGORIES: [&'static str; 6] =
         ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "Battle logs"];
     // Page IDs are also used by saved menu state. Navigation has its own order.

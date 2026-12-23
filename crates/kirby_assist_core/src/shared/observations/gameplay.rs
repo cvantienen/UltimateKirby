@@ -4,10 +4,9 @@
 //! They contain no game pointers and do not write native fighter state.
 
 /// Maximum number of animation forecast frames considered for timing calculations.
-const MAX_ANIMATION_FORECAST_FRAMES: f32 = 120.0;
+const FORECAST_FRAMES: std::ops::RangeInclusive<f32> = 0.0..=120.0;
 
 /// Read-only animation timing; remaining values are measured in game frames.
-/// This struct captures the timing information for a single animation,
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MotionTiming {
     /// Animation Hash40 identifier, not a status ID or frame count.
@@ -27,7 +26,7 @@ pub fn frames_until(frame: f32, deadline: f32, rate: f32) -> Option<f32> {
         return None;
     }
     let remaining = (deadline - frame) / rate;
-    (deadline > 0.0 && (0.0..=MAX_ANIMATION_FORECAST_FRAMES).contains(&remaining)).then_some(remaining)
+    (deadline > 0.0 && FORECAST_FRAMES.contains(&remaining)).then_some(remaining)
 }
 
 /// Evidence behind a contact estimate; neither variant proves native collision.
@@ -45,16 +44,14 @@ pub struct ContactEstimate {
 
 impl ContactEstimate {
     pub fn new(in_frames: f32, confidence: ContactConfidence) -> Option<Self> {
-        (in_frames.is_finite() && (0.0..=120.0).contains(&in_frames))
-            .then_some(Self { in_frames, confidence })
+        FORECAST_FRAMES.contains(&in_frames).then_some(Self { in_frames, confidence })
     }
 
     /// Requires known protection and actionability deadlines for a recovery punish.
     /// Range/geometry confidence remains separate from this timing guarantee.
     pub fn within_known_opening(self, vulnerable_in: Option<f32>, actionable_in: Option<f32>) -> bool {
-        matches!((vulnerable_in, actionable_in), (Some(first), Some(last))
-            if first.is_finite() && last.is_finite() && first >= 0. && last > first
-                && self.in_frames >= first && self.in_frames < last)
+        vulnerable_in.is_some() && actionable_in.is_some()
+            && self.within_vulnerability_window(vulnerable_in, actionable_in)
     }
 
     /// Unknown deadlines impose no guarantee; known deadlines must contain contact.
@@ -126,10 +123,8 @@ impl PunishOpportunity {
 
     fn eligible(self) -> bool {
         self.ready && self.cancellation.is_none()
-            && self.delivery_allowance.is_finite()
-            && (0.0..=120.0).contains(&self.delivery_allowance)
-            && self.contact.in_frames.is_finite()
-            && (0.0..=120.0).contains(&self.contact.in_frames)
+            && FORECAST_FRAMES.contains(&self.delivery_allowance)
+            && FORECAST_FRAMES.contains(&self.contact.in_frames)
     }
 
     pub fn within_known_opening(self) -> bool {

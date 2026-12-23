@@ -66,6 +66,11 @@ impl Resolved {
     }
 }
 
+fn simple_ready(context: GameplayContext) -> bool {
+    context.gameplay && (automatic_start_allowed(context.status, context.situation, context.stopped, false)
+        || airborne_ready(context))
+}
+
 /// Native Up-B availability remains specific to Up-B recipes. Ordinary custom
 /// responses use grounded control readiness, with a lazy shield-readiness query
 /// only for an in-range candidate. All native queries happen before STATE locks.
@@ -76,10 +81,8 @@ pub fn simple_readiness(
     mut shield_ready: impl FnMut() -> bool,
 ) -> [bool; 3] {
     let mut result = [false; 3];
-    let airborne = airborne_ready(context);
-    if !context.gameplay
+    if !simple_ready(context)
         || !context.position.iter().all(|v| v.is_finite())
-        || !(automatic_start_allowed(context.status, context.situation, context.stopped, false) || airborne)
         || starts.iter().all(Option::is_none)
     {
         return result;
@@ -106,7 +109,7 @@ pub fn simple_readiness(
             continue;
         }
         result[event] = if start.up_special {
-            context.can_act || airborne
+            context.can_act || context.situation == situation::AIR
         } else if crate::policies::out_of_shield::ground_grab_state(context.status) {
             *shield.get_or_insert_with(&mut shield_ready)
         } else {
@@ -180,11 +183,6 @@ pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
 }
 
 impl Engine {
-    /// Observes the simple events.
-    pub(super) fn observe_simple_events(&mut self, targets: &[Option<Target>; 8]) {
-        self.observe_events(targets, |t| event(t.status).is_some());
-    }
-
     /// Keep roster order. A second actor cannot steal an already eligible event.
     fn simple_candidate<'a>(
         &mut self,
@@ -194,8 +192,7 @@ impl Engine {
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
     ) -> Option<(Target, &'a Sequence)> {
-        let ready = context.gameplay
-            && (automatic_start_allowed(context.status, context.situation, context.stopped, false) || airborne_ready(context));
+        let ready = simple_ready(context);
         for &target in targets.iter().flatten() {
             let Some(index) = event(target.status) else { continue };
             let Some(recipe) = rules.events[index] else { continue };
@@ -244,12 +241,6 @@ impl Engine {
         self.sample_simple_ready(allowed, rules, settings, context, targets, follow, [context.can_act; 3])
     }
 
-    /// Preemption ends committed playback, not fresh events that never acquired it.
-    fn cancel_output(&mut self) -> ControllerOutput {
-        self.suspend();
-        ControllerOutput::default()
-    }
-
     /// Samples a simple reaction using the supplied native readiness snapshot.
     pub fn sample_simple_ready(
         &mut self,
@@ -266,8 +257,7 @@ impl Engine {
                 && !automatic_follow_target_available(enemy.status)
                 && (self.up_b.receipt_pending() || self.plan.as_ref().is_some_and(|plan| !plan.inputs_only()))
         }) {
-            self.cancel();
-            self.feedback = Feedback::MissingTarget;
+            self.finish(Feedback::MissingTarget);
             return ControllerOutput::default();
         }
         if !context.gameplay {
@@ -282,7 +272,8 @@ impl Engine {
         let pending = self.acquisition.is_some_and(|a| a.pending.is_some());
         self.observe_acquisition(&targets);
         if !allowed {
-            return self.cancel_output();
+            self.suspend();
+            return ControllerOutput::NONE;
         }
         let mut release = ControllerOutput::NONE;
         if self.plan.is_some() {
@@ -314,21 +305,17 @@ impl Engine {
                 return ControllerOutput::NONE;
             }
             PlaybackStep::MissingTarget => {
-                self.cancel();
-                self.feedback = Feedback::MissingTarget;
+                self.finish(Feedback::MissingTarget);
                 return ControllerOutput::NONE;
             }
         };
         if plan.finished() {
-            self.feedback = if plan.completion_reason() == Some("completed") {
+            let feedback = if plan.completion_reason() == Some("completed") {
                 Feedback::Finished
             } else {
                 Feedback::Cancelled
             };
-            self.up_b.disarm();
-            self.plan = None;
-            self.target = None;
-            self.acquisition = None;
+            self.finish(feedback);
         }
         output
     }
@@ -347,10 +334,7 @@ impl Engine {
             Some(Feedback::IncomingThreat)
         } else if contact.startup.is_none() {
             Some(Feedback::UnknownTiming)
-        } else if !contact.opportunity(enemy, context.input_delay, 0., false).is_some_and(|mut opportunity| {
-            opportunity.cancel_unless_current(enemy, context.gameplay);
-            opportunity.within_known_opening()
-        }) {
+        } else if !contact.within_opening(enemy, context.input_delay, 0., false) {
             Some(Feedback::Opening)
         } else if !contact.projected_range(&context, enemy, start.distance, start.height, context.input_delay) {
             Some(Feedback::Range)

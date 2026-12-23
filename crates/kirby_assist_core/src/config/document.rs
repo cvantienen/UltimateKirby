@@ -4,6 +4,7 @@ use crate::sequence_config::{toml_format::template_sections, Catalog};
 use crate::settings_menu::Appearance;
 use toml::Value;
 
+pub const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
 pub const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/configs.toml";
 pub const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 

@@ -10,6 +10,13 @@ use kirby_assist_core::shared::observations::projectile_geometry::Body;
 use kirby_assist_core::shared::observations::observation::{
     self, Fact, Field, GroundSupportSnapshot, ObservationSnapshotSized, RosterSnapshot,
 };
+
+/// Resolve only after an activity check. Never retain the pointer across observations.
+pub(super) unsafe fn checked_accessor(id: u32) -> Option<*mut game::Object> {
+    let object = game::module_accessor(id);
+    (game::object_pointer_aligned(object) && game::battle_object_id(object) == id).then_some(object)
+}
+
 /// Reads copied baseline facts first, memoizing only optional/nonbaseline native reads.
 /// Field/variant pairs keep the bounded fallback cache typed.
 macro_rules! cached_reads {
@@ -118,10 +125,7 @@ impl FrameReads {
                 super::attack_sources::forget(id);
                 return None;
             }
-            let object = game::module_accessor(id);
-            if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
-                return None;
-            }
+            let object = checked_accessor(id)?;
             let value = ProjectileInformation {
                 key,
                 kind: self.fighter_kind(object),
@@ -155,17 +159,16 @@ impl FrameReads {
     pub unsafe fn hostile_fighter(&self, id: u32, own_id: u32, team: u64) -> Option<*mut game::Object> {
         use kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
 
-        if id == own_id || id >> 28 != OBJECT_CATEGORY_FIGHTER || !game::is_active(id) {
+        if id >> 28 != OBJECT_CATEGORY_FIGHTER { return None; }
+        self.hostile_source(id, own_id, team)
+    }
+
+    pub unsafe fn hostile_source(&self, id: u32, own_id: u32, team: u64) -> Option<*mut game::Object> {
+        if id == own_id || !matches!(id >> 28, 0 | 1 | 4) || !game::is_active(id) {
             return None;
         }
-        let fighter = game::module_accessor(id);
-        if !game::object_pointer_aligned(fighter)
-            || game::battle_object_id(fighter) != id
-            || !self.hostile_to(fighter, team)
-        {
-            return None;
-        }
-        Some(fighter)
+        let object = checked_accessor(id)?;
+        self.hostile_to(object, team).then_some(object)
     }
 
     /// Reuse the entire bounded attack scan only inside this observation.
@@ -354,55 +357,30 @@ impl FrameReads {
         })
     }
     cached_reads! {
-        /// Reads or reuses the native fighter-kind fact for this object.
         fighter_kind(id, _object) -> i32 = Kind: Int(game::fighter_kind(id)) => baseline(fighter => fighter.kind);
-        /// Reads or reuses the object's native status ID.
         status_kind(_id, object) -> i32 = Status: Int(game::status_kind(object)) => baseline(fighter => fighter.status);
-        /// Reads or reuses the object's native situation ID.
         situation_kind(_id, object) -> i32 = Situation: Int(game::situation_kind(object)) => baseline(fighter => fighter.situation);
-        /// Reads or reuses the native motion hash.
         motion_kind(_id, object) -> u64 = Motion: Motion(game::motion_kind(object)) => baseline(fighter => fighter.motion);
-        /// Reads or reuses the fractional frame within the native motion.
         motion_frame(_id, object) -> f32 = Frame: Float(game::motion_frame(object)) => baseline(fighter => fighter.frame);
-        /// Reads or reuses the native motion playback rate.
         motion_rate(_id, object) -> f32 = Rate: Float(game::motion_rate(object)) => baseline(fighter => fighter.rate);
-        /// Reads or reuses the object's horizontal position.
         pos_x(_id, object) -> f32 = X: Float(game::pos_x(object)) => baseline(fighter => fighter.position[0]);
-        /// Reads or reuses the object's vertical position.
         pos_y(_id, object) -> f32 = Y: Float(game::pos_y(object)) => baseline(fighter => fighter.position[1]);
-        /// Reads or reuses the fighter's native model scale.
         scale(_id, object) -> f32 = Scale: Float(game::scale(object)) => baseline(fighter => fighter.additional.scale.unwrap_or(f32::NAN));
-        /// Reads or reuses the object's facing direction.
         facing(_id, object) -> f32 = Facing: Float(game::facing(object)) => baseline(fighter => fighter.facing);
-        /// Reads or reuses the object's native team identifier.
         team(_id, object) -> u64 = Team: Motion(game::team(object)) => baseline(fighter => fighter.team);
-        /// Reads or reuses the object's native stop flag.
         is_stop(_id, object) -> bool = Stop: Bool(game::is_stop(object)) => baseline(fighter => fighter.stopped);
-        /// Reads or reuses the native end frame for the current motion.
         motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object)) => baseline(fighter => fighter.additional.motion_end.unwrap_or(f32::NAN));
-        /// Reads or reuses horizontal speed across all kinetic reserves.
         speed_x(_id, object) -> f32 =
             Vx: Float(game::speed_x(object, game::ALL_KINETIC_ENERGY_RESERVES)) => baseline(fighter => fighter.velocity[0]);
-        /// Reads or reuses vertical speed across all kinetic reserves.
         speed_y(_id, object) -> f32 =
             Vy: Float(game::speed_y(object, game::ALL_KINETIC_ENERGY_RESERVES)) => baseline(fighter => fighter.velocity[1]);
+        latest_previous_status(_id, object) -> i32 = PreviousStatus: Int(game::previous_status(object, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX))
+            => baseline(fighter => fighter.previous_status);
     }
     /// Reads a requested previous status, caching the latest-history entry.
     /// # Safety
     /// `object` must be a live native object for the duration of the read.
     pub unsafe fn previous_status(&self, object: *mut game::Object, history: u32) -> i32 {
-        if history != 0 {
-            return game::previous_status(object, history);
-        }
-        let id = game::battle_object_id(object);
-        if let Some(fighter) = game::current_fighter(id) {
-            return fighter.previous_status;
-        }
-        match self.facts.read(id, Field::PreviousStatus, || {
-            Fact::Int(game::previous_status(object, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX))
-        }) {
-            Fact::Int(value) => value,
-            _ => unreachable!("snapshot field type"),
-        }
+        if history == 0 { self.latest_previous_status(object) } else { game::previous_status(object, history) }
     }
 }

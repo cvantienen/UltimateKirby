@@ -25,14 +25,7 @@ pub mod status {
 
 /// Ground-touch masks from the pinned `skyline-smash` lua_const table.
 pub mod ground_touch {
-    /// Collision mask for surfaces touching the fighter's lower or side sensors.
-    pub const DOWN_SIDE: u32 = 0xc8;
-    /// Collision mask for surfaces touching the fighter's left or side sensors.
-    pub const LEFT_SIDE: u32 = 0x52;
-    /// Collision mask for surfaces touching the fighter's right or side sensors.
-    pub const RIGHT_SIDE: u32 = 0xa4;
-    /// Collision mask for surfaces touching the fighter's upper or side sensors.
-    pub const UP_SIDE: u32 = 0x31;
+    include!(concat!(env!("OUT_DIR"), "/ground_touch.rs"));
 }
 
 /// `SITUATION_KIND_*` values from the pinned `skyline-smash` lua_const table.
@@ -74,80 +67,12 @@ mod moving_special_tests;
 
 /// Native transition-term IDs from the pinned `skyline-smash` constant table.
 pub mod transition_terms {
-    /// Native transition permission for a neutral floor tech.
-    pub const PASSIVE: i32 = 0x1e000013;
-    /// Native transition permission for a forward or backward tech roll.
-    pub const PASSIVE_FB: i32 = 0x1e000014;
-    /// Native transition permission for a wall tech.
-    pub const PASSIVE_WALL: i32 = 0x1e000015;
-    /// Native transition permission for a ceiling tech.
-    pub const PASSIVE_CEIL: i32 = 0x1e000018;
-    /// Native transition permission to continue into a spot dodge.
-    pub const CONT_ESCAPE: i32 = 0x1e000026;
-    /// Native transition permission to raise shield.
-    pub const CONT_GUARD_ON: i32 = 0x1e000029;
-    /// Native transition permission to begin jumpsquat from stick input.
-    pub const CONT_JUMP_SQUAT: i32 = 0x1e00002b;
-    /// Native transition permission to begin jumpsquat from a jump button.
-    pub const CONT_JUMP_SQUAT_BUTTON: i32 = 0x1e00002c;
-    /// Native transition permission to continue into crouch.
-    pub const CONT_SQUAT: i32 = 0x1e000034;
-    /// Native transition permission to perform an air dodge.
-    pub const CONT_ESCAPE_AIR: i32 = 0x1e00003d;
-    /// Native transition permission to perform a neutral attack.
-    pub const CONT_ATTACK: i32 = 0x1e000052;
-    pub const CONT_ATTACK_S3: i32 = 0x1e000055;
-    pub const CONT_ATTACK_HI3: i32 = 0x1e000056;
-    pub const CONT_ATTACK_LW3: i32 = 0x1e000057;
-    pub const CONT_ATTACK_AIR: i32 = 0x1e000062;
-    pub const CONT_ATTACK_S4_START: i32 = 0x1e000059;
-    pub const CONT_ATTACK_HI4_START: i32 = 0x1e00005c;
-    pub const CONT_ATTACK_LW4_START: i32 = 0x1e00005f;
-    /// Native transition permission to perform a neutral special.
-    pub const CONT_SPECIAL_N: i32 = 0x1e000063;
-    /// Native transition permission to perform an up special.
-    pub const CONT_SPECIAL_HI: i32 = 0x1e000065;
-    /// Native transition permission to perform a down special.
-    pub const CONT_SPECIAL_LW: i32 = 0x1e000066;
-    /// Native transition permission to perform a standing grab.
-    pub const CONT_CATCH: i32 = 0x1e00006f;
-    /// Native transition permission to perform a dash grab.
-    pub const CONT_CATCH_DASH: i32 = 0x1e000070;
-    /// Native transition permission to perform a pivot grab.
-    pub const CONT_CATCH_TURN: i32 = 0x1e000071;
+    include!(concat!(env!("OUT_DIR"), "/transition_terms.rs"));
 }
 
 /// Native work IDs used by the read-only Switch adapter.
 pub mod work_ids {
-    /// Ground escape countdowns, in game updates, before and during intangibility.
-    pub const DODGE_XLU_FRAME: i32 = 0x11000009;
-    pub const DODGE_NORMAL_FRAME: i32 = 0x1100000a;
-    /// Remaining frames in which a standing catch cannot start, even with CONT_CATCH.
-    pub const FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME: i32 = 0x1000007c;
-    /// Work integer storing repeated damage received while the fighter is downed.
-    pub const FIGHTER_INSTANCE_WORK_ID_INT_DOWN_DAMAGE_COUNT: i32 = 0x1000006a;
-    /// Work integer identifying the fighter credited as the latest successful attacker.
-    pub const FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID: i32 = 0x100000b3;
-    /// Work float storing remaining frames of the current damage reaction.
-    pub const FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME: i32 = 0x13;
-    /// Work float storing reserved horizontal launch speed from damage.
-    pub const FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X: i32 = 0x15;
-    /// Work float storing reserved vertical launch speed from damage.
-    pub const FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y: i32 = 0x16;
-    /// Mr. Game & Watch work float storing Oil Panic's absorbed-power gauge.
-    pub const FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE: i32 = 0x4c;
-    /// Ledge-status work float tracking normal ledge invincibility timing.
-    pub const FIGHTER_STATUS_CLIFF_WORK_FLOAT_HIT_NORMAL_FRAME: i32 = 0x1000007;
-    /// Shield-damage work integer storing remaining shieldstun frames.
-    pub const FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME: i32 = 0x1100000e;
-    /// Ice Climbers work integer identifying the partner's battle object.
-    pub const FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID: i32 = 0x100000be;
-    /// Damage-state flag indicating that launch tumble cannot be teched.
-    pub const FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE: i32 = 0x21000016;
-    /// Damage-state flag indicating that the forced damage reaction has ended.
-    pub const FIGHTER_STATUS_DAMAGE_FLAG_END_REACTION: i32 = 0x2100000d;
-    /// Damage-state flag indicating that the damage reaction may be canceled.
-    pub const FIGHTER_STATUS_DAMAGE_FLAG_REACTION_CANCEL: i32 = 0x2100000c;
+    include!(concat!(env!("OUT_DIR"), "/work_ids.rs"));
 }
 
 pub use status::{

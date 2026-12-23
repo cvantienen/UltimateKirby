@@ -6,9 +6,7 @@ use crate::shared::native_input::{MAPPER_X, MAPPER_ZL};
 use crate::shared::native_input::MAPPER_Y as Y;
 fn presets() -> MenuPresets {
     let file=FileCatalog::parse("[yoshi.neutral.alpha]\nname=Alpha\nstart_delay=0\nactions=a\n[yoshi.neutral.beta]\nname=Beta\nstart_delay=0\nactions=b\n").unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&file).unwrap();
-    profiles.profile(5).unwrap().menu_options
+    FighterProfiles::with_catalog(&file).profile(5).unwrap().menu_options
 }
 fn run_action(menu: &mut MenuSelection, p: &MenuPresets, label: &str) {
     super::super::select_menu_action(menu, p, label, true);
@@ -132,8 +130,7 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
 fn duplicating_a_long_unicode_name_keeps_whole_characters_and_the_copy_suffix() {
     let name = "星".repeat(21);
     let file = FileCatalog::parse(&format!("[yoshi.neutral.stars]\nname={name}\nstart_delay=0\nactions=a\n")).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&file).unwrap();
+    let profiles = FighterProfiles::with_catalog(&file);
     let presets = &profiles.profile(5).unwrap().menu_options;
     let mut selection = menu(presets);
     run_action(&mut selection, presets, "Duplicate sequence");
@@ -427,15 +424,8 @@ fn reloading_saved_templates_keeps_one_editable_choice_per_file_id() {
 #[test]
 fn list_manager_explicit_default_requests_a_save_without_changing_the_recipe() {
     use crate::shared::native_input::*;
-    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    profiles
-        .add_sequence_choices(
-            &crate::sequence_config::Catalog::parse(
-                "[kirby.neutral.first]\nstart_delay=0\nactions=grab\n",
-            )
-            .unwrap(),
-        )
-        .unwrap();
+    let file = FileCatalog::parse("[kirby.neutral.first]\nstart_delay=0\nactions=grab\n").unwrap();
+    let profiles = FighterProfiles::with_catalog(&file);
     let p = profiles.profile(6).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     m.show();

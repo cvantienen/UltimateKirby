@@ -92,8 +92,21 @@ pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String>
 
 /// Decode scalar recipe properties without losing string values.
 pub(super) fn property_text(header: &str, key: &str, value: Value) -> Result<String, String> {
-    if string_property(key) && !value.is_str() {
-        return Err(format!("{header}.{key}: expected a TOML string"));
+    let valid = if string_property(key) {
+        value.is_str()
+    } else if let Some(index) = crate::config::fighter::KEYS.iter().position(|name| *name == key) {
+        if crate::config::fighter::Tuning::is_bool(index) {
+            value.is_bool()
+        } else {
+            value.is_float() || value.is_integer()
+        }
+    } else if matches!(key, "default" | "while_held" | "ground_only") {
+        value.is_bool()
+    } else {
+        value.is_integer()
+    };
+    if !valid {
+        return Err(format!("{header}.{key}: incorrect TOML value type"));
     }
     match value {
         Value::String(text) => Ok(text),
@@ -130,6 +143,7 @@ impl Catalog {
         {
             return Err("Merged catalog exceeds admission limits".into());
         }
+        #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
         if self.universal.is_some() && other.universal.is_some() {
             return Err("Duplicate universal settings".into());
         }
@@ -150,6 +164,7 @@ impl Catalog {
         self.entries.extend(other.entries);
         self.templates.extend(other.templates);
         self.tuning.extend(other.tuning);
+        #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
         if other.universal.is_some() {
             self.universal = other.universal;
         }
@@ -161,127 +176,5 @@ impl Catalog {
 #[path = "../../tests/unit/sequence_toml_format.rs"]
 mod tests;
 
-pub mod layout {
-    //! Bounded, save-time presentation only. Never used by input/frame processing.
-    use super::super::MAX_FILE_BYTES;
-    use crate::fighters::fighter_profiles::presets::PresetSlot;
-    const BORDER: &str = "# ========================================================================";
-
-    /// Builds a catalog suitable for persistence from the current catalog state.
-    pub fn for_save(source: &str, updated: String) -> Result<String, String> {
-        if source.lines().any(|line| line.trim() == "[universal.settings]") {
-            organize(&updated)
-        } else {
-            Ok(updated)
-        }
-    }
-
-    /// Keep property bytes and per-category choice order; only move whole sections.
-    pub fn organize(source: &str) -> Result<String, String> {
-        if source.len() as u64 > MAX_FILE_BYTES {
-            return Err("sequence file exceeds 512 KiB".into());
-        }
-        let mut preamble = String::new();
-        let mut sections = Vec::new();
-        let lines: Vec<_> = source.lines().collect();
-        for (i, &line) in lines.iter().enumerate() {
-            if line == BORDER
-                || (line.starts_with("# ---- ") && line.ends_with(" ----"))
-                || (line.starts_with('#')
-                    && i > 0
-                    && i + 1 < lines.len()
-                    && lines[i - 1] == BORDER
-                    && lines[i + 1] == BORDER)
-            {
-                continue;
-            }
-            let header = line.split('#').next().unwrap_or("").trim();
-            if let Some(header) = header.strip_prefix('[').and_then(|name| name.strip_suffix(']')) {
-                sections.push((header, String::new()));
-            }
-            let body = sections.last_mut().map_or(&mut preamble, |(_, body)| body);
-            body.push_str(line);
-            body.push('\n');
-        }
-
-        let mut output = String::with_capacity(source.len());
-        if !preamble.trim().is_empty() {
-            output.push_str(preamble.trim());
-            output.push_str("\n\n");
-        }
-        // Index each fighter once. Preserve first appearance and the implicit
-        // default within each category, including unrecognized extension slots.
-        let mut groups = std::collections::HashMap::new();
-        let mut fighters = Vec::new();
-        for (header, body) in sections {
-            let mut parts = header.split('.');
-            let fighter = parts.next().unwrap_or("");
-            let slot = parts.next();
-            if matches!(fighter, "universal" | "template") {
-                if slot.is_some() {
-                    output.push_str("# ---- UNIVERSAL SETTINGS ----\n");
-                    output.push_str(body.trim());
-                    output.push_str("\n\n");
-                }
-                continue;
-            }
-            let blocks = groups.entry(fighter).or_insert_with(|| {
-                fighters.push(fighter);
-                Vec::new()
-            });
-            let slot = slot.unwrap_or("");
-            let rank = match slot {
-                "auto_react" => 100,
-                "settings" => 0,
-                // Only canonical slots through D-pad Right have a fixed display rank.
-                _ => PresetSlot::ALL[..=PresetSlot::DpadRight as usize].iter()
-                    .position(|preset| preset.token() == slot).map_or(99, |i| i + 1),
-            };
-            blocks.push((rank, slot, header, body));
-        }
-
-        for fighter in fighters {
-            let title = format!("# {:^70}", fighter.replace('_', " ").to_uppercase());
-            output.push_str(&format!("{BORDER}\n{}\n{BORDER}\n\n", title.trim_end()));
-            let mut blocks = groups.remove(fighter).unwrap();
-            blocks.sort_by_key(|block| block.0);
-            let mut previous = String::new();
-            for (rank, slot, header, body) in blocks {
-                let group = match slot {
-                    "settings" => "FIGHTER SETTINGS".to_owned(),
-                    _ if rank == 100 => "ASSIST RULES: AUTO REACT".to_owned(),
-                    _ if rank <= PresetSlot::Drop as usize + 1 => format!("LEDGE TRAPS: {}", slot.to_uppercase()),
-                    _ => format!("BUTTON SEQUENCES: {}", slot.to_uppercase()),
-                };
-                if group != previous {
-                    output.push_str(&format!("# ---- {group} ----\n"));
-                    previous = group;
-                }
-                if slot != "settings" {
-                    let name = body
-                        .lines()
-                        .find_map(|l| {
-                            l.trim()
-                                .split_once('=')
-                                .filter(|(k, _)| k.trim() == "name")
-                                .map(|(_, v)| v.trim())
-                        })
-                        .unwrap_or(header);
-                    output.push_str(&format!("# ---- {name} | {header} ----\n"));
-                }
-                output.push_str(body.trim());
-                output.push_str("\n\n");
-            }
-        }
-        if output.len() as u64 > MAX_FILE_BYTES {
-            // Decorative banners must never force a valid save over its byte limit.
-            return Ok(source.to_owned());
-        }
-        Ok(output)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        include!("../../tests/unit/sequence_layout.rs");
-    }
-}
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub use super::parser::legacy::layout;

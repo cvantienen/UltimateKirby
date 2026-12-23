@@ -111,9 +111,7 @@ fn presets() -> crate::fighters::fighter_profiles::presets::MenuPresets {
         "[kirby.neutral.first]\nstart_delay=0\nactions=short_hop,wait:2,neutral_air",
     )
     .unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&file).unwrap();
-    profiles.profile(6).unwrap().menu_options
+    FighterProfiles::with_catalog(&file).profile(6).unwrap().menu_options
 }
 fn tap(
     menu: &mut MenuSelection,
@@ -156,9 +154,7 @@ fn tap(
 #[test]
 fn copy_menu_can_template_a_button_into_ledge_without_changing_source_or_name() {
     let file=crate::sequence_config::Catalog::parse("[kirby.neutral.target]\nname=Keep my name\nstart_delay=0\nactions=grab\n[kirby.x.source]\nname=Nice down smash\ndefault=true\nstart_delay=3\ntimeout=700\nspatial_timeout=80\nwhile_held=true\nactions=wait:2,down_smash:4").unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&file).unwrap();
-    let options = profiles.profile(6).unwrap().menu_options;
+    let options = FighterProfiles::with_catalog(&file).profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(&options);
     menu.show();
     menu.input(0, &options);
@@ -203,9 +199,7 @@ fn copy_picker_visits_stick_click_recipes_and_templates_without_aliasing() {
     let file = crate::sequence_config::Catalog::parse(
         "[kirby.neutral.target]\nstart_delay=0\nactions=grab\n[kirby.l3.left]\nname=Left click\nstart_delay=2\nactions=neutral_air\n[kirby.r3.right]\nname=Right click\nstart_delay=3\nactions=up_special\n[template.generic]\nname=Generic\nstart_delay=4\nactions=down_special\n",
     ).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&file).unwrap();
-    let options = profiles.profile(6).unwrap().menu_options;
+    let options = FighterProfiles::with_catalog(&file).profile(6).unwrap().menu_options;
     for (slot, label, name) in [
         (Some(PresetSlot::L3), "L3 button", "Left click"),
         (Some(PresetSlot::R3), "R3 button", "Right click"),

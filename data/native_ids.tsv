@@ -1,0 +1,44 @@
+group	name	id	description
+ground_touch	DOWN_SIDE	0xc8	Collision mask for surfaces touching the fighter's lower or side sensors.
+ground_touch	LEFT_SIDE	0x52	Collision mask for surfaces touching the fighter's left or side sensors.
+ground_touch	RIGHT_SIDE	0xa4	Collision mask for surfaces touching the fighter's right or side sensors.
+ground_touch	UP_SIDE	0x31	Collision mask for surfaces touching the fighter's upper or side sensors.
+transition_terms	PASSIVE	0x1e000013	Native transition permission for a neutral floor tech.
+transition_terms	PASSIVE_FB	0x1e000014	Native transition permission for a forward or backward tech roll.
+transition_terms	PASSIVE_WALL	0x1e000015	Native transition permission for a wall tech.
+transition_terms	PASSIVE_CEIL	0x1e000018	Native transition permission for a ceiling tech.
+transition_terms	CONT_ESCAPE	0x1e000026	Native transition permission to continue into a spot dodge.
+transition_terms	CONT_GUARD_ON	0x1e000029	Native transition permission to raise shield.
+transition_terms	CONT_JUMP_SQUAT	0x1e00002b	Native transition permission to begin jumpsquat from stick input.
+transition_terms	CONT_JUMP_SQUAT_BUTTON	0x1e00002c	Native transition permission to begin jumpsquat from a jump button.
+transition_terms	CONT_SQUAT	0x1e000034	Native transition permission to continue into crouch.
+transition_terms	CONT_ESCAPE_AIR	0x1e00003d	Native transition permission to perform an air dodge.
+transition_terms	CONT_ATTACK	0x1e000052	Native transition permission to perform a neutral attack.
+transition_terms	CONT_ATTACK_S3	0x1e000055	Native transition permission to begin a forward tilt.
+transition_terms	CONT_ATTACK_HI3	0x1e000056	Native transition permission to begin an up tilt.
+transition_terms	CONT_ATTACK_LW3	0x1e000057	Native transition permission to begin a down tilt.
+transition_terms	CONT_ATTACK_AIR	0x1e000062	Native transition permission to begin an aerial attack.
+transition_terms	CONT_ATTACK_S4_START	0x1e000059	Native transition permission to begin a forward smash.
+transition_terms	CONT_ATTACK_HI4_START	0x1e00005c	Native transition permission to begin an up smash.
+transition_terms	CONT_ATTACK_LW4_START	0x1e00005f	Native transition permission to begin a down smash.
+transition_terms	CONT_SPECIAL_N	0x1e000063	Native transition permission to perform a neutral special.
+transition_terms	CONT_SPECIAL_HI	0x1e000065	Native transition permission to perform an up special.
+transition_terms	CONT_SPECIAL_LW	0x1e000066	Native transition permission to perform a down special.
+transition_terms	CONT_CATCH	0x1e00006f	Native transition permission to perform a standing grab.
+transition_terms	CONT_CATCH_DASH	0x1e000070	Native transition permission to perform a dash grab.
+transition_terms	CONT_CATCH_TURN	0x1e000071	Native transition permission to perform a pivot grab.
+work_ids	DODGE_XLU_FRAME	0x11000009	Ground escape countdowns, in game updates, before and during intangibility.
+work_ids	DODGE_NORMAL_FRAME	0x1100000a	Ground escape countdown until normal vulnerability returns.
+work_ids	FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME	0x1000007c	Remaining frames in which a standing catch cannot start, even with CONT_CATCH.
+work_ids	FIGHTER_INSTANCE_WORK_ID_INT_DOWN_DAMAGE_COUNT	0x1000006a	Work integer storing repeated damage received while the fighter is downed.
+work_ids	FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID	0x100000b3	Work integer identifying the fighter credited as the latest successful attacker.
+work_ids	FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME	0x13	Work float storing remaining frames of the current damage reaction.
+work_ids	FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X	0x15	Work float storing reserved horizontal launch speed from damage.
+work_ids	FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y	0x16	Work float storing reserved vertical launch speed from damage.
+work_ids	FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE	0x4c	Mr. Game & Watch work float storing Oil Panic's absorbed-power gauge.
+work_ids	FIGHTER_STATUS_CLIFF_WORK_FLOAT_HIT_NORMAL_FRAME	0x1000007	Ledge-status work float tracking normal ledge invincibility timing.
+work_ids	FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME	0x1100000e	Shield-damage work integer storing remaining shieldstun frames.
+work_ids	FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID	0x100000be	Ice Climbers work integer identifying the partner's battle object.
+work_ids	FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE	0x21000016	Damage-state flag indicating that launch tumble cannot be teched.
+work_ids	FIGHTER_STATUS_DAMAGE_FLAG_END_REACTION	0x2100000d	Damage-state flag indicating that the forced damage reaction has ended.
+work_ids	FIGHTER_STATUS_DAMAGE_FLAG_REACTION_CANCEL	0x2100000c	Damage-state flag indicating that the damage reaction may be canceled.

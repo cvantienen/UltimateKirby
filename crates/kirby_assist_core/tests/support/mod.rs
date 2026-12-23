@@ -4,9 +4,10 @@
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::out_of_shield::Context as ShieldContext;
 use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 
 pub fn bowser_settings() -> AssistSettings {
@@ -23,29 +24,31 @@ pub fn bowser_presets(text: &str) -> MenuPresets {
     p.profile(15).unwrap().menu_options
 }
 
-pub fn actionable_context(frame: f32, status: i32) -> GameplayContext {
+pub fn held_context(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        can_act: true,
         status,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
         facing: 1.,
-        safe_ground: [true; 2],
         ..Default::default()
     }
 }
 
-pub fn vulnerable_opponent(frame: f32, status: i32) -> Opponent {
+pub fn actionable_context(frame: f32, status: i32) -> GameplayContext {
+    GameplayContext {
+        can_act: true,
+        safe_ground: [true; 2],
+        ..held_context(frame, status)
+    }
+}
+
+pub fn timed_opponent(frame: f32, position: [f32; 2]) -> Opponent {
     Opponent {
         id: 2,
-        status,
-        position: [10., 0.],
-        vulnerable: true,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
+        position,
         motion: Some(MotionTiming {
             kind: 2,
             frame,
@@ -53,6 +56,16 @@ pub fn vulnerable_opponent(frame: f32, status: i32) -> Opponent {
             remaining: None,
         }),
         ..Default::default()
+    }
+}
+
+pub fn vulnerable_opponent(frame: f32, status: i32) -> Opponent {
+    Opponent {
+        status,
+        vulnerable: true,
+        vulnerable_in: Some(0.),
+        actionable_in: Some(120.),
+        ..timed_opponent(frame, [10., 0.])
     }
 }
 
@@ -73,20 +86,68 @@ pub fn dodge_followup() -> Sequence {
         .unwrap().entries()[0].sequence
 }
 
-pub fn stationary_targets(status: i32) -> [Option<Target>; 8] {
-    let mut out = [None; 8];
-    out[0] = Some(Target {
+pub fn stationary_target(status: i32, position: [f32; 2], frame: f32) -> Target {
+    Target {
         id: 2,
         status,
         motion: 2,
-        frame: 0.,
+        frame,
         rate: 1.,
-        position: [10., 0.],
+        position,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity: [0.; 2],
         air_physics: None,
         vulnerable_in: Some(0.),
         actionable_in: Some(120.),
-    });
+    }
+}
+
+pub fn single_target(target: Target) -> [Option<Target>; 8] {
+    let mut out = [None; 8];
+    out[0] = Some(target);
     out
+}
+
+pub fn stationary_targets(status: i32) -> [Option<Target>; 8] {
+    single_target(stationary_target(status, [10., 0.], 0.))
+}
+
+pub fn shield_context(kind: i32, status: i32, frame: f32) -> ShieldContext {
+    ShieldContext {
+        object: 1,
+        kind,
+        status,
+        motion: 1,
+        frame,
+        rate: 1.,
+        stopped: false,
+        grounded: true,
+        position: [0.; 2],
+        facing: 1.,
+        shield_ready: true,
+        can_grab: true,
+        can_jump: false,
+        can_up_special: true,
+        threatened: false,
+    }
+}
+
+pub fn shield_gameplay(c: ShieldContext) -> GameplayContext {
+    GameplayContext {
+        motion_kind: c.motion,
+        motion_rate: c.rate,
+        stopped: c.stopped,
+        situation: if c.grounded {
+            kirby_assist_core::fighters::native_states::situation::GROUND
+        } else {
+            kirby_assist_core::fighters::native_states::situation::AIR
+        },
+        position: c.position,
+        facing: c.facing,
+        ..actionable_context(c.frame, c.status)
+    }
+}
+
+pub fn auto_recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
+    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
 }

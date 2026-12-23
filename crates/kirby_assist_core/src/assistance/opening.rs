@@ -4,11 +4,18 @@ use crate::sequence_config::{Action, InputReference, Sequence};
 use crate::shared::native_input::{MAPPER_A, MAPPER_B, SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
 use crate::shared::observations::gameplay::{self, ContactConfidence, ContactEstimate, Opponent};
 
+fn attack_input(buttons: u32, right: [f32; 2]) -> bool {
+    buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0 || right != [0.; 2]
+}
+
+fn first_active(data: &fighter_data::MoveData) -> Option<f32> {
+    data.active.iter().map(|span| span.first).min().map(f32::from)
+}
+
 pub(crate) fn up_b_startup(kind: i32) -> Option<f32> {
     let fighter = fighter_data::fighter(kind)?;
     let motion = fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi"))
-        .and_then(|data| data.active.iter().map(|span| span.first).min())
-        .map(f32::from);
+        .and_then(first_active);
     motion.or_else(|| fighter.out_of_shield_startup("UpB"))
 }
 
@@ -64,121 +71,93 @@ impl Contact {
                 crate::policies::ledge_trap::satisfied_setup(*action, c, e)) {
                 continue;
             }
-            if let Some((buttons, stick, cstick, frames)) = action.literal_input() {
-                if frames == 0 {
-                    return Self { setup, ..Self::default() };
-                }
-                if buttons & SEQUENCE_JUMP_BUTTONS != 0 && !airborne {
-                    // Only a simultaneous, unambiguous jump attack has a catalog
-                    // startup. Split jumps and directional mixups need more facts.
-                    let jump = buttons & SEQUENCE_JUMP_BUTTONS;
-                    let ready = observation.is_none_or(|(c, _)| {
-                        c.can_jump && !c.stopped
-                            && c.situation == crate::fighters::native_states::situation::GROUND
-                    });
-                    let startup = if ready && setup == 0. && jump.count_ones() == 1
-                        && buttons == (jump | MAPPER_A) && cstick == [0.; 2]
-                    {
-                        let aerial = match stick {
-                            [0., 0.] => Some(("Nair", "Neutral Air")),
-                            [0., 1.] => Some(("Uair", "Up Air")),
-                            [0., -1.] => Some(("Dair", "Down Air")),
-                            _ => None,
-                        };
-                        // Ranked OOS lists include jump squat but cover only the
-                        // fastest moves. Otherwise use the first active frame.
-                        aerial.and_then(|(short, name)| {
-                            fighter_data::fighter(kind)?
-                                .out_of_shield_startup(short)
-                                .or_else(|| Self::named_startup(kind, name).map(|first| first + 3.))
-                        })
-                    } else { None };
-                    return Self { setup, startup, ..Self::default() };
-                }
-                let grab = buttons & SEQUENCE_GRAB_BUTTONS != 0;
-                if grab || buttons & (MAPPER_A | MAPPER_B) != 0 || cstick != [0.; 2] {
-                    let startup = if grab
-                        && !airborne
-                        && buttons & (MAPPER_A | MAPPER_B) == 0
-                        && stick == [0.; 2]
-                        && cstick == [0.; 2]
-                    {
-                        grab_startup
-                    } else {
-                        let facing = observation.map_or(Some(1.), |(c, _)| {
-                            (c.facing.is_finite() && c.facing.abs() >= 0.5).then_some(c.facing.signum())
-                        });
-                        let reference = |r: InputReference| match r {
-                            InputReference::Screen => Some(1.),
-                            InputReference::Facing => facing,
-                            InputReference::Opponent => observation.and_then(|(c, e)| {
-                                let dx = e.position[0] - c.position[0];
-                                (dx.is_finite() && dx.abs() > 0.001).then_some(dx.signum())
-                            }),
-                        };
-                        let (left, right) = match *action {
-                            Action::Input { relative, .. } => (
-                                if relative { reference(InputReference::Facing) } else { Some(1.) },
-                                Some(1.),
-                            ),
-                            Action::OpponentInput { .. } => {
-                                (reference(InputReference::Opponent), Some(1.))
-                            }
-                            Action::Tap { .. } => (reference(InputReference::Facing), Some(1.)),
-                            Action::Controller {
-                                reference: left,
-                                cstick_reference: right,
-                                ..
-                            } => (reference(left), reference(right)),
-                            _ => (Some(1.), Some(1.)),
-                        };
-                        let left = if stick[0] == 0. { Some(1.) } else { left };
-                        let right = if cstick[0] == 0. { Some(1.) } else { right };
-                        let facing =
-                            if !airborne || stick[0] == 0. && cstick[0] == 0. { Some(1.) } else { facing };
-                        match left.zip(right).zip(facing) {
-                            Some(_) if !airborne && frames == 1 && buttons == MAPPER_A
-                                && cstick == [0.; 2] && (stick[0].abs() == 0.6 && stick[1] == 0.
-                                    || stick[1].abs() == 0.6 && stick[0] == 0.) => {
-                                // A one-frame tilt starts the first hit or light variant.
-                                // Never reuse this timing for a hold or a C-stick mixup.
-                                Self::named_startup(kind, Self::first_tilt(kind, stick))
-                            }
-                            Some(((left, right), facing)) => Self::startup(
-                                kind,
-                                buttons,
-                                [stick[0] * left, stick[1]],
-                                [cstick[0] * right, cstick[1]],
-                                airborne,
-                                facing,
-                            ),
-                            None => None,
-                        }
+            let Some((buttons, stick, cstick, frames)) = action.literal_input() else {
+                setup += match *action {
+                    Action::Wait(frames) | Action::Drift { frames, .. } => f32::from(frames),
+                    Action::Chase { frames, .. } | Action::Approach { frames, .. } => f32::from(frames),
+                    Action::Empty | Action::EndFacing | Action::Range(_) => 0.,
+                    _ => break,
+                };
+                continue;
+            };
+            if frames == 0 { break; }
+            if buttons & SEQUENCE_JUMP_BUTTONS != 0 && !airborne {
+                // Only a simultaneous, unambiguous jump attack has a catalog
+                // startup. Split jumps and directional mixups need more facts.
+                let jump = buttons & SEQUENCE_JUMP_BUTTONS;
+                let ready = observation.is_none_or(|(c, _)| {
+                    c.can_jump && !c.stopped
+                        && c.situation == crate::fighters::native_states::situation::GROUND
+                });
+                let startup = if ready && setup == 0. && jump.count_ones() == 1
+                    && buttons == (jump | MAPPER_A) && cstick == [0.; 2]
+                {
+                    let aerial = match stick {
+                        [0., 0.] => Some(("Nair", "Neutral Air")),
+                        [0., 1.] => Some(("Uair", "Up Air")),
+                        [0., -1.] => Some(("Dair", "Down Air")),
+                        _ => None,
                     };
-                    let earliest_startup = if !airborne && cstick != [0.; 2] {
-                        let (tilt, smash) = Self::ground_moves(cstick);
-                        Self::named_startup(kind, tilt)
-                            .zip(Self::named_startup(kind, smash))
-                            .map(|(tilt, smash)| tilt.min(smash))
-                    } else {
-                        startup
-                    };
-                    return Self { setup, startup, earliest_startup, grab };
-                }
+                    // Ranked OOS lists include jump squat but cover only the
+                    // fastest moves. Otherwise use the first active frame.
+                    aerial.and_then(|(short, name)| {
+                        fighter_data::fighter(kind)?
+                            .out_of_shield_startup(short)
+                            .or_else(|| Self::named_startup(kind, name).map(|first| first + 3.))
+                    })
+                } else { None };
+                return Self { setup, startup, ..Self::default() };
+            }
+            if !attack_input(buttons, cstick) {
                 setup += f32::from(frames);
                 continue;
             }
-            setup += match *action {
-                Action::Wait(frames) | Action::Drift { frames, .. } => f32::from(frames),
-                Action::Chase { frames, .. } | Action::Approach { frames, .. } => f32::from(frames),
-                Action::Empty | Action::EndFacing | Action::Range(_) => 0.,
-                _ => {
-                    return Self {
-                        setup,
-                        ..Self::default()
-                    }
-                }
+            let grab = buttons & SEQUENCE_GRAB_BUTTONS != 0;
+            let startup = if grab
+                && !airborne
+                && buttons & (MAPPER_A | MAPPER_B) == 0
+                && stick == [0.; 2]
+                && cstick == [0.; 2]
+            {
+                grab_startup
+            } else {
+                let (left, right) = match *action {
+                    Action::Input { relative: true, .. } | Action::Tap { .. } =>
+                        (InputReference::Facing, InputReference::Screen),
+                    Action::OpponentInput { .. } => (InputReference::Opponent, InputReference::Screen),
+                    Action::Controller { reference, cstick_reference, .. } => (reference, cstick_reference),
+                    _ => (InputReference::Screen, InputReference::Screen),
+                };
+                let facing = observation.map_or(Some(1.), |(c, _)| {
+                    (c.facing.is_finite() && c.facing.abs() >= 0.5).then_some(c.facing.signum())
+                });
+                let resolve = |[x, y]: [f32; 2], reference| {
+                    let sign = match reference {
+                        InputReference::Screen => 1.,
+                        _ if x == 0. => 1.,
+                        InputReference::Facing => facing?,
+                        InputReference::Opponent => {
+                            let (c, e) = observation?;
+                            let dx = e.position[0] - c.position[0];
+                            (dx.is_finite() && dx.abs() > 0.001).then_some(dx.signum())?
+                        }
+                    };
+                    Some([x * sign, y])
+                };
+                resolve(stick, left).zip(resolve(cstick, right)).and_then(|(stick, cstick)| {
+                    let facing = if airborne && (stick[0] != 0. || cstick[0] != 0.) { facing? } else { 1. };
+                    Self::startup(kind, buttons, stick, cstick, airborne, facing, frames)
+                })
             };
+            let earliest_startup = if !airborne && cstick != [0.; 2] {
+                let (tilt, smash) = Self::ground_moves(cstick);
+                Self::named_startup(kind, tilt)
+                    .zip(Self::named_startup(kind, smash))
+                    .map(|(tilt, smash)| tilt.min(smash))
+            } else {
+                startup
+            };
+            return Self { setup, startup, earliest_startup, grab };
         }
         Self { setup, ..Self::default() }
     }
@@ -186,17 +165,13 @@ impl Contact {
     pub(crate) fn offensive(sequence: &Sequence) -> bool {
         sequence.actions().iter().any(|action| {
             matches!(action, Action::CStick { .. }) || action.literal_input().is_some_and(|(buttons, _, right, _)| {
-                buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS) != 0 || right != [0.; 2]
+                attack_input(buttons, right)
             })
         })
     }
 
     fn named_startup(kind: i32, name: &str) -> Option<f32> {
-        fighter_data::named_move(kind, name)?
-            .active
-            .iter()
-            .map(|span| f32::from(span.first))
-            .min_by(f32::total_cmp)
+        fighter_data::named_move(kind, name).and_then(first_active)
     }
 
     pub(crate) fn aerial_move(axis: [f32; 2], facing: f32) -> &'static str {
@@ -228,6 +203,7 @@ impl Contact {
         cstick: [f32; 2],
         airborne: bool,
         facing: f32,
+        frames: u16,
     ) -> Option<f32> {
         if !stick.iter().chain(cstick.iter()).all(|v| v.is_finite() && v.abs() <= 1.) {
             return None;
@@ -255,7 +231,8 @@ impl Contact {
             } else if axis[0].abs().max(axis[1].abs()) == 1. {
                 named(smash)
             } else if axis[0].abs().max(axis[1].abs()) == 0.6 {
-                named(tilt)
+                // Only an unmodified one-frame tilt selects the light/first variant.
+                named(if frames == 1 && buttons == MAPPER_A { Self::first_tilt(kind, axis) } else { tilt })
             } else {
                 None
             };
@@ -274,11 +251,8 @@ impl Contact {
             return None;
         };
         fighter_data::fighter(kind)?
-            .move_for_motion(crate::shared::timing::motion_hash(motion))?
-            .active
-            .iter()
-            .map(|span| f32::from(span.first))
-            .min_by(f32::total_cmp)
+            .move_for_motion(crate::shared::timing::motion_hash(motion))
+            .and_then(first_active)
     }
 
     /// Earliest and latest contact include delivery delay exactly once.
@@ -296,6 +270,14 @@ impl Contact {
         (latest <= 120.).then_some([setup + first + delay, latest])
     }
 
+    /// Both possible C-stick mappings must pass; evaluate equal timings once.
+    pub(super) fn at_contacts(
+        self, delay: f32, elapsed: f32, emitting: bool, mut check: impl FnMut(f32) -> bool,
+    ) -> bool {
+        self.contact_times(delay, elapsed, emitting)
+            .is_some_and(|[first, last]| check(last) && (first == last || check(first)))
+    }
+
     pub(crate) fn projected_range(
         self,
         context: &gameplay::GameplayContext,
@@ -305,32 +287,18 @@ impl Contact {
         delay: f32,
     ) -> bool {
         use crate::shared::observations::trajectory::Motion;
-        let Some([first, last]) = self.contact_times(delay, 0., false) else { return false; };
         let in_range = |frames| Motion::contact_offset(context, &enemy, frames)
             .is_some_and(|[x, y]| x.abs() <= range && y.abs() <= height);
-        range.is_finite() && height.is_finite() && in_range(last) && (first == last || in_range(first))
+        range.is_finite() && height.is_finite() && self.at_contacts(delay, 0., false, in_range)
     }
 
-    #[cfg(test)]
     pub(crate) fn within_opening(self, enemy: Opponent, delay: f32, elapsed: f32, emitting: bool) -> bool {
-        self.opportunity(enemy, delay, elapsed, emitting)
-            .is_some_and(|opportunity| opportunity.within_known_opening())
+        self.at_contacts(delay, elapsed, emitting, |frames| known_opening(enemy, frames))
     }
+}
 
-    pub(crate) fn opportunity(
-        self,
-        enemy: Opponent,
-        delay: f32,
-        elapsed: f32,
-        emitting: bool,
-    ) -> Option<gameplay::PunishOpportunity> {
-        let [first, last] = self.contact_times(delay, elapsed, emitting)?;
-        let contact = ContactEstimate::new(last, ContactConfidence::Estimated)?;
-        let mut opportunity = gameplay::PunishOpportunity::from_opponent(enemy, contact, delay);
-        let earliest = ContactEstimate::new(first, ContactConfidence::Estimated);
-        opportunity.ready = earliest.is_some_and(|contact| {
-            gameplay::PunishOpportunity::from_opponent(enemy, contact, delay).within_known_opening()
-        });
-        Some(opportunity)
-    }
+/// Frames already include the input delay; the recovery deadline is exclusive.
+pub(super) fn known_opening(enemy: Opponent, frames: f32) -> bool {
+    ContactEstimate::new(frames, ContactConfidence::Estimated)
+        .is_some_and(|contact| contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in))
 }

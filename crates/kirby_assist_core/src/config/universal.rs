@@ -1,7 +1,6 @@
-//! Shared startup settings. TOML and legacy text use the same key dispatch and bounds.
+//! Typed TOML startup settings shared by the loader and host validator.
 use super::settings::AssistSettings;
 use crate::manual_controls::TurboSettings;
-use std::str::FromStr;
 
 const DEFAULT_TECH_COOLDOWN_FRAMES: u16 = 40;
 const DEFAULT_COLLISION_LOOKAHEAD_FRAMES: f32 = 5.0;
@@ -105,48 +104,25 @@ impl Default for LiveConfig {
     }
 }
 
-fn invalid_line(line_number: usize, line: &str) -> String {
-    format!("invalid config line {line_number}: {line}")
-}
-
-/// Only legacy text allows parsing booleans and numbers from strings.
-enum Setting<'a> {
-    Text { line_number: usize, line: &'a str, value: &'a str },
-    Toml(&'a toml::Value),
-}
+struct Setting<'a>(&'a toml::Value);
 
 impl<'a> Setting<'a> {
     fn invalid(&self) -> String {
-        match self {
-            Self::Text { line_number, line, .. } => invalid_line(*line_number, line),
-            Self::Toml(_) => "incorrect TOML value type or value".into(),
-        }
+        "incorrect TOML value type or value".into()
     }
 
     fn boolean(&self) -> Result<bool, String> {
-        match self {
-            Self::Text { value, .. } => value.parse().ok(),
-            Self::Toml(value) => value.as_bool(),
-        }
-        .ok_or_else(|| self.invalid())
+        self.0.as_bool().ok_or_else(|| self.invalid())
     }
 
-    fn integer<T: FromStr + TryFrom<i64>>(&self) -> Result<T, String> {
-        match self {
-            Self::Text { value, .. } => value.parse().ok(),
-            Self::Toml(value) => value.as_integer().and_then(|n| T::try_from(n).ok()),
-        }
-        .ok_or_else(|| self.invalid())
+    fn integer<T: TryFrom<i64>>(&self) -> Result<T, String> {
+        self.0.as_integer().and_then(|n| T::try_from(n).ok()).ok_or_else(|| self.invalid())
     }
 
     fn number(&self) -> Result<f32, String> {
-        match self {
-            Self::Text { value, .. } => value.parse().ok(),
-            Self::Toml(value) => {
-                value.as_float().map(|v| v as f32).or_else(|| value.as_integer().map(|v| v as f32))
-            }
-        }
-        .ok_or_else(|| self.invalid())
+        self.0.as_float().map(|v| v as f32)
+            .or_else(|| self.0.as_integer().map(|v| v as f32))
+            .ok_or_else(|| self.invalid())
     }
 
     fn di_mode(&self) -> Result<crate::shared::survival::auto_di::Mode, String> {
@@ -167,19 +143,16 @@ impl<'a> Setting<'a> {
     }
 
     fn text(&self) -> Result<&'a str, String> {
-        match self {
-            Self::Text { value, .. } => Ok(value),
-            Self::Toml(value) => value.as_str().ok_or_else(|| self.invalid()),
-        }
+        self.0.as_str().ok_or_else(|| self.invalid())
     }
 }
 
-// One list drives both input formats and the public list of accepted keys.
 macro_rules! universal_settings {
     ($($key:literal => $($field:ident).+ : $read:ident,)+) => {
         pub const KEYS: &'static [&'static str] = &[$($key,)+];
 
-        fn apply(&mut self, key: &str, setting: Setting<'_>) -> Result<(), String> {
+        pub(crate) fn apply(&mut self, key: &str, value: &toml::Value) -> Result<(), String> {
+            let setting = Setting(value);
             match key {
                 $($key => self.$($field).+ = setting.$read()?,)+
                 _ => return Err(setting.invalid()),
@@ -193,23 +166,7 @@ impl LiveConfig {
     pub fn from_toml_table(table: &toml::Table) -> Result<Self, String> {
         let mut config = Self::default();
         for (key, value) in table {
-            config.apply(key, Setting::Toml(value)).map_err(|e| format!("settings.{key}: {e}"))?;
-        }
-        config.validate()?;
-        Ok(config)
-    }
-
-    /// Parse a legacy section body, retaining the original line for diagnostics.
-    pub fn parse(contents: &str) -> Result<Self, String> {
-        let mut config = Self::default();
-        for (index, line) in contents.lines().enumerate() {
-            let line = line.split('#').next().unwrap_or("").trim();
-            if line.is_empty() {
-                continue;
-            }
-            let line_number = index + 1;
-            let (key, value) = line.split_once('=').ok_or_else(|| invalid_line(line_number, line))?;
-            config.apply(key.trim(), Setting::Text { line_number, line, value: value.trim() })?;
+            config.apply(key, value).map_err(|e| format!("settings.{key}: {e}"))?;
         }
         config.validate()?;
         Ok(config)

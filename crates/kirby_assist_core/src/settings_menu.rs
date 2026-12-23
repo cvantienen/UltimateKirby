@@ -111,15 +111,25 @@ pub fn observation_buttons(physical: u32, consumed: u32) -> u32 {
 // PresetSlot::MANUAL. The rule editor has its own row outside quick navigation.
 macro_rules! menu_rows {
     (recipes { $($(#[$attr:meta])* $row:ident = $id:literal => $slot:ident),+ $(,)? }
-     settings { $($setting:ident = $number:literal => $label:literal $(: $flag:ident)?),+ $(,)? }) => {
+     assists { $($setting:ident = $number:literal => $label:literal $(: $flag:ident)? $(=> $tuning:ident)?),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub enum MenuRow {
             $($(#[$attr])* $row = $id,)+
             $($setting = $number,)+
+            FighterSettings = 31,
             AutoReactRecipe = 52,
         }
 
         impl MenuSelection {
+            pub const ASSIST_ROWS: [MenuRow; 19] = [$(MenuRow::$setting),+];
+
+            pub fn tuning_toggle_index(row: MenuRow) -> Option<usize> {
+                match row {
+                    $($(MenuRow::$setting => Some(crate::config::fighter::$tuning),)?)+
+                    _ => None,
+                }
+            }
+
             fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
                 match row {
                     $($(MenuRow::$setting => Some(&mut self.$flag),)?)+
@@ -149,6 +159,7 @@ macro_rules! menu_rows {
             }
             pub const fn label(self) -> &'static str {
                 match self {
+                    Self::FighterSettings => "Fighter settings",
                     Self::AutoReactRecipe => PresetSlot::AutoReact.label(),
                     $(Self::$row => PresetSlot::$slot.label(),)+
                     $(Self::$setting => $label),+
@@ -174,27 +185,27 @@ menu_rows! {
         L3Sequence = 32 => L3,
         R3Sequence = 33 => R3,
     }
-    settings {
-        AutoMash = 11 => "Auto-mash",
-        IdleCrouch = 12 => "Idle crouch": idle_crouch,
-        TiltTurn = 13 => "Auto Tilt": tilt_turn,
-        GrabDodge = 14 => "Dodge incoming grabs",
-        AutoTech = 15 => "Auto-tech": auto_tech,
-        OutOfShield = 20 => "Out of shield",
+    // Display order. A colon binds session state; an arrow binds fighter tuning.
+    assists {
         AutoReact = 30 => "Auto React": auto_react,
-        FighterSettings = 31 => "Fighter settings",
-        AutoReflect = 34 => "Auto-reflect",
-        AutoDi = 36 => "Auto DI (experimental)",
-        AutoSdi = 37 => "Auto SDI (experimental)",
+        OutOfShield = 20 => "Out of shield" => OUT_OF_SHIELD_DEFAULT,
+        GrabDodge = 14 => "Dodge incoming grabs" => GRAB_DODGE_DEFAULT,
         AutoShield = 38 => "Auto-shield": auto_shield,
-        CounterAim = 42 => "Aim confirmed counter",
         HeldLedge = 43 => "Ledge trap (hold L)": held_ledge_disabled,
         AutoSpacing = 44 => "Spacing (hold L)": spacing_disabled,
-        AutoCounter = 45 => "Counter bindings": counter_disabled,
-        ComboAssist = 48 => "Combo follow-ups": combo_assist,
+        AutoTech = 15 => "Auto-tech": auto_tech,
+        AutoDi = 36 => "Auto DI (experimental)" => AUTO_DI_DEFAULT,
+        AutoSdi = 37 => "Auto SDI (experimental)" => AUTO_SDI_DEFAULT,
+        AutoMash = 11 => "Auto-mash",
         ManualAssist = 49 => "Manual tools": manual_assist,
-        TripFollowup = 50 => "Trip follow-up",
-        FairFollowup = 51 => "Fair follow-up",
+        TiltTurn = 13 => "Auto Tilt": tilt_turn,
+        ComboAssist = 48 => "Combo follow-ups": combo_assist,
+        TripFollowup = 50 => "Trip follow-up" => TRIP_FOLLOWUP,
+        FairFollowup = 51 => "Fair follow-up" => FAIR_FOLLOWUP,
+        IdleCrouch = 12 => "Idle crouch": idle_crouch,
+        AutoCounter = 45 => "Counter bindings": counter_disabled,
+        CounterAim = 42 => "Aim confirmed counter" => COUNTER_AIM_AFTER_ACTIVATION,
+        AutoReflect = 34 => "Auto-reflect" => REFLECT_DEFAULT,
     }
 }
 
@@ -411,20 +422,6 @@ impl MenuSelection {
         }
     }
 
-    pub fn tuning_toggle_index(row: MenuRow) -> Option<usize> {
-        use crate::config::fighter::*;
-        Some(match row {
-            MenuRow::GrabDodge => GRAB_DODGE_DEFAULT,
-            MenuRow::OutOfShield => OUT_OF_SHIELD_DEFAULT,
-            MenuRow::AutoReflect => REFLECT_DEFAULT,
-            MenuRow::AutoDi => AUTO_DI_DEFAULT,
-            MenuRow::AutoSdi => AUTO_SDI_DEFAULT,
-            MenuRow::CounterAim => COUNTER_AIM_AFTER_ACTIVATION,
-            MenuRow::TripFollowup => TRIP_FOLLOWUP,
-            MenuRow::FairFollowup => FAIR_FOLLOWUP,
-            _ => return None,
-        })
-    }
     pub fn tuning_toggle(&self, row: MenuRow) -> Option<bool> {
         Self::tuning_toggle_index(row).map(|i| self.resolved_tuning_value(i) == 1.0)
     }

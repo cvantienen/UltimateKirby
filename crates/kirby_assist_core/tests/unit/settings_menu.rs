@@ -1,18 +1,8 @@
-fn file_profiles() -> crate::fighters::fighter_profiles::FighterProfiles {
-    static PROFILES: std::sync::OnceLock<crate::fighters::fighter_profiles::FighterProfiles> =
-        std::sync::OnceLock::new();
-    PROFILES
-        .get_or_init(|| {
-            let catalog = crate::sequence_config::Catalog::parse(include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/legacy_sequences.txt"
-            )))
-            .unwrap();
-            let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-            profiles.add_sequence_choices(&catalog).unwrap();
-            profiles
-        })
-        .clone()
+use crate::fighters::fighter_profiles::FighterProfiles;
+
+fn file_presets(kind: i32) -> &'static MenuPresets {
+    static PROFILES: std::sync::OnceLock<FighterProfiles> = std::sync::OnceLock::new();
+    &PROFILES.get_or_init(FighterProfiles::from_test_file).profile(kind).unwrap().menu_options
 }
 use super::*;
 
@@ -215,8 +205,7 @@ fn legacy_controls_and_ambiguous_triggers_do_not_change_pages() {
 #[test]
 fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
     let catalog = crate::sequence_config::Catalog::parse("[yoshi.neutral.first]\nstart_delay=0\nactions=a\n[yoshi.neutral.second]\nstart_delay=2\nactions=b\n").unwrap();
-    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
+    let profiles = FighterProfiles::with_catalog(&catalog);
     let presets = &profiles.profile(5).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
     tap_menu(&mut menu, presets, MAPPER_MINUS);
@@ -265,8 +254,7 @@ fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
 
 #[test]
 fn assist_rows_preserve_navigation_and_defaults() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.row = MenuRow::AutoTech;
@@ -284,8 +272,7 @@ fn assist_rows_preserve_navigation_and_defaults() {
 
 #[test]
 fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.row = MenuRow::AutoReact;
@@ -303,8 +290,7 @@ fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
 
 #[test]
 fn auto_tech_toggles_once_and_survives_input_reset() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.row = MenuRow::AutoTech;
@@ -322,8 +308,7 @@ fn auto_tech_toggles_once_and_survives_input_reset() {
 
 #[test]
 fn kirby_helpers_default_on_and_classic_monitor_chord_does_not_toggle() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.input(0, presets);
@@ -349,8 +334,7 @@ fn kirby_helpers_default_on_and_classic_monitor_chord_does_not_toggle() {
 
 #[test]
 fn minus_alone_toggles_once_and_l3_alone_does_not() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(5).unwrap().menu_options;
+    let presets = file_presets(5);
     for first in [0, MENU_L3] {
         let mut menu = MenuSelection::new(presets);
         menu.input(0, presets);
@@ -368,8 +352,7 @@ fn minus_alone_toggles_once_and_l3_alone_does_not() {
 
 #[test]
 fn master_plus_minus_chord_does_not_also_open_the_settings_menu() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(5).unwrap().menu_options;
+    let presets = file_presets(5);
     let mut menu = MenuSelection::new(presets);
     tap_menu(&mut menu, presets, MAPPER_PLUS);
     menu.input(MAPPER_PLUS | MAPPER_MINUS, presets);
@@ -385,8 +368,7 @@ fn master_plus_minus_chord_does_not_also_open_the_settings_menu() {
 
 #[test]
 fn minus_toggles_menu_once_without_toggling_mash() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.input(0, presets);
     let choices = menu.choices;
@@ -405,8 +387,7 @@ fn minus_toggles_menu_once_without_toggling_mash() {
 
 #[test]
 fn minus_closes_after_editing_and_reopens_with_saved_choices() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_quick();
     run_menu_action(&mut menu, presets, "Edit sequence");
@@ -428,8 +409,7 @@ fn minus_closes_after_editing_and_reopens_with_saved_choices() {
 #[test]
 fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     assert_eq!(MenuRow::AutoMash.label(), "Auto-mash");
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     let initial = menu.settings(presets, AssistSettings::default());
@@ -460,8 +440,7 @@ fn visible_pad_edits_only_and_close_quarantines_held_directions() {
     let catalog = crate::sequence_config::Catalog::parse(
         "[kirby.neutral.first]\nstart_delay=0\nactions=a\n[kirby.neutral.second]\nstart_delay=0\nactions=b\n",
     ).unwrap();
-    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
+    let profiles = FighterProfiles::with_catalog(&catalog);
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
     menu.show();
@@ -488,8 +467,7 @@ fn visible_pad_edits_only_and_close_quarantines_held_directions() {
 
 #[test]
 fn stock_reset_preserves_choices_and_force_show_resumes_visible_menu() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show();
     tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
@@ -513,8 +491,7 @@ fn stock_reset_preserves_choices_and_force_show_resumes_visible_menu() {
 
 #[test]
 fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show();
     menu.input(0, presets);
@@ -534,8 +511,7 @@ fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() 
 
 #[test]
 fn minus_menu_keeps_hold_l_ledge_activation_available() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.input(0, presets);
     assert_eq!(
@@ -556,8 +532,7 @@ fn minus_menu_keeps_hold_l_ledge_activation_available() {
 
 #[test]
 fn editor_and_modes_pages_keep_navigation_and_settings_separate() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(5).unwrap().menu_options;
+    let presets = file_presets(5);
     let mut menu = MenuSelection::new(presets);
     menu.y_fighter_kind = 5;
     menu.show();
@@ -633,8 +608,7 @@ fn direct_navigation_edits_saves_and_returns_without_action_or_info_pages() {
     let catalog =
         crate::sequence_config::Catalog::parse("[yoshi.neutral.first]\nstart_delay=0\nactions=a\n")
             .unwrap();
-    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
+    let profiles = FighterProfiles::with_catalog(&catalog);
     let presets = &profiles
         .profile(crate::fighters::fighter_kinds::YOSHI)
         .unwrap()
@@ -1013,8 +987,7 @@ fn auto_react_toggle_can_be_disabled_for_each_fighter() {
         crate::fighters::fighter_kinds::KIRBY,
         crate::fighters::fighter_kinds::BOWSER,
     ] {
-        let profiles = file_profiles();
-        let presets = &profiles.profile(kind).unwrap().menu_options;
+        let presets = file_presets(kind);
         let mut menu = MenuSelection::new(presets);
         menu.y_fighter_kind = kind;
         menu.show_modes();

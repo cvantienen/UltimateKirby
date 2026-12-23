@@ -3,7 +3,7 @@ mod support;
 
 use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
-use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::{Catalog, persist};
@@ -16,18 +16,9 @@ fn rules(trigger: &str, max: f32, _side: &str, actions: &str) -> Resolved {
 }
 fn context(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        status,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        can_act: true,
         position: [0.; 2],
-        safe_ground: [true; 2],
-        ..Default::default()
+        ..support::actionable_context(frame, status)
     }
 }
 fn native(c: GameplayContext, ready: bool) -> kirby_assist_core::policies::out_of_shield::Context {
@@ -51,16 +42,8 @@ fn native(c: GameplayContext, ready: bool) -> kirby_assist_core::policies::out_o
 }
 fn enemy(x: f32, frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::status::ATTACK,
-        position: [x, 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [x, 0.])
     }
 }
 #[test]

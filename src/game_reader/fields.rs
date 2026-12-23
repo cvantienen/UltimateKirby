@@ -4,473 +4,265 @@
 use kirby_assist_core::{fighters::{fighter_kinds as kind, native_states::work_ids}, recording_schema::Query};
 
 type Fields = &'static [(Query, i32)];
-const FIGHTERS: &[(i32, Fields)] = &[
-    (
-        kind::KAZUYA,
-        &[
-            (Query::KazuyaRageCount, 0x100000ca),
-            (Query::KazuyaRageAttack, 0x200000e9),
-            (Query::KazuyaNeutralDisabled, 0x200000ec),
-            (Query::KazuyaAirUpDisabled, 0x200000eb),
-            (Query::KazuyaAirSideDisabled, 0x200000ea),
-            (Query::KazuyaStandReflector, 0x200000f4),
-        ],
-    ),
-    (
-        kind::KING_K_ROOL,
-        &[
-            (Query::KroolWaistLife, 0x4d),
-            (Query::KroolWaistCracks, 0x100000c3),
-            (Query::KroolCounterReflected, 0x200000f2),
-        ],
-    ),
-    (
-        kind::MII_GUNNER,
-        &[
-            (Query::GunnerAbsorberPower, 0x51),
-            (Query::GunnerChargeCount, 0x100000c0),
-            (Query::GunnerAbsorberFacing, 0x52),
-            (Query::GunnerReflector, 0x200000e7),
-            (Query::GunnerReflectorBreak, 0x200000e8),
-        ],
-    ),
-    (
-        kind::LINK,
-        &[
-            (Query::LinkWaitShieldDamage, 0x50),
-            (Query::LinkDownAirHits, 0x100000be),
-            (Query::LinkShieldEnabled, 0x200000e5),
-            (Query::LinkWaitShield, 0x200000e4),
-            (Query::LinkWaitShieldFacing, 0x51),
-            (Query::LinkWaitShieldHitstop, 0x52),
-        ],
-    ),
-    (
-        kind::VILLAGER,
-        &[
-            (Query::VillagerSideLockout, 0x100000cb),
-            (Query::VillagerUpDamage, 0x4f),
-        ],
-    ),
-    (kind::PIRANHA_PLANT, &[(Query::PlantSideCount, 0x100000be)]),
-    (
-        kind::PIT,
-        &[
-            (Query::PitShieldDamage, 0x4d),
-            (Query::PitDownCharge, 0x100000bd),
-            (Query::PitReflectorGroup, 0x100000bf),
-            (Query::PitReflectorBreak, 0x200000e1),
-            (Query::PitDownReflector, 0x200000e0),
-            (Query::PitSideReflectorStopFrames, 0x100000c0),
-        ],
-    ),
-    (kind::GRENINJA, &[(Query::GreninjaNeutralCharge, 0x4c)]),
-    (kind::CORRIN, &[(Query::CorrinSideDisabled, 0x200000e2)]),
-    (kind::BOWSER_JR, &[(Query::JuniorSideDisabled, 0x200000e1)]),
-    (kind::PALUTENA, &[(Query::PalutenaDownCharge, 0x100000bd)]),
-    (kind::RYU, &[(Query::RyuAirSideDisabled, 0x200000e6)]),
-    (
-        kind::SIMON,
-        &[
-            (Query::SimonNeutralLockout, 0x100000be),
-            (Query::SimonWhipReflect, 0x200000ec),
-            (Query::SimonWhipNoReflect, 0x200000eb),
-        ],
-    ),
-    (
-        kind::MIN_MIN,
-        &[
-            (Query::MinminAttackCharge, 0x200000e6),
-            (Query::MinminDisablePassCount, 0x100000d3),
-            (Query::MinminUpSmashReflector, 0x20000108),
-            (Query::MinminUpSmashReflectorBreak, 0x20000109),
-            (Query::MinminReflectorHitstop, 0x100000d5),
-            (Query::MinminReflectorHitstopId, 0x100000d6),
-        ],
-    ),
-    (kind::SONIC, &[(Query::SonicNeutralBonus, 0x4c)]),
-    (kind::DUCK_HUNT, &[(Query::DuckhuntDownCharge, 0x100000bd)]),
-    (
-        kind::LUIGI,
-        &[
-            (Query::LuigiDownCharge, 0x100000bf),
-            (Query::LuigiCatchSearch, 0x200000e6),
-        ],
-    ),
-    (
-        kind::DR_MARIO,
-        &[
-            (Query::DoctorDownCharge, 0x100000be),
-            (Query::DoctorReflector, 0x200000e1),
-            (Query::DoctorReflectorBreak, 0x200000e2),
-        ],
-    ),
-    (kind::MARTH, &[(Query::MarthDownCharge, 0x100000bd)]),
-    (kind::META_KNIGHT, &[(Query::MetaKnightDownCharge, 0x100000bd)]),
-    (kind::JIGGLYPUFF, &[(Query::JigglypuffDownCharge, 0x100000bd)]),
-    (kind::ROY, &[(Query::RoyDownCharge, 0x100000bd)]),
-    (kind::YOSHI, &[(Query::YoshiDownCharge, 0x100000bd)]),
-    (
-        kind::MARIO,
-        &[
-            (Query::MarioFluddCharge, 0x100000bd),
-            (Query::MarioReflector, 0x200000e1),
-            (Query::MarioReflectorBreak, 0x200000e2),
-        ],
-    ),
-    (kind::DONKEY_KONG, &[(Query::DonkeyPunchCount, 0x100000be)]),
-    (kind::SAMUS, &[(Query::SamusChargeShotCount, 0x100000be)]),
-    (
-        kind::KIRBY,
-        &[
-            (Query::KirbyCopyNoCancelFrames, 0x10000107),
-            (Query::KirbyCopyDamageNoCancel, 0x20000103),
-            (Query::KirbyInhaleNearHits, 0x10000108),
-            (Query::KirbyHammerFlashCount, 0x10000105),
-            (Query::KirbyStarMissileDamage, 0x6a),
-            (Query::KirbyHasCopy, 0x20000102),
-            (Query::KirbyCopyKind, 0x100000fc),
-            (Query::KirbyCopySlot, 0x100000fd),
-            (Query::KirbyHammerCharge, 0x10000103),
-            (Query::KirbyInk, 0x6b),
-            (Query::KirbyChompInterval, 0x10000100),
-        ],
-    ),
-    (
-        kind::SHEIK,
-        &[
-            (Query::SheikAirDownDisabled, 0x200000e5),
-            (Query::SheikNeedleCount, 0x100000bd),
-            (Query::SheikChargeMax, 0x200000e0),
-        ],
-    ),
-    (
-        kind::MEWTWO,
-        &[
-            (Query::MewtwoShadowBallCharge, 0x100000bd),
-            (Query::MewtwoReflect, 0x200000e4),
-            (Query::MewtwoReflectorBreak, 0x200000e5),
-        ],
-    ),
-    (
-        kind::WARIO,
-        &[
-            (Query::WarioNeutralInterval, 0x100000be),
-            (Query::WarioWaftCharge, 0x100000bd),
-            (Query::WarioChargeMax, 0x200000e2),
-            (Query::WarioChargeStopped, 0x200000e3),
-        ],
-    ),
-    (kind::SQUIRTLE, &[(Query::SquirtleWaterGunCharge, 0x100000bd)]),
-    (kind::DIDDY_KONG, &[(Query::DiddyBananaInterval, 0x100000bf)]),
-    (kind::KING_DEDEDE, &[(Query::DededeJetHammerCharge, 0x100000bd)]),
-    (
-        kind::LUCARIO,
-        &[
-            (Query::LucarioAuraPower, 0x4c),
-            (Query::LucarioAuraSphereCharge, 0x100000bd),
-        ],
-    ),
-    (
-        kind::ROB,
-        &[
-            (Query::RobBeamEnergy, 0x4c),
-            (Query::RobBurnerEnergy, 0x4e),
-            (Query::RobGyroCharge, 0x4d),
-        ],
-    ),
-    (kind::WII_FIT_TRAINER, &[(Query::TrainerSunSalutationRatio, 0x58)]),
-    (
-        kind::LITTLE_MAC,
-        &[
-            (Query::MacSideDisabled, 0x200000e8),
-            (Query::MacKoGauge, 0x4c),
-            (Query::MacKoMax, 0x4f),
-            (Query::MacKoKeepFrames, 0x100000bd),
-        ],
-    ),
-    (
-        kind::PAC_MAN,
-        &[
-            (Query::PacmanChargeRate, 0x4d),
-            (Query::PacmanChargeRank, 0x100000c1),
-        ],
-    ),
-    (
-        kind::ROBIN,
-        &[
-            (Query::RobinThunderPoints, 0x100000bd),
-            (Query::RobinArcfirePoints, 0x4c),
-            (Query::RobinElwindPoints, 0x100000c4),
-            (Query::RobinNosferatuPoints, 0x100000c0),
-            (Query::RobinLevinPoints, 0x100000c6),
-        ],
-    ),
-    (
-        kind::SHULK,
-        &[
-            (Query::ShulkArtActive, 0x200000e1),
-            (Query::ShulkSelectedArt, 0x100000c5),
-        ],
-    ),
-    (
-        kind::CLOUD,
-        &[
-            (Query::CloudLimitGauge, 0x4c),
-            (Query::CloudLimitBreak, 0x200000e0),
-            (Query::CloudLimitClearFrame, 0x100000c5),
-        ],
-    ),
-    (
-        kind::BAYONETTA,
-        &[
-            (Query::BayonettaAirUpDisabled, 0x200000e4),
-            (Query::BayonettaAirSideDisabled, 0x200000e2),
-            (Query::BayonettaAirSideUses, 0x100000bd),
-            (Query::BayonettaUpUses, 0x100000c1),
-        ],
-    ),
-    (
-        kind::INKLING,
-        &[
-            (Query::InklingSideDisabled, 0x200000e5),
-            (Query::InklingInk, 0x52),
-        ],
-    ),
-    (
-        kind::INCINEROAR,
-        &[
-            (Query::IncineroarRevenge, 0x200000e8),
-            (Query::IncineroarRevengeRate, 0x4e),
-            (Query::IncineroarRevengeTimer, 0x100000be),
-        ],
-    ),
-    (
-        kind::JOKER,
-        &[
-            (Query::JokerRebelGauge, 0x4d),
-            (Query::JokerArseneExists, 0x200000e2),
-            (Query::JokerArseneSuspendedLife, 0x100000bf),
-        ],
-    ),
-    (
-        kind::HERO,
-        &[
-            (Query::HeroMp, 0x53),
-            (Query::HeroAttackUpFrames, 0x100000ce),
-            (Query::HeroSpeedUpFrames, 0x100000cf),
-            (Query::HeroReflectFrames, 0x100000cc),
-            (Query::HeroCharged, 0x200000ea),
-            (Query::HeroCommandWindow, 0x100000d1),
-            (Query::HeroReflectAfterFrames, 0x100000cd),
-        ],
-    ),
-    (
-        kind::BANJO_AND_KAZOOIE,
-        &[(Query::BanjoWonderwingRemaining, 0x100000be)],
-    ),
-    (
-        kind::TERRY,
-        &[
-            (Query::TerryAirDownDisabled, 0x200000e8),
-            (Query::TerryAirSideDisabled, 0x200000e7),
-            (Query::TerrySuperEnabled, 0x200000e4),
-        ],
-    ),
-    (
-        kind::STEVE,
-        &[
-            (Query::SteveGradeOne, 0x100000bd),
-            (Query::SteveWood, 0x100000be),
-            (Query::SteveStone, 0x100000bf),
-            (Query::SteveIron, 0x100000c0),
-            (Query::SteveGold, 0x100000c1),
-            (Query::SteveRedstone, 0x100000c2),
-            (Query::SteveDiamond, 0x100000c3),
-            (Query::SteveEquippedTool, 0x100000cf),
-            (Query::SteveToolMaterial, 0x100000d0),
-            (Query::SteveAttackDurability, 0x50),
-            (Query::SteveCraftLockout, 0x100000d4),
-        ],
-    ),
-    (
-        kind::SEPHIROTH,
-        &[
-            (Query::SephirothWingActive, 0x200000e2),
-            (Query::SephirothWingTimeLimit, 0x100000c1),
-        ],
-    ),
-    (
-        kind::FOX,
-        &[
-            (Query::FoxReflector, 0x200000e0),
-            (Query::FoxReflectorBreak, 0x200000e1),
-            (Query::FoxReflectorLanding, 0x200000e3),
-        ],
-    ),
-    (
-        kind::FALCO,
-        &[
-            (Query::FalcoReflector, 0x200000e0),
-            (Query::FalcoReflectorBreak, 0x200000e1),
-        ],
-    ),
-    (
-        kind::NESS,
-        &[
-            (Query::NessReflector, 0x200000e1),
-            (Query::NessMagnetFacing, 0x4c),
-            (Query::NessReflectorBreak, 0x200000e2),
-        ],
-    ),
-    (
-        kind::LUCAS,
-        &[
-            (Query::LucasReflector, 0x200000e1),
-            (Query::LucasMagnetFacing, 0x4e),
-            (Query::LucasReflectorBreak, 0x200000e2),
-        ],
-    ),
-    (
-        kind::PEACH,
-        &[
-            (Query::PeachFloat, 0x200000e1),
-            (Query::PeachSporeShots, 0x100000be),
-        ],
-    ),
-    (
-        kind::BOWSER,
-        &[
-            (Query::BowserBreathScale, 0x4d),
-            (Query::BowserBreathSpeedMultiplier, 0x4c),
-            (Query::BowserBreathNearCount, 0x100000be),
-        ],
-    ),
-    (
-        kind::ZELDA,
-        &[
-            (Query::ZeldaBuildingPhantom, 0x200000e4),
-            (Query::ZeldaReflector, 0x200000e0),
-            (Query::ZeldaReflectorBreak, 0x200000e1),
-        ],
-    ),
-    (
-        kind::MR_GAME_AND_WATCH,
-        &[
-            (Query::GameWatchBucketAttack, 0x4d),
-            (Query::GameWatchJudgeKind, 0x100000c2),
-            (Query::GameWatchPreviousJudgeKind, 0x100000c1),
-            (Query::GameWatchReflector, 0x200000e6),
-            (Query::GameWatchReflectorBreak, 0x200000e7),
-        ],
-    ),
-    (
-        kind::ZERO_SUIT_SAMUS,
-        &[
-            (Query::ZeroSuitFlipJump, 0x200000e0),
-            (Query::ZeroSuitSpecialLanding, 0x200000e1),
-        ],
-    ),
-    (
-        kind::SNAKE,
-        &[
-            (Query::SnakeGrenadeGlowAttack, 0x100000be),
-            (Query::SnakePreDamageStatus, 0x100000c0),
-        ],
-    ),
-    (kind::IKE, &[(Query::IkeUpSpecialCliffCount, 0x100000bd)]),
-    (kind::IVYSAUR, &[(Query::IvysaurAirUpHop, 0x200000e0)]),
-    (
-        kind::CHARIZARD,
-        &[
-            (Query::CharizardExplosionDelay, 0x100000c1),
-            (Query::CharizardBreathScale, 0x50),
-            (Query::CharizardBreathSpeedMultiplier, 0x4f),
-        ],
-    ),
-    (
-        kind::OLIMAR,
-        &[
-            (Query::OlimarUpSpecialFrame, 0x4c),
-            (Query::OlimarSideHop, 0x200000e0),
-        ],
-    ),
-    (
-        kind::MEGA_MAN,
-        &[
-            (Query::MegaManBusterCount, 0x100000bf),
-            (Query::MegaManRushWait, 0x100000c2),
-            (Query::MegaManLeafShield, 0x200000e0),
-            (Query::MegaManLeafHold, 0x100000c3),
-        ],
-    ),
-    (
-        kind::ROSALINA_AND_LUMA,
-        &[
-            (Query::RosalinaAirDown, 0x200000e0),
-            (Query::RosalinaRebirthXlu, 0x200000e1),
-        ],
-    ),
-    (
-        kind::RIDLEY,
-        &[
-            (Query::RidleySideUnavailable, 0x200000e1),
-            (Query::RidleyCriticalDisabled, 0x200000e2),
-        ],
-    ),
-    (kind::ISABELLE, &[(Query::IsabelleRocketReady, 0x200000f1)]),
-    (
-        kind::MII_BRAWLER,
-        &[
-            (Query::BrawlerKickCharge, 0x4c),
-            (Query::BrawlerCounterShieldHit, 0x200000e9),
-        ],
-    ),
-    (
-        kind::MII_SWORDFIGHTER,
-        &[
-            (Query::SwordfighterSlashCharge, 0x53),
-            (Query::SwordfighterChakramId, 0x100000c2),
-            (Query::SwordfighterReflectorBreak, 0x200000e6),
-        ],
-    ),
-    (
-        kind::ICE_CLIMBERS_POPO,
-        &[
-            (Query::PopoUpUnavailable, 0x200000e1),
-            (Query::PopoTransitionCounter, 0x100000bf),
-        ],
-    ),
-    (
-        kind::BYLETH,
-        &[
-            (Query::BylethUpHitWall, 0x100000c2),
-            (Query::BylethUpHop, 0x100000c3),
-        ],
-    ),
-    (
-        kind::PYRA,
-        &[
-            (Query::PyraHasSword, 0x200000e2),
-            (Query::PyraSwordReplaceCount, 0x100000c1),
-        ],
-    ),
-    (
-        kind::MYTHRA,
-        &[
-            (Query::MythraForesightDisabled, 0x200000e4),
-            (Query::MythraForesightSuccess, 0x200000e3),
-            (Query::MythraForesightFrame, 0x100000c2),
-            (Query::MythraForesightState, 0x100000c3),
-            (Query::MythraForesightCount, 0x100000c4),
-            (Query::MythraForesightReuse, 0x100000c5),
-        ],
-    ),
-    (kind::SORA, &[(Query::SoraMagicKind, 0x100000bf)]),
-];
+// A single layout declaration drives both direct dispatch and fixed sample capacity.
+macro_rules! fighter_fields {
+    ($($kind:ident => [$($query:ident: $key:expr),+ $(,)?]),+ $(,)?) => {
+        const FIGHTERS: &[(i32, Fields)] = &[$((kind::$kind, character(kind::$kind))),+];
 
-pub fn character(kind: i32) -> Fields {
-    FIGHTERS.iter().find(|row| row.0 == kind).map_or(&[], |row| row.1)
+        pub const fn character(kind: i32) -> Fields {
+            match kind {
+                $(kind::$kind => &[$((Query::$query, $key)),+],)+
+                _ => &[],
+            }
+        }
+    };
+}
+
+fighter_fields! {
+    KAZUYA => [
+        KazuyaRageCount: 0x100000ca,
+        KazuyaRageAttack: 0x200000e9,
+        KazuyaNeutralDisabled: 0x200000ec,
+        KazuyaAirUpDisabled: 0x200000eb,
+        KazuyaAirSideDisabled: 0x200000ea,
+        KazuyaStandReflector: 0x200000f4,
+    ],
+    KING_K_ROOL => [
+        KroolWaistLife: 0x4d,
+        KroolWaistCracks: 0x100000c3,
+        KroolCounterReflected: 0x200000f2,
+    ],
+    MII_GUNNER => [
+        GunnerAbsorberPower: 0x51,
+        GunnerChargeCount: 0x100000c0,
+        GunnerAbsorberFacing: 0x52,
+        GunnerReflector: 0x200000e7,
+        GunnerReflectorBreak: 0x200000e8,
+    ],
+    LINK => [
+        LinkWaitShieldDamage: 0x50,
+        LinkDownAirHits: 0x100000be,
+        LinkShieldEnabled: 0x200000e5,
+        LinkWaitShield: 0x200000e4,
+        LinkWaitShieldFacing: 0x51,
+        LinkWaitShieldHitstop: 0x52,
+    ],
+    VILLAGER => [VillagerSideLockout: 0x100000cb, VillagerUpDamage: 0x4f],
+    PIRANHA_PLANT => [PlantSideCount: 0x100000be],
+    PIT => [
+        PitShieldDamage: 0x4d,
+        PitDownCharge: 0x100000bd,
+        PitReflectorGroup: 0x100000bf,
+        PitReflectorBreak: 0x200000e1,
+        PitDownReflector: 0x200000e0,
+        PitSideReflectorStopFrames: 0x100000c0,
+    ],
+    GRENINJA => [GreninjaNeutralCharge: 0x4c],
+    CORRIN => [CorrinSideDisabled: 0x200000e2],
+    BOWSER_JR => [JuniorSideDisabled: 0x200000e1],
+    PALUTENA => [PalutenaDownCharge: 0x100000bd],
+    RYU => [RyuAirSideDisabled: 0x200000e6],
+    SIMON => [
+        SimonNeutralLockout: 0x100000be,
+        SimonWhipReflect: 0x200000ec,
+        SimonWhipNoReflect: 0x200000eb,
+    ],
+    MIN_MIN => [
+        MinminAttackCharge: 0x200000e6,
+        MinminDisablePassCount: 0x100000d3,
+        MinminUpSmashReflector: 0x20000108,
+        MinminUpSmashReflectorBreak: 0x20000109,
+        MinminReflectorHitstop: 0x100000d5,
+        MinminReflectorHitstopId: 0x100000d6,
+    ],
+    SONIC => [SonicNeutralBonus: 0x4c],
+    DUCK_HUNT => [DuckhuntDownCharge: 0x100000bd],
+    LUIGI => [LuigiDownCharge: 0x100000bf, LuigiCatchSearch: 0x200000e6],
+    DR_MARIO => [
+        DoctorDownCharge: 0x100000be,
+        DoctorReflector: 0x200000e1,
+        DoctorReflectorBreak: 0x200000e2,
+    ],
+    MARTH => [MarthDownCharge: 0x100000bd],
+    META_KNIGHT => [MetaKnightDownCharge: 0x100000bd],
+    JIGGLYPUFF => [JigglypuffDownCharge: 0x100000bd],
+    ROY => [RoyDownCharge: 0x100000bd],
+    YOSHI => [YoshiDownCharge: 0x100000bd],
+    MARIO => [
+        MarioFluddCharge: 0x100000bd,
+        MarioReflector: 0x200000e1,
+        MarioReflectorBreak: 0x200000e2,
+    ],
+    DONKEY_KONG => [DonkeyPunchCount: 0x100000be],
+    SAMUS => [SamusChargeShotCount: 0x100000be],
+    KIRBY => [
+        KirbyCopyNoCancelFrames: 0x10000107,
+        KirbyCopyDamageNoCancel: 0x20000103,
+        KirbyInhaleNearHits: 0x10000108,
+        KirbyHammerFlashCount: 0x10000105,
+        KirbyStarMissileDamage: 0x6a,
+        KirbyHasCopy: 0x20000102,
+        KirbyCopyKind: 0x100000fc,
+        KirbyCopySlot: 0x100000fd,
+        KirbyHammerCharge: 0x10000103,
+        KirbyInk: 0x6b,
+        KirbyChompInterval: 0x10000100,
+    ],
+    SHEIK => [
+        SheikAirDownDisabled: 0x200000e5,
+        SheikNeedleCount: 0x100000bd,
+        SheikChargeMax: 0x200000e0,
+    ],
+    MEWTWO => [
+        MewtwoShadowBallCharge: 0x100000bd,
+        MewtwoReflect: 0x200000e4,
+        MewtwoReflectorBreak: 0x200000e5,
+    ],
+    WARIO => [
+        WarioNeutralInterval: 0x100000be,
+        WarioWaftCharge: 0x100000bd,
+        WarioChargeMax: 0x200000e2,
+        WarioChargeStopped: 0x200000e3,
+    ],
+    SQUIRTLE => [SquirtleWaterGunCharge: 0x100000bd],
+    DIDDY_KONG => [DiddyBananaInterval: 0x100000bf],
+    KING_DEDEDE => [DededeJetHammerCharge: 0x100000bd],
+    LUCARIO => [LucarioAuraPower: 0x4c, LucarioAuraSphereCharge: 0x100000bd],
+    ROB => [RobBeamEnergy: 0x4c, RobBurnerEnergy: 0x4e, RobGyroCharge: 0x4d],
+    WII_FIT_TRAINER => [TrainerSunSalutationRatio: 0x58],
+    LITTLE_MAC => [
+        MacSideDisabled: 0x200000e8,
+        MacKoGauge: 0x4c,
+        MacKoMax: 0x4f,
+        MacKoKeepFrames: 0x100000bd,
+    ],
+    PAC_MAN => [PacmanChargeRate: 0x4d, PacmanChargeRank: 0x100000c1],
+    ROBIN => [
+        RobinThunderPoints: 0x100000bd,
+        RobinArcfirePoints: 0x4c,
+        RobinElwindPoints: 0x100000c4,
+        RobinNosferatuPoints: 0x100000c0,
+        RobinLevinPoints: 0x100000c6,
+    ],
+    SHULK => [ShulkArtActive: 0x200000e1, ShulkSelectedArt: 0x100000c5],
+    CLOUD => [
+        CloudLimitGauge: 0x4c,
+        CloudLimitBreak: 0x200000e0,
+        CloudLimitClearFrame: 0x100000c5,
+    ],
+    BAYONETTA => [
+        BayonettaAirUpDisabled: 0x200000e4,
+        BayonettaAirSideDisabled: 0x200000e2,
+        BayonettaAirSideUses: 0x100000bd,
+        BayonettaUpUses: 0x100000c1,
+    ],
+    INKLING => [InklingSideDisabled: 0x200000e5, InklingInk: 0x52],
+    INCINEROAR => [
+        IncineroarRevenge: 0x200000e8,
+        IncineroarRevengeRate: 0x4e,
+        IncineroarRevengeTimer: 0x100000be,
+    ],
+    JOKER => [
+        JokerRebelGauge: 0x4d,
+        JokerArseneExists: 0x200000e2,
+        JokerArseneSuspendedLife: 0x100000bf,
+    ],
+    HERO => [
+        HeroMp: 0x53,
+        HeroAttackUpFrames: 0x100000ce,
+        HeroSpeedUpFrames: 0x100000cf,
+        HeroReflectFrames: 0x100000cc,
+        HeroCharged: 0x200000ea,
+        HeroCommandWindow: 0x100000d1,
+        HeroReflectAfterFrames: 0x100000cd,
+    ],
+    BANJO_AND_KAZOOIE => [BanjoWonderwingRemaining: 0x100000be],
+    TERRY => [
+        TerryAirDownDisabled: 0x200000e8,
+        TerryAirSideDisabled: 0x200000e7,
+        TerrySuperEnabled: 0x200000e4,
+    ],
+    STEVE => [
+        SteveGradeOne: 0x100000bd,
+        SteveWood: 0x100000be,
+        SteveStone: 0x100000bf,
+        SteveIron: 0x100000c0,
+        SteveGold: 0x100000c1,
+        SteveRedstone: 0x100000c2,
+        SteveDiamond: 0x100000c3,
+        SteveEquippedTool: 0x100000cf,
+        SteveToolMaterial: 0x100000d0,
+        SteveAttackDurability: 0x50,
+        SteveCraftLockout: 0x100000d4,
+    ],
+    SEPHIROTH => [SephirothWingActive: 0x200000e2, SephirothWingTimeLimit: 0x100000c1],
+    FOX => [
+        FoxReflector: 0x200000e0,
+        FoxReflectorBreak: 0x200000e1,
+        FoxReflectorLanding: 0x200000e3,
+    ],
+    FALCO => [FalcoReflector: 0x200000e0, FalcoReflectorBreak: 0x200000e1],
+    NESS => [NessReflector: 0x200000e1, NessMagnetFacing: 0x4c, NessReflectorBreak: 0x200000e2],
+    LUCAS => [
+        LucasReflector: 0x200000e1,
+        LucasMagnetFacing: 0x4e,
+        LucasReflectorBreak: 0x200000e2,
+    ],
+    PEACH => [PeachFloat: 0x200000e1, PeachSporeShots: 0x100000be],
+    BOWSER => [
+        BowserBreathScale: 0x4d,
+        BowserBreathSpeedMultiplier: 0x4c,
+        BowserBreathNearCount: 0x100000be,
+    ],
+    ZELDA => [
+        ZeldaBuildingPhantom: 0x200000e4,
+        ZeldaReflector: 0x200000e0,
+        ZeldaReflectorBreak: 0x200000e1,
+    ],
+    MR_GAME_AND_WATCH => [
+        GameWatchBucketAttack: 0x4d,
+        GameWatchJudgeKind: 0x100000c2,
+        GameWatchPreviousJudgeKind: 0x100000c1,
+        GameWatchReflector: 0x200000e6,
+        GameWatchReflectorBreak: 0x200000e7,
+    ],
+    ZERO_SUIT_SAMUS => [ZeroSuitFlipJump: 0x200000e0, ZeroSuitSpecialLanding: 0x200000e1],
+    SNAKE => [SnakeGrenadeGlowAttack: 0x100000be, SnakePreDamageStatus: 0x100000c0],
+    IKE => [IkeUpSpecialCliffCount: 0x100000bd],
+    IVYSAUR => [IvysaurAirUpHop: 0x200000e0],
+    CHARIZARD => [
+        CharizardExplosionDelay: 0x100000c1,
+        CharizardBreathScale: 0x50,
+        CharizardBreathSpeedMultiplier: 0x4f,
+    ],
+    OLIMAR => [OlimarUpSpecialFrame: 0x4c, OlimarSideHop: 0x200000e0],
+    MEGA_MAN => [
+        MegaManBusterCount: 0x100000bf,
+        MegaManRushWait: 0x100000c2,
+        MegaManLeafShield: 0x200000e0,
+        MegaManLeafHold: 0x100000c3,
+    ],
+    ROSALINA_AND_LUMA => [RosalinaAirDown: 0x200000e0, RosalinaRebirthXlu: 0x200000e1],
+    RIDLEY => [RidleySideUnavailable: 0x200000e1, RidleyCriticalDisabled: 0x200000e2],
+    ISABELLE => [IsabelleRocketReady: 0x200000f1],
+    MII_BRAWLER => [BrawlerKickCharge: 0x4c, BrawlerCounterShieldHit: 0x200000e9],
+    MII_SWORDFIGHTER => [
+        SwordfighterSlashCharge: 0x53,
+        SwordfighterChakramId: 0x100000c2,
+        SwordfighterReflectorBreak: 0x200000e6,
+    ],
+    ICE_CLIMBERS_POPO => [PopoUpUnavailable: 0x200000e1, PopoTransitionCounter: 0x100000bf],
+    BYLETH => [BylethUpHitWall: 0x100000c2, BylethUpHop: 0x100000c3],
+    PYRA => [PyraHasSword: 0x200000e2, PyraSwordReplaceCount: 0x100000c1],
+    MYTHRA => [
+        MythraForesightDisabled: 0x200000e4,
+        MythraForesightSuccess: 0x200000e3,
+        MythraForesightFrame: 0x100000c2,
+        MythraForesightState: 0x100000c3,
+        MythraForesightCount: 0x100000c4,
+        MythraForesightReuse: 0x100000c5,
+    ],
+    SORA => [SoraMagicKind: 0x100000bf],
 }
 
 // Size follows the largest supported layout. No character's fields are truncated.

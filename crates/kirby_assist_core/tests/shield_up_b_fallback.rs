@@ -15,60 +15,27 @@ use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Targe
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(frame: f32) -> Context {
-    Context {
-        object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        status: kirby_assist_core::fighters::native_states::GUARD,
-        motion: 1,
+    support::shield_context(
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kirby_assist_core::fighters::native_states::GUARD,
         frame,
-        rate: 1.,
-        stopped: false,
-        grounded: true,
-        position: [0.; 2],
-        facing: 1.,
-        shield_ready: true,
-        can_grab: true,
-        can_up_special: true,
-        can_jump: false,
-        threatened: false,
-    }
+    )
 }
 fn lc(frame: f32) -> GameplayContext {
     GameplayContext {
-        gameplay: true,
-        held: true,
-        status: kirby_assist_core::fighters::native_states::GUARD,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
         can_act: true,
-        ..Default::default()
+        ..support::held_context(frame, kirby_assist_core::fighters::native_states::GUARD)
     }
 }
 fn targets(x: f32) -> [Option<Target>; 8] {
-    [
-        Some(Target {
-            id: 2,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 2,
-            frame: 0.,
-            rate: 1.,
-            position: [x, 0.],
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity: [0.; 2],
-            air_physics: None,
-            vulnerable_in: Some(0.),
-            actionable_in: Some(60.),
-        }),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-    ]
+    support::single_target(Target {
+        actionable_in: Some(60.),
+        ..support::stationary_target(
+            kirby_assist_core::fighters::native_states::GUARD,
+            [x, 0.],
+            0.,
+        )
+    })
 }
 fn follow(target: Target) -> Opponent {
     Opponent {

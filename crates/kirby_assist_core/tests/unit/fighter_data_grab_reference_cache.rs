@@ -30,9 +30,9 @@ fn prepared_references_match_uncached_data_for_every_kind_and_status() {
         .iter()
         .flat_map(|fighter| {
             [
-                STATUS_GRAB,
-                STATUS_DASH_GRAB,
-                STATUS_PIVOT_GRAB,
+                CATCH,
+                CATCH_DASH,
+                CATCH_TURN,
                 crate::fighters::native_states::ESCAPE,
             ]
             .map(|status| {

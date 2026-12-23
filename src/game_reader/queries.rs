@@ -84,12 +84,6 @@ impl Drop for RecordingCapture {
 #[path = "queries/battle_details.rs"]
 mod battle_details;
 pub(crate) use battle_details::{capture_object_attacks, capture_recording_details};
-#[cfg(not(test))]
-#[path = "queries/collisions.rs"]
-mod collisions;
-#[cfg(not(test))]
-pub(crate) use collisions::capture_collision_details;
-
 // The lease uses a live fighter for cache identity only. Revalidate each
 // actor separately so one status change cannot hide the other fighter.
 fn recording_lease_matches(sample: &super::sampling::MatchSample) -> bool {
@@ -119,6 +113,15 @@ impl DetailCheckpoint {
                 geometry_coverage: observations.geometry_coverage,
             }
         })
+    }
+
+    /// Discard a drifting fighter batch; stop traversal only if the lease also failed.
+    unsafe fn finish_fighter(
+        self, sample: &super::sampling::MatchSample, fighter: &super::sampling::FighterSample,
+        object: *mut native::Object,
+    ) -> bool {
+        let valid = capture_admitted(sample, fighter, Some(object)) && reader::timing_matches(fighter);
+        self.finish(valid) || (reader::complete() && super::battle_capture::current(sample))
     }
 
     fn finish(self, valid: bool) -> bool {
@@ -445,10 +448,7 @@ pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32>
     if id >> 28 == 0 {
         reader::current_fighter(id)?;
     }
-    if !native::is_active(id) || native::module_accessor(id) != object {
-        return None;
-    }
-    (native::battle_object_id(object) == id && lease.unchanged()).then_some(id)
+    (super::objects::still_current(id, object) && lease.unchanged()).then_some(id)
 }
 
 fn permit() -> Option<(u64, u64, Instant, u32)> {
@@ -730,7 +730,7 @@ mod observation_tests {
 }
 
 #[cfg(not(test))]
-pub(crate) use geometry::{fighter_body, fighter_grabs};
+pub(crate) use geometry::{capture_collision_details, fighter_body, fighter_grabs};
 
 pub(crate) unsafe fn capture_articles(sample: &super::sampling::MatchSample, articles: &[super::articles::Article]) {
     if !collecting_recording() || !super::battle_capture::current(sample) { return; }

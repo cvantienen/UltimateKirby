@@ -5,9 +5,9 @@
 //! This is the final conversion layer: HID-named request bits become Smash's
 //! internal button positions, then merge with a fresh physical ButtonTrace.
 //! Game mapping remains responsible for turning physical buttons into actions.
-//! To support another button, verify its native position, add a conversion, and
+//! To support another button, verify its native position, update the table, and
 //! test held/pressed/released behavior plus preservation of unrelated inputs.
-use crate::live_input::{HID_A, HID_B, HID_L, HID_R, HID_X, HID_Y, HID_ZL, HID_ZR};
+
 use crate::shared::controller::action_owner::Owner;
 use crate::shared::observations::gameplay::ControllerOutput;
 
@@ -51,14 +51,31 @@ pub const MAPPER_RIGHT_STICK_DOWN: u32 = 1 << 26;
 pub const MAPPER_RIGHT_STICK_LEFT: u32 = 1 << 27;
 pub const MAPPER_RIGHT_STICK_DIRECTIONS: u32 = 0xf << 24;
 const MAPPER_EXTRA_BUTTON_CHANNELS: u32 = 0xf << 12;
-pub const MAPPER_A: u32 = 1 << 5;
-pub const MAPPER_B: u32 = 1 << 6;
-pub const MAPPER_X: u32 = 1 << 4;
-pub const MAPPER_Y: u32 = 1 << 7;
-pub const MAPPER_L: u32 = 1 << 8;
-pub const MAPPER_R: u32 = 1 << 9;
-pub const MAPPER_ZL: u32 = 1 << 10;
-pub const MAPPER_ZR: u32 = 1 << 11;
+
+// Save order, picker labels and HID conversion must agree. Menu-only buttons
+// are deliberately excluded from the inputs a recipe may request.
+macro_rules! recipe_buttons {
+    ($($button:ident: $bit:literal, $hid:ident, $token:literal, $label:literal;)+) => {
+        $(pub const $button: u32 = 1 << $bit;)+
+        const RECIPE_BUTTONS: u32 = 0 $(| $button)+;
+        pub(crate) const BUTTON_TOKENS: &[(u32, &str)] = &[$(($button, $token)),+];
+        pub(crate) const INPUT_BUTTONS: &[(u32, &str)] = &[$(($button, $label)),+];
+
+        pub fn mapper_buttons(hid: u64) -> u32 {
+            0 $(| bits_if(hid & crate::live_input::$hid != 0, $button))+
+        }
+    };
+}
+recipe_buttons! {
+    MAPPER_A: 5, HID_A, "a", "A";
+    MAPPER_B: 6, HID_B, "b", "B";
+    MAPPER_X: 4, HID_X, "x", "X";
+    MAPPER_Y: 7, HID_Y, "y", "Y";
+    MAPPER_L: 8, HID_L, "l", "L";
+    MAPPER_R: 9, HID_R, "r", "R";
+    MAPPER_ZL: 10, HID_ZL, "zl", "ZL";
+    MAPPER_ZR: 11, HID_ZR, "zr", "ZR";
+}
 pub const MAPPER_PLUS: u32 = 1 << 18;
 pub const MAPPER_MINUS: u32 = 1 << 19;
 pub const MAPPER_MENU: u32 = MAPPER_PLUS | MAPPER_MINUS;
@@ -73,14 +90,7 @@ pub const MAPPER_DIGITAL_L: u32 = 1 << 28;
 pub const MAPPER_DIGITAL_R: u32 = 1 << 29;
 pub const MAPPER_EXTRA_BUTTONS: u32 = MAPPER_EXTRA_BUTTON_CHANNELS | MAPPER_DIGITAL_L | MAPPER_DIGITAL_R;
 /// Native buttons that an assist policy may replace, excluding the D-pad.
-pub const ASSIST_BUTTONS: u32 = MAPPER_A
-    | MAPPER_B
-    | MAPPER_X
-    | MAPPER_Y
-    | MAPPER_L
-    | MAPPER_R
-    | MAPPER_ZL
-    | MAPPER_ZR
+pub const ASSIST_BUTTONS: u32 = RECIPE_BUTTONS
     | MAPPER_STICK_CLICKS
     | MAPPER_RIGHT_STICK_DIRECTIONS
     | MAPPER_EXTRA_BUTTONS;
@@ -93,7 +103,7 @@ pub const fn fully_owned(owned: u32) -> bool {
 }
 
 /// `bits` when `condition` holds, otherwise no bits.
-pub(crate) const fn bits_if(condition: bool, bits: u32) -> u32 {
+pub const fn bits_if(condition: bool, bits: u32) -> u32 {
     if condition {
         bits
     } else {
@@ -101,19 +111,21 @@ pub(crate) const fn bits_if(condition: bool, bits: u32) -> u32 {
     }
 }
 
+const SHOULDERS: [(u32, u32); 2] = [
+    (MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L),
+    (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R),
+];
+
 /// Consume the alternate native click channel of an owned physical shoulder.
 /// This expands suppression only; generated buttons keep their normal meaning.
 pub fn physical_button_aliases(mask: u32) -> u32 {
-    mask | bits_if(mask & (MAPPER_L | MAPPER_ZL) != 0, MAPPER_DIGITAL_L)
-        | bits_if(mask & (MAPPER_R | MAPPER_ZR) != 0, MAPPER_DIGITAL_R)
+    SHOULDERS.into_iter().fold(mask, |out, (buttons, alias)| out | bits_if(mask & buttons != 0, alias))
 }
 
 /// The click bit is shared by the two physical shoulders on each side.
 pub fn reserved_button_aliases(mask: u32, physical: u32) -> u32 {
     let mut reserved = physical_button_aliases(mask);
-    for (buttons, alias) in
-        [(MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L), (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R)]
-    {
+    for (buttons, alias) in SHOULDERS {
         if physical & buttons & !mask != 0 {
             reserved &= !(alias & !mask);
         }
@@ -122,9 +134,7 @@ pub fn reserved_button_aliases(mask: u32, physical: u32) -> u32 {
 }
 
 pub fn report_trigger_axes(axes: [f32; 2], mut suppressed: u32, held: u32) -> [f32; 2] {
-    for (buttons, alias) in
-        [(MAPPER_L | MAPPER_ZL, MAPPER_DIGITAL_L), (MAPPER_R | MAPPER_ZR, MAPPER_DIGITAL_R)]
-    {
+    for (buttons, alias) in SHOULDERS {
         if held & buttons & !suppressed != 0 && suppressed & alias == 0 {
             suppressed &= !(buttons | alias);
         }
@@ -135,10 +145,10 @@ pub fn report_trigger_axes(axes: [f32; 2], mut suppressed: u32, held: u32) -> [f
 /// Native analog trigger axes are independent of the button-history words.
 /// Filter only an owned/consumed side, restoring both original axes after mapping.
 pub fn owned_trigger_axes(physical: [f32; 2], suppressed: u32) -> [f32; 2] {
-    [
-        if suppressed & (MAPPER_L | MAPPER_ZL | MAPPER_DIGITAL_L) != 0 { 0. } else { physical[0] },
-        if suppressed & (MAPPER_R | MAPPER_ZR | MAPPER_DIGITAL_R) != 0 { 0. } else { physical[1] },
-    ]
+    std::array::from_fn(|i| {
+        let (buttons, alias) = SHOULDERS[i];
+        if suppressed & (buttons | alias) != 0 { 0. } else { physical[i] }
+    })
 }
 
 /// Every exclusive tape forwards the same analog packet, including neutral
@@ -264,19 +274,6 @@ pub fn selected_controller_mapper(
     let local_player = if controller_npad == HANDHELD_NPAD_ID { 0 } else { controller_npad };
     (selected_player < 8 && local_player == selected_player && (0..8).contains(&mapper_index))
         .then_some(mapper_index)
-}
-
-// Conversion is per button, not a cast: the two bitfields use different orders.
-// Unsupported request bits naturally produce no native bits.
-pub fn mapper_buttons(hid: u64) -> u32 {
-    bits_if(hid & HID_A != 0, MAPPER_A)
-        | bits_if(hid & HID_B != 0, MAPPER_B)
-        | bits_if(hid & HID_X != 0, MAPPER_X)
-        | bits_if(hid & HID_Y != 0, MAPPER_Y)
-        | bits_if(hid & HID_L != 0, MAPPER_L)
-        | bits_if(hid & HID_R != 0, MAPPER_R)
-        | bits_if(hid & HID_ZL != 0, MAPPER_ZL)
-        | bits_if(hid & HID_ZR != 0, MAPPER_ZR)
 }
 
 /// Converts read-only HID menu samples without expanding gameplay tape ownership.
@@ -496,6 +493,8 @@ pub use controller_route::controller_index;
 
 // Compiled only by cargo test on the host; these assertions are not live
 // Switch logging or gameplay callbacks. Add regressions here for new behavior.
+#[cfg(test)]
+use crate::live_input::{HID_A, HID_B, HID_ZR};
 #[cfg(test)]
 #[path = "../../../tests/unit/native_input.rs"]
 mod tests;

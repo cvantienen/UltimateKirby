@@ -1,4 +1,6 @@
 //! A missing fighter/event recipe is inert. Only ordinary grabs stay generic.
+mod support;
+
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::native_input::*;
@@ -10,54 +12,18 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
 fn own(kind: i32, status: i32) -> Context {
     Context {
-        object: 1,
-        kind,
-        status,
-        motion: 1,
-        frame: 0.,
-        rate: 1.,
-        grounded: true,
-        stopped: false,
-        position: [0.; 2],
-        facing: 1.,
-        shield_ready: true,
-        can_grab: true,
         can_jump: true,
-        can_up_special: true,
-        threatened: false,
+        ..support::shield_context(kind, status, 0.)
     }
 }
 fn lc(c: Context) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
-        status: c.status,
-        motion_kind: 1,
-        motion_frame: c.frame,
-        motion_rate: 1.,
         position: c.position,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
+        ..support::actionable_context(c.frame, c.status)
     }
 }
 fn target(status: i32, x: f32) -> [Option<Target>; 8] {
-    let mut t = [None; 8];
-    t[0] = Some(Target {
-        id: 2,
-        status,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [x, 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
-    });
-    t
+    support::single_target(support::stationary_target(status, [x, 0.], 0.))
 }
 fn settings(kind: i32) -> AssistSettings {
     AssistSettings {

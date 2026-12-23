@@ -3,9 +3,11 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_automatic_actions, mapped_guard};
+mod support;
+
 use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use kirby_assist_core::policies::grab_handoff::GrabHandoff;
 use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
@@ -15,30 +17,15 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput, TechOutput};
 fn c(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        status,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        ..Default::default()
+        ..support::held_context(frame, status)
     }
 }
 fn enemy(x: f32, frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::status::CLIFF_ATTACK,
-        position: [x, 0.],
         vulnerable: true,
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [x, 0.])
     }
 }
 fn packet(buttons: u32, y: f32) -> ControllerOutput {

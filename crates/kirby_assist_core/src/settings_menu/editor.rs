@@ -132,6 +132,11 @@ const DIRECTIONS: [D; 8] = [
     D::AwayFromLedge,
 ];
 
+fn facing_marker(action: Action) -> bool {
+    matches!(action, Action::IfFacingLedge { .. } | Action::IfFacingOpponent { .. }
+        | Action::ElseFacing | Action::EndFacing)
+}
+
 fn preset_kind(action: Action) -> Option<usize> {
     // Keep an edited action in its preset so users can keep editing its fields.
     PRESETS
@@ -175,10 +180,7 @@ impl Recipe {
         sequence.len = sequence.len.min(MAX_ACTIONS as u8);
         // Folding across a branch moves delays to another path. A zero-frame
         // wait is also distinct from an absent delay.
-        if sequence.actions().iter().any(|action| matches!(action,
-            Action::Wait(0) | Action::IfFacingLedge { .. } | Action::IfFacingOpponent { .. }
-            | Action::ElseFacing | Action::EndFacing))
-        {
+        if sequence.actions().iter().any(|&a| a == Action::Wait(0) || facing_marker(a)) {
             return Self::from_steps(sequence, [0; MAX_ACTIONS], sequence.len as usize);
         }
         // Each encoded wait fits in one byte, so merging runs can never grow the tape.
@@ -333,16 +335,6 @@ fn action_name(recipe: &Recipe, i: usize) -> String {
         _ => describe_action(action),
     }
 }
-const INPUT_BUTTONS: &[(u32, &str)] = &[
-    (MAPPER_A, "A"),
-    (MAPPER_B, "B"),
-    (MAPPER_X, "X"),
-    (MAPPER_Y, "Y"),
-    (MAPPER_L, "L"),
-    (MAPPER_R, "R"),
-    (MAPPER_ZL, "ZL"),
-    (MAPPER_ZR, "ZR"),
-];
 fn buttons_mut(a: &mut Action) -> Option<&mut u32> {
     match a {
         Action::Input { buttons, .. }
@@ -518,14 +510,7 @@ impl RecipeEditor {
         let mut segments = vec![(u32::from(sequence.start_delay), false)];
         segments.extend(sequence.actions().iter().filter(|action| **action != Action::Empty).map(|action| {
             let frames = presentation::scheduled_frames(*action);
-            let conditional = matches!(
-                action,
-                Action::IfFacingLedge { .. }
-                    | Action::IfFacingOpponent { .. }
-                    | Action::ElseFacing
-                    | Action::EndFacing
-            );
-            (frames.unwrap_or(0), frames.is_none() || conditional)
+            (frames.unwrap_or(0), frames.is_none() || facing_marker(*action))
         }));
         segments
     }

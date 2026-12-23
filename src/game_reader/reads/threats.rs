@@ -9,41 +9,6 @@ use kirby_assist_core::shared::observations::gameplay::AirPhysics;
 use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds, GuardBubble, body_contact};
 use kirby_assist_core::shared::observations::trajectory::Motion;
 
-/// Rejects self, unsupported object categories, and inactive attack sources.
-/// # Safety
-/// The native game API must be available when this function is called.
-unsafe fn should_skip_attack_source_id(id: u32, own_id: u32) -> bool {
-    if id == own_id
-        || !matches!(
-            id >> 28,
-            battle_objects::OBJECT_CATEGORY_FIGHTER
-                | battle_objects::OBJECT_CATEGORY_WEAPON
-                | battle_objects::OBJECT_CATEGORY_ITEM
-        )
-    {
-        return true;
-    }
-
-    // SAFETY: The caller guarantees that the native game API is available.
-    unsafe { !game::is_active(id) }
-}
-
-/// Rejects missing, recycled, or friendly attack-source accessors.
-/// # Safety
-/// If `enemy` is non-null, it must point to a live game object for these reads.
-unsafe fn should_skip_attack_source(
-    reads: &FrameReads,
-    enemy: *mut game::Object,
-    id: u32,
-    team: u64,
-) -> bool {
-    if !game::object_pointer_aligned(enemy) {
-        return true;
-    }
-    // SAFETY: the caller guarantees a non-null pointer refers to a live object.
-    unsafe { game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) }
-}
-
 unsafe fn defender_bounds(
     reads: &FrameReads,
     own: *mut game::Object,
@@ -186,17 +151,11 @@ unsafe fn scan_incoming_fighter_attack(
     let fighters = roster.into_iter().flatten().map(|id| (id, None));
     let projectiles = reads.projectile_sources().iter().copied().map(|key| (key.id, Some(key)));
     for (id, key) in fighters.chain(projectiles) {
-        if unsafe { should_skip_attack_source_id(id, own_id) } {
-            continue;
-        }
-        let enemy = game::module_accessor(id);
-        if unsafe { should_skip_attack_source(reads, enemy, id, team) } {
-            continue;
-        }
+        let Some(enemy) = reads.hostile_source(id, own_id, team) else { continue };
         let fighter = id >> 28 == battle_objects::OBJECT_CATEGORY_FIGHTER;
         let (target, stopped, speed) = if fighter {
             (
-                [reads.pos_x(enemy), reads.pos_y(enemy)],
+                reads.position(enemy),
                 reads.is_stop(enemy),
                 [reads.speed_x(enemy), reads.speed_y(enemy)],
             )

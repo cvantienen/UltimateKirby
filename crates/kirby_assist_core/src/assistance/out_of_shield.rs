@@ -174,15 +174,19 @@ pub(super) fn nearest_enemy(
     follow: Option<Opponent>,
     mut accept: impl FnMut(Opponent) -> bool,
 ) -> Option<Opponent> {
-    ranked_enemy(targets, follow, |e| accept(e).then_some((e.position[0] - origin).abs()))
+    ranked_enemy(None, targets, follow, |e| accept(e).then_some((e.position[0] - origin).abs()))
 }
 
 /// Score once per candidate. A fresh follow sample supersedes the roster snapshot.
 fn ranked_enemy(
+    locked: Option<u32>,
     targets: &[Option<ObservedTarget>; 8],
     follow: Option<Opponent>,
     mut score: impl FnMut(Opponent) -> Option<f32>,
 ) -> Option<Opponent> {
+    if locked.is_some() {
+        return locked_enemy(locked, follow, targets).filter(|enemy| score(*enemy).is_some());
+    }
     targets.iter().flatten()
         .filter(|target| follow.is_none_or(|enemy| enemy.id != target.id))
         .map(copied_target)
@@ -562,21 +566,8 @@ impl Contact {
 
     pub(super) fn valid(self, shield: Context, context: GameplayContext,
         enemy: Opponent, range: f32, height: f32, elapsed: f32, emitting: bool) -> bool {
-        let Some([first, last]) = self.contact_times(context.input_delay, elapsed, emitting) else {
-            return false;
-        };
-        if !can_be_vulnerable(enemy) || !automatic_shield_target_status(enemy.status)
-            || self.grab && !facing_grab_target(shield, enemy, true)
-        {
-            return false;
-        }
-        let reachable = |frames| {
-            simple::response_timing(context, enemy, Some(frames))
-                && simple::projected_offset(shield, context, enemy, frames).is_some_and(|offset| {
-                    target_within_range([0.; 2], offset, range, height)
-                        && (!self.grab || grab_reaches_offset(shield, context, enemy, offset))
-                })
-        };
-        reachable(last) && (first == last || reachable(first))
+        self.at_contacts(context.input_delay, elapsed, emitting, |frames| {
+            simple::response_distance(shield, context, enemy, range, height, frames, self.grab).is_some()
+        })
     }
 }

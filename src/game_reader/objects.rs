@@ -1,24 +1,46 @@
 //! Independent attack-observed weapon identities and indexed active items.
-use super::{native as game, sampling::ObjectSample};
-macro_rules! read {
-    ($name:ident, $($args:expr),* $(,)?) => {{
-        super::reader::count(stringify!($name), false);
-        game::$name($($args),*)
-    }};
-}
-
+use super::{native as game, reader::read, sampling::ObjectSample};
 use kirby_assist_core::shared::observations::projectiles::Sources;
 
 static SOURCES: Sources = Sources::new();
 
+/// Caller has already checked activity for this ID.
+unsafe fn checked_accessor(id: u32) -> Option<*mut game::Object> {
+    let object = game::module_accessor(id);
+    (game::object_pointer_aligned(object) && game::battle_object_id(object) == id).then_some(object)
+}
+
+pub(super) unsafe fn accessor(id: u32) -> Option<*mut game::Object> {
+    if !game::is_active(id) { return None; }
+    checked_accessor(id)
+}
+
+pub(super) unsafe fn still_current(id: u32, object: *mut game::Object) -> bool {
+    game::is_active(id) && game::module_accessor(id) == object && game::battle_object_id(object) == id
+}
+
+pub(super) unsafe fn attack_mask(object: *mut game::Object) -> u16 {
+    (0..super::sampling::ATTACK_CAPACITY).fold(0, |mask, slot| {
+        mask | (u16::from(read!(attack_active, object, slot, false)) << slot)
+    })
+}
+
+pub(super) unsafe fn velocity(object: *mut game::Object) -> [f32; 2] {
+    [
+        read!(speed_x, object, game::ALL_KINETIC_ENERGY_RESERVES),
+        read!(speed_y, object, game::ALL_KINETIC_ENERGY_RESERVES),
+    ]
+}
+
+#[cfg(not(test))]
+pub(super) unsafe fn remember_id(id: u32) {
+    if game::is_active(id) { remember(game::module_accessor(id)); }
+}
+
 pub unsafe fn remember(object: *mut game::Object) {
     if !game::object_pointer_aligned(object) { return; }
     let id = game::battle_object_id(object);
-    if matches!(id >> 28,
-        kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON
-            | kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_ITEM)
-        && game::is_active(id)
-        && game::module_accessor(id) == object {
+    if matches!(id >> 28, 1 | 4) && game::is_active(id) && game::module_accessor(id) == object {
         SOURCES.remember(id);
     }
 }
@@ -33,20 +55,15 @@ pub unsafe fn collect(objects: &mut Vec<ObjectSample>) {
     objects.extend(SOURCES.iter().filter_map(|key| {
         let id = key.id;
         if !game::is_active(id) { SOURCES.forget(id); return None; }
-        let object = game::module_accessor(id);
-        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id { return None; }
+        let object = checked_accessor(id)?;
         let sample = ObjectSample {
             id, kind: read!(fighter_kind, id), owner: read!(team_owner_id, object),
             status: read!(status_kind, object),
             position: [read!(pos_x, object), read!(pos_y, object), read!(pos_z, object)],
-            velocity: [read!(speed_x, object, game::ALL_KINETIC_ENERGY_RESERVES),
-                read!(speed_y, object, game::ALL_KINETIC_ENERGY_RESERVES)],
-            active_attacks: (0..super::sampling::ATTACK_CAPACITY).fold(0u16, |mask, slot| {
-                mask | (u16::from(read!(attack_active, object, slot, false)) << slot)
-            }),
+            velocity: velocity(object),
+            active_attacks: attack_mask(object),
         };
-        if !game::is_active(id) || game::module_accessor(id) != object
-            || game::battle_object_id(object) != id
+        if !still_current(id, object)
             || game::status_kind(object) != sample.status
             || game::fighter_kind(id) != sample.kind
             || game::team_owner_id(object) != sample.owner

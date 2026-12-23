@@ -10,35 +10,21 @@ use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::shared::controller::action_owner::{Intent, Owner};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 fn c(frame: f32) -> GameplayContext {
     GameplayContext {
-        gameplay: true,
-        held: true,
-        can_act: true,
-        status: kirby_assist_core::fighters::native_states::status::WAIT,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
+        ..support::actionable_context(
+            frame,
+            kirby_assist_core::fighters::native_states::status::WAIT,
+        )
     }
 }
 fn enemy(frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-        position: [10., 0.],
         vulnerable: true,
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [10., 0.])
     }
 }
 fn sequence(actions: &str) -> Sequence {
@@ -177,17 +163,12 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
             let targets = |frame| {
                 let mut t = [None; 8];
                 t[0] = Some(Target {
-                    id: 2,
-                    status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-                    motion: 2,
-                    frame,
-                    rate: 1.,
-                    position: [10., 0.],
-                    situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-                    velocity: [0.; 2],
-                    air_physics: None,
-                    vulnerable_in: Some(0.),
                     actionable_in: None,
+                    ..support::stationary_target(
+                        kirby_assist_core::fighters::native_states::ESCAPE_F,
+                        [10., 0.],
+                        frame,
+                    )
                 });
                 t
             };
@@ -255,19 +236,11 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
     assert!(native.up_b_delivery_started());
     let rules = support::auto_react_rules(s);
     let mut targets = [None; 8];
-    targets[0] = Some(Target {
-        id: 2,
-        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [10., 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
-    });
+    targets[0] = Some(support::stationary_target(
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        [10., 0.],
+        0.,
+    ));
     let mut engine = Engine::default();
     engine.sample_simple(true, &rules, settings(), c(0.), targets, Some(enemy(0.)));
     assert!(!engine.up_b_delivery_started());

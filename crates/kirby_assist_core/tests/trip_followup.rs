@@ -320,3 +320,37 @@ fn delayed_trip_repeats_only_on_distinct_poses_and_releases_at_smash_startup() {
         }
     }
 }
+
+#[test]
+fn confirmed_trip_can_cross_one_missing_victim_sample_before_the_buffer() {
+    use kirby_assist_core::fighters::native_states::status;
+    let mut c = context(status::ATTACK_LW3);
+    c.smash_buffer_open = false;
+    c.targets[0].as_mut().unwrap().status = status::SLIP_DAMAGE;
+    for (missing, frame, id, expected) in [
+        (1, 13., 2, MAPPER_A), (2, 13., 2, 0), (1, 14., 2, 0), (1, 13., 3, 0),
+    ] {
+        let mut tool = TripFollowup::default();
+        arm(&mut tool, c);
+        for frame in 1..=missing {
+            let gap = TripContext { frame: c.frame + frame as f32, targets: Default::default(), ..c };
+            assert_eq!(tool.sample(true, gap).requested, 0);
+        }
+        let mut ready = TripContext { frame, smash_buffer_open: true, ..c };
+        ready.targets[0].as_mut().unwrap().id = id;
+        assert_eq!(tool.sample(true, ready).requested, expected);
+    }
+}
+
+#[test]
+fn changing_victim_can_enter_slip_before_slip_damage() {
+    use kirby_assist_core::fighters::native_states::status;
+    let mut c = context(status::ATTACK_LW3);
+    c.targets[0].as_mut().unwrap().status = status::SLIP;
+    let mut tool = TripFollowup::default();
+    tool.sample(true, baseline(c));
+    tool.sample(true, TripContext { stopped: true, targets: Default::default(), ..c });
+    assert_eq!(tool.sample(true, c).requested, 0);
+    assert!(tool.watching());
+    assert_eq!(tool.sample(true, TripContext { frame: 11., ..c }).requested, MAPPER_A);
+}

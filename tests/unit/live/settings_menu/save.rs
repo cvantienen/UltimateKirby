@@ -7,7 +7,10 @@ const SOURCE: &str = "# custom catalog\n[yoshi.roll.grab]\nname = \"Tongue grab\
 /// RAII-owned temporary directory for one persistence regression.
 struct Directory(std::path::PathBuf);
 impl Directory {
-    /// Creates a unique test directory and returns its owner.
+    fn save_paths(&self) -> [std::path::PathBuf; 3] {
+        ["yoshi.toml", "temp", "backup"].map(|name| self.0.join(name))
+    }
+
     fn new() -> Self {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "kirby-menu-save-{}-{}",
@@ -130,9 +133,7 @@ fn recipe_and_tuning_saves_create_missing_parent_directories() {
 fn first_recipe_and_tuning_save_create_a_missing_catalog() {
     for tuning_only in [false, true] {
         let directory = Directory::new();
-        let path = directory.0.join("yoshi.toml");
-        let temp = directory.0.join("temp");
-        let backup = directory.0.join("backup");
+        let [path, temp, backup] = directory.save_paths();
         let mut j = job();
         j.allow_new = true;
         let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
@@ -158,9 +159,7 @@ fn first_recipe_and_tuning_save_create_a_missing_catalog() {
 #[test]
 fn first_save_rejects_a_catalog_created_after_the_initial_read() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let (original, updated) = read_updated(&path, &temp, |_| Ok(SOURCE.to_owned())).unwrap();
     assert!(original.is_none());
     fs::write(&path, "").unwrap();
@@ -348,9 +347,7 @@ fn save_is_training_only_and_busy_requests_do_not_accumulate() {
 /// Verifies default updates publish the latest catalog without changing other categories.
 fn default_save_publishes_latest_catalog_and_preserves_other_categories() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let source =
         format!("{SOURCE}\n[yoshi.roll.other]\nstart_delay=0\ndefault=false\nactions=\"jab\"\n");
     fs::write(&path, &source).unwrap();
@@ -404,9 +401,7 @@ fn worker_exits_after_one_job_on_success_and_error_and_allows_the_next_save() {
 /// Verifies oversized input is rejected before replacement starts.
 fn oversized_reads_are_bounded_and_do_not_start_replacement() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::File::create(&path)
         .unwrap()
         .set_len(MAX_FILE_BYTES + 1)
@@ -421,8 +416,7 @@ fn oversized_reads_are_bounded_and_do_not_start_replacement() {
 /// Verifies Switch rename fallback preserves the original and validates publication.
 fn switch_style_rename_preserves_original_and_publishes_valid_temp() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     let updated = persist::update(
         SOURCE,
@@ -452,8 +446,7 @@ fn switch_style_rename_preserves_original_and_publishes_valid_temp() {
 /// Verifies failed publication rolls back to the original live file.
 fn failed_switch_publish_rolls_back_without_losing_original() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     fs::write(&temp, "new draft").unwrap();
     let result = replace_file(&path, &temp, SOURCE, |from, to| {
@@ -479,8 +472,7 @@ fn failed_switch_publish_rolls_back_without_losing_original() {
 /// Verifies startup recovery handles a missing live file and a valid published file.
 fn interrupted_switch_save_recovers_missing_live_file_or_keeps_valid_published_file() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     let rollback = recovery_path(&path);
     fs::write(&rollback, SOURCE).unwrap();
     fs::write(&temp, "interrupted draft").unwrap();
@@ -506,9 +498,7 @@ fn interrupted_switch_save_recovers_missing_live_file_or_keeps_valid_published_f
 #[test]
 fn orphan_temporary_recovery_preserves_valid_live_file_and_allows_next_save() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     fs::write(&temp, "partial draft").unwrap();
     recover_paths(&path, &temp).unwrap();
@@ -521,9 +511,7 @@ fn orphan_temporary_recovery_preserves_valid_live_file_and_allows_next_save() {
 #[test]
 fn interrupted_first_save_publishes_valid_temporary_and_allows_next_save() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&temp, SOURCE).unwrap();
     recover_paths(&path, &temp).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
@@ -535,8 +523,7 @@ fn interrupted_first_save_publishes_valid_temporary_and_allows_next_save() {
 #[test]
 fn orphan_temporary_is_retained_when_live_file_is_missing_or_invalid() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     fs::write(&temp, "partial draft").unwrap();
     assert!(recover_paths(&path, &temp).is_err());
     assert_eq!(fs::read_to_string(&temp).unwrap(), "partial draft");
@@ -550,8 +537,7 @@ fn orphan_temporary_is_retained_when_live_file_is_missing_or_invalid() {
 /// Verifies invalid live content prevents recovery from overwriting retained originals.
 fn recovery_does_not_overwrite_an_invalid_live_file_or_discard_its_original() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     let rollback = recovery_path(&path);
     fs::write(&rollback, SOURCE).unwrap();
     fs::write(&path, "external invalid edit").unwrap();
@@ -563,9 +549,7 @@ fn recovery_does_not_overwrite_an_invalid_live_file_or_discard_its_original() {
 /// Verifies diagnostic rename and delete operations validate and back up the catalog.
 fn diagnostic_rename_and_delete_are_validated_and_backed_up() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     let mut edited = job();
     edited.name = Some("Perfect grab".into());
@@ -588,9 +572,7 @@ fn diagnostic_rename_and_delete_are_validated_and_backed_up() {
 #[test]
 fn saving_auto_react_preserves_a_manual_roll_with_the_same_choice_id() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     let mut rule = job();
     rule.slot = PresetSlot::AutoReact;
@@ -612,9 +594,7 @@ fn saving_auto_react_preserves_a_manual_roll_with_the_same_choice_id() {
 /// Verifies a recipe save produces a valid catalog and verified backup.
 fn save_writes_valid_recipe_and_verified_backup_preserving_other_sections() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     write_paths(&job(), &path, &temp, &backup).unwrap();
     assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
@@ -632,9 +612,7 @@ fn save_writes_valid_recipe_and_verified_backup_preserving_other_sections() {
 /// Verifies adding a first non-default Y recipe remains valid after reload.
 fn saving_first_nondefault_y_recipe_remains_valid_on_restart() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     let mut custom = job();
     custom.kind = 5;
@@ -662,9 +640,7 @@ fn saving_first_nondefault_y_recipe_remains_valid_on_restart() {
 /// Invalid catalogs stay untouched; verified orphan recovery permits a fresh save.
 fn invalid_file_is_preserved_and_orphan_temp_allows_a_verified_save() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, "invalid").unwrap();
     assert!(write_paths(&job(), &path, &temp, &backup).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), "invalid");
@@ -681,8 +657,7 @@ fn invalid_file_is_preserved_and_orphan_temp_allows_a_verified_save() {
 /// Verifies backup creation failure leaves the live file and cleans owned temporary data.
 fn backup_failure_keeps_live_file_and_cleans_own_temp() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     let backup = directory.0.join("missing/backup");
     fs::write(&path, SOURCE).unwrap();
     assert!(write_paths(&job(), &path, &temp, &backup).is_err());
@@ -693,9 +668,7 @@ fn backup_failure_keeps_live_file_and_cleans_own_temp() {
 /// Verifies tuning updates use the verified-save path without dropping recipes.
 fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     let job = job();
     let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
@@ -715,9 +688,7 @@ fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
 #[test]
 fn tuning_edit_preserves_extensions_and_commits_once() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let source = format!("{SOURCE}\n[yoshi.settings]\nauto_spacing_poke=2\nfuture={{value=7}}\n");
     let original = Catalog::parse_toml(&source).unwrap();
     let mut tuning = original.tuning[&5];
@@ -744,9 +715,7 @@ fn tuning_edit_preserves_extensions_and_commits_once() {
 #[test]
 fn formatting_only_commit_preserves_original_and_backup() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     fs::write(&backup, "previous backup").unwrap();
     let updated = toml::to_string(&SOURCE.parse::<toml::Value>().unwrap()).unwrap();
@@ -760,9 +729,7 @@ fn formatting_only_commit_preserves_original_and_backup() {
 #[test]
 fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
     tuning.set("auto_spacing_engagement_range", "20").unwrap();
     let source = persist::update_tuning(SOURCE, 5, tuning).unwrap();
@@ -799,9 +766,7 @@ fn reload_rejects_changed_or_missing_canonical_file_without_publishing() {
 /// Verifies identical serialized output skips replacement for each save type.
 fn commit_skips_identical_content_for_every_save_kind_and_keeps_the_backup() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     fs::write(&backup, "previous backup must stay").unwrap();
     assert!(!commit_paths(&path, &temp, &backup, SOURCE, SOURCE).unwrap());
@@ -819,9 +784,7 @@ fn commit_skips_identical_content_for_every_save_kind_and_keeps_the_backup() {
 #[test]
 fn unchanged_save_rejects_concurrent_edits_without_touching_files() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let external = format!("{SOURCE}\n# external edit\n");
     fs::write(&path, &external).unwrap();
     fs::write(&backup, "previous backup").unwrap();
@@ -837,8 +800,7 @@ fn unchanged_save_rejects_concurrent_edits_without_touching_files() {
 /// Verifies failed tuning backup creation preserves the active file.
 fn settings_backup_failure_preserves_active_file() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
+    let [path, temp, _] = directory.save_paths();
     let backup = directory.0.join("missing/backup");
     fs::write(&path, SOURCE).unwrap();
     assert!(write_tuning_paths(5, Default::default(), &path, &temp, &backup).is_err());
@@ -850,9 +812,7 @@ fn settings_backup_failure_preserves_active_file() {
 /// Verifies an unchanged recipe does not replace the file or backup.
 fn unchanged_recipe_save_does_not_replace_file_or_backup() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let mut j = job();
     let source = "[yoshi.roll.grab]\nname='Grab'\nstart_delay=4\nactions='walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range'\n";
     j.name = Some("Grab".into());
@@ -875,9 +835,7 @@ fn unchanged_recipe_save_does_not_replace_file_or_backup() {
 fn long_button_holds_and_until_takeover_save_without_expanding_actions() {
     for input in ["press:b:160", "press:b:255", "hold_until_manual:b:0:0"] {
         let directory = Directory::new();
-        let path = directory.0.join("yoshi.toml");
-        let temp = directory.0.join("temp");
-        let backup = directory.0.join("backup");
+        let [path, temp, backup] = directory.save_paths();
         fs::write(&path, SOURCE).unwrap();
         let mut j = job();
         j.sequence = Catalog::parse(&format!(
@@ -952,9 +910,7 @@ fn malformed_save_snapshot_is_rejected_before_starting_a_worker() {
 /// Verifies boundary values and invalid axes preserve the existing catalog.
 fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
     for i in 0..24 {
         let mut j = job();
@@ -993,9 +949,7 @@ fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
 /// Verifies a default recipe save captures the latest actions, timing, name, and loop.
 fn button_default_save_keeps_latest_edited_actions_timing_name_and_loop() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let source = format!("{SOURCE}\n[yoshi.y.old]\nstart_delay=0\ndefault=true\nactions=\"jab:4\"\n");
     fs::write(&path, &source).unwrap();
     let mut j = job();
@@ -1037,9 +991,7 @@ fn button_default_save_keeps_latest_edited_actions_timing_name_and_loop() {
 #[test]
 fn fighter_file_save_rejects_cross_owner_tables_without_touching_either_file() {
     let directory = Directory::new();
-    let path = directory.0.join("yoshi.toml");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
+    let [path, temp, backup] = directory.save_paths();
     let source = format!("{SOURCE}[kirby.x.other]\nstart_delay=0\nactions=\"wait:1\"\n");
     fs::write(&path, &source).unwrap();
     assert!(write_recipe_paths(&job(), &path, &temp, &backup).unwrap_err().contains("does not belong"));
@@ -1051,9 +1003,7 @@ fn fighter_file_save_rejects_cross_owner_tables_without_touching_either_file() {
 fn split_fighter_edit_copy_delete_and_tuning_fit_save_worker_stack() {
     std::thread::Builder::new().stack_size(WORKER_STACK_BYTES).spawn(|| {
         let directory = Directory::new();
-        let path = directory.0.join("yoshi.toml");
-        let temp = directory.0.join("temp");
-        let backup = directory.0.join("backup");
+        let [path, temp, backup] = directory.save_paths();
         fs::write(&path, SOURCE).unwrap();
         let mut selected = job();
         selected.make_default = true;

@@ -486,10 +486,7 @@ fn attack_contact(
     }
     let eligible = |time: f32| {
         let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
-        let opportunity = crate::shared::observations::gameplay::PunishOpportunity::from_opponent(
-            enemy, contact, context.input_delay,
-        );
-        if !wall_out && !opportunity.within_known_opening() {
+        if !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) {
             return None;
         }
         let offset = player.offset_to(target, contact.in_frames)?;

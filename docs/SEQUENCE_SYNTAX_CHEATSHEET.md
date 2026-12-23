@@ -152,7 +152,7 @@ actions = "if_facing_opponent, press:r:4, else_facing, up_special:4, end_facing"
 Add `reaction = "EVENT:MAX_X:MAX_Y"` to associate one tape with a supported automatic event. See [reaction rules](ASSISTS.md#reaction-rules) for the six events and their admission. Omit `reaction` for manual choices.
 
 ```toml
-[bowser.roll.practice_reaction]
+[bowser.auto_react.practice_reaction]
 name = "Practice roll response"
 start_delay = 0
 reaction = "auto_roll:40:12"

@@ -42,6 +42,10 @@ impl TiltTurn {
         Self { pending: None, right_held: false, consumed: false }
     }
 
+    pub fn pending_down_tilt(&self) -> bool {
+        self.pending.is_some_and(|(_, _, stick)| stick[1] < 0.)
+    }
+
     pub fn sample(
         &mut self, tick: i64, settings: TiltSettings, tilt_stick: bool, trace: ButtonTrace,
         left: [f32; 2], right: [f32; 2], target: Option<f32>, context: ManualContext,

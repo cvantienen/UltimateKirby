@@ -42,15 +42,8 @@ fn kirby_ledge_attack_rear_crossup_cancels_guard_on_recovery() {
 }
 fn context(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        status,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        ..Default::default()
+        ..support::held_context(frame, status)
     }
 }
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
@@ -207,7 +200,6 @@ fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
 #[test]
 fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
     use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
     for (event, status) in [
         ("auto_roll", kirby_assist_core::fighters::native_states::ESCAPE_F),
         ("auto_spot_dodge", kirby_assist_core::fighters::native_states::ESCAPE),
@@ -221,19 +213,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
             s.reaction =
                 kirby_assist_core::policies::reaction_rules::Rule::parse(&format!("{event}:30:12")).unwrap();
             let rules = support::auto_react_rules(s);
-            let target = Target {
-                id: 2,
-                status,
-                motion: 2,
-                frame: 0.,
-                rate: 1.,
-                position: [10., 0.],
-                situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-                velocity: [0.; 2],
-                air_physics: None,
-                vulnerable_in: Some(0.),
-                actionable_in: Some(120.),
-            };
+            let target = support::stationary_target(status, [10., 0.], 0.);
             let mut engine = Engine::default();
             let out = engine.sample_simple_ready(
                 true,

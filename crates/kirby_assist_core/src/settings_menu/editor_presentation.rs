@@ -263,11 +263,8 @@ pub(super) fn scheduled_frames(action: Action) -> Option<u32> {
         Action::Input { frames: 0, .. } => None,
         Action::Empty
         | Action::Range(RangeCheck::Ignore)
-        | Action::Check { wait: 0, .. }
-        | Action::IfFacingLedge { .. }
-        | Action::IfFacingOpponent { .. }
-        | Action::ElseFacing
-        | Action::EndFacing => Some(0),
+        | Action::Check { wait: 0, .. } => Some(0),
+        _ if facing_marker(action) => Some(0),
         Action::Wait(frames) | Action::Drift { frames, .. } => Some(u32::from(frames)),
         _ => action.literal_input().map(|(_, _, _, frames)| u32::from(frames)),
     }

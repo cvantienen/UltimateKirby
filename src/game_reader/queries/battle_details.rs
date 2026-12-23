@@ -123,7 +123,7 @@ pub(crate) unsafe fn capture_recording_details(
         capture_status_details(object, fighter, sample.update);
         super::hit_status(object, 0);
         // The portable harness has no live capsule readers. Live capture
-        // emits indexed fields only from checked snapshots in collisions.rs.
+        // emits indexed fields only from checked snapshots in geometry.rs.
         #[cfg(test)]
         super::record_unavailable_indexed_collision_details(fighter.id, sample.update);
         if fighter.additional.battle.is_some_and(|battle| battle.active_attacks != 0) {
@@ -131,11 +131,7 @@ pub(crate) unsafe fn capture_recording_details(
         }
         capture_attack_details(sample, object, fighter);
 
-        let valid = capture_admitted(sample, fighter, Some(object))
-            && reader::timing_matches(fighter);
-        if !checkpoint.finish(valid) && (!reader::complete() || !battle_capture::current(sample)) {
-            return;
-        }
+        if !checkpoint.finish_fighter(sample, fighter, object) { return; }
     }
 }
 
@@ -484,8 +480,12 @@ unsafe fn capture_extended(object: *mut native::Object, fighter: &FighterSample,
     }
 }
 
+fn work_value(query: Query, bits: u32) -> u64 {
+    if query.value_type() == 2 { bits as i32 as u64 } else { u64::from(bits) }
+}
+
 fn record_work(id: u32, update: u64, query: Query, key: i32, bits: u32) {
-    let value = if query.value_type() == 2 { bits as i32 as u64 } else { u64::from(bits) };
+    let value = work_value(query, bits);
     observe_query(Key { id, query, args: [key as u64, 0, 0, 0, 0] }, value, update);
 }
 
@@ -720,16 +720,20 @@ unsafe fn weapon_state(object: *mut native::Object, id: u32, kind: i32, status: 
         _ => &[][..],
     };
     use kirby_assist_core::recording_schema::weapon_work_ids;
-    for &key in weapon_work_ids(kind, None) {
+    let record = |key: i32, scope: Option<i32>| {
         let bits = reader::work_bits(object, key);
-        let (query, value) = match key >> 28 {
-            0 => (Query::WeaponInstanceFloat, u64::from(bits)),
-            1 => (Query::WeaponInstanceInt, bits as i32 as u64),
-            2 => (Query::WeaponInstanceFlag, u64::from(bits)),
-            _ => unreachable!(),
+        let queries = if scope.is_some() {
+            [Query::WeaponStatusFloat, Query::WeaponStatusInt, Query::WeaponStatusFlag]
+        } else {
+            [Query::WeaponInstanceFloat, Query::WeaponInstanceInt, Query::WeaponInstanceFlag]
         };
-        let args = [key as u64, kind as u64, 0, 0, 0];
-        observe_query(Key { id, query, args }, value, update);
+        let query = queries[(key >> 28) as usize];
+        let args = [key as u64, kind as u64, scope.unwrap_or_default() as u64, 0, 0];
+        observe_query(Key { id, query, args }, work_value(query, bits), update);
+        bits
+    };
+    for &key in weapon_work_ids(kind, None) {
+        let bits = record(key, None);
         if let Some(&(name, _)) = legacy.iter().find(|(_, work_id)| *work_id == key) {
             record_work(id, update, name, key, bits);
         }
@@ -742,17 +746,7 @@ unsafe fn weapon_state(object: *mut native::Object, id: u32, kind: i32, status: 
         return;
     }
     let checkpoint = DetailCheckpoint::begin();
-    for &key in scoped {
-        let bits = reader::work_bits(object, key);
-        let (query, value) = match key >> 28 {
-            0 => (Query::WeaponStatusFloat, u64::from(bits)),
-            1 => (Query::WeaponStatusInt, bits as i32 as u64),
-            2 => (Query::WeaponStatusFlag, u64::from(bits)),
-            _ => unreachable!(),
-        };
-        let args = [key as u64, kind as u64, status as u64, 0, 0];
-        observe_query(Key { id, query, args }, value, update);
-    }
+    for &key in scoped { record(key, Some(status)); }
     checkpoint.finish(admitted_object(object) == Some(id) && native::status_kind(object) == status
         && !native::status_changing(object));
 }

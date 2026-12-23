@@ -1,3 +1,5 @@
+mod support;
+
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use kirby_assist_core::policies::ledge_trap::{
@@ -18,16 +20,12 @@ fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
 }
 fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        status: kirby_assist_core::fighters::native_states::status::WAIT,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
         safe_ground: [true; 2],
-        ..Default::default()
+        ..support::held_context(
+            frame,
+            kirby_assist_core::fighters::native_states::status::WAIT,
+        )
     }
 }
 fn enemy(status: i32) -> Opponent {

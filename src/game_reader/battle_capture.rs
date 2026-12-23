@@ -160,9 +160,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     #[cfg(not(test))]
     if let Ok(ids) = item_ids {
         for &id in ids {
-            if super::native::is_active(id) {
-                super::objects::remember(super::native::module_accessor(id));
-            }
+            super::objects::remember_id(id);
         }
     }
     #[cfg(not(test))]
@@ -170,9 +168,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         capture.articles.clear();
         super::articles::scan(&sample, |article| {
             if let Some(id) = article.weapon {
-                if super::native::is_active(id) {
-                    super::objects::remember(super::native::module_accessor(id));
-                }
+                super::objects::remember_id(id);
             }
             capture.articles.push(article);
         });

@@ -8,14 +8,8 @@ use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponen
 mod support;
 use support::{
     actionable_context as own, bowser_settings as settings, dodge_followup as recipe,
-    stationary_targets, vulnerable_opponent as enemy,
+    stationary_targets as targets, vulnerable_opponent as enemy,
 };
-
-fn targets(status: i32) -> [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8] {
-    let mut targets = stationary_targets(status);
-    targets[0].as_mut().unwrap().actionable_in = Some(120.);
-    targets
-}
 
 #[test]
 fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
@@ -429,26 +423,14 @@ fn suspension_keeps_only_a_bounded_inert_grab_receipt() {
 
 #[test]
 fn ledge_suspension_cancels_native_grab_inputs_but_keeps_receipt_until_catch_or_expiry() {
-    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
+    use kirby_assist_core::policies::out_of_shield::OutOfShield;
     for caught in [false, true] {
         let mut tool = OutOfShield::new();
-        let mut context = Context {
-            object: 1,
-            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 1,
-            frame: 0.,
-            rate: 1.,
-            stopped: false,
-            grounded: true,
-            position: [0.; 2],
-            facing: 1.,
-            shield_ready: true,
-            can_grab: true,
-            can_jump: false,
-            can_up_special: true,
-            threatened: false,
-        };
+        let mut context = support::shield_context(
+            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            kirby_assist_core::fighters::native_states::GUARD,
+            0.,
+        );
         let out = tool.sample_automatic(
             true,
             context,

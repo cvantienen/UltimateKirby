@@ -1,8 +1,10 @@
 //! Configuration parity and safety for file-authored automatic responses.
+mod support;
+
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::{
-    GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+    GameplayContext, ObservedOpponent as Target, Opponent,
 };
 use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR};
 use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
@@ -10,28 +12,8 @@ use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved, Trigger};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
-fn recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
-}
-fn own(kind: i32, status: i32, frame: f32) -> Context {
-    Context {
-        object: 1,
-        kind,
-        status,
-        motion: 1,
-        frame,
-        rate: 1.,
-        stopped: false,
-        grounded: true,
-        position: [0.; 2],
-        facing: 1.,
-        shield_ready: true,
-        can_grab: true,
-        can_jump: false,
-        can_up_special: true,
-        threatened: false,
-    }
-}
+use support::{auto_recipe as recipe, shield_context as own, shield_gameplay as lc};
+
 fn sample_shield(
     policy: &mut OutOfShield,
     config: AutomaticConfig,
@@ -46,59 +28,16 @@ fn sample_shield(
     )
 }
 
-fn lc(c: Context) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
-        status: c.status,
-        motion_kind: c.motion,
-        motion_frame: c.frame,
-        motion_rate: c.rate,
-        stopped: c.stopped,
-        situation: if c.grounded {
-            kirby_assist_core::fighters::native_states::situation::GROUND
-        } else {
-            kirby_assist_core::fighters::native_states::situation::AIR
-        },
-        position: c.position,
-        facing: c.facing,
-        safe_ground: [true; 2],
-        ..Default::default()
-    }
-}
 fn targets(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
-    let mut out = [None; 8];
-    out[0] = Some(Target {
-        id: 2,
-        status,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [x, y],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
-    });
-    out
+    support::single_target(support::stationary_target(status, [x, y], 0.))
 }
 fn opponent(status: i32, x: f32, y: f32, frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status,
-        position: [x, y],
         vulnerable: true,
         vulnerable_in: Some(0.),
         actionable_in: Some(120.),
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [x, y])
     }
 }
 fn settings(kind: i32) -> AssistSettings {
@@ -372,16 +311,8 @@ fn dodged() -> SpotDodge {
 }
 fn follow(frame: f32, x: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::CATCH,
-        position: [x, 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [x, 0.])
     }
 }
 #[test]

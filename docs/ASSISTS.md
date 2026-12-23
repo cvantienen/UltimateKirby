@@ -24,9 +24,9 @@ See [controller assignments](CONTROLS.md#controller-layouts) and [settings](SETT
 | **Auto Mash** | Alternates analog directions in supported clatter states. It starts off by default |
 | **Grab avoidance** | Responds to supported ordinary grabs with an eligible grounded spot dodge. A configured follow-up needs confirmed assisted dodge |
 | **Out of shield** | A shield hit arms a response. The first safe, ready frame consumes it even when the attacker has left. A legal front grab takes priority over a backup |
-| **Auto Tilt** | One Assistance switch enables the directions configured for the fighter. Down/forward/up configuration still controls coverage. A down tilt retains its downward axis and gains the facing correction toward a fresh opponent |
+| **Auto Tilt** | Enable Manual tools, Auto Tilt and Tilt face: down. A released down-tilt tap can survive one verified turn or crouch-exit transition. The attack waits for fresh facing and target confirmation. Use Tilt Attack for C-stick tilts; a full left-stick flick + A remains a potential smash. |
 | **Idle crouch** | Kirby's optional grounded posture helper needs eligible ground and a nearby opponent |
-| **Kirby follow-ups** | Down-tilt trip and first-hit Fair have separate recognition and input handoffs. Saving a ledge Nair recipe does not configure either follow-up |
+| **Kirby follow-ups** | Enable Combo follow-ups and Trip follow-up. Kirby waits for a confirmed tilt hit and a new grounded slip. One missing victim frame before the smash buffer can be bridged, but forward smash requires the same victim back in reach and in front. First-hit Fair is independent. |
 
 Counter, reflection, and Kirby-specific follow-ups use their listed adapters. [Fighter profiles](FIGHTERS.md)
 

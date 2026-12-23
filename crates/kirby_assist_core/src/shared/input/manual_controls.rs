@@ -98,8 +98,6 @@ mod assist_handoff {
             self.blocked
         }
     }
-    #[cfg(test)]
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/manual_controls_assist_handoff.rs"));
 }
 pub use assist_handoff::{AssistGuardHandoff, ManualJumpFence};
 pub const TURBO_TRIGGER: u32 = 1 << 16; // Canonical turbo role; physical source comes from button bindings.

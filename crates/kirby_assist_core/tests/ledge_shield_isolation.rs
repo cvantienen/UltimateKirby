@@ -4,24 +4,13 @@ use kirby_assist_core::policies::grab_handoff::GrabHandoff;
 use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::{
-    ControllerOutput, GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+    ControllerOutput, GameplayContext, ObservedOpponent as Target, Opponent,
 };
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 fn c(status: i32, frame: f32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
-        status,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
-    }
+    support::actionable_context(frame, status)
 }
 fn own(context: GameplayContext) -> Context {
     Context {
@@ -44,35 +33,16 @@ fn own(context: GameplayContext) -> Context {
     }
 }
 fn targets(status: i32, x: f32, frame: f32) -> [Option<Target>; 8] {
-    let mut ts = [None; 8];
-    ts[0] = Some(Target {
-        id: 2,
-        status,
-        motion: 2,
-        frame,
-        rate: 1.,
-        position: [x, 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
+    support::single_target(Target {
         actionable_in: Some(60.),
-    });
-    ts
+        ..support::stationary_target(status, [x, 0.], frame)
+    })
 }
 fn enemy(status: i32, x: f32, frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status,
-        position: [x, 0.],
         vulnerable: true,
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [x, 0.])
     }
 }
 mod support;

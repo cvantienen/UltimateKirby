@@ -10,12 +10,11 @@
 //! do not belong in a per-frame callback.
 use std::io::{self, Read};
 
-use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH, FIGHTERS_PATH};
+use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary, MAX_FILE_BYTES};
 
-const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
 type LoadedConfig = (Box<LiveConfig>, FighterProfiles, SequenceLibrary);
 
 /// Full catalogs can exceed the native loader's 64 KiB stack. Join the larger

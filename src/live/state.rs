@@ -545,6 +545,18 @@ impl State {
         }
     }
 
+    /// A native turn can briefly lack a stable pose. Keep only the gesture,
+    /// never its report. The next stable poll must recheck facing and target.
+    pub(super) fn interrupt_transition(&mut self, next: Option<i32>) {
+        use kirby_assist_core::fighters::native_states::status;
+        let turn = next.filter(|s| matches!(*s, status::TURN | status::SQUAT_RV))
+            .map(|_| std::mem::take(&mut self.combat.tilt_turn));
+        self.interrupt_report();
+        if let Some(turn) = turn {
+            self.combat.tilt_turn = turn;
+        }
+    }
+
     /// A passthrough poll breaks playback continuity, not the fighter session.
     /// Keep event memory, mapped grab fences, spacing releases and tech lockout.
     pub(super) fn interrupt_report(&mut self) {

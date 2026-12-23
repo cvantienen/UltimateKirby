@@ -655,3 +655,209 @@ fn reflector_clears_delivered_pulse_and_rechecks_contact_before_committing() {
     assert_eq!(runtime.output(), Default::default());
     assert!(!runtime.policy().active());
 }
+
+const SHOT: u32 = 0x10000021;
+
+fn rearm_context(status: i32, gauge: f32) -> Context {
+    let mut context = own(0., status);
+    context.gauge = gauge;
+    context.animation.kind = status as u64 + 1;
+    context
+}
+
+fn incoming(key: ProjectileKey) -> Option<Threat> {
+    Some(Threat {
+        id: key.id,
+        generation: key.generation,
+        in_frames: 7.,
+        direction: 1.,
+    })
+}
+fn shot(sources: &Sources) -> ProjectileKey {
+    sources.remember(SHOT);
+    sources.iter().find(|key| key.id == SHOT).unwrap()
+}
+fn complete(engine: &mut Reflector, key: ProjectileKey, status: i32, gauge: f32) {
+    engine.mapped(i64::from(key.generation));
+    assert_eq!(
+        engine
+            .sample(
+                true,
+                Some(config()),
+                rearm_context(
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
+                    gauge,
+                ),
+                incoming(key),
+            )
+            .requested,
+        0
+    );
+    assert!(!engine.active());
+    assert_eq!(
+        engine
+            .sample(
+                true,
+                Some(config()),
+                rearm_context(status, gauge),
+                incoming(key)
+            )
+            .owned,
+        0
+    );
+    assert!(!engine.active());
+}
+
+#[test]
+fn repeated_samus_missile_articles_rearm_on_the_first_legal_observation_without_cooldown() {
+    let sources = Sources::new();
+    let mut engine = Reflector::new();
+    for _ in 0..80 {
+        let key = shot(&sources);
+        assert_eq!(
+            sources.iter().count(),
+            1,
+            "repeated attack does not fill/rotate the source ring"
+        );
+        let output = engine.sample(true, Some(config()), rearm_context(0, 0.), incoming(key));
+        assert_eq!(
+            output.requested, MAPPER_B,
+            "fresh shot {} must not wait for 32 other IDs",
+            key.generation
+        );
+        assert_eq!(output.stick, Some([0., -1.]));
+        complete(
+            &mut engine,
+            key,
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
+            0.,
+        );
+        assert_eq!(
+            engine
+                .sample(true, Some(config()), rearm_context(0, 0.), incoming(key))
+                .owned,
+            0,
+            "a duplicate of the already reflected attack remains blocked"
+        );
+    }
+}
+
+#[test]
+fn successive_charge_shots_rearm_with_partial_gauge_and_full_bucket_never_dumps_oil() {
+    let sources = Sources::new();
+    let mut engine = Reflector::new();
+    for gauge in [0., 1., 2.] {
+        let key = shot(&sources);
+        let mut recovery = rearm_context(0, gauge);
+        recovery.can_special = false;
+        assert_eq!(
+            engine
+                .sample(true, Some(config()), recovery, incoming(key))
+                .owned,
+            0
+        );
+        assert_eq!(
+            engine
+                .sample(true, Some(config()), rearm_context(0, gauge), incoming(key))
+                .requested,
+            MAPPER_B,
+            "no extra rearm frame once the game's transition is legal"
+        );
+        complete(
+            &mut engine,
+            key,
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
+            gauge,
+        );
+    }
+    let key = shot(&sources);
+    assert_eq!(
+        engine
+            .sample(true, Some(config()), rearm_context(0, 3.), incoming(key))
+            .owned,
+        0
+    );
+    assert_eq!(
+        engine
+            .sample(true, Some(config()), rearm_context(0, 0.), incoming(key))
+            .requested,
+        MAPPER_B,
+        "manually emptying Bucket makes the untouched new shot immediately eligible"
+    );
+}
+
+#[test]
+fn tracker_retirement_and_reuse_have_fresh_generations_without_static_history_collisions() {
+    let sources = Sources::new();
+    let first = shot(&sources);
+    sources.forget(SHOT);
+    assert!(sources.iter().next().is_none());
+    let second = shot(&sources);
+    assert_ne!(first, second);
+    sources.clear();
+    let third = shot(&sources);
+    assert_ne!(second, third);
+    sources.remember(1);
+    assert_eq!(sources.iter().count(), 1, "melee cannot enter the ring");
+    for index in 0..50 {
+        sources.remember(0x10000100 + index);
+    }
+    let old: Vec<_> = sources.iter().collect();
+    assert_eq!(old.len(), 51);
+    sources.forget(old[10].id);
+    sources.remember(0x40000100);
+    let current: Vec<_> = sources.iter().collect();
+    assert_eq!(current.len(), 51);
+    assert!(old
+        .iter()
+        .filter(|key| key.id != old[10].id)
+        .all(|key| current.contains(key)));
+}
+
+#[test]
+fn a_fresh_attack_on_the_tracked_object_does_not_restart_an_inflight_bucket() {
+    let sources = Sources::new();
+    let mut engine = Reflector::new();
+    let first = shot(&sources);
+    engine.sample(true, Some(config()), rearm_context(0, 0.), incoming(first));
+    engine.mapped(1);
+    let next = shot(&sources);
+    assert_eq!(
+        engine
+            .sample(
+                true,
+                Some(config()),
+                rearm_context(
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
+                    0.,
+                ),
+                incoming(next),
+            )
+            .requested,
+        0
+    );
+    assert!(!engine.active());
+    assert_eq!(engine.target(), None);
+    assert!(!engine.awaiting_receipt());
+    engine.sample(
+        true,
+        Some(config()),
+        rearm_context(
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
+            0.,
+        ),
+        incoming(next),
+    );
+    assert_eq!(
+        engine
+            .sample(true, Some(config()), rearm_context(0, 0.), incoming(first))
+            .owned,
+        0
+    );
+    assert_eq!(
+        engine
+            .sample(true, Some(config()), rearm_context(0, 0.), incoming(next))
+            .requested,
+        MAPPER_B
+    );
+}

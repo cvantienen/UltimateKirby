@@ -103,6 +103,29 @@ impl Sample<'_> {
         let (range, height) = self.limits.response(backup);
         contact.valid(self.shield, self.context, enemy, range, height, elapsed, emitting)
     }
+
+    /// Filter fresh admissions only. Delivery receipts retain their locked target.
+    fn admitted(&self, pending: bool, backup: bool) -> Self {
+        if pending {
+            return *self;
+        }
+        let Some(sequence) = (if backup { self.config.backup } else { self.config.shield_grab }) else {
+            return *self;
+        };
+        let valid = |enemy| self.reachable(self.contact(sequence, enemy), enemy, backup, 0., false);
+        let follow = self.follow.filter(|opponent| valid(*opponent));
+        let targets = self.targets.map(|target| {
+            target.filter(|opponent| {
+                // A rejected live observation must also exclude its older snapshot.
+                if self.follow.is_some_and(|live| live.id == opponent.id) {
+                    follow.is_some()
+                } else {
+                    valid(super::copied_target(opponent))
+                }
+            })
+        });
+        Self { targets, follow, ..*self }
+    }
 }
 
 impl OutOfShield {
@@ -220,41 +243,6 @@ impl OutOfShield {
         self.sample_backup(facts)
     }
 
-    /// Filter fresh admissions only. Delivery receipts retain their locked target.
-    fn recipe_admission<'a>(facts: &Sample<'a>, pending: bool, backup: bool) -> Option<Sample<'a>> {
-        if pending {
-            return None;
-        }
-        let sequence = (if backup { facts.config.backup } else { facts.config.shield_grab })?;
-        let valid = |enemy| facts.reachable(facts.contact(sequence, enemy), enemy, backup, 0., false);
-        let follow = facts.follow.filter(|opponent| valid(*opponent));
-        let targets = facts.targets.map(|target| {
-            target.filter(|opponent| {
-                // A rejected live observation must also exclude its older snapshot.
-                if facts.follow.is_some_and(|live| live.id == opponent.id) {
-                    follow.is_some()
-                } else {
-                    valid(super::copied_target(opponent))
-                }
-            })
-        });
-        Some(Sample { targets, follow, ..*facts })
-    }
-
-    /// Samples the configured grab.
-    fn sample_configured_grab(&mut self, facts: &Sample) -> ControllerOutput {
-        let filtered = Self::recipe_admission(facts, self.simple.delivery_pending(), false);
-        let facts = filtered.as_ref().unwrap_or(facts);
-        self.simple.sample(
-            facts.allowed,
-            facts.shield,
-            facts.context,
-            facts.targets,
-            facts.follow,
-            facts.grab_reach(),
-        )
-    }
-
     /// A configured response waiting for its Grab to be mapped must still match
     /// the current shield/target; otherwise no R was delivered and the stale
     /// response yields to a fresh evaluation.
@@ -311,8 +299,7 @@ impl OutOfShield {
         if let Some(contact) = self.configured_contact {
             self.configured_clock.advance_pause(facts.context, enemy, 3600);
             if !facts.allowed || facts.shield.threatened || self.configured_clock.expired {
-                self.cancel_pending();
-                return ControllerOutput::NONE;
+                return self.cancel_output();
             }
             let elapsed = self.configured_clock.elapsed();
             if !enemy.is_some_and(|enemy| facts.reachable(contact, enemy, self.configured_backup, elapsed, false)) {
@@ -343,7 +330,10 @@ impl OutOfShield {
     /// awaits a delivered request, so the backup may be considered.
     fn sample_grab(&mut self, facts: &Sample) -> Option<ControllerOutput> {
         let delivered = self.simple.delivery_pending();
-        let grab = self.sample_configured_grab(facts);
+        let admitted = facts.admitted(delivered, false);
+        let grab = self.simple.sample(
+            facts.allowed, facts.shield, facts.context, admitted.targets, admitted.follow, admitted.grab_reach(),
+        );
         if grab.owned == 0 && !delivered {
             return None;
         }
@@ -358,8 +348,7 @@ impl OutOfShield {
     fn sample_backup(&mut self, facts: &Sample) -> ControllerOutput {
         let Some(sequence) = facts.config.backup else { return ControllerOutput::NONE };
         let pending = self.shield_up_b.receipt_pending();
-        let filtered = Self::recipe_admission(facts, pending, true);
-        let facts = filtered.as_ref().unwrap_or(facts);
+        let facts = &facts.admitted(pending, true);
         let mut shield = facts.shield;
         // For an ordinary recipe, use the special's target checks but never send the placeholder B.
         if !pending && !crate::policies::reaction_rules::starts_direct_up_b(sequence) {
@@ -385,16 +374,19 @@ impl OutOfShield {
         output
     }
 
+    fn cancel_output(&mut self) -> ControllerOutput {
+        self.cancel_pending();
+        ControllerOutput::NONE
+    }
+
     fn commit_configured(&mut self, sequence: Sequence, facts: &Sample, backup: bool) -> ControllerOutput {
         let id = if backup { self.shield_up_b.target } else { self.simple.target };
         let Some(enemy) = facts.locked(id) else {
-            self.cancel_pending();
-            return ControllerOutput::NONE;
+            return self.cancel_output();
         };
         let contact = facts.contact(&sequence, enemy);
         if !facts.reachable(contact, enemy, backup, 0., false) {
-            self.cancel_pending();
-            return ControllerOutput::NONE;
+            return self.cancel_output();
         }
         // Grab readiness already authorized an ordinary configured response;
         // direct Up-B additionally keeps its specific native readiness gate.
@@ -402,8 +394,7 @@ impl OutOfShield {
         context.can_act =
             facts.shield.can_up_special || !crate::policies::reaction_rules::starts_direct_up_b(&sequence);
         if !self.response.start_sequence(sequence, context, enemy) {
-            self.cancel_pending();
-            return ControllerOutput::NONE;
+            return self.cancel_output();
         }
         if backup {
             self.shield_up_b.cancel();
@@ -427,8 +418,7 @@ impl OutOfShield {
     ) -> ControllerOutput {
         let output = self.response.sample(facts.allowed, facts.settings, context, enemy);
         if !self.validate_attack_output(facts, enemy, output) {
-            self.cancel_pending();
-            return ControllerOutput::NONE;
+            return self.cancel_output();
         }
         if output.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             self.simple.rebase_custom_delivery();

@@ -1764,3 +1764,35 @@ fn shieldstun_without_a_target_scan_releases_on_first_safe_guard_update() {
     assert_eq!(state.survival.oos.output().requested, 0);
     assert!(!state.survival.oos.passive_guard());
 }
+
+#[test]
+fn down_tilt_tap_survives_only_a_verified_ground_turn_transition() {
+    use kirby_assist_core::fighters::{fighter_kinds::{KIRBY, LUCINA}, native_states::{situation, status}};
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    for kind in [KIRBY, LUCINA] {
+        for facing in [-1., 1.] {
+            for next in [Some(status::TURN), Some(status::DAMAGE), None] {
+                let (mut state, _) = ready_state();
+                state.session_route.fighter_kind = Some(kind);
+                let settings = kirby_assist_core::config::fighter::Tuning::default().tilt_turn(kind);
+                let pose = ManualContext { status: status::WAIT, situation: situation::GROUND,
+                    motion: 1, frame: 2., rate: 1., stopped: false, facing: -facing };
+                let turn = state.combat.tilt_turn.sample(5, settings, true, Default::default(),
+                    [0.; 2], [0., -1.], Some(facing), pose).unwrap();
+                assert_eq!(turn.requested, 0);
+                state.interrupt_transition(next);
+                assert!(state.delivery.request_seen.is_none());
+                let turned = ManualContext { status: status::TURN, facing, ..pose };
+                let attack = state.combat.tilt_turn.sample(7, settings, true, Default::default(),
+                    [0.; 2], [0.; 2], Some(facing), turned);
+                if next == Some(status::TURN) {
+                    let attack = attack.unwrap();
+                    assert_eq!(attack.requested, MAPPER_A);
+                    assert_eq!(attack.stick, Some([0., -0.6]));
+                } else {
+                    assert!(attack.is_none());
+                }
+            }
+        }
+    }
+}

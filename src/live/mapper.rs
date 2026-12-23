@@ -197,7 +197,33 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     };
     let gate = poll_gate(state, frame);
     if !gate.fresh || !gate.manual_scope {
-        state.interrupt_report();
+        let transition = if gate.manual_scope && state.combat.tilt_turn.pending_down_tilt()
+            && state.delivery.evaluated_tick == state.delivery.raw_tick.checked_sub(1)
+            && frame.physical.held == 0
+            && frame.physical_stick.into_iter().chain(frame.physical_right_stick).all(|v| v.abs() <= 0.2)
+        {
+            use kirby_assist_core::fighters::native_states::{situation, status};
+            game::with_current(|sample, now| {
+                let last = state.delivery.evaluated_snapshot?;
+                let fighter = sample.fighter(object, now)?;
+                let readiness = fighter.additional.readiness;
+                if sample.local != object || last.local != object || last.generation != sample.generation
+                    || last.update.wrapping_add(1) != sample.update
+                    || Some(fighter.kind) != state.session_route.fighter_kind
+                    || fighter.situation != situation::GROUND || fighter.stopped || fighter.capture
+                    || fighter.capture_links.contains(&true)
+                    || !matches!(fighter.status, status::WAIT..=status::WALK_BRAKE
+                        | status::TURN | status::SQUAT..=status::SQUAT_RV)
+                    || readiness.status_changing != Some(true)
+                {
+                    return None;
+                }
+                readiness.next_status
+            }).flatten()
+        } else {
+            None
+        };
+        state.interrupt_transition(transition);
         state.delivery.trace.skip(if gate.manual_scope { Rejection::Stale } else { Rejection::Interrupted });
         return;
     }

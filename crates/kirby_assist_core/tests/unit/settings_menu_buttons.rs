@@ -4,10 +4,7 @@ use crate::sequence_config::Catalog;
 use crate::shared::native_input::*;
 
 fn kirby_presets(source: &str) -> MenuPresets {
-    let mut profiles = FighterProfiles::default();
-    profiles
-        .add_sequence_choices(&Catalog::parse(source).unwrap())
-        .unwrap();
+    let profiles = FighterProfiles::with_catalog(&Catalog::parse(source).unwrap());
     profiles.profile(6).unwrap().menu_options
 }
 
@@ -604,8 +601,7 @@ fn normal_button_is_permanent_and_has_a_saveable_builtin_page() {
 #[test]
 fn fighter_button_choices_and_edits_are_not_shared() {
     let catalog = Catalog::parse("[kirby.x.a]\ndefault=true\nstart_delay=1\nactions=jab\n[yoshi.x.a]\ndefault=true\nstart_delay=4\nactions=grab\n").unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
+    let profiles = FighterProfiles::with_catalog(&catalog);
     let kirby = profiles.profile(6).unwrap().menu_options;
     let yoshi = profiles.profile(5).unwrap().menu_options;
     let kirby_settings = MenuSelection::new(&kirby).settings(&kirby, AssistSettings::default());

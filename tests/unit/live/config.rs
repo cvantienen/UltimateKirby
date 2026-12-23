@@ -29,7 +29,15 @@ fn startup_text_reader_preserves_utf8_and_reports_invalid_text_and_io_errors() {
 /// Verifies shared templates remain shared and unrelated menus stay unexpanded.
 #[test]
 fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
-    let catalog=Catalog::parse("[template.defend]\nstart_delay=0\nactions=shield:4\n[bowser.auto_react.spin]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[lucina.neutral.poke]\nstart_delay=23\nactions=forward_tilt:1\n").unwrap();
+    let (_, mut catalog) = kirby_assist_core::central_config::parse(
+        "[template.defend]\nstart_delay=0\nactions='shield:4'\n",
+    ).unwrap();
+    for (owner, source) in [
+        ("bowser", "[bowser.auto_react.spin]\nstart_delay=0\nreaction='auto_roll:30:12'\nactions='up_special:4,drift:opponent:1:69'\n"),
+        ("lucina", "[lucina.neutral.poke]\nstart_delay=23\nactions='forward_tilt:1'\n"),
+    ] {
+        catalog.merge(Catalog::parse_fighter_toml(source, owner).unwrap()).unwrap();
+    }
     let (_, profiles, library) = prepare_runtime(LiveConfig::default(), catalog).unwrap();
     let mut count = 0;
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
@@ -67,10 +75,10 @@ fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
 #[test]
 fn startup_preserves_authored_mode_swap_slots_without_migration() {
     use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-    for r3 in ["", "[kirby.r3.explicit]\nname=My R3\nbuiltin=normal\n"] {
-        let source = format!("[kirby.dpad_up.swap]\nname=Old swap\nbuiltin=l_mode_swap\ndefault=true\n{r3}");
-        let original = Catalog::parse(&source).unwrap();
-        let expected_config = LiveConfig::parse("auto_tech=false").unwrap();
+    for r3 in ["", "[kirby.r3.explicit]\nname='My R3'\nbuiltin='normal'\n"] {
+        let source = format!("[kirby.dpad_up.swap]\nname='Old swap'\nbuiltin='l_mode_swap'\ndefault=true\n{r3}");
+        let original = Catalog::parse_fighter_toml(&source, "kirby").unwrap();
+        let (expected_config, _) = kirby_assist_core::central_config::parse("[settings]\nauto_tech=false").unwrap();
         let (config, _, library) = prepare_runtime(expected_config, original.clone()).unwrap();
         assert!(!config.controls.auto_tech);
         let preserved = library.for_fighter(kirby_assist_core::fighters::fighter_kinds::KIRBY);

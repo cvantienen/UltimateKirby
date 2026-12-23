@@ -13,15 +13,8 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn ctx(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
         can_act: true,
-        status,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        ..Default::default()
+        ..support::held_context(frame, status)
     }
 }
 fn tape() -> InputTimeline {
@@ -532,16 +525,11 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     for id in 1..=16 {
         let t = Target {
             id,
-            status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-            motion: 2,
-            frame: 1.,
-            rate: 1.,
-            position: [10., 0.],
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity: [0.; 2],
-            air_physics: None,
-            vulnerable_in: Some(0.),
-            actionable_in: Some(120.),
+            ..support::stationary_target(
+                kirby_assist_core::fighters::native_states::ESCAPE_F,
+                [10., 0.],
+                1.,
+            )
         };
         let e = Opponent {
             id,
@@ -585,16 +573,13 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
         let mut targets = [None; 8];
         targets[0] = Some(Target {
             id,
-            status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-            motion: 2,
-            frame: 100.,
-            rate: 1.,
-            position: [10., 0.],
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity: [0.; 2],
-            air_physics: None,
             vulnerable_in: None,
             actionable_in: None,
+            ..support::stationary_target(
+                kirby_assist_core::fighters::native_states::ESCAPE_F,
+                [10., 0.],
+                100.,
+            )
         });
         let out = engine.sample_simple(
             true,

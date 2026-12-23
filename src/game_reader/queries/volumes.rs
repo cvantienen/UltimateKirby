@@ -10,6 +10,14 @@ enum Defense {
 }
 
 impl Defense {
+    unsafe fn groups(self, object: *mut native::Object) -> u64 {
+        match self {
+            Self::Shield => super::shield_group_count(object),
+            Self::Reflector => super::reflector_group_count(object),
+            Self::Absorber => super::absorber_group_count(object),
+        }
+    }
+
     unsafe fn parts(self, object: *mut native::Object, group: i32) -> u64 {
         match self {
             Self::Shield => native::shield_parts(object, group),
@@ -36,11 +44,7 @@ unsafe fn first_active(object: *mut native::Object, module: Defense)
 {
     use crate::game_reader::native_volumes as volumes;
     let groups = volumes::capacity(object as usize, module as usize).ok_or(())?;
-    let count = match module {
-        Defense::Shield => super::shield_group_count(object),
-        Defense::Reflector => super::reflector_group_count(object),
-        Defense::Absorber => super::absorber_group_count(object),
-    };
+    let count = module.groups(object);
     if count != groups as u64 { return Err(()); }
     // Only group zero belongs to the held guard bubble.
     let limit = if matches!(module, Defense::Shield) { groups.min(1) } else { groups };
@@ -87,26 +91,14 @@ fn record_query(id: u32, update: u64, query: Query, args: [u64; 5], value: u64) 
 pub(super) unsafe fn defense(object: *mut native::Object, id: u32, update: u64) {
     use Defense::*;
     let record = |query, args, value| record_query(id, update, query, args, value);
-    for (module, groups, parts_query, active_query) in [
-        (
-            Shield,
-            super::shield_group_count(object),
-            Query::ShieldParts,
-            Query::ShieldActive,
-        ),
-        (
-            Reflector,
-            super::reflector_group_count(object),
-            Query::ReflectorParts,
-            Query::ReflectorActive,
-        ),
-        (
-            Absorber,
-            super::absorber_group_count(object),
-            Query::AbsorberParts,
-            Query::AbsorberActive,
-        ),
-    ] {
+    // Snapshot all group counts before reading any individual module.
+    let modules = [Shield, Reflector, Absorber].map(|module| (module, module.groups(object)));
+    for (module, groups) in modules {
+        let (parts_query, active_query) = match module {
+            Shield => (Query::ShieldParts, Query::ShieldActive),
+            Reflector => (Query::ReflectorParts, Query::ReflectorActive),
+            Absorber => (Query::AbsorberParts, Query::AbsorberActive),
+        };
         if groups > 5 {
             unavailable_observation();
             continue;
@@ -341,7 +333,7 @@ fn volume(
                 update,
                 Query::CollisionVolumeError,
                 args,
-                super::collisions::error_code(error),
+                super::geometry::error_code(error),
             );
             // The failure query was available. Charge the missing volume to geometry.
             super::OBSERVATIONS.with(|observations| {

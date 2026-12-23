@@ -7,16 +7,8 @@ use super::{
 };
 use super::super::{ControllerRestore, Owner, State};
 use kirby_assist_core::manual_controls::{ManualFrame, ManualOverlay};
-use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_LEFT_STICK_HORIZONTAL};
+use kirby_assist_core::shared::native_input::{bits_if, ButtonTrace, MAPPER_LEFT_STICK_HORIZONTAL};
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-
-fn mask_if(condition: bool, mask: u32) -> u32 {
-    if condition {
-        mask
-    } else {
-        0
-    }
-}
 
 /// The button masks and stick packets the winning owner asks the native mapper to treat as its input.
 #[derive(Clone, Copy)]
@@ -46,14 +38,14 @@ pub(super) fn compose_native_request(
     let consumed =
         kirby_assist_core::shared::native_input::sequence_flick_consumption(selected.owned, metadata.walking)
             | prep.menu_consumed
-            | mask_if(suppress_flick, MAPPER_LEFT_STICK_HORIZONTAL);
+            | bits_if(suppress_flick, MAPPER_LEFT_STICK_HORIZONTAL);
     let posture_right = samples.posture.right_stick.filter(|_| winner == Some(Owner::Posture));
     NativeRequest {
         owner: winner,
         consumed,
         output: ControllerOutput {
             owned: selected.owned
-                | mask_if(cancel_stick.is_some(), kirby_assist_core::manual_controls::RIGHT_STICK_DIRECTIONS),
+                | bits_if(cancel_stick.is_some(), kirby_assist_core::manual_controls::RIGHT_STICK_DIRECTIONS),
             stick: winner_left_stick(arbitration, samples)
                 .or_else(|| (winner == Some(Owner::Counter) || exclusive_sequence).then_some([0.; 2])),
             ..selected

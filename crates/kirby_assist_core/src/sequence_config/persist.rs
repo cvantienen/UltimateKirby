@@ -1,6 +1,9 @@
 //! Explicit-save serialization and surgical catalog edits; never called by execution.
 use super::*;
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub use super::parser::legacy::persist::*;
+
 fn button_names(buttons: u32) -> Result<String, String> {
     let known = BUTTON_TOKENS.iter().fold(0, |mask, (button, _)| mask | button);
     if buttons & !known != 0 {
@@ -111,47 +114,6 @@ pub fn action(action: Action) -> Result<String, String> {
     })
 }
 
-/// Replace only one recipe's actions/timings, preserving its label, default and
-/// every other section. A new Custom recipe gets a separate, nondefault entry.
-pub fn update(
-    source: &str,
-    kind: i32,
-    slot: PresetSlot,
-    choice: &str,
-    sequence: Sequence,
-    allow_new: bool,
-) -> Result<String, String> {
-    update_named(source, kind, slot, choice, sequence, allow_new, None)
-}
-
-/// Walk the text once. Only selected headers get new properties, and
-/// untouched lines (including comments and line endings) pass through verbatim.
-fn rewrite_sections(
-    source: &str,
-    mut replacement: impl FnMut(&str) -> Option<String>,
-    remove_key: impl Fn(&str) -> bool,
-) -> (String, bool) {
-    let mut output = String::with_capacity(source.len());
-    let mut selected = false;
-    let mut found = false;
-    for raw in source.split_inclusive('\n') {
-        let line = parser::strip_comment(raw);
-        if line.starts_with('[') && line.ends_with(']') {
-            output.push_str(raw);
-            let properties = replacement(line);
-            selected = properties.is_some();
-            if let Some(properties) = properties {
-                found = true;
-                if !raw.ends_with('\n') { output.push('\n'); }
-                output.push_str(&properties);
-            }
-        } else if !selected || !line.split_once('=').is_some_and(|(key, _)| remove_key(key.trim())) {
-            output.push_str(raw);
-        }
-    }
-    (output, found)
-}
-
 pub(super) fn validate_recipe(choice: &str, sequence: &Sequence) -> Result<(), String> {
     if usize::from(sequence.len) > super::MAX_ACTIONS {
         return Err("Recipe exceeds the action limit; no changes saved".into());
@@ -184,16 +146,6 @@ pub(super) enum PropertyValue {
     Text(String),
     Bool(bool),
     Frames(u16),
-}
-
-impl std::fmt::Display for PropertyValue {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Text(value) => write!(f, "{value}"),
-            Self::Bool(value) => write!(f, "{value}"),
-            Self::Frames(value) => write!(f, "{value}"),
-        }
-    }
 }
 
 pub(super) fn recipe_properties(
@@ -265,42 +217,6 @@ pub(super) fn default_choices<'a>(
     Ok(row)
 }
 
-/// Select exactly one startup default in this fighter/category. Other sections
-/// remain byte-for-byte unchanged. Call after update_named to allow new recipes.
-pub fn set_default(source: &str, kind: i32, slot: PresetSlot, choice: &str) -> Result<String, String> {
-    let catalog = Catalog::parse(source)?;
-    let row = default_choices(&catalog, kind, slot, choice)?;
-    let (output, _) = rewrite_sections(source, |header| {
-        let id = section_choice(header, &row[0].fighter, slot)?;
-        row.iter().any(|entry| entry.choice == id).then(|| format!("default = {}\n", id == choice))
-    }, |key| words_id(key) == "default");
-    // The row borrows source entries. Release both before the second complete
-    // parse, so default saves use the same bounded peak as ordinary saves.
-    drop(row);
-    drop(catalog);
-    validate_output(&output)?;
-    super::layout::for_save(source, output)
-}
-
-fn section_choice(header: &str, fighter: &str, slot: PresetSlot) -> Option<String> {
-    let mut parts = header.strip_prefix('[')?.strip_suffix(']')?.split('.');
-    if words_id(parts.next()?) != fighter || PresetSlot::from_token(&words_id(parts.next()?)) != Some(slot) {
-        return None;
-    }
-    let choice = words_id(parts.next()?);
-    parts.next().is_none().then_some(choice)
-}
-
-/// Parses and validates replacement text without publishing runtime menus.
-///
-/// This checks all recipes against default fighter profiles. It
-/// returns validation only: callers still own disk backup, atomic replacement
-/// and read-back verification. No gameplay state or file is changed here.
-pub fn validate_output(source: &str) -> Result<(), String> {
-    let catalog = Catalog::parse(source)?;
-    validate_catalog(&catalog)
-}
-
 /// Validates the catalog.
 pub(super) fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
     // add_sequence_choices is a startup publisher: it deliberately leaks frozen
@@ -320,74 +236,6 @@ pub(super) fn fighter_header(kind: i32, entry: Option<&Entry>) -> Result<String,
         .ok_or_else(|| "Unknown fighter; cannot safely choose a header".into())
 }
 
-/// Update one named recipe while preserving unrelated sections.
-pub fn update_named(
-    source: &str,
-    kind: i32,
-    slot: PresetSlot,
-    choice: &str,
-    sequence: Sequence,
-    allow_new: bool,
-    name: Option<&str>,
-) -> Result<String, String> {
-    validate_recipe(choice, &sequence)?;
-    let catalog = Catalog::parse(source)?;
-    let existing = catalog.entry(kind, slot, choice);
-    if existing.is_none() && !allow_new {
-        return Err("This section was removed from sequences.txt; reload before saving".into());
-    }
-    let rename = if let Some(name) = name {
-        let error = "Name must be 1–64 bytes without quotes, # or control characters";
-        let name = parser::validate_name(name.trim()).map_err(|_| error)?;
-        if name.contains(['#', '"']) { return Err(error.into()); }
-        let current = existing.map(|entry| entry.name.clone().unwrap_or_else(|| choice.replace('_', " ")));
-        (current.as_deref() != Some(name)).then_some(name)
-    } else {
-        None
-    };
-    let replace_actions = existing.is_none_or(|entry| entry.sequence != sequence);
-    if !replace_actions && rename.is_none() {
-        validate_catalog(&catalog)?;
-        return Ok(source.to_owned());
-    }
-    let fighter_entry =
-        existing.or_else(|| catalog.entries().iter().find(|entry| entry.fighter_kind == kind));
-    let fighter = fighter_header(kind, fighter_entry)?;
-    drop(catalog);
-
-    use std::fmt::Write;
-    let mut properties = String::new();
-    if let Some(name) = rename {
-        writeln!(properties, "name = {name}").unwrap();
-    }
-    if replace_actions {
-        for (key, value) in recipe_properties(kind, slot, &sequence)? {
-            writeln!(properties, "{key} = {value}").unwrap();
-        }
-    }
-    let (mut output, found) = rewrite_sections(source, |header| {
-        (section_choice(header, &fighter, slot).as_deref() == Some(choice)).then(|| properties.clone())
-    }, |key| {
-        let key = key.to_ascii_lowercase();
-        rename.is_some() && key == "name"
-            || replace_actions && (key == "tilt_turn" || parser::playback_key(&key).is_some())
-    });
-    if !found {
-        if !allow_new { return Err("Could not locate original section".into()); }
-        writeln!(output, "\n[{fighter}.{}.{choice}]", slot.token()).unwrap();
-        output.push_str(&properties);
-        if rename.is_none() {
-            writeln!(output, "name = {CUSTOM_NAME}").unwrap();
-        }
-        output.push_str("default = false\n");
-    }
-    let parsed = Catalog::parse(&output)?;
-    validate_catalog(&parsed)?;
-    verify_recipe(&parsed, kind, slot, choice, &sequence)?;
-    drop(parsed);
-    super::layout::for_save(source, output)
-}
-
 pub(super) fn deletion_target<'a>(
     catalog: &'a Catalog,
     kind: i32,
@@ -405,76 +253,6 @@ pub(super) fn deletion_target<'a>(
     Ok(None)
 }
 
-pub fn delete(
-    source: &str,
-    kind: i32,
-    slot: PresetSlot,
-    choice: &str,
-    allow_missing: bool,
-) -> Result<String, String> {
-    let catalog = Catalog::parse(source)?;
-    let Some(entry) = deletion_target(&catalog, kind, slot, choice, allow_missing)? else {
-        return Ok(source.into());
-    };
-    let mut inside = false;
-    let mut output = String::with_capacity(source.len());
-    for line in source.split_inclusive('\n') {
-        let clean = super::parser::strip_comment(line);
-        if clean.starts_with('[') && clean.ends_with(']') {
-            inside = section_choice(clean, &entry.fighter, slot).as_deref() == Some(choice);
-        }
-        if !inside || clean.is_empty() {
-            output.push_str(line);
-        }
-    }
-    drop(catalog);
-    validate_output(&output)?;
-    super::layout::for_save(source, output)
-}
-
 #[cfg(test)]
 #[path = "../../tests/unit/sequence_persist.rs"]
 mod tests;
-
-
-/// Replace only one fighter's policy section, preserving recipes verbatim.
-pub fn update_tuning(
-    source: &str,
-    kind: i32,
-    tuning: crate::config::fighter::Tuning,
-) -> Result<String, String> {
-    use crate::config::fighter::{Tuning, HINTS, KEYS};
-    let catalog = Catalog::parse(source)?;
-    validate_catalog(&catalog)?;
-    if catalog.tuning.get(&kind) == Some(&tuning) {
-        return Ok(source.to_owned());
-    }
-    let profiles = FighterProfiles::default();
-    let name = profiles.profile(kind).ok_or("Unknown fighter")?.name;
-    let mut result = String::with_capacity(source.len() + 512);
-    let mut in_settings = false;
-    for raw in source.split_inclusive('\n') {
-        let line = super::parser::strip_comment(raw);
-        if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            let mut parts = header.split('.');
-            in_settings = parts.next().is_some_and(|p| words_id(p) == name)
-                && parts.next().is_some_and(|p| words_id(p) == "settings")
-                && parts.next().is_none();
-        }
-        if !in_settings {
-            result.push_str(raw);
-        }
-    }
-    if !result.ends_with('\n') {
-        result.push('\n');
-    }
-    result.push_str(&format!("\n[{name}.settings]\n"));
-    for (i, key) in KEYS.iter().enumerate() {
-        if let Some(value) = tuning.saved_value(i)? {
-            let text = if Tuning::is_bool(i) { (value == 1.0).to_string() } else { value.to_string() };
-            result.push_str(&format!("# {}\n{key} = {text}\n", HINTS[i]));
-        }
-    }
-    validate_output(&result)?;
-    super::layout::for_save(source, result)
-}

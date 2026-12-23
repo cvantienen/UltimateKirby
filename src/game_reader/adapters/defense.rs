@@ -1,5 +1,33 @@
 //! Read-only counter and reflection adapters over shared bounded attack geometry.
 use super::{attack_sources, frame, hitboxes};
+use crate::game_reader as game;
+use kirby_assist_core::shared::observations::projectiles::{ProjectileInformation, ProjectileKey};
+use kirby_assist_core::shared::timing::AnimationSample;
+
+unsafe fn animation(
+    reads: &frame::FrameReads, own: *mut game::Object, object: u32, status: i32,
+) -> AnimationSample {
+    AnimationSample { object, status, kind: reads.motion_kind(own), frame: reads.motion_frame(own), auxiliary: 0. }
+}
+
+// Inactive and friendly sources are absent. An unreadable active source cannot
+// establish safety for reflection, but must not veto a known counter contact.
+unsafe fn hostile_projectile(
+    reads: &frame::FrameReads, key: ProjectileKey, team: u64,
+) -> Result<Option<(*mut game::Object, ProjectileInformation)>, ()> {
+    let id = key.id;
+    if !matches!(id >> 28, 1 | 4) { return Ok(None); }
+    if !game::is_active(id) {
+        attack_sources::forget(id);
+        return Ok(None);
+    }
+    let object = game::module_accessor(id);
+    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
+        return Err(());
+    }
+    let info = reads.projectile_information(key).ok_or(())?;
+    Ok((info.hostile_to(team) && info.projectile()).then_some((object, info)))
+}
 
 /// Both defenses require the same observed airborne damage countdown.
 unsafe fn recovery_input(own: *mut crate::game_reader::Object, status: i32, situation: i32) -> bool {
@@ -17,7 +45,6 @@ pub(super) mod counter {
     use crate::game_reader as game;
     use kirby_assist_core::policies::counter as policy;
     use kirby_assist_core::policies::counter::{Config, Context, Threat};
-    use kirby_assist_core::shared::timing::AnimationSample;
 
     /// # Safety
     /// `enemy` must be a live fighter, weapon or item with valid native attack geometry.
@@ -134,13 +161,7 @@ pub(super) mod counter {
             recovery_input,
             can_special,
             stopped,
-            animation: AnimationSample {
-                object: own_id,
-                status,
-                kind: reads.motion_kind(own),
-                frame: reads.motion_frame(own),
-                auxiliary: 0.0,
-            },
+            animation: super::animation(reads, own, own_id, status),
         };
         let geometry = can_special.then(|| {
             kirby_assist_core::policies::defense_response::scaled_body(config, reads.scale(own))
@@ -230,23 +251,9 @@ pub(super) mod counter {
         }
         // Counter admission depends on incoming hostile geometry, not owner distance.
         for source in reads.projectile_sources().iter().copied() {
-            if !matches!(
-                source.id >> 28,
-                kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON
-                    | kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_ITEM
-            ) {
+            let Ok(Some((projectile, information))) = super::hostile_projectile(reads, source, team) else {
                 continue;
-            }
-            if !game::is_active(source.id) {
-                super::attack_sources::forget(source.id);
-                continue;
-            }
-            let projectile = game::module_accessor(source.id);
-            if !game::object_pointer_aligned(projectile) || game::battle_object_id(projectile) != source.id {
-                continue;
-            }
-            let Some(information) = reads.projectile_information(source) else { continue; };
-            if !information.hostile_to(team) || !information.projectile() { continue; }
+            };
             let velocity = if information.stopped { [0.; 2] } else { information.velocity };
             if let Some(contact) = active_threat(
                 reads,
@@ -276,7 +283,6 @@ pub(super) mod reflect {
     use crate::game_reader as game;
     use kirby_assist_core::fighters::game_and_watch as policy;
     use kirby_assist_core::fighters::game_and_watch::{Config, Context, Threat};
-    use kirby_assist_core::shared::timing::AnimationSample;
     /// Builds a copied projectile-reflection context from live observations
     /// and bounded active-hitbox geometry.
     /// # Safety
@@ -339,18 +345,9 @@ pub(super) mod reflect {
             can_special,
             gauge,
             stopped,
-            animation: AnimationSample {
-                object: own_id,
-                status,
-                kind: reads.motion_kind(own),
-                frame: reads.motion_frame(own),
-                auxiliary: 0.,
-            },
+            animation: super::animation(reads, own, own_id, status),
         };
-        if stopped {
-            return Some((config, context, None));
-        }
-        if sources.is_empty() {
+        if stopped || sources.is_empty() {
             return Some((config, context, None));
         }
         let geometry_config = config.scaled_body(reads.scale(own))?;
@@ -367,30 +364,17 @@ pub(super) mod reflect {
         let mut scan_incomplete = false;
         for source in sources.iter().copied() {
             let id = source.id;
-            // `attack_sources` admits only weapon and item IDs, so each snapshot
-            // already satisfies the tracker category invariant.
-            if id == own_id {
+            if id == own_id || targets.is_some_and(|t| !t.accepts(source, recovery_input)) {
                 continue;
             }
-            if targets.is_some_and(|t| !t.accepts(source, recovery_input)) {
-                continue;
-            }
-            if !game::is_active(id) {
-                super::attack_sources::forget(id);
-                continue;
-            }
-            let object = game::module_accessor(id);
-            if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
-                scan_incomplete = true;
-                continue;
-            }
-            let Some(information) = reads.projectile_information(source) else {
-                scan_incomplete = true;
-                continue;
+            let (object, information) = match super::hostile_projectile(reads, source, team) {
+                Ok(Some(pair)) if !pair.1.stopped => pair,
+                Ok(_) => continue,
+                Err(()) => {
+                    scan_incomplete = true;
+                    continue;
+                }
             };
-            if !information.hostile_to(team) || information.stopped || !information.projectile() {
-                continue;
-            }
             let speed = information.velocity;
             let mut attacks = super::hitboxes::AttackScan::new(object);
             while let Some(attack) = attacks.next() {

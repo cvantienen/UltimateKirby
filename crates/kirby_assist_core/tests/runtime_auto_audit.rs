@@ -91,15 +91,8 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
 
 fn own(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
         can_act: true,
-        status,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        ..Default::default()
+        ..support::held_context(frame, status)
     }
 }
 fn recipe(frames: u8) -> Sequence {
@@ -123,21 +116,14 @@ fn enemy(frame: f32) -> Opponent {
     }
 }
 fn targets(frame: f32) -> [Option<Target>; 8] {
-    let mut out = [None; 8];
-    out[0] = Some(Target {
-        id: 2,
-        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-        motion: 2,
-        frame,
+    support::single_target(Target {
         rate: 0.,
-        position: [10., 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
-        vulnerable_in: Some(0.),
-        actionable_in: Some(120.),
-    });
-    out
+        ..support::stationary_target(
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            [10., 0.],
+            frame,
+        )
+    })
 }
 mod support;
 use support::bowser_settings as settings;

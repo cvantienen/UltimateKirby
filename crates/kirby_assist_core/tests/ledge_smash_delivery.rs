@@ -3,8 +3,10 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_literal_buttons};
+mod support;
+
 use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
-use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
@@ -12,29 +14,15 @@ use kirby_assist_core::shared::observations::observation::{Fact, Field, Observat
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn own(frame: f32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        status: kirby_assist_core::fighters::native_states::status::WAIT,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        ..Default::default()
-    }
+    support::held_context(
+        frame,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+    )
 }
 fn enemy(frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::status::CLIFF_ATTACK,
-        position: [10., 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [10., 0.])
     }
 }
 fn tape(actions: &str) -> InputTimeline {

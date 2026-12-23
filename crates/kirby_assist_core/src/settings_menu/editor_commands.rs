@@ -88,10 +88,7 @@ const DPAD: u32 = DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT;
 pub(super) fn group(action: Action) -> usize {
     match action {
         Action::Check { .. } | Action::Range(_) => 6,
-        Action::IfFacingLedge { .. }
-        | Action::IfFacingOpponent { .. }
-        | Action::ElseFacing
-        | Action::EndFacing => 7,
+        _ if facing_marker(action) => 7,
         Action::ShieldUntilBlock(_) | Action::ShieldUntilManual => 3,
         Action::Tap { .. } | Action::Controller { .. } => 5,
         Action::Face(_)
@@ -871,10 +868,6 @@ fn picker_panel(
 #[cfg(test)]
 #[path = "../../tests/unit/settings_menu_editor_commands.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_editor_commands_reaction_copy.rs"]
-mod reaction_copy_tests;
 
 #[cfg(test)]
 #[path = "../../tests/unit/settings_menu_editor_commands_menu_audit.rs"]

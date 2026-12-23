@@ -65,21 +65,11 @@ fn context() -> GameplayContext {
     }
 }
 fn targets(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
-    let mut result = [None; 8];
-    result[0] = Some(Target {
-        id: 2,
-        status,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [x, y],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity: [0.; 2],
-        air_physics: None,
+    support::single_target(Target {
         vulnerable_in: None,
         actionable_in: None,
-    });
-    result
+        ..support::stationary_target(status, [x, y], 0.)
+    })
 }
 
 #[test]
@@ -562,21 +552,10 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
             continue;
         }
         let c = Context {
-            object: 1,
-            kind,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 1,
-            frame: 0.,
-            rate: 1.,
-            grounded: true,
-            stopped: false,
-            position: [0.; 2],
-            facing: 1.,
-            shield_ready: true,
             can_grab: false,
             can_jump: true,
             can_up_special: false,
-            threatened: false,
+            ..support::shield_context(kind, kirby_assist_core::fighters::native_states::GUARD, 0.)
         };
         let lc = GameplayContext {
             status: kirby_assist_core::fighters::native_states::GUARD,

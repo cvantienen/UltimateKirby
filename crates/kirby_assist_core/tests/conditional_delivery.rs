@@ -1,7 +1,7 @@
 //! Conditional actions use copied facts and continue on the satisfying sample.
 mod support;
 
-use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::{Engine, Resolved};
@@ -22,17 +22,7 @@ fn context() -> GameplayContext {
     }
 }
 fn enemy(x: f32) -> Opponent {
-    Opponent {
-        id: 2,
-        position: [x, 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame: 10.,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
-    }
+    support::timed_opponent(10., [x, 0.])
 }
 fn timeline(actions: &str, e: Opponent) -> InputTimeline {
     let catalog = Catalog::parse(&format!(

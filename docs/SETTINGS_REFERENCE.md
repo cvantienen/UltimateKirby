@@ -20,7 +20,7 @@ Types are TOML booleans, quoted strings, or numbers. Defaults below are Rust fal
 | `control_layout` | `default` | Only `"default"` is accepted. [Controller bindings](CONTROLS.md#controller-layouts) |
 | `decision_trace_enabled` | false | Keeps recent decisions and timing in memory. Diagnostic also reports decisions over Skyline |
 | `battle_log_enabled` | true | Binary recording |
-| `battle_log_stream_enabled` | false | Allow the writer to save sealed recording chunks during play |
+| `battle_log_stream_enabled` | true for empty/new configurations; false if omitted in existing nonempty documents | Allow the writer to save sealed recording chunks during play |
 | `battle_log_max_mib` | 18 | Recorder budget, 1–24 MiB |
 | `takeover` | false | Allows the relevant raw mash or tech helper to release owned physical inputs |
 | `sequence_input_delay_frames` | 0 | Known controller delay for acquisition and prediction, 0–120 frames |
@@ -131,6 +131,16 @@ Use `[menu]` in `configs.toml`. Numeric values are clamped. **Save appearance** 
 
 ## Migration
 
+Startup and menu saves use only split TOML. To convert an older installation, copy its legacy files to a separate local directory. From the repository root, choose a **new** output directory and run:
+
+```sh
+cargo run --offline --manifest-path crates/kirby_assist_core/Cargo.toml --bin validate_sequences -- --migrate ./old-settings ./converted-settings
+```
+
+The importer reads `sequences.txt` (including `[universal.settings]`), `config.txt` (flat settings), `config.toml` (flat settings or shared sections), and `menu.json` (appearance object) when present. It validates all files before writing, rejects conflicting preferences, and verifies the new TOML files. Legacy settings without an explicit streaming preference keep idle-only recording. Unsupported keys or recipes require manual correction on a copy. Formatting and comments are not migrated.
+
+Keep the originals. Do not install partial output after an error. Compare the verified output with any existing `configs.toml` and `fighters/` files and merge your desired settings before transferring. The importer does not read or replace existing split configurations.
+
 ### Removed compatibility
 
 Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsolete built-ins such as `short_hop`. A short hop is available as a recipe action. Bind manual recipes to supported fighter slots.
@@ -138,7 +148,7 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 
 | Older item | Current path |
 | --- | --- |
-| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Author the independent TOML files above and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
+| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Use the offline importer above and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
 | `control_layout = "brother"` | Use `"default"` and match the [controller bindings](CONTROLS.md#controller-layouts) |
 | `auto_walk_spacing_percent` | Remove this unsupported setting |
 | `npad_id` | Use `player_index` |

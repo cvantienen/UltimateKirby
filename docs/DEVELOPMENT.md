@@ -41,6 +41,10 @@ The mapper lifecycle is admission → collect copied tool proposals → select o
 
 Match replacement and explicit runtime resets share the allocation-preserving reaction reset in `State::reset_reusing_reactions`. Their callers still choose which session, route, and menu fields to retain; reset and temporary preemption are not interchangeable.
 
+Keep native status ownership in `data/fighter_states.tsv` and read-only ground masks, transition terms and work IDs in `data/native_ids.tsv`. The core build script validates these tables and emits typed constants; combat never opens a TSV. Check changes against the pinned skyline-smash revision. These IDs describe observations, not actions.
+
+`recipe_buttons!` in `shared/input/native_input.rs` defines the gameplay button order, HID conversion, saved chord tokens and editor labels together. Keep menu-only controls outside that list. In `settings_menu.rs`, `menu_rows!` lists assists in display order; preserve their explicit IDs when reordering.
+
 `assistance/controller.rs` owns admission, ranking and delivered-sequence protection. `fighters::capabilities` is the registry for specialized policies. Keep fighter-specific decisions in `fighters/`, with per-fighter switches in `data/fighter_settings.tsv`. Resolve tuning from the current fighter only. Held L modes block fresh offensive reactions. Spacing and Turbo yield to deliberate manual actions except for release obligations. Only safety, imminent grab avoidance or invalidation may end delivered playback early. A queued proposal is not proof of delivery.
 
 Reaction event acquisition and action delivery are separate. Preemption may release an acquired event only when its response delivered no action; reconsideration builds a new plan from current native facts, not a resumed old tape. Mapped action delivery or completed playback consumes the event, even if native move acceptance is not confirmed. Deferred delivery feedback must be reconciled before another policy update so contention cannot permit duplicate replay.

@@ -39,37 +39,19 @@ pub fn predicted_attack_with_air(
     air: [Option<AirPhysics>; 2],
 ) -> Option<Threat> {
     let roots = RootSweep::new(config, origin, own_velocity, enemy_position, enemy_velocity, air)?;
-    if !frame.is_finite()
-        || frame < 0.0
-        || !rate.is_finite()
-        || rate <= 0.0
-        || !(melee_status(status)
-            || status >= crate::fighters::native_states::status::SPECIAL_N
-                && !crate::fighters::native_states::fighter_sequence_interrupted(kind, status))
+    if !melee_status(status) && (status < crate::fighters::native_states::status::SPECIAL_N
+        || crate::fighters::native_states::fighter_sequence_interrupted(kind, status))
     {
         return None;
     }
-    let move_data = fighter_data::fighter(kind)?.move_for_motion(motion)?;
-    if !move_data.has_damage_data() || super::active_span(move_data, frame).is_some() {
-        return None;
-    }
+    let attack = fighter_data::fighter(kind)?.move_for_motion(motion)?;
     // Missing live geometry during an active window is not startup evidence.
-    // Only forecast a future window, screening contact throughout that window.
-    let in_frames = move_data
-        .active
-        .iter()
-        .filter(|window| frame < f32::from(window.first))
-        .filter_map(|window| {
-            let first = (f32::from(window.first) - frame) / rate;
-            // Catalog startup has no observed collision yet. Reserve the
-            // full early margin for measured hits, not a future root overlap.
-            if first > config.activation() + config.margin.min(1.) {
-                return None;
-            }
-            let end = (f32::from(window.last) + 1.0 - frame) / rate;
-            roots.contact(first, end.min(config.horizon()), 12., 6.).filter(|time| *time < end)
-        })
-        .min_by(f32::total_cmp)?;
+    if super::active_span(attack, frame).is_some() { return None; }
+    let in_frames = super::forecast_contact(attack, frame, rate, config.horizon(), |first, stop| {
+        // Reserve the full early margin for measured hits, not a future root overlap.
+        if first > config.activation() + config.margin.min(1.) { return None; }
+        roots.contact(first, stop, 12., 6.)
+    })?;
     Some(Threat { id, motion, status, frame, in_frames })
 }
 

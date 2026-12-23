@@ -1,9 +1,11 @@
 //! Native-input scheduling, spatial ledge placement and zero-frame branches.
+mod support;
+
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::sequence_config::{Action, Catalog, Sequence, persist};
 use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR};
-use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 fn recipe(actions: &str) -> Sequence {
     Catalog::parse(&format!(
         "[bowser.attack.test]\nstart_delay=0\ntimeout=3600\nactions={actions}\n"
@@ -14,31 +16,20 @@ fn recipe(actions: &str) -> Sequence {
 }
 fn own(frame: f32, x: f32, facing: f32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        status: kirby_assist_core::fighters::native_states::status::WAIT,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
         position: [x, 0.],
         facing,
         ground_brake: Some(0.2),
         safe_ground: [true; 2],
-        ..Default::default()
+        ..support::held_context(
+            frame,
+            kirby_assist_core::fighters::native_states::status::WAIT,
+        )
     }
 }
 fn enemy(frame: f32, x: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::status::WAIT,
-        position: [x, 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [x, 0.])
     }
 }
 fn sample(

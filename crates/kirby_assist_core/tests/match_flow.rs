@@ -3,7 +3,7 @@ mod support;
 
 use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::observations::gameplay::{
-    GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
+    GameplayContext, Opponent,
 };
 use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
@@ -12,31 +12,14 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
-        status,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
+        ..support::actionable_context(frame, status)
     }
 }
 fn enemy(frame: f32) -> Opponent {
     Opponent {
-        id: 2,
         status: kirby_assist_core::fighters::native_states::ESCAPE_F,
-        position: [20., 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
+        ..support::timed_opponent(frame, [20., 0.])
     }
 }
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
@@ -60,19 +43,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
         let frame = frame as f32;
         let e = enemy(frame);
         let mut targets = [None; 8];
-        targets[0] = Some(Target {
-            id: 2,
-            status: e.status,
-            motion: 2,
-            frame,
-            rate: 1.,
-            position: e.position,
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity: [0.; 2],
-            air_physics: None,
-            vulnerable_in: Some(0.),
-            actionable_in: Some(120.),
-        });
+        targets[0] = Some(support::stationary_target(e.status, e.position, frame));
         let out = engine.sample_simple(
             true,
             &rules,
@@ -274,36 +245,19 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
     ] {
         let mut assist = OutOfShield::new();
         let mut native = Context {
-            object: 1,
-            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            status: kirby_assist_core::fighters::native_states::status::GUARD,
-            motion: 1,
-            frame: 0.,
-            rate: 1.,
-            stopped: false,
-            grounded: true,
-            position: [0.; 2],
-            facing: 1.,
-            shield_ready: true,
-            can_grab: true,
-            can_jump: false,
             can_up_special: false,
-            threatened: false,
+            ..support::shield_context(
+                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                kirby_assist_core::fighters::native_states::status::GUARD,
+                0.,
+            )
         };
         let mut targets = [None; 8];
-        targets[0] = Some(Target {
-            id: 2,
-            status: kirby_assist_core::fighters::native_states::GUARD,
-            motion: 2,
-            frame: 0.,
-            rate: 1.,
-            position: [20., 0.],
-            vulnerable_in: Some(0.),
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            velocity: [0.; 2],
-            air_physics: None,
-            actionable_in: Some(120.),
-        });
+        targets[0] = Some(support::stationary_target(
+            kirby_assist_core::fighters::native_states::GUARD,
+            [20., 0.],
+            0.,
+        ));
         assert_eq!(
             assist
                 .sample_standing_grab(true, native, context(0., native.status), targets, None, 22.)

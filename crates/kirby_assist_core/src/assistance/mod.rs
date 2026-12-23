@@ -25,6 +25,22 @@ fn active_span(attack: &MoveData, frame: f32) -> Option<&Span> {
     })
 }
 
+/// Sweep damaging catalog windows in native time. Cap the search at the
+/// forecast, but keep the catalog's exclusive end distinct from that cap.
+fn forecast_contact(
+    attack: &MoveData, frame: f32, rate: f32, forecast: f32,
+    mut contact: impl FnMut(f32, f32) -> Option<f32>,
+) -> Option<f32> {
+    if !frame.is_finite() || frame < 0. || !rate.is_finite() || rate <= 0.
+        || !forecast.is_finite() || !attack.has_damage_data() { return None; }
+    attack.active.iter().filter_map(|span| {
+        let first = ((f32::from(span.first) - frame) / rate).max(0.);
+        let end = (f32::from(span.last) + 1. - frame) / rate;
+        if end <= 0. || first > forecast { return None; }
+        contact(first, end.min(forecast)).filter(|time| *time < end)
+    }).min_by(f32::total_cmp)
+}
+
 /// A lazily initialized policy and its last proposal. An empty report need
 /// not end the policy, for example while waiting for native confirmation.
 #[derive(Default)]

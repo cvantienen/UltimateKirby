@@ -1,12 +1,12 @@
-//! Text-file catalog and bounded controller-input recipes.
+//! TOML catalog and bounded controller-input recipes.
 //!
 //! A section identifies a fighter, recipe category and stable choice ID.
 //! Active rules use `[fighter.auto_react.choice_id]`; the `reaction` field selects
 //! the event. `[fighter.roll.choice_id]` is only for manual ledge rolls. Ordered
 //! [`Action`] values describe proposed buttons/sticks or observation checks, not
 //! forced moves, hitboxes or animation changes. [`Sequence::default`] supplies
-//! storage defaults; a text recipe still requires explicit `start_delay` and
-//! nonempty `actions`. [`Catalog::parse`] checks grammar; [`Catalog::validate`]
+//! storage defaults; a TOML recipe still requires explicit `start_delay` and
+//! nonempty `actions`. [`Catalog::parse_fighter_toml`] checks grammar; [`Catalog::validate`]
 //! additionally checks fighter/menu limits, facing blocks and reaction constraints.
 //!
 //! Parsing and persistence may allocate at startup or explicit save. Execution
@@ -16,6 +16,8 @@
 //! live SD-file executor.
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::shared::native_input::BUTTON_TOKENS;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use toml_format::layout;
 mod library {
     //! Compact dormant recipe definitions. Only the selected fighter is expanded
@@ -254,18 +256,6 @@ impl InputReference {
         Self::from_token(s).ok_or_else(|| "input reference must be screen, facing or opponent".into())
     }
 }
-/// Canonical button spellings, in the order saves list chords.
-const BUTTON_TOKENS: [(u32, &str); 8] = [
-    (crate::shared::native_input::MAPPER_A, "a"),
-    (crate::shared::native_input::MAPPER_B, "b"),
-    (crate::shared::native_input::MAPPER_X, "x"),
-    (crate::shared::native_input::MAPPER_Y, "y"),
-    (crate::shared::native_input::MAPPER_L, "l"),
-    (crate::shared::native_input::MAPPER_R, "r"),
-    (crate::shared::native_input::MAPPER_ZL, "zl"),
-    (crate::shared::native_input::MAPPER_ZR, "zr"),
-];
-
 /// Represents a single action that can be performed by a fighter.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Action {
@@ -503,6 +493,7 @@ pub const MAX_TEMPLATES: usize = 64;
 pub struct Catalog {
     entries: Vec<Entry>,
     pub templates: Vec<Template>,
+    #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub universal: Option<String>,
     pub tuning: std::collections::BTreeMap<i32, crate::config::fighter::Tuning>,
 }

@@ -393,6 +393,7 @@ mod trip_followup {
         // The native reader omits a changing opponent. Preserve only the
         // pre-slip identity, never an old position, grounding or hit.
         baseline: Option<(u32, f32)>,
+        missing_frame: Option<f32>,
         /// Facing captured when the trip armed the follow-up.
         facing: f32,
         target: Option<u32>,
@@ -476,6 +477,16 @@ mod trip_followup {
             recognized: bool,
             native_progress: bool,
         ) -> ControllerOutput {
+            // A status-changing victim is omitted from the combat roster. Never
+            // flick on that gap, or bridge it once delivery could have started.
+            if !ctx.smash_buffer_open && trip_tilt(ctx.status) && ctx.grounded
+                && ctx.facing.signum() == self.facing && self.attempts == 0
+                && ctx.targets.iter().all(Option::is_none)
+                && self.missing_frame.is_none_or(|frame| frame == ctx.frame)
+            {
+                self.missing_frame = Some(ctx.frame);
+                return hold([0., 0.]);
+            }
             let target_valid = ctx.targets.iter().flatten().any(|target| {
                 // During early slip invulnerability the reader only has the
                 // root. Keep tracking this victim until the first legal buffer
@@ -485,7 +496,10 @@ mod trip_followup {
                         || !ctx.smash_buffer_open && trip_tilt(ctx.status)
                             && target.status == status::SLIP_DAMAGE && target.in_front(self.facing))
             });
-            if ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
+            let expired = self.missing_frame.take().is_some_and(|frame| {
+                !trip_tilt(ctx.status) || !(0.0..=2.0).contains(&(ctx.frame - frame))
+            });
+            if expired || ctx.tilt_ended() || ctx.facing.signum() != self.facing || !target_valid {
                 self.finish();
                 return ControllerOutput::default();
             }
@@ -529,7 +543,7 @@ mod trip_followup {
                         && tripping(enemy.status)
                         && (last.targets.iter().flatten().any(|old| {
                             old.id == enemy.id && old.status >= status::WAIT && !tripping(old.status)
-                        }) || enemy.status == status::SLIP_DAMAGE
+                        }) || matches!(enemy.status, status::SLIP | status::SLIP_DAMAGE)
                             && self.baseline.is_some_and(|(id, frame)| {
                                 id == enemy.id && (0.0..=2.0).contains(&(ctx.frame - frame))
                             }))

@@ -1,6 +1,6 @@
 //! Always-collected fighter facts; expensive geometry and readiness stay separate.
 use super::{
-    native as game,
+    native as game, objects,
     sampling::{is_lifecycle_status, AdditionalFighterFacts, BattleContext, FighterSample, JumpCounts, ShieldHealth, MatchSample, CAPACITY, OBSERVED_TRANSITIONS},
 };
 use kirby_assist_core::fighters::native_states::{self, status, work_ids};
@@ -11,10 +11,11 @@ use super::native;
 
 macro_rules! read {
     ($name:ident, $($args:expr),* $(,)?) => {{
-        count(stringify!($name), false);
-        game::$name($($args),*)
+        super::reader::count(stringify!($name), false);
+        super::native::$name($($args),*)
     }};
 }
+pub(super) use read;
 
 // Work identifiers and contact masks from pinned skyline-smash lua_const.rs.
 const SHIELD_CURRENT: i32 = 0x6;
@@ -255,22 +256,15 @@ unsafe fn copy_entry_resources(fighter: &mut FighterSample) {
 }
 
 pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
-    if id >> 28 != 0 || !game::is_active(id) {
-        return None;
-    }
-    let object = game::module_accessor(id);
-    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
-        return None;
-    }
+    if id >> 28 != 0 { return None; }
+    let object = objects::accessor(id)?;
     let status = read!(status_kind, object);
-    let same_object = || game::is_active(id) && game::module_accessor(id) == object
-        && game::battle_object_id(object) == id;
     if status < 0 {
         return None;
     }
     let kind = read!(fighter_kind, id);
     let entry_id = read!(game_entry_id, id);
-    let valid_identity = || same_object() && read!(fighter_kind, id) == kind
+    let valid_identity = || objects::still_current(id, object) && read!(fighter_kind, id) == kind
         && read!(game_entry_id, id) == entry_id && read!(status_kind, object) == status;
     let mut identity = FighterSample::identity_only(id, kind, status);
     identity.additional.entry_id = (0..8).contains(&entry_id).then_some(entry_id);
@@ -305,9 +299,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     let position_z = read!(pos_z, object);
     let scale = read!(scale, object);
     let motion_end = read!(motion_end_frame, object);
-    let active_attacks = (0..super::sampling::ATTACK_CAPACITY).fold(0u16, |mask, slot| {
-        mask | (u16::from(read!(attack_active, object, slot, false)) << slot)
-    });
+    let active_attacks = objects::attack_mask(object);
     use super::sampling::{fields, TransitionWords, FIRST_TERM, TERM_COUNT};
     let mut words = TransitionWords::default();
     for index in 0..TERM_COUNT {
@@ -373,9 +365,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             if !linked { return None; }
             let target = read!(link_node_object_id, object, link);
             u32::try_from(target).ok().filter(|&target| {
-                if target == id || target >> 28 != 0 || !game::is_active(target) { return false; }
-                let other = game::module_accessor(target);
-                game::object_pointer_aligned(other) && game::battle_object_id(other) == target
+                target != id && target >> 28 == 0 && objects::accessor(target).is_some()
                     && read!(is_link, object, link)
                     && read!(link_node_object_id, object, link) == u64::from(target)
             })
@@ -408,10 +398,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         rate: read!(motion_rate, object),
         position,
         facing: read!(facing, object),
-        velocity: [
-            read!(speed_x, object, game::ALL_KINETIC_ENERGY_RESERVES),
-            read!(speed_y, object, game::ALL_KINETIC_ENERGY_RESERVES),
-        ],
+        velocity: objects::velocity(object),
         damage: read!(damage_percent, object, 0),
         stopped,
         damage_stop,
@@ -470,11 +457,8 @@ unsafe fn additional_surfaces(facts: &mut AdditionalFighterFacts, object: *mut g
 /// A later callback may observe a new attack or input during the same tick.
 /// Retain same-callback sharing without rescanning all slots on every query.
 unsafe fn can_reuse_pose(f: &FighterSample) -> bool {
-    if !f.has_recording_pose() || !game::is_active(f.id) { return false; }
-    let object = game::module_accessor(f.id);
-    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != f.id {
-        return false;
-    }
+    if !f.has_recording_pose() { return false; }
+    let Some(object) = objects::accessor(f.id) else { return false };
     let Some(input) = f.additional.inputs else { return false };
     game::facing(object) == f.facing
         && game::input_triggers(object) == input.triggers
@@ -490,10 +474,8 @@ unsafe fn can_reuse_pose(f: &FighterSample) -> bool {
 
 /// Equal motion frames alone cannot establish simulation identity.
 pub(crate) unsafe fn timing_matches(f: &FighterSample) -> bool {
-    if !game::is_active(f.id) { return false; }
-    let object = game::module_accessor(f.id);
-    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != f.id
-        || game::status_kind(object) != f.status || game::fighter_kind(f.id) != f.kind {
+    let Some(object) = objects::accessor(f.id) else { return false };
+    if game::status_kind(object) != f.status || game::fighter_kind(f.id) != f.kind {
         return false;
     }
     if f.additional.entry_id.is_some_and(|entry| game::game_entry_id(f.id) != entry) {

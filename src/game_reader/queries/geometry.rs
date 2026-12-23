@@ -65,7 +65,7 @@ pub(super) fn record_unavailable_indexed_collision_details(id: u32, update: u64)
 }
 
 #[cfg(not(test))]
-pub(super) unsafe fn record_hurtboxes(
+unsafe fn record_hurtboxes(
     object: *mut native::Object,
     snapshot: &super::super::hurtboxes::HurtboxSnapshot,
     update: u64,
@@ -103,7 +103,10 @@ pub(super) unsafe fn record_hurtboxes(
 }
 
 #[cfg(not(test))]
-pub(super) fn record_grabs(snapshot: &super::super::grabs::Snapshot, update: u64) {
+fn record_grabs(
+    snapshot: &super::super::grabs::Snapshot, update: u64,
+    record_fighter: impl Fn(Query, [u64; 5], u64),
+) {
     for grab in snapshot.slots[..snapshot.count].iter().flatten() {
         if grab.slot == 0 {
             let mut slot = geometry_detail(snapshot.object, update, 4, [0; 2]);
@@ -121,6 +124,13 @@ pub(super) fn record_grabs(snapshot: &super::super::grabs::Snapshot, update: u64
             detail.floats[6] = radius;
             detail.ints = [i32::from(grab.target_status), i32::from(grab.situation_mask), 0, 0];
             observe_geometry(detail);
+        }
+        let slot = grab.slot as u64;
+        let args = [slot, u64::from(grab.target_status), u64::from(grab.situation_mask), grab.bone, 0];
+        let flags = u64::from(grab.active) | (u64::from(grab.suppressed) << 1);
+        record_fighter(Query::GrabSlotState, args, flags);
+        if grab.source_collision != 0 {
+            record_fighter(Query::GrabSourceCollision, [slot, 0, 0, 0, 0], grab.source_collision as u64);
         }
     }
 }
@@ -432,5 +442,74 @@ pub(super) fn record_volume(id: u32, update: u64, module: u8, group: i32, part: 
         let mut basis = geometry_detail(id, update, 13 + module, args);
         basis.floats[..9].copy_from_slice(&axes);
         observe_geometry(basis);
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn error_code(error: crate::game_reader::memory::ReadError) -> u64 {
+    use crate::game_reader::memory::ReadError::*;
+    match error {
+        UnsupportedLayout => 1,
+        Unreadable => 2,
+        InvalidLayout => 3,
+        InvalidGeometry => 4,
+        Changed => 5,
+    }
+}
+
+/// Capture collision details independently of the scalar sweep.
+#[cfg(not(test))]
+pub(crate) unsafe fn capture_collision_details(sample: &super::super::sampling::MatchSample) {
+    use crate::game_reader::battle_capture;
+    if !collecting_recording()
+        || !super::recording_lease_matches(sample)
+        || !battle_capture::current(sample)
+    {
+        return;
+    }
+    let record = |id, query, args, value| observe_query(Key { id, query, args }, value, sample.update);
+    record(u32::MAX, Query::DiagnosticCollisionStride, [0; 5], 1);
+    for fighter in sample.fighters.iter().flatten().filter(|f| f.has_recording_pose()) {
+        if !native::is_active(fighter.id) {
+            unavailable_observation();
+            continue;
+        }
+        let object = native::module_accessor(fighter.id);
+        if !capture_admitted(sample, fighter, Some(object)) {
+            if !reader::complete() || !battle_capture::current(sample) { return; }
+            unavailable_observation();
+            continue;
+        }
+        let checkpoint = DetailCheckpoint::begin();
+        let record_fighter = |query, args, value| record(fighter.id, query, args, value);
+        record_fighter(Query::CollisionSourceAccessor, [0; 5], object as usize as u64);
+        for (module, address) in [
+            (1, native::reflector_group_count as *const () as usize),
+            (2, native::absorber_group_count as *const () as usize),
+        ] {
+            record_fighter(Query::CollisionGetterAddress, [module, 0, 0, 0, 0], address as u64);
+        }
+        match crate::game_reader::hurtboxes::read(fighter.id) {
+            Ok(snapshot) => {
+                record_fighter(Query::HurtboxGroupWholeStatus, [0; 5], snapshot.whole_status as u64);
+                record_fighter(Query::HurtboxGroupGlobalStatus, [0; 5], snapshot.global_status as u64);
+                record_hurtboxes(object, &snapshot, sample.update);
+                record(snapshot.object, Query::HurtboxSourceParts, [0; 5], snapshot.source_parts as u64);
+                record(snapshot.object, Query::HurtboxGroupZeroCount, [0; 5], snapshot.count as u64);
+            }
+            Err(error) => {
+                record_fighter(Query::HurtboxReadError, [0; 5], error_code(error));
+                record_fighter(Query::HurtboxGuardFailure, [0; 5], crate::game_reader::hurtboxes::guard_failure());
+                unavailable_observation();
+            }
+        }
+        match crate::game_reader::grabs::read(fighter.id) {
+            Ok(snapshot) => record_grabs(&snapshot, sample.update, record_fighter),
+            Err(error) => {
+                record_fighter(Query::GrabReadError, [0; 5], error_code(error));
+                unavailable_observation();
+            }
+        }
+        if !checkpoint.finish_fighter(sample, fighter, object) { return; }
     }
 }

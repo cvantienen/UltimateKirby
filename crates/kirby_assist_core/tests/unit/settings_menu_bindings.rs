@@ -3,10 +3,7 @@ use crate::config::button_bindings::{Activation, Mode};
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::{Catalog, persist};
 fn setup(text: &str, kind: i32) -> (MenuPresets, MenuSelection) {
-    let mut profiles = FighterProfiles::default();
-    profiles
-        .add_sequence_choices(&Catalog::parse(text).unwrap())
-        .unwrap();
+    let profiles = FighterProfiles::with_catalog(&Catalog::parse(text).unwrap());
     let p = profiles.profile(kind).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     m.y_fighter_kind = kind;
@@ -398,8 +395,7 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
         let c = Catalog::parse(&saved).unwrap();
         assert_eq!(c.entries()[1].sequence, sequence);
         assert!(!c.entries()[1].default);
-        let mut profiles = FighterProfiles::default();
-        profiles.add_sequence_choices(&c).unwrap();
+        let profiles = FighterProfiles::with_catalog(&c);
         profiles.validate().unwrap();
         let actions = Catalog::parse("[kirby.x.actions]\nstart_delay=3\nactions=press:a:4\n")
             .unwrap()

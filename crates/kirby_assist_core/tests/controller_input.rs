@@ -1,9 +1,11 @@
+mod support;
+
 use kirby_assist_core::live_input::{LiveSettings, RawAutoControls};
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::policies::ledge_trap::{InputTimeline, LedgeTrap, CLIFF_CLIMB};
-use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::{Action, Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
@@ -23,17 +25,7 @@ fn airborne(frame: f32, facing: f32) -> GameplayContext {
 }
 
 fn enemy(frame: f32, x: f32) -> Opponent {
-    Opponent {
-        id: 2,
-        position: [x, 0.],
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
-    }
+    support::timed_opponent(frame, [x, 0.])
 }
 fn sequence(action: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(

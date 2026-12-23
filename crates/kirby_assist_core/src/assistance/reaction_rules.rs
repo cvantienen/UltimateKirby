@@ -617,11 +617,15 @@ impl Engine {
     }
 
     pub fn cancel(&mut self) {
+        self.finish(Feedback::Cancelled);
+    }
+
+    fn finish(&mut self, feedback: Feedback) {
         self.plan = None;
         self.target = None;
         self.up_b.disarm();
         self.acquisition = None;
-        self.feedback = Feedback::Cancelled;
+        self.feedback = feedback;
     }
     /// Preemption may reopen only the current, entirely undelivered event.
     /// Keep pending original-mapper receipts fenced even after discarding playback.
@@ -635,11 +639,11 @@ impl Engine {
     }
     /// Rebuild the per-slot event memory from this poll. A consumed event whose
     /// actor is missing stays consumed until a different status is observed.
-    fn observe_events(&mut self, targets: &[Option<Target>; 8], tracked: impl Fn(&Target) -> bool) {
+    fn observe_simple_events(&mut self, targets: &[Option<Target>; 8]) {
         let old = self.tracks;
         self.tracks = std::array::from_fn(|i| {
             // History has spare slots for actors missing from this bounded scan.
-            let t = targets.get(i).copied().flatten().filter(|t| tracked(t) && valid_event(t))?;
+            let t = targets.get(i).copied().flatten().filter(|t| simple_event_for_status(t.status).is_some() && valid_event(t))?;
             Some(Track::observe(&old, t.id, t.status, t.motion, t.frame, t.rate))
         });
         retain_missing(

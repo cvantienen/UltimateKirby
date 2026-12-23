@@ -12,34 +12,25 @@ pub use actions::validate_facing_blocks;
 pub(crate) use actions::facing_branches;
 use std::collections::BTreeMap;
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[path = "legacy.rs"]
+pub(super) mod legacy;
+
 #[derive(Clone, Copy)]
 enum SectionHeader<'a> {
-    UniversalSettings,
     Template(&'a str),
     Settings,
     Entry,
 }
 
-fn text_header(line: &str) -> Option<&str> {
-    line.strip_prefix('[')?.strip_suffix(']')
-}
-
 fn classify(header: &str) -> SectionHeader<'_> {
-    if header == "universal.settings" {
-        SectionHeader::UniversalSettings
-    } else if let Some(id) = header.strip_prefix("template.") {
+    if let Some(id) = header.strip_prefix("template.") {
         SectionHeader::Template(id)
     } else if header.split_once('.').is_some_and(|(_, slot)| slot.trim().eq_ignore_ascii_case("settings")) {
         SectionHeader::Settings
     } else {
         SectionHeader::Entry
     }
-}
-
-/// A line without its `#` comment. Every reader and writer of the file uses
-/// this one rule, so they agree on what a header or key line is.
-pub(super) fn strip_comment(line: &str) -> &str {
-    line.split('#').next().unwrap_or("").trim()
 }
 
 /// Section headers that will hold a 32-action recipe.
@@ -70,7 +61,6 @@ fn count_sections<'a>(headers: impl Iterator<Item = &'a str>) -> Result<usize, S
 enum Body {
     /// Recipe keys for `Parser::current`; before any header there is none.
     Recipe,
-    Universal,
     Tuning(i32),
 }
 
@@ -114,7 +104,7 @@ fn new_entry(fighter_kind: i32, fighter: String, slot: PresetSlot, choice: Strin
     }
 }
 
-/// Line-by-line catalog reader. `current` is the recipe being filled in; it is
+/// Shared section validator. `current` is the recipe being filled in; it is
 /// validated and moved into `entries` when the next header (or EOF) arrives.
 struct Parser {
     entries: Vec<Entry>,
@@ -122,8 +112,6 @@ struct Parser {
     /// `RecipeKey` bits already used by `current`.
     seen: u16,
     body: Body,
-    universal: Option<String>,
-    universal_keys: std::collections::BTreeSet<String>,
     tuning: BTreeMap<i32, Tuning>,
     /// Built on first use: most fighters resolve through `fighter_data`.
     identities: Option<FighterProfiles>,
@@ -144,8 +132,6 @@ impl Parser {
             current: None,
             seen: 0,
             body: Body::Recipe,
-            universal: None,
-            universal_keys: std::collections::BTreeSet::new(),
             tuning: BTreeMap::new(),
             identities: None,
         })
@@ -163,13 +149,6 @@ impl Parser {
         self.finish_section()?;
         self.seen = 0;
         self.body = match classify(header) {
-            SectionHeader::UniversalSettings => {
-                if self.universal.is_some() {
-                    return Err(format!("line {line_number}: duplicate universal settings"));
-                }
-                self.universal = Some(String::new());
-                Body::Universal
-            }
             SectionHeader::Template(id) => {
                 self.open_template(id, line_number)?;
                 Body::Recipe
@@ -239,32 +218,13 @@ impl Parser {
             })
     }
 
-    fn property(&mut self, line: &str, line_number: usize) -> Result<(), String> {
-        let Some((key, value)) = line.split_once('=') else {
-            return Err(format!("line {line_number}: expected key = value"));
-        };
-        self.property_value(key.trim(), value.trim(), line_number, false)
-    }
-
     fn property_value(
         &mut self,
         key: &str,
         value: &str,
         line_number: usize,
-        literal: bool,
     ) -> Result<(), String> {
         match self.body {
-            Body::Universal => {
-                let key = key.trim().to_ascii_lowercase();
-                if !self.universal_keys.insert(key.clone()) {
-                    return Err(format!("line {line_number}: duplicate universal key {key}"));
-                }
-                self.universal
-                    .as_mut()
-                    .expect("universal body follows its header")
-                    .push_str(&format!("{key} = {}\n", value.trim()));
-                Ok(())
-            }
             Body::Tuning(kind) => {
                 self.tuning.get_mut(&kind)
                     .expect("registered fighter settings")
@@ -285,14 +245,7 @@ impl Parser {
                     return Err(format!("line {line_number}: duplicate {}", key.token()));
                 }
                 self.seen |= bit;
-                if literal && matches!(key, RecipeKey::Name) {
-                    let name = validate_name(value)
-                        .map_err(|error| format!("line {line_number}: {error}"))?;
-                    entry.name = Some(name.to_owned());
-                    Ok(())
-                } else {
-                    apply_recipe_key(entry, key, value.trim(), line_number)
-                }
+                apply_recipe_key(entry, key, value, line_number)
             }
         }
     }
@@ -300,9 +253,6 @@ impl Parser {
     fn finish(mut self) -> Result<Catalog, String> {
         self.finish_section()?;
         self.identities = None;
-        if let Some(settings) = self.universal.as_deref() {
-            validate_universal_settings(settings)?;
-        }
         let mut templates = Vec::new();
         self.entries.retain_mut(|entry| {
             if entry.fighter_kind != -1 {
@@ -316,7 +266,7 @@ impl Parser {
         if templates.len() > MAX_TEMPLATES {
             return Err(format!("at most {MAX_TEMPLATES} generic templates are allowed"));
         }
-        Ok(Catalog { entries: self.entries, tuning: self.tuning, universal: self.universal, templates })
+        Ok(Catalog { entries: self.entries, tuning: self.tuning, templates, ..Catalog::default() })
     }
 }
 
@@ -327,8 +277,13 @@ fn apply_recipe_key(
     line_number: usize,
 ) -> Result<(), String> {
     let sequence = &mut entry.sequence;
+    let original = value;
+    let value = value.trim();
     match key {
-        RecipeKey::Name => entry.name = Some(parse_name(value, line_number)?),
+        RecipeKey::Name => {
+            let name = validate_name(original).map_err(|e| format!("line {line_number}: {e}"))?;
+            entry.name = Some(name.to_owned());
+        }
         RecipeKey::Builtin => {
             sequence.builtin =
                 Some(Builtin::from_token(value).ok_or_else(|| {
@@ -373,19 +328,6 @@ fn apply_recipe_key(
     Ok(())
 }
 
-/// Parses the name.
-fn parse_name(value: &str, line_number: usize) -> Result<String, String> {
-    let value = if value.starts_with('"') || value.ends_with('"') {
-        value
-            .strip_prefix('"')
-            .and_then(|v| v.strip_suffix('"'))
-            .ok_or_else(|| format!("line {line_number}: name needs matching quotes"))?
-    } else {
-        value
-    };
-    validate_name(value).map(str::to_owned).map_err(|error| format!("line {line_number}: {error}"))
-}
-
 pub(super) fn validate_name(value: &str) -> Result<&str, &'static str> {
     if value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control) {
         return Err("name must be 1–64 bytes without control characters");
@@ -415,31 +357,6 @@ fn parse_frame_count(key: RecipeKey, value: &str, line_number: usize) -> Result<
 }
 
 impl Catalog {
-    /// Parses one complete UTF-8 catalog, rejecting malformed sections/actions.
-    ///
-    /// Comments begin at the first `#`, including inside quoted names. Recipe
-    /// names may be quoted, but action lists are single comma-separated lines.
-    /// This allocates and belongs at startup or explicit save, not execution.
-    /// Call `validate` as well to enforce cross-entry menu and event uniqueness.
-    pub fn parse(source: &str) -> Result<Self, String> {
-        if source.len() as u64 > MAX_FILE_BYTES {
-            return Err("sequence file exceeds 512 KiB".into());
-        }
-        let headers = source.lines().filter_map(|line| text_header(strip_comment(line)));
-        let mut parser = Parser::new(count_sections(headers)?)?;
-        for (index, raw) in source.lines().enumerate() {
-            let line = strip_comment(raw);
-            if line.is_empty() {
-                continue;
-            }
-            match text_header(line) {
-                Some(header) => parser.open_section(header, index + 1)?,
-                None => parser.property(line, index + 1)?,
-            }
-        }
-        parser.finish()
-    }
-
     pub(crate) fn recover_sections(
         sections: Vec<(String, toml::Table)>,
     ) -> Result<(Self, Vec<String>), String> {
@@ -493,6 +410,9 @@ impl Catalog {
         let headers = sections.iter().map(|(header, _)| header.as_str());
         let mut parser = Parser::new(count_sections(headers)?)?;
         for (index, (header, table)) in sections.into_iter().enumerate() {
+            if header == "universal.settings" {
+                return Err("Use [settings] in configs.toml, not [universal.settings]".into());
+            }
             parser.open_section(&header, index + 1)?;
             let mut activation = None;
             for (key, value) in table {
@@ -500,7 +420,6 @@ impl Catalog {
                 let known = match parser.body {
                     Body::Recipe => RecipeKey::from_token(&key).is_some(),
                     Body::Tuning(_) => crate::config::fighter::KEYS.contains(&key.as_str()),
-                    Body::Universal => true,
                 };
                 if !known {
                     if matches!(parser.body, Body::Tuning(_)) && !value.is_table() && !value.is_array()
@@ -511,20 +430,17 @@ impl Catalog {
                     continue;
                 }
                 let text = super::toml_format::property_text(&header, &key, value)?;
-                if matches!(parser.body, Body::Universal) && text.contains(['#', '\n', '\r']) {
-                    return Err(format!("{header}.{key}: unsupported line/comment character"));
-                }
                 // TOML tables are unordered; resolve the mode before its activation.
                 if matches!(parser.body, Body::Recipe) && key == "activation" {
                     if activation.replace(text).is_some() {
                         return Err(format!("{header}.activation: duplicate activation"));
                     }
                 } else {
-                    parser.property_value(&key, &text, index + 1, true)?;
+                    parser.property_value(&key, &text, index + 1)?;
                 }
             }
             if let Some(activation) = activation {
-                parser.property_value("activation", &activation, index + 1, true)?;
+                parser.property_value("activation", &activation, index + 1)?;
             }
         }
         parser.finish()
@@ -597,15 +513,6 @@ impl Catalog {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
-}
-
-// Return only the validation result here. Expanded button settings must not
-// reserve config-sized Result/map temporaries in every catalog parser frame,
-// including small files that do not contain universal settings at all.
-/// Validates the universal settings.
-#[inline(never)]
-fn validate_universal_settings(settings: &str) -> Result<(), String> {
-    crate::live_input::LiveConfig::parse(settings).map(|_| ()).map_err(|e| format!("universal.settings: {e}"))
 }
 
 fn check_reaction_slot(slot: PresetSlot, active: bool) -> Result<(), &'static str> {

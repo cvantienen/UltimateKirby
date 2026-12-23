@@ -3,6 +3,7 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
     fighter_tables();
+    native_ids();
     fighter_settings();
     recording_queries();
 }
@@ -101,6 +102,29 @@ fn fighter_tables() {
         lookup.push_str("_ => false, } }\n");
     }
     write_generated("kind_statuses.rs", lookup);
+}
+
+// Read-only skyline-smash d2ca90d selectors. IDs are local to each group.
+fn native_ids() {
+    let source = table("../../data/native_ids.tsv", "group\tname\tid\tdescription");
+    let mut modules = BTreeMap::<&str, String>::new();
+    let mut ids = BTreeSet::new();
+    for row in source.lines().skip(1) {
+        let [group, name, value, description] = fields(row);
+        let ty = match group {
+            "ground_touch" => "u32",
+            "transition_terms" | "work_ids" => "i32",
+            _ => panic!("unknown native ID group: {row}"),
+        };
+        let id = hex(value);
+        assert!(identifier(name) && id >= 0 && ids.insert((group, id)), "{row}");
+        let out = modules.entry(group).or_default();
+        writeln!(out, "#[doc = {description:?}] pub const {name}: {ty} = {id};").unwrap();
+    }
+    assert_eq!(modules.len(), 3, "missing native ID group");
+    for (group, source) in modules {
+        write_generated(&format!("{group}.rs"), source);
+    }
 }
 
 fn fields<const N: usize>(row: &str) -> [&str; N] {

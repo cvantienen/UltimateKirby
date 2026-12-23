@@ -223,7 +223,9 @@ impl Strike {
         if super::active_span(attack, frame).is_some() {
             return None;
         }
-        window_contact(movement, defender, attack, frame, rate, forecast, bounds)
+        super::forecast_contact(attack, frame, rate, forecast, |start, stop| {
+            movement.entry(defender, bounds, start, stop)
+        })
     }
 }
 
@@ -233,21 +235,9 @@ pub fn startup_contact(
     frame: f32, rate: f32, e: Envelope,
 ) -> Option<f32> {
     let attack = crate::fighters::fighter_data::fighter(kind)?.move_for_motion(motion)?;
-    window_contact(own, enemy, attack, frame, rate, e.forecast, warning_bounds(e))
-}
-
-fn window_contact(
-    own: Motion, enemy: Motion, attack: &crate::fighters::fighter_data::MoveData,
-    frame: f32, rate: f32, forecast: f32, bounds: [[f32; 2]; 2],
-) -> Option<f32> {
-    if !frame.is_finite() || frame < 0. || !rate.is_finite() || rate <= 0.
-        || !forecast.is_finite() || !attack.has_damage_data() { return None; }
-    attack.active.iter().filter_map(|active| {
-        let start = ((f32::from(active.first) - frame) / rate).max(0.);
-        let end = (f32::from(active.last) + 1. - frame) / rate;
-        own.entry(enemy, bounds, start, end.min(forecast))
-            .filter(|time| *time < end)
-    }).min_by(f32::total_cmp)
+    super::forecast_contact(attack, frame, rate, e.forecast, |start, stop| {
+        own.entry(enemy, warning_bounds(e), start, stop)
+    })
 }
 
 /// A nearby Up-B can reach the stage before its first active-hitbox observation.

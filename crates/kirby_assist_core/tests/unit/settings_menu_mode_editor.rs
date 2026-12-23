@@ -94,9 +94,7 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
 fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
     let source="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.auto_react.oos]\nstart_delay=0\nreaction=auto_shield_grab:12:18\nactions=up_special:4\n[bowser.auto_react.regrab]\nstart_delay=0\nreaction=auto_shield_backup:18:30\nactions=down_smash:4\n[bowser.auto_react.late]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=grab:4\n[bowser.auto_react.first]\nstart_delay=0\nreaction=auto_roll:12:18\nactions=up_special:4\n";
     let catalog = crate::sequence_config::Catalog::parse(source).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&catalog).profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     for slot in PresetSlot::MANUAL {
         for i in m.visible_choices(&p, slot) {
@@ -172,10 +170,7 @@ fn new_oos_rule_and_duplicate_keep_their_family_and_never_enter_ledge_choices() 
 #[test]
 fn r3_edits_menu_responses_cycles_them_and_restores_manual_choices() {
     let text="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.auto_react.first]\nstart_delay=0\nreaction=auto_roll:20:18\nactions=down_smash:4\n[bowser.auto_react.second]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=up_special:4\n";
-    let mut profiles = FighterProfiles::default();
-    profiles
-        .add_sequence_choices(&crate::sequence_config::Catalog::parse(text).unwrap())
-        .unwrap();
+    let profiles = FighterProfiles::with_catalog(&crate::sequence_config::Catalog::parse(text).unwrap());
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     m.show();
@@ -247,9 +242,7 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
 fn shield_events_share_the_right_menu_and_save_roundtrip() {
     let source="[bowser.auto_react.oos]\nstart_delay=0\nreaction=auto_shield_grab:22:12\nactions=input:r:0:0:4\n[bowser.auto_react.spot]\nstart_delay=0\nreaction=auto_shield_backup:30:12\nactions=up_special:4\n";
     let c = Catalog::parse(source).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&c).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&c).profile(15).unwrap().menu_options;
     let m = MenuSelection::new(&p);
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 2);
     assert_eq!(m.mode_entries(&p, MenuRow::AutoReact).len(), 2);
@@ -405,9 +398,7 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
         ));
     }
     let c = crate::sequence_config::Catalog::parse(&text).unwrap();
-    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    profiles.add_sequence_choices(&c).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&c).profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
 
     m.y_fighter_kind = 15;
@@ -469,9 +460,7 @@ fn automatic_menu_opens_configured_grab_lists() {
         ));
     }
     let catalog = crate::sequence_config::Catalog::parse(&text).unwrap();
-    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&catalog).profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
 
     m.y_fighter_kind = 15;
@@ -571,9 +560,7 @@ fn conflicting_draft_suspends_only_the_ambiguous_event() {
         "[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n\
          [bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n",
     ).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&catalog).profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     let slot = PresetSlot::AutoReact;
     let duplicate = m.recipe_snapshot(&p, slot, 0).unwrap();

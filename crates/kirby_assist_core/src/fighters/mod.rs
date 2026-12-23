@@ -89,9 +89,4 @@ pub mod capabilities {
     pub fn supports(kind: i32, capability: Capability) -> bool {
         supported_fighters(capability).contains(&kind)
     }
-
-    #[cfg(test)]
-    mod tests {
-        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_fighter_capabilities.rs"));
-    }
 }
